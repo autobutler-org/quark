@@ -398,6 +398,8 @@ type PhotoHash struct {
 	TakenAt          sql.NullTime
 	TakenChecked     bool
 	MotionVideoBytes sql.NullInt64
+	Latitude         sql.NullFloat64
+	Longitude        sql.NullFloat64
 }
 
 type PhotoRotation struct {

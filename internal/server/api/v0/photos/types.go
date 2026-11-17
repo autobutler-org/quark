@@ -32,6 +32,8 @@ func (r *router) Routes() []*serverutil.Route {
 		unlockPrivateRoute,
 		lockPrivateRoute,
 		getStorageUsageRoute,
+		listLocationsRoute,
+		getMapTileRoute,
 	}
 }
 

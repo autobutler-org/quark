@@ -1,5 +1,7 @@
 // Package v0_photos serves /api/v0/photos: the photo library listing and its file name search, a photo's
-// metadata, the video embedded in a motion photo, likely duplicates and deleting a copy into the one kept,
+// metadata, the video embedded in a motion photo, where photos were taken (GET /photos/locations) and the
+// offline map tiles their map is drawn on (GET /photos/map-tiles/{z}/{x}/{y}), likely duplicates and deleting
+// a copy into the one kept,
 // the space photos and videos take per drive and, for an admin, per account, which content hashes the account
 // already holds, rotating or copying a photo, finishing an edit: saving it over the photo or as a copy, and
 // reverting a photo to its original, exporting the companion clip of a paired photo, the backup record under

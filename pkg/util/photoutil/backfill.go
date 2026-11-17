@@ -237,7 +237,7 @@ func backfillPhoto(params BackfillHashesParams, photo DuplicatePhoto, dhash stri
 }
 
 // backfillHeaders reads what one already-hashed photo's headers hold, under
-// the IO semaphore: its capture date, unless dated says that was read before,
+// the IO semaphore: its capture date and GPS position, unless dated says that was read before,
 // and the size of a video embedded in it. Only the EXIF header and the file's
 // trailer are read, not the whole file.
 func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated bool) error {
@@ -256,13 +256,11 @@ func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated bo
 	}
 	defer f.Close()
 	if !dated {
-		takenAt, err := readTakenAt(f, photo.RelPath)
+		facts, err := readExifFacts(f, photo.RelPath)
 		if err != nil {
 			return err
 		}
-		if err := params.Queries.SetPhotoTakenAt(params.Ctx, db.SetPhotoTakenAtParams{
-			TakenAt: takenAt, DeviceSerial: photo.DeviceSerial, RelPath: photo.RelPath,
-		}); err != nil {
+		if err := params.Queries.SetPhotoTakenAt(params.Ctx, facts.setParams(photo)); err != nil {
 			return err
 		}
 	}
