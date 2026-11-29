@@ -520,10 +520,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_probe_agent
-      sha256: "22165f2f22e88ad1023a31d41bdaa51f67f57f9ee1bfe0a2d63b06a059f6a9e5"
+      sha256: "2e3b71d0802fbaec1211703515eaf05d4c949baf9a2e505b1332b413550d2a85"
       url: "https://pub.dev"
     source: hosted
-    version: "0.28.1"
+    version: "0.29.0"
   flutter_quill:
     dependency: "direct main"
     description:
