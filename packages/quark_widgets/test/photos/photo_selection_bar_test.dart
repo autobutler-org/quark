@@ -71,6 +71,7 @@ void main() {
 
   group('actions on the selection (#4154)', () {
     const keys = [
+      'photo_selection_slideshow',
       'photo_selection_favorite',
       'photo_selection_download',
       'photo_selection_share',
@@ -88,6 +89,7 @@ void main() {
       selectedCount: count,
       onAddToAlbum: () => events.add('add'),
       allFavorites: allFavorites,
+      onSlideshow: () => events.add('slideshow'),
       onFavorite: () => events.add('favorite'),
       onDownload: () => events.add('download'),
       onShare: () => events.add('share'),
@@ -120,6 +122,7 @@ void main() {
       }
 
       expect(events, [
+        'slideshow',
         'favorite',
         'download',
         'share',
@@ -221,22 +224,40 @@ void main() {
         final more = tester.widget<QuarkBarMenuButton>(
           find.byType(QuarkBarMenuButton),
         );
-        expect(more.enabled, isFalse);
-        expect(more.tooltip, why);
+        // Slideshow still plays a phone photo, so the menu stays openable.
+        expect(more.enabled, isTrue);
+        await tester.tap(find.byKey(const ValueKey('photo_selection_more')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<MenuItemButton>(
+                find.byKey(const ValueKey('photo_selection_favorite')),
+              )
+              .onPressed,
+          isNull,
+        );
       } else {
         for (final key in keys) {
+          if (key == 'photo_selection_slideshow') continue;
           final button = tester.widget<QuarkBarIconButton>(
             find.byKey(ValueKey(key)),
           );
           expect(button.onPressed, isNull, reason: key);
           expect(button.tooltip, why);
         }
+        final slideshow = tester.widget<QuarkBarIconButton>(
+          find.byKey(const ValueKey('photo_selection_slideshow')),
+        );
+        expect(slideshow.onPressed, isNotNull);
+        expect(slideshow.tooltip, 'Slideshow');
       }
+      await tester.tap(find.byKey(const ValueKey('photo_selection_slideshow')));
+      await tester.pumpAndSettle();
       // Add to album says what it skipped, so it stays on.
       await tester.tap(
         find.byKey(const ValueKey('photo_selection_add_to_album')),
       );
-      expect(events, ['add']);
+      expect(events, ['slideshow', 'add']);
     });
 
     testWidgets('a null callback leaves its action out', (tester) async {

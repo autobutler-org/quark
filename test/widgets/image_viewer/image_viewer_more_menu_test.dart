@@ -60,6 +60,31 @@ void main() {
     expect(m.entries, isEmpty);
   });
 
+  test('Slideshow plays from the open photo, including one on this phone', () {
+    final events = <String>[];
+    final m = ImageViewerMoreMenu(
+      includeBarActions: false,
+      relPath: null,
+      sourceAlbum: null,
+      onRotate: () {},
+      onDownload: () {},
+      onAddToAlbum: () {},
+      onRemoveFromAlbum: () {},
+      onCopy: () {},
+      copyUnavailableReason: null,
+      onDuplicate: () {},
+      onShare: () {},
+      onDelete: () {},
+      onSlideshow: () => events.add('slideshow'),
+    );
+
+    expect(m.isEmpty, isFalse);
+    final slideshow = entryOf(m, 'slideshow');
+    expect(slideshow.label, 'Slideshow');
+    slideshow.onSelected!();
+    expect(events, ['slideshow']);
+  });
+
   test('a HEIC photo offers Download as JPEG (#4188)', () {
     final events = <String>[];
     final m = menu(

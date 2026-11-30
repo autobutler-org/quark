@@ -158,6 +158,10 @@ class ImageViewerPage extends StatefulWidget {
   /// list behind it changed.
   final VoidCallback? onClose;
 
+  /// Plays the list this viewer was opened from, starting at the photo on
+  /// screen. Null leaves Slideshow out of the menu (#4358).
+  final void Function(int startIndex)? onSlideshow;
+
   const ImageViewerPage({
     super.key,
     this.bytes,
@@ -178,6 +182,7 @@ class ImageViewerPage extends StatefulWidget {
     this.videoAt,
     this.playVideo = pushVideoPlayer,
     this.onClose,
+    this.onSlideshow,
   });
 
   /// Pushes the video player for [url] over the viewer.
@@ -1088,6 +1093,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           canConvertImageToJpeg && offersJpegDownload(_currentName)
           ? _downloadAsJpeg
           : null,
+      onSlideshow: widget.onSlideshow == null
+          ? null
+          : () => widget.onSlideshow!(_currentIndex),
     );
     final video = _currentVideo;
     final photoArea = PhotoArea(

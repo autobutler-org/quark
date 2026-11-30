@@ -9,6 +9,7 @@ import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/pages/slideshow_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
@@ -260,6 +261,7 @@ class PhotosPageState extends State<PhotosPage>
             // Videos sit in the grid too, so a swipe reaches them (#3428).
             videoAt: _controller.videoAt,
             playVideo: widget.playVideo,
+            onSlideshow: (index) => _playSlideshow(startIndex: index),
             // Only a user album offers "remove from this album" in the viewer;
             // the Quark fills system albums itself (#992).
             sourceAlbum: _demo || (album?.isSystemAlbum ?? true) ? null : album,
@@ -816,6 +818,15 @@ class PhotosPageState extends State<PhotosPage>
     );
   }
 
+  /// Plays the selection, or else the photos the grid shows, full screen,
+  /// from [startIndex] in that list (#4179, #4358).
+  Future<void> _playSlideshow({int startIndex = 0}) => SlideshowPage.open(
+    context,
+    photos: _controller.slideshowPhotos,
+    startIndex: startIndex,
+    loadSlide: _controller.loadSlideshowSlide,
+  );
+
   @override
   Widget build(BuildContext context) {
     // The split view owns the breakpoint. The page asks which layout it is
@@ -908,6 +919,19 @@ class PhotosPageState extends State<PhotosPage>
                     onPressed: () => _addPhotosTo(album.toAlbumItem()),
                   )
                 : null;
+            // Any grid with photos plays as a slideshow (#4179, #4358): the
+            // library, a category, search results, or an album. On a phone
+            // it sits in the second row's tools. A selection plays from the
+            // selection bar.
+            final canSlideshow = photos.isNotEmpty;
+            final slideshow = canSlideshow && !phone
+                ? QuarkBarIconButton(
+                    key: const ValueKey('photos_slideshow'),
+                    icon: QuarkIcons.play_arrow,
+                    tooltip: 'Slideshow',
+                    onPressed: _playSlideshow,
+                  )
+                : null;
             final sort = PhotoSortButton(
               sortField: c.sortField,
               sortOrder: c.sortOrder,
@@ -920,6 +944,7 @@ class PhotosPageState extends State<PhotosPage>
                 ? [search, ?selectOrAdd]
                 : [
                     if (!secondRow) ...[upload, search],
+                    ?slideshow,
                     ?albumSelect,
                     ?selectOrAdd,
                     sort,
@@ -977,6 +1002,9 @@ class PhotosPageState extends State<PhotosPage>
                             ? null
                             : () => context.go(AppRoutes.photoDuplicates),
                         onExport: _demo ? null : _exportPhotos,
+                        onSlideshow: phone && canSlideshow
+                            ? _playSlideshow
+                            : null,
                         onPickLibrary: compact ? _openLibraryPicker : null,
                         onGridSize: compact ? _openGridSize : null,
                       ),
@@ -1008,6 +1036,7 @@ class PhotosPageState extends State<PhotosPage>
                           ? null
                           : _shareSelection,
                       onCopy: _demo ? null : _copySelection,
+                      onSlideshow: _playSlideshow,
                       onRemoveFromAlbum: showingFavorites
                           ? () => _favoriteSelection(favorite: false)
                           : album != null && !album.isSystemAlbum
