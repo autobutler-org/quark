@@ -294,6 +294,17 @@ func exerciseQuerier(t *testing.T, conn *sql.DB) {
 	if len(states) != 1 || !states[0].TakenChecked || states[0].HasContentHash {
 		t.Fatalf("ListPhotoHashStates: %+v", states)
 	}
+
+	// Equality on a nullable column, with a nullable parameter.
+	must(q.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{RelPath: "b/2.jpg", ContentHash: sql.NullString{String: "abc", Valid: true}}))
+	for hash, want := range map[string]int{"abc": 1, "ab": 0} {
+		found, err := q.ListPhotosByContentHash(ctx, sql.NullString{String: hash, Valid: true})
+		must(err)
+		if len(found) != want || (want == 1 && found[0].RelPath != "b/2.jpg") {
+			t.Fatalf("ListPhotosByContentHash(%q): %+v, want %d", hash, found, want)
+		}
+	}
+	must(q.DeletePhotoHash(ctx, db.DeletePhotoHashParams{RelPath: "b/2.jpg"}))
 	_, err = q.CreateAlbum(ctx, db.CreateAlbumParams{Name: "Day one", UserID: user.ID, ParentID: sql.NullInt64{Int64: album.ID, Valid: true}})
 	must(err)
 	albums, err := q.ListAlbums(ctx, user.ID)

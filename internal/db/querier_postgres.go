@@ -1343,6 +1343,18 @@ func (a *postgresQueries) ListPhotoTakenAt(ctx context.Context) ([]ListPhotoTake
 	return items, nil
 }
 
+func (a *postgresQueries) ListPhotosByContentHash(ctx context.Context, contentHash sql.NullString) ([]ListPhotosByContentHashRow, error) {
+	rows, err := a.q.ListPhotosByContentHash(ctx, contentHash)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListPhotosByContentHashRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListPhotosByContentHashRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListRootAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, error) {
 	rows, err := a.q.ListRootAlbums(ctx, userID)
 	if err != nil || rows == nil {

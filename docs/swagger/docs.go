@@ -9441,6 +9441,57 @@ const docTemplate = `{
                 }
             }
         },
+        "/photos/known-hashes": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Takes up to 1000 SHA-256 content hashes, each 64 lowercase hex characters, and returns the ones stored for a photo the signed-in account can read, each once and in the order asked. A client backing up photos asks before uploading, so it can skip the ones the Quark holds. Only photos hashed so far are matched: a hash left out means \"not known yet\", not \"not on the Quark\". A photo in the trash, one no longer on disk, or one the account cannot read never makes a hash known.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Report which photo content hashes the account can already read",
+                "parameters": [
+                    {
+                        "description": "The hashes to ask about",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.knownHashesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.knownHashesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/photos/metadata": {
             "get": {
                 "security": [
@@ -17597,6 +17648,33 @@ const docTemplate = `{
             "properties": {
                 "relPath": {
                     "type": "string"
+                }
+            }
+        },
+        "v0_photos.knownHashesRequest": {
+            "type": "object",
+            "required": [
+                "hashes"
+            ],
+            "properties": {
+                "hashes": {
+                    "description": "Hashes are SHA-256 content hashes in lowercase hex, at most 1000.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "v0_photos.knownHashesResponse": {
+            "type": "object",
+            "properties": {
+                "known": {
+                    "description": "Known is the subset of the hashes asked about that the account can read.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

@@ -13,6 +13,7 @@ func (r *router) Routes() []*serverutil.Route {
 		rotatePhotoRoute,
 		copyPhotoRoute,
 		listDuplicatesRoute,
+		knownHashesRoute,
 	}
 }
 
@@ -40,4 +41,14 @@ type rotatePhotoRequest struct {
 	RelPath          string `json:"relPath"          binding:"required"`
 	Serial           string `json:"serial"`
 	RotationQuarters int64  `json:"rotationQuarters"` // 0–3; 0 deletes the record
+}
+
+type knownHashesRequest struct {
+	// Hashes are SHA-256 content hashes in lowercase hex, at most 1000.
+	Hashes []string `json:"hashes" binding:"required"`
+}
+
+type knownHashesResponse struct {
+	// Known is the subset of the hashes asked about that the account can read.
+	Known []string `json:"known"`
 }
