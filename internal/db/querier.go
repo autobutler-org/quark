@@ -544,6 +544,13 @@ type Querier interface {
 	ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error)
 	// ListPhotoTakenAt returns every capture date known, for the date-taken sort.
 	ListPhotoTakenAt(ctx context.Context) ([]ListPhotoTakenAtRow, error)
+	// ListPhotosByContentHash returns every place one content hash is stored, for
+	// a client asking which photos the Quark already holds (#4161). It takes one
+	// hash, not a list: an IN-list over a parameter has no form both engines
+	// accept, and on SQLite sqlc types a list over this nullable column
+	// differently from PostgreSQL's array, so a per-engine pair cannot share a
+	// signature (rule 15 in sql/queries/AGENTS.md).
+	ListPhotosByContentHash(ctx context.Context, contentHash sql.NullString) ([]ListPhotosByContentHashRow, error)
 	ListRootAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, error)
 	ListSettings(ctx context.Context) ([]Setting, error)
 	// ListStaleIndexedChildren names what directly in dir a rescan did not write.

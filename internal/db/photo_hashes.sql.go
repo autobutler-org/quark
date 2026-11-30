@@ -211,6 +211,47 @@ func (q *Queries) ListPhotoTakenAt(ctx context.Context) ([]ListPhotoTakenAtRow, 
 	return items, nil
 }
 
+const listPhotosByContentHash = `-- name: ListPhotosByContentHash :many
+SELECT device_serial, rel_path
+FROM photo_hashes
+WHERE content_hash = ?1
+ORDER BY id
+`
+
+type ListPhotosByContentHashRow struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// ListPhotosByContentHash returns every place one content hash is stored, for
+// a client asking which photos the Quark already holds (#4161). It takes one
+// hash, not a list: an IN-list over a parameter has no form both engines
+// accept, and on SQLite sqlc types a list over this nullable column
+// differently from PostgreSQL's array, so a per-engine pair cannot share a
+// signature (rule 15 in sql/queries/AGENTS.md).
+func (q *Queries) ListPhotosByContentHash(ctx context.Context, contentHash sql.NullString) ([]ListPhotosByContentHashRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPhotosByContentHash, contentHash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPhotosByContentHashRow
+	for rows.Next() {
+		var i ListPhotosByContentHashRow
+		if err := rows.Scan(&i.DeviceSerial, &i.RelPath); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setPhotoTakenAt = `-- name: SetPhotoTakenAt :exec
 UPDATE photo_hashes
 SET taken_at = ?1, taken_checked = TRUE

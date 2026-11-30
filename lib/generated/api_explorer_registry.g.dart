@@ -7256,6 +7256,41 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['PhotoIndexService.resume'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/known-hashes',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Report which photo content hashes the account can already read',
+    description: 'Takes up to 1000 SHA-256 content hashes, each 64 lowercase hex characters, and returns the ones stored for a photo the signed-in account can read, each once and in the order asked. A client backing up photos asks before uploading, so it can skip the ones the Quark holds. Only photos hashed so far are matched: a hash left out means "not known yet", not "not on the Quark". A photo in the trash, one no longer on disk, or one the account cannot read never makes a hash known.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The hashes to ask about',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["hashes"],"properties":{"hashes":{"description":"Hashes are SHA-256 content hashes in lowercase hex, at most 1000.","type":"array","items":{"type":"string"}}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"known":{"description":"Known is the subset of the hashes asked about that the account can read.","type":"array","items":{"type":"string"}}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/photos/metadata',
     inSwagger: true,
