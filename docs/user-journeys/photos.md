@@ -740,8 +740,9 @@ results (JN-PH-023).
 
 **Notes:**
 
-- With photos selected, **Slideshow** in the selection bar plays only the selection, in the grid's order.
-- **Slideshow** from the library, a category, search results and the photo viewer is #4358.
+- With photos selected, **Slideshow** in the selection bar plays only the selection, in the grid's order. A photo that is only on this phone plays from the phone.
+- **Slideshow** in the library, a category, and search results plays the photos that grid shows, in its order. On a phone it is in the Tools menu.
+- **Slideshow** in the photo viewer's menu starts at the photo that is open.
 - On a desktop, the arrow keys step, space pauses and Escape exits.
 - Videos are skipped. Photos show as their screen-sized preview (#4220); RAW shows as JPEG and HEIC as its stored
   preview, as in the viewer.

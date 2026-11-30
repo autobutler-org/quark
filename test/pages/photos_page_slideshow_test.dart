@@ -21,8 +21,14 @@ import '../support/tap_target_guidelines.dart' show setViewport;
 
 /// A Quark with four photos, one of them a video, and one album, "Trips",
 /// holding three of them.
-PhotosController _controller(Uint8List bytes) => PhotosController(
-  isWeb: true,
+PhotosController _controller(
+  Uint8List bytes, {
+  Set<String> favorites = const {},
+  bool web = true,
+}) => PhotosController(
+  isWeb: web,
+  searchDelay: Duration.zero,
+  loadDeviceAssets: () async => const [],
   listCache: PhotosListCache(),
   albumsCache: AlbumsCache(),
   activeHost: () => 'https://quark.local',
@@ -34,22 +40,28 @@ PhotosController _controller(Uint8List bytes) => PhotosController(
         PhotoSortField sort = PhotoSortField.added,
         PhotoSortOrder order = PhotoSortOrder.desc,
         String? q,
-      }) async => wire.PaginatedPhotosResponse(
-        photos: [
+      }) async {
+        final names = [
           for (final name in ['0.jpg', '1.jpg', '2.jpg', '3.mp4'])
-            wire.PhotoItem(
-              relPath: 'camera/$name',
-              fileName: name,
-              size: 1,
-              mtime: 0,
-              serial: 'sd1',
-            ),
-        ],
-        total: 4,
-        offset: 0,
-        limit: limit,
-      ),
-  listFavoriteKeys: () async => {},
+            if (q == null || q.isEmpty || name.contains(q)) name,
+        ];
+        return wire.PaginatedPhotosResponse(
+          photos: [
+            for (final name in names)
+              wire.PhotoItem(
+                relPath: 'camera/$name',
+                fileName: name,
+                size: 1,
+                mtime: 0,
+                serial: 'sd1',
+              ),
+          ],
+          total: names.length,
+          offset: 0,
+          limit: limit,
+        );
+      },
+  listFavoriteKeys: () async => favorites,
   listAlbums: ({bool tree = false}) async => [
     PhotoAlbum(
       id: 1,
@@ -122,9 +134,11 @@ void main() {
     WidgetTester tester, {
     String location = AppRoutes.photos,
     Size size = const Size(1280, 800),
+    Set<String> favorites = const {},
+    bool web = true,
   }) async {
     setViewport(tester, size);
-    final controller = _controller(png);
+    final controller = _controller(png, favorites: favorites, web: web);
     final router = GoRouter(
       initialLocation: location,
       routes: [
@@ -155,6 +169,12 @@ void main() {
             .photos)
       photo.id,
   ];
+
+  String? showing(WidgetTester tester) => tester
+      .widget<SlideshowPage>(find.byType(SlideshowPage))
+      .controller
+      .current
+      ?.id;
 
   Future<void> closeSlideshow(WidgetTester tester) async {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -204,10 +224,94 @@ void main() {
     await closeSlideshow(tester);
   });
 
-  testWidgets('the library has no Slideshow in its bar', (tester) async {
+  testWidgets('Slideshow in the library plays the photos loaded so far', (
+    tester,
+  ) async {
+    final controller = await pumpPage(tester);
+    final grid = [for (final photo in controller.photos) photo.id];
+
+    await tester.tap(find.byKey(const ValueKey('photos_slideshow')));
+    await settle(tester);
+
+    expect(playing(tester), [
+      for (final id in grid)
+        if (!id.endsWith('.mp4')) id,
+    ]);
+
+    await closeSlideshow(tester);
+  });
+
+  testWidgets('a phone plays the library from the Tools menu', (tester) async {
+    await pumpPage(tester, size: const Size(360, 640));
+
+    await tester.tap(find.byKey(const ValueKey('app_bar_bottom_menu')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('photos_menu_slideshow')));
+    await settle(tester);
+
+    expect(find.byType(SlideshowPage), findsOneWidget);
+    await closeSlideshow(tester);
+  });
+
+  testWidgets('Slideshow on search results plays only the matches', (
+    tester,
+  ) async {
     await pumpPage(tester);
 
-    expect(find.byKey(const ValueKey('photos_slideshow')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('photos_search')));
+    await settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('photos_search_field')),
+        matching: find.byType(TextField),
+      ),
+      '0.jpg',
+    );
+    await tester.pump();
+    await settle(tester);
+
+    await tester.tap(find.byKey(const ValueKey('photos_slideshow')));
+    await settle(tester);
+
+    expect(playing(tester), ['sd1:camera/0.jpg']);
+    await closeSlideshow(tester);
+  });
+
+  testWidgets('Slideshow on a category plays that category', (tester) async {
+    final controller = await pumpPage(
+      tester,
+      web: false,
+      favorites: {'sd1:camera/1.jpg'},
+    );
+    controller.selectCategory(PhotoCategory.favorites);
+    await settle(tester);
+
+    await tester.tap(find.byKey(const ValueKey('photos_slideshow')));
+    await settle(tester);
+
+    expect(playing(tester), ['sd1:camera/1.jpg']);
+    await closeSlideshow(tester);
+  });
+
+  testWidgets('Slideshow in the viewer starts at the open photo', (
+    tester,
+  ) async {
+    await pumpPage(tester);
+
+    await tester.tap(tile('camera/2.jpg'));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('image_viewer_more')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('image_viewer_more_slideshow')));
+    await settle(tester);
+
+    expect(showing(tester), 'sd1:camera/2.jpg');
+    expect(playing(tester), [
+      'sd1:camera/0.jpg',
+      'sd1:camera/1.jpg',
+      'sd1:camera/2.jpg',
+    ]);
+    await closeSlideshow(tester);
   });
 
   testWidgets('Slideshow on a selection plays only the selection, in the '

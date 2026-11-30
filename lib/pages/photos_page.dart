@@ -261,6 +261,7 @@ class PhotosPageState extends State<PhotosPage>
             // Videos sit in the grid too, so a swipe reaches them (#3428).
             videoAt: _controller.videoAt,
             playVideo: widget.playVideo,
+            onSlideshow: (index) => _playSlideshow(startIndex: index),
             // Only a user album offers "remove from this album" in the viewer;
             // the Quark fills system albums itself (#992).
             sourceAlbum: _demo || (album?.isSystemAlbum ?? true) ? null : album,
@@ -817,10 +818,14 @@ class PhotosPageState extends State<PhotosPage>
     );
   }
 
-  /// Plays the selection, or else the photos the grid shows, full screen
-  /// (#4179).
-  Future<void> _playSlideshow() =>
-      SlideshowPage.open(context, photos: _controller.slideshowPhotos);
+  /// Plays the selection, or else the photos the grid shows, full screen,
+  /// from [startIndex] in that list (#4179, #4358).
+  Future<void> _playSlideshow({int startIndex = 0}) => SlideshowPage.open(
+    context,
+    photos: _controller.slideshowPhotos,
+    startIndex: startIndex,
+    loadSlide: _controller.loadSlideshowSlide,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -914,10 +919,11 @@ class PhotosPageState extends State<PhotosPage>
                     onPressed: () => _addPhotosTo(album.toAlbumItem()),
                   )
                 : null;
-            // An album plays as a slideshow from its bar (#4179), or on a
-            // phone from the second row's tools; a selection plays from the
+            // Any grid with photos plays as a slideshow (#4179, #4358): the
+            // library, a category, search results, or an album. On a phone
+            // it sits in the second row's tools. A selection plays from the
             // selection bar.
-            final canSlideshow = album != null && photos.isNotEmpty;
+            final canSlideshow = photos.isNotEmpty;
             final slideshow = canSlideshow && !phone
                 ? QuarkBarIconButton(
                     key: const ValueKey('photos_slideshow'),

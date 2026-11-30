@@ -18,9 +18,10 @@ import '../theme/quark_tokens.dart';
 /// from album only where the grid shows an album; [removeFromAlbumLabel]
 /// words it, "Remove from favorites" in Favorites.
 ///
-/// [quarkOnlyDisabledReason] disables every action except Add to album, for a
-/// selection holding a photo only the phone has, and is the tooltip that says
-/// why. Every action is disabled at a count of zero.
+/// [quarkOnlyDisabledReason] disables every action except Add to album and
+/// Slideshow, for a selection holding a photo only the phone has, and is the
+/// tooltip that says why. Slideshow stays on, because a phone photo plays
+/// from the phone. Every action is disabled at a count of zero.
 ///
 /// At [collapseBelow] and narrower, only the count and Add to album stay in
 /// the row and the rest move into a menu labeled More.
@@ -107,7 +108,11 @@ class PhotoSelectionBar extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final tokens = QuarkTokens.of(context);
     final reason = quarkOnlyDisabledReason;
-    final enabled = selectedCount > 0 && reason == null;
+    // Slideshow plays a phone photo from the phone, so the reason that turns
+    // the Quark actions off leaves it on (#4358).
+    bool actionOn(String key) =>
+        selectedCount > 0 &&
+        (reason == null || key == 'photo_selection_slideshow');
 
     final actions =
         <({String key, IconData icon, String label, VoidCallback? onPressed})>[
@@ -236,14 +241,20 @@ class PhotoSelectionBar extends StatelessWidget {
                           icon: QuarkIcons.more_vert,
                           label: 'More',
                           keepLabel: true,
-                          tooltip: reason,
-                          enabled: enabled,
+                          tooltip: actions.any((action) => actionOn(action.key))
+                              ? null
+                              : reason,
+                          enabled: actions.any(
+                            (action) => actionOn(action.key),
+                          ),
                           menuChildren: [
                             for (final action in actions)
                               MenuItemButton(
                                 key: ValueKey(action.key),
                                 leadingIcon: Icon(action.icon),
-                                onPressed: action.onPressed,
+                                onPressed: actionOn(action.key)
+                                    ? action.onPressed
+                                    : null,
                                 child: Text(action.label),
                               ),
                           ],
@@ -253,9 +264,13 @@ class PhotoSelectionBar extends StatelessWidget {
                           QuarkBarIconButton(
                             key: ValueKey(action.key),
                             icon: action.icon,
-                            tooltip: reason ?? action.label,
+                            tooltip: actionOn(action.key)
+                                ? action.label
+                                : (reason ?? action.label),
                             destructive: action.key == 'photo_selection_delete',
-                            onPressed: enabled ? action.onPressed : null,
+                            onPressed: actionOn(action.key)
+                                ? action.onPressed
+                                : null,
                           ),
                     ],
                   ),

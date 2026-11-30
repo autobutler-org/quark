@@ -13,6 +13,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/controllers/slideshow_controller.dart';
 import 'package:quark/models/slideshow_photo.dart';
 import 'package:quark/services/album_service.dart';
 import 'package:quark/services/app_settings.dart';
@@ -719,6 +720,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           serial: photo.serial,
         ),
   ];
+
+  /// The bytes of one [slideshowPhotos] entry: a Quark preview, or the photo
+  /// this device holds when it has no Quark path (#4358).
+  Future<Uint8List?> loadSlideshowSlide(SlideshowPhoto photo) {
+    if (photo.relPath != null) return loadQuarkSlide(photo);
+    final asset = assetFor(photo.id);
+    if (asset == null) return Future<Uint8List?>.value();
+    return asset.originBytes;
+  }
 
   /// Whether the selection holds a photo only the phone has, which the
   /// actions that need a Quark cannot take (#4154).

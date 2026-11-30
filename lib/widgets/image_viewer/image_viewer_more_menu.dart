@@ -11,6 +11,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// exist for a photo on the Quark, which is when [relPath] is set. A HEIC
 /// photo there also offers "Download as JPEG" (#4188).
 ///
+/// [onSlideshow] adds Slideshow, including for a photo only this phone has.
+///
 /// Key prefix: `image_viewer_more_<action>` on each entry.
 @immutable
 class ImageViewerMoreMenu {
@@ -29,6 +31,7 @@ class ImageViewerMoreMenu {
     required this.onShare,
     required this.onDelete,
     this.onDownloadAsJpeg,
+    this.onSlideshow,
   });
 
   /// Whether to offer rotate and download, which a wide bar shows as buttons.
@@ -61,8 +64,13 @@ class ImageViewerMoreMenu {
   /// out, as for every other format.
   final VoidCallback? onDownloadAsJpeg;
 
+  /// Plays the list this viewer was opened from, starting at the photo on
+  /// screen. Null leaves Slideshow out.
+  final VoidCallback? onSlideshow;
+
   /// Whether the menu has anything to offer.
-  bool get isEmpty => !includeBarActions && relPath == null;
+  bool get isEmpty =>
+      !includeBarActions && relPath == null && onSlideshow == null;
 
   /// The menu's rows, in order.
   List<QuarkMenuEntry> get entries {
@@ -80,6 +88,7 @@ class ImageViewerMoreMenu {
     );
 
     return [
+      if (onSlideshow != null) entry('slideshow', 'Slideshow', onSlideshow),
       if (includeBarActions) ...[
         entry('rotate', 'Rotate 90° CW', onRotate),
         if (relPath != null) entry('download', 'Download', onDownload),
