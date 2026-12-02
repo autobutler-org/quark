@@ -33,6 +33,7 @@ void main() {
               bottom: PhotosBarBottom(
                 title: 'Library',
                 onDuplicates: () => taps.add('duplicates'),
+                onBackup: () => taps.add('backup'),
                 onExport: () => taps.add('export'),
                 onSlideshow: slideshow ? () => taps.add('slideshow') : null,
                 onPickLibrary: phoneTools ? () => taps.add('picker') : null,
@@ -86,6 +87,29 @@ void main() {
     await tester.tap(item);
     await tester.pumpAndSettle();
     expect(taps, ['duplicates']);
+  });
+
+  // #3569: the backup check is a labeled control at every width too.
+  testWidgets('Backup is a chip on a wide screen and a menu item on a phone', (
+    tester,
+  ) async {
+    var taps = await pump(tester, wideViewport);
+    final chip = find.byKey(const ValueKey('photos_backup'));
+    expect(
+      find.descendant(of: chip, matching: find.text('Backup')),
+      findsOneWidget,
+    );
+    await expectTapTargetGuidelines(tester);
+    await tester.tap(chip);
+    expect(taps, ['backup']);
+
+    taps = await pump(tester, narrowViewport);
+    expect(chip, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('app_bar_bottom_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('photos_menu_backup')));
+    await tester.pumpAndSettle();
+    expect(taps, ['backup']);
   });
 
   for (final size in const [narrowViewport, wideViewport]) {

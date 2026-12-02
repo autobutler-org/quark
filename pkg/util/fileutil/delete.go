@@ -151,6 +151,12 @@ func DeleteFiles(params DeleteFilesParams) (DeleteFilesResult, error) {
 			}); err != nil {
 				log.Printf("quark: delete cleanup: remove favorites for %q (serial=%q): %v", p, serial, err)
 			}
+			if err := database.Queries.DeletePhotoBackupUploadsUnder(ctx, db.DeletePhotoBackupUploadsUnderParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove backup records for %q (serial=%q): %v", p, serial, err)
+			}
 			if err := database.Queries.DeletePhotoRotationsUnder(ctx, db.DeletePhotoRotationsUnderParams{
 				DeviceSerial: serial,
 				RelPath:      key,

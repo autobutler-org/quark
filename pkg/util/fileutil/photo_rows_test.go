@@ -496,3 +496,113 @@ func TestDeleteFilesForgetsPhotoRotation(t *testing.T) {
 		t.Errorf("rotations (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %v, want %v", got, want)
 	}
 }
+
+// backupDevice registers a device for the account and records that it copied
+// the photos at paths on the device with serial.
+func backupDevice(t *testing.T, q db.Querier, userID int64, serial string, paths ...string) int64 {
+	t.Helper()
+	device, err := q.RegisterPhotoBackupDevice(context.Background(), db.RegisterPhotoBackupDeviceParams{
+		UserID: userID, ClientID: "device-3569", Platform: "ios",
+	})
+	if err != nil {
+		t.Fatalf("RegisterPhotoBackupDevice: %v", err)
+	}
+	for _, p := range paths {
+		if _, err := q.AddPhotoBackupUpload(context.Background(), db.AddPhotoBackupUploadParams{
+			BackupDeviceID: device.ID, DeviceSerial: serial, RelPath: p,
+		}); err != nil {
+			t.Fatalf("AddPhotoBackupUpload(%q): %v", p, err)
+		}
+	}
+	return device.ID
+}
+
+func backupCount(t *testing.T, q db.Querier, deviceID int64) int64 {
+	t.Helper()
+	count, err := q.CountPhotoBackupUploads(context.Background(), deviceID)
+	if err != nil {
+		t.Fatalf("CountPhotoBackupUploads: %v", err)
+	}
+	return count
+}
+
+// TestMoveFileCarriesBackupRecords: a photo a phone copied is still on the
+// Quark after it is renamed or its folder is moved, so its backup record
+// follows it to the new path (#3569).
+func TestMoveFileCarriesBackupRecords(t *testing.T) {
+	ctx := context.Background()
+	internal := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	registry := vfs.NewRegistry()
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, internal); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"a.jpg", "trip/c.jpg"} {
+		if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	device := backupDevice(t, q, photoOwner(t, q, "ann"), "", "a.jpg", "trip/c.jpg")
+
+	for _, m := range []struct{ oldPath, newPath string }{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
+		if _, err := MoveFile(MoveFileParams{
+			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+			OldFilePath: m.oldPath, NewFilePath: m.newPath,
+		}); err != nil {
+			t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
+		}
+	}
+	if got := backupCount(t, q, device); got != 2 {
+		t.Fatalf("records after the moves = %d, want 2", got)
+	}
+	// The records are at the new paths: dropping each new path drops one.
+	for _, p := range []string{"renamed.jpg", "2024/trip"} {
+		if err := q.DeletePhotoBackupUploadsUnder(ctx, db.DeletePhotoBackupUploadsUnderParams{RelPath: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := backupCount(t, q, device); got != 0 {
+		t.Errorf("records left at the old paths = %d, want 0", got)
+	}
+}
+
+// TestDeleteFilesForgetsBackupRecords: a deleted photo is no longer safely on
+// the Quark, so it stops counting toward what its device copied (#3569).
+func TestDeleteFilesForgetsBackupRecords(t *testing.T) {
+	const serial = "USB-3569"
+	mountPoint := t.TempDir()
+	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
+	paths := []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trips/d.jpg"}
+	for _, p := range paths {
+		full := filepath.Join(filesDir, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	device := backupDevice(t, q, photoOwner(t, q, "ann"), serial, paths...)
+
+	if _, err := DeleteFiles(DeleteFilesParams{
+		Registry:  usbRegistry(t, mountPoint, serial),
+		EventBus:  eventbus.New(),
+		Database:  database,
+		RootDir:   "/",
+		FilePaths: []string{"gone.jpg", "trip"},
+		Serial:    serial,
+	}); err != nil {
+		t.Fatalf("DeleteFiles: %v", err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for backupCount(t, q, device) != 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := backupCount(t, q, device); got != 2 {
+		t.Errorf("records after deleting gone.jpg and trip = %d, want 2 (keep.jpg, trips/d.jpg)", got)
+	}
+}

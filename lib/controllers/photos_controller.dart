@@ -23,6 +23,7 @@ import 'package:quark/services/favorites_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/client_thumbnails.dart';
 import 'package:quark/services/storage_service.dart';
+import 'package:quark/services/photo_backup_reporter.dart';
 import 'package:quark/services/upload_batch.dart';
 import 'package:quark/utils/album_link.dart' as link;
 import 'package:quark/utils/album_order.dart';
@@ -190,6 +191,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         })
         uploadFiles =
         FilesService.uploadFilesFromFormData,
+    Future<void> Function(List<String> relPaths, {String? serial})
+        recordBackup =
+        PhotoBackupReporter.recordUploads,
     Future<Uint8List?> Function(DropItemFile file) readDroppedFile =
         readDroppedFileBytes,
     Future<Uint8List?> Function(String name, Uint8List bytes) renderFromBytes =
@@ -251,6 +255,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _listDevices = listDevices,
        _countDevices = countDevices,
        _uploadFiles = uploadFiles,
+       _recordBackup = recordBackup,
        _readDroppedFile = readDroppedFile,
        _renderFromBytes = renderFromBytes,
        _renderDroppedFile = renderDroppedFile,
@@ -394,6 +399,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     bool keepBoth,
   })
   _uploadFiles;
+  final Future<void> Function(List<String> relPaths, {String? serial})
+  _recordBackup;
   final Future<Uint8List?> Function(DropItemFile file) _readDroppedFile;
   final Future<Uint8List?> Function(String name, Uint8List bytes)
   _renderFromBytes;
@@ -2198,15 +2205,29 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   }
 
   /// Uploads [files] to the library root and returns the files-relative path
-  /// each one landed at (#2240).
+  /// each one landed at (#2240). Whatever landed, in a batch that went
+  /// through or one the Quark refused partway, goes into this device's backup
+  /// record (#3569).
   Future<List<String>> _uploadToLibrary(
     List<http.MultipartFile> files, {
     String? serial,
-  }) {
-    // Photos come off cameras with names like IMG_0001.jpg, so clashes are
-    // routine and the file's name carries nothing the user chose. Rather
-    // than the Quark's 409 (#2016), the import asks for both to be kept.
-    return _uploadFiles('', files, serial: serial, keepBoth: true);
+  }) async {
+    try {
+      // Photos come off cameras with names like IMG_0001.jpg, so clashes are
+      // routine and the file's name carries nothing the user chose. Rather
+      // than the Quark's 409 (#2016), the import asks for both to be kept.
+      final paths = await _uploadFiles(
+        '',
+        files,
+        serial: serial,
+        keepBoth: true,
+      );
+      await _recordBackup(paths, serial: serial);
+      return paths;
+    } on UploadBatchFailure catch (e) {
+      await _recordBackup(e.landed, serial: serial);
+      rethrow;
+    }
   }
 
   /// Where the thumbnail of the Quark photo [id] is served, or null for a

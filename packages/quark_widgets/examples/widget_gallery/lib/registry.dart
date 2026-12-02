@@ -2439,6 +2439,43 @@ final List<GalleryEntry> registry = [
         SizedBox(height: 480, child: DuplicateGroupListDemo(log: log)),
   ),
   GalleryEntry(
+    name: 'BackupDeviceList',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      height: 520,
+      child: BackupDeviceList(
+        devices: [
+          BackupDeviceItem(
+            id: 'phone',
+            name: 'iPhone or iPad',
+            status: BackupDeviceStatus.newerOnDevice,
+            isThisDevice: true,
+            photoCount: 812,
+            lastCopiedAt: DateTime(2026, 11, 2),
+            newestPhotoAt: DateTime(2026, 11, 1),
+            libraryCount: 1240,
+            libraryCheckedAt: DateTime(2026, 12, 1),
+          ),
+          BackupDeviceItem(
+            id: 'tablet',
+            name: 'Android phone or tablet',
+            status: BackupDeviceStatus.stale,
+            photoCount: 96,
+            lastCopiedAt: DateTime(2026, 6, 14),
+          ),
+          BackupDeviceItem(
+            id: 'browser',
+            name: 'Web browser',
+            status: BackupDeviceStatus.cannotCheck,
+            photoCount: 14,
+            lastCopiedAt: DateTime(2026, 11, 28),
+          ),
+        ],
+        onForget: (id) => log('BackupDeviceList.onForget($id)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoIndexStatusPanel',
     group: 'Photos',
     build: (context, log) => PhotoIndexStatusPanel(

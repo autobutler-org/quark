@@ -16,6 +16,7 @@ type Querier interface {
 	// AddGroupMember puts an account in a group. Adding a member again changes
 	// nothing and reports no rows.
 	AddGroupMember(ctx context.Context, arg AddGroupMemberParams) (int64, error)
+	AddPhotoBackupUpload(ctx context.Context, arg AddPhotoBackupUploadParams) (int64, error)
 	AddPhotoToAlbum(ctx context.Context, arg AddPhotoToAlbumParams) (PhotoAlbumItem, error)
 	// Keeps a value already there: for the salt secret two instances may both try
 	// to create, and for the import of settings.json.
@@ -83,6 +84,7 @@ type Querier interface {
 	// CountOtherActiveAdmins counts the active admins other than one account, so a
 	// change to that account can tell whether it would leave the Quark with none.
 	CountOtherActiveAdmins(ctx context.Context, id int64) (int64, error)
+	CountPhotoBackupUploads(ctx context.Context, backupDeviceID int64) (int64, error)
 	// CountUserChatReactions is how many reactions one account has on a message.
 	CountUserChatReactions(ctx context.Context, arg CountUserChatReactionsParams) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
@@ -211,6 +213,10 @@ type Querier interface {
 	// DeletePendingUsers drops every account request, when the last admin deletes
 	// themselves and the Quark returns to setup.
 	DeletePendingUsers(ctx context.Context) error
+	DeletePhotoBackupDevice(ctx context.Context, arg DeletePhotoBackupDeviceParams) (int64, error)
+	// DeletePhotoBackupUploadsUnder drops the record of a deleted path, and of
+	// everything under it when the path is a folder, for every device.
+	DeletePhotoBackupUploadsUnder(ctx context.Context, arg DeletePhotoBackupUploadsUnderParams) error
 	// DeletePhotoFromAllAlbums drops every album row for the path, and for
 	// everything under it when the path is a folder. substr rather than LIKE, so a
 	// '%' or '_' in a file name is not a wildcard.
@@ -567,6 +573,7 @@ type Querier interface {
 	ListPathAccessOnAncestors(ctx context.Context, arg ListPathAccessOnAncestorsParams) ([]ListPathAccessOnAncestorsRow, error)
 	// The pending jobs, oldest first, for the dispatcher to pick from by lane.
 	ListPendingJobs(ctx context.Context) ([]ListPendingJobsRow, error)
+	ListPhotoBackupDevices(ctx context.Context, userID int64) ([]PhotoBackupDevice, error)
 	// ListPhotoHashStates reports what is stored for every photo, for the
 	// backfill to find what is missing.
 	ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error)
@@ -660,10 +667,19 @@ type Querier interface {
 	// case-insensitive and treats _ and % as wildcards, and "foo" must not match
 	// "foobar". The CAST gives sqlc a type for the parameter inside length().
 	MovePathAccessTree(ctx context.Context, arg MovePathAccessTreeParams) (int64, error)
+	// MovePhotoBackupUploads points the records at a moved file or folder. The
+	// count guard skips a row whose destination the same device already has, as
+	// in MoveFavorites; DeletePhotoBackupUploadsUnder on the old path clears
+	// those leftovers.
+	MovePhotoBackupUploads(ctx context.Context, arg MovePhotoBackupUploadsParams) error
 	// MovePhotoRotations points the rotations of a moved file or folder at its
 	// new path. The caller clears the destination with DeletePhotoRotationsUnder
 	// first, so no moved row collides with one already there.
 	MovePhotoRotations(ctx context.Context, arg MovePhotoRotationsParams) error
+	// NewestPhotoBackupTakenAt is the latest capture date among the photos a
+	// device copied, from the dates the library index read out of each photo. No
+	// row when none of them has a date yet.
+	NewestPhotoBackupTakenAt(ctx context.Context, backupDeviceID int64) (sql.NullTime, error)
 	// Only an active account can be promoted; anything else matches no row.
 	PromoteToAdmin(ctx context.Context, username string) (PromoteToAdminRow, error)
 	// Drops peers not seen since the cutoff, and every peer past the newest keep
@@ -679,6 +695,9 @@ type Querier interface {
 	// is load-bearing: without one, SQLite reads the ON of the upsert as a join
 	// constraint of the SELECT. The CAST gives sqlc a type for the heir's id.
 	ReassignOwnerRows(ctx context.Context, arg ReassignOwnerRowsParams) (int64, error)
+	// RegisterPhotoBackupDevice finds or makes the row for one of an account's
+	// devices (#3569). The platform follows what the device says now.
+	RegisterPhotoBackupDevice(ctx context.Context, arg RegisterPhotoBackupDeviceParams) (PhotoBackupDevice, error)
 	// RehashAuthKey replaces an auth key hash stored with bcrypt by the SHA-256
 	// one of the same key, once that key has verified against it (#2765). Only the
 	// hash that was verified matches, so a key changed in the meantime is never
@@ -744,6 +763,10 @@ type Querier interface {
 	// earlier grant to that group on that path carried.
 	SetGroupPathAccess(ctx context.Context, arg SetGroupPathAccessParams) error
 	SetMusicTrackAlbumKey(ctx context.Context, arg SetMusicTrackAlbumKeyParams) error
+	SetPhotoBackupLastUpload(ctx context.Context, arg SetPhotoBackupLastUploadParams) error
+	// SetPhotoBackupLibrary stores what a device said about its own photo
+	// library. All three are NULL for a device that cannot read it.
+	SetPhotoBackupLibrary(ctx context.Context, arg SetPhotoBackupLibraryParams) error
 	// SetPhotoMotionVideo records the size of the video embedded in a photo whose
 	// hashes are already stored, 0 for a photo holding none (#3502).
 	SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error
