@@ -199,9 +199,9 @@ func TestListDuplicates_Filtered(t *testing.T) {
 		{"private/c.jpg", "", "h1"},
 		{"shared/d.jpg", "", "h2"},
 		{"private/e.jpg", "", "h2"},
-		{"shared/n1.jpg", "0000000000000000", ""},
-		{"private/n2.jpg", "0000000000000000", ""},
-		{"shared/n3.jpg", "0000000000000001", ""},
+		{"shared/n1.jpg", "0f0f0f0f0f0f0f0f", ""},
+		{"private/n2.jpg", "0f0f0f0f0f0f0f0f", ""},
+		{"shared/n3.jpg", "0f0f0f0f0f0f0f0e", ""},
 	} {
 		if err := database.Queries.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{
 			RelPath:     row.path,

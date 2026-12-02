@@ -18,7 +18,8 @@ import (
 
 const (
 	// defaultDuplicateThreshold is the Hamming distance under which two dHashes
-	// count as near-duplicates.
+	// count as near-duplicates. Hashes of smooth photos get less of it: see
+	// nearDuplicateHex.
 	defaultDuplicateThreshold = 10
 	// maxDuplicateThreshold is the largest threshold a caller may ask for.
 	maxDuplicateThreshold = 20
@@ -51,6 +52,7 @@ type ListDuplicatesParams struct {
 	// Queries reads the stored content and perceptual hashes.
 	Queries db.Querier
 	// Threshold is the Hamming distance under which two dHashes are grouped.
+	// Two hashes with little signal in them must be closer still (#3520).
 	Threshold int
 	// Access drops the photos the caller cannot read from every group, and
 	// with them any group left with fewer than two.
@@ -82,7 +84,7 @@ func ParseDuplicateThreshold(raw string) int {
 // ListDuplicates groups the indexed photos that duplicate each other, each
 // photo in at most one group (#1666). Photos with a perceptual dHash are
 // clustered first by Hamming distance, identical files included, since they
-// share a dHash; a cluster whose photos all share one SHA-256 is "exact", any
+// share a dHash, and smooth photos held to a tighter distance (#3520); a cluster whose photos all share one SHA-256 is "exact", any
 // other "near". Photos with no dHash are then grouped by content hash alone.
 // Every exact group comes first, then the near groups, most similar first:
 // lowest [DuplicateGroup.MaxDistance] first. Groups otherwise sort by their
@@ -178,7 +180,7 @@ func ListDuplicates(params ListDuplicatesParams) (ListDuplicatesResult, error) {
 			if clustered[other.photo] {
 				continue
 			}
-			if d := HammingDistanceHex(seed.dhash, other.dhash); d >= 0 && d <= params.Threshold {
+			if nearDuplicateHex(seed.dhash, other.dhash, params.Threshold) {
 				members = append(members, other)
 			}
 		}
