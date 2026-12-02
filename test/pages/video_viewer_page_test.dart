@@ -7,15 +7,6 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 
 import '../support/fake_video_player_platform.dart';
 
-/// A fake player that records where it was told to seek.
-class _SeekRecordingPlatform extends FakeVideoPlayerPlatform {
-  final seeks = <Duration>[];
-
-  @override
-  Future<void> seekTo(int playerId, Duration position) async =>
-      seeks.add(position);
-}
-
 /// #2002: a video opened straight from its URL on web showed its first frame
 /// and then buffered forever. The page called play() with no user gesture
 /// behind it, the browser rejected it, and the controller went erroneous:
@@ -86,7 +77,7 @@ void main() {
   testWidgets('opening a video with a stored position seeks there', (
     tester,
   ) async {
-    final platform = _SeekRecordingPlatform();
+    final platform = FakeVideoPlayerPlatform();
     VideoPlayerPlatform.instance = platform;
     final loaded = <(String, String?)>[];
 
@@ -119,7 +110,7 @@ void main() {
   testWidgets('a watched video offers Mark as unwatched, which calls through', (
     tester,
   ) async {
-    final platform = _SeekRecordingPlatform();
+    final platform = FakeVideoPlayerPlatform();
     VideoPlayerPlatform.instance = platform;
     final watchedCalls = <bool>[];
 

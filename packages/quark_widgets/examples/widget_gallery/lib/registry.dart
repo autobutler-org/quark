@@ -2203,15 +2203,19 @@ final List<GalleryEntry> registry = [
       color: const Color(0xFF7C8AA0),
       alignment: Alignment.topLeft,
       padding: const EdgeInsets.all(4),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: const Wrap(
         spacing: 12,
+        runSpacing: 12,
         children: [
-          // The thumbnail chip, then the viewer badge loading and ready.
+          // The thumbnail chip, then the viewer badge loading, ready, and
+          // disabled for a live video that cannot play.
           LiveBadge(),
           LiveBadge(ready: false),
           LiveBadge(ready: true),
+          LiveBadge(
+            ready: false,
+            unavailableMessage: "This browser can't play this Live Photo.",
+          ),
         ],
       ),
     ),

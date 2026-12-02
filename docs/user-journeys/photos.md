@@ -52,6 +52,14 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 - Full-resolution image opens in the image viewer.
 - User can pan and zoom.
 - Navigating back returns to the photos grid.
+- A Live Photo shows a LIVE badge. Pressing and holding the photo, or resting a mouse on the badge, plays its
+  motion once with sound, faded in over the still in the same place and orientation, then settles back on the
+  still. Letting go or moving off early fades back to the still. It never loops.
+- Stepping onto a Live Photo from another photo plays the last moment of its motion once, muted. With reduced
+  motion on, it does not.
+- When the motion cannot be played (for example an iPhone's HEVC video in a browser that cannot decode it), the
+  badge is disabled and its tooltip says so; pressing and holding does nothing.
+- In the grid a Live Photo only carries the LIVE badge; nothing plays there.
 
 ---
 
