@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,18 +48,13 @@ func hashFile(absPath string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func mimeForPath(path string) string {
-	t := mime.TypeByExtension(filepath.Ext(path))
-	return t
-}
-
 func (v *LocalVFS) infoFromStat(relPath string, absPath string, fi os.FileInfo) (FileInfo, error) {
 	info := FileInfo{
 		Name:      fi.Name(),
 		Path:      relPath,
 		Size:      fi.Size(),
 		IsDir:     fi.IsDir(),
-		MimeType:  mimeForPath(absPath),
+		MimeType:  MimeTypeForName(fi.Name()),
 		ModTime:   fi.ModTime(),
 		Namespace: v.namespaceID,
 	}

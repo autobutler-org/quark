@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -687,15 +689,54 @@ func TestDetermineFileTypeFromPath(t *testing.T) {
 	}
 }
 
-func TestIsRawImageExtension(t *testing.T) {
-	rawExts := []string{".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2"}
-	for _, ext := range rawExts {
-		if !IsRawImageExtension(ext) {
-			t.Errorf("IsRawImageExtension(%q) = false; want true", ext)
+// TestRawImageExtensions walks the one RAW list (#4200): every extension, in
+// either case, is an image, is RAW, and has an image/ MIME type. Three lists
+// used to disagree, so a .raf was an image with no image/ type and Photos
+// left it out.
+func TestRawImageExtensions(t *testing.T) {
+	want := []string{
+		".raw", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".orf", ".rw2", ".pef", ".dng",
+		".raf", ".rwl", ".x3f", ".3fr", ".iiq", ".erf", ".mrw", ".srw", ".kdc", ".dcr", ".mos",
+	}
+	slices.Sort(want)
+	if got := RawImageExtensions(); !slices.Equal(got, want) {
+		t.Fatalf("RawImageExtensions() = %v; want %v", got, want)
+	}
+	for _, lower := range RawImageExtensions() {
+		for _, ext := range []string{lower, strings.ToUpper(lower)} {
+			if got := DetermineFileTypeFromPath("photo" + ext); got != FileTypeImage {
+				t.Errorf("DetermineFileTypeFromPath(photo%s) = %s; want %s", ext, got, FileTypeImage)
+			}
+			if !IsRawImageExtension(ext) {
+				t.Errorf("IsRawImageExtension(%q) = false; want true", ext)
+			}
+			if got := ImageMIMETypeFromExtension(ext); !strings.HasPrefix(got, "image/") {
+				t.Errorf("ImageMIMETypeFromExtension(%q) = %q; want an image/ type", ext, got)
+			}
 		}
 	}
-	notRaw := []string{".jpg", ".png", ".heic", ".mp4", ".pdf", ""}
-	for _, ext := range notRaw {
+}
+
+// TestRasterImageExtensions: the other image list is images that are not RAW,
+// JPEG XL among them.
+func TestRasterImageExtensions(t *testing.T) {
+	if !slices.Contains(RasterImageExtensions(), ".jxl") {
+		t.Errorf("RasterImageExtensions() = %v; want .jxl in it", RasterImageExtensions())
+	}
+	for _, lower := range RasterImageExtensions() {
+		for _, ext := range []string{lower, strings.ToUpper(lower)} {
+			if got := DetermineFileTypeFromPath("photo" + ext); got != FileTypeImage {
+				t.Errorf("DetermineFileTypeFromPath(photo%s) = %s; want %s", ext, got, FileTypeImage)
+			}
+			if IsRawImageExtension(ext) {
+				t.Errorf("IsRawImageExtension(%q) = true; want false", ext)
+			}
+			if got := ImageMIMETypeFromExtension(ext); !strings.HasPrefix(got, "image/") {
+				t.Errorf("ImageMIMETypeFromExtension(%q) = %q; want an image/ type", ext, got)
+			}
+		}
+	}
+	for _, ext := range []string{".svg", ".mp4", ".pdf", ""} {
 		if IsRawImageExtension(ext) {
 			t.Errorf("IsRawImageExtension(%q) = true; want false", ext)
 		}
@@ -715,6 +756,23 @@ func TestImageMIMEType_RawFormats(t *testing.T) {
 		{".orf", "image/x-olympus-orf"},
 		{".rw2", "image/x-panasonic-rw2"},
 		{".raw", "image/x-raw"},
+		{".raf", "image/x-fuji-raf"},
+		{".pef", "image/x-pentax-pef"},
+		{".nrw", "image/x-nikon-nrw"},
+		{".srf", "image/x-sony-srf"},
+		{".sr2", "image/x-sony-sr2"},
+		{".x3f", "image/x-sigma-x3f"},
+		{".mrw", "image/x-minolta-mrw"},
+		{".srw", "image/x-samsung-srw"},
+		{".kdc", "image/x-kodak-kdc"},
+		{".dcr", "image/x-kodak-dcr"},
+		{".3fr", "image/x-hasselblad-3fr"},
+		{".erf", "image/x-epson-erf"},
+		{".mos", "image/x-leaf-mos"},
+		{".iiq", "image/x-phaseone-iiq"},
+		{".rwl", "image/x-leica-rwl"},
+		{".jxl", "image/jxl"},
+		{"JXL", "image/jxl"},
 	}
 	for _, tt := range tests {
 		got := ImageMIMETypeFromExtension(tt.ext)

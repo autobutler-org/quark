@@ -31,6 +31,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// `photo_thumbnail_unreadable`, `photo_thumbnail_loadFailed`). A busy Quark
 /// keeps the gray box while its retries last, and so does a photo whose
 /// backfill is still rendering.
+/// A format in [undecodedImageExtensions] is not asked for at all: its tile
+/// is `photo_thumbnail_unsupportedFormat` from the start (#4200).
 ///
 /// The picture is excluded from semantics: the photo tile around it is the
 /// button a screen reader names, and an unlabeled image inside it would only
@@ -102,6 +104,11 @@ class PhotoThumbnail extends StatelessWidget {
               ),
             ),
           );
+      // The Quark decodes no AVIF or JPEG XL, so there is no thumbnail to ask
+      // for (#4200).
+      if (undecodedImageExtensions.contains(fileExtension(name))) {
+        return unavailable(context, ThumbnailIssue.unsupportedFormat);
+      }
       // Each generation is a new element: a failed load is not cached, so the
       // element after a backfill loads afresh under the same cache key.
       Widget thumbnail(

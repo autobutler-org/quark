@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:video_player/video_player.dart';
 
@@ -11,6 +12,10 @@ import 'package:video_player/video_player.dart';
 /// A double-tap on the still reports where its second tap went down, in the
 /// zoom's own viewport coordinates, through [onDoubleTapDown], then fires
 /// [onDoubleTap]: the caller zooms around that point (#3358).
+///
+/// Bytes that will not decode, a JPEG XL among them, show
+/// [Errors.photoUnshowable] under a broken-image glyph, keyed
+/// `current_photo_unshowable` (#4200).
 class CurrentPhoto extends StatelessWidget {
   final Uint8List bytes;
   final Animation<double> rotation;
@@ -83,10 +88,25 @@ class CurrentPhoto extends StatelessWidget {
               // Keep the downscaled frame on screen while the full-resolution
               // one decodes, so starting a pinch doesn't blank the photo.
               gaplessPlayback: true,
-              errorBuilder: (context, error, stack) => const Icon(
-                QuarkIcons.broken_image,
-                size: 64,
-                color: Colors.white54,
+              errorBuilder: (context, error, stack) => const Padding(
+                key: ValueKey('current_photo_unshowable'),
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      QuarkIcons.broken_image,
+                      size: 64,
+                      color: Colors.white54,
+                    ),
+                    SizedBox(height: 16),
+                    Text(
+                      Errors.photoUnshowable,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

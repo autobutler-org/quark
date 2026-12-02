@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -36,62 +38,91 @@ const (
 	FileTypeCode      FileType = "code"
 )
 
-func ImageMIMETypeFromExtension(extension string) string {
-	normalizedExt := strings.TrimSpace(strings.ToLower(extension))
-	if normalizedExt == "" {
-		return "application/octet-stream"
-	}
-	if !strings.HasPrefix(normalizedExt, ".") {
-		normalizedExt = "." + normalizedExt
-	}
-
-	switch normalizedExt {
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".png":
-		return "image/png"
-	case ".gif":
-		return "image/gif"
-	case ".webp":
-		return "image/webp"
-	case ".svg":
-		return "image/svg+xml"
-	case ".bmp":
-		return "image/bmp"
-	case ".tiff", ".tif":
-		return "image/tiff"
-	case ".heic", ".heif":
-		return "image/heic"
-	case ".avif":
-		return "image/avif"
-	case ".cr2":
-		return "image/x-canon-cr2"
-	case ".cr3":
-		return "image/x-canon-cr3"
-	case ".nef":
-		return "image/x-nikon-nef"
-	case ".arw":
-		return "image/x-sony-arw"
-	case ".dng":
-		return "image/x-adobe-dng"
-	case ".orf":
-		return "image/x-olympus-orf"
-	case ".rw2":
-		return "image/x-panasonic-rw2"
-	case ".raw":
-		return "image/x-raw"
-	default:
-		return "application/octet-stream"
-	}
+// rawImageMIMETypes is the one list of camera RAW extensions, each with its
+// MIME type: the shared-mime-info name where there is one. DetermineFileTypeFromPath,
+// IsRawImageExtension and ImageMIMETypeFromExtension all read it, so a RAW
+// format cannot be an image to one of them and unknown to another (#4200).
+var rawImageMIMETypes = map[string]string{
+	".raw": "image/x-raw",
+	".cr2": "image/x-canon-cr2",
+	".cr3": "image/x-canon-cr3",
+	".nef": "image/x-nikon-nef",
+	".nrw": "image/x-nikon-nrw",
+	".arw": "image/x-sony-arw",
+	".srf": "image/x-sony-srf",
+	".sr2": "image/x-sony-sr2",
+	".orf": "image/x-olympus-orf",
+	".rw2": "image/x-panasonic-rw2",
+	".pef": "image/x-pentax-pef",
+	".dng": "image/x-adobe-dng",
+	".raf": "image/x-fuji-raf",
+	".rwl": "image/x-leica-rwl",
+	".x3f": "image/x-sigma-x3f",
+	".3fr": "image/x-hasselblad-3fr",
+	".iiq": "image/x-phaseone-iiq",
+	".erf": "image/x-epson-erf",
+	".mrw": "image/x-minolta-mrw",
+	".srw": "image/x-samsung-srw",
+	".kdc": "image/x-kodak-kdc",
+	".dcr": "image/x-kodak-dcr",
+	".mos": "image/x-leaf-mos",
 }
 
-func IsRawImageExtension(extension string) bool {
-	switch strings.TrimSpace(strings.ToLower(extension)) {
-	case ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2":
-		return true
-	default:
-		return false
+// rasterImageMIMETypes is every other raster image extension, each with its
+// MIME type. SVG is not here: it is XML, and has a file type of its own.
+var rasterImageMIMETypes = map[string]string{
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".png":  "image/png",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".bmp":  "image/bmp",
+	".tiff": "image/tiff",
+	".tif":  "image/tiff",
+	".heic": "image/heic",
+	".heif": "image/heic",
+	".avif": "image/avif",
+	".jxl":  "image/jxl",
+}
+
+// RawImageExtensions returns every camera RAW extension, lowercase with its
+// dot, sorted.
+func RawImageExtensions() []string {
+	return slices.Sorted(maps.Keys(rawImageMIMETypes))
+}
+
+// RasterImageExtensions returns every raster image extension that is not
+// camera RAW, lowercase with its dot, sorted. With RawImageExtensions it is
+// everything DetermineFileTypeFromPath calls an image.
+func RasterImageExtensions() []string {
+	return slices.Sorted(maps.Keys(rasterImageMIMETypes))
+}
+
+// ImageMIMETypeFromExtension returns the image/ MIME type of an image
+// extension, with or without its dot and in any case, or
+// application/octet-stream for anything else.
+func ImageMIMETypeFromExtension(extension string) string {
+	normalizedExt := strings.TrimSpace(strings.ToLower(extension))
+	if normalizedExt != "" && !strings.HasPrefix(normalizedExt, ".") {
+		normalizedExt = "." + normalizedExt
 	}
+	if normalizedExt == ".svg" {
+		return "image/svg+xml"
+	}
+	if mimeType, ok := rasterImageMIMETypes[normalizedExt]; ok {
+		return mimeType
+	}
+	if mimeType, ok := rawImageMIMETypes[normalizedExt]; ok {
+		return mimeType
+	}
+	return "application/octet-stream"
+}
+
+// IsRawImageExtension reports whether an extension, dot included and in any
+// case, is a camera RAW format.
+func IsRawImageExtension(extension string) bool {
+	_, ok := rawImageMIMETypes[strings.TrimSpace(strings.ToLower(extension))]
+	return ok
 }
 
 func AudioMIMETypeFromExtension(extension string) string {
@@ -132,6 +163,9 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 	}
 
 	ext := strings.ToLower(filepath.Ext(filePath))
+	if IsRawImageExtension(ext) || rasterImageMIMETypes[ext] != "" {
+		return FileTypeImage
+	}
 	switch ext {
 	case ".pdf":
 		return FileTypePDF
@@ -142,11 +176,6 @@ func DetermineFileTypeFromPath(filePath string) FileType {
 	// gets its own type rather than reaching those paths and failing (#1806).
 	case ".svg":
 		return FileTypeSvg
-	case ".png", ".jpg", ".jpeg", ".gif", ".heic", ".heif", ".webp", ".bmp", ".tiff", ".tif", ".avif",
-		// Raw camera formats
-		".raw", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".srf", ".sr2",
-		".orf", ".rw2", ".pef", ".dng", ".raf", ".rwl", ".x3f":
-		return FileTypeImage
 	case ".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".wma", ".opus":
 		return FileTypeAudio
 	case ".mp4", ".m4v", ".webm", ".ogv", ".avi", ".mov", ".mkv", ".wmv", ".flv", ".3gp", ".3g2", ".mpeg", ".mpg", ".ts":

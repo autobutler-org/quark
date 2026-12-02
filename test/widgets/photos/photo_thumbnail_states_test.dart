@@ -97,6 +97,44 @@ void main() {
     });
   }
 
+  /// #4200: a JPEG XL is a photo the Quark cannot picture. Its tile says so
+  /// from the start and asks for no thumbnail.
+  for (final name in ['a.jxl', 'A.JXL', 'a.avif']) {
+    testWidgets('$name says its format has no preview', (tester) async {
+      final handle = tester.ensureSemantics();
+      final store = _endpoint(500);
+      ThumbnailCacheManager.instance = store;
+      await tester.pumpWidget(
+        _tile(
+          PhotoThumbnail(
+            url: Uri.parse('https://quark.test/t/$name'),
+            path: 'photos/$name',
+            backfill: ThumbnailBackfill(
+              probe: (path, {serial}) =>
+                  fail('asked the Quark about a format it cannot picture'),
+            ),
+          ),
+        ),
+      );
+      await _flush(tester);
+
+      expect(_shownIssue(), ThumbnailIssue.unsupportedFormat);
+      expect(
+        find.bySemanticsLabel(
+          Errors.thumbnailUnavailable(
+            ThumbnailIssue.unsupportedFormat,
+            isVideo: false,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(store.fetched, isEmpty);
+      handle.dispose();
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('a failed request is not mistaken for a damaged file', () {
     expect(
       PhotoThumbnail.issueFor(ClientException('connection reset')),

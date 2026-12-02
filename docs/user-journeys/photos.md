@@ -349,7 +349,13 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 
 **Notes:**
 
-- Photos are recognized by extension, raw camera formats included. SVG and video files are not photos here.
+- Photos are recognized by extension: JPEG, PNG, GIF, WebP, HEIC and HEIF, TIFF, BMP, AVIF, JPEG XL (`.jxl`), and
+  every camera RAW format in `rawImageMIMETypes` in `pkg/util/storageutil/storageutil.go` (#4200): `.raw`, `.cr2`,
+  `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.orf`, `.rw2`, `.pef`, `.dng`, `.raf`, `.rwl`, `.x3f`, `.3fr`,
+  `.iiq`, `.erf`, `.mrw`, `.srw`, `.kdc`, `.dcr` and `.mos`. SVG and video files are not photos here.
+- Nothing decodes AVIF or JPEG XL yet (#4201). Such a photo is still listed: its tile reads **No preview on this
+  device**, and the viewer shows it where the platform can and otherwise says **This photo can't be shown here. You
+  can still download it.**
 
 ---
 
