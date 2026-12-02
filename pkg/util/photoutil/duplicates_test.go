@@ -85,6 +85,47 @@ func TestListDuplicates_EachPhotoOnce(t *testing.T) {
 	}
 }
 
+// TestListDuplicates_LowSignalHashes: a dHash that is nearly all one bit
+// says little about its photo, so two of them group only when closer than
+// the threshold by the share of signal they have (#3520). At 10, a pair with
+// 16 signal bits between them groups at 5 apart and not at 6, whichever bit
+// is the common one, and a pair with 32 or more gets the whole threshold.
+func TestListDuplicates_LowSignalHashes(t *testing.T) {
+	database := dbtest.NewDB(t)
+	seedHashes(t, database.Queries, []hashRow{
+		// 8 signal bits each, 6 apart.
+		{"", "far/a.jpg", "00000000000000ff", "h1"},
+		{"", "far/b.jpg", "0000000000000ff8", "h2"},
+		// The same pair with every bit flipped.
+		{"", "far-ones/a.jpg", "ffffffffffffff00", "h3"},
+		{"", "far-ones/b.jpg", "fffffffffffff007", "h4"},
+		// 8 and 7 signal bits, 5 apart: 15 of 32 is a threshold of 4.
+		{"", "edge/a.jpg", "0000ff0000000000", "h5"},
+		{"", "edge/b.jpg", "0003f80000000000", "h6"},
+		// 8 signal bits each, 4 apart.
+		{"", "close/a.jpg", "00ff000000000000", "h7"},
+		{"", "close/b.jpg", "03fc000000000000", "h8"},
+		// No signal at all: only an equal hash matches.
+		{"", "flat/a.jpg", "0000000000000000", "h9"},
+		{"", "flat/b.jpg", "0000000000000000", "h10"},
+		{"", "flat/speck.jpg", "0000000100000000", "h11"},
+		// 16 signal bits each, 10 apart: the whole threshold.
+		{"", "full/a.jpg", "00000000ffff0000", "h12"},
+		{"", "full/b.jpg", "00000007fff80000", "h13"},
+	})
+	params := photoutil.ListDuplicatesParams{
+		Ctx: context.Background(), Queries: database.Queries, Threshold: 10, Access: systemAccess(t),
+	}
+	want := []string{
+		"near: |flat/a.jpg |flat/b.jpg",
+		"near: |close/a.jpg |close/b.jpg",
+		"near: |full/a.jpg |full/b.jpg",
+	}
+	if got := listGroups(t, params); !reflect.DeepEqual(got, want) {
+		t.Fatalf("groups = %q, want %q", got, want)
+	}
+}
+
 // TestListDuplicates_Order: exact groups come first, then near groups by their
 // largest pairwise dHash distance, lowest first, whatever their paths say. A
 // tie falls back to the first photo. The distance is pairwise, not from the
@@ -92,15 +133,15 @@ func TestListDuplicates_EachPhotoOnce(t *testing.T) {
 func TestListDuplicates_Order(t *testing.T) {
 	database := dbtest.NewDB(t)
 	seedHashes(t, database.Queries, []hashRow{
-		{"", "a/1.jpg", "0000000000000000", "a1"},
-		{"", "a/2.jpg", "0000000000000003", "a2"},
-		{"", "a/3.jpg", "000000000000000c", "a3"},
-		{"", "b/1.jpg", "ff00000000000000", "b1"},
-		{"", "b/2.jpg", "ff00000000000001", "b2"},
-		{"", "c/1.jpg", "00ff000000000000", "c1"},
-		{"", "c/2.jpg", "00ff000000000001", "c2"},
-		{"", "d/1.jpg", "f0f0000000000000", "d1"},
-		{"", "d/2.jpg", "f0f0000000000007", "d2"},
+		{"", "a/1.jpg", "0f0f0f0f00000000", "a1"},
+		{"", "a/2.jpg", "0f0f0f0f00000003", "a2"},
+		{"", "a/3.jpg", "0f0f0f0f0000000c", "a3"},
+		{"", "b/1.jpg", "ff00ff0000000000", "b1"},
+		{"", "b/2.jpg", "ff00ff0000000001", "b2"},
+		{"", "c/1.jpg", "00ff00ff00000000", "c1"},
+		{"", "c/2.jpg", "00ff00ff00000001", "c2"},
+		{"", "d/1.jpg", "f0f0f0f000000000", "d1"},
+		{"", "d/2.jpg", "f0f0f0f000000007", "d2"},
 		{"", "z/1.jpg", "f0f0f0f0f0f0f0f0", "z"},
 		{"", "z/2.jpg", "f0f0f0f0f0f0f0f0", "z"},
 		{"", "raw/1.cr2", "", "r"},

@@ -30,7 +30,8 @@ const (
 // full-resolution decode costs its pixels in time, not memory.
 //
 // The result is an 8-byte (64-bit) value. Two images with a Hamming distance
-// <= 10 are considered near-duplicates in practice.
+// <= 10 are considered near-duplicates in practice, and closer than that
+// when the hashes carry little signal: see nearDuplicateHex.
 func DHash(img image.Image) uint64 {
 	return dHashGrid(lumaGrid(img, 1))
 }
@@ -90,6 +91,38 @@ func HammingDistanceHex(a, b string) int {
 		return -1
 	}
 	return HammingDistance(da, db)
+}
+
+// fullSignalBits is the signal two dHashes need between them for the whole
+// duplicate threshold to apply: half the bits of one hash.
+const fullSignalBits = 32
+
+// signalBits is how many bits of a dHash say something about its picture:
+// the bits in the minority. A smooth photo, a fogged sky or a plain wall,
+// has almost no left-to-right luma change, so nearly every bit is the same
+// tie and only the few cells with structure in them can ever differ.
+func signalBits(h uint64) int {
+	ones := bits.OnesCount64(h)
+	return min(ones, 64-ones)
+}
+
+// nearDuplicateHex reports whether two hex dHashes are within threshold of
+// each other. The threshold is for hashes with detail in them. A pair with
+// fewer than fullSignalBits of signal between them gets that fraction of it,
+// since two different smooth photos can only differ in their few signal bits
+// (#3520): at the default of 10, hashes with 8 and 10 signal bits group at 5
+// apart and not at 6. Equal hashes always match; a malformed one never does.
+func nearDuplicateHex(a, b string, threshold int) bool {
+	ha, err := hexToUint64(a)
+	if err != nil {
+		return false
+	}
+	hb, err := hexToUint64(b)
+	if err != nil {
+		return false
+	}
+	signal := min(signalBits(ha)+signalBits(hb), fullSignalBits)
+	return HammingDistance(ha, hb)*fullSignalBits <= threshold*signal
 }
 
 func hexToUint64(s string) (uint64, error) {

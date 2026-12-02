@@ -48,6 +48,8 @@ type safetyScene struct {
 	hillPhase float64
 	// subjectX places a dark upright subject; negative leaves it out.
 	subjectX float64
+	// smooth leaves the clouds out: a clear sky, with no texture in it.
+	smooth bool
 }
 
 // sunset is the palette every scene shares: a hard negative is a photo
@@ -61,7 +63,10 @@ func (s safetyScene) render(w, h int) *image.RGBA {
 		fy := float64(y) / float64(h)
 		for x := range w {
 			fx := float64(x) / float64(w)
-			cloud := (cloudNoise(s.clouds, fx, fy) - 0.5) * 120
+			cloud := 0.0
+			if !s.smooth {
+				cloud = (cloudNoise(s.clouds, fx, fy) - 0.5) * 120
+			}
 			c := color.RGBA{
 				R: clamp8(lerp(sunsetTop.R, sunsetBottom.R, fy) + cloud),
 				G: clamp8(lerp(sunsetTop.G, sunsetBottom.G, fy) + cloud),
@@ -513,6 +518,39 @@ func TestDuplicatesSafety_Corpus(t *testing.T) {
 			t.Fatalf("false groups = %q, want none", got)
 		}
 	})
+}
+
+// TestDuplicatesSafety_SmoothScenes: a clear sky has no texture, so its dHash
+// is mostly ties and two different photos of one composition, the sun moved
+// or the hills shifted, hash 6 to 9 bits apart, under the threshold of 10
+// (#3520). They are not grouped, while a recompressed and a resized copy of
+// one of them, 1 to 3 bits apart, still are.
+func TestDuplicatesSafety_SmoothScenes(t *testing.T) {
+	clear := func(sunX, hillPhase float64) safetyScene {
+		return safetyScene{sunX: sunX, hillPhase: hillPhase, subjectX: -1, smooth: true}
+	}
+	original := clear(0.3, 0)
+	lib := newSafetyLibrary(t, map[string]map[string][]byte{"": {
+		"clear/sun-left.jpg":       encodeJPEG(t, original.render(320, 240), 90),
+		"clear/sun-left-q40.jpg":   encodeJPEG(t, original.render(320, 240), 40),
+		"clear/sun-left-small.png": encodePNG(t, original.render(97, 73)),
+		"clear/sun-middle.jpg":     encodeJPEG(t, clear(0.5, 0).render(320, 240), 90),
+		"clear/sun-right.jpg":      encodeJPEG(t, clear(0.7, 0).render(320, 240), 90),
+		"clear/hills-2.jpg":        encodeJPEG(t, clear(0.3, 2).render(320, 240), 90),
+		"clear/hills-4.jpg":        encodeJPEG(t, clear(0.3, 4).render(320, 240), 90),
+	}})
+
+	for _, p := range []string{"sun-middle", "sun-right", "hills-2", "hills-4"} {
+		d := lib.distance(t, "|clear/sun-left.jpg", "|clear/"+p+".jpg")
+		if d > photoutil.ParseDuplicateThreshold("") {
+			t.Fatalf("%s is %d from the original: no longer a pair the bare threshold groups", p, d)
+		}
+	}
+	got := groupStrings(lib.groups(t))
+	want := []string{"near: |clear/sun-left-q40.jpg |clear/sun-left-small.png |clear/sun-left.jpg"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("groups = %q, want %q", got, want)
+	}
 }
 
 // TestDuplicatesSafety_ThresholdBoundary pins the near-duplicate threshold of
