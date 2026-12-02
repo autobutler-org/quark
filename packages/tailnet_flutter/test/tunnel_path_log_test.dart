@@ -56,6 +56,62 @@ void main() {
     );
   });
 
+  test('summarizes path, pings and the phone NAT in one line', () {
+    final peerStatus = {
+      'quark': {'path': 'relay', 'relayRegion': 'nyc'},
+      'network': {
+        'udp': true,
+        'mappingVariesByDestination': 'yes',
+        'upnp': 'no',
+        'natpmp': 'no',
+        'pcp': 'unknown',
+        'preferredRelayLatencyMs': 18.2,
+      },
+    };
+    final ping = {
+      'tunnel': {
+        'sent': 3,
+        'received': 3,
+        'minMs': 41.2,
+        'avgMs': 44.5,
+        'path': 'relay (nyc)',
+      },
+      'tcp': {'sent': 3, 'received': 2, 'minMs': 43.1, 'avgMs': 47.5},
+    };
+    expect(
+      TunnelPathLog.summary(peerStatus, ping),
+      'summary: path relay (nyc); '
+      'tunnel ping 3/3 min 41.2 avg 44.5 ms via relay (nyc); '
+      'tcp ping 2/3 min 43.1 avg 47.5 ms; '
+      'nat udp=true mapping-varies-by-destination=yes upnp=no nat-pmp=no '
+      'pcp=unknown; relay latency 18.2 ms',
+    );
+  });
+
+  test('a summary never carries the bridge error text', () {
+    final line = TunnelPathLog.summary(
+      {
+        'quark': {'path': 'direct', 'network': 'internet'},
+        'network': null,
+      },
+      {
+        'tunnel': null,
+        'tcp': {
+          'sent': 3,
+          'received': 0,
+          'minMs': 0,
+          'avgMs': 0,
+          'error': 'dial 100.64.0.7:80 failed',
+        },
+      },
+    );
+    expect(
+      line,
+      'summary: path direct (internet); tunnel ping no node; '
+      'tcp ping 0/3 no answer; nat unknown',
+    );
+  });
+
   test('the stub and an unsupported host report no path', () async {
     expect((await tunnelPeerStatusJson())['quark'], isNull);
     expect((await tunnelPingJson(3))['tunnel'], isNull);
