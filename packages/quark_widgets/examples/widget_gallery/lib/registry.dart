@@ -2886,6 +2886,9 @@ final List<GalleryEntry> registry = [
           log('QuarkChannelDialog.onPrivacyChanged($isPrivate)'),
       onAnonymousChanged: (anonymous) =>
           log('QuarkChannelDialog.onAnonymousChanged($anonymous)'),
+      slowModeSeconds: 60,
+      onSlowModeChanged: (seconds) =>
+          log('QuarkChannelDialog.onSlowModeChanged($seconds)'),
       onSubmit: (name, topic) =>
           log('QuarkChannelDialog.onSubmit($name, $topic)'),
       onCancel: () => log('QuarkChannelDialog.onCancel'),

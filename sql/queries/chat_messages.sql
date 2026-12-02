@@ -14,6 +14,12 @@ RETURNING *;
 -- name: GetChatMessageByClientID :one
 SELECT * FROM chat_messages WHERE channel_id = sqlc.arg(channel_id) AND author_id = sqlc.arg(author_id) AND client_message_id = sqlc.arg(client_message_id);
 
+-- GetPreviousChatMessageTime is when an author last posted to a channel
+-- before message id, a reply or a deleted message included, for slow mode
+-- (#4434). No row means they never have.
+-- name: GetPreviousChatMessageTime :one
+SELECT created_at FROM chat_messages WHERE channel_id = sqlc.arg(channel_id) AND author_id = sqlc.arg(author_id) AND id < sqlc.arg(id) ORDER BY id DESC LIMIT 1;
+
 -- GetChatMessageByNonce finds the message a post's nonce already names.
 -- name: GetChatMessageByNonce :one
 SELECT * FROM chat_messages WHERE channel_id = sqlc.arg(channel_id) AND key_version = sqlc.arg(key_version) AND nonce = sqlc.arg(nonce);

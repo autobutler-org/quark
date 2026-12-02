@@ -54,6 +54,7 @@ typedef UpdateChatChannelFn =
       int channelId, {
       required String name,
       required String topic,
+      int? slowModeSeconds,
     });
 
 /// A message sent from this client that the Quark has not stored yet.
@@ -191,6 +192,11 @@ class ChatPendingSend {
 ///   [branchItems], [sendInBranch] posts one through the same pending sends
 ///   as the channel, and editing, deleting and reacting go to whichever
 ///   timeline holds the message.
+/// - In a channel with slow mode (#4434), [slowModeUntil] is when the
+///   account may post again: the Quark's word from the channel list, or
+///   [ChatChannel.slowModeSeconds] after this device's last post there,
+///   whichever is later. The composer counts it down instead of letting a
+///   send fail.
 ///
 /// Every collaborator has a real default; tests pass fakes.
 class ChatController extends ChangeNotifier with SafeNotifier {
@@ -732,6 +738,24 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// pseudonym in an anonymous channel.
   String? get currentUserKey => _selfId?.toString();
 
+  /// When slow mode next lets this account post in the open channel (#4434),
+  /// replies included, or null when it may post now: slow mode is off, the
+  /// account is exempt, or its wait is over.
+  DateTime? get slowModeUntil {
+    final channel = _selected;
+    if (channel == null || !channel.slowModeApplies) return null;
+    final posted = _postedAt[channel.id];
+    final ours = posted?.add(Duration(seconds: channel.slowModeSeconds));
+    final until = switch ((channel.nextPostAt, ours)) {
+      (final a?, final b?) => a.isAfter(b) ? a : b,
+      (final a, final b) => a ?? b,
+    };
+    return until != null && until.isAfter(_now()) ? until : null;
+  }
+
+  /// When this device last posted in each channel, for [slowModeUntil].
+  final Map<int, DateTime> _postedAt = {};
+
   /// Why the composer is closed beyond what `QuarkMessageComposer` works out
   /// from [selectedPermissions] and [isWaitingForKey]: no channel open.
   String? get composerDisabledReason =>
@@ -1066,7 +1090,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final channel = _selected;
     final rootId = _branch?.rootId;
     if (channel == null || rootId == null) return;
-    final alsoToChannel = _branchAlsoToChannel;
+    // Slow mode would refuse the channel copy right after the reply (#4434).
+    final alsoToChannel =
+        _branchAlsoToChannel && !(_selected?.slowModeApplies ?? false);
     _branchAlsoToChannel = false;
     await _queue(
       channel.id,
@@ -1180,6 +1206,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         bytes: bytes,
         caption: caption,
       );
+      _postedAt[messages.channelId] = _now();
       return null;
     } catch (e) {
       return e;
@@ -1444,7 +1471,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// [saveError]. True once it is posted and its form can close.
   Future<bool> postPoll(ChatPollDraft draft) async =>
       await _save(() async {
-        await _messages?.sendPoll(draft);
+        final messages = _messages;
+        await messages?.sendPoll(draft);
+        if (messages != null) _postedAt[messages.channelId] = _now();
         return true;
       }) ??
       false;
@@ -1549,13 +1578,23 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     return userId == null ? null : startConversation({userId});
   }
 
-  /// Renames the open channel to [name] and sets its [topic]. Whether it
-  /// worked; otherwise [saveError] says why.
-  Future<bool> updateChannel(String name, String topic) async {
+  /// Renames the open channel to [name] and sets its [topic], and its slow
+  /// mode to [slowModeSeconds] when given (#4434). Whether it worked;
+  /// otherwise [saveError] says why.
+  Future<bool> updateChannel(
+    String name,
+    String topic, {
+    int? slowModeSeconds,
+  }) async {
     final channel = _selected;
     if (channel == null) return false;
     final updated = await _save(() async {
-      await _updateChannel(channel.id, name: name, topic: topic);
+      await _updateChannel(
+        channel.id,
+        name: name,
+        topic: topic,
+        slowModeSeconds: slowModeSeconds,
+      );
       await _loadChannels();
       return true;
     });
@@ -2154,6 +2193,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       notifyListeners();
       return;
     }
+    _postedAt[pending.channelId] = _now();
     discard(pending.id);
     if (pending.alsoToChannel && !isDisposed) {
       await _queue(pending.channelId, pending.text, replyTo: pending.rootId);

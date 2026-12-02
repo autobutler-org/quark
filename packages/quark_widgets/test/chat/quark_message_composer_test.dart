@@ -792,4 +792,78 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  // #4434: slow mode holds a send back and counts down instead of failing.
+  group('slow mode', () {
+    testBothViewports('counts down, keeps the draft, then sends', (
+      tester,
+      size,
+    ) async {
+      final sent = <String>[];
+      var clock = DateTime.utc(2026, 1, 1, 12);
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: QuarkMessageComposer(
+            onSend: sent.add,
+            slowModeUntil: clock.add(const Duration(seconds: 65)),
+            now: () => clock,
+          ),
+        ),
+        size: size,
+      );
+      const countdown = ValueKey('message_composer_slow_mode');
+      String shown() => tester.widget<Text>(find.byKey(countdown)).data!;
+
+      expect(shown(), 'Slow mode is on. You can send again in 1m 05s.');
+      await tester.enterText(find.byKey(field), 'hello');
+      await tester.pump();
+      expect(tester.widget<IconButton>(find.byKey(send)).onPressed, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(sent, isEmpty);
+      expect(find.text('hello'), findsOneWidget);
+
+      clock = clock.add(const Duration(seconds: 60));
+      await tester.pump(const Duration(seconds: 1));
+      expect(shown(), 'Slow mode is on. You can send again in 5s.');
+
+      clock = clock.add(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(countdown), findsNothing);
+      await tester.tap(find.byKey(send));
+      await tester.pump();
+      expect(sent, ['hello']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a time already past changes nothing', (tester) async {
+      await pumpAt(
+        tester,
+        QuarkMessageComposer(
+          onSend: (_) {},
+          slowModeUntil: DateTime.utc(2026),
+          now: () => DateTime.utc(2026, 1, 2),
+        ),
+      );
+
+      expect(
+        find.byKey(const ValueKey('message_composer_slow_mode')),
+        findsNothing,
+      );
+    });
+
+    test('the countdown reads in seconds, minutes or hours', () {
+      String wait(int seconds) =>
+          QuarkMessageComposer.slowModeText(Duration(seconds: seconds));
+      expect(wait(42), 'Slow mode is on. You can send again in 42s.');
+      expect(wait(300), 'Slow mode is on. You can send again in 5m 00s.');
+      expect(wait(3720), 'Slow mode is on. You can send again in 1h 02m.');
+      expect(
+        QuarkMessageComposer.slowModeText(const Duration(milliseconds: 100)),
+        'Slow mode is on. You can send again in 1s.',
+      );
+    });
+  });
 }

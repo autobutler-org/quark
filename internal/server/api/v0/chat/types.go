@@ -71,11 +71,14 @@ type openDirectMessageBody struct {
 	FromChannelID int64 `json:"fromChannelId,omitempty"`
 }
 
-// updateChannelBody changes a channel's name, topic or both. A field left out
-// is unchanged.
+// updateChannelBody changes a channel's name, topic, slow mode or any of them.
+// A field left out is unchanged.
 type updateChannelBody struct {
 	Name  *string `json:"name,omitempty"`
 	Topic *string `json:"topic,omitempty"`
+	// SlowModeSeconds is how long each member waits between two posts, 0 to
+	// 21600; 0 turns slow mode off (#4434).
+	SlowModeSeconds *int64 `json:"slowModeSeconds,omitempty" minimum:"0" maximum:"21600"`
 }
 
 // setMemberBody gives one account or group a set of permissions on a

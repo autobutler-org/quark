@@ -629,10 +629,12 @@ class _ChatPageState extends State<ChatPage>
     final channel = _controller.selectedChannel;
     if (channel == null) return;
     _controller.clearSaveError();
+    // Not disposed, for the same reason as in _createChannel.
+    final slowMode = ValueNotifier(channel.slowModeSeconds);
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => ListenableBuilder(
-        listenable: _controller,
+        listenable: Listenable.merge([_controller, slowMode]),
         builder: (dialogContext, _) => QuarkChannelDialog(
           title: 'Edit #${channel.name}',
           submitLabel: 'Save',
@@ -642,8 +644,18 @@ class _ChatPageState extends State<ChatPage>
           topicMaxLength: ChatController.maxTopicLength,
           isSubmitting: _controller.isSaving,
           error: _saveError('save the channel'),
+          slowModeSeconds: slowMode.value,
+          onSlowModeChanged: (value) => slowMode.value = value,
           onSubmit: (name, topic) async {
-            final saved = await _controller.updateChannel(name, topic);
+            // Only a change is sent, so saving the name never undoes a slow
+            // mode someone else set meanwhile.
+            final saved = await _controller.updateChannel(
+              name,
+              topic,
+              slowModeSeconds: slowMode.value == channel.slowModeSeconds
+                  ? null
+                  : slowMode.value,
+            );
             if (saved && dialogContext.mounted) {
               Navigator.of(dialogContext).pop();
             }
@@ -1084,6 +1096,10 @@ class _ChatPageState extends State<ChatPage>
                                 maxLength: ChatConfig.maxMessageLength,
                                 mentionNames: c.mentionNames,
                                 onSend: editing != null ? _submitEdit : c.send,
+                                // An edit is not a post (#4434).
+                                slowModeUntil: editing != null
+                                    ? null
+                                    : c.slowModeUntil,
                                 onAttach: !canAttach
                                     ? null
                                     : () => unawaited(_attachFile()),

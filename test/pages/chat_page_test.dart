@@ -1070,6 +1070,27 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // #4434: the channel's settings set its slow mode.
+    testWidgets('an owner turns on slow mode ($label)', (tester) async {
+      final (_, fake) = await pumpChat(tester, size, location: '/chat/2');
+
+      await tapKey(tester, 'chat_channel_settings');
+      await tapKey(tester, 'chat_channel_edit');
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('channel_dialog_slow_mode')),
+      );
+      await tapKey(tester, 'channel_dialog_slow_mode');
+      await tester.tap(
+        find.byKey(const ValueKey('channel_dialog_slow_mode_60')).last,
+      );
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'channel_dialog_submit');
+
+      expect(fake.calls, ['update 2 random "" slow 60']);
+      expect(find.byType(QuarkChannelDialog), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a member leaves a channel ($label)', (tester) async {
       final (r, fake) = await pumpChat(tester, size, location: '/chat/2');
 

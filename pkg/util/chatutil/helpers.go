@@ -185,7 +185,68 @@ func channelFromRow(row db.ChatChannel, perms Perms, private bool) Channel {
 		CreatedAt:   row.CreatedAt,
 		Forked:      row.Forked != 0,
 		Anonymous:   row.Anonymous != 0,
+
+		SlowModeSeconds: row.SlowModeSeconds,
 	}
+}
+
+// slowModeExempt is whether slow mode leaves a poster out (#4434): an admin,
+// or a holder of manage_channel or delete_messages, who run the channel.
+func slowModeExempt(principal accessutil.Principal, perms Perms) bool {
+	return principal.IsAdmin || perms&(PermManageChannel|PermDeleteMessages) != 0
+}
+
+// slowModeState sets SlowModeExempt and NextPostAt on a channel the caller
+// sees. NextPostAt needs a query, so it runs only where slow mode is on and
+// the caller reads the channel and is not exempt.
+func slowModeState(ctx context.Context, queries db.Querier, principal accessutil.Principal, channel *Channel) error {
+	channel.SlowModeExempt = slowModeExempt(principal, channel.Permissions)
+	if channel.SlowModeExempt || channel.SlowModeSeconds == 0 || !channel.Permissions.Has(PermReadMessages) {
+		return nil
+	}
+	next, err := nextPostAt(ctx, queries, principal.UserID, channel.ID, channel.SlowModeSeconds, math.MaxInt64)
+	if err != nil || !next.After(time.Now()) {
+		return err
+	}
+	channel.NextPostAt = &next
+	return nil
+}
+
+// nextPostAt is when slow mode of seconds lets an account post to a channel
+// after its last message there before id: the zero time when it has none.
+func nextPostAt(ctx context.Context, queries db.Querier, userID, channelID, seconds, id int64) (time.Time, error) {
+	previous, err := queries.GetPreviousChatMessageTime(ctx, db.GetPreviousChatMessageTimeParams{
+		ChannelID: channelID, AuthorID: sql.NullInt64{Int64: userID, Valid: true}, ID: id,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return previous.Add(time.Duration(seconds) * time.Second), nil
+}
+
+// checkSlowMode refuses message, just inserted, with a *SlowModeError when it
+// came sooner after its author's previous one in the channel than the
+// channel's slow mode allows (#4434). Both times are the database's, so the
+// server's clock does not enter into it.
+func checkSlowMode(ctx context.Context, queries db.Querier, principal accessutil.Principal, perms Perms, message db.ChatMessage) error {
+	if slowModeExempt(principal, perms) {
+		return nil
+	}
+	channel, err := queries.GetChatChannel(ctx, message.ChannelID)
+	if err != nil || channel.SlowModeSeconds == 0 {
+		return err
+	}
+	next, err := nextPostAt(ctx, queries, principal.UserID, message.ChannelID, channel.SlowModeSeconds, message.ID)
+	if err != nil {
+		return err
+	}
+	if message.CreatedAt.Before(next) {
+		return &SlowModeError{NextPostAt: next}
+	}
+	return nil
 }
 
 // memberUsers is every active account a channel's rows reach, with its

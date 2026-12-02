@@ -76,18 +76,24 @@ class ChatChannelsService with AuthenticatedService {
     return ChatChannel.fromJson(_json(response));
   }
 
-  /// Renames channel [channelId] to [name] and sets its [topic].
+  /// Renames channel [channelId] to [name] and sets its [topic], and its
+  /// slow mode to [slowModeSeconds] when that is given (#4434), 0 for off.
   ///
   /// api: PATCH /api/v0/chat/channels/{id}
   static Future<ChatChannel> updateChannel(
     int channelId, {
     required String name,
     required String topic,
+    int? slowModeSeconds,
   }) async {
     final response = await instance.authenticatedPatch(
       _uri('/$channelId'),
       headers: _jsonHeaders,
-      body: jsonEncode({'name': name, 'topic': topic}),
+      body: jsonEncode({
+        'name': name,
+        'topic': topic,
+        'slowModeSeconds': ?slowModeSeconds,
+      }),
     );
     _checkName(response, 'update chat channel $channelId');
     return ChatChannel.fromJson(_json(response));

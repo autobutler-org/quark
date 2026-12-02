@@ -187,6 +187,26 @@ func (q *Queries) GetChatMessageByNonce(ctx context.Context, arg GetChatMessageB
 	return i, err
 }
 
+const getPreviousChatMessageTime = `-- name: GetPreviousChatMessageTime :one
+SELECT created_at FROM chat_messages WHERE channel_id = ?1 AND author_id = ?2 AND id < ?3 ORDER BY id DESC LIMIT 1
+`
+
+type GetPreviousChatMessageTimeParams struct {
+	ChannelID int64
+	AuthorID  sql.NullInt64
+	ID        int64
+}
+
+// GetPreviousChatMessageTime is when an author last posted to a channel
+// before message id, a reply or a deleted message included, for slow mode
+// (#4434). No row means they never have.
+func (q *Queries) GetPreviousChatMessageTime(ctx context.Context, arg GetPreviousChatMessageTimeParams) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, getPreviousChatMessageTime, arg.ChannelID, arg.AuthorID, arg.ID)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
+}
+
 const listChatBranchSummariesBetween = `-- name: ListChatBranchSummariesBetween :many
 SELECT
     summary.root_id,

@@ -314,6 +314,10 @@ type Querier interface {
 	// account: the heir of an account that deletes itself (#1909).
 	GetOldestActiveAdmin(ctx context.Context, id int64) (User, error)
 	GetPhotoRotation(ctx context.Context, arg GetPhotoRotationParams) (int64, error)
+	// GetPreviousChatMessageTime is when an author last posted to a channel
+	// before message id, a reply or a deleted message included, for slow mode
+	// (#4434). No row means they never have.
+	GetPreviousChatMessageTime(ctx context.Context, arg GetPreviousChatMessageTimeParams) (time.Time, error)
 	// Only an active account's session counts (#1908): a pending account has
 	// never been approved, and a disabled one was turned off.
 	GetSession(ctx context.Context, token string) (GetSessionRow, error)
@@ -747,6 +751,8 @@ type Querier interface {
 	TombstoneChatMessage(ctx context.Context, id int64) (ChatMessage, error)
 	TrimAccountRequestHistory(ctx context.Context, limit int64) error
 	UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEventParams) (CalendarEvent, error)
+	// UpdateChatChannel sets a channel's name, topic and slow mode, which is the
+	// seconds each member waits between two posts, 0 for off (#4434).
 	UpdateChatChannel(ctx context.Context, arg UpdateChatChannelParams) (ChatChannel, error)
 	// UpdateFeed renames one of an account's subscriptions or moves it to another
 	// folder. Another account's id updates nothing and returns no row. The feed

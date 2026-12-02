@@ -24,6 +24,9 @@ class ChatChannel {
     this.createdAt,
     this.anonymous = false,
     this.selfId,
+    this.slowModeSeconds = 0,
+    this.slowModeExempt = false,
+    this.nextPostAt,
   });
 
   /// [kind] of a named channel.
@@ -100,6 +103,21 @@ class ChatChannel {
   /// channel.
   final int? selfId;
 
+  /// How long each member waits between two posts here, replies included,
+  /// or 0 when slow mode is off (#4434). The Quark enforces it.
+  final int slowModeSeconds;
+
+  /// Whether slow mode leaves the caller out: an admin, or a holder of
+  /// manage channel or delete messages.
+  final bool slowModeExempt;
+
+  /// When slow mode next lets the caller post here, as the Quark worked it
+  /// out when it listed the channel; null when they could post then.
+  final DateTime? nextPostAt;
+
+  /// Whether slow mode holds the caller to [slowModeSeconds] between posts.
+  bool get slowModeApplies => slowModeSeconds > 0 && !slowModeExempt;
+
   /// Whether this is a direct message.
   bool get isDirect => kind == directKind;
 
@@ -142,6 +160,9 @@ class ChatChannel {
     createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
     anonymous: json['anonymous'] as bool? ?? false,
     selfId: (json['selfId'] as num?)?.toInt(),
+    slowModeSeconds: (json['slowModeSeconds'] as num?)?.toInt() ?? 0,
+    slowModeExempt: json['slowModeExempt'] as bool? ?? false,
+    nextPostAt: DateTime.tryParse(json['nextPostAt'] as String? ?? ''),
     members: [
       for (final m in json['members'] as List? ?? const [])
         ChatMemberUser.fromJson(m as Map<String, dynamic>),
