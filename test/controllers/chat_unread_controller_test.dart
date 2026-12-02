@@ -193,6 +193,33 @@ void main() {
     unread.dispose();
   });
 
+  test('in an anonymous channel your own message, under your pseudonym, does '
+      'not add one (#4440)', () async {
+    channels = const [
+      ChatChannel(id: 1, name: 'general', unreadCount: 3),
+      ChatChannel(id: 3, name: 'whispers', anonymous: true, selfId: 501),
+    ];
+    final unread = build();
+    await unread.refresh();
+
+    events.add(created(3, author: 501));
+    await pumpEventQueue();
+    expect(unread.countOf(3), 0, reason: 'your pseudonym is you');
+
+    events.add(created(3, author: 502));
+    await pumpEventQueue();
+    expect(unread.countOf(3), 1, reason: 'another pseudonym adds one');
+
+    events.add(created(3, author: 7));
+    await pumpEventQueue();
+    expect(
+      unread.countOf(3),
+      2,
+      reason: 'the account id is no one\'s author here',
+    );
+    unread.dispose();
+  });
+
   test('a deleted message, a channel change and a resync read the counts '
       'again', () async {
     final unread = build();
