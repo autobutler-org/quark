@@ -18,11 +18,13 @@
   var MENU_MS = 10 * 1000;
   var FADE_MS = 1500;
 
-  // Shown as they are. RAW is asked for as a JPEG, and HEIC shows its stored thumbnail: the Quark does not decode
-  // HEIC (#2382). Anything else (video, documents) is skipped.
+  // Shown as a screen-sized preview, or as they are when the Quark has none. RAW is asked for as a JPEG, and HEIC
+  // shows its stored thumbnail: the Quark does not decode HEIC (#2382). A GIF is always shown as it is, because a
+  // preview is a still. Anything else (video, documents) is skipped.
   var SHOWN = /\.(jpe?g|png|gif|webp|bmp|avif)$/i;
   var CONVERTED = /\.(dng|cr2|cr3|nef|arw|orf|rw2|raf)$/i;
   var HEIC = /\.hei[cf]$/i;
+  var MOVING = /\.gif$/i;
 
   var state = {
     album: null,
@@ -56,14 +58,25 @@
     return !!item && typeof item.relPath === 'string' && (SHOWN.test(item.relPath) || CONVERTED.test(item.relPath) || HEIC.test(item.relPath));
   }
 
-  function photoUrl(item) {
+  function thumbnailUrl(item, size) {
+    var path = item.relPath.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
     var serial = item.deviceSerial ? '&serial=' + encodeURIComponent(item.deviceSerial) : '';
+    return API + '/thumbnails/' + path + '?size=' + size + serial;
+  }
+
+  // The addresses to try for a photo, best first. A photo is asked for as its preview (#3440): the whole photo,
+  // long edge at most 2048, a few hundred KB where the original runs to megabytes a small chip is slow to decode.
+  // The file itself comes second, for a photo the Quark cannot make a preview of.
+  function photoUrls(item) {
     if (HEIC.test(item.relPath)) {
-      var path = item.relPath.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
-      return API + '/thumbnails/' + path + '?size=lg' + serial;
+      return [thumbnailUrl(item, 'lg')];
     }
-    var url = API + '/files/download?filePath=' + encodeURIComponent(item.relPath) + serial;
-    return CONVERTED.test(item.relPath) ? url + '&format=jpeg' : url;
+    var serial = item.deviceSerial ? '&serial=' + encodeURIComponent(item.deviceSerial) : '';
+    var file = API + '/files/download?filePath=' + encodeURIComponent(item.relPath) + serial;
+    if (CONVERTED.test(item.relPath)) {
+      file += '&format=jpeg';
+    }
+    return MOVING.test(item.relPath) ? [file] : [thumbnailUrl(item, 'preview'), file];
   }
 
   function shuffled(list) {
@@ -391,7 +404,8 @@
     var item = state.items[state.index % state.items.length];
     state.index += 1;
     var layer = back();
-    var pending = { ready: false };
+    var urls = photoUrls(item);
+    var pending = { ready: false, tried: 0 };
     state.pending = pending;
     layer.onload = function () {
       if (state.pending !== pending) {
@@ -407,6 +421,11 @@
       if (state.pending !== pending) {
         return;
       }
+      pending.tried += 1;
+      if (pending.tried < urls.length) {
+        layer.src = urls[pending.tried];
+        return;
+      }
       state.failures += 1;
       if (state.failures >= state.items.length) {
         say("Can't load any of these photos. Trying again soon.", true);
@@ -415,7 +434,7 @@
       }
       prepare();
     };
-    layer.src = photoUrl(item);
+    layer.src = urls[0];
   }
 
   function reveal() {
@@ -491,7 +510,7 @@
     begin();
   }
 
-  var exported = { deriveAuthKey: deriveAuthKey, playable: playable, photoUrl: photoUrl, shuffled: shuffled };
+  var exported = { deriveAuthKey: deriveAuthKey, playable: playable, photoUrls: photoUrls, shuffled: shuffled };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = exported;
   } else {

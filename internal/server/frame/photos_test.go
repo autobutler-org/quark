@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -56,27 +57,43 @@ process.stdout.write(JSON.stringify({ got, cases }));`)
 func TestPhotoAddresses(t *testing.T) {
 	out := nodeEval(t, `
 process.stdout.write(JSON.stringify([
-  frame.photoUrl({ relPath: 'users/ann/a b&c.jpg', deviceSerial: '' }),
-  frame.photoUrl({ relPath: 'Camera/IMG_1.HEIC', deviceSerial: 'ABC 1' }),
-  frame.photoUrl({ relPath: 'x/ü.png', deviceSerial: 'S' }),
-  frame.photoUrl({ relPath: 'raw/a.dng', deviceSerial: '' }),
+  frame.photoUrls({ relPath: 'users/ann/a b&c.jpg', deviceSerial: '' }),
+  frame.photoUrls({ relPath: 'Camera/IMG_1.HEIC', deviceSerial: 'ABC 1' }),
+  frame.photoUrls({ relPath: '/x/ü.png', deviceSerial: 'S' }),
+  frame.photoUrls({ relPath: 'raw/a.dng', deviceSerial: '' }),
+  frame.photoUrls({ relPath: 'fun/cat.GIF', deviceSerial: '' }),
 ]));`)
-	var got []string
+	var got [][]string
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatal(err)
 	}
 	// A slash in a query value travels as %2F.
 	const slash = "%2F"
-	want := []string{
-		"/api/v0/files/download?filePath=users" + slash + "ann" + slash + "a%20b%26c.jpg",
-		// The Quark does not decode HEIC, so the frame shows its stored thumbnail (#2382).
-		"/api/v0/thumbnails/Camera/IMG_1.HEIC?size=lg&serial=ABC%201",
-		"/api/v0/files/download?filePath=x" + slash + "%C3%BC.png&serial=S",
-		"/api/v0/files/download?filePath=raw" + slash + "a.dng&format=jpeg",
+	want := [][]string{
+		// The screen-sized preview first (#3440), and the file itself when the Quark has no preview of it.
+		{
+			"/api/v0/thumbnails/users/ann/a%20b%26c.jpg?size=preview",
+			"/api/v0/files/download?filePath=users" + slash + "ann" + slash + "a%20b%26c.jpg",
+		},
+		// The Quark does not decode HEIC, so the frame shows its stored thumbnail (#2382) and has no preview to ask for.
+		{"/api/v0/thumbnails/Camera/IMG_1.HEIC?size=lg&serial=ABC%201"},
+		{
+			"/api/v0/thumbnails/x/%C3%BC.png?size=preview&serial=S",
+			"/api/v0/files/download?filePath=" + slash + "x" + slash + "%C3%BC.png&serial=S",
+		},
+		{
+			"/api/v0/thumbnails/raw/a.dng?size=preview",
+			"/api/v0/files/download?filePath=raw" + slash + "a.dng&format=jpeg",
+		},
+		// A preview is a still, so a GIF is only ever asked for as it is.
+		{"/api/v0/files/download?filePath=fun" + slash + "cat.GIF"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d photos, want %d", len(got), len(want))
 	}
 	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("address %d = %s, want %s", i, got[i], want[i])
+		if strings.Join(got[i], "\n") != strings.Join(want[i], "\n") {
+			t.Errorf("addresses %d = %q, want %q", i, got[i], want[i])
 		}
 	}
 }
@@ -102,5 +119,60 @@ process.stdout.write(JSON.stringify({ same, moved: mixed.some((v, i) => v !== i)
 	}
 	if !got.Untouched {
 		t.Error("shuffled changed the list it was given")
+	}
+}
+
+// TestFallsBackToTheFileWhenThereIsNoPreview drives the page itself against a stand-in document: the hidden layer
+// asks for the preview, and a preview that fails to load is answered by asking for the file, not by skipping the
+// photo (#3440).
+func TestFallsBackToTheFileWhenThereIsNoPreview(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	out, err := exec.Command(node, "-e", `
+const els = {};
+const document = {
+  getElementById: (id) => els[id] || (els[id] = { id, style: {}, focus() {}, removeAttribute() {} }),
+  createElement: () => ({ appendChild() {} }),
+  createTextNode: () => ({}),
+  documentElement: {},
+};
+const answers = { '/api/v0/albums': [{ id: 1, name: 'A', itemCount: 1 }], '/api/v0/albums/1/items?sort=taken&order=desc': [{ relPath: 'a.jpg', deviceSerial: '' }] };
+global.window = {
+  document,
+  location: { search: '?album=1' },
+  localStorage: { getItem: () => null, setItem() {} },
+  setTimeout: () => 0,
+  clearTimeout() {},
+  fetch: (url) => Promise.resolve({ status: 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(answers[url])) }),
+};
+global.document = document;
+require('./assets/frame.js');
+setImmediate(() => setImmediate(() => {
+  const layer = els['layer-a'];
+  const seen = [layer.src];
+  layer.onerror();
+  seen.push(layer.src);
+  layer.onload();
+  process.stdout.write(JSON.stringify({ seen, shown: layer.className, status: els.status.textContent }));
+}));`).Output()
+	if err != nil {
+		t.Fatalf("node failed: %v\n%s", err, out)
+	}
+	var got struct {
+		Seen   []string
+		Shown  string
+		Status string
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	want := []string{"/api/v0/thumbnails/a.jpg?size=preview", "/api/v0/files/download?filePath=a.jpg"}
+	if strings.Join(got.Seen, "\n") != strings.Join(want, "\n") {
+		t.Errorf("the layer asked for %q, want %q", got.Seen, want)
+	}
+	if got.Shown != "visible" || got.Status != "" {
+		t.Errorf("the file was not shown after the preview failed: class %q, status %q", got.Shown, got.Status)
 	}
 }
