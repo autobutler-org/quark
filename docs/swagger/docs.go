@@ -9183,6 +9183,187 @@ const docTemplate = `{
                 }
             }
         },
+        "/photos/edit": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The request body is the rendered edit, an image (JPEG, PNG, WebP, GIF or BMP), streamed. With mode=replace it takes the photo's place at the same path, so the photo keeps its albums and favorite, and the file that was there is kept out of sight for POST /photos/edit/revert; that needs write access on the photo and content in the photo's own format. With mode=copy it is written as a new file, the photo's name followed by \" (edited)\", numbered when taken, beside the photo or in destDir, and the photo is not touched; that needs read access on the photo and write access on the folder.",
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Finish a photo edit: save over the photo, or save as a copy",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Relative path to the photo that was edited",
+                        "name": "relPath",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Device serial",
+                        "name": "serial",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "replace",
+                            "copy"
+                        ],
+                        "type": "string",
+                        "description": "replace or copy",
+                        "name": "mode",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "With mode=copy, the folder on the same device the copy goes to. Default is the photo's own",
+                        "name": "destDir",
+                        "in": "query"
+                    },
+                    {
+                        "format": "binary",
+                        "description": "The rendered image",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.savePhotoEditResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "No free name for the copy",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "415": {
+                        "description": "The body is not a supported image",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "422": {
+                        "description": "The body is not in the photo's own format; save it as a copy",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/photos/edit/revert": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Puts back, byte for byte, the file a photo held before the first edit saved over it, and drops the kept copy. The photo keeps its path, albums and favorite. Needs write access on the photo.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Revert a photo to its original",
+                "parameters": [
+                    {
+                        "description": "The photo to revert",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.revertPhotoEditRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "The photo has no original to revert to",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/photos/favorite": {
             "get": {
                 "security": [
@@ -9499,7 +9680,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns EXIF, file info, and the caller's own favorite state and album membership for the specified photo.",
+                "description": "Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept.",
                 "produces": [
                     "application/json"
                 ],
@@ -17639,6 +17820,10 @@ const docTemplate = `{
                 "mtime": {
                     "type": "integer"
                 },
+                "originalPath": {
+                    "description": "OriginalPath is set once an edit has been saved over the photo: the\npath, on the same device, of the file it held before. It downloads\nthrough GET /files/download, and POST /photos/edit/revert puts it back.",
+                    "type": "string"
+                },
                 "rotationQuarters": {
                     "type": "integer"
                 },
@@ -17696,6 +17881,20 @@ const docTemplate = `{
                 }
             }
         },
+        "v0_photos.revertPhotoEditRequest": {
+            "type": "object",
+            "required": [
+                "relPath"
+            ],
+            "properties": {
+                "relPath": {
+                    "type": "string"
+                },
+                "serial": {
+                    "type": "string"
+                }
+            }
+        },
         "v0_photos.rotatePhotoRequest": {
             "type": "object",
             "required": [
@@ -17710,6 +17909,15 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "serial": {
+                    "type": "string"
+                }
+            }
+        },
+        "v0_photos.savePhotoEditResponse": {
+            "type": "object",
+            "properties": {
+                "relPath": {
+                    "description": "RelPath is the file that holds the edit: the photo itself after a save\nover it, or the new copy.",
                     "type": "string"
                 }
             }

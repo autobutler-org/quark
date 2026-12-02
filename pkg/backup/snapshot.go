@@ -181,7 +181,7 @@ func writeRun(
 		job.CurrentSource = job.SourceNames[i]
 		prevBase, hasPrevious := previous[src.Serial]
 
-		err := vfs.Walk(ctx, src.Files, "", func(srcInfo vfs.FileInfo) error {
+		err := walkBackedUp(ctx, src.Files, "", func(srcInfo vfs.FileInfo) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -341,7 +341,7 @@ func failJob(params SnapshotBackupParams, err error) error {
 // the bytes of the files a run copies rather than links: those linked
 // reports false for.
 func scanTree(ctx context.Context, fsys vfs.VFS, linked func(vfs.FileInfo) bool) (files int, bytes, copyBytes int64, err error) {
-	err = vfs.Walk(ctx, fsys, "", func(fi vfs.FileInfo) error {
+	err = walkBackedUp(ctx, fsys, "", func(fi vfs.FileInfo) error {
 		if err := skipBackupsDir(fi); err != nil {
 			return err
 		}

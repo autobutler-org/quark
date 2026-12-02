@@ -2195,6 +2195,41 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoEditFinishBar',
+    group: 'Photos',
+    build: (context, log) => Column(
+      children: [
+        PhotoEditFinishBar(
+          hasChanges: true,
+          onCancel: () => log('PhotoEditFinishBar.onCancel'),
+          onSaveCopy: () => log('PhotoEditFinishBar.onSaveCopy'),
+          onSave: () => log('PhotoEditFinishBar.onSave'),
+        ),
+        // Nothing changed yet: only Cancel answers.
+        PhotoEditFinishBar(
+          hasChanges: false,
+          onCancel: () => log('PhotoEditFinishBar.onCancel (no changes)'),
+          onSaveCopy: () {},
+          onSave: () {},
+        ),
+        // A save in flight.
+        PhotoEditFinishBar(
+          hasChanges: true,
+          isSaving: true,
+          onCancel: () {},
+          onSaveCopy: () {},
+          onSave: () {},
+        ),
+        // A photo that cannot be saved over: the copy is the only save.
+        PhotoEditFinishBar(
+          hasChanges: true,
+          onCancel: () => log('PhotoEditFinishBar.onCancel'),
+          onSaveCopy: () => log('PhotoEditFinishBar.onSaveCopy (read-only)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'LiveBadge',
     group: 'Photos',
     build: (context, log) => Container(

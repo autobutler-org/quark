@@ -812,35 +812,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         serial: _currentSerial,
         rotationQuarters: newQuarters,
       );
-      // Drop the old thumbnail, on disk and decoded, in both sizes the app
-      // draws — the list's `sm` and the grids' default — so the next load
-      // fetches the rotated one instead of showing the stale one first. The
-      // photos grid names the version in `v`, and the rotation moved it to a
-      // new URL the grid picks up when it refreshes; its old entry, cached as
-      // immutable, goes too (#4217).
-      final mtime = _metadata?.mtime;
-      final oldVersion = mtime == null
-          ? null
-          : thumbnailVersion(mtime.millisecondsSinceEpoch ~/ 1000, oldQuarters);
-      for (final (size, version) in [
-        (null, null),
-        ('sm', null),
-        if (oldVersion != null) (null, oldVersion),
-      ]) {
-        await ThumbnailCacheManager.evict(
-          FilesService.constructThumbnailUrl(
-            _currentRelPath!,
-            serial: _currentSerial,
-            size: size,
-            version: version,
-          ),
-        );
-      }
-      // Same reason, for the full-resolution bytes: the cache is keyed by path
-      // and serial, neither of which a rotation changes (#1710).
-      PhotoBytesCache.instance.evict(
-        PhotoBytesCache.key(_currentRelPath!, _currentSerial),
-      );
+      await _evictCachedPhoto(oldQuarters);
       _listChanged = true;
     } catch (e) {
       // Roll back the visual rotation and inform the user.
@@ -853,6 +825,97 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       });
       _playRotation();
       showMessage(context, Errors.message(e, 'rotate the photo'));
+    }
+  }
+
+  /// Forgets what this device kept of the photo on screen, after its content
+  /// or rotation changed on the Quark: the thumbnail, on disk and decoded, in
+  /// both sizes the app draws — the list's `sm` and the grids' default — so
+  /// the next load fetches the new one instead of showing the stale one
+  /// first. The photos grid names the version in `v`, and the change moved it
+  /// to a new URL the grid picks up when it refreshes; its old entry, cached
+  /// as immutable under [quarters], goes too (#4217). The full-resolution
+  /// bytes go for the same reason: their cache is keyed by path and serial,
+  /// neither of which changed (#1710).
+  Future<void> _evictCachedPhoto(int quarters) async {
+    final relPath = _currentRelPath!;
+    final serial = _currentSerial;
+    final mtime = _metadata?.mtime;
+    final oldVersion = mtime == null
+        ? null
+        : thumbnailVersion(mtime.millisecondsSinceEpoch ~/ 1000, quarters);
+    for (final (size, version) in [
+      (null, null),
+      ('sm', null),
+      if (oldVersion != null) (null, oldVersion),
+    ]) {
+      await ThumbnailCacheManager.evict(
+        FilesService.constructThumbnailUrl(
+          relPath,
+          serial: serial,
+          size: size,
+          version: version,
+        ),
+      );
+    }
+    PhotoBytesCache.instance.evict(PhotoBytesCache.key(relPath, serial));
+  }
+
+  /// Saves the file the photo held before an edit was saved over it (#4163),
+  /// under the photo's own name.
+  Future<void> _downloadOriginal() async {
+    final originalPath = _metadata?.originalPath;
+    if (originalPath == null) return;
+    await downloadViewedFile(
+      context,
+      path: originalPath,
+      serial: _currentSerial,
+      name: _currentName,
+    );
+  }
+
+  /// Puts the photo back to its original, once the user confirms (#4163),
+  /// and shows it. The photo keeps its albums and favorite.
+  Future<void> _revertToOriginal() async {
+    final relPath = _currentRelPath;
+    if (relPath == null) return;
+    final serial = _currentSerial;
+    final confirmed = await confirmAction(
+      context,
+      title: 'Revert to original?',
+      message:
+          'This removes the edits to "$_currentName" and puts the photo '
+          'back the way it was first saved. It stays in its albums.',
+      confirmLabel: 'Revert',
+      keyPrefix: 'photo_revert',
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await FilesService.revertPhotoEdit(relPath, serial: serial);
+      await _evictCachedPhoto(_rotationQuarters);
+      // A rotation leaves the preview's pixels alone; a revert does not.
+      PhotoBytesCache.instance.evict(
+        PhotoBytesCache.previewKey(relPath, serial),
+      );
+      _listChanged = true;
+      final bytes = await FilesService.downloadFileBytes(
+        relPath,
+        serial: serial,
+      );
+      if (!mounted) return;
+      showMessage(context, 'Reverted to the original');
+      // The user may have stepped to another photo while it loaded.
+      if (relPath != _currentRelPath || serial != _currentSerial) return;
+      if (bytes != null) {
+        setState(() {
+          _currentBytes = bytes;
+          _showingOriginal = true;
+        });
+      }
+      await _loadMetadataForCurrent();
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.message(e, 'revert the photo'));
     }
   }
 
@@ -1073,6 +1136,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     // The bytes on screen are the file itself only once they are the original.
     final fileSize = _showingOriginal ? _currentBytes?.length : null;
     final isLive = metadata?.isLivePhoto ?? false;
+    final isEdited = metadata?.isEdited ?? false;
     final bytes = _currentBytes;
     final loadError = _loadError;
     // One menu for the bar's `more_vert` and a right-click on the photo.
@@ -1093,6 +1157,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           canConvertImageToJpeg && offersJpegDownload(_currentName)
           ? _downloadAsJpeg
           : null,
+      onDownloadOriginal: isEdited ? _downloadOriginal : null,
+      onRevertToOriginal: isEdited ? _revertToOriginal : null,
       onSlideshow: widget.onSlideshow == null
           ? null
           : () => widget.onSlideshow!(_currentIndex),

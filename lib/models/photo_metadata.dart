@@ -60,8 +60,8 @@ class AlbumRef {
       AlbumRef(id: json['id'] as int, name: json['name'] as String);
 }
 
-/// What the Quark knows about one photo: its EXIF data, the albums it is in, its saved rotation, and whether it
-/// is a Live Photo.
+/// What the Quark knows about one photo: its EXIF data, the albums it is in, its saved rotation, whether it
+/// is a Live Photo, and whether an edit was saved over it.
 class PhotoMetadata {
   final String fileName;
   final int fileSize;
@@ -81,6 +81,11 @@ class PhotoMetadata {
   /// Relative path to a companion video (Live Photo). Null if not a Live Photo.
   final String? livePhotoVideoPath;
 
+  /// Where the Quark keeps the file this photo held before an edit was saved
+  /// over it (#4163), on the photo's own drive. Null for a photo never saved
+  /// over, or reverted since.
+  final String? originalPath;
+
   const PhotoMetadata({
     required this.fileName,
     required this.fileSize,
@@ -92,7 +97,11 @@ class PhotoMetadata {
     this.exif,
     required this.albums,
     this.livePhotoVideoPath,
+    this.originalPath,
   });
+
+  /// Whether an edit was saved over this photo, so it can be reverted.
+  bool get isEdited => originalPath != null;
 
   bool get isLivePhoto => livePhotoVideoPath != null;
 
@@ -111,5 +120,6 @@ class PhotoMetadata {
         .map((e) => AlbumRef.fromJson(e as Map<String, dynamic>))
         .toList(),
     livePhotoVideoPath: json['livePhotoVideoPath'] as String?,
+    originalPath: json['originalPath'] as String?,
   );
 }

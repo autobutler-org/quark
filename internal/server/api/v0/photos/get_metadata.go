@@ -26,11 +26,15 @@ type PhotoMetadataJSON struct {
 	Exif               *photoutil.ExifSummary `json:"exif,omitempty"`
 	Albums             []photoutil.AlbumRef   `json:"albums"`
 	LivePhotoVideoPath string                 `json:"livePhotoVideoPath,omitempty"`
+	// OriginalPath is set once an edit has been saved over the photo: the
+	// path, on the same device, of the file it held before. It downloads
+	// through GET /files/download, and POST /photos/edit/revert puts it back.
+	OriginalPath string `json:"originalPath,omitempty"`
 }
 
 // getMetadata godoc
 // @Summary Get metadata for a single photo
-// @Description Returns EXIF, file info, and the caller's own favorite state and album membership for the specified photo.
+// @Description Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept.
 // @Tags photos
 // @Produce json
 // @Param serial query string false "Device serial"
@@ -94,6 +98,7 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 		Exif:               result.Exif,
 		Albums:             result.Albums,
 		LivePhotoVideoPath: result.LivePhotoVideoPath,
+		OriginalPath:       result.OriginalPath,
 	})
 }
 

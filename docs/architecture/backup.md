@@ -51,6 +51,10 @@ backups/
   complete on its own, so deleting any run never breaks another. A drive that cannot link (FAT, exFAT, or a namespace
   with no `vfs.Linker`) gets a full copy of every file; `linksWork` finds that out once per run by linking the
   previous run's manifest into the partial folder and removing the link.
+- **Kept originals are copied.** Source walks skip Quark's own hidden folders, with one exception: `.quark-originals`,
+  where an edited photo keeps the file it held before ([Photo edits](photo-edits.md)). `walkBackedUp` visits it,
+  so a run, its manifest, a verify, a restore and the live mirror all carry it, and a restored photo can still be
+  reverted. `.quark-versions` stays out.
 - **`backups/` is never a source.** Every source walk skips a drive's own top-level `backups/` folder
   (`skipBackupsDir`), so when built-in storage is a backup drive and is later copied onto a USB backup drive, its
   runs are not copied with its files. Live sync (`SyncWorker`) leaves the folder alone too: nothing in or moved into

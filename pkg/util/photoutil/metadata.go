@@ -12,6 +12,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -70,13 +71,17 @@ type MetadataResult struct {
 	Exif               *ExifSummary
 	Albums             []AlbumRef
 	LivePhotoVideoPath string
+	// OriginalPath is where the file the photo held before its first saved
+	// edit is kept, on the same device. Empty for a photo never saved over.
+	OriginalPath string
 	// SoftErrors are lookups that failed without failing the request — the
 	// fields they cover come back zero-valued. Callers log them.
 	SoftErrors []error
 }
 
 // Metadata gathers everything the photo detail view needs: file stat, EXIF,
-// the server-side rotation, the account's favorite state and albums, and the
+// the server-side rotation, the account's favorite state and albums, the
+// original kept from before a saved edit, and the
 // Live Photo video companion.
 //
 // A missing file comes back as [storageutil.ErrPathNotFound] and a relPath that
@@ -133,6 +138,13 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 
 	liveVideoPath := FindLivePhotoVideo(params.Ctx, fsys, params.RelPath)
 
+	original, originalErr := photoeditutil.Original(photoeditutil.OriginalParams{
+		Ctx: params.Ctx, FS: fsys, Path: params.RelPath,
+	})
+	if originalErr != nil {
+		softErrors = append(softErrors, fmt.Errorf("find the original of %q: %w", params.RelPath, originalErr))
+	}
+
 	return MetadataResult{
 		FileSize:           stat.size,
 		MTime:              stat.mtime,
@@ -143,6 +155,7 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		Exif:               stat.exif,
 		Albums:             albumRefs,
 		LivePhotoVideoPath: liveVideoPath,
+		OriginalPath:       original.Path,
 		SoftErrors:         softErrors,
 	}, nil
 }

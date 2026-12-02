@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -193,6 +194,59 @@ func removeStalePartials(ctx context.Context, fsys vfs.VFS) {
 			log.Printf("snapshot backup: remove stale %s: %v", name, err)
 		}
 	}
+}
+
+// walkBackedUp is [vfs.Walk] for a backup: it also visits what a walk hides
+// but a backup has to hold (storageutil.IsBackedUpInternalName), the kept
+// originals of edited photos (#4163). Each folder's originals folder, and the
+// files in it, are visited right after the folder itself, so a run, its
+// manifest, the mirror and a restore all carry them and Revert to original
+// still works on a restored photo. It costs one listing per folder.
+func walkBackedUp(ctx context.Context, fsys vfs.VFS, root string, visit vfs.WalkFunc) error {
+	if err := visitOriginals(ctx, fsys, root, visit); err != nil {
+		if errors.Is(err, fs.SkipAll) {
+			return nil
+		}
+		return err
+	}
+	return vfs.Walk(ctx, fsys, root, func(fi vfs.FileInfo) error {
+		if err := visit(fi); err != nil || !fi.IsDir {
+			return err
+		}
+		return visitOriginals(ctx, fsys, fi.Path, visit)
+	})
+}
+
+// visitOriginals visits the originals folder of dir, and the files in it. A
+// folder with no edited photo has none, the usual case.
+func visitOriginals(ctx context.Context, fsys vfs.VFS, dir string, visit vfs.WalkFunc) error {
+	originals := path.Join(dir, storageutil.OriginalsDirName)
+	entries, err := fsys.List(ctx, originals, nil)
+	if err != nil {
+		return nil
+	}
+	info, err := fsys.Stat(ctx, originals)
+	if err != nil || !info.IsDir {
+		return nil
+	}
+	info.Path = originals
+	if err := visit(info); err != nil {
+		if errors.Is(err, fs.SkipDir) {
+			return nil
+		}
+		return err
+	}
+	slices.SortFunc(entries, func(a, b vfs.FileInfo) int { return strings.Compare(a.Name, b.Name) })
+	for _, entry := range entries {
+		if entry.IsDir {
+			continue
+		}
+		entry.Path = path.Join(originals, entry.Name)
+		if err := visit(entry); err != nil && !errors.Is(err, fs.SkipDir) {
+			return err
+		}
+	}
+	return nil
 }
 
 // skipBackupsDir leaves a source's backups/ folder out of a walk.

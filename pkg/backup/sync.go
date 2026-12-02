@@ -128,6 +128,16 @@ func (w *SyncWorker) syncPath(ctx context.Context, relPath string) {
 		return
 	}
 	w.mirror(ctx, src, dst, info)
+	// A save over a photo names the photo, and puts its original aside in the
+	// folder's originals folder, which no listing shows (#4163).
+	folder := relPath
+	if !info.IsDir {
+		folder = path.Dir(relPath)
+	}
+	_ = visitOriginals(ctx, src, folder, func(fi vfs.FileInfo) error {
+		w.mirror(ctx, src, dst, fi)
+		return nil
+	})
 	if !info.IsDir {
 		return
 	}
@@ -213,7 +223,7 @@ func (w *SyncWorker) reconcile(ctx context.Context) {
 	if !ok {
 		return
 	}
-	err := vfs.Walk(ctx, src, "", func(fi vfs.FileInfo) error {
+	err := walkBackedUp(ctx, src, "", func(fi vfs.FileInfo) error {
 		if err := skipBackupsDir(fi); err != nil {
 			return err
 		}

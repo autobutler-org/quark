@@ -18,6 +18,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/remoteutil"
@@ -63,6 +64,8 @@ type Dependencies interface {
 	FileIndex() *indexutil.FileIndex
 	// FileVersions keeps each file's version history (#1173).
 	FileVersions() *fileversionutil.Store
+	// PhotoEdits keeps each edited photo's original beside it (#4163).
+	PhotoEdits() *photoeditutil.Store
 	HostnameSystem() hostnameutil.System
 	IOSemaphore() *iosemutil.Semaphore
 	JobQueue() *jobutil.Queue
@@ -92,6 +95,7 @@ type Dependencies interface {
 	WithEventBus(b *eventbus.Bus) Dependencies
 	WithFileIndex(idx *indexutil.FileIndex) Dependencies
 	WithFileVersions(store *fileversionutil.Store) Dependencies
+	WithPhotoEdits(store *photoeditutil.Store) Dependencies
 	WithHostnameSystem(system hostnameutil.System) Dependencies
 	WithIOSemaphore(sem *iosemutil.Semaphore) Dependencies
 	WithJobQueue(q *jobutil.Queue) Dependencies
@@ -132,6 +136,7 @@ func NewDependencies() Dependencies {
 		// fileVersions is a set of mutexes and nothing else until server
 		// startup calls its Watch (#1173).
 		fileVersions: fileversionutil.NewStore(fileversionutil.NewStoreParams{}),
+		photoEdits:   photoeditutil.NewStore(),
 		// authRateLimiter protects auth endpoints (login, setup, recover) from
 		// brute-force attacks. Shared across all requests — 5 req/s per IP, burst 10.
 		authRateLimiter: ratelimitutil.New(),

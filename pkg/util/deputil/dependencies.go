@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/repairutil"
@@ -38,6 +39,7 @@ type dependencies struct {
 	eventBus       *eventbus.Bus
 	fileIndex      *indexutil.FileIndex
 	fileVersions   *fileversionutil.Store
+	photoEdits     *photoeditutil.Store
 	sshSystem      sshutil.System
 	hostnameSystem hostnameutil.System
 	repairSystem   repairutil.System
@@ -113,6 +115,15 @@ func (d *dependencies) WithFileIndex(idx *indexutil.FileIndex) Dependencies {
 
 func (d *dependencies) FileVersions() *fileversionutil.Store {
 	return d.fileVersions
+}
+
+func (d *dependencies) PhotoEdits() *photoeditutil.Store {
+	return d.photoEdits
+}
+
+func (d *dependencies) WithPhotoEdits(store *photoeditutil.Store) Dependencies {
+	d.photoEdits = store
+	return d
 }
 
 func (d *dependencies) WithFileVersions(store *fileversionutil.Store) Dependencies {

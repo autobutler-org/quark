@@ -3099,6 +3099,12 @@ definitions:
         type: string
       mtime:
         type: integer
+      originalPath:
+        description: |-
+          OriginalPath is set once an edit has been saved over the photo: the
+          path, on the same device, of the file it held before. It downloads
+          through GET /files/download, and POST /photos/edit/revert puts it back.
+        type: string
       rotationQuarters:
         type: integer
       width:
@@ -3137,6 +3143,15 @@ definitions:
           type: string
         type: array
     type: object
+  v0_photos.revertPhotoEditRequest:
+    properties:
+      relPath:
+        type: string
+      serial:
+        type: string
+    required:
+    - relPath
+    type: object
   v0_photos.rotatePhotoRequest:
     properties:
       relPath:
@@ -3148,6 +3163,14 @@ definitions:
         type: string
     required:
     - relPath
+    type: object
+  v0_photos.savePhotoEditResponse:
+    properties:
+      relPath:
+        description: |-
+          RelPath is the file that holds the edit: the photo itself after a save
+          over it, or the new copy.
+        type: string
     type: object
   v0_playback.savePlaybackRequest:
     properties:
@@ -10703,6 +10726,134 @@ paths:
       summary: List duplicate photos
       tags:
       - photos
+  /photos/edit:
+    post:
+      consumes:
+      - application/octet-stream
+      description: The request body is the rendered edit, an image (JPEG, PNG, WebP,
+        GIF or BMP), streamed. With mode=replace it takes the photo's place at the
+        same path, so the photo keeps its albums and favorite, and the file that was
+        there is kept out of sight for POST /photos/edit/revert; that needs write
+        access on the photo and content in the photo's own format. With mode=copy
+        it is written as a new file, the photo's name followed by " (edited)", numbered
+        when taken, beside the photo or in destDir, and the photo is not touched;
+        that needs read access on the photo and write access on the folder.
+      parameters:
+      - description: Relative path to the photo that was edited
+        in: query
+        name: relPath
+        required: true
+        type: string
+      - description: Device serial
+        in: query
+        name: serial
+        type: string
+      - description: replace or copy
+        enum:
+        - replace
+        - copy
+        in: query
+        name: mode
+        required: true
+        type: string
+      - description: With mode=copy, the folder on the same device the copy goes to.
+          Default is the photo's own
+        in: query
+        name: destDir
+        type: string
+      - description: The rendered image
+        format: binary
+        in: body
+        name: body
+        required: true
+        schema:
+          type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_photos.savePhotoEditResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "409":
+          description: No free name for the copy
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "415":
+          description: The body is not a supported image
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "422":
+          description: The body is not in the photo's own format; save it as a copy
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: 'Finish a photo edit: save over the photo, or save as a copy'
+      tags:
+      - photos
+  /photos/edit/revert:
+    post:
+      consumes:
+      - application/json
+      description: Puts back, byte for byte, the file a photo held before the first
+        edit saved over it, and drops the kept copy. The photo keeps its path, albums
+        and favorite. Needs write access on the photo.
+      parameters:
+      - description: The photo to revert
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_photos.revertPhotoEditRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "409":
+          description: The photo has no original to revert to
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Revert a photo to its original
+      tags:
+      - photos
   /photos/favorite:
     get:
       description: Returns whether the specified photo is in the caller's own favorites.
@@ -10921,8 +11072,9 @@ paths:
       - photos
   /photos/metadata:
     get:
-      description: Returns EXIF, file info, and the caller's own favorite state and
-        album membership for the specified photo.
+      description: Returns EXIF, file info, the caller's own favorite state and album
+        membership, and, for a photo an edit was saved over, where its original is
+        kept.
       parameters:
       - description: Device serial
         in: query

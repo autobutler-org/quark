@@ -33,7 +33,7 @@ func GenerateManifest(ctx context.Context, fsys vfs.VFS, dir string) (*Manifest,
 		Files:     make(map[string]ManifestFile),
 	}
 
-	err := vfs.Walk(ctx, fsys, dir, func(fi vfs.FileInfo) error {
+	err := walkBackedUp(ctx, fsys, dir, func(fi vfs.FileInfo) error {
 		rel := relTo(dir, fi.Path)
 		if fi.IsDir || rel == manifestFilename {
 			return nil
@@ -162,7 +162,7 @@ func verifyTree(ctx context.Context, fsys vfs.VFS, dir string, full bool) (*Veri
 
 	// Find files on the device not in the manifest. The walk is best-effort
 	// and the callback never fails, so neither can the walk.
-	_ = vfs.Walk(ctx, fsys, dir, func(fi vfs.FileInfo) error {
+	_ = walkBackedUp(ctx, fsys, dir, func(fi vfs.FileInfo) error {
 		if rel := relTo(dir, fi.Path); !fi.IsDir && rel != manifestFilename && !checked[rel] {
 			result.Added = append(result.Added, rel)
 		}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
@@ -75,6 +76,8 @@ func newPhotoHarness(t *testing.T) photoHarness {
 		c.Next()
 	})
 	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_photos.NewRouter())
+	// The files routes serve a kept original's download (#4163).
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_files.NewRouter())
 
 	h := photoHarness{engine: engine, filesDir: filesDir, database: database, userID: user.ID, principal: principal}
 	for _, rel := range []string{"shared/a.jpg", "shared/sub/b.jpg", "private/c.jpg"} {
