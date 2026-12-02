@@ -9680,7 +9680,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept.",
+                "description": "Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot.",
                 "produces": [
                     "application/json"
                 ],
@@ -9718,6 +9718,70 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/photos/motion-video": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Streams the short video an Android phone stores inside the same file as the still, read out of the photo as it is; the photo is never changed and nothing is transcoded. Honors Range requests, so a player can seek. The photo's metadata says whether it has one.",
+                "produces": [
+                    "video/mp4"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Play the video embedded in a motion photo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Device serial",
+                        "name": "serial",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Relative path to the photo file",
+                        "name": "relPath",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "206": {
+                        "description": "Partial Content",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "No such photo, or no video embedded in it",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -15786,6 +15850,32 @@ const docTemplate = `{
                 }
             }
         },
+        "photoutil.MotionVideoInfo": {
+            "type": "object",
+            "properties": {
+                "durationMs": {
+                    "description": "DurationMs is the video's length in milliseconds.",
+                    "type": "integer"
+                },
+                "reason": {
+                    "description": "Reason is empty for a video the device read, and otherwise why it\ncannot be played: \"missing\", or a videoutil.Reason (\"damaged\",\n\"unsupported_format\").",
+                    "type": "string",
+                    "enum": [
+                        "missing",
+                        "damaged",
+                        "unsupported_format"
+                    ]
+                },
+                "size": {
+                    "description": "Size is the video's length in bytes, zero when Reason is\n[MotionVideoMissing].",
+                    "type": "integer"
+                },
+                "videoCodec": {
+                    "description": "VideoCodec is the video's codec under ffprobe's name, such as \"h264\" or\n\"hevc\", for a client to say what its player could not play.",
+                    "type": "string"
+                }
+            }
+        },
         "playbackutil.State": {
             "type": "object",
             "properties": {
@@ -17771,6 +17861,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "hasLiveVideo": {
+                    "description": "HasLiveVideo marks a photo that plays: a Live Photo with its companion\nvideo beside it, or a motion photo with the video in its own file\n(#3502), once that file has been looked at.",
                     "type": "boolean"
                 },
                 "isVideo": {
@@ -17824,6 +17915,14 @@ const docTemplate = `{
                 },
                 "livePhotoVideoPath": {
                     "type": "string"
+                },
+                "motionVideo": {
+                    "description": "MotionVideo is the video embedded in the photo's own file, played from\nGET /photos/motion-video. Absent for a photo with none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/photoutil.MotionVideoInfo"
+                        }
+                    ]
                 },
                 "mtime": {
                     "type": "integer"

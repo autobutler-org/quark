@@ -1,0 +1,91 @@
+// cspell:words MVIMG
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/photo_metadata.dart';
+import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/error_text.dart';
+
+/// #3502: a motion photo's embedded video reaches the viewer through the
+/// photo's metadata, and a photo without one reads as before.
+void main() {
+  Map<String, dynamic> body([Map<String, dynamic> extra = const {}]) => {
+    'fileName': 'MVIMG_1.jpg',
+    'fileSize': 10,
+    'mtime': 1,
+    'width': 4,
+    'height': 3,
+    'albums': <dynamic>[],
+    ...extra,
+  };
+
+  test('a plain still has no moving part', () {
+    final meta = PhotoMetadata.fromJson(body());
+
+    expect(meta.motionVideo, isNull);
+    expect(meta.isLivePhoto, isFalse);
+  });
+
+  test('a sidecar Live Photo reads as it always has', () {
+    final meta = PhotoMetadata.fromJson(
+      body({'livePhotoVideoPath': 'IMG_1.MOV'}),
+    );
+
+    expect(meta.isLivePhoto, isTrue);
+    expect(meta.motionVideo, isNull);
+  });
+
+  test('an embedded video is read and playable', () {
+    final meta = PhotoMetadata.fromJson(
+      body({
+        'motionVideo': {'size': 900, 'durationMs': 1500, 'videoCodec': 'h264'},
+      }),
+    );
+
+    expect(meta.isLivePhoto, isTrue);
+    expect(meta.motionVideo!.playable, isTrue);
+    expect(meta.motionVideo!.size, 900);
+    expect(meta.motionVideo!.duration, const Duration(milliseconds: 1500));
+    expect(meta.motionVideo!.videoCodec, 'h264');
+  });
+
+  test('a video the Quark could not read carries its reason', () {
+    final meta = PhotoMetadata.fromJson(
+      body({
+        'motionVideo': {'size': 0, 'reason': 'missing'},
+      }),
+    );
+
+    expect(meta.isLivePhoto, isTrue);
+    expect(meta.motionVideo!.playable, isFalse);
+    expect(meta.motionVideo!.reason, 'missing');
+  });
+
+  test('every reason has its own sentence, and none shows a code', () {
+    final sentences = {
+      for (final reason in ['missing', 'damaged', 'unsupported_format', null])
+        Errors.motionVideoUnavailable(reason),
+    };
+
+    expect(sentences, hasLength(4));
+    for (final sentence in sentences) {
+      expect(sentence, isNot(contains('_')));
+      expect(sentence, contains('photo'));
+    }
+    // A reason this build does not know still gets a true sentence.
+    expect(
+      Errors.motionVideoUnavailable('something_new'),
+      Errors.motionVideoUnavailable('unsupported_format'),
+    );
+  });
+
+  test('the playback URL names the photo, not a second file', () {
+    final url = FilesService.constructMotionVideoUrl(
+      'trip/MVIMG 1.jpg',
+      serial: 'USB1',
+    );
+
+    expect(url.path, '/api/v0/photos/motion-video');
+    expect(url.queryParameters['relPath'], 'trip/MVIMG 1.jpg');
+    expect(url.queryParameters['serial'], 'USB1');
+  });
+}

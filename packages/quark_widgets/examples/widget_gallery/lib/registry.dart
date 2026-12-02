@@ -2233,7 +2233,7 @@ final List<GalleryEntry> registry = [
     name: 'LiveBadge',
     group: 'Photos',
     build: (context, log) => Container(
-      width: 240,
+      width: 480,
       height: 120,
       color: const Color(0xFF7C8AA0),
       alignment: Alignment.topLeft,
@@ -2243,7 +2243,8 @@ final List<GalleryEntry> registry = [
         runSpacing: 12,
         children: [
           // The thumbnail chip, then the viewer badge loading, ready, and
-          // disabled for a live video that cannot play.
+          // disabled for a live video that cannot play, and one whose
+          // motion the Quark could not read.
           LiveBadge(),
           LiveBadge(ready: false),
           LiveBadge(ready: true),
@@ -2251,6 +2252,7 @@ final List<GalleryEntry> registry = [
             ready: false,
             unavailableMessage: "This browser can't play this Live Photo.",
           ),
+          LiveBadge(ready: false, error: "This video can't be played."),
         ],
       ),
     ),

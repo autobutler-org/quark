@@ -1219,6 +1219,18 @@ func (a *postgresQueries) ListJobs(ctx context.Context, kinds []string) ([]Job, 
 	return items, nil
 }
 
+func (a *postgresQueries) ListMotionPhotos(ctx context.Context) ([]ListMotionPhotosRow, error) {
+	rows, err := a.q.ListMotionPhotos(ctx)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListMotionPhotosRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListMotionPhotosRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListMusicAlbums(ctx context.Context, arg ListMusicAlbumsParams) ([]ListMusicAlbumsRow, error) {
 	rows, err := a.q.ListMusicAlbums(ctx, pgdb.ListMusicAlbumsParams(arg))
 	if err != nil || rows == nil {
@@ -1658,6 +1670,10 @@ func (a *postgresQueries) SetGroupPathAccess(ctx context.Context, arg SetGroupPa
 
 func (a *postgresQueries) SetMusicTrackAlbumKey(ctx context.Context, arg SetMusicTrackAlbumKeyParams) error {
 	return a.q.SetMusicTrackAlbumKey(ctx, pgdb.SetMusicTrackAlbumKeyParams(arg))
+}
+
+func (a *postgresQueries) SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error {
+	return a.q.SetPhotoMotionVideo(ctx, pgdb.SetPhotoMotionVideoParams(arg))
 }
 
 func (a *postgresQueries) SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams) error {

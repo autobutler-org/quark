@@ -2,6 +2,7 @@ package photoutil
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -47,7 +48,8 @@ type BackfillHashesResult struct {
 	// Hashed is the photos that had no complete row and now have one.
 	Hashed int
 	// Dated is the photos whose hashes were complete but whose capture date
-	// had never been read, and now has been (#2592).
+	// had never been read (#2592), or which had never been looked at for an
+	// embedded video (#3502), and now have been.
 	Dated int
 	// Failed is the photos that could not be read or stored, or that no
 	// decoder here could give a perceptual hash.
@@ -57,7 +59,8 @@ type BackfillHashesResult struct {
 // BackfillHashes hashes every library photo that has no photo_hashes row, or
 // a row missing its dHash or content hash, and leaves every complete row
 // alone. A complete row whose capture date was never read — every row a
-// device stored before #2592 — has its EXIF read, and nothing re-hashed. Photos only used to be hashed when their thumbnail was generated,
+// device stored before #2592 — has its EXIF read, and nothing re-hashed; so
+// has one never looked at for an embedded video (#3502). Photos only used to be hashed when their thumbnail was generated,
 // and never by content, so a library whose thumbnails were already cached had
 // nothing for [ListDuplicates] to group (#1666). It is idempotent: once
 // everything is hashed a run costs one library listing and one query, and a
@@ -86,11 +89,13 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 	}
 	complete := map[DuplicatePhoto]bool{}
 	dated := map[DuplicatePhoto]bool{}
+	motionChecked := map[DuplicatePhoto]bool{}
 	knownDHash := map[DuplicatePhoto]string{}
 	for _, row := range rows {
 		key := DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}
 		complete[key] = row.Dhash.Valid && row.HasContentHash
 		dated[key] = row.TakenChecked
+		motionChecked[key] = row.MotionChecked
 		knownDHash[key] = row.Dhash.String
 	}
 
@@ -109,7 +114,7 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 		if dated[key] {
 			datesRead++
 		}
-		if !complete[key] || !dated[key] {
+		if !complete[key] || !dated[key] || !motionChecked[key] {
 			todo = append(todo, key)
 		}
 	}
@@ -144,8 +149,8 @@ func backfillPhotos(
 		failure := ""
 		hashedNow, datedNow := false, false
 		if complete[key] {
-			err = backfillTakenAt(params, key)
-			datedNow = err == nil
+			err = backfillHeaders(params, key, dated[key])
+			datedNow = err == nil && !dated[key]
 		} else {
 			var decodeErr error
 			decodeErr, err = backfillPhoto(params, key, knownDHash[key])
@@ -229,9 +234,11 @@ func backfillPhoto(params BackfillHashesParams, photo DuplicatePhoto, dhash stri
 	return decodeErr, nil
 }
 
-// backfillTakenAt reads the capture date of one already-hashed photo under
-// the IO semaphore. Only the EXIF header is read, not the whole file.
-func backfillTakenAt(params BackfillHashesParams, photo DuplicatePhoto) error {
+// backfillHeaders reads what one already-hashed photo's headers hold, under
+// the IO semaphore: its capture date, unless dated says that was read before,
+// and the size of a video embedded in it. Only the EXIF header and the file's
+// trailer are read, not the whole file.
+func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated bool) error {
 	release, err := acquireBackfillSlot(params)
 	if err != nil {
 		return err
@@ -246,12 +253,24 @@ func backfillTakenAt(params BackfillHashesParams, photo DuplicatePhoto) error {
 		return err
 	}
 	defer f.Close()
-	takenAt, err := readTakenAt(f, photo.RelPath)
-	if err != nil {
-		return err
+	if !dated {
+		takenAt, err := readTakenAt(f, photo.RelPath)
+		if err != nil {
+			return err
+		}
+		if err := params.Queries.SetPhotoTakenAt(params.Ctx, db.SetPhotoTakenAtParams{
+			TakenAt: takenAt, DeviceSerial: photo.DeviceSerial, RelPath: photo.RelPath,
+		}); err != nil {
+			return err
+		}
 	}
-	return params.Queries.SetPhotoTakenAt(params.Ctx, db.SetPhotoTakenAtParams{
-		TakenAt: takenAt, DeviceSerial: photo.DeviceSerial, RelPath: photo.RelPath,
+	motionVideoBytes, ok := readMotionVideoBytes(f, photo.RelPath)
+	if !ok {
+		return fmt.Errorf("look for an embedded video in %q", photo.RelPath)
+	}
+	return params.Queries.SetPhotoMotionVideo(params.Ctx, db.SetPhotoMotionVideoParams{
+		MotionVideoBytes: sql.NullInt64{Int64: motionVideoBytes, Valid: true},
+		DeviceSerial:     photo.DeviceSerial, RelPath: photo.RelPath,
 	})
 }
 

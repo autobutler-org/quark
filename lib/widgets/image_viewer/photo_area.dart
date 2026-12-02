@@ -38,6 +38,10 @@ class PhotoArea extends StatefulWidget {
   /// loads and once it can.
   final String? liveUnavailableMessage;
 
+  /// Why an embedded motion video will not play, shown under the badge.
+  /// Null when it can or is still loading.
+  final String? liveVideoError;
+
   /// Called to play the motion once: a press and hold on the photo, or a
   /// mouse coming onto the LIVE badge.
   final VoidCallback onStartLivePlayback;
@@ -67,6 +71,7 @@ class PhotoArea extends StatefulWidget {
     required this.isLive,
     required this.liveVideoReady,
     this.liveUnavailableMessage,
+    this.liveVideoError,
     required this.onStartLivePlayback,
     required this.onStopLivePlayback,
     this.onTapDismissSidebar,
@@ -166,6 +171,7 @@ class _PhotoAreaState extends State<PhotoArea> {
                     child: LiveBadge(
                       ready: widget.liveVideoReady,
                       unavailableMessage: widget.liveUnavailableMessage,
+                      error: widget.liveVideoError,
                     ),
                   ),
                 ),

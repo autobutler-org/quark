@@ -179,6 +179,25 @@ abstract final class Errors {
       "This video won't play here. It may be damaged, or in a format this "
       "browser can't play.";
 
+  /// Why the video inside a motion photo will not play, under the photo's
+  /// badge (#3502). [reason] is the Quark's code for a video it could not
+  /// read; null is a video the Quark read and this device's player refused.
+  /// The still is fine either way, so none of these blames the photo.
+  static String motionVideoUnavailable(String? reason) => switch (reason) {
+    'missing' =>
+      'The moving part of this photo is not in the file. An app that '
+          'edited or shared the photo may have removed it.',
+    'damaged' =>
+      'The moving part of this photo is damaged, so only the still '
+          'picture can be shown.',
+    null =>
+      "This device can't play the moving part of this photo. The still "
+          'picture is not affected.',
+    _ =>
+      "The moving part of this photo is in a format your Quark can't "
+          'read, so only the still picture can be shown.',
+  };
+
   /// "Download as JPEG" saved the original [name] because this device has
   /// no decoder for it (#4188): desktop, or a browser without HEIC.
   static String jpegConversionUnavailable(String name) =>

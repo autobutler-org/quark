@@ -248,6 +248,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   // rather than opened from the grid.
   bool _steppedTo = false;
 
+  /// Why the current photo's video will not play, for the badge.
+  String? _liveVideoError;
+
   SharedPreferences? _prefs;
   final _focusNode = FocusNode(debugLabel: 'ImageViewerPage');
 
@@ -587,6 +590,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       if (!mounted || _targetIndex != newIndex) return;
 
       _live.clear();
+      _liveVideoError = null;
       _zoomController.value = Matrix4.identity();
       // Reset rotation and favorite to defaults; _loadMetadataForCurrent
       // will apply server-persisted values once metadata arrives.
@@ -696,14 +700,33 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           end: quarters * math.pi / 2,
         ).animate(_rotationAnim);
       });
-      final motion = meta.livePhotoVideoPath;
-      if (motion == null) return;
-      unawaited(
-        _live.load(
-          FilesService.constructMediaUrl(motion, serial: _currentSerial),
-          hint: _steppedTo,
-        ),
-      );
+      final sidecar = meta.livePhotoVideoPath;
+      final embedded = meta.motionVideo;
+      final Uri? motionUrl;
+      if (sidecar != null) {
+        _liveVideoError = null;
+        motionUrl = FilesService.constructMediaUrl(
+          sidecar,
+          serial: _currentSerial,
+        );
+      } else if (embedded != null && !embedded.playable) {
+        _live.clear();
+        _liveVideoError = null;
+        setState(
+          () =>
+              _liveVideoError = Errors.motionVideoUnavailable(embedded.reason),
+        );
+        return;
+      } else if (embedded != null) {
+        _liveVideoError = null;
+        motionUrl = FilesService.constructMotionVideoUrl(
+          relPath,
+          serial: _currentSerial,
+        );
+      } else {
+        return;
+      }
+      unawaited(_live.load(motionUrl, hint: _steppedTo));
     } catch (_) {
       if (mounted) setState(() => _metadataLoading = false);
     }
@@ -1182,9 +1205,12 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       loading: _loading,
       isLive: isLive,
       liveVideoReady: _live.status == LiveMotionStatus.ready,
-      liveUnavailableMessage: _live.status == LiveMotionStatus.unplayable
-          ? liveMotionUnavailableMessage
-          : null,
+      liveUnavailableMessage:
+          _liveVideoError ??
+          (_live.status == LiveMotionStatus.unplayable
+              ? liveMotionUnavailableMessage
+              : null),
+      liveVideoError: _liveVideoError,
       onStartLivePlayback: _live.play,
       onStopLivePlayback: _live.stop,
       onTapDismissSidebar: !isDesktop && _infoOpen

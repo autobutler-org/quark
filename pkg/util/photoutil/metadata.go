@@ -74,6 +74,9 @@ type MetadataResult struct {
 	// OriginalPath is where the file the photo held before its first saved
 	// edit is kept, on the same device. Empty for a photo never saved over.
 	OriginalPath string
+	// MotionVideo describes the video embedded in the photo's own file, nil
+	// for a photo with none (#3502).
+	MotionVideo *MotionVideoInfo
 	// SoftErrors are lookups that failed without failing the request — the
 	// fields they cover come back zero-valued. Callers log them.
 	SoftErrors []error
@@ -81,8 +84,8 @@ type MetadataResult struct {
 
 // Metadata gathers everything the photo detail view needs: file stat, EXIF,
 // the server-side rotation, the account's favorite state and albums, the
-// original kept from before a saved edit, and the
-// Live Photo video companion.
+// original kept from before a saved edit, and the Live Photo video companion
+// or the video embedded in the photo itself.
 //
 // A missing file comes back as [storageutil.ErrPathNotFound] and a relPath that
 // escapes its files directory as [ErrInvalidRelPath], so callers can map both to
@@ -107,7 +110,7 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		return MetadataResult{}, fmt.Errorf("get photo rotation: %w", rotErr)
 	}
 
-	var softErrors []error
+	softErrors := stat.softErrors
 
 	isFavorite, favErr := params.Queries.IsFavorite(
 		params.Ctx,
@@ -156,6 +159,7 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		Albums:             albumRefs,
 		LivePhotoVideoPath: liveVideoPath,
 		OriginalPath:       original.Path,
+		MotionVideo:        stat.motionVideo,
 		SoftErrors:         softErrors,
 	}, nil
 }
@@ -200,11 +204,15 @@ type photoStat struct {
 	width  int
 	height int
 	exif   *ExifSummary
+	// motionVideo is the video embedded in the file, nil without one.
+	motionVideo *MotionVideoInfo
+	// softErrors are reads that failed and left a field above empty.
+	softErrors []error
 }
 
-// statPhoto stats the photo on fsys and decodes its EXIF. EXIF is best
-// effort: a file that does not decode still reports its size and modification
-// time.
+// statPhoto stats the photo on fsys, decodes its EXIF, and looks for a video
+// embedded in it. Both are best effort: a file that does not decode still
+// reports its size and modification time.
 func statPhoto(params MetadataParams, fsys vfs.VFS) (photoStat, error) {
 	if accessutil.Canonical(params.RelPath) == "" {
 		return photoStat{}, ErrInvalidRelPath
@@ -235,6 +243,11 @@ func statPhoto(params MetadataParams, fsys vfs.VFS) (photoStat, error) {
 		stat.width = data.Width
 		stat.height = data.Height
 	}
+	motionVideo, err := describeMotionVideo(params.Ctx, f, fi.Size, params.RelPath)
+	if err != nil {
+		stat.softErrors = append(stat.softErrors, fmt.Errorf("read embedded video of %q: %w", params.RelPath, err))
+	}
+	stat.motionVideo = motionVideo
 	return stat, nil
 }
 
