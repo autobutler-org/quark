@@ -92,9 +92,9 @@ var chatRestoreSteps = []restoreStep{
 	{"chat_servers", `INSERT INTO main.chat_servers SELECT * FROM chat_backup.chat_servers`},
 	{"chat_channels", `
 		INSERT INTO main.chat_channels (id, server_id, kind, name, topic, is_default, created_by, created_at, anonymous,
-			slow_mode_seconds)
+			slow_mode_seconds, hide_history)
 		SELECT c.id, c.server_id, c.kind, c.name, c.topic, c.is_default, u.live_id, c.created_at, c.anonymous,
-			c.slow_mode_seconds
+			c.slow_mode_seconds, c.hide_history
 		FROM chat_backup.chat_channels AS c
 		LEFT JOIN temp.restore_users AS u ON u.backup_id = c.created_by`},
 	// A member row names an account or a group, never both, so a row whose
@@ -114,6 +114,14 @@ var chatRestoreSteps = []restoreStep{
 		SELECT p.channel_id, u.live_id, p.pseudonym_id, p.alias, p.box_public_key, p.sign_public_key
 		FROM chat_backup.chat_channel_pseudonyms AS p
 		JOIN temp.restore_users AS u ON u.backup_id = p.user_id`},
+	// A member's first key version in a channel that hides its history
+	// (#4426) follows its account to the account's live id. One whose account
+	// is not here goes, as the live schema's cascade would take it.
+	{"chat_channel_joins", `
+		INSERT INTO main.chat_channel_joins (channel_id, user_id, first_version)
+		SELECT j.channel_id, u.live_id, j.first_version
+		FROM chat_backup.chat_channel_joins AS j
+		JOIN temp.restore_users AS u ON u.backup_id = j.user_id`},
 	// A direct message's dm_key (#2423) is its accounts' live ids, sorted and
 	// joined by commas, as chatutil writes it. One that lost an account the
 	// backup knew and this Quark doesn't keeps none: the people left could

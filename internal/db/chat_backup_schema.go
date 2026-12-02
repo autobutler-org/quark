@@ -3,7 +3,7 @@ package db
 // ChatBackupVersion is the format of the chat backup file, stored in its
 // user_version. It moves when ChatBackupSchemaDDL does, and a restore refuses
 // a version it does not know rather than guess at its columns.
-const ChatBackupVersion = 7
+const ChatBackupVersion = 8
 
 // ChatBackupSchemaDDL is the schema of the chat backup file pkg/backup writes
 // beside a snapshot (#2428). It is a transport format, not a database anyone
@@ -38,8 +38,12 @@ const ChatBackupVersion = 7
 // restores as a reply (#4345), so a file without the column cannot restore
 // its branches. Version 7 added chat_channels.slow_mode_seconds (#4434), which
 // a restore brings back, so a channel keeps the slow mode its managers set.
+// Version 8 added chat_channels.hide_history and chat_channel_joins (#4426):
+// a channel that hides its history from new members restores still hiding it,
+// with each member's first key version, so a restore neither shows a newcomer
+// the history nor hides it from someone who could already read it.
 const ChatBackupSchemaDDL = `
-PRAGMA user_version = 7;
+PRAGMA user_version = 8;
 
 CREATE TABLE users (
     id       INTEGER PRIMARY KEY,
@@ -69,7 +73,15 @@ CREATE TABLE chat_channels (
     dm_key     TEXT,
     forked     INTEGER NOT NULL,
     anonymous  INTEGER NOT NULL,
-    slow_mode_seconds INTEGER NOT NULL
+    slow_mode_seconds INTEGER NOT NULL,
+    hide_history INTEGER NOT NULL
+);
+
+CREATE TABLE chat_channel_joins (
+    channel_id    INTEGER NOT NULL,
+    user_id       INTEGER NOT NULL,
+    first_version INTEGER NOT NULL,
+    PRIMARY KEY (channel_id, user_id)
 );
 
 CREATE TABLE chat_channel_pseudonyms (

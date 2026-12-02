@@ -19,6 +19,7 @@ var chatBackupTables = []string{
 	"chat_channels",
 	"chat_channel_members",
 	"chat_channel_pseudonyms",
+	"chat_channel_joins",
 	"user_chat_keys",
 	"chat_channel_keys",
 	"chat_key_grants",
