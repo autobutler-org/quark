@@ -2233,8 +2233,7 @@ final List<GalleryEntry> registry = [
     name: 'LiveBadge',
     group: 'Photos',
     build: (context, log) => Container(
-      width: 480,
-      height: 120,
+      width: 300,
       color: const Color(0xFF7C8AA0),
       alignment: Alignment.topLeft,
       padding: const EdgeInsets.all(4),
