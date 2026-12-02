@@ -30,12 +30,17 @@ abstract interface class ResumableUploadClient {
   ///
   /// Throws an [ApiException] with status 409 when the name is already in use
   /// and [conflict] did not say what to do about it.
+  ///
+  /// [sha256] is the file's SHA-256 in lowercase hex (#4160). With it, the
+  /// last chunk lands the file only if the Quark's own hash matches, and is
+  /// refused with a 422 otherwise.
   Future<UploadSession> createSession({
     required String rootDir,
     required String fileName,
     required int totalSize,
     String? serial,
     UploadConflictChoice? conflict,
+    String? sha256,
   });
 
   /// Sends `[start, end)` of [source] to the session.
@@ -87,6 +92,7 @@ class ResumableUploadService
     required int totalSize,
     String? serial,
     UploadConflictChoice? conflict,
+    String? sha256,
   }) async {
     final response = await authenticatedPost(
       _sessionUri(),
@@ -98,6 +104,7 @@ class ResumableUploadService
         if (serial != null && serial.isNotEmpty) 'serial': serial,
         'overwrite': conflict == UploadConflictChoice.replace,
         'keepBoth': conflict == UploadConflictChoice.keepBoth,
+        'sha256': ?sha256,
       }),
     );
 

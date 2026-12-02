@@ -1,0 +1,991 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:quark/models/phone_backup.dart';
+import 'package:quark/models/upload_conflict.dart';
+import 'package:quark/models/upload_session.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/phone_backup_ledger.dart';
+import 'package:quark/services/phone_backup_library.dart';
+import 'package:quark/services/phone_backup_prefs.dart';
+import 'package:quark/services/photo_hashes_service.dart';
+import 'package:quark/services/resumable_upload_service.dart';
+import 'package:quark/services/storage_service.dart';
+import 'package:quark/services/upload_chunk_source.dart';
+import 'package:quark/utils/connection_error.dart';
+import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/phone_backup_config.dart';
+import 'package:quark/utils/phone_info.dart';
+import 'package:quark/utils/upload_config.dart';
+import 'package:quark/utils/upload_destination.dart';
+import 'package:quark/utils/upload_session_record.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+/// The Quark and account a backup belongs to.
+typedef PhoneBackupAccount = ({
+  /// Names the Quark and the account, for the settings and the ledger.
+  String key,
+
+  /// The account's home folder on the Quark.
+  String home,
+});
+
+/// Asks the user which storage device to use: the `pick` of
+/// [resolveUploadSerial].
+typedef PhoneBackupDevicePicker =
+    Future<UploadTarget?> Function(
+      List<UploadTarget> targets,
+      UploadTarget initial,
+      String? notice,
+    );
+
+/// Backs up the phone's photo library to the Quark while the app is open
+/// (#4162), and holds the Phone backup settings.
+///
+/// A run lists every photo and video, skips the ones the ledger says the
+/// Quark holds, hashes the rest, asks the Quark which hashes it already
+/// knows, and uploads the others with their hash so the Quark verifies each
+/// one. A file enters the ledger only once the Quark has accepted it.
+/// Nothing is ever deleted, on the phone or the Quark.
+///
+/// [start] runs it when the app opens and each time it returns to the
+/// foreground. Every platform and service call is a constructor parameter,
+/// so a test passes fakes.
+class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
+  /// Creates a controller. The defaults are the real phone and the real
+  /// Quark.
+  PhoneBackupController({
+    ResumableUploadClient? client,
+    Future<Set<String>> Function(List<String> hashes) knownHashes =
+        PhotoHashesService.knownHashes,
+    Future<PhoneBackupAccess> Function({bool request}) access =
+        PhoneBackupLibrary.access,
+    Future<void> Function() chooseAllowedPhotos =
+        PhoneBackupLibrary.chooseAllowedPhotos,
+    Future<List<PhoneBackupAsset>> Function() listAssets =
+        PhoneBackupLibrary.list,
+    Future<PhoneBackupOpened> Function(PhoneBackupAsset asset) openAsset =
+        PhoneBackupLibrary.open,
+    Future<bool> Function() isOnWifi = phoneIsOnWifi,
+    Future<String> Function() deviceModel = phoneModel,
+    Future<List<StorageDevice>> Function() listDevices = listDevicesFresh,
+    Future<String?> Function({
+          required PhoneBackupDevicePicker pick,
+          bool chooseDevice,
+        })
+        resolveSerial =
+        resolveUploadSerial,
+    Future<PhoneBackupLedger> Function(String accountKey) openLedger =
+        openPhoneBackupLedger,
+    Future<UploadSessionStore> Function(String accountKey) openSessions =
+        PhoneBackupPrefs.openSessions,
+    Future<PhoneBackupSettings> Function(String accountKey) loadSettings =
+        PhoneBackupPrefs.loadSettings,
+    Future<void> Function(String accountKey, PhoneBackupSettings settings)
+        saveSettings =
+        PhoneBackupPrefs.saveSettings,
+    PhoneBackupAccount? Function() account = signedInAccount,
+    bool Function() isSupported = runsOnPhone,
+    DateTime Function() now = DateTime.now,
+    int chunkSizeBytes = UploadConfig.chunkSizeBytes,
+    Duration chunkRetryBackoff = UploadConfig.chunkRetryBackoff,
+  }) : _client = client ?? ResumableUploadService.instance,
+       _knownHashes = knownHashes,
+       _access = access,
+       _chooseAllowedPhotos = chooseAllowedPhotos,
+       _listAssets = listAssets,
+       _openAsset = openAsset,
+       _isOnWifi = isOnWifi,
+       _deviceModel = deviceModel,
+       _listDevices = listDevices,
+       _resolveSerial = resolveSerial,
+       _openLedger = openLedger,
+       _openSessions = openSessions,
+       _loadSettings = loadSettings,
+       _saveSettings = saveSettings,
+       _account = account,
+       _isSupported = isSupported,
+       _now = now,
+       _chunkSizeBytes = chunkSizeBytes,
+       _chunkRetryBackoff = chunkRetryBackoff;
+
+  /// The app's one controller, which `main` starts.
+  static final PhoneBackupController instance = PhoneBackupController();
+
+  /// Whether the app is running on iOS or Android, the only places with a
+  /// phone library to back up.
+  static bool runsOnPhone() =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
+  /// The Quark and account the app is signed in to, or null when it is
+  /// signed out.
+  static PhoneBackupAccount? signedInAccount() {
+    final settings = AppSettings.instance;
+    final host = settings.activeHost;
+    final username = settings.username;
+    if (host == null || username == null || settings.sessionToken == null) {
+      return null;
+    }
+    return (
+      key: sha256.convert(utf8.encode('$host\n$username')).toString(),
+      home: homePath(username),
+    );
+  }
+
+  final ResumableUploadClient _client;
+  final Future<Set<String>> Function(List<String> hashes) _knownHashes;
+  final Future<PhoneBackupAccess> Function({bool request}) _access;
+  final Future<void> Function() _chooseAllowedPhotos;
+  final Future<List<PhoneBackupAsset>> Function() _listAssets;
+  final Future<PhoneBackupOpened> Function(PhoneBackupAsset asset) _openAsset;
+  final Future<bool> Function() _isOnWifi;
+  final Future<String> Function() _deviceModel;
+  final Future<List<StorageDevice>> Function() _listDevices;
+  final Future<String?> Function({
+    required PhoneBackupDevicePicker pick,
+    bool chooseDevice,
+  })
+  _resolveSerial;
+  final Future<PhoneBackupLedger> Function(String accountKey) _openLedger;
+  final Future<UploadSessionStore> Function(String accountKey) _openSessions;
+  final Future<PhoneBackupSettings> Function(String accountKey) _loadSettings;
+  final Future<void> Function(String accountKey, PhoneBackupSettings settings)
+  _saveSettings;
+  final PhoneBackupAccount? Function() _account;
+  final bool Function() _isSupported;
+  final DateTime Function() _now;
+  final int _chunkSizeBytes;
+  final Duration _chunkRetryBackoff;
+
+  PhoneBackupSettings _settings = const PhoneBackupSettings();
+  PhoneBackupAccess? _photoAccess;
+  PhoneBackupStatus _status = const PhoneBackupStatus();
+  String? _deviceName;
+  bool _running = false;
+  bool _started = false;
+  bool _disposed = false;
+
+  /// The ledger and session store of the account last used, opened once.
+  String? _openedKey;
+  PhoneBackupLedger? _ledger;
+  UploadSessionStore? _sessions;
+
+  /// Whether this platform has a phone library. Settings hides the section
+  /// when it does not.
+  bool get isSupported => _isSupported();
+
+  /// The signed-in account's settings, the defaults until [load] has read
+  /// them.
+  PhoneBackupSettings get settings => _settings;
+
+  /// How much of the library the phone lets the app read, null until it has
+  /// been asked.
+  PhoneBackupAccess? get photoAccess => _photoAccess;
+
+  /// Where the backup stands, for the Photos status line.
+  PhoneBackupStatus get status => _status;
+
+  /// The chosen storage device's name, null when none is chosen or the
+  /// devices have not been listed.
+  String? get deviceName => _deviceName;
+
+  /// Whether a run is going.
+  bool get isRunning => _running;
+
+  /// Runs a backup now, and again each time the app returns to the
+  /// foreground or the signed-in account changes. Does nothing off iOS and
+  /// Android.
+  void start() {
+    if (_started || !_isSupported()) return;
+    _started = true;
+    WidgetsBinding.instance.addObserver(this);
+    // A sign-in moves the token and a switch of Quark moves the host;
+    // either can put another account's backup in front of this controller.
+    AppSettings.instance.activeHostNotifier.addListener(_onAccountChanged);
+    AppSettings.instance.sessionTokenNotifier.addListener(_onAccountChanged);
+    _onAccountChanged();
+  }
+
+  void _onAccountChanged() => unawaited(load().then((_) => run()));
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(run());
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    if (_started) {
+      WidgetsBinding.instance.removeObserver(this);
+      AppSettings.instance.activeHostNotifier.removeListener(_onAccountChanged);
+      AppSettings.instance.sessionTokenNotifier.removeListener(
+        _onAccountChanged,
+      );
+    }
+    super.dispose();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Reads the signed-in account's settings and, when backup is on, what the
+  /// phone allows and the chosen device's name.
+  Future<void> load() async {
+    final account = _account();
+    _settings = account == null
+        ? const PhoneBackupSettings()
+        : await _loadSettings(account.key);
+    _notify();
+    if (!_settings.enabled) return;
+    _photoAccess = await _access();
+    _notify();
+    await _refreshDeviceName();
+  }
+
+  Future<void> _refreshDeviceName() async {
+    final serial = _settings.serial;
+    try {
+      final devices = serial == null
+          ? const <StorageDevice>[]
+          : await _listDevices();
+      _deviceName = devices
+          .where((device) => device.serial == serial)
+          .map((device) => device.name)
+          .firstOrNull;
+    } catch (e) {
+      // The row falls back to a name that needs no listing.
+      debugPrint('[phone_backup_controller.dart] Cannot name the device: $e');
+    }
+    _notify();
+  }
+
+  Future<void> _save(PhoneBackupSettings settings) async {
+    final account = _account();
+    _settings = settings;
+    _notify();
+    if (account != null) await _saveSettings(account.key, settings);
+  }
+
+  /// Turns backup on or off. Turning it on asks the phone for full access
+  /// to the photo library, asks [pick] for a storage device when none is
+  /// chosen and there is no default, names the phone after its model, and
+  /// starts a run.
+  ///
+  /// Backup stays off when the phone refuses access or the user dismisses
+  /// the device picker. Throws when the storage devices cannot be listed.
+  Future<void> setEnabled(
+    bool enabled, {
+    required PhoneBackupDevicePicker pick,
+  }) async {
+    if (!enabled) {
+      await _save(_settings.copyWith(enabled: false));
+      return;
+    }
+    _photoAccess = await _access(request: true);
+    _notify();
+    if (_photoAccess == PhoneBackupAccess.denied) return;
+    final serial = _settings.serial ?? await _resolveSerial(pick: pick);
+    if (serial == null) return;
+    final phoneName = _settings.phoneName.isEmpty
+        ? cleanPhoneName(await _deviceModel())
+        : _settings.phoneName;
+    await _save(
+      _settings.copyWith(enabled: true, serial: serial, phoneName: phoneName),
+    );
+    await _refreshDeviceName();
+    unawaited(run());
+  }
+
+  /// Sets whether a run waits for Wi-Fi. Turning it off starts a run, since
+  /// one may have been waiting.
+  Future<void> setWifiOnly(bool wifiOnly) async {
+    await _save(_settings.copyWith(wifiOnly: wifiOnly));
+    if (!wifiOnly) unawaited(run());
+  }
+
+  /// Names the folder this phone backs up to. Characters a folder name
+  /// cannot hold are dropped, and an empty name is left as it was.
+  Future<void> setPhoneName(String name) async {
+    final cleaned = cleanPhoneName(name, fallback: _settings.phoneName);
+    if (cleaned == _settings.phoneName) return;
+    await _save(_settings.copyWith(phoneName: cleaned));
+  }
+
+  /// Asks [pick] which storage device the backup goes to. Throws when the
+  /// storage devices cannot be listed.
+  Future<void> chooseDevice({required PhoneBackupDevicePicker pick}) async {
+    final serial = await _resolveSerial(pick: pick, chooseDevice: true);
+    if (serial == null || serial == _settings.serial) return;
+    await _save(_settings.copyWith(serial: serial));
+    await _refreshDeviceName();
+    unawaited(run());
+  }
+
+  /// Opens the phone's own picker for which photos the app may read, then
+  /// reads the access again.
+  Future<void> changeAllowedPhotos() async {
+    await _chooseAllowedPhotos();
+    _photoAccess = await _access();
+    _notify();
+    unawaited(run());
+  }
+
+  /// [name] as a folder name: no path separators or control characters, no
+  /// leading or trailing dots and spaces. [fallback] when nothing is left.
+  static String cleanPhoneName(
+    String name, {
+    String fallback = PhoneBackupConfig.fallbackPhoneName,
+  }) {
+    final cleaned = name
+        .replaceAll(RegExp(r'[/\\\x00-\x1f]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceAll(RegExp(r'^[. ]+|[. ]+$'), '');
+    return cleaned.isEmpty ? fallback : cleaned;
+  }
+
+  /// Backs up whatever the Quark does not hold yet. Does nothing when a run
+  /// is already going, off iOS and Android, signed out, or with backup off.
+  Future<void> run() async {
+    if (_running || !_isSupported()) return;
+    final account = _account();
+    if (account == null) return;
+    _running = true;
+    try {
+      await _run(account);
+    } catch (e) {
+      // Whatever it was, the ledger holds everything that landed, and the
+      // next run carries on from there.
+      debugPrint('[phone_backup_controller.dart] Run stopped: $e');
+      _end(PhoneBackupPhase.interrupted);
+    } finally {
+      _running = false;
+      _notify();
+    }
+  }
+
+  void _end(PhoneBackupPhase phase) {
+    _status = PhoneBackupStatus(
+      phase: phase,
+      total: _status.total,
+      backedUp: _status.backedUp,
+      failed: _status.failed,
+      waitingOnICloud: _status.waitingOnICloud,
+      finishedAt: _now(),
+    );
+    _notify();
+  }
+
+  void _progress({int backedUp = 0, int failed = 0, int waitingOnICloud = 0}) {
+    _status = PhoneBackupStatus(
+      phase: PhoneBackupPhase.running,
+      total: _status.total,
+      backedUp: _status.backedUp + backedUp,
+      failed: _status.failed + failed,
+      waitingOnICloud: _status.waitingOnICloud + waitingOnICloud,
+    );
+    _notify();
+  }
+
+  Future<void> _run(PhoneBackupAccount account) async {
+    final settings = _settings = await _loadSettings(account.key);
+    if (!settings.enabled) {
+      _status = const PhoneBackupStatus();
+      return;
+    }
+    if (settings.wifiOnly && !await _isOnWifi()) {
+      return _end(PhoneBackupPhase.waitingForWifi);
+    }
+    _photoAccess = await _access();
+    if (_photoAccess == PhoneBackupAccess.denied) {
+      return _end(PhoneBackupPhase.needsAccess);
+    }
+    final serial = settings.serial;
+    if (serial == null) return _end(PhoneBackupPhase.needsDevice);
+    final devices = await _listDevices();
+    final device = devices
+        .where((device) => device.serial == serial && device.isEnabled)
+        .firstOrNull;
+    // Built-in storage has an empty serial and is always there, listed or
+    // not; a drive has to be plugged in and enabled.
+    if (device == null && serial.isNotEmpty) {
+      return _end(PhoneBackupPhase.needsDevice);
+    }
+    _deviceName = device?.name ?? _deviceName;
+
+    if (_openedKey != account.key) {
+      _ledger = await _openLedger(account.key);
+      _sessions = await _openSessions(account.key);
+      _openedKey = account.key;
+    }
+    final run = _Run(
+      account: account,
+      settings: settings,
+      serial: serial,
+      ledger: _ledger!,
+      sessions: _sessions!..pruneStale(now: _now()),
+    );
+
+    final assets = await _listAssets();
+    final pending = [
+      for (final asset in assets)
+        if (!_isBackedUp(run.ledger, asset)) asset,
+    ];
+    _status = PhoneBackupStatus(
+      phase: PhoneBackupPhase.running,
+      total: assets.length,
+      backedUp: assets.length - pending.length,
+    );
+    _notify();
+
+    // Hash until a known-hashes request is full, settle that batch, and go
+    // on. A library hashed all at once would hold the first upload back
+    // until the last video was read.
+    var batch = <_Hashed>[];
+    var hashes = 0;
+    for (final asset in pending) {
+      if (_shouldStop(run)) break;
+      final hashed = await _hash(run, asset);
+      if (hashed == null) continue;
+      batch.add(hashed);
+      hashes += hashed.files.length;
+      if (hashes >= PhoneBackupConfig.knownHashesBatchSize) {
+        await _settle(run, batch);
+        batch = [];
+        hashes = 0;
+      }
+    }
+    if (!_shouldStop(run)) await _settle(run, batch);
+    _end(
+      run.leftWifi
+          ? PhoneBackupPhase.waitingForWifi
+          : run.unreachable || _shouldStop(run)
+          ? PhoneBackupPhase.interrupted
+          : PhoneBackupPhase.finished,
+    );
+  }
+
+  /// Whether the ledger holds every file of [asset] as it is now. An asset
+  /// edited on the phone has a newer modification date than its entry, so it
+  /// is backed up again.
+  static bool _isBackedUp(PhoneBackupLedger ledger, PhoneBackupAsset asset) {
+    bool holds(String part) =>
+        ledger.entry(asset.id, part)?.modified == asset.modified;
+    return holds(PhoneBackupFile.mainPart) &&
+        (!asset.isLivePhoto || holds(PhoneBackupFile.livePart));
+  }
+
+  /// Whether [run] should take no more work: the Quark stopped answering,
+  /// the phone left Wi-Fi, backup was turned off, the account signed out or
+  /// changed, or the controller is gone.
+  bool _shouldStop(_Run run) =>
+      _disposed ||
+      run.stopped ||
+      !_settings.enabled ||
+      _account()?.key != run.account.key;
+
+  /// Hashes the files of [asset] the ledger does not hold. Null when there
+  /// is nothing to send: the original is only in iCloud, or unreadable.
+  Future<_Hashed?> _hash(_Run run, PhoneBackupAsset asset) async {
+    final opened = await _openAsset(asset);
+    switch (opened) {
+      case PhoneBackupInICloud():
+        _progress(waitingOnICloud: 1);
+        return null;
+      case PhoneBackupUnreadable():
+        _progress(failed: 1);
+        return null;
+      case PhoneBackupFiles():
+        try {
+          final files = <String, _HashedFile>{};
+          for (final file in opened.files) {
+            if (run.ledger.entry(asset.id, file.part)?.modified ==
+                asset.modified) {
+              continue;
+            }
+            // The upload protocol has no chunk to send for an empty file.
+            if (file.source.size <= 0) {
+              _progress(failed: 1);
+              return null;
+            }
+            files[file.part] = (
+              size: file.source.size,
+              sha256: await file.hash(),
+            );
+          }
+          return _Hashed(asset, files);
+        } catch (e) {
+          debugPrint('[phone_backup_controller.dart] Cannot hash: $e');
+          _progress(failed: 1);
+          return null;
+        } finally {
+          await opened.release();
+        }
+    }
+  }
+
+  /// Asks the Quark which of [batch]'s hashes it knows, records those as
+  /// backed up, and uploads the rest, [PhoneBackupConfig.maxConcurrentUploads]
+  /// at a time.
+  Future<void> _settle(_Run run, List<_Hashed> batch) async {
+    if (batch.isEmpty) return;
+    final asked = {
+      for (final hashed in batch)
+        for (final file in hashed.files.values) file.sha256,
+    }.toList();
+    final Set<String> known;
+    try {
+      known = await _knownHashes(asked);
+    } catch (e) {
+      debugPrint('[phone_backup_controller.dart] known-hashes failed: $e');
+      run.unreachable = true;
+      run.stopped = true;
+      return;
+    }
+
+    final queue = <_Hashed>[];
+    for (final hashed in batch) {
+      for (final MapEntry(key: part, value: file) in hashed.files.entries) {
+        if (!known.contains(file.sha256)) continue;
+        await run.ledger.record(_entry(hashed.asset, part, file, path: ''));
+        run.settled[file.sha256] = '';
+      }
+      if (hashed.files.values.every((f) => known.contains(f.sha256))) {
+        _progress(backedUp: 1);
+      } else {
+        queue.add(hashed);
+      }
+    }
+
+    var next = 0;
+    Future<void> worker() async {
+      while (next < queue.length && !_shouldStop(run)) {
+        await _uploadAsset(run, queue[next++]);
+      }
+    }
+
+    await Future.wait([
+      for (var i = 0; i < PhoneBackupConfig.maxConcurrentUploads; i++) worker(),
+    ]);
+  }
+
+  static PhoneBackupLedgerEntry _entry(
+    PhoneBackupAsset asset,
+    String part,
+    _HashedFile file, {
+    required String path,
+  }) => PhoneBackupLedgerEntry(
+    assetId: asset.id,
+    part: part,
+    modified: asset.modified,
+    size: file.size,
+    sha256: file.sha256,
+    path: path,
+  );
+
+  /// Uploads the files of [hashed] the Quark does not hold, and counts the
+  /// asset as backed up, failed, or left for the next run.
+  Future<void> _uploadAsset(_Run run, _Hashed hashed) async {
+    final asset = hashed.asset;
+    final opened = await _openAsset(asset);
+    if (opened is! PhoneBackupFiles) {
+      _progress(failed: 1);
+      return;
+    }
+    try {
+      // The name the still landed under, which its Live Photo video takes
+      // too so the Quark pairs them, whatever a name collision did to it.
+      String? landedBase;
+      for (final file in opened.files) {
+        final expected = hashed.files[file.part];
+        if (expected == null) {
+          // Backed up by an earlier run, which is where its name comes from.
+          if (file.part == PhoneBackupFile.mainPart) {
+            landedBase = _baseName(
+              run.ledger.entry(asset.id, file.part)?.path ?? '',
+            );
+          }
+          continue;
+        }
+        // The other worker may be sending these same bytes for a second
+        // copy of the photo. Wait for it rather than sending them twice.
+        for (
+          var other = run.sending[expected.sha256];
+          other != null;
+          other = run.sending[expected.sha256]
+        ) {
+          await other;
+        }
+        var path = run.settled[expected.sha256];
+        if (path == null) {
+          // Edited between the hash and now: the next run hashes it again.
+          if (file.source.size != expected.size) {
+            throw const _FileFailed('changed while backing up');
+          }
+          final sent = Completer<void>();
+          run.sending[expected.sha256] = sent.future;
+          try {
+            path = await _uploadFile(
+              run,
+              source: file.source,
+              fileName:
+                  file.part == PhoneBackupFile.livePart && landedBase != null
+                  ? '$landedBase${_extension(file.name)}'
+                  : file.name,
+              rootDir: _rootDir(run, asset),
+              fileKey:
+                  '${asset.id}|${file.part}|'
+                  '${asset.modified.millisecondsSinceEpoch}|${expected.sha256}',
+              expected: expected,
+            );
+            run.settled[expected.sha256] = path;
+          } finally {
+            run.sending.remove(expected.sha256);
+            sent.complete();
+          }
+        }
+        // Recorded only now that the Quark holds these bytes: it accepted
+        // them, it knew the hash, or this run sent another copy of them.
+        await run.ledger.record(_entry(asset, file.part, expected, path: path));
+        if (file.part == PhoneBackupFile.mainPart) {
+          landedBase = _baseName(path);
+        }
+      }
+      run.consecutiveUnreachable = 0;
+      _progress(backedUp: 1);
+    } on _Unreachable catch (e) {
+      debugPrint('[phone_backup_controller.dart] ${asset.id} left: $e');
+      run.unreachable = true;
+      run.consecutiveUnreachable++;
+      if (e.fatal ||
+          run.consecutiveUnreachable >=
+              PhoneBackupConfig.maxConsecutiveUnreachable) {
+        run.stopped = true;
+      }
+    } on _FileFailed catch (e) {
+      debugPrint('[phone_backup_controller.dart] ${asset.id} failed: $e');
+      run.consecutiveUnreachable = 0;
+      _progress(failed: 1);
+    } finally {
+      await opened.release();
+    }
+  }
+
+  /// `<home>/Phone backup/<phone name>/<YYYY>/<MM>`, from when the photo
+  /// was taken.
+  static String _rootDir(_Run run, PhoneBackupAsset asset) {
+    final year = asset.created.year.toString().padLeft(4, '0');
+    final month = asset.created.month.toString().padLeft(2, '0');
+    final phone = cleanPhoneName(run.settings.phoneName);
+    return toRootDir(
+      '${run.account.home}/${PhoneBackupConfig.folderName}/$phone/$year/$month',
+    );
+  }
+
+  /// The file name at the end of [path] without its extension, null for an
+  /// empty path.
+  static String? _baseName(String path) {
+    if (path.isEmpty) return null;
+    final name = path.split('/').last;
+    return name.substring(0, name.length - _extension(name).length);
+  }
+
+  /// The extension of [name] with its dot, empty when it has none.
+  static String _extension(String name) {
+    final dot = name.lastIndexOf('.');
+    return dot <= 0 ? '' : name.substring(dot);
+  }
+
+  /// Sends one file and answers where it landed. A checksum mismatch sends
+  /// it once more before giving up.
+  Future<String> _uploadFile(
+    _Run run, {
+    required UploadChunkSource source,
+    required String fileName,
+    required String rootDir,
+    required String fileKey,
+    required _HashedFile expected,
+  }) async {
+    for (var mismatches = 0; ; mismatches++) {
+      try {
+        return await _uploadVerified(
+          run,
+          source: source,
+          fileName: fileName,
+          rootDir: rootDir,
+          fileKey: fileKey,
+          expected: expected,
+        );
+      } on _ChecksumMismatch {
+        if (mismatches >= PhoneBackupConfig.checksumRetries) {
+          throw const _FileFailed('checksum mismatch');
+        }
+      }
+    }
+  }
+
+  /// Sends one file through a session, resuming the one an earlier run left
+  /// open, and opening another when the Quark has forgotten it.
+  Future<String> _uploadVerified(
+    _Run run, {
+    required UploadChunkSource source,
+    required String fileName,
+    required String rootDir,
+    required String fileKey,
+    required _HashedFile expected,
+  }) async {
+    final total = expected.size;
+    for (
+      var attempt = 1;
+      attempt <= PhoneBackupConfig.maxSessionAttempts;
+      attempt++
+    ) {
+      var record = await _guard(
+        () => _resume(run, fileKey: fileKey, total: total),
+      );
+      if (record == null) {
+        final session = await _guard(
+          () => _client.createSession(
+            rootDir: rootDir,
+            fileName: fileName,
+            totalSize: total,
+            serial: serialOrNull(run.serial),
+            // A name already taken gets a numbered one, never an overwrite.
+            conflict: UploadConflictChoice.keepBoth,
+            sha256: expected.sha256,
+          ),
+        );
+        record = UploadSessionRecord(
+          fileKey: fileKey,
+          sessionId: session.sessionId,
+          offset: session.offset,
+          totalSize: total,
+          fileName: fileName,
+          createdAt: _now(),
+        );
+      }
+      run.sessions.write(record);
+      final accepted = await _sendChunks(run, record, source);
+      run.sessions.remove(fileKey);
+      if (accepted == null) continue;
+      // The Quark says which hash it verified. Anything else is not the
+      // file this phone holds.
+      final verified = accepted.sha256;
+      if (verified != null && verified != expected.sha256) {
+        throw const _FileFailed('the Quark verified a different hash');
+      }
+      return accepted.path ?? '';
+    }
+    throw const _FileFailed('the upload session kept expiring');
+  }
+
+  /// The session stored for [fileKey], at the offset the Quark says it has
+  /// reached. Null when there is none to resume.
+  Future<UploadSessionRecord?> _resume(
+    _Run run, {
+    required String fileKey,
+    required int total,
+  }) async {
+    final record = run.sessions.read(fileKey);
+    if (record == null) return null;
+    final status = await _client.getSession(record.sessionId);
+    if (status == null || status.totalSize != total) {
+      run.sessions.remove(fileKey);
+      if (status != null) unawaited(_client.deleteSession(record.sessionId));
+      return null;
+    }
+    return record.copyWith(offset: status.offset);
+  }
+
+  /// Sends [source] from [record]'s offset to the end. Answers the last
+  /// chunk's reply once the Quark has the file in place, null when the
+  /// session is gone and another has to be opened.
+  ///
+  /// When the Quark cannot be reached the session is left in the store, so
+  /// the next run resumes it.
+  Future<ChunkAccepted?> _sendChunks(
+    _Run run,
+    UploadSessionRecord record,
+    UploadChunkSource source,
+  ) async {
+    final total = record.totalSize;
+    var offset = record.offset;
+    var stalledResyncs = 0;
+    while (true) {
+      if (_shouldStop(run)) throw const _Unreachable('the run is stopping');
+      // Asked before every chunk: a phone carried out of the house in the
+      // middle of a video must not finish it on mobile data. The session
+      // stays in the store, so the next run on Wi-Fi resumes it.
+      if (_settings.wifiOnly && !await _isOnWifi()) {
+        run.leftWifi = true;
+        throw const _Unreachable('left Wi-Fi', fatal: true);
+      }
+      // Every byte staged but no commit: the Quark commits again when the
+      // last chunk is replayed.
+      final start = offset < total
+          ? offset
+          : math.max(0, total - _chunkSizeBytes);
+      final end = math.min(start + _chunkSizeBytes, total);
+      final outcome = await _sendChunk(record.sessionId, source, start, end);
+      switch (outcome) {
+        case ChunkAccepted(offset: final committed, :final complete):
+          if (complete) return outcome;
+          if (committed >= total) {
+            run.sessions.remove(record.fileKey);
+            throw const _FileFailed('held whole but not committed');
+          }
+          offset = committed;
+          run.sessions.write(record.copyWith(offset: offset));
+        case ChunkOffsetMismatch(offset: final committed):
+          if (committed <= offset &&
+              ++stalledResyncs > UploadConfig.maxChunkAttempts) {
+            run.sessions.remove(record.fileKey);
+            throw const _FileFailed('the offset would not move');
+          }
+          offset = committed;
+        case ChunkSessionGone():
+          run.sessions.remove(record.fileKey);
+          // Canceled from the Jobs page: a new session would undo that.
+          if (await _guard(() => _client.wasCanceled(record.sessionId))) {
+            throw const _FileFailed('canceled');
+          }
+          return null;
+        case ChunkRejected(:final statusCode):
+          // The Quark ended the session with its answer either way.
+          run.sessions.remove(record.fileKey);
+          if (statusCode == 422) throw const _ChecksumMismatch();
+          unawaited(_client.deleteSession(record.sessionId));
+          throw _FileFailed('chunk refused ($statusCode)');
+      }
+    }
+  }
+
+  /// Sends one chunk, again on a failed connection, and gives up on the
+  /// Quark after [UploadConfig.maxChunkAttempts].
+  Future<ChunkUploadOutcome> _sendChunk(
+    String sessionId,
+    UploadChunkSource source,
+    int start,
+    int end,
+  ) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await _client.putChunk(
+          sessionId: sessionId,
+          source: source,
+          start: start,
+          end: end,
+          totalSize: source.size,
+        );
+      } on UnauthorizedException {
+        throw const _Unreachable('signed out', fatal: true);
+      } catch (e) {
+        if (attempt >= UploadConfig.maxChunkAttempts) {
+          throw _Unreachable('chunk $start-$end: $e');
+        }
+        await Future<void>.delayed(_chunkRetryBackoff * attempt);
+      }
+    }
+  }
+
+  /// Runs a request that is not a chunk, sorting what it throws into "the
+  /// Quark is not there" and "the Quark said no".
+  static Future<T> _guard<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on UnauthorizedException {
+      throw const _Unreachable('signed out', fatal: true);
+    } on _FileFailed {
+      rethrow;
+    } catch (e) {
+      if (isQuarkUnreachableError(e)) throw _Unreachable('$e');
+      throw _FileFailed('$e');
+    }
+  }
+}
+
+/// One file's size and SHA-256 as the phone read them.
+typedef _HashedFile = ({int size, String sha256});
+
+/// An asset and the hash of each of its files the ledger does not hold,
+/// keyed by part.
+class _Hashed {
+  const _Hashed(this.asset, this.files);
+
+  final PhoneBackupAsset asset;
+  final Map<String, _HashedFile> files;
+}
+
+/// What one run works with, and how it is going.
+class _Run {
+  _Run({
+    required this.account,
+    required this.settings,
+    required this.serial,
+    required this.ledger,
+    required this.sessions,
+  });
+
+  final PhoneBackupAccount account;
+  final PhoneBackupSettings settings;
+  final String serial;
+  final PhoneBackupLedger ledger;
+  final UploadSessionStore sessions;
+
+  /// Where each hash settled in this run landed, empty for one the Quark
+  /// already knew. A second copy of the same photo is recorded against it
+  /// instead of being sent again.
+  final Map<String, String> settled = {};
+
+  /// The uploads in flight by hash, each done when its file has landed or
+  /// failed.
+  final Map<String, Future<void>> sending = {};
+
+  /// Whether the run stopped because the phone left Wi-Fi with Wi-Fi only
+  /// on.
+  bool leftWifi = false;
+
+  /// Whether the Quark failed to answer at some point.
+  bool unreachable = false;
+
+  /// How many files in a row could not reach the Quark.
+  int consecutiveUnreachable = 0;
+
+  /// Set once the run should take no more work.
+  bool stopped = false;
+}
+
+/// The Quark could not be reached, so the file is left for the next run.
+/// [fatal] ends the run at once.
+class _Unreachable implements Exception {
+  const _Unreachable(this.reason, {this.fatal = false});
+
+  final String reason;
+  final bool fatal;
+
+  @override
+  String toString() => reason;
+}
+
+/// The Quark refused the file, or the phone could not read it.
+class _FileFailed implements Exception {
+  const _FileFailed(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => reason;
+}
+
+/// The Quark's hash of the uploaded bytes did not match the phone's (422).
+class _ChecksumMismatch implements Exception {
+  const _ChecksumMismatch();
+}

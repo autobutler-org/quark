@@ -69,6 +69,12 @@ A session may be opened with the file's `sha256`. The last chunk then streams th
 before the move: a match completes and returns the hash, and a mismatch is a `422` that ends the session, so a
 file that fails the check never lands and no event is published for it.
 
+Phone backup is the client that sends one. On iOS and Android, `PhoneBackupController` runs while the app is
+open: it lists the phone's photo library, skips what its on-phone ledger says the Quark holds, hashes the rest,
+asks `POST /photos/known-hashes` about up to 1000 hashes at a time, and uploads only the unknown ones through a
+session carrying the hash, two at a time. A file enters the ledger once the Quark has verified it, and a session
+cut off mid-file is resumed by the next run from the offset `GET /files/upload-session/{id}` reports.
+
 ## Live events
 
 ```mermaid

@@ -798,3 +798,48 @@ off, and a drive to export to is connected, such as a USB stick.
 - A folder the account can't add files to is refused before anything is copied, and the dialog says so.
 - An export goes into a new folder named after the album ("Photo albums export" for several, "Photo library
   export" for the library), never into one that is already there.
+
+---
+
+### JN-PH-032: Back up this phone automatically
+
+**Preconditions:** Running on iOS or Android, logged in (JN-AUTH-002), Demo mode off, and **Back up this phone**
+turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark does not.
+
+**Steps:**
+
+1. Open the app, or return to it from another app.
+2. Navigate to `/photos` and watch the line under the bar.
+3. Wait for it to finish, then leave the app and come back.
+4. Edit a photo in the phone's own photo app and return to Quark.
+
+**Expected result:**
+
+- Step 1 starts a backup run by itself. With **Wi-Fi only** on and the phone on mobile data, nothing is uploaded
+  and the line says "Phone backup is waiting for Wi-Fi".
+- During the run the line counts it: "Backing up 120 of 3,400". After it, the line says "Backed up just now", or
+  "3 couldn't be backed up" when some failed.
+- Every photo and video the phone lets Quark read is copied, screenshots included, to
+  `Phone backup/<phone name>/<year>/<month>/<original file name>` in the account's home on the chosen storage
+  device. The files are the originals: HEIC stays HEIC, nothing is re-encoded, and the dates and GPS in the EXIF
+  are intact.
+- A Live Photo arrives as its still and its video under the same base name.
+- A photo the Quark already holds anywhere the account can read is not uploaded again; it is only recorded as
+  backed up.
+- Step 3 uploads nothing: the phone remembers what it backed up.
+- Step 4 uploads the edited photo again as a new file beside the first, named with ` (1)`. A name that is already
+  taken always gets a number, never an overwrite.
+- Closing the app or losing the connection in the middle of a file leaves it for the next run, which carries on
+  from where the Quark has it. The line then says "Phone backup will carry on when your Quark is back in reach".
+- On iOS, a photo whose original is only in iCloud is skipped and counted: "12 waiting on iCloud".
+- Nothing is ever deleted, on the phone or the Quark.
+
+**Notes:**
+
+- At most two files upload at a time. Each is sent with its SHA-256 and counts as backed up only once the Quark
+  has verified it; a file that fails that check is sent once more and then counted as not backed up.
+- Backup runs only while the app is open. Running in the background is a later slice of #285.
+- The uploads are listed under **Jobs** (System) like any other, and canceling one there leaves that file not
+  backed up until the next run.
+- With the chosen drive unplugged or not enabled, nothing is uploaded and the line says "Phone backup is waiting
+  for its storage device".

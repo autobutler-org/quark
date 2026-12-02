@@ -827,3 +827,39 @@ installed service (`sudo quark install`), or in a container with a restart polic
   section does not appear at all.
 
 **Notes:** Admin-only; other accounts don't see the section, and `/api/v0/admin/restart` answers them 403.
+
+---
+
+### JN-ST-040: Turn on phone backup
+
+**Preconditions:** Running on iOS or Android and logged in (JN-AUTH-002).
+
+**Steps:**
+
+1. Navigate to `/settings/general` and find **Phone backup**.
+2. Turn on **Back up this phone** and answer the phone's question about photo access.
+3. Read **Storage device** and tap it to choose another.
+4. Change **Phone name** and press done.
+5. Turn **Wi-Fi only** off, then on again.
+
+**Expected result:**
+
+- The section appears on iOS and Android only; the web and desktop apps do not show it.
+- Step 2 asks the phone for access to the whole photo library. Allowed, the switch turns on, the rows of steps 3
+  to 5 appear, and a backup run starts (JN-PH-032). Refused, the switch stays off and the section says Quark isn't
+  allowed to see the photos.
+- With access to only some photos, the section says "Only the photos you allowed Quark to see will be backed up."
+  and **Change which photos** opens the phone's own picker.
+- The storage device is chosen the way an upload's is (JN-PH-006): the only enabled device, else the default
+  storage device (JN-SD-011), else the **Upload to device** sheet. Dismissing that sheet leaves backup off. Step 3
+  opens the sheet whatever the default is.
+- **Phone name** starts as the phone's model and names the folder under `Phone backup`. A name loses `/` and `\`,
+  and an empty one is put back as it was.
+- **Wi-Fi only** is on by default. Turning it off starts a run if one was waiting for Wi-Fi.
+- If the storage devices cannot be listed, nothing changes and a message says so.
+
+**Notes:**
+
+- These settings are kept on the phone, separately for each Quark and each account on it, so signing in as someone
+  else on the same phone starts with backup off.
+- Turning backup off stops future runs. Nothing already on the Quark is removed.
