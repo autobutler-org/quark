@@ -511,6 +511,11 @@ definitions:
         type: array
       name:
         type: string
+      nextPostAt:
+        description: |-
+          NextPostAt is when slow mode next lets the caller post there. Absent
+          when they may post now, are exempt, or slow mode is off.
+        type: string
       otherBranchUnreadCount:
         description: |-
           OtherBranchUnreadCount is the same count in every other branch, which
@@ -541,6 +546,16 @@ definitions:
           signs or encrypts one. Absent otherwise.
         type: integer
       serverId:
+        type: integer
+      slowModeExempt:
+        description: |-
+          SlowModeExempt is whether slow mode leaves the caller out: an admin, or
+          a holder of manage_channel or delete_messages.
+        type: boolean
+      slowModeSeconds:
+        description: |-
+          SlowModeSeconds is how long each member waits between two posts there,
+          replies included, or 0 when slow mode is off (#4434).
         type: integer
       topic:
         type: string
@@ -2524,6 +2539,13 @@ definitions:
     properties:
       name:
         type: string
+      slowModeSeconds:
+        description: |-
+          SlowModeSeconds is how long each member waits between two posts, 0 to
+          21600; 0 turns slow mode off (#4434).
+        maximum: 21600
+        minimum: 0
+        type: integer
       topic:
         type: string
     type: object
@@ -6587,16 +6609,19 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Changes a channel's name, topic or both; a field left out is unchanged.
-        Needs manage_channel, or an admin. The name rules are create's. permissions
-        in the answer is empty for an admin who isn't a member. Publishes chat_channel_changed.
+      description: Changes a channel's name, topic, slow mode or any of them; a field
+        left out is unchanged. slowModeSeconds is how long each member waits between
+        two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel
+        or delete_messages are exempt. Needs manage_channel, or an admin. The name
+        rules are create's. permissions in the answer is empty for an admin who isn't
+        a member. Publishes chat_channel_changed.
       parameters:
       - description: Channel id
         in: path
         name: id
         required: true
         type: integer
-      - description: The new name, topic or both
+      - description: The new name, topic, slow mode or any of them
         in: body
         name: body
         required: true
@@ -6610,7 +6635,8 @@ paths:
           schema:
             $ref: '#/definitions/chatutil.Channel'
         "400":
-          description: an invalid name or topic
+          description: an invalid name or topic, or a slow mode outside 0 to 21600
+            seconds
           schema:
             $ref: '#/definitions/serverutil.Response'
         "401":
@@ -6636,7 +6662,7 @@ paths:
             $ref: '#/definitions/serverutil.Response'
       security:
       - BearerAuth: []
-      summary: Rename a chat channel or change its topic
+      summary: Rename a chat channel, change its topic or set its slow mode
       tags:
       - chat
   /chat/channels/{id}/attachments/{attachmentId}:
@@ -7588,10 +7614,14 @@ paths:
         the channel''s message list leaves out and GET /chat/messages/{id}/replies
         pages, and tells the readers the root''s new count with chat_branch_changed:
         a root that does not exist or is in another channel is 404, a root that is
-        itself a reply is 409, and a poll is 400. A deleted root is fine. Needs send_messages,
-        and attach_files when attachmentIds is set; a reader without the one it needs
-        gets 403, and anyone without read_messages 404, delegated managers and admins
-        included.'
+        itself a reply is 409, and a poll is 400. A deleted root is fine. In a channel
+        with slow mode, a post sooner than slowModeSeconds after the caller''s previous
+        one there, replies and deleted messages included, is 429 with Retry-After
+        and stores nothing, unless the caller is exempt: an admin, or a holder of
+        manage_channel or delete_messages. A retry of a stored post is still 200.
+        Needs send_messages, and attach_files when attachmentIds is set; a reader
+        without the one it needs gets 403, and anyone without read_messages 404, delegated
+        managers and admins included.'
       parameters:
       - description: Channel id
         in: path
@@ -7649,8 +7679,8 @@ paths:
           schema:
             $ref: '#/definitions/serverutil.Response'
         "429":
-          description: the caller sent too many of these in a short time; the limit
-            is per account
+          description: the caller sent too many of these in a short time, the limit
+            being per account, or slow mode does not let them post yet
           schema:
             $ref: '#/definitions/serverutil.Response'
         "500":

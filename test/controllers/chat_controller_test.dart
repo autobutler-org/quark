@@ -769,6 +769,20 @@ void main() {
       chat.controller.dispose();
     });
 
+    test('setting slow mode sends it with the name and topic', () async {
+      final chat = FakeChat();
+      chat.controller.select('2');
+      await chat.controller.refresh();
+
+      expect(
+        await chat.controller.updateChannel('random', '', slowModeSeconds: 60),
+        isTrue,
+      );
+      expect(chat.calls, ['update 2 random "" slow 60']);
+      expect(chat.controller.selectedChannel?.slowModeSeconds, 60);
+      chat.controller.dispose();
+    });
+
     test('deleting falls back to general', () async {
       final chat = FakeChat();
       chat.controller.select('2');
@@ -2490,6 +2504,90 @@ void main() {
       expect(chat.controller.isBranchOpen, isTrue);
       await chat.controller.sendInBranch('hello');
       expect(chat.branches[9]!.sent, ['hello']);
+      chat.controller.dispose();
+    });
+  });
+
+  // #4434: slow mode holds a member to one post every so often, and the
+  // composer counts the wait down from slowModeUntil.
+  group('slow mode (#4434)', () {
+    // The fake clock is DateTime(2026, 9, 25, 12).
+    final now = DateTime(2026, 9, 25, 12);
+
+    test('a post starts the wait', () async {
+      final chat = FakeChat(
+        channels: [
+          const ChatChannel(
+            id: 1,
+            name: 'general',
+            isDefault: true,
+            permissions: memberSet,
+            slowModeSeconds: 30,
+          ),
+        ],
+      );
+      chat.controller.select('general');
+      await chat.controller.refresh();
+      expect(chat.controller.slowModeUntil, isNull);
+
+      await chat.controller.send('hi');
+      expect(
+        chat.controller.slowModeUntil,
+        now.add(const Duration(seconds: 30)),
+      );
+      chat.controller.dispose();
+    });
+
+    test("the Quark's next post time is kept from the list", () async {
+      final next = now.add(const Duration(minutes: 2));
+      final chat = FakeChat(
+        channels: [
+          ChatChannel(
+            id: 1,
+            name: 'general',
+            isDefault: true,
+            permissions: memberSet,
+            slowModeSeconds: 300,
+            nextPostAt: next,
+          ),
+        ],
+      );
+      chat.controller.select('general');
+      await chat.controller.refresh();
+
+      expect(chat.controller.slowModeUntil, next);
+      chat.controller.dispose();
+    });
+
+    test('an exempt account and a past time wait for nothing', () async {
+      final chat = FakeChat(
+        channels: [
+          ChatChannel(
+            id: 1,
+            name: 'general',
+            isDefault: true,
+            permissions: memberSet,
+            slowModeSeconds: 300,
+            slowModeExempt: true,
+            nextPostAt: now.add(const Duration(minutes: 2)),
+          ),
+          ChatChannel(
+            id: 2,
+            name: 'random',
+            permissions: memberSet,
+            slowModeSeconds: 300,
+            nextPostAt: now.subtract(const Duration(seconds: 1)),
+          ),
+        ],
+      );
+      chat.controller.select('general');
+      await chat.controller.refresh();
+      await chat.controller.send('hi');
+      expect(chat.controller.slowModeUntil, isNull);
+
+      chat.controller.select('random');
+      await chat.controller.refresh();
+      expect(chat.controller.slowModeUntil, isNull);
       chat.controller.dispose();
     });
   });

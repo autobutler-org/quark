@@ -140,8 +140,15 @@ class ChatBranchPane extends StatelessWidget {
               maxLength: ChatConfig.maxMessageLength,
               mentionNames: c.mentionNames,
               onSend: editing != null ? onSubmitEdit : c.sendInBranch,
-              // An edit stays where it is (#4350).
-              alsoToChannel: editing != null ? null : c.branchAlsoToChannel,
+              // An edit is not a post, so slow mode never holds it (#4434).
+              slowModeUntil: editing != null ? null : c.slowModeUntil,
+              // An edit stays where it is (#4350). Slow mode would refuse the
+              // channel copy right after the reply (#4434).
+              alsoToChannel:
+                  editing != null ||
+                      (c.selectedChannel?.slowModeApplies ?? false)
+                  ? null
+                  : c.branchAlsoToChannel,
               onAlsoToChannelChanged: c.setBranchAlsoToChannel,
             ),
           ),

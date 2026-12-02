@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -54,9 +56,16 @@ import 'quark_mention_suggestions.dart';
 /// and the caller decides what a send with it on means and when it resets.
 /// A side conversation's composer offers it; a channel's never does.
 ///
+/// With [slowModeUntil] in the future, the channel's slow mode is holding the
+/// user back (#4434): the field still takes a draft, but the send button is
+/// off and Enter keeps the draft, and a line under the field counts down to
+/// [slowModeUntil] each second, from [slowModeText]. Once it passes, sending
+/// works again without the caller doing anything.
+///
 /// The text controller and focus node are [State] because Flutter needs them
-/// to live across rebuilds, as is where the keyboard is in the suggestions;
-/// the outcome leaves through [onSend].
+/// to live across rebuilds, as is where the keyboard is in the suggestions,
+/// and so is the timer that redraws the slow mode countdown; the outcome
+/// leaves through [onSend].
 ///
 /// Key prefixes: `message_composer_field` on the text field,
 /// `message_composer_attach` on the attach button, shown when [onAttach]
@@ -66,6 +75,7 @@ import 'quark_mention_suggestions.dart';
 /// [onAttachMedia] is set,
 /// `message_composer_send` on the send button,
 /// `message_composer_also_channel` on the "Also send to channel" checkbox,
+/// `message_composer_slow_mode` on the slow mode countdown,
 /// `message_composer_disabled` on the disabled sentence, and those of
 /// `QuarkMentionSuggestions`.
 ///
@@ -95,6 +105,8 @@ class QuarkMessageComposer extends StatefulWidget {
     this.onAttachMedia,
     this.alsoToChannel,
     this.onAlsoToChannelChanged,
+    this.slowModeUntil,
+    this.now = DateTime.now,
     super.key,
   });
 
@@ -178,6 +190,30 @@ class QuarkMessageComposer extends StatefulWidget {
   /// Called with the checkbox's new value when it is ticked or cleared.
   final ValueChanged<bool>? onAlsoToChannelChanged;
 
+  /// When the channel's slow mode next lets the user send (#4434). Until
+  /// then sending is off and a countdown shows under the field. Null, or a
+  /// time already past, sends as usual.
+  final DateTime? slowModeUntil;
+
+  /// The clock [slowModeUntil] is compared with. Tests pass a fake one.
+  final DateTime Function() now;
+
+  /// The countdown under the field and the send button's tooltip while slow
+  /// mode holds the user back for [remaining], such as "Slow mode is on. You
+  /// can send again in 42s." or "... in 4m 05s."
+  static String slowModeText(Duration remaining) {
+    final seconds = remaining.inMilliseconds <= 0
+        ? 0
+        : (remaining.inMilliseconds + 999) ~/ 1000;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final wait = seconds < 60
+        ? '${seconds}s'
+        : seconds < 3600
+        ? '${seconds ~/ 60}m ${two(seconds % 60)}s'
+        : '${seconds ~/ 3600}h ${two(seconds % 3600 ~/ 60)}m';
+    return 'Slow mode is on. You can send again in $wait.';
+  }
+
   /// The label of the "Also send to channel" checkbox.
   static const String alsoToChannelLabel = 'Also send to channel';
 
@@ -214,9 +250,35 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
 
   String _lastText = '';
 
+  /// Redraws the slow mode countdown each second while it runs.
+  Timer? _slowModeTicker;
+
+  /// How long slow mode still holds the user back; zero or less when it
+  /// does not.
+  Duration get _slowModeLeft {
+    final until = widget.slowModeUntil;
+    return until == null ? Duration.zero : until.difference(widget.now());
+  }
+
+  /// Starts the countdown's ticker while slow mode holds, and stops it once
+  /// it does not.
+  void _syncSlowModeTicker() {
+    if (_slowModeLeft <= Duration.zero) {
+      _slowModeTicker?.cancel();
+      _slowModeTicker = null;
+      return;
+    }
+    _slowModeTicker ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+      _syncSlowModeTicker();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    _syncSlowModeTicker();
     final initial = widget.initialText;
     if (initial.isNotEmpty) {
       _text.value = TextEditingValue(
@@ -232,6 +294,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   void didUpdateWidget(QuarkMessageComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
     _text.names = _mentionNames;
+    _syncSlowModeTicker();
   }
 
   /// [QuarkMessageComposer.mentionNames], with `everyone` first for a holder
@@ -290,6 +353,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
 
   @override
   void dispose() {
+    _slowModeTicker?.cancel();
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -339,7 +403,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
       setState(() => _showBlankHint = true);
       return;
     }
-    if ((_overBy(message) ?? 0) > 0) return;
+    if ((_overBy(message) ?? 0) > 0 || _slowModeLeft > Duration.zero) return;
     widget.onSend(message);
     _text.clear();
     _focus.requestFocus();
@@ -406,11 +470,15 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                 (states) =>
                     states.contains(WidgetState.disabled) ? disabled : enabled,
               );
+          final slowLeft = _slowModeLeft;
+          final slowMode = slowLeft > Duration.zero
+              ? QuarkMessageComposer.slowModeText(slowLeft)
+              : null;
           final sendReason = message.isEmpty
               ? QuarkMessageComposer.blankHint
               : over
               ? QuarkMessageComposer.tooLongText
-              : null;
+              : slowMode;
 
           final suggestions = _suggestions();
           final highlighted = suggestions == null
@@ -557,6 +625,13 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                                 ? const Text(
                                     QuarkMessageComposer.blankHint,
                                     key: ValueKey('message_composer_hint'),
+                                  )
+                                : slowMode != null
+                                ? Text(
+                                    slowMode,
+                                    key: const ValueKey(
+                                      'message_composer_slow_mode',
+                                    ),
                                   )
                                 : null,
                             error: over

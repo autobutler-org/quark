@@ -209,4 +209,76 @@ void main() {
       expect(key('channel_dialog_anonymous'), findsNothing);
     });
   });
+
+  // #4434: an edit sets the channel's slow mode from a menu.
+  group('slow mode', () {
+    testBothViewports('the menu reports the slow mode picked', (
+      tester,
+      size,
+    ) async {
+      final changes = <int>[];
+      await pumpAt(
+        tester,
+        QuarkChannelDialog(
+          title: 'Edit #design',
+          submitLabel: 'Save',
+          initialName: 'design',
+          slowModeSeconds: 10,
+          onSlowModeChanged: changes.add,
+          onSubmit: (_, _) {},
+          onCancel: () {},
+        ),
+        size: size,
+      );
+
+      expect(find.text('One message every 10 seconds'), findsOneWidget);
+      expect(find.textContaining('are exempt'), findsOneWidget);
+      await tester.ensureVisible(key('channel_dialog_slow_mode'));
+      await tester.tap(key('channel_dialog_slow_mode'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('channel_dialog_slow_mode_300').last);
+      await tester.pumpAndSettle();
+      expect(changes, [300]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a value the menu lacks is still offered', (tester) async {
+      await pumpAt(
+        tester,
+        QuarkChannelDialog(
+          title: 'Edit #design',
+          submitLabel: 'Save',
+          slowModeSeconds: 45,
+          onSlowModeChanged: (_) {},
+          onSubmit: (_, _) {},
+          onCancel: () {},
+        ),
+      );
+
+      expect(find.text('One message every 45 seconds'), findsOneWidget);
+    });
+
+    testWidgets('without the callback there is no menu', (tester) async {
+      await pumpDialog(tester, initialName: 'design');
+
+      expect(key('channel_dialog_slow_mode'), findsNothing);
+    });
+
+    test('labels say how often a member may post', () {
+      expect(QuarkChannelDialog.slowModeLabel(0), 'Off');
+      expect(
+        QuarkChannelDialog.slowModeLabel(5),
+        'One message every 5 seconds',
+      );
+      expect(QuarkChannelDialog.slowModeLabel(60), 'One message every minute');
+      expect(
+        QuarkChannelDialog.slowModeLabel(900),
+        'One message every 15 minutes',
+      );
+      expect(
+        QuarkChannelDialog.slowModeLabel(21600),
+        'One message every 6 hours',
+      );
+    });
+  });
 }

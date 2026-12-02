@@ -6,7 +6,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), and side conversations branched from one message (#3561).
+channels (#2949), side conversations branched from one message (#3561), and slow mode (#4434).
 
 ---
 
@@ -1182,3 +1182,36 @@ newer than a month ago. Another message's side conversation had every reply dele
   message unavailable" and its side conversation still opens.
 - Folding is only drawing: a side conversation is quiet a week after its last reply (`ChatConfig`), and nothing
   hides or deletes one on the Quark (#4351).
+
+---
+
+### JN-CHAT-046: Slow a busy channel down
+
+**Preconditions:** `bob` owns `family`; `carol` is a **Member** there and `dave` a **Moderator**.
+
+**Steps:**
+
+1. As `bob`, open `family`'s settings, choose **Edit**, set **Slow mode** to "One message every minute" and save.
+2. As `carol`, send "On my way".
+3. As `carol`, type "Running late" and press Enter.
+4. As `dave`, send two messages in a row.
+5. A minute after step 2, as `carol`, press Enter again.
+
+**Expected result:**
+
+- After step 2 the message is sent, and under the field the composer reads "Slow mode is on. You can send again in
+  1m 00s.", counting down each second. The send button is off and says the same.
+- In step 3 the draft stays in the field and nothing is sent.
+- In step 4 both of `dave`'s messages are sent: a **Moderator** can delete messages, so slow mode leaves them out.
+  The same goes for `bob`, who manages the channel, and for an admin.
+- In step 5 the countdown is gone and "Running late" is sent.
+
+**Edge cases:**
+
+- A reply in a side conversation counts as a post: after one, the channel's composer waits too, and the other way
+  round. While slow mode holds `carol`, a side conversation does not offer **Also send to channel**, since the
+  channel copy would come right after the reply.
+- Reactions, poll answers and edits never wait.
+- Reloading the app, or opening the channel on another device, keeps the countdown: the Quark says when `carol` may
+  post next. A send it refuses anyway, say from a device that hadn't heard, waits in the failed-send bar for retry.
+- Setting **Slow mode** back to **Off** lets everyone post at once. A new channel starts with it off.

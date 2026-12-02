@@ -102,6 +102,10 @@ const (
 	MaxTopicLength = 512
 )
 
+// MaxSlowModeSeconds is the longest slow mode a channel may set: six hours
+// between two posts by the same member (#4434).
+const MaxSlowModeSeconds = 6 * 60 * 60
+
 // The sentinels' text is written for the app to show, so handlers send it out
 // unwrapped. Grants reuse accessutil's ErrGrantTarget and ErrPrincipalNotFound.
 var (
@@ -129,6 +133,9 @@ var (
 	ErrInvalidName = errors.New("a channel name has 1 to 64 characters and no line breaks or tabs")
 	// ErrInvalidTopic reports a topic that is too long.
 	ErrInvalidTopic = errors.New("a channel topic has at most 512 characters")
+	// ErrInvalidSlowMode reports a slow mode below 0 or over
+	// MaxSlowModeSeconds, or one set on a direct message.
+	ErrInvalidSlowMode = errors.New("slow mode is 0 to 21600 seconds")
 	// ErrNameTaken reports a name another channel already has, ignoring case.
 	ErrNameTaken = errors.New("a channel with that name already exists")
 	// ErrDefaultChannel reports deleting general.
@@ -337,6 +344,15 @@ type Channel struct {
 	// in, the id the app binds in place of its account id wherever a channel
 	// signs or encrypts one. Absent otherwise.
 	SelfID int64 `json:"selfId,omitempty"`
+	// SlowModeSeconds is how long each member waits between two posts there,
+	// replies included, or 0 when slow mode is off (#4434).
+	SlowModeSeconds int64 `json:"slowModeSeconds"`
+	// SlowModeExempt is whether slow mode leaves the caller out: an admin, or
+	// a holder of manage_channel or delete_messages.
+	SlowModeExempt bool `json:"slowModeExempt"`
+	// NextPostAt is when slow mode next lets the caller post there. Absent
+	// when they may post now, are exempt, or slow mode is off.
+	NextPostAt *time.Time `json:"nextPostAt,omitempty"`
 }
 
 // Member is one row on a channel: an account or a group.
@@ -470,6 +486,8 @@ func ListChannels(params ListChannelsParams) (ListChannelsResult, error) {
 			CreatedAt:   row.CreatedAt,
 			Forked:      row.Forked != 0,
 			Anonymous:   row.Anonymous != 0,
+
+			SlowModeSeconds: row.SlowModeSeconds,
 		})
 	}
 	for i := range channels {
@@ -505,6 +523,8 @@ func ListChannels(params ListChannelsParams) (ListChannelsResult, error) {
 			CreatedBy: row.CreatedBy.Int64,
 			CreatedAt: row.CreatedAt,
 			Anonymous: row.Anonymous != 0,
+
+			SlowModeSeconds: row.SlowModeSeconds,
 		})
 	}
 	return ListChannelsResult{Channels: channels}, viewChannels(params.Ctx, params.Database.Queries, params.Principal, channels)
@@ -571,8 +591,8 @@ func CreateChannel(params CreateChannelParams) (CreateChannelResult, error) {
 	return CreateChannelResult{Channel: channel}, err
 }
 
-// UpdateChannelParams renames a channel or changes its topic. A nil field is
-// left as it is.
+// UpdateChannelParams renames a channel, changes its topic, or sets its slow
+// mode. A nil field is left as it is.
 type UpdateChannelParams struct {
 	Ctx      context.Context
 	Database *db.DatabaseSqlc
@@ -582,6 +602,9 @@ type UpdateChannelParams struct {
 	ChannelID int64
 	Name      *string
 	Topic     *string
+	// SlowModeSeconds is how long each member waits between two posts, 0 to
+	// MaxSlowModeSeconds, 0 turning slow mode off (#4434).
+	SlowModeSeconds *int64
 }
 
 // UpdateChannelResult is the channel as it now stands.
@@ -589,8 +612,9 @@ type UpdateChannelResult struct {
 	Channel Channel
 }
 
-// UpdateChannel renames a channel or changes its topic, for a holder of
-// manage_channel or an admin. Anyone with an empty set who isn't an admin gets
+// UpdateChannel renames a channel, changes its topic or sets its slow mode,
+// for a holder of manage_channel or an admin. A slow mode outside 0 to
+// MaxSlowModeSeconds is ErrInvalidSlowMode. Anyone with an empty set who isn't an admin gets
 // ErrChannelNotFound, and a member without manage_channel ErrForbidden. A
 // direct message is ErrChannelNotFound to everyone outside it, admins
 // included, and ErrDirectMessage to its members, here and in DeleteChannel
@@ -604,21 +628,29 @@ func UpdateChannel(params UpdateChannelParams) (UpdateChannelResult, error) {
 	if err != nil {
 		return UpdateChannelResult{}, err
 	}
-	name, topic := current.Name, current.Topic
+	name, topic, slowMode := current.Name, current.Topic, current.SlowModeSeconds
 	if params.Name != nil {
 		name = *params.Name
 	}
 	if params.Topic != nil {
 		topic = *params.Topic
 	}
+	if params.SlowModeSeconds != nil {
+		slowMode = *params.SlowModeSeconds
+	}
 	if name, topic, err = validate(name, topic); err != nil {
 		return UpdateChannelResult{}, err
+	}
+	if slowMode < 0 || slowMode > MaxSlowModeSeconds {
+		return UpdateChannelResult{}, ErrInvalidSlowMode
 	}
 	audience, err := memberIDs(params.Ctx, queries, params.ChannelID)
 	if err != nil {
 		return UpdateChannelResult{}, err
 	}
-	row, err := queries.UpdateChatChannel(params.Ctx, db.UpdateChatChannelParams{ID: params.ChannelID, Name: name, Topic: topic})
+	row, err := queries.UpdateChatChannel(params.Ctx, db.UpdateChatChannelParams{
+		ID: params.ChannelID, Name: name, Topic: topic, SlowModeSeconds: slowMode,
+	})
 	if sqlutil.IsUniqueConstraintErr(err) {
 		return UpdateChannelResult{}, ErrNameTaken
 	}
@@ -1912,7 +1944,23 @@ var (
 	ErrNestedReply = errors.New("a reply in a side conversation can't start one of its own")
 	// ErrPollReply reports a poll posted as a reply in a side conversation.
 	ErrPollReply = errors.New("a poll can't be posted in a side conversation")
+	// ErrSlowMode reports a post sooner after the poster's previous one in
+	// the channel than its slow mode allows (#4434). PostMessage returns it
+	// as a *SlowModeError, which says when they may post again.
+	ErrSlowMode = errors.New("slow mode is on in this channel; wait before posting again")
 )
+
+// SlowModeError is ErrSlowMode with the time slow mode next lets the poster
+// post.
+type SlowModeError struct {
+	NextPostAt time.Time
+}
+
+// Error is ErrSlowMode's message.
+func (e *SlowModeError) Error() string { return ErrSlowMode.Error() }
+
+// Unwrap is ErrSlowMode, so errors.Is matches it.
+func (e *SlowModeError) Unwrap() error { return ErrSlowMode }
 
 // Message is one stored chat message. The Quark sees who sent it, when, and
 // under which key version, never what it says. Byte fields travel as base64.
@@ -2022,6 +2070,11 @@ type PostMessageResult struct {
 // makes the post a reply in that message's side conversation (#4345): a root
 // that is missing or in another channel is ErrRootNotFound, one that is itself
 // a reply ErrNestedReply, and a poll ErrPollReply. A deleted root is fine.
+// In a channel with slow mode (#4434), a post sooner than SlowModeSeconds
+// after the caller's previous one there, reply or deleted message included,
+// is a *SlowModeError and stores nothing, unless the caller is exempt
+// (Channel.SlowModeExempt). A retry the Quark already has is Repeated before
+// slow mode is judged.
 func PostMessage(params PostMessageParams) (PostMessageResult, error) {
 	if len(params.Ciphertext) > MaxCiphertextBytes {
 		return PostMessageResult{}, ErrMessageTooLarge
@@ -2080,7 +2133,11 @@ func PostMessage(params PostMessageParams) (PostMessageResult, error) {
 			return err
 		}
 		// A retry hits the unique index on the insert above and never gets
-		// here. Ids it already bound are checked on that path.
+		// here, so slow mode does not refuse it. Ids it already bound are
+		// checked on that path.
+		if err := checkSlowMode(params.Ctx, tx, params.Principal, perms, row); err != nil {
+			return err
+		}
 		if err := bindMessageAttachments(params.Ctx, tx, params, row.ID); err != nil {
 			return err
 		}

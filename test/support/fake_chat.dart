@@ -248,20 +248,25 @@ class FakeChat {
         this.channels.add(channel);
         return channel;
       },
-      updateChannel: (id, {required name, required topic}) async {
-        calls.add('update $id $name "$topic"');
-        _fail();
-        final i = this.channels.indexWhere((c) => c.id == id);
-        final old = this.channels[i];
-        return this.channels[i] = ChatChannel(
-          id: id,
-          name: name,
-          topic: topic,
-          isDefault: old.isDefault,
-          isPrivate: old.isPrivate,
-          permissions: old.permissions,
-        );
-      },
+      updateChannel:
+          (id, {required name, required topic, slowModeSeconds}) async {
+            calls.add(
+              'update $id $name "$topic"'
+              '${slowModeSeconds == null ? '' : ' slow $slowModeSeconds'}',
+            );
+            _fail();
+            final i = this.channels.indexWhere((c) => c.id == id);
+            final old = this.channels[i];
+            return this.channels[i] = ChatChannel(
+              id: id,
+              name: name,
+              topic: topic,
+              isDefault: old.isDefault,
+              isPrivate: old.isPrivate,
+              permissions: old.permissions,
+              slowModeSeconds: slowModeSeconds ?? old.slowModeSeconds,
+            );
+          },
       deleteChannel: (id) async {
         calls.add('delete $id');
         _fail();

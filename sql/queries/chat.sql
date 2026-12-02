@@ -15,6 +15,7 @@ SELECT
     chat_channels.created_at,
     chat_channels.forked,
     chat_channels.anonymous,
+    chat_channels.slow_mode_seconds,
     chat_channel_members.permissions,
     CAST(CASE WHEN NOT EXISTS (
         SELECT
@@ -69,6 +70,7 @@ SELECT
     chat_channels.created_by,
     chat_channels.created_at,
     chat_channels.anonymous,
+    chat_channels.slow_mode_seconds,
     CAST(CASE WHEN NOT EXISTS (
         SELECT
             1
@@ -156,8 +158,10 @@ VALUES
 -- name: GetChatDirectMessage :one
 SELECT * FROM chat_channels WHERE dm_key = sqlc.arg(dm_key) LIMIT 1;
 
+-- UpdateChatChannel sets a channel's name, topic and slow mode, which is the
+-- seconds each member waits between two posts, 0 for off (#4434).
 -- name: UpdateChatChannel :one
-UPDATE chat_channels SET name = sqlc.arg(name), topic = sqlc.arg(topic) WHERE id = sqlc.arg(id) RETURNING *;
+UPDATE chat_channels SET name = sqlc.arg(name), topic = sqlc.arg(topic), slow_mode_seconds = sqlc.arg(slow_mode_seconds) WHERE id = sqlc.arg(id) RETURNING *;
 
 -- DeleteChatChannel drops a channel and, by ON DELETE CASCADE, its members.
 -- The default channel is never deleted.

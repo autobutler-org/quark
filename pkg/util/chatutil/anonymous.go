@@ -280,12 +280,13 @@ func newPseudonym(ctx context.Context, queries db.Querier, channelID, userID int
 	return row, false, err
 }
 
-// viewChannel fills in what an anonymous channel shows its caller: their own
-// pseudonym when they are in it, and the creator's pseudonym in place of the
-// account to anyone who isn't privileged.
+// viewChannel fills in what a channel shows its caller: where slow mode
+// leaves them (#4434), and in an anonymous channel their own pseudonym when
+// they are in it, and the creator's pseudonym in place of the account to
+// anyone who isn't privileged.
 func viewChannel(ctx context.Context, queries db.Querier, principal accessutil.Principal, channel *Channel) error {
-	if !channel.Anonymous {
-		return nil
+	if err := slowModeState(ctx, queries, principal, channel); err != nil || !channel.Anonymous {
+		return err
 	}
 	p, err := loadPseudonyms(ctx, queries, channel.ID)
 	if err != nil || p == nil {

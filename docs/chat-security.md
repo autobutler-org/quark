@@ -380,6 +380,21 @@ channel's other readers. Their apps show it for a few seconds and let it lapse u
 - **What the Quark learns:** that an account was typing in a channel, and when. That is metadata it did not see
   before, like a read marker, though it keeps none of it.
 
+### Slow mode (#4434)
+
+A channel's managers can hold each member to one post every so often, from 5 seconds to 6 hours:
+`PATCH /api/v0/chat/channels/:id` with `slowModeSeconds`, 0 for off. It needs `manage_channel`, like the name and
+topic. The Quark enforces it on `POST /api/v0/chat/channels/:id/messages`: a post sooner than that after the
+poster's previous one in the channel, a side-conversation reply or a deleted message included, is 429 with
+`Retry-After` and is not stored. A retry of a post it already stored is still answered with that post. Reactions,
+poll answers and edits are not posts and never wait. Admins and holders of `manage_channel` or `delete_messages`
+are exempt.
+
+- The channel list tells each member `slowModeSeconds`, whether they are exempt, and `nextPostAt` when they still
+  have to wait, so the app counts the wait down instead of letting a send fail.
+- **What the Quark learns:** nothing new. The setting is plaintext beside the name and topic, and the wait is
+  worked out from the `created_at` of the poster's previous message, which the Quark already stores.
+
 ### Search (#2429)
 
 The Quark can't index text it can't read, so its file search doesn't cover chat. A channel's search runs in the

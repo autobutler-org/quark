@@ -620,6 +620,10 @@ func (a *postgresQueries) GetPhotoRotation(ctx context.Context, arg GetPhotoRota
 	return a.q.GetPhotoRotation(ctx, pgdb.GetPhotoRotationParams(arg))
 }
 
+func (a *postgresQueries) GetPreviousChatMessageTime(ctx context.Context, arg GetPreviousChatMessageTimeParams) (time.Time, error) {
+	return a.q.GetPreviousChatMessageTime(ctx, pgdb.GetPreviousChatMessageTimeParams(arg))
+}
+
 func (a *postgresQueries) GetSession(ctx context.Context, token string) (GetSessionRow, error) {
 	row, err := a.q.GetSession(ctx, token)
 	return GetSessionRow(row), err

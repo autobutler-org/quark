@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
@@ -48,6 +50,11 @@ func rateLimited(deps deputil.Dependencies, principal accessutil.Principal, rout
 		return nil
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(errTooManyRequests)
+}
+
+// retryAfter is a Retry-After header's whole seconds until next, at least 1.
+func retryAfter(next time.Time) string {
+	return strconv.FormatInt(max(1, int64(math.Ceil(time.Until(next).Seconds()))), 10)
 }
 
 // bindPostMessage reads a post. The poll object, when set, rejects a field of
@@ -148,7 +155,10 @@ func chatError(err error) *serverutil.Response {
 		errors.Is(err, chatutil.ErrAliasTaken), errors.Is(err, chatutil.ErrChannelKeysSet),
 		errors.Is(err, chatutil.ErrNestedReply):
 		return serverutil.Conflict(err)
+	case errors.Is(err, chatutil.ErrSlowMode):
+		return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(err)
 	case errors.Is(err, chatutil.ErrInvalidName), errors.Is(err, chatutil.ErrInvalidTopic),
+		errors.Is(err, chatutil.ErrInvalidSlowMode),
 		errors.Is(err, chatutil.ErrDefaultChannel), errors.Is(err, chatutil.ErrDefaultEveryone), errors.Is(err, chatutil.ErrLastOwner),
 		errors.Is(err, chatutil.ErrDirectMessage), errors.Is(err, chatutil.ErrDirectMessageMembers),
 		errors.Is(err, chatutil.ErrDirectMessageFork),

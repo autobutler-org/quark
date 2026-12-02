@@ -3663,7 +3663,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Changes a channel's name, topic or both; a field left out is unchanged. Needs manage_channel, or an admin. The name rules are create's. permissions in the answer is empty for an admin who isn't a member. Publishes chat_channel_changed.",
+                "description": "Changes a channel's name, topic, slow mode or any of them; a field left out is unchanged. slowModeSeconds is how long each member waits between two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel or delete_messages are exempt. Needs manage_channel, or an admin. The name rules are create's. permissions in the answer is empty for an admin who isn't a member. Publishes chat_channel_changed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3673,7 +3673,7 @@ const docTemplate = `{
                 "tags": [
                     "chat"
                 ],
-                "summary": "Rename a chat channel or change its topic",
+                "summary": "Rename a chat channel, change its topic or set its slow mode",
                 "parameters": [
                     {
                         "type": "integer",
@@ -3683,7 +3683,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "The new name, topic or both",
+                        "description": "The new name, topic, slow mode or any of them",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -3700,7 +3700,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "an invalid name or topic",
+                        "description": "an invalid name or topic, or a slow mode outside 0 to 21600 seconds",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -4965,7 +4965,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Stores ciphertext, base64, that the caller's client encrypted under the channel key of keyVersion, and sends the stored row to the channel's readers as chat_message_created. The Quark never sees the text. A ciphertext's 24-byte nonce is taken once per channel and key version: repeating your own live post byte for byte returns it with 200 and stores nothing, and any other reuse is 409. clientMessageId, up to 64 bytes, names the send: a retry encrypts again under a fresh nonce, so it carries the same clientMessageId, and one the caller already sent to this channel returns that message with 200 and stores nothing, whatever the ciphertext. attachmentIds, when set, names up to 10 attachments the caller already uploaded to this channel and has not bound to a message. Each id is 64 lowercase hex characters, sent in the clear so the Quark can delete the files with the message; the name, the media type and the key stay in the ciphertext. They are bound to this message in the same transaction. A retry of this clientMessageId or ciphertext still returns the stored message when those ids are already bound to it. More than 10, or an id that is not 64 lowercase hex characters, is 400. An id the caller cannot bind is 404 and the message is not stored. Ciphertext is at most 16 KiB. poll, when set, makes the message a poll whose question and options are in the ciphertext: closesAt, when set, is when it stops taking answers and has to be in the future and at most a year after the post; allowChange lets an account replace its answer; anonymous serves answers without who gave them, to everyone; resultsAfterClose shows answers only to the author until it closes. A poll field of the wrong type, or one the Quark does not know, is refused. rootId, when set, posts the message as a reply in the side conversation of that channel message, which the channel's message list leaves out and GET /chat/messages/{id}/replies pages, and tells the readers the root's new count with chat_branch_changed: a root that does not exist or is in another channel is 404, a root that is itself a reply is 409, and a poll is 400. A deleted root is fine. Needs send_messages, and attach_files when attachmentIds is set; a reader without the one it needs gets 403, and anyone without read_messages 404, delegated managers and admins included.",
+                "description": "Stores ciphertext, base64, that the caller's client encrypted under the channel key of keyVersion, and sends the stored row to the channel's readers as chat_message_created. The Quark never sees the text. A ciphertext's 24-byte nonce is taken once per channel and key version: repeating your own live post byte for byte returns it with 200 and stores nothing, and any other reuse is 409. clientMessageId, up to 64 bytes, names the send: a retry encrypts again under a fresh nonce, so it carries the same clientMessageId, and one the caller already sent to this channel returns that message with 200 and stores nothing, whatever the ciphertext. attachmentIds, when set, names up to 10 attachments the caller already uploaded to this channel and has not bound to a message. Each id is 64 lowercase hex characters, sent in the clear so the Quark can delete the files with the message; the name, the media type and the key stay in the ciphertext. They are bound to this message in the same transaction. A retry of this clientMessageId or ciphertext still returns the stored message when those ids are already bound to it. More than 10, or an id that is not 64 lowercase hex characters, is 400. An id the caller cannot bind is 404 and the message is not stored. Ciphertext is at most 16 KiB. poll, when set, makes the message a poll whose question and options are in the ciphertext: closesAt, when set, is when it stops taking answers and has to be in the future and at most a year after the post; allowChange lets an account replace its answer; anonymous serves answers without who gave them, to everyone; resultsAfterClose shows answers only to the author until it closes. A poll field of the wrong type, or one the Quark does not know, is refused. rootId, when set, posts the message as a reply in the side conversation of that channel message, which the channel's message list leaves out and GET /chat/messages/{id}/replies pages, and tells the readers the root's new count with chat_branch_changed: a root that does not exist or is in another channel is 404, a root that is itself a reply is 409, and a poll is 400. A deleted root is fine. In a channel with slow mode, a post sooner than slowModeSeconds after the caller's previous one there, replies and deleted messages included, is 429 with Retry-After and stores nothing, unless the caller is exempt: an admin, or a holder of manage_channel or delete_messages. A retry of a stored post is still 200. Needs send_messages, and attach_files when attachmentIds is set; a reader without the one it needs gets 403, and anyone without read_messages 404, delegated managers and admins included.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5044,7 +5044,7 @@ const docTemplate = `{
                         }
                     },
                     "429": {
-                        "description": "the caller sent too many of these in a short time; the limit is per account",
+                        "description": "the caller sent too many of these in a short time, the limit being per account, or slow mode does not let them post yet",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -14305,6 +14305,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "nextPostAt": {
+                    "description": "NextPostAt is when slow mode next lets the caller post there. Absent\nwhen they may post now, are exempt, or slow mode is off.",
+                    "type": "string"
+                },
                 "otherBranchUnreadCount": {
                     "description": "OtherBranchUnreadCount is the same count in every other branch, which\ncounts toward nothing unless a reply there mentions the caller, which\nonly their device can tell (#4349). 0 without read_messages.",
                     "type": "integer"
@@ -14332,6 +14336,14 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "serverId": {
+                    "type": "integer"
+                },
+                "slowModeExempt": {
+                    "description": "SlowModeExempt is whether slow mode leaves the caller out: an admin, or\na holder of manage_channel or delete_messages.",
+                    "type": "boolean"
+                },
+                "slowModeSeconds": {
+                    "description": "SlowModeSeconds is how long each member waits between two posts there,\nreplies included, or 0 when slow mode is off (#4434).",
                     "type": "integer"
                 },
                 "topic": {
@@ -16856,6 +16868,12 @@ const docTemplate = `{
             "properties": {
                 "name": {
                     "type": "string"
+                },
+                "slowModeSeconds": {
+                    "description": "SlowModeSeconds is how long each member waits between two posts, 0 to\n21600; 0 turns slow mode off (#4434).",
+                    "type": "integer",
+                    "maximum": 21600,
+                    "minimum": 0
                 },
                 "topic": {
                     "type": "string"

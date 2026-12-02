@@ -60,17 +60,18 @@ type ChatBranchReadMarker struct {
 }
 
 type ChatChannel struct {
-	ID        int64
-	ServerID  int64
-	Kind      string
-	Name      string
-	Topic     string
-	IsDefault int64
-	CreatedBy sql.NullInt64
-	CreatedAt time.Time
-	DmKey     sql.NullString
-	Forked    int64
-	Anonymous int64
+	ID              int64
+	ServerID        int64
+	Kind            string
+	Name            string
+	Topic           string
+	IsDefault       int64
+	CreatedBy       sql.NullInt64
+	CreatedAt       time.Time
+	DmKey           sql.NullString
+	Forked          int64
+	Anonymous       int64
+	SlowModeSeconds int64
 }
 
 type ChatChannelEvent struct {

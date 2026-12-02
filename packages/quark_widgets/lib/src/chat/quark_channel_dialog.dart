@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:quark_icons/quark_icons.dart';
 
+import '../core/quark_dropdown_field.dart';
 import '../core/quark_loader.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_channel_dialog/channel_privacy_option.dart';
@@ -26,13 +27,20 @@ import 'quark_channel_dialog/channel_privacy_option.dart';
 /// changed later. Whether it is on is the caller's: [isAnonymous] in,
 /// [onAnonymousChanged] out.
 ///
+/// With [onSlowModeChanged] set, as for a channel being edited by someone
+/// who manages it, a menu sets its slow mode (#4434): how long each member
+/// waits between two posts, from [slowModeChoices], or Off. Which is picked
+/// is the caller's: [slowModeSeconds] in, [onSlowModeChanged] out. A value
+/// that is not among the choices is offered too, so it is not lost.
+///
 /// The typed text is [State] because it is the form's own transient input,
 /// thrown away when the dialog closes.
 ///
 /// Key prefixes: `channel_dialog_name`, `channel_dialog_topic`,
 /// `channel_dialog_private`, `channel_dialog_public`,
-/// `channel_dialog_anonymous`, `channel_dialog_cancel`, and
-/// `channel_dialog_submit`.
+/// `channel_dialog_anonymous`, `channel_dialog_slow_mode`,
+/// `channel_dialog_slow_mode_<seconds>` on each of its choices,
+/// `channel_dialog_cancel`, and `channel_dialog_submit`.
 ///
 /// ```dart
 /// showDialog<void>(
@@ -67,6 +75,8 @@ class QuarkChannelDialog extends StatefulWidget {
     this.onPrivacyChanged,
     this.isAnonymous = false,
     this.onAnonymousChanged,
+    this.slowModeSeconds = 0,
+    this.onSlowModeChanged,
     super.key,
   });
 
@@ -121,6 +131,39 @@ class QuarkChannelDialog extends StatefulWidget {
   /// change it.
   final ValueChanged<bool>? onAnonymousChanged;
 
+  /// The channel's slow mode in seconds, 0 for off. Shown only with
+  /// [onSlowModeChanged].
+  final int slowModeSeconds;
+
+  /// Called with the slow mode picked, in seconds, 0 for off. Null offers no
+  /// choice, as for a new channel, which starts without slow mode.
+  final ValueChanged<int>? onSlowModeChanged;
+
+  /// The slow modes the menu offers besides Off, in seconds.
+  static const List<int> slowModeChoices = [
+    5,
+    10,
+    30,
+    60,
+    300,
+    900,
+    3600,
+    21600,
+  ];
+
+  /// What the menu calls a slow mode of [seconds]: Off, or how often each
+  /// member may post, such as "One message every 5 minutes".
+  static String slowModeLabel(int seconds) {
+    if (seconds <= 0) return 'Off';
+    final (amount, unit) = seconds % 3600 == 0
+        ? (seconds ~/ 3600, 'hour')
+        : seconds % 60 == 0
+        ? (seconds ~/ 60, 'minute')
+        : (seconds, 'second');
+    final every = amount == 1 ? unit : '$amount ${unit}s';
+    return 'One message every $every';
+  }
+
   @override
   State<QuarkChannelDialog> createState() => _QuarkChannelDialogState();
 }
@@ -152,6 +195,7 @@ class _QuarkChannelDialogState extends State<QuarkChannelDialog> {
     final error = widget.error;
     final onPrivacyChanged = widget.onPrivacyChanged;
     final onAnonymousChanged = widget.onAnonymousChanged;
+    final onSlowModeChanged = widget.onSlowModeChanged;
 
     return AlertDialog(
       scrollable: true,
@@ -230,6 +274,36 @@ class _QuarkChannelDialogState extends State<QuarkChannelDialog> {
                 ),
                 value: widget.isAnonymous,
                 onChanged: onAnonymousChanged,
+              ),
+            ],
+            if (onSlowModeChanged != null) ...[
+              SizedBox(height: tokens.spacingMd),
+              QuarkDropdownField<int>(
+                key: const ValueKey('channel_dialog_slow_mode'),
+                labelText: 'Slow mode',
+                initialValue: widget.slowModeSeconds,
+                items: [
+                  for (final seconds in {
+                    0,
+                    ...QuarkChannelDialog.slowModeChoices,
+                    widget.slowModeSeconds,
+                  }.toList()..sort())
+                    DropdownMenuItem(
+                      key: ValueKey('channel_dialog_slow_mode_$seconds'),
+                      value: seconds,
+                      child: Text(QuarkChannelDialog.slowModeLabel(seconds)),
+                    ),
+                ],
+                onChanged: widget.isSubmitting
+                    ? null
+                    : (value) => onSlowModeChanged(value ?? 0),
+              ),
+              SizedBox(height: tokens.spacingXs),
+              Text(
+                'How often each member may post, replies included. People '
+                'who manage the channel or delete messages, and admins, are '
+                'exempt.',
+                style: TextStyle(color: tokens.mutedForeground),
               ),
             ],
             if (error != null) ...[
