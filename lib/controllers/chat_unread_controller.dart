@@ -21,7 +21,9 @@ import 'package:quark/services/events_service.dart';
 /// - `chat_read_marker_changed`, which only this account's sessions hear,
 ///   carries the marker and count another session set, so reading a channel
 ///   on one device clears it on the others.
-/// - `chat_message_created` from someone else adds one to its channel. A
+/// - `chat_message_created` from someone else adds one to its channel. In
+///   an anonymous channel (#2949) the account is its pseudonym, the
+///   channel's `selfId` in the last list, not its account id (#4440). A
 ///   deleted message may or may not have been counted, so
 ///   `chat_message_deleted` reads the counts again, as do
 ///   `chat_channel_changed` and `resync`.
@@ -75,6 +77,10 @@ class ChatUnreadController extends ChangeNotifier {
   /// The channel on screen while this window is focused on it. Its count is
   /// hidden until the window leaves it.
   int? _viewingId;
+
+  /// This account's pseudonym in each anonymous channel it is in, from the
+  /// last channel list (#4440).
+  Map<int, int> _selves = const {};
 
   /// The newest message id sent or heard as each channel's marker.
   final Map<int, int> _markers = {};
@@ -154,6 +160,10 @@ class ChatUnreadController extends ChangeNotifier {
     _branchCounts = {for (final c in channels) c.id: c.branchUnreadCount};
     _otherBranchCounts = {
       for (final c in channels) c.id: c.otherBranchUnreadCount,
+    };
+    _selves = {
+      for (final c in channels)
+        if (c.anonymous && c.selfId != null) c.id: c.selfId!,
     };
     for (final c in channels) {
       if (c.lastReadMessageId > 0) {
@@ -247,7 +257,8 @@ class ChatUnreadController extends ChangeNotifier {
         final authorId = message is Map
             ? (message['authorId'] as num?)?.toInt()
             : null;
-        if (channelId == null || authorId == _currentUserId()) return;
+        if (channelId == null) return;
+        if (authorId == (_selves[channelId] ?? _currentUserId())) return;
         // ponytail: a message that lands between a channel list being read
         // and applied is counted twice until the next refresh or mark.
         _counts = {..._counts, channelId: countOf(channelId) + 1};
