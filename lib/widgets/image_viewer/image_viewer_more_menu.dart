@@ -12,6 +12,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// photo there also offers "Download as JPEG" (#4188), and one an edit was
 /// saved over offers "Download original" and "Revert to original" (#4163).
 ///
+/// A photo paired with a short clip also offers "Export clip…" through
+/// [onExportClip] (#3571).
+///
 /// [onSlideshow] adds Slideshow, including for a photo only this phone has.
 ///
 /// Key prefix: `image_viewer_more_<action>` on each entry.
@@ -34,6 +37,7 @@ class ImageViewerMoreMenu {
     this.onDownloadAsJpeg,
     this.onDownloadOriginal,
     this.onRevertToOriginal,
+    this.onExportClip,
     this.onSlideshow,
   });
 
@@ -75,6 +79,10 @@ class ImageViewerMoreMenu {
   /// the entry out, as for a photo that was never edited.
   final VoidCallback? onRevertToOriginal;
 
+  /// Copies the clip paired with the photo into a folder the person picks
+  /// (#3571), or null to leave the entry out, as for a photo with no clip.
+  final VoidCallback? onExportClip;
+
   /// Plays the list this viewer was opened from, starting at the photo on
   /// screen. Null leaves Slideshow out.
   final VoidCallback? onSlideshow;
@@ -112,6 +120,8 @@ class ImageViewerMoreMenu {
           entry('download_original', 'Download original', onDownloadOriginal),
         if (onRevertToOriginal != null)
           entry('revert', 'Revert to original', onRevertToOriginal),
+        if (onExportClip != null)
+          entry('export_clip', 'Export clip…', onExportClip),
         if (sourceAlbum != null)
           entry(
             'remove_from_album',

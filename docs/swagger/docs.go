@@ -9555,6 +9555,69 @@ const docTemplate = `{
                 }
             }
         },
+        "/photos/export-clip": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Copies the short companion clip stored beside a photo into a folder on the same device, under the clip's own name, numbered when that name is taken. The photo and its clip are left as they are. Needs read access on the photo and its clip and write access on the folder; the caller owns the copy.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Export a paired photo's clip",
+                "parameters": [
+                    {
+                        "description": "Export request",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.exportClipRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.exportClipResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/photos/favorite": {
             "get": {
                 "security": [
@@ -18329,6 +18392,32 @@ const docTemplate = `{
             }
         },
         "v0_photos.copyPhotoResponse": {
+            "type": "object",
+            "properties": {
+                "relPath": {
+                    "type": "string"
+                }
+            }
+        },
+        "v0_photos.exportClipRequest": {
+            "type": "object",
+            "required": [
+                "relPath"
+            ],
+            "properties": {
+                "destDir": {
+                    "description": "DestDir is the folder on the same device the clip is copied into; empty\nor \"/\" is the top of the device.",
+                    "type": "string"
+                },
+                "relPath": {
+                    "type": "string"
+                },
+                "serial": {
+                    "type": "string"
+                }
+            }
+        },
+        "v0_photos.exportClipResponse": {
             "type": "object",
             "properties": {
                 "relPath": {

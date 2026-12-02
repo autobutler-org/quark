@@ -10,13 +10,16 @@ import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/router.dart';
+import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/services/album_service.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/favorites_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/services/client_thumbnails.dart'
     show canConvertImageToJpeg;
@@ -36,6 +39,7 @@ import 'package:quark/widgets/image_viewer/video_page_card.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
+import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
 import 'package:quark/utils/quark_widget_items.dart';
 import 'package:quark/utils/thumbnail_version.dart';
 
@@ -250,6 +254,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   /// Why the current photo's video will not play, for the badge.
   String? _liveVideoError;
+
+  /// Whether a paired clip plays without sound. Kept from photo to photo
+  /// while the viewer is open.
+  bool _liveVideoMuted = false;
 
   SharedPreferences? _prefs;
   final _focusNode = FocusNode(debugLabel: 'ImageViewerPage');
@@ -736,6 +744,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     if (mounted) setState(() {});
   }
 
+  void _toggleLiveMute() {
+    setState(() => _liveVideoMuted = !_liveVideoMuted);
+    _live.setMuted(_liveVideoMuted);
+  }
+
   bool get _isDesktop => MediaQuery.sizeOf(context).width >= 600;
 
   /// Shows or hides the photo's details: the sidebar on a desktop, the
@@ -1044,6 +1057,40 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
+  /// Copies the photo's paired clip into a folder the person picks on the
+  /// photo's drive (#3571). The photo and the clip stay as they are.
+  Future<void> _exportClip() async {
+    final relPath = _currentRelPath;
+    if (relPath == null) return;
+    final serial = _currentSerial?.trim() ?? '';
+    final settings = AppSettings.instance;
+    final folder = await ExportFolderDialog.show(
+      context,
+      driveName: serial.isEmpty ? 'your Quark' : 'this drive',
+      rootPath: serial.isEmpty
+          ? landingPath(
+              isAdmin: settings.isAdmin.value,
+              username: settings.username,
+            )
+          : '',
+      listFiles: (path) =>
+          const FileBrowserController().fetchDeviceFiles(path, serial),
+    );
+    if (folder == null || !mounted) return;
+    try {
+      final saved = await FilesService.exportPhotoClip(
+        relPath,
+        destDir: folder,
+        serial: serial,
+      );
+      if (!mounted) return;
+      showMessage(context, 'Clip saved as ${saved.split('/').last}');
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.message(e, 'export the clip'));
+    }
+  }
+
   Future<void> _confirmDelete() async {
     final relPath = _currentRelPath;
     if (relPath == null) return;
@@ -1161,6 +1208,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           : null,
       onDownloadOriginal: isEdited ? _downloadOriginal : null,
       onRevertToOriginal: isEdited ? _revertToOriginal : null,
+      onExportClip: isLive ? _exportClip : null,
       onSlideshow: widget.onSlideshow == null
           ? null
           : () => widget.onSlideshow!(_currentIndex),
@@ -1211,8 +1259,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               ? liveMotionUnavailableMessage
               : null),
       liveVideoError: _liveVideoError,
+      liveVideoPlaying: _live.playing,
+      liveVideoMuted: _liveVideoMuted,
       onStartLivePlayback: _live.play,
       onStopLivePlayback: _live.stop,
+      onToggleLiveMute: _toggleLiveMute,
       onTapDismissSidebar: !isDesktop && _infoOpen
           ? () => setState(() => _infoOpen = false)
           : null,

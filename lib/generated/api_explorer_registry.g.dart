@@ -7351,6 +7351,52 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.revertPhotoEdit'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/export-clip',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Export a paired photo\'s clip',
+    description: 'Copies the short companion clip stored beside a photo into a folder on the same device, under the clip\'s own name, numbered when that name is taken. The photo and its clip are left as they are. Needs read access on the photo and its clip and write access on the folder; the caller owns the copy.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Export request',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["relPath"],"properties":{"destDir":{"description":"DestDir is the folder on the same device the clip is copied into; empty\\nor \\"/\\" is the top of the device.","type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"relPath":{"type":"string"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.exportPhotoClip'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/photos/favorite',
     inSwagger: true,

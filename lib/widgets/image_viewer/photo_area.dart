@@ -7,9 +7,13 @@ import 'package:quark/widgets/image_viewer/photo_page_scroll_physics.dart';
 import 'package:quark/widgets/image_viewer/single_finger_vertical_drag.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The swipeable photo surface, with the Live Photo badge and the gestures
-/// that play a Live Photo, dismiss the mobile drawer, and close the viewer
-/// on a swipe down.
+/// The swipeable photo surface, with the Live Photo badge, the buttons and
+/// the press-and-hold that play a photo's paired clip, and the gestures that
+/// dismiss the mobile drawer and close the viewer on a swipe down.
+///
+/// A photo with a clip shows [PhotoClipControls] in its bottom left corner:
+/// play or stop, and mute or unmute (#3571). Press-and-hold plays the clip
+/// for as long as the finger is down.
 ///
 /// A Live Photo plays on a press and hold, or while a mouse rests on its
 /// LIVE badge, and stops when either ends (#4158).
@@ -42,12 +46,21 @@ class PhotoArea extends StatefulWidget {
   /// Null when it can or is still loading.
   final String? liveVideoError;
 
+  /// Whether the motion is playing over the still.
+  final bool liveVideoPlaying;
+
+  /// Whether the clip's sound is off.
+  final bool liveVideoMuted;
+
   /// Called to play the motion once: a press and hold on the photo, or a
   /// mouse coming onto the LIVE badge.
   final VoidCallback onStartLivePlayback;
 
   /// Called to end it early: the finger lifting, or the mouse leaving.
   final VoidCallback onStopLivePlayback;
+
+  /// Mutes the clip, or unmutes it while [liveVideoMuted].
+  final VoidCallback onToggleLiveMute;
 
   /// Tapping the photo closes the mobile drawer; null wherever a tap should
   /// do nothing.
@@ -72,8 +85,11 @@ class PhotoArea extends StatefulWidget {
     required this.liveVideoReady,
     this.liveUnavailableMessage,
     this.liveVideoError,
+    required this.liveVideoPlaying,
+    required this.liveVideoMuted,
     required this.onStartLivePlayback,
     required this.onStopLivePlayback,
+    required this.onToggleLiveMute,
     this.onTapDismissSidebar,
     this.onSwipeDown,
   });
@@ -155,7 +171,7 @@ class _PhotoAreaState extends State<PhotoArea> {
                       : const QuarkLoader(),
                 ),
               ),
-              if (widget.isLive && !widget.loading)
+              if (widget.isLive && !widget.loading) ...[
                 Positioned(
                   top: 12,
                   left: 12,
@@ -175,6 +191,21 @@ class _PhotoAreaState extends State<PhotoArea> {
                     ),
                   ),
                 ),
+                Positioned(
+                  bottom: 12,
+                  left: 12,
+                  child: PhotoClipControls(
+                    playing: widget.liveVideoPlaying,
+                    muted: widget.liveVideoMuted,
+                    onPlayToggle: !widget.liveVideoReady
+                        ? null
+                        : widget.liveVideoPlaying
+                        ? widget.onStopLivePlayback
+                        : widget.onStartLivePlayback,
+                    onMuteToggle: widget.onToggleLiveMute,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
