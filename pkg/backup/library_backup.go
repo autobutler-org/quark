@@ -16,7 +16,7 @@ const backupLibraryFilename = "library_backup.db"
 // to whoever asked for it. Anything else it returns is a fault.
 var (
 	// ErrLibraryNotEmpty reports a live Quark where some account already has
-	// an album of its own, a favorite, or an archived or private photo. A
+	// an album of its own, a favorite, an archived or private photo, or a tag. A
 	// restore replaces the library; it never merges. The empty system Favorites album each account starts with
 	// does not count.
 	ErrLibraryNotEmpty = errors.New("an account already has albums or favorites")
@@ -39,13 +39,16 @@ var libraryBackupTables = []string{
 	"photo_album_exclusions",
 	"photo_favorites",
 	"photo_visibility",
+	"photo_tags",
+	"photo_tag_items",
 	"user_settings",
 	"photo_backup_devices",
 	"photo_backup_uploads",
 }
 
 // libraryBackup is the library's table backup, library_backup.db: each
-// account's albums, favorites, archive and private marks (#3499), settings,
+// account's albums, favorites, archive and private marks (#3499), tags
+// (#3567), settings,
 // and which of its devices have copied photos (#4214).
 var libraryBackup = tableBackup{
 	filename:   backupLibraryFilename,
@@ -61,7 +64,8 @@ var libraryBackup = tableBackup{
 	occupied: `
 		SELECT EXISTS (SELECT 1 FROM main.photo_albums WHERE smart_type IS NULL OR rules IS NOT NULL)
 		    OR EXISTS (SELECT 1 FROM main.photo_favorites)
-		    OR EXISTS (SELECT 1 FROM main.photo_visibility)`,
+		    OR EXISTS (SELECT 1 FROM main.photo_visibility)
+		    OR EXISTS (SELECT 1 FROM main.photo_tags)`,
 	errOccupied: ErrLibraryNotEmpty,
 	steps:       libraryRestoreSteps,
 }
@@ -117,6 +121,20 @@ var libraryRestoreSteps = []restoreStep{
 		FROM library_backup.photo_visibility AS v
 		JOIN temp.restore_users AS u ON u.backup_id = v.user_id
 		LEFT JOIN temp.restore_serials AS s ON s.backup_serial = v.device_serial`},
+	// Tags keep their ids, which their items name; occupied has made sure no
+	// account here has one yet. An item follows its photo's drive like a
+	// favorite does, and goes with a tag whose account is not here.
+	{"photo_tags", `
+		INSERT INTO main.photo_tags (id, user_id, name, name_key, created_at)
+		SELECT t.id, u.live_id, t.name, t.name_key, t.created_at
+		FROM library_backup.photo_tags AS t
+		JOIN temp.restore_users AS u ON u.backup_id = t.user_id`},
+	{"photo_tag_items", `
+		INSERT OR IGNORE INTO main.photo_tag_items (id, tag_id, device_serial, rel_path, added_at)
+		SELECT i.id, i.tag_id, COALESCE(s.live_serial, i.device_serial), i.rel_path, i.added_at
+		FROM library_backup.photo_tag_items AS i
+		JOIN main.photo_tags AS t ON t.id = i.tag_id
+		LEFT JOIN temp.restore_serials AS s ON s.backup_serial = i.device_serial`},
 	// OR REPLACE: an account on the new install may have chosen a theme
 	// already, and the backup's settings are the ones being restored. An
 	// account the backup does not know keeps what it chose.
@@ -178,7 +196,8 @@ func (d libraryDrives) load(ctx context.Context, conn *sql.Conn) error {
 }
 
 // count reads, once the steps have run, the albums accounts made themselves
-// and the favorites and album items left naming a drive that is not attached.
+// and the favorites, album items, marks and tags left naming a drive that is
+// not attached.
 func (d libraryDrives) count(ctx context.Context, conn *sql.Conn) (albums, unattached int, err error) {
 	if err := conn.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM main.photo_albums WHERE smart_type IS NULL OR rules IS NOT NULL`).Scan(&albums); err != nil {
@@ -193,6 +212,8 @@ func (d libraryDrives) count(ctx context.Context, conn *sql.Conn) (albums, unatt
 		     + (SELECT COUNT(*) FROM main.photo_album_items
 		        WHERE device_serial NOT IN (SELECT serial FROM temp.restore_attached))
 		     + (SELECT COUNT(*) FROM main.photo_visibility
+		        WHERE device_serial NOT IN (SELECT serial FROM temp.restore_attached))
+		     + (SELECT COUNT(*) FROM main.photo_tag_items
 		        WHERE device_serial NOT IN (SELECT serial FROM temp.restore_attached))`).Scan(&unattached); err != nil {
 		return 0, 0, fmt.Errorf("restore %s (count drives): %w", backupLibraryFilename, err)
 	}
@@ -236,7 +257,7 @@ func movedSerials(drives []ManifestDrive, attached map[string]string) map[string
 	return moved
 }
 
-// ExportLibrary writes each account's albums, favorites, archive and private marks and settings in
+// ExportLibrary writes each account's albums, favorites, archive and private marks, tags and settings in
 // liveDB to library_backup.db in targetDir and returns its path (#4214). It
 // asks for no password: the rows name albums and photos, which the files
 // beside them on the drive already show.

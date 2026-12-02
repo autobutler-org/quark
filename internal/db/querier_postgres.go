@@ -35,6 +35,10 @@ func (a *postgresQueries) AddPhotoBackupUpload(ctx context.Context, arg AddPhoto
 	return a.q.AddPhotoBackupUpload(ctx, pgdb.AddPhotoBackupUploadParams(arg))
 }
 
+func (a *postgresQueries) AddPhotoTagItem(ctx context.Context, arg AddPhotoTagItemParams) error {
+	return a.q.AddPhotoTagItem(ctx, pgdb.AddPhotoTagItemParams(arg))
+}
+
 func (a *postgresQueries) AddPhotoToAlbum(ctx context.Context, arg AddPhotoToAlbumParams) (PhotoAlbumItem, error) {
 	row, err := a.q.AddPhotoToAlbum(ctx, pgdb.AddPhotoToAlbumParams(arg))
 	return PhotoAlbumItem(row), err
@@ -93,6 +97,10 @@ func (a *postgresQueries) CopyAlbumItem(ctx context.Context, arg CopyAlbumItemPa
 
 func (a *postgresQueries) CopyFavorite(ctx context.Context, arg CopyFavoriteParams) error {
 	return a.q.CopyFavorite(ctx, pgdb.CopyFavoriteParams(arg))
+}
+
+func (a *postgresQueries) CopyPhotoTagItem(ctx context.Context, arg CopyPhotoTagItemParams) error {
+	return a.q.CopyPhotoTagItem(ctx, pgdb.CopyPhotoTagItemParams(arg))
 }
 
 func (a *postgresQueries) CountActiveAdmins(ctx context.Context) (int64, error) {
@@ -246,6 +254,11 @@ func (a *postgresQueries) CreateJob(ctx context.Context, arg CreateJobParams) (J
 func (a *postgresQueries) CreatePendingUser(ctx context.Context, arg CreatePendingUserParams) (User, error) {
 	row, err := a.q.CreatePendingUser(ctx, pgdb.CreatePendingUserParams(arg))
 	return User(row), err
+}
+
+func (a *postgresQueries) CreatePhotoTag(ctx context.Context, arg CreatePhotoTagParams) (PhotoTag, error) {
+	row, err := a.q.CreatePhotoTag(ctx, pgdb.CreatePhotoTagParams(arg))
+	return PhotoTag(row), err
 }
 
 func (a *postgresQueries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
@@ -430,6 +443,14 @@ func (a *postgresQueries) DeletePhotoRotation(ctx context.Context, arg DeletePho
 
 func (a *postgresQueries) DeletePhotoRotationsUnder(ctx context.Context, arg DeletePhotoRotationsUnderParams) error {
 	return a.q.DeletePhotoRotationsUnder(ctx, pgdb.DeletePhotoRotationsUnderParams(arg))
+}
+
+func (a *postgresQueries) DeletePhotoTag(ctx context.Context, arg DeletePhotoTagParams) (int64, error) {
+	return a.q.DeletePhotoTag(ctx, pgdb.DeletePhotoTagParams(arg))
+}
+
+func (a *postgresQueries) DeletePhotoTagItemsUnder(ctx context.Context, arg DeletePhotoTagItemsUnderParams) error {
+	return a.q.DeletePhotoTagItemsUnder(ctx, pgdb.DeletePhotoTagItemsUnderParams(arg))
 }
 
 func (a *postgresQueries) DeletePhotoVisibilityUnder(ctx context.Context, arg DeletePhotoVisibilityUnderParams) error {
@@ -685,6 +706,16 @@ func (a *postgresQueries) GetOldestActiveAdmin(ctx context.Context, id int64) (U
 
 func (a *postgresQueries) GetPhotoRotation(ctx context.Context, arg GetPhotoRotationParams) (int64, error) {
 	return a.q.GetPhotoRotation(ctx, pgdb.GetPhotoRotationParams(arg))
+}
+
+func (a *postgresQueries) GetPhotoTag(ctx context.Context, arg GetPhotoTagParams) (PhotoTag, error) {
+	row, err := a.q.GetPhotoTag(ctx, pgdb.GetPhotoTagParams(arg))
+	return PhotoTag(row), err
+}
+
+func (a *postgresQueries) GetPhotoTagByKey(ctx context.Context, arg GetPhotoTagByKeyParams) (PhotoTag, error) {
+	row, err := a.q.GetPhotoTagByKey(ctx, pgdb.GetPhotoTagByKeyParams(arg))
+	return PhotoTag(row), err
 }
 
 func (a *postgresQueries) GetPreviousChatMessageTime(ctx context.Context, arg GetPreviousChatMessageTimeParams) (time.Time, error) {
@@ -1502,6 +1533,54 @@ func (a *postgresQueries) ListPhotoLocations(ctx context.Context) ([]ListPhotoLo
 	return items, nil
 }
 
+func (a *postgresQueries) ListPhotoTagItems(ctx context.Context, userID int64) ([]ListPhotoTagItemsRow, error) {
+	rows, err := a.q.ListPhotoTagItems(ctx, userID)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListPhotoTagItemsRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListPhotoTagItemsRow(row)
+	}
+	return items, nil
+}
+
+func (a *postgresQueries) ListPhotoTagItemsAt(ctx context.Context, arg ListPhotoTagItemsAtParams) ([]ListPhotoTagItemsAtRow, error) {
+	rows, err := a.q.ListPhotoTagItemsAt(ctx, pgdb.ListPhotoTagItemsAtParams(arg))
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListPhotoTagItemsAtRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListPhotoTagItemsAtRow(row)
+	}
+	return items, nil
+}
+
+func (a *postgresQueries) ListPhotoTags(ctx context.Context, userID int64) ([]PhotoTag, error) {
+	rows, err := a.q.ListPhotoTags(ctx, userID)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]PhotoTag, len(rows))
+	for i, row := range rows {
+		items[i] = PhotoTag(row)
+	}
+	return items, nil
+}
+
+func (a *postgresQueries) ListPhotoTagsOnPhoto(ctx context.Context, arg ListPhotoTagsOnPhotoParams) ([]ListPhotoTagsOnPhotoRow, error) {
+	rows, err := a.q.ListPhotoTagsOnPhoto(ctx, pgdb.ListPhotoTagsOnPhotoParams(arg))
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListPhotoTagsOnPhotoRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListPhotoTagsOnPhotoRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListPhotoTakenAt(ctx context.Context) ([]ListPhotoTakenAtRow, error) {
 	rows, err := a.q.ListPhotoTakenAt(ctx)
 	if err != nil || rows == nil {
@@ -1711,6 +1790,10 @@ func (a *postgresQueries) MovePhotoRotations(ctx context.Context, arg MovePhotoR
 	return a.q.MovePhotoRotations(ctx, pgdb.MovePhotoRotationsParams(arg))
 }
 
+func (a *postgresQueries) MovePhotoTagItems(ctx context.Context, arg MovePhotoTagItemsParams) error {
+	return a.q.MovePhotoTagItems(ctx, pgdb.MovePhotoTagItemsParams(arg))
+}
+
 func (a *postgresQueries) MovePhotoVisibility(ctx context.Context, arg MovePhotoVisibilityParams) error {
 	return a.q.MovePhotoVisibility(ctx, pgdb.MovePhotoVisibilityParams(arg))
 }
@@ -1766,6 +1849,10 @@ func (a *postgresQueries) RemovePhotoFromAlbum(ctx context.Context, arg RemovePh
 	return a.q.RemovePhotoFromAlbum(ctx, pgdb.RemovePhotoFromAlbumParams(arg))
 }
 
+func (a *postgresQueries) RemovePhotoTagItem(ctx context.Context, arg RemovePhotoTagItemParams) error {
+	return a.q.RemovePhotoTagItem(ctx, pgdb.RemovePhotoTagItemParams(arg))
+}
+
 func (a *postgresQueries) RenameAlbum(ctx context.Context, arg RenameAlbumParams) (PhotoAlbum, error) {
 	row, err := a.q.RenameAlbum(ctx, pgdb.RenameAlbumParams(arg))
 	return PhotoAlbum(row), err
@@ -1778,6 +1865,11 @@ func (a *postgresQueries) RenameGroup(ctx context.Context, arg RenameGroupParams
 
 func (a *postgresQueries) RenameIndexedEntry(ctx context.Context, arg RenameIndexedEntryParams) (int64, error) {
 	return a.q.RenameIndexedEntry(ctx, pgdb.RenameIndexedEntryParams(arg))
+}
+
+func (a *postgresQueries) RenamePhotoTag(ctx context.Context, arg RenamePhotoTagParams) (PhotoTag, error) {
+	row, err := a.q.RenamePhotoTag(ctx, pgdb.RenamePhotoTagParams(arg))
+	return PhotoTag(row), err
 }
 
 func (a *postgresQueries) RenewSession(ctx context.Context, arg RenewSessionParams) error {

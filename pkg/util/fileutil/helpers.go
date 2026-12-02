@@ -19,7 +19,8 @@ func dbRelPath(p string) string {
 	return strings.TrimPrefix(path.Clean("/"+filepath.ToSlash(p)), "/")
 }
 
-// movePhotoRows points favorites, backup records, album items, collection exclusions and rotations at a moved file, or at
+// movePhotoRows points favorites, backup records, album items, collection
+// exclusions, tags and rotations at a moved file, or at
 // everything under a moved folder. A row whose destination already exists is
 // left behind by the update and dropped afterwards: the file it named is gone.
 func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSerial, newPath string) error {
@@ -61,6 +62,15 @@ func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSer
 		return err
 	}
 	if err := q.DeleteAlbumExclusionsUnder(ctx, db.DeleteAlbumExclusionsUnderParams{DeviceSerial: oldSerial, RelPath: oldPath}); err != nil {
+		return err
+	}
+	if err := q.MovePhotoTagItems(ctx, db.MovePhotoTagItemsParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	if err := q.DeletePhotoTagItemsUnder(ctx, db.DeletePhotoTagItemsUnderParams{DeviceSerial: oldSerial, RelPath: oldPath}); err != nil {
 		return err
 	}
 	// A rotation describes the file, not an account, so the moved one wins:

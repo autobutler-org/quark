@@ -31,7 +31,7 @@ backups/
 | `Built-in storage/`, `<name> (USB <serial8>)/`    | each source drive's files, one folder per source drive                                        | `SnapshotBackup` |
 | `chat_backup.db`                                  | the chat tables (SQLite installs only)                                                        | `ExportChat`     |
 | `vault_items_backup.db`                           | every account's vault key and vault items (SQLite installs only)                              | `ExportVault`    |
-| `library_backup.db`                               | every account's albums, favorites, archived and private photos, and settings (SQLite installs only) | `ExportLibrary`  |
+| `library_backup.db`                               | every account's albums, favorites, archived and private photos, tags, and settings (SQLite installs only) | `ExportLibrary`  |
 | `chat_backup.db.mac`, `vault_items_backup.db.mac`, `library_backup.db.mac` | the MAC that binds each file above to this Quark ([Binding](#binding-a-backup-to-this-quark)) | `SnapshotBackup` |
 | `backup_manifest.json`                            | when the run completed, which drive each folder holds, and the SHA-256 and size of every file | `WriteManifest`  |
 
@@ -330,8 +330,10 @@ drive that holds what a password guess is checked against.
 ## The library export
 
 `ExportLibrary` runs on every snapshot of a SQLite-backed Quark beside the chat and vault exports (#4214), and
-writes `library_backup.db`: `photo_albums`, `photo_album_items`, `photo_favorites`, `photo_visibility` (each
-account's archived and private photos, #3499; format version 2) and `user_settings`, with the
+writes `library_backup.db`: `photo_albums`, `photo_album_items`, `photo_album_exclusions` (rule-based collections,
+#3570; format version 4), `photo_favorites`, `photo_visibility` (each account's archived and private photos, #3499;
+format version 3), `photo_tags` and `photo_tag_items` (the tags each account typed onto its photos, #3567; format
+version 5) and `user_settings`, with the
 live columns and none of the constraints, plus a `users` table holding only an id and a username. Its schema is
 `internal/db/library_backup_schema.go` and its `user_version` is `db.LibraryBackupVersion`. It is built exactly as
 `chat_backup.db` is, and asks for no password. Nothing in it is ciphertext: it names albums and the photos in
@@ -344,17 +346,17 @@ The hidden originals an edit keeps for **Revert** are files, not rows, and are n
 `ImportLibrary` restores `library_backup.db` in one transaction. A restore that is refused or fails changes
 nothing.
 
-- **It restores only onto an empty library.** If any account has an album of its own, a favorite, or an archived or
-  private photo, the restore is
+- **It restores only onto an empty library.** If any account has an album of its own, a favorite, an archived or
+  private photo, or a tag, the restore is
   refused with `ErrLibraryNotEmpty`; there is no merge. The empty system Favorites album each account starts with
   does not count. Those are deleted and replaced by the backup's, so every album keeps its id, which its items
   and its sub-albums name.
-- **Accounts are matched by username.** The albums, favorites and settings of an account that is not here are left
+- **Accounts are matched by username.** The albums, favorites, tags and settings of an account that is not here are left
   out, and `UnmatchedUsers` names it. Create the accounts first. An account here that the backup does not know
   keeps its settings, and gets its Favorites album back the next time it lists its albums.
 - **Settings are replaced.** An account's `user_settings` row becomes the backup's, whatever it chose on the new
   install before the restore.
-- **Drives.** A favorite, album item or archive or private mark names its photo's drive by serial. `RestoreLibrary` reads the run's
+- **Drives.** A favorite, album item, archive or private mark, or tag on a photo names the photo's drive by serial. `RestoreLibrary` reads the run's
   manifest, and when a drive it names is not attached but exactly one attached drive the run does not know has that
   drive's name, the rows are rewritten to the attached serial (`movedSerials`). When the match is not certain, or the
   drive is away, the rows are kept as they are and counted in `UnattachedDriveItems`; they show again once that

@@ -181,6 +181,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `042_feeds`            | `feeds`, `feed_entries`                                                     |
 | `046_file_index`       | `file_index`, `file_index_fts` (FTS5 trigram, SQLite only); PostgreSQL's `instr` |
 | `057_photo_backup_devices` | `photo_backup_devices`, `photo_backup_uploads`                        |
+| `063_photo_tags`       | `photo_tags`, `photo_tag_items`                                         |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -190,6 +191,12 @@ PostgreSQL counterpart is the `search_vector` column of `041_content_search`.
 as `(serial, dir, name)` rather than `rel_path` so that a folder's subtree is a range of `dir`. The server walks
 every device at startup and drops the rows the walk did not write, then keeps it current from file events.
 `file_index_fts` is a trigram index over the lowered names, on SQLite only.
+
+`photo_tags` (#3567) is the words an account types onto photos, and `photo_tag_items` says which photos carry
+each one: a pointer by `(device_serial, rel_path)`, like an album item. Nothing is read from the image and the file
+is never touched. A tag belongs to the account that made it, and `name_key` is its folded spelling, computed in Go,
+so "Garden" and "garden" are one tag on both engines. Whoever can open a photo sees its tags; only the owner changes
+them. The rows follow a file that is moved or renamed in Quark and are dropped when it is deleted, as favorites are.
 
 `feeds` (#3714) is one account's feed subscriptions. Each row belongs to one account and nothing is shared, so
 a later unread count has one owner. `url` is the feed address and may carry a private token: it is checked for

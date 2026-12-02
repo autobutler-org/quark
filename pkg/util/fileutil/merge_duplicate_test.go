@@ -164,6 +164,64 @@ func TestMergeDuplicateCarriesRowsOntoTheKeptCopy(t *testing.T) {
 	})
 }
 
+// TestMergeDuplicateCarriesPhotoTags deletes b.jpg into a.jpg: tags of
+// accounts that can read a.jpg move onto it, a tag already on both copies stays
+// on a.jpg once, and a stranger's tag goes with b.jpg. None of the accounts
+// have favorites or albums on b.jpg, so tag ownership alone drives access
+// checks.
+func TestMergeDuplicateCarriesPhotoTags(t *testing.T) {
+	onBothEngines(t, func(t *testing.T, database *db.DatabaseSqlc) {
+		ctx := context.Background()
+		q := database.Queries
+		f := newMergeFixture(t, "a.jpg", "b.jpg")
+		owner := photoOwner(t, q, "founder")
+		other := photoOwner(t, q, "other")
+		stranger := photoOwner(t, q, "stranger")
+
+		tagPhotos(t, q, owner, "garden", f.serial, "b.jpg")
+		tagPhotos(t, q, owner, "both", f.serial, "a.jpg", "b.jpg")
+		tagPhotos(t, q, other, "trip", f.serial, "b.jpg")
+		tagPhotos(t, q, stranger, "private", f.serial, "b.jpg")
+
+		if err := f.merge(t, database, stranger); err != nil {
+			t.Fatalf("MergeDuplicate: %v", err)
+		}
+
+		kept := f.serial + "|a.jpg"
+		waitFor(t, func() bool { return len(taggedKeys(t, q, stranger)) == 0 })
+
+		if got, want := taggedKeys(t, q, owner), []string{kept, kept}; !reflect.DeepEqual(got, want) {
+			t.Errorf("owner's tagged photos = %v, want %v", got, want)
+		}
+		if got, want := taggedKeys(t, q, other), []string{kept}; !reflect.DeepEqual(got, want) {
+			t.Errorf("other's tagged photos = %v, want %v", got, want)
+		}
+		if got := taggedKeys(t, q, stranger); len(got) != 0 {
+			t.Errorf("stranger's tagged photos = %v, want none: they cannot read a.jpg", got)
+		}
+
+		onKept, err := q.ListPhotoTagsOnPhoto(ctx, db.ListPhotoTagsOnPhotoParams{DeviceSerial: f.serial, RelPath: "a.jpg"})
+		if err != nil {
+			t.Fatalf("ListPhotoTagsOnPhoto(a.jpg): %v", err)
+		}
+		gotNames := make([]string, len(onKept))
+		for i, tag := range onKept {
+			gotNames[i] = tag.Name
+		}
+		if want := []string{"both", "garden", "trip"}; !reflect.DeepEqual(gotNames, want) {
+			t.Errorf("tags on a.jpg = %v, want %v", gotNames, want)
+		}
+
+		onDeleted, err := q.ListPhotoTagsOnPhoto(ctx, db.ListPhotoTagsOnPhotoParams{DeviceSerial: f.serial, RelPath: "b.jpg"})
+		if err != nil {
+			t.Fatalf("ListPhotoTagsOnPhoto(b.jpg): %v", err)
+		}
+		if len(onDeleted) != 0 {
+			t.Errorf("tags left on b.jpg = %+v, want none", onDeleted)
+		}
+	})
+}
+
 // TestMergeDuplicateKeepsTheKeptRotation leaves a.jpg's own rotation in
 // place when b.jpg had another.
 func TestMergeDuplicateKeepsTheKeptRotation(t *testing.T) {
@@ -205,6 +263,7 @@ func TestMergeDuplicateFailureLeavesTheRows(t *testing.T) {
 		if err := q.UpsertPhotoRotation(ctx, db.UpsertPhotoRotationParams{DeviceSerial: gone, RelPath: "b.jpg", RotationQuarters: 2}); err != nil {
 			t.Fatal(err)
 		}
+		tagPhotos(t, q, owner, "garden", gone, "b.jpg")
 
 		err = f.mergeFrom(t, database, 0, gone)
 		var notFound *NotFoundError
@@ -218,6 +277,9 @@ func TestMergeDuplicateFailureLeavesTheRows(t *testing.T) {
 		}
 		if got := albumKeys(t, q, trips.ID); !reflect.DeepEqual(got, left) {
 			t.Errorf("album = %v, want %v", got, left)
+		}
+		if got := taggedKeys(t, q, owner); !reflect.DeepEqual(got, left) {
+			t.Errorf("tagged photos = %v, want %v", got, left)
 		}
 		if got := rotationOf(t, q, f.serial, "a.jpg"); got != 0 {
 			t.Errorf("a.jpg rotation = %d, want none carried", got)
