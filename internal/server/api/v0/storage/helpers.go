@@ -197,7 +197,7 @@ func deviceSerial(device storageutil.Device) string {
 	return device.UsbInfo.GetSerial()
 }
 
-// confirmRestore reads a vault or chat restore's body, at most
+// confirmRestore reads a vault, chat or library restore's body, at most
 // maxRestoreRequestBytes, and checks that its password is the auth key of the
 // caller's login password, as DELETE /vault and PUT /vault/key do (#3615), so
 // a session alone cannot restore. A wrong or empty key is a 403 and a raw

@@ -153,8 +153,8 @@ OS_FILE_ALLOWED=(
     "pkg/util/accessutil/helpers.go"
     # Factory reset: DeleteAccount removes the data directory and stale mount points.
     "pkg/util/authutil/"
-    # The chat and vault exports and imports are SQLite files outside the user's files.
-    "pkg/backup/ciphertext_backup.go"
+    # The chat, vault and library exports and imports are SQLite files outside the user's files.
+    "pkg/backup/table_backup.go"
     # When the last snapshot backup completed is in the database; this imports,
     # then retires, the file an older Quark kept in the data directory.
     "pkg/backup/last_snapshot.go"

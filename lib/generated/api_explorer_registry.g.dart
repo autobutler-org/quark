@@ -8818,6 +8818,82 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
+    path: '/api/v0/storage/devices/snapshot-backup/restore-library',
+    inSwagger: true,
+    tags: ['storage'],
+    summary: 'Restore albums, favorites and account settings from a snapshot backup',
+    description: 'Re-confirms the caller with password, which carries the auth key of the admin\'s login password, exactly as POST /storage/devices/snapshot-backup/restore-chat takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is restored. Shares the sign-in rate limit, and the body is at most 1 KiB.\nThen restores the library backup a snapshot wrote into one run on the drive, which must have the snapshot-backup role: run, a folder under backups/, or the newest complete run when it is empty. The answer names the run.\nThe restore replaces an empty library: one where no account has an album of its own or a favorite. The empty Favorites album each account starts with does not count. A Quark that already has albums or favorites is refused, and a refused or failed restore changes nothing. An account\'s settings are replaced by the ones the backup has for it.\nThe backup does not carry accounts. Every account it names is matched by username on this Quark; unmatchedUsers names the ones that are not here, whose albums, favorites and settings are not restored.\nA favorite or album item names its photo\'s drive. One whose drive the run\'s manifest names, and which is now attached under another serial, is rewritten to that serial. One whose drive is not attached is kept as it is and counted in unattachedDriveItems.\nAlso refused, changing nothing, when this Quark did not write the backup: its MAC is another Quark\'s, the file changed after the snapshot, or it has no MAC. Every snapshot this Quark writes has one.\nEvery attempt past the password check is written to the server log.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The backup drive, the run, and the admin\'s auth key',
+      ),
+    ],
+    requestSchema: '{"type":"object","properties":{"deviceSerial":{"description":"\\"\\" is built-in storage, so the field is not binding:\\"required\\".","type":"string"},"password":{"description":"Password is the standard base64 auth key of the admin\'s login\\npassword, as DELETE /vault takes it.","type":"string"},"run":{"description":"Run is the run to restore from, a folder under backups/ on the drive.\\nEmpty is the newest complete run.","type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"albumItems":{"description":"AlbumItems is the photos in albums, the Favorites albums included.","type":"integer"},"albums":{"description":"Albums is the albums accounts made themselves. The system Favorites\\nalbums come back too, and are not counted.","type":"integer"},"favorites":{"type":"integer"},"run":{"description":"Run is the run [RestoreLibrary] read the library from, a folder under\\nbackups/. [ImportLibrary] leaves it empty.","type":"string"},"settings":{"description":"Settings is the accounts whose settings came back.","type":"integer"},"unattachedDriveItems":{"description":"UnattachedDriveItems is the favorites and album items that name a drive\\nwhich is not attached. They are kept, and show again once the drive is\\nback. [ImportLibrary] knows no drives and leaves it 0.","type":"integer"},"unmatchedUsers":{"description":"UnmatchedUsers is the usernames in the backup with no account on this\\nQuark, sorted. Their albums, favorites and settings were not restored.","type":"array","items":{"type":"string"}}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'bad request, a drive without the snapshot-backup role, a backup this version cannot read, or a backup this Quark did not write',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'password is not the caller\'s auth key',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'the device is not attached, holds no complete run or none of that name, or the run holds no library backup',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'an account already has albums or favorites',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'a body over 1 KiB',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '426',
+        description: 'password is a raw password: the app is too old',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '501',
+        description: 'the Quark runs on PostgreSQL',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['StorageService.restoreSnapshotLibrary'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
     path: '/api/v0/storage/devices/snapshot-backup/restore-vault',
     inSwagger: true,
     tags: ['storage'],

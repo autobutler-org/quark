@@ -72,7 +72,7 @@ concurrent demotions can each see the other as the survivor. Fixed in #3171: eac
 before it counts.
 
 Every `sql.Open` outside tests: `internal/db/connect.go` (main), `internal/db/migration_state.go`,
-`pkg/util/settingsutil/settingsutil.go` (the settings import), and `pkg/backup/ciphertext_backup.go` (the chat
+`pkg/util/settingsutil/settingsutil.go` (the settings import), and `pkg/backup/table_backup.go` (the chat
 and vault backup files). All name the `sqlite` driver. The vault file's went with #3456.
 
 ## Events and the caches behind them
@@ -157,7 +157,7 @@ the path: put it on the share, or keep it on the instance.
 | F9 | `pkg/backup/last_snapshot.go` | When the last snapshot backup completed. Fixed in #3083: the `lastSnapshotBackup` row of the `settings` table | Every instance reports the same time | safe | #3083 | None needed |
 | F10 | `pkg/util/storageutil/disk_probe.go:62-63`, `:145` | `.quark-probe-tmp`, a fixed name in the device data dir, truncated and removed per probe | Two probes destroy each other's file; the bogus speed class is cached for an hour | wrong data | #2968 (unnamed) | `os.CreateTemp` |
 | F11 | `pkg/util/fileutil/xlsx.go:103` | `.<stem>.qsheet.converting`, a fixed temp name in the user's folder | Two conversions of one file collide. Possible in one process today | failed request | #2968 (unnamed) | A unique temp name |
-| F12 | `pkg/backup/ciphertext_backup.go` (`ciphertextBackup.export`) | `vault_items_backup.db`, which replaced `vault_backup.db` in #3460. Fixed in #3084: built under a temp name of its own and renamed into place, as `chat_backup.db` is | Two exports never write one file, and a failed one leaves the previous backup whole | safe | #3084 | None needed |
+| F12 | `pkg/backup/table_backup.go` (`tableBackup.export`) | `vault_items_backup.db`, which replaced `vault_backup.db` in #3460. Fixed in #3084: built under a temp name of its own and renamed into place, as `chat_backup.db` is | Two exports never write one file, and a failed one leaves the previous backup whole | safe | #3084 | None needed |
 | F13 | `pkg/backup/chat_export.go` (`ExportChat`) | `chat_backup.db`. Fixed in #3084: the temp name is unique to each export | Two exports no longer share a temp | safe | #3084 | None needed |
 | F14 | `pkg/util/tlsutil/tlsutil.go:27-46`; `pkg/util/tlsutil/helpers.go:26-44` | `<data dir>/certs/server.crt` and `.key`, regenerated at startup when the certificate does not name this host | On a shared root, hosts with different names overwrite each other's pair at every start, and an interleaving leaves a certificate whose key does not match. Per-instance, clients see a different certificate per request | failed request | uncovered | Terminate TLS at the load balancer in multi-instance mode |
 | F15 | `internal/db/migrations/038_drop_household_vault.up.sql` | `<device data dir>/vault.db`. Fixed in #3456: the external vault file and `internal/db/vault_schema.go` are gone, and the vault is in the migration set | A PostgreSQL main database holds the vault like any other table | safe | #3456 | None needed |

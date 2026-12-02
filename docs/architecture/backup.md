@@ -18,6 +18,8 @@ backups/
     backup_manifest.json
     chat_backup.db
     chat_backup.db.mac
+    library_backup.db
+    library_backup.db.mac
     vault_items_backup.db
     vault_items_backup.db.mac
   2026-11-08 07.10/
@@ -29,7 +31,8 @@ backups/
 | `Built-in storage/`, `<name> (USB <serial8>)/`    | each source drive's files, one folder per source drive                                        | `SnapshotBackup` |
 | `chat_backup.db`                                  | the chat tables (SQLite installs only)                                                        | `ExportChat`     |
 | `vault_items_backup.db`                           | every account's vault key and vault items (SQLite installs only)                              | `ExportVault`    |
-| `chat_backup.db.mac`, `vault_items_backup.db.mac` | the MAC that binds each file above to this Quark ([Binding](#binding-a-backup-to-this-quark)) | `SnapshotBackup` |
+| `library_backup.db`                               | every account's albums, favorites and settings (SQLite installs only)                         | `ExportLibrary`  |
+| `chat_backup.db.mac`, `vault_items_backup.db.mac`, `library_backup.db.mac` | the MAC that binds each file above to this Quark ([Binding](#binding-a-backup-to-this-quark)) | `SnapshotBackup` |
 | `backup_manifest.json`                            | when the run completed, which drive each folder holds, and the SHA-256 and size of every file | `WriteManifest`  |
 
 - **Run folder.** `YYYY-MM-DD HH.MM` (`runFolderLayout`). The name has no `:`, so FAT and exFAT take it, and it sorts
@@ -66,8 +69,9 @@ The sources are the data drives: every managed device but the target and the oth
 storage is the serial `""`, as it is for a target. A named serial that is the target, another backup drive, or not
 attached is refused before the job is queued (`ErrSourceNotDataDrive`, a 400). Empty or absent is every data drive.
 A drive named but unplugged between the start and the run is skipped, as any source is. The rest of `quark.db` is not
-in a snapshot. Accounts, sessions, groups, albums and access grants are lost with
-the internal disk and are set up again by hand.
+in a snapshot. Accounts, sessions, groups and access grants are lost with
+the internal disk and are set up again by hand, or brought over with `quark bundle export`
+([Which tables a snapshot carries](#which-tables-a-snapshot-carries)).
 
 On PostgreSQL a run holds the drive folders and the manifest only: see [On PostgreSQL](#on-postgresql).
 
@@ -172,6 +176,8 @@ is read: an unknown name, a partial run, or a path out of `backups/` is a 404.
 - **Restore vaults** reads `vault_items_backup.db` and its MAC from the run's folder
   ([Restoring the vault](#restoring-the-vault)).
 - **Restore chat** reads `chat_backup.db` and its MAC from the run's folder ([Restoring chat](#restoring-chat)).
+- **Restore albums and favorites** reads `library_backup.db` and its MAC from the run's folder
+  ([Restoring albums and favorites](#restoring-albums-and-favorites)).
 - **Verify** (`backup.VerifyBackup`) checks the run's files against its manifest: sizes, or hashes with `full`. A
   drive with no complete run is a 400 with `ErrNoManifest`, "nothing to verify yet: back up onto this drive first".
   Restore on such a drive is a 404 (`ErrNoSnapshot`), which the app shows as "There are no backups on this drive yet.
@@ -202,8 +208,8 @@ file is one moment of the chat. It is built under a temp name and renamed over t
 a failed export leaves the last good one in place. `quark.db` is not in WAL mode, so a write to it waits for the
 copy to finish; that is the limit to revisit if a history ever takes more than a few seconds to copy.
 
-The export is one case of `ciphertextBackup` (`pkg/backup/ciphertext_backup.go`), which the vault export
-shares: a file name, a schema, the tables to copy, and the restore's steps.
+The export is one case of `tableBackup` (`pkg/backup/table_backup.go`), which the vault and library exports
+share: a file name, a schema, the tables to copy, and the restore's steps.
 
 `chat_attachments` names each attachment's ciphertext file. The file itself lives under `chat-attachments` in
 the data directory, which this export does not copy.
@@ -249,7 +255,7 @@ it could not match in `UnmatchedUsers`.
 An admin restores it with `POST /api/v0/storage/devices/snapshot-backup/restore-chat` (#2428), which takes the
 vault restore's body, `{"deviceSerial": ..., "password": ..., "run": ...}`, re-confirms the admin's auth key the same
 way, and shares the sign-in rate limit. `backup.RestoreChat` checks the drive, the run and the file exactly as
-`RestoreVault` does, through `ciphertextBackup.fromDrive`: the drive must have the `snapshot-backup` role
+`RestoreVault` does, through `tableBackup.fromDrive`: the drive must have the `snapshot-backup` role
 (`ErrChatRestoreRoleRequired`, a 400), and the file its [binding](#binding-a-backup-to-this-quark). A chat that is
 not empty is a 409. Once it commits, every channel's members are sent `chat_channel_changed`
 (`chatutil.PublishChannelsChanged`): open clients reload their channels, and `WatchKeyNeeds` asks the key holders to
@@ -321,10 +327,59 @@ drive that holds what a password guess is checked against.
 
 <!-- cspell:ignore HMAC -->
 
+## The library export
+
+`ExportLibrary` runs on every snapshot of a SQLite-backed Quark beside the chat and vault exports (#4214), and
+writes `library_backup.db`: `photo_albums`, `photo_album_items`, `photo_favorites` and `user_settings`, with the
+live columns and none of the constraints, plus a `users` table holding only an id and a username. Its schema is
+`internal/db/library_backup_schema.go` and its `user_version` is `db.LibraryBackupVersion`. It is built exactly as
+`chat_backup.db` is, and asks for no password. Nothing in it is ciphertext: it names albums and the photos in
+them, which the files beside it on the drive already show.
+
+The hidden originals an edit keeps for **Revert** are files, not rows, and are not in this file.
+
+## Restoring albums and favorites
+
+`ImportLibrary` restores `library_backup.db` in one transaction. A restore that is refused or fails changes
+nothing.
+
+- **It restores only onto an empty library.** If any account has an album of its own or a favorite, the restore is
+  refused with `ErrLibraryNotEmpty`; there is no merge. The empty system Favorites album each account starts with
+  does not count. Those are deleted and replaced by the backup's, so every album keeps its id, which its items
+  and its sub-albums name.
+- **Accounts are matched by username.** The albums, favorites and settings of an account that is not here are left
+  out, and `UnmatchedUsers` names it. Create the accounts first. An account here that the backup does not know
+  keeps its settings, and gets its Favorites album back the next time it lists its albums.
+- **Settings are replaced.** An account's `user_settings` row becomes the backup's, whatever it chose on the new
+  install before the restore.
+- **Drives.** A favorite or album item names its photo's drive by serial. `RestoreLibrary` reads the run's
+  manifest, and when a drive it names is not attached but exactly one attached drive the run does not know has that
+  drive's name, the rows are rewritten to the attached serial (`movedSerials`). When the match is not certain, or the
+  drive is away, the rows are kept as they are and counted in `UnattachedDriveItems`; they show again once that
+  drive is attached. Built-in storage is the serial `""` on every Quark, so its rows need no rewriting.
+
+An admin restores it with `POST /api/v0/storage/devices/snapshot-backup/restore-library`, which takes the chat
+restore's body, re-confirms the admin's auth key the same way, and shares the sign-in rate limit.
+`backup.RestoreLibrary` checks the drive, the run and the file through `tableBackup.fromDrive`: the drive must have
+the `snapshot-backup` role (`ErrLibraryRestoreRoleRequired`, a 400), and the file its
+[binding](#binding-a-backup-to-this-quark). A library that is not empty is a 409.
+
+### Which tables a snapshot carries
+
+`tableClasses` in `pkg/backup/table_classes_test.go` places every table the migrations make: in `chat_backup.db`,
+in `vault_items_backup.db`, in `library_backup.db`, derived (rebuilt from the files, as `photo_hashes` and
+`file_index` are), or not backed up, with the reason. `TestEveryTableIsClassified` fails on a table the list does
+not place, so a migration that adds a table says how its data is backed up in the same change.
+
+A table holding per-account photo data joins `library_backup.db` in the change that adds it: the table list
+(`libraryBackupTables`), the DDL, a `LibraryBackupVersion` bump and a restore step. A restore keeps reading every
+older version, and a table an older file lacks restores as empty.
+
 ## Binding a backup to this Quark
 
 Restore checks the drive's role, the usernames and the ciphertext's shape, and none of those say who wrote the file.
-So a snapshot binds `chat_backup.db` and `vault_items_backup.db` to the Quark that wrote them (#4010), and a restore
+So a snapshot binds `chat_backup.db`, `vault_items_backup.db` and `library_backup.db` to the Quark that wrote them
+(#4010), and a restore
 refuses a file this Quark did not write, changes nothing, and says why.
 
 - **The MAC.** Beside each file a snapshot writes `<file>.mac`: the hex of HMAC-SHA256 over the file's name, a NUL,
@@ -344,17 +399,17 @@ refuses a file this Quark did not write, changes nothing, and says why.
   included, so a Quark moved by bundle keeps restoring its own snapshots. The MAC and its file are written inside the
   run's partial folder, so a power cut between the two leaves a pair no restore reads, and the next run deletes it.
 
-`ExportChat` and `ExportVault` on their own write unbound files and remove a stale MAC; only `SnapshotBackup` binds.
+`ExportChat`, `ExportVault` and `ExportLibrary` on their own write unbound files and remove a stale MAC; only `SnapshotBackup` binds.
 On PostgreSQL a run holds neither the files nor their MACs.
 
 ## On PostgreSQL
 
 On an install whose main database is PostgreSQL, the database is backed up by the operator's own PostgreSQL
 backups (`pg_dump`, or a managed service's backups), and Quark's snapshot backup covers the files only. A run
-there holds the drive folders and `backup_manifest.json`, and no `chat_backup.db` or `vault_items_backup.db`:
-the chat and the vault are rows in that database, and its backups carry them with everything else in it, accounts
-included. `ExportChat`, `ImportChat`, `ExportVault` and `ImportVault` return `ErrDatabaseBackedUpSeparately` and
-write nothing. Every run is a new folder, so a run taken on PostgreSQL never carries an export an earlier SQLite run
+there holds the drive folders and `backup_manifest.json`, and no `chat_backup.db`, `vault_items_backup.db` or
+`library_backup.db`: the chat, the vault, albums and favorites are rows in that database, and its backups carry them
+with everything else in it, accounts included. `ExportChat`, `ImportChat`, `ExportVault`, `ImportVault`,
+`ExportLibrary` and `ImportLibrary` return `ErrDatabaseBackedUpSeparately` and write nothing. Every run is a new folder, so a run taken on PostgreSQL never carries an export an earlier SQLite run
 wrote; that run keeps its own. [Running Quark in a container](../container.md#backup-and-restore) has the procedure.
 
 What each kind of backup restores onto:
@@ -362,7 +417,7 @@ What each kind of backup restores onto:
 | Backup                                       | Restores onto                                            |
 | -------------------------------------------- | -------------------------------------------------------- |
 | a run's drive folders                        | either backend: they are plain files                     |
-| `chat_backup.db`, `vault_items_backup.db`    | SQLite only                                              |
+| `chat_backup.db`, `vault_items_backup.db`, `library_backup.db` | SQLite only                            |
 | a `pg_dump` of the database                  | PostgreSQL only                                          |
 | a bundle (`quark bundle export`)             | a new install on either backend, from either backend     |
 
@@ -556,7 +611,7 @@ stateDiagram-v2
   drive.
 - A backup drive's card never carries a protection badge. It says what the drive holds ("Holds copies of Built-in
   storage, Photos. Newest Nov 2.") and offers **Back up onto this drive**, **Verify**, **Restore files**,
-  **Restore vaults** and **Restore chat**. For an admin it also lists the drive's runs, collapsed at first ("2 backups · newest Nov 2"),
+  **Restore vaults**, **Restore chat** and **Restore albums and favorites**. For an admin it also lists the drive's runs, collapsed at first ("2 backups · newest Nov 2"),
   each with its time, size and drives and a delete action. An away drive has no card, because the device list has
   only connected drives; its copies still show on the data drives' chips.
 - The protection card keeps the whole-Quark meter and sentence and gains **Back up now**, which starts a backup onto

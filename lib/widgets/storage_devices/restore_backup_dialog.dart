@@ -6,8 +6,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// Asks an admin to restore something from this snapshot-backup drive, says
 /// what the restore does in [paragraphs], and asks them to enter their own
-/// login password again. `RestoreVaultDialog` and `RestoreChatDialog` are its
-/// two uses.
+/// login password again. `RestoreVaultDialog`, `RestoreChatDialog` and
+/// `RestoreLibraryDialog` are its three uses.
 ///
 /// Names the backup it restores, the newest of [runs] unless another is
 /// picked (#4032). Pops with that password and the picked run, null when

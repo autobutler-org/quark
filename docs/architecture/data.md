@@ -45,9 +45,9 @@ is left as it was. It also refuses a server older than PostgreSQL 14, or one run
 `synchronous_commit` off ([Durability](durability.md#postgresql)). The URL carries a password, so the log names
 the host, database and user and nothing else.
 
-Only the main schema moves. Files stay on disk. The `chat_backup.db` and `vault_items_backup.db` a SQLite
-install's snapshot writes stay SQLite files; on PostgreSQL no such file is written, and the chat and the vault
-are backed up with the rest of the database by the operator's PostgreSQL backups
+Only the main schema moves. Files stay on disk. The `chat_backup.db`, `vault_items_backup.db` and
+`library_backup.db` a SQLite install's snapshot writes stay SQLite files; on PostgreSQL no such file is written,
+and the chat, the vault, albums and favorites are backed up with the rest of the database by the operator's PostgreSQL backups
 ([Backup](backup.md#on-postgresql)). Code above `internal/db` holds a `db.Querier` and does not know which engine
 answers it.
 

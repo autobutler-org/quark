@@ -232,8 +232,8 @@ In Kubernetes, put the URL in a `Secret` and reference it from the Deployment's 
 ### Backup and restore
 
 On PostgreSQL the database is backed up with PostgreSQL's tools, and Quark's snapshot backup covers the files
-only: a snapshot there writes no `chat_backup.db` or `vault_items_backup.db` into its run folder, because the chat
-and the vault are in the database ([Backup](architecture/backup.md#on-postgresql)).
+only: a snapshot there writes no `chat_backup.db`, `vault_items_backup.db` or `library_backup.db` into its run
+folder, because the chat, the vault, albums and favorites are in the database ([Backup](architecture/backup.md#on-postgresql)).
 
 To back up:
 
@@ -267,8 +267,8 @@ To restore:
 4. Start Quark. It finds `schema_migrations` and carries the schema forward. A dump from a newer build than
    the image refuses to start, saying so.
 
-A dump restores onto PostgreSQL only, and a SQLite install's `chat_backup.db` and `vault_items_backup.db` onto
-SQLite only. To start a new install on either backend from one on either backend, take a bundle with
+A dump restores onto PostgreSQL only, and a SQLite install's `chat_backup.db`, `vault_items_backup.db` and
+`library_backup.db` onto SQLite only. To start a new install on either backend from one on either backend, take a bundle with
 `quark bundle export` and give it to the new install with `quark bundle import`
 ([Moving a whole Quark to a new install](architecture/bundle.md)). Moving a SQLite install to PostgreSQL in
 place is `quark move-to-postgres` ([Moving to PostgreSQL](architecture/postgres-move.md)).

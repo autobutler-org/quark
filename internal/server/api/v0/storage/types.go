@@ -28,6 +28,7 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		verifySnapshotBackupRoute,
 		restoreSnapshotVaultRoute,
 		restoreSnapshotChatRoute,
+		restoreSnapshotLibraryRoute,
 		restoreSnapshotFilesRoute,
 		listBackupRunsRoute,
 		deleteBackupRunRoute,
@@ -78,7 +79,7 @@ type verifySnapshotBackupBody struct {
 	Run string `json:"run"`
 }
 
-// restoreSnapshotBody is what the vault and chat restores read.
+// restoreSnapshotBody is what the vault, chat and library restores read.
 type restoreSnapshotBody struct {
 	// "" is built-in storage, so the field is not binding:"required".
 	DeviceSerial string `json:"deviceSerial"`

@@ -62,6 +62,22 @@ func TestChatAndVaultBackupOnPostgresAreRefused(t *testing.T) {
 	}
 }
 
+// The library backup is refused on PostgreSQL as the chat's and the vault's
+// are (#4214), and writes nothing.
+func TestLibraryBackupOnPostgresIsRefused(t *testing.T) {
+	database := postgresDatabase(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	_, err := ExportLibrary(ctx, database.Db, dir)
+	expectBackedUpSeparately(t, "ExportLibrary", err)
+	_, err = ImportLibrary(ctx, database.Db, dir)
+	expectBackedUpSeparately(t, "ImportLibrary", err)
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+		t.Errorf("the refused backup left %v in the target directory (%v)", left, err)
+	}
+}
+
 // A snapshot of a PostgreSQL-backed Quark is the files and the manifest: no
 // chat or vault file is written beside them in the run. A source file of the
 // same name inside a device directory is copied as any other.
@@ -79,7 +95,7 @@ func TestSnapshotBackupOnPostgresHoldsFilesOnly(t *testing.T) {
 	}
 
 	dir := runHostDir(t, target)
-	for _, name := range []string{backupChatFilename, backupVaultFilename} {
+	for _, name := range []string{backupChatFilename, backupVaultFilename, backupLibraryFilename} {
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			t.Errorf("the snapshot wrote %s (%v)", name, err)
 		}
@@ -91,7 +107,7 @@ func TestSnapshotBackupOnPostgresHoldsFilesOnly(t *testing.T) {
 	if len(manifest.Files) != 2 {
 		t.Errorf("the manifest covers %v, want the two source files", manifest.Files)
 	}
-	for _, name := range []string{backupChatFilename, backupVaultFilename} {
+	for _, name := range []string{backupChatFilename, backupVaultFilename, backupLibraryFilename} {
 		if _, ok := manifest.Files[name]; ok {
 			t.Errorf("the manifest lists %s", name)
 		}

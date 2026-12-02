@@ -7,6 +7,7 @@ import 'package:quark/controllers/backup_schedule_controller.dart';
 import 'package:quark/controllers/data_protection_controller.dart';
 import 'package:quark/controllers/drive_health_controller.dart';
 import 'package:quark/controllers/restore_chat_controller.dart';
+import 'package:quark/controllers/restore_library_controller.dart';
 import 'package:quark/controllers/restore_vault_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -24,6 +25,7 @@ import 'package:quark/widgets/storage_devices/credentials_dialog.dart';
 import 'package:quark/widgets/storage_devices/delete_backup_run_dialog.dart';
 import 'package:quark/widgets/storage_devices/eject_drive_dialog.dart';
 import 'package:quark/widgets/storage_devices/restore_chat_dialog.dart';
+import 'package:quark/widgets/storage_devices/restore_library_dialog.dart';
 import 'package:quark/widgets/storage_devices/restore_vault_dialog.dart';
 import 'package:quark/widgets/storage_devices/role_dialog.dart';
 import 'package:quark/widgets/storage_devices/snapshot_backup_dialog.dart';
@@ -35,8 +37,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// mount, eject, rename or back up onto them. A backup running onto a drive
 /// is found from the device list, so one started elsewhere shows here too.
 /// An admin also sees each backup drive's backups and can delete one
-/// (#4044), restore the vaults, the chat (#2428) or the files from a backup
-/// they pick (#4032), set
+/// (#4044), restore the vaults, the chat (#2428), albums and favorites
+/// (#4214) or the files from a backup they pick (#4032), set
 /// how often the Quark backs up onto it (#3984), and gets the
 /// [AdminMapCard] (#2484).
 class StorageTab extends StatefulWidget {
@@ -44,6 +46,7 @@ class StorageTab extends StatefulWidget {
     this.onRefreshingChanged,
     this.restoreVault,
     this.restoreChat,
+    this.restoreLibrary,
     this.events,
     super.key,
   });
@@ -57,6 +60,10 @@ class StorageTab extends StatefulWidget {
 
   /// The chat restore. Tests pass one; otherwise the tab builds its own.
   final RestoreChatController? restoreChat;
+
+  /// The albums and favorites restore. Tests pass one; otherwise the tab
+  /// builds its own.
+  final RestoreLibraryController? restoreLibrary;
 
   /// The Quark's events, which reload the protection status and the backups.
   /// Null is the app's event stream.
@@ -90,6 +97,8 @@ class _StorageTabState extends State<StorageTab>
   late final bool _ownsRestore;
   late final RestoreChatController _chatRestore;
   late final bool _ownsRestoreChat;
+  late final RestoreLibraryController _libraryRestore;
+  late final bool _ownsRestoreLibrary;
 
   @override
   void initState() {
@@ -103,6 +112,8 @@ class _StorageTabState extends State<StorageTab>
     _ownsRestore = widget.restoreVault == null;
     _chatRestore = widget.restoreChat ?? RestoreChatController();
     _ownsRestoreChat = widget.restoreChat == null;
+    _libraryRestore = widget.restoreLibrary ?? RestoreLibraryController();
+    _ownsRestoreLibrary = widget.restoreLibrary == null;
     super.initState();
   }
 
@@ -172,6 +183,7 @@ class _StorageTabState extends State<StorageTab>
     _schedules.dispose();
     if (_ownsRestore) _restore.dispose();
     if (_ownsRestoreChat) _chatRestore.dispose();
+    if (_ownsRestoreLibrary) _libraryRestore.dispose();
     super.dispose();
   }
 
@@ -537,6 +549,36 @@ class _StorageTabState extends State<StorageTab>
     );
   }
 
+  /// Restores albums, favorites and account settings from the backup on
+  /// [device] the admin picks, once they re-enter their login password.
+  /// Cancel changes nothing. The snack bar is the counts, the backup, any
+  /// photos on a drive that is away and any unmatched usernames, or why the
+  /// Quark refused.
+  Future<void> _restoreLibrary(StorageDevice device) async {
+    final choice =
+        await QuarkWidget.showDialog<({String password, String? run})>(
+          context,
+          builder: (ctx) => RestoreLibraryDialog(
+            runs: _runs.runsFor(device.serial) ?? const [],
+          ),
+        );
+    if (choice == null || !mounted) return;
+    await _libraryRestore.restore(
+      deviceSerial: device.serial,
+      password: choice.password,
+      run: choice.run,
+    );
+    if (!mounted) return;
+    final error = _libraryRestore.error;
+    final summary = _libraryRestore.summary;
+    showMessage(
+      context,
+      error != null
+          ? Errors.backupRun(error, 'restore albums and favorites')
+          : summary ?? Errors.couldNot('restore albums and favorites'),
+    );
+  }
+
   /// Deletes the backup [run] from [device] once the admin confirms, then
   /// reloads the protection status, which no longer counts it. The controller
   /// lists the drive's backups again.
@@ -659,6 +701,7 @@ class _StorageTabState extends State<StorageTab>
           onVerify: isAdmin ? _verifyBackup : null,
           onRestore: isAdmin ? _restoreVaults : null,
           onRestoreChat: isAdmin ? _restoreChat : null,
+          onRestoreLibrary: isAdmin ? _restoreLibrary : null,
           onEject: isAdmin ? _ejectDevice : null,
           ejecting: _ejecting,
           backupRuns: isAdmin ? _runs : null,

@@ -103,9 +103,9 @@ engine behind it can change without touching a caller.
 - **The one thing a caller may do is refuse.** A feature built on raw SQL only SQLite accepts starts with
   `db.RequireSQLite(sqlDB, "<Feature>", <issue>)` and returns its `*db.UnsupportedError`, which `serverutil`
   answers as `501`. Today that is music search. A feature that needs one raw statement per engine keeps both
-  here instead, as `db.SearchContent` does for content search. The chat and vault backups refuse PostgreSQL by design
-  rather than for now: they return `backup.ErrDatabaseBackedUpSeparately`, because the operator's PostgreSQL
-  backups carry those rows, and a snapshot backup leaves both files out.
+  here instead, as `db.SearchContent` does for content search. The chat, vault and library backups refuse PostgreSQL
+  by design rather than for now: they return `backup.ErrDatabaseBackedUpSeparately`, because the operator's
+  PostgreSQL backups carry those rows, and a snapshot backup leaves all three files out.
 - **An error inside `db.InTx` ends the transaction.** On PostgreSQL a failed statement aborts it and every
   later statement is refused, where SQLite carries on. Return the error, a unique violation included
   (`sqlutil.IsUniqueConstraintErr` recognizes both engines'), and never continue past one.
