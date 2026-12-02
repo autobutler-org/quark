@@ -50,6 +50,23 @@ void main() {
     expect(ChatChannel.fromJson({'id': 4, 'name': 'family'}).isDirect, isFalse);
   });
 
+  // #4426: a channel says whether it hides its history from new members,
+  // and one from a Quark that predates the setting shows it.
+  test('reads whether a channel hides its history', () {
+    expect(
+      ChatChannel.fromJson({
+        'id': 5,
+        'name': 'board',
+        'hideHistory': true,
+      }).hideHistory,
+      isTrue,
+    );
+    expect(
+      ChatChannel.fromJson({'id': 4, 'name': 'family'}).hideHistory,
+      isFalse,
+    );
+  });
+
   // #2949: an anonymous channel carries the caller's pseudonym, and each
   // member its pseudonym and alias, real account or not.
   test('reads an anonymous channel and its members', () {

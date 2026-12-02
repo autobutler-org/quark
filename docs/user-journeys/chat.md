@@ -6,7 +6,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), and slow mode (#4434).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), and hiding a channel's earlier messages from new members (#4426).
 
 ---
 
@@ -1215,3 +1215,36 @@ newer than a month ago. Another message's side conversation had every reply dele
 - Reloading the app, or opening the channel on another device, keeps the countdown: the Quark says when `carol` may
   post next. A send it refuses anyway, say from a device that hadn't heard, waits in the failed-send bar for retry.
 - Setting **Slow mode** back to **Off** lets everyone post at once. A new channel starts with it off.
+
+### JN-CHAT-047: Hide a channel's earlier messages from new members
+
+**Preconditions:** You hold **Manage channel** on `board`, a channel with messages in it that `carol` reads.
+`dave` has signed in to chat but is not in `board`.
+
+**Steps:**
+
+1. Open the channel's settings, then **Edit name and topic**.
+2. Turn off **New members see earlier messages**, then tap **Save**.
+3. Add `dave` as **Member** (JN-CHAT-008).
+4. Once the timeline reads "<someone> made a new key for this channel", send "Welcome, dave".
+5. As `dave`, open `board`.
+6. Turn **New members see earlier messages** back on and save.
+
+**Expected result:**
+
+- Under the switch, the dialog says people you add see only what is sent after they join, and that anyone already
+  here keeps what they can read. `carol` still reads the whole channel.
+- After step 3 a member's app makes a new key: `dave` joining starts a key version, and nobody grants him an
+  earlier one.
+- In step 5 `dave` sees "Welcome, dave" and nothing from before he joined, not even as messages waiting for a key.
+  His unread badge counts only what came after.
+- After step 6 a member who holds the earlier keys shares them with `dave`, and the earlier messages appear for
+  him.
+
+**Notes:**
+
+- Someone added through a group already in the channel, or through `everyone`, joins the moment they are added to
+  the group or their account is made, and is treated the same.
+- Turning the setting off takes nothing back: whoever was already in keeps the earlier messages.
+- Someone who leaves and is added again starts from the key made after they come back.
+- A direct message has no such setting: it never takes new members (#2423).

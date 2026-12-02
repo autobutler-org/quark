@@ -25,24 +25,27 @@ SELECT created_at FROM chat_messages WHERE channel_id = sqlc.arg(channel_id) AND
 SELECT * FROM chat_messages WHERE channel_id = sqlc.arg(channel_id) AND key_version = sqlc.arg(key_version) AND nonce = sqlc.arg(nonce);
 
 -- ListChatMessagesBefore pages a channel backward from an id, newest first.
--- A side conversation's replies are left out (#4345).
+-- A side conversation's replies are left out (#4345), and so is anything
+-- sealed under a key version before key_version, which a channel that hides
+-- its history from new members sets to the caller's first (#4426).
 -- name: ListChatMessagesBefore :many
-SELECT * FROM chat_messages WHERE channel_id = sqlc.arg(channel_id) AND root_id IS NULL AND id < sqlc.arg(id) ORDER BY id DESC LIMIT CAST(sqlc.arg('limit') AS BIGINT);
+SELECT * FROM chat_messages WHERE channel_id = sqlc.arg(channel_id) AND root_id IS NULL AND key_version >= sqlc.arg(key_version) AND id < sqlc.arg(id) ORDER BY id DESC LIMIT CAST(sqlc.arg('limit') AS BIGINT);
 
 -- ListChatMessagesAfter pages a channel forward from an id, oldest first.
--- A side conversation's replies are left out (#4345).
+-- What it leaves out is ListChatMessagesBefore's.
 -- name: ListChatMessagesAfter :many
-SELECT * FROM chat_messages WHERE channel_id = sqlc.arg(channel_id) AND root_id IS NULL AND id > sqlc.arg(id) ORDER BY id LIMIT CAST(sqlc.arg('limit') AS BIGINT);
+SELECT * FROM chat_messages WHERE channel_id = sqlc.arg(channel_id) AND root_id IS NULL AND key_version >= sqlc.arg(key_version) AND id > sqlc.arg(id) ORDER BY id LIMIT CAST(sqlc.arg('limit') AS BIGINT);
 
 -- ListChatRepliesBefore pages a side conversation backward from an id,
--- newest first (#4345).
+-- newest first (#4345), from key version key_version on, as
+-- ListChatMessagesBefore does.
 -- name: ListChatRepliesBefore :many
-SELECT * FROM chat_messages WHERE root_id = sqlc.arg(root_id) AND id < sqlc.arg(id) ORDER BY id DESC LIMIT CAST(sqlc.arg('limit') AS BIGINT);
+SELECT * FROM chat_messages WHERE root_id = sqlc.arg(root_id) AND key_version >= sqlc.arg(key_version) AND id < sqlc.arg(id) ORDER BY id DESC LIMIT CAST(sqlc.arg('limit') AS BIGINT);
 
 -- ListChatRepliesAfter pages a side conversation forward from an id, oldest
--- first (#4345).
+-- first (#4345), from key version key_version on.
 -- name: ListChatRepliesAfter :many
-SELECT * FROM chat_messages WHERE root_id = sqlc.arg(root_id) AND id > sqlc.arg(id) ORDER BY id LIMIT CAST(sqlc.arg('limit') AS BIGINT);
+SELECT * FROM chat_messages WHERE root_id = sqlc.arg(root_id) AND key_version >= sqlc.arg(key_version) AND id > sqlc.arg(id) ORDER BY id LIMIT CAST(sqlc.arg('limit') AS BIGINT);
 
 -- ListChatBranchSummariesBetween counts the live replies of each channel
 -- message whose id falls in [first_id, last_id], one page of

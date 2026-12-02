@@ -2895,6 +2895,24 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkChannelDialog (edit)',
+    group: 'Chat',
+    build: (context, log) => QuarkChannelDialog(
+      title: 'Edit #design',
+      submitLabel: 'Save',
+      initialName: 'design',
+      initialTopic: 'Mockups and reviews',
+      nameMaxLength: 64,
+      topicMaxLength: 512,
+      showHistory: false,
+      onShowHistoryChanged: (show) =>
+          log('QuarkChannelDialog.onShowHistoryChanged($show)'),
+      onSubmit: (name, topic) =>
+          log('QuarkChannelDialog.onSubmit($name, $topic)'),
+      onCancel: () => log('QuarkChannelDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkStartConversationDialog',
     group: 'Chat',
     build: (context, log) => QuarkStartConversationDialog(

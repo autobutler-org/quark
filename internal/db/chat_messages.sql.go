@@ -391,19 +391,25 @@ func (q *Queries) ListChatBranchesBefore(ctx context.Context, arg ListChatBranch
 }
 
 const listChatMessagesAfter = `-- name: ListChatMessagesAfter :many
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = ?1 AND root_id IS NULL AND id > ?2 ORDER BY id LIMIT CAST(?3 AS BIGINT)
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = ?1 AND root_id IS NULL AND key_version >= ?2 AND id > ?3 ORDER BY id LIMIT CAST(?4 AS BIGINT)
 `
 
 type ListChatMessagesAfterParams struct {
-	ChannelID int64
-	ID        int64
-	Limit     int64
+	ChannelID  int64
+	KeyVersion int64
+	ID         int64
+	Limit      int64
 }
 
 // ListChatMessagesAfter pages a channel forward from an id, oldest first.
-// A side conversation's replies are left out (#4345).
+// What it leaves out is ListChatMessagesBefore's.
 func (q *Queries) ListChatMessagesAfter(ctx context.Context, arg ListChatMessagesAfterParams) ([]ChatMessage, error) {
-	rows, err := q.db.QueryContext(ctx, listChatMessagesAfter, arg.ChannelID, arg.ID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listChatMessagesAfter,
+		arg.ChannelID,
+		arg.KeyVersion,
+		arg.ID,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -438,19 +444,27 @@ func (q *Queries) ListChatMessagesAfter(ctx context.Context, arg ListChatMessage
 }
 
 const listChatMessagesBefore = `-- name: ListChatMessagesBefore :many
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = ?1 AND root_id IS NULL AND id < ?2 ORDER BY id DESC LIMIT CAST(?3 AS BIGINT)
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = ?1 AND root_id IS NULL AND key_version >= ?2 AND id < ?3 ORDER BY id DESC LIMIT CAST(?4 AS BIGINT)
 `
 
 type ListChatMessagesBeforeParams struct {
-	ChannelID int64
-	ID        int64
-	Limit     int64
+	ChannelID  int64
+	KeyVersion int64
+	ID         int64
+	Limit      int64
 }
 
 // ListChatMessagesBefore pages a channel backward from an id, newest first.
-// A side conversation's replies are left out (#4345).
+// A side conversation's replies are left out (#4345), and so is anything
+// sealed under a key version before key_version, which a channel that hides
+// its history from new members sets to the caller's first (#4426).
 func (q *Queries) ListChatMessagesBefore(ctx context.Context, arg ListChatMessagesBeforeParams) ([]ChatMessage, error) {
-	rows, err := q.db.QueryContext(ctx, listChatMessagesBefore, arg.ChannelID, arg.ID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listChatMessagesBefore,
+		arg.ChannelID,
+		arg.KeyVersion,
+		arg.ID,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -485,19 +499,25 @@ func (q *Queries) ListChatMessagesBefore(ctx context.Context, arg ListChatMessag
 }
 
 const listChatRepliesAfter = `-- name: ListChatRepliesAfter :many
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE root_id = ?1 AND id > ?2 ORDER BY id LIMIT CAST(?3 AS BIGINT)
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE root_id = ?1 AND key_version >= ?2 AND id > ?3 ORDER BY id LIMIT CAST(?4 AS BIGINT)
 `
 
 type ListChatRepliesAfterParams struct {
-	RootID sql.NullInt64
-	ID     int64
-	Limit  int64
+	RootID     sql.NullInt64
+	KeyVersion int64
+	ID         int64
+	Limit      int64
 }
 
 // ListChatRepliesAfter pages a side conversation forward from an id, oldest
-// first (#4345).
+// first (#4345), from key version key_version on.
 func (q *Queries) ListChatRepliesAfter(ctx context.Context, arg ListChatRepliesAfterParams) ([]ChatMessage, error) {
-	rows, err := q.db.QueryContext(ctx, listChatRepliesAfter, arg.RootID, arg.ID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listChatRepliesAfter,
+		arg.RootID,
+		arg.KeyVersion,
+		arg.ID,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -532,19 +552,26 @@ func (q *Queries) ListChatRepliesAfter(ctx context.Context, arg ListChatRepliesA
 }
 
 const listChatRepliesBefore = `-- name: ListChatRepliesBefore :many
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE root_id = ?1 AND id < ?2 ORDER BY id DESC LIMIT CAST(?3 AS BIGINT)
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE root_id = ?1 AND key_version >= ?2 AND id < ?3 ORDER BY id DESC LIMIT CAST(?4 AS BIGINT)
 `
 
 type ListChatRepliesBeforeParams struct {
-	RootID sql.NullInt64
-	ID     int64
-	Limit  int64
+	RootID     sql.NullInt64
+	KeyVersion int64
+	ID         int64
+	Limit      int64
 }
 
 // ListChatRepliesBefore pages a side conversation backward from an id,
-// newest first (#4345).
+// newest first (#4345), from key version key_version on, as
+// ListChatMessagesBefore does.
 func (q *Queries) ListChatRepliesBefore(ctx context.Context, arg ListChatRepliesBeforeParams) ([]ChatMessage, error) {
-	rows, err := q.db.QueryContext(ctx, listChatRepliesBefore, arg.RootID, arg.ID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listChatRepliesBefore,
+		arg.RootID,
+		arg.KeyVersion,
+		arg.ID,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}

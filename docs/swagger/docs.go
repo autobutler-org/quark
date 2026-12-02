@@ -3663,7 +3663,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Changes a channel's name, topic, slow mode or any of them; a field left out is unchanged. slowModeSeconds is how long each member waits between two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel or delete_messages are exempt. Needs manage_channel, or an admin. The name rules are create's. permissions in the answer is empty for an admin who isn't a member. Publishes chat_channel_changed.",
+                "description": "Changes a channel's name, topic, slow mode, whether its new members see earlier messages, or any of them; a field left out is unchanged. slowModeSeconds is how long each member waits between two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel or delete_messages are exempt. With hideHistory on, a member who joins from then on is granted only key versions made after they joined, and served only messages sealed under them; everyone already in keeps the whole history. Turning it off makes those members pending for the earlier versions. Needs manage_channel, or an admin; a direct message is refused with 400. The name rules are create's. permissions in the answer is empty for an admin who isn't a member. Publishes chat_channel_changed, and chat_key_needed when members are owed versions.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3673,7 +3673,7 @@ const docTemplate = `{
                 "tags": [
                     "chat"
                 ],
-                "summary": "Rename a chat channel, change its topic or set its slow mode",
+                "summary": "Rename a chat channel, change its topic, set its slow mode, or hide its history",
                 "parameters": [
                     {
                         "type": "integer",
@@ -3683,7 +3683,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "The new name, topic, slow mode or any of them",
+                        "description": "The new name, topic, slow mode, history setting, or any of them",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -3700,7 +3700,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "an invalid name or topic, or a slow mode outside 0 to 21600 seconds",
+                        "description": "an invalid name or topic, a slow mode outside 0 to 21600 seconds, or a direct message",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -14272,6 +14272,10 @@ const docTemplate = `{
                     "description": "Forked marks a direct message started by adding people to an earlier\none, whose messages stay there; false for anything else.",
                     "type": "boolean"
                 },
+                "hideHistory": {
+                    "description": "HideHistory marks a channel whose new members read only what is sent\nfrom when they joined (#4426), enforced by its keys: a newcomer is never\ngranted a key version made before they joined. False, what every\nchannel did before, gives them the whole history. A direct message\nnever sets it.",
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -16866,6 +16870,10 @@ const docTemplate = `{
         "v0_chat.updateChannelBody": {
             "type": "object",
             "properties": {
+                "hideHistory": {
+                    "description": "HideHistory, when true, gives a member who joins from now on only the\nmessages sent from when they joined (#4426); false gives them the\nwhole history again.",
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string"
                 },

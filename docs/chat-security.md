@@ -167,7 +167,7 @@ is pending again, and the holders hear `chat_key_needed` and refill it. The bad 
   keeps those whose effective permissions include `read_messages`, and lists each one who has published chat keys
   but lacks a version. `read_messages` is the only permission that maps to the key: a delegated manager, holding
   `manage_members` or `manage_channel` without it, is never pending and never gets a grant. New members are pending
-  for **every** version, so they can read the history.
+  for **every** version, so they can read the history, unless the channel hides it (see below).
 - **Telling holders.** A watcher on the Quark reruns that check on every `access_changed` (a group gained or lost an
   account), `account_changed` (an account was created, approved, turned off or deleted) and `chat_channel_changed`.
   It also runs when an account publishes or replaces its keys. For each channel with pending grants it publishes
@@ -184,6 +184,32 @@ is pending again, and the holders hear `chat_key_needed` and refill it. The bad 
   one winner.
 - **A new identity.** When an account uploads a different X25519 key, its grants are deleted, since nothing can
   open them now. It becomes pending again and members refill them, history included.
+
+### Hiding history from new members (#4426)
+
+A holder of `manage_channel`, or an admin, can turn on `hideHistory` (`PATCH /api/v0/chat/channels/:id`). Then
+someone added to the channel reads only what is sent from when they joined, and the keys enforce it, not the app:
+
+- **Join points.** `chat_channel_joins` holds, for each member, the first version they may hold. Turning the
+  setting on gives everyone already reading version 1, so they keep the history. Creating a version gives every
+  member without a join point that version, and drops the join points of accounts no longer in, so coming back
+  starts later.
+- **Who is a newcomer.** A member who reads the channel and has published keys but has no join point joined after
+  the current version was made: directly, through a group already on the channel, or through `everyone`, it is
+  all the same to the Quark, which resolves membership as it always does. Their join point is the next version.
+- **Rotation.** A newcomer makes `rotationNeeded` true, so the next member client online, the newcomer's own
+  included, creates the next version. The newcomer is pending only for versions from their join point on, and
+  `POST .../keys/grants` refuses a grant of an earlier one with 400. Messages sent under the old version between
+  the join and the rotation stay closed to them.
+- **Messages.** The Quark serves a member of such a channel, channel pages and side conversations alike, only the
+  messages sealed under a version from their join point on, and counts only those as unread. A newcomer before the
+  rotation is served none of the history.
+- **Turning it off** drops every join point. Nothing is taken back, and anyone who joined while it was on becomes
+  pending for the earlier versions, which members holding them fill as for any new member.
+
+It narrows who holds a key, not what a holder does with it. A member who already holds an earlier version can
+still share the messages, or the key, outside the Quark. A direct message never sets it, since it takes no new
+members.
 
 ### Rotation
 

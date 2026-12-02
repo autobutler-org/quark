@@ -281,4 +281,45 @@ void main() {
       );
     });
   });
+
+  // #4426: an edit can hide a channel's history from new members.
+  group('history', () {
+    testBothViewports(
+      'a switch says what each answer means and reports a flip',
+      (tester, size) async {
+        final changes = <bool>[];
+        Future<void> pump(bool show) => pumpAt(
+          tester,
+          QuarkChannelDialog(
+            title: 'Edit #design',
+            submitLabel: 'Save',
+            initialName: 'design',
+            showHistory: show,
+            onShowHistoryChanged: changes.add,
+            onSubmit: (_, _) {},
+            onCancel: () {},
+          ),
+          size: size,
+        );
+
+        await pump(true);
+        expect(find.textContaining('before they joined'), findsOneWidget);
+        await tester.ensureVisible(key('channel_dialog_history'));
+        await tester.tap(key('channel_dialog_history'));
+        expect(changes, [false]);
+
+        await pump(false);
+        expect(find.textContaining('only what is sent after'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('a new channel without the callback offers no switch', (
+      tester,
+    ) async {
+      await pumpDialog(tester);
+
+      expect(key('channel_dialog_history'), findsNothing);
+    });
+  });
 }

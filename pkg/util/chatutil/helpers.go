@@ -173,19 +173,19 @@ func isPrivate(ctx context.Context, queries db.Querier, channelID int64) (bool, 
 // channelFromRow is a channel as a caller with perms sees it.
 func channelFromRow(row db.ChatChannel, perms Perms, private bool) Channel {
 	return Channel{
-		ID:          row.ID,
-		ServerID:    row.ServerID,
-		Kind:        row.Kind,
-		Name:        row.Name,
-		Topic:       row.Topic,
-		IsDefault:   row.IsDefault != 0,
-		IsPrivate:   private,
-		Permissions: perms,
-		CreatedBy:   row.CreatedBy.Int64,
-		CreatedAt:   row.CreatedAt,
-		Forked:      row.Forked != 0,
-		Anonymous:   row.Anonymous != 0,
-
+		ID:              row.ID,
+		ServerID:        row.ServerID,
+		Kind:            row.Kind,
+		Name:            row.Name,
+		Topic:           row.Topic,
+		IsDefault:       row.IsDefault != 0,
+		IsPrivate:       private,
+		Permissions:     perms,
+		CreatedBy:       row.CreatedBy.Int64,
+		CreatedAt:       row.CreatedAt,
+		Forked:          row.Forked != 0,
+		Anonymous:       row.Anonymous != 0,
+		HideHistory:     row.HideHistory != 0,
 		SlowModeSeconds: row.SlowModeSeconds,
 	}
 }
@@ -584,11 +584,24 @@ func loadKeyState(ctx context.Context, queries db.Querier, channelID int64) (key
 	if err != nil {
 		return keyState{}, err
 	}
+	channel, err := queries.GetChatChannel(ctx, channelID)
+	if err != nil {
+		return keyState{}, err
+	}
+	joins, err := queries.ListChatChannelJoins(ctx, channelID)
+	if err != nil {
+		return keyState{}, err
+	}
 	state := keyState{
 		versions: make([]KeyVersion, 0, len(keys)),
 		members:  map[int64]bool{},
 		boxKeys:  map[int64][]byte{},
 		holders:  map[int64]map[int64]bool{},
+		hidden:   channel.HideHistory != 0,
+		joins:    make(map[int64]int64, len(joins)),
+	}
+	for _, join := range joins {
+		state.joins[join.UserID] = join.FirstVersion
 	}
 	for _, key := range keys {
 		state.versions = append(state.versions, versionFromRow(key))
@@ -631,6 +644,81 @@ func loadKeyState(ctx context.Context, queries db.Querier, channelID int64) (key
 		}
 	}
 	return state, nil
+}
+
+// recordJoins brings a channel's join points up to date as key version
+// version is made (#4426): every member without one may hold that version
+// on, and an account no longer in loses its own, so coming back starts from
+// a later one. A channel that shows its history keeps none.
+func recordJoins(ctx context.Context, queries db.Querier, channelID int64, state keyState, version int64) error {
+	if !state.hidden {
+		return nil
+	}
+	for id := range state.members {
+		if _, ok := state.joins[id]; ok {
+			continue
+		}
+		if err := queries.InsertChatChannelJoin(ctx, db.InsertChatChannelJoinParams{ChannelID: channelID, UserID: id, FirstVersion: version}); err != nil {
+			return err
+		}
+	}
+	for id := range state.joins {
+		if state.members[id] {
+			continue
+		}
+		if err := queries.DeleteChatChannelJoin(ctx, db.DeleteChatChannelJoinParams{ChannelID: channelID, UserID: id}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setHideHistory turns hiding a channel's history from new members on or off
+// (#4426). Turning it on gives every member already reading a join point of
+// 1, so they keep the whole history; turning it off drops every join point.
+func setHideHistory(ctx context.Context, queries db.Querier, channelID int64, hide bool) (db.ChatChannel, error) {
+	var flag int64
+	if hide {
+		flag = 1
+	}
+	row, err := queries.SetChatChannelHideHistory(ctx, db.SetChatChannelHideHistoryParams{ID: channelID, HideHistory: flag})
+	if err != nil {
+		return row, err
+	}
+	if !hide {
+		return row, queries.DeleteChatChannelJoins(ctx, channelID)
+	}
+	ids, err := readers(ctx, queries, channelID)
+	if err != nil {
+		return row, err
+	}
+	for _, id := range ids {
+		if err := queries.InsertChatChannelJoin(ctx, db.InsertChatChannelJoinParams{ChannelID: channelID, UserID: id, FirstVersion: 1}); err != nil {
+			return row, err
+		}
+	}
+	return row, nil
+}
+
+// historyStart is the oldest key version whose messages userID is served on
+// a channel (#4426): 0 on one that shows its history, otherwise their join
+// point, or for a member who joined after the current version was made, the
+// version after it, so nothing sealed before they joined.
+func historyStart(ctx context.Context, queries db.Querier, channelID, userID int64) (int64, error) {
+	channel, err := queries.GetChatChannel(ctx, channelID)
+	if err != nil || channel.HideHistory == 0 {
+		return 0, err
+	}
+	first, err := queries.GetChatChannelJoinVersion(ctx, db.GetChatChannelJoinVersionParams{ChannelID: channelID, UserID: userID})
+	if !errors.Is(err, sql.ErrNoRows) {
+		return first, err
+	}
+	keys, err := queries.ListChatChannelKeys(ctx, channelID)
+	var current int64
+	for _, key := range keys {
+		current = max(current, key.Version)
+	}
+	return current + 1, err
 }
 
 // notifyChannel publishes chat_key_needed for one channel when it has pending

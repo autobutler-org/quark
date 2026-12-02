@@ -1091,6 +1091,25 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('an owner hides the history from new members ($label)', (
+      tester,
+    ) async {
+      final (_, fake) = await pumpChat(tester, size, location: '/chat/2');
+
+      await tapKey(tester, 'chat_channel_settings');
+      await tapKey(tester, 'chat_channel_edit');
+      final history = find.byKey(const ValueKey('channel_dialog_history'));
+      await tester.ensureVisible(history);
+      expect(tester.widget<SwitchListTile>(history).value, isTrue);
+      await tester.tap(history);
+      await tester.pump();
+      expect(tester.widget<SwitchListTile>(history).value, isFalse);
+      await tapKey(tester, 'channel_dialog_submit');
+
+      expect(fake.calls, ['update 2 random "" hideHistory=true']);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a member leaves a channel ($label)', (tester) async {
       final (r, fake) = await pumpChat(tester, size, location: '/chat/2');
 

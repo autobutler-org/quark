@@ -72,6 +72,7 @@ type ChatChannel struct {
 	Forked          int64
 	Anonymous       int64
 	SlowModeSeconds int64
+	HideHistory     int64
 }
 
 type ChatChannelEvent struct {
@@ -83,6 +84,12 @@ type ChatChannelEvent struct {
 	Signature     []byte
 	SignerSignKey []byte
 	CreatedAt     time.Time
+}
+
+type ChatChannelJoin struct {
+	ChannelID    int64
+	UserID       int64
+	FirstVersion int64
 }
 
 type ChatChannelKey struct {

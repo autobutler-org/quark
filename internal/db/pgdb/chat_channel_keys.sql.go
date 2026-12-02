@@ -64,6 +64,33 @@ func (q *Queries) CreateChatChannelKey(ctx context.Context, arg CreateChatChanne
 	return i, err
 }
 
+const deleteChatChannelJoin = `-- name: DeleteChatChannelJoin :exec
+DELETE FROM chat_channel_joins WHERE channel_id = $1 AND user_id = $2
+`
+
+type DeleteChatChannelJoinParams struct {
+	ChannelID int64
+	UserID    int64
+}
+
+// DeleteChatChannelJoin drops the join point of an account no longer in a
+// channel, so coming back starts from a new one.
+func (q *Queries) DeleteChatChannelJoin(ctx context.Context, arg DeleteChatChannelJoinParams) error {
+	_, err := q.db.ExecContext(ctx, deleteChatChannelJoin, arg.ChannelID, arg.UserID)
+	return err
+}
+
+const deleteChatChannelJoins = `-- name: DeleteChatChannelJoins :exec
+DELETE FROM chat_channel_joins WHERE channel_id = $1
+`
+
+// DeleteChatChannelJoins drops every join point of a channel, for when it
+// stops hiding its history.
+func (q *Queries) DeleteChatChannelJoins(ctx context.Context, channelID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteChatChannelJoins, channelID)
+	return err
+}
+
 const deleteChatKeyGrant = `-- name: DeleteChatKeyGrant :execrows
 DELETE FROM chat_key_grants WHERE channel_id = $1 AND version = $2 AND user_id = $3
 `
@@ -120,6 +147,24 @@ func (q *Queries) GetChatChannelEvent(ctx context.Context, arg GetChatChannelEve
 	return i, err
 }
 
+const getChatChannelJoinVersion = `-- name: GetChatChannelJoinVersion :one
+SELECT first_version FROM chat_channel_joins WHERE channel_id = $1 AND user_id = $2
+`
+
+type GetChatChannelJoinVersionParams struct {
+	ChannelID int64
+	UserID    int64
+}
+
+// GetChatChannelJoinVersion is one account's first key version on a channel
+// that hides its history.
+func (q *Queries) GetChatChannelJoinVersion(ctx context.Context, arg GetChatChannelJoinVersionParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getChatChannelJoinVersion, arg.ChannelID, arg.UserID)
+	var first_version int64
+	err := row.Scan(&first_version)
+	return first_version, err
+}
+
 const getChatKeyGrant = `-- name: GetChatKeyGrant :one
 SELECT id, channel_id, version, user_id, sealed_key, granted_by, granter_sign_key, signature, created_at FROM chat_key_grants WHERE channel_id = $1 AND version = $2 AND user_id = $3
 `
@@ -145,6 +190,25 @@ func (q *Queries) GetChatKeyGrant(ctx context.Context, arg GetChatKeyGrantParams
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const insertChatChannelJoin = `-- name: InsertChatChannelJoin :exec
+INSERT INTO chat_channel_joins (channel_id, user_id, first_version)
+VALUES ($1, $2, $3)
+ON CONFLICT (channel_id, user_id) DO NOTHING
+`
+
+type InsertChatChannelJoinParams struct {
+	ChannelID    int64
+	UserID       int64
+	FirstVersion int64
+}
+
+// InsertChatChannelJoin records an account's first key version unless it
+// already has one: a member's join point never moves while they stay.
+func (q *Queries) InsertChatChannelJoin(ctx context.Context, arg InsertChatChannelJoinParams) error {
+	_, err := q.db.ExecContext(ctx, insertChatChannelJoin, arg.ChannelID, arg.UserID, arg.FirstVersion)
+	return err
 }
 
 const insertChatKeyGrant = `-- name: InsertChatKeyGrant :exec
@@ -285,6 +349,40 @@ func (q *Queries) ListChatChannelIDs(ctx context.Context) ([]int64, error) {
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChatChannelJoins = `-- name: ListChatChannelJoins :many
+SELECT user_id, first_version FROM chat_channel_joins WHERE channel_id = $1 ORDER BY user_id
+`
+
+type ListChatChannelJoinsRow struct {
+	UserID       int64
+	FirstVersion int64
+}
+
+// ListChatChannelJoins is the first key version each member of a channel that
+// hides its history may hold (#4426).
+func (q *Queries) ListChatChannelJoins(ctx context.Context, channelID int64) ([]ListChatChannelJoinsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChatChannelJoins, channelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChatChannelJoinsRow
+	for rows.Next() {
+		var i ListChatChannelJoinsRow
+		if err := rows.Scan(&i.UserID, &i.FirstVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

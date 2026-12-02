@@ -249,10 +249,17 @@ class FakeChat {
         return channel;
       },
       updateChannel:
-          (id, {required name, required topic, slowModeSeconds}) async {
+          (
+            id, {
+            required name,
+            required topic,
+            slowModeSeconds,
+            hideHistory,
+          }) async {
             calls.add(
               'update $id $name "$topic"'
-              '${slowModeSeconds == null ? '' : ' slow $slowModeSeconds'}',
+              '${slowModeSeconds == null ? '' : ' slow $slowModeSeconds'}'
+              '${hideHistory == null ? '' : ' hideHistory=$hideHistory'}',
             );
             _fail();
             final i = this.channels.indexWhere((c) => c.id == id);
@@ -265,6 +272,7 @@ class FakeChat {
               isPrivate: old.isPrivate,
               permissions: old.permissions,
               slowModeSeconds: slowModeSeconds ?? old.slowModeSeconds,
+              hideHistory: hideHistory ?? old.hideHistory,
             );
           },
       deleteChannel: (id) async {

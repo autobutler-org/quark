@@ -68,7 +68,10 @@ type Querier interface {
 	// marker that someone else wrote and that are not deleted. A side
 	// conversation's replies are not counted (#4345). A channel with
 	// none has no row. It counts every channel, whatever the account may read
-	// there; chatutil keeps only the counts of channels it reads.
+	// there; chatutil keeps only the counts of channels it reads. In a channel
+	// that hides its history from new members (#4426) it counts only what was
+	// sealed from the account's first key version on, or, with no row in
+	// chat_channel_joins yet, nothing sealed under a version that already exists.
 	// ponytail: a channel never opened counts its whole history on every list.
 	// Cap the count or cache it if a long channel ever makes the list slow.
 	CountChatUnreadForUser(ctx context.Context, userID int64) ([]CountChatUnreadForUserRow, error)
@@ -153,6 +156,12 @@ type Querier interface {
 	// The default channel is never deleted.
 	DeleteChatChannel(ctx context.Context, id int64) (int64, error)
 	DeleteChatChannelGroupMember(ctx context.Context, arg DeleteChatChannelGroupMemberParams) (int64, error)
+	// DeleteChatChannelJoin drops the join point of an account no longer in a
+	// channel, so coming back starts from a new one.
+	DeleteChatChannelJoin(ctx context.Context, arg DeleteChatChannelJoinParams) error
+	// DeleteChatChannelJoins drops every join point of a channel, for when it
+	// stops hiding its history.
+	DeleteChatChannelJoins(ctx context.Context, channelID int64) error
 	DeleteChatChannelUserMember(ctx context.Context, arg DeleteChatChannelUserMemberParams) (int64, error)
 	// DeleteChatKeyGrant drops one account's grant of one version, for when the
 	// recipient can't open or verify it (#2486).
@@ -280,6 +289,9 @@ type Querier interface {
 	GetChatBranchReadMarker(ctx context.Context, arg GetChatBranchReadMarkerParams) (int64, error)
 	GetChatChannel(ctx context.Context, id int64) (ChatChannel, error)
 	GetChatChannelEvent(ctx context.Context, arg GetChatChannelEventParams) (ChatChannelEvent, error)
+	// GetChatChannelJoinVersion is one account's first key version on a channel
+	// that hides its history.
+	GetChatChannelJoinVersion(ctx context.Context, arg GetChatChannelJoinVersionParams) (int64, error)
 	GetChatDirectMessage(ctx context.Context, dmKey sql.NullString) (ChatChannel, error)
 	GetChatKeyGrant(ctx context.Context, arg GetChatKeyGrantParams) (ChatKeyGrant, error)
 	GetChatMessage(ctx context.Context, id int64) (ChatMessage, error)
@@ -342,6 +354,9 @@ type Querier interface {
 	// An instance's heartbeat: every job it is still running, which it compares
 	// with what it has in memory to learn of one canceled or reclaimed elsewhere.
 	HeartbeatJobs(ctx context.Context, owner string) ([]int64, error)
+	// InsertChatChannelJoin records an account's first key version unless it
+	// already has one: a member's join point never moves while they stay.
+	InsertChatChannelJoin(ctx context.Context, arg InsertChatChannelJoinParams) error
 	// InsertChatKeyGrant stores a grant unless the account already has one for
 	// that version: the first grant wins.
 	InsertChatKeyGrant(ctx context.Context, arg InsertChatKeyGrantParams) error
@@ -410,6 +425,9 @@ type Querier interface {
 	// Channel keys, key grants and channel events (#2417). The Quark stores sealed
 	// keys and signatures it can't open or make; clients do the crypto.
 	ListChatChannelIDs(ctx context.Context) ([]int64, error)
+	// ListChatChannelJoins is the first key version each member of a channel that
+	// hides its history may hold (#4426).
+	ListChatChannelJoins(ctx context.Context, channelID int64) ([]ListChatChannelJoinsRow, error)
 	ListChatChannelKeys(ctx context.Context, channelID int64) ([]ChatChannelKey, error)
 	// ListChatChannelMemberUsers resolves a channel's rows into the active
 	// accounts they reach: one result row per account and membership row,
@@ -436,10 +454,12 @@ type Querier interface {
 	// ListChatKeyGrantsForUser is one account's grants on a channel, every version.
 	ListChatKeyGrantsForUser(ctx context.Context, arg ListChatKeyGrantsForUserParams) ([]ChatKeyGrant, error)
 	// ListChatMessagesAfter pages a channel forward from an id, oldest first.
-	// A side conversation's replies are left out (#4345).
+	// What it leaves out is ListChatMessagesBefore's.
 	ListChatMessagesAfter(ctx context.Context, arg ListChatMessagesAfterParams) ([]ChatMessage, error)
 	// ListChatMessagesBefore pages a channel backward from an id, newest first.
-	// A side conversation's replies are left out (#4345).
+	// A side conversation's replies are left out (#4345), and so is anything
+	// sealed under a key version before key_version, which a channel that hides
+	// its history from new members sets to the caller's first (#4426).
 	ListChatMessagesBefore(ctx context.Context, arg ListChatMessagesBeforeParams) ([]ChatMessage, error)
 	ListChatPollAnswers(ctx context.Context, messageID int64) ([]ChatPollAnswer, error)
 	// ListChatPollAnswersBetween is the answers to a channel's polls whose ids
@@ -452,10 +472,11 @@ type Querier interface {
 	// fall in [first_id, last_id], one page of ListChatMessages*.
 	ListChatReactionsBetween(ctx context.Context, arg ListChatReactionsBetweenParams) ([]ChatReaction, error)
 	// ListChatRepliesAfter pages a side conversation forward from an id, oldest
-	// first (#4345).
+	// first (#4345), from key version key_version on.
 	ListChatRepliesAfter(ctx context.Context, arg ListChatRepliesAfterParams) ([]ChatMessage, error)
 	// ListChatRepliesBefore pages a side conversation backward from an id,
-	// newest first (#4345).
+	// newest first (#4345), from key version key_version on, as
+	// ListChatMessagesBefore does.
 	ListChatRepliesBefore(ctx context.Context, arg ListChatRepliesBeforeParams) ([]ChatMessage, error)
 	ListChildAlbums(ctx context.Context, parentID sql.NullInt64) ([]PhotoAlbum, error)
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
@@ -694,6 +715,9 @@ type Querier interface {
 	// SetChatChannelGroupMember gives a group a set on a channel, replacing the
 	// set any earlier row for it carried.
 	SetChatChannelGroupMember(ctx context.Context, arg SetChatChannelGroupMemberParams) error
+	// SetChatChannelHideHistory turns hiding earlier messages from new members
+	// on (1) or off (0) (#4426).
+	SetChatChannelHideHistory(ctx context.Context, arg SetChatChannelHideHistoryParams) (ChatChannel, error)
 	// SetChatChannelPseudonymAlias renames an account's pseudonym in a channel.
 	// An alias another account in the channel holds, whatever its case, is a
 	// unique violation.
