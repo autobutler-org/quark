@@ -117,6 +117,9 @@ final _lifecycle = TunnelLifecycleObserver()..log = _log;
 
 /// How often a debug build logs the Quark's path and recent requests (#3883).
 const _pathLogInterval = Duration(seconds: 30);
+
+/// How many pings each summary line in the debug path log is made from.
+const _pathLogPings = 3;
 Timer? _pathLogTimer;
 final _pathLog = TunnelPathLog();
 
@@ -183,17 +186,26 @@ Future<Map<String, dynamic>> tunnelPingJson(int count) async {
 }
 
 /// In a debug build, logs the Quark's path and the requests the proxy carried
-/// every [_pathLogInterval] while the node runs (#3883). Release builds never
-/// start the timer.
+/// every [_pathLogInterval] while the node runs, then pings the Quark
+/// [_pathLogPings] times and logs one summary line (#3883). A tick that finds
+/// the last one still pinging is skipped. Release builds never start the
+/// timer.
 void _startPathLog() {
   assert(() {
     _pathLogTimer?.cancel();
     _pathLog.reset();
+    var busy = false;
     _pathLogTimer = Timer.periodic(_pathLogInterval, (_) async {
+      if (busy) return;
+      busy = true;
       try {
         _pathLog.lines(await tunnelPeerStatusJson()).forEach(_log);
+        final ping = await tunnelPingJson(_pathLogPings);
+        _log(TunnelPathLog.summary(await tunnelPeerStatusJson(), ping));
       } catch (error) {
         _log('path status failed: $error');
+      } finally {
+        busy = false;
       }
     });
     return true;
