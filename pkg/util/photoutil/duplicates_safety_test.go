@@ -526,18 +526,18 @@ func TestDuplicatesSafety_Corpus(t *testing.T) {
 // (#3520). They are not grouped, while a recompressed and a resized copy of
 // one of them, 1 to 3 bits apart, still are.
 func TestDuplicatesSafety_SmoothScenes(t *testing.T) {
-	clear := func(sunX, hillPhase float64) safetyScene {
+	clearSky := func(sunX, hillPhase float64) safetyScene {
 		return safetyScene{sunX: sunX, hillPhase: hillPhase, subjectX: -1, smooth: true}
 	}
-	original := clear(0.3, 0)
+	original := clearSky(0.3, 0)
 	lib := newSafetyLibrary(t, map[string]map[string][]byte{"": {
 		"clear/sun-left.jpg":       encodeJPEG(t, original.render(320, 240), 90),
 		"clear/sun-left-q40.jpg":   encodeJPEG(t, original.render(320, 240), 40),
 		"clear/sun-left-small.png": encodePNG(t, original.render(97, 73)),
-		"clear/sun-middle.jpg":     encodeJPEG(t, clear(0.5, 0).render(320, 240), 90),
-		"clear/sun-right.jpg":      encodeJPEG(t, clear(0.7, 0).render(320, 240), 90),
-		"clear/hills-2.jpg":        encodeJPEG(t, clear(0.3, 2).render(320, 240), 90),
-		"clear/hills-4.jpg":        encodeJPEG(t, clear(0.3, 4).render(320, 240), 90),
+		"clear/sun-middle.jpg":     encodeJPEG(t, clearSky(0.5, 0).render(320, 240), 90),
+		"clear/sun-right.jpg":      encodeJPEG(t, clearSky(0.7, 0).render(320, 240), 90),
+		"clear/hills-2.jpg":        encodeJPEG(t, clearSky(0.3, 2).render(320, 240), 90),
+		"clear/hills-4.jpg":        encodeJPEG(t, clearSky(0.3, 4).render(320, 240), 90),
 	}})
 
 	for _, p := range []string{"sun-middle", "sun-right", "hills-2", "hills-4"} {
