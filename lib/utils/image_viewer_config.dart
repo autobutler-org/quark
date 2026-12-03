@@ -64,4 +64,13 @@ abstract final class ImageViewerConfig {
   /// Comfortably inside the `InteractiveViewer`'s default 2.5x ceiling, so a
   /// pinch can still go further from there.
   static const double doubleTapZoomScale = 2;
+
+  /// How long a Live Photo's motion takes to fade in over its still, and out
+  /// again when it ends or the finger lifts (#4158).
+  static const Duration liveFadeDuration = Duration(milliseconds: 150);
+
+  /// How much of the end of a Live Photo's motion plays, muted, when a swipe
+  /// lands on it: long enough to read as motion settling into the still,
+  /// short enough not to hold up the next swipe (#4158).
+  static const Duration liveHintLength = Duration(milliseconds: 750);
 }

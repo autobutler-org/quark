@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/live_photo_controller.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_metadata.dart';
@@ -25,6 +26,7 @@ import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/utils/image_viewer_config.dart';
 import 'package:quark/widgets/image_viewer/current_photo.dart';
 import 'package:quark/widgets/image_viewer/desktop_body.dart';
+import 'package:quark/widgets/image_viewer/live_motion_copy.dart';
 import 'package:quark/widgets/image_viewer/image_viewer_app_bar.dart';
 import 'package:quark/widgets/image_viewer/image_viewer_more_menu.dart';
 import 'package:quark/widgets/image_viewer/mobile_body.dart';
@@ -33,7 +35,6 @@ import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/image_viewer/video_page_card.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:video_player/video_player.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
 import 'package:quark/utils/quark_widget_items.dart';
 import 'package:quark/utils/thumbnail_version.dart';
@@ -241,9 +242,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   PhotoMetadata? _metadata;
   bool _metadataLoading = false;
 
-  VideoPlayerController? _liveVideoController;
-  bool _liveVideoPlaying = false;
-  bool _liveVideoReady = false;
+  // The motion of the Live Photo on screen.
+  late final LivePhotoController _live;
+  // Whether the photo on screen was stepped to, which earns its motion hint,
+  // rather than opened from the grid.
+  bool _steppedTo = false;
 
   SharedPreferences? _prefs;
   final _focusNode = FocusNode(debugLabel: 'ImageViewerPage');
@@ -280,6 +283,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     _liveImageCount = widget.imageCount;
     _pageController = PageController(initialPage: widget.initialIndex);
     _zoomController.addListener(_onZoomChanged);
+    _live = LivePhotoController()..addListener(_onLiveChanged);
 
     _rotationAnim = AnimationController(
       vsync: this,
@@ -367,7 +371,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   @override
   void dispose() {
     _route?.animation?.removeStatusListener(_onRouteAnimation);
-    _liveVideoController?.dispose();
+    _live
+      ..removeListener(_onLiveChanged)
+      ..dispose();
     _rotationAnim.dispose();
     _focusNode.dispose();
     _drawerController.dispose();
@@ -580,10 +586,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       }
       if (!mounted || _targetIndex != newIndex) return;
 
-      _disposeLiveVideo();
+      _live.clear();
       _zoomController.value = Matrix4.identity();
       // Reset rotation and favorite to defaults; _loadMetadataForCurrent
       // will apply server-persisted values once metadata arrives.
+      _steppedTo = true;
       setState(() {
         _currentIndex = newIndex;
         _currentVideo = null;
@@ -616,7 +623,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   /// downloaded, and with no Quark path on the page, the photo's actions and
   /// metadata stay off (#3428).
   void _showVideo(int index, ({Uri url, String name}) video) {
-    _disposeLiveVideo();
+    _live.clear();
     _zoomController.value = Matrix4.identity();
     setState(() {
       _currentIndex = index;
@@ -675,7 +682,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         relPath,
         serial: _currentSerial,
       );
-      if (!mounted) return;
+      // The viewer may have stepped on while this was in flight.
+      if (!mounted || relPath != _currentRelPath) return;
       // Apply server-persisted rotation and favorite state for this photo.
       final quarters = meta.rotationQuarters.clamp(0, 3);
       setState(() {
@@ -688,50 +696,21 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           end: quarters * math.pi / 2,
         ).animate(_rotationAnim);
       });
-      if (meta.isLivePhoto) _prepareLiveVideo();
+      final motion = meta.livePhotoVideoPath;
+      if (motion == null) return;
+      unawaited(
+        _live.load(
+          FilesService.constructMediaUrl(motion, serial: _currentSerial),
+          hint: _steppedTo,
+        ),
+      );
     } catch (_) {
       if (mounted) setState(() => _metadataLoading = false);
     }
   }
 
-  void _prepareLiveVideo() {
-    _disposeLiveVideo();
-    final videoPath = _metadata?.livePhotoVideoPath;
-    if (videoPath == null) return;
-
-    final url = FilesService.constructMediaUrl(
-      videoPath,
-      serial: _currentSerial,
-    );
-    final controller = VideoPlayerController.networkUrl(url);
-    _liveVideoController = controller;
-    controller.setLooping(true);
-    controller
-        .initialize()
-        .then((_) {
-          if (!mounted || _liveVideoController != controller) return;
-          setState(() => _liveVideoReady = true);
-        })
-        .catchError((_) {});
-  }
-
-  void _disposeLiveVideo() {
-    _liveVideoController?.dispose();
-    _liveVideoController = null;
-    _liveVideoReady = false;
-    _liveVideoPlaying = false;
-  }
-
-  void _startLivePlayback() {
-    if (!_liveVideoReady || _liveVideoController == null) return;
-    _liveVideoController!.seekTo(Duration.zero);
-    _liveVideoController!.play();
-    setState(() => _liveVideoPlaying = true);
-  }
-
-  void _stopLivePlayback() {
-    _liveVideoController?.pause();
-    if (mounted) setState(() => _liveVideoPlaying = false);
+  void _onLiveChanged() {
+    if (mounted) setState(() {});
   }
 
   bool get _isDesktop => MediaQuery.sizeOf(context).width >= 600;
@@ -1110,8 +1089,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               rotation: _rotationValue,
               zoomController: _zoomController,
               zoomedIn: _zoomedIn,
-              liveVideoPlaying: _liveVideoPlaying,
-              liveVideoController: _liveVideoController,
+              live: _live,
               onDoubleTapDown: (at) => _doubleTapAt = at,
               onDoubleTap: _toggleZoom,
             )
@@ -1137,10 +1115,12 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       zoomedIn: _zoomedIn,
       loading: _loading,
       isLive: isLive,
-      liveVideoReady: _liveVideoReady,
-      liveVideoPlaying: _liveVideoPlaying,
-      onStartLivePlayback: _startLivePlayback,
-      onStopLivePlayback: _stopLivePlayback,
+      liveVideoReady: _live.status == LiveMotionStatus.ready,
+      liveUnavailableMessage: _live.status == LiveMotionStatus.unplayable
+          ? liveMotionUnavailableMessage
+          : null,
+      onStartLivePlayback: _live.play,
+      onStopLivePlayback: _live.stop,
       onTapDismissSidebar: !isDesktop && _infoOpen
           ? () => setState(() => _infoOpen = false)
           : null,

@@ -11,6 +11,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// that play a Live Photo, dismiss the mobile drawer, and close the viewer
 /// on a swipe down.
 ///
+/// A Live Photo plays on a press and hold, or while a mouse rests on its
+/// LIVE badge, and stops when either ends (#4158).
+///
 /// A swipe sideways turns the page, a swipe down pulls the photo after the
 /// finger and closes the viewer through [onSwipeDown] once it has gone far or
 /// fast enough (#3358). Zoomed in, the caller passes no [onSwipeDown] and
@@ -27,9 +30,19 @@ class PhotoArea extends StatefulWidget {
   final bool zoomedIn;
   final bool loading;
   final bool isLive;
+
+  /// Whether the Live Photo's motion has loaded and can play.
   final bool liveVideoReady;
-  final bool liveVideoPlaying;
+
+  /// Why the motion cannot play, shown as the badge's tooltip; null while it
+  /// loads and once it can.
+  final String? liveUnavailableMessage;
+
+  /// Called to play the motion once: a press and hold on the photo, or a
+  /// mouse coming onto the LIVE badge.
   final VoidCallback onStartLivePlayback;
+
+  /// Called to end it early: the finger lifting, or the mouse leaving.
   final VoidCallback onStopLivePlayback;
 
   /// Tapping the photo closes the mobile drawer; null wherever a tap should
@@ -53,7 +66,7 @@ class PhotoArea extends StatefulWidget {
     required this.loading,
     required this.isLive,
     required this.liveVideoReady,
-    required this.liveVideoPlaying,
+    this.liveUnavailableMessage,
     required this.onStartLivePlayback,
     required this.onStopLivePlayback,
     this.onTapDismissSidebar,
@@ -83,6 +96,7 @@ class _PhotoAreaState extends State<PhotoArea> {
   @override
   Widget build(BuildContext context) {
     final onSwipeDown = widget.onSwipeDown;
+    final canPlayLive = widget.isLive && widget.liveVideoReady;
     return RawGestureDetector(
       gestures: {
         if (onSwipeDown != null)
@@ -108,12 +122,10 @@ class _PhotoAreaState extends State<PhotoArea> {
       },
       child: GestureDetector(
         onTap: widget.onTapDismissSidebar,
-        onLongPressStart: widget.isLive && widget.liveVideoReady
+        onLongPressStart: canPlayLive
             ? (_) => widget.onStartLivePlayback()
             : null,
-        onLongPressEnd: widget.isLive && widget.liveVideoPlaying
-            ? (_) => widget.onStopLivePlayback()
-            : null,
+        onLongPressEnd: canPlayLive ? (_) => widget.onStopLivePlayback() : null,
         child: Transform.translate(
           offset: Offset(0, _pull),
           child: Stack(
@@ -142,7 +154,20 @@ class _PhotoAreaState extends State<PhotoArea> {
                 Positioned(
                   top: 12,
                   left: 12,
-                  child: LiveBadge(ready: widget.liveVideoReady),
+                  // Only a mouse or trackpad hovers, so touch keeps the
+                  // press and hold.
+                  child: MouseRegion(
+                    onEnter: canPlayLive
+                        ? (_) => widget.onStartLivePlayback()
+                        : null,
+                    onExit: canPlayLive
+                        ? (_) => widget.onStopLivePlayback()
+                        : null,
+                    child: LiveBadge(
+                      ready: widget.liveVideoReady,
+                      unavailableMessage: widget.liveUnavailableMessage,
+                    ),
+                  ),
                 ),
             ],
           ),

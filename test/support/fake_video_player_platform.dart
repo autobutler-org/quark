@@ -8,15 +8,40 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 /// reject play() the way a browser does when autoplay is blocked.
 ///
 /// video_player_web reports that rejection on the event stream rather than by
-/// throwing from play(), so [rejectPlay] does the same.
+/// throwing from play(), so [rejectPlay] does the same. [failInit] fails the
+/// load itself, as a browser does for a codec it cannot decode.
 class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   FakeVideoPlayerPlatform({
     this.rejectPlay = false,
+    this.failInit = false,
     this.duration = const Duration(seconds: 10),
+    this.size = const Size(640, 360),
   });
 
   /// The length every player reports once it initializes.
   final Duration duration;
+
+  /// The frame size every player reports once it initializes.
+  final Size size;
+
+  /// Whether the video fails to load instead of initializing.
+  final bool failInit;
+
+  /// How many times the controller reached the platform's pause().
+  int pauseCalls = 0;
+
+  /// Every position the controller sought to, in order.
+  final List<Duration> seeks = [];
+
+  /// Every volume the controller set, in order.
+  final List<double> volumes = [];
+
+  /// The last looping flag the controller set; null until it sets one.
+  bool? looping;
+
+  /// Reports that playback reached the end of the video.
+  void complete() =>
+      _events.add(VideoEvent(eventType: VideoEventType.completed));
 
   /// Whether play() fails with the browser's autoplay error.
   final bool rejectPlay;
@@ -37,13 +62,22 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
 
   @override
   Stream<VideoEvent> videoEventsFor(int playerId) {
-    _events.add(
-      VideoEvent(
-        eventType: VideoEventType.initialized,
-        duration: duration,
-        size: const Size(640, 360),
-      ),
-    );
+    if (failInit) {
+      _events.addError(
+        PlatformException(
+          code: 'MEDIA_ERR_SRC_NOT_SUPPORTED',
+          message: 'The video format is not supported',
+        ),
+      );
+    } else {
+      _events.add(
+        VideoEvent(
+          eventType: VideoEventType.initialized,
+          duration: duration,
+          size: size,
+        ),
+      );
+    }
     return _events.stream;
   }
 
@@ -61,19 +95,22 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   }
 
   @override
-  Future<void> pause(int playerId) async {}
+  Future<void> pause(int playerId) async => pauseCalls++;
 
   @override
-  Future<void> setLooping(int playerId, bool looping) async {}
+  Future<void> setLooping(int playerId, bool looping) async =>
+      this.looping = looping;
 
   @override
-  Future<void> setVolume(int playerId, double volume) async {}
+  Future<void> setVolume(int playerId, double volume) async =>
+      volumes.add(volume);
 
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
 
   @override
-  Future<void> seekTo(int playerId, Duration position) async {}
+  Future<void> seekTo(int playerId, Duration position) async =>
+      seeks.add(position);
 
   @override
   Future<Duration> getPosition(int playerId) async => Duration.zero;

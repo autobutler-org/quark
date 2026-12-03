@@ -9,6 +9,10 @@ import 'package:quark_icons/quark_icons.dart';
 /// up once the live video can play, because a full-screen viewer has room to
 /// say whether the video is still loading.
 ///
+/// The viewer badge has a third, disabled state for a live video that cannot
+/// play at all: pass [unavailableMessage] and the dot becomes a warning
+/// glyph, the text is struck through, and the message is the badge's tooltip.
+///
 /// Its colors are deliberately fixed rather than themed: it is drawn on top of
 /// a photograph, not on a surface, so a scrim and white text are what keep it
 /// readable over whatever the image happens to be. Theme tokens would follow
@@ -24,7 +28,14 @@ import 'package:quark_icons/quark_icons.dart';
 ///     if (photo.hasLiveVideo)
 ///       const Positioned(top: 4, left: 4, child: LiveBadge()),
 ///     if (isViewer)
-///       Positioned(top: 12, left: 12, child: LiveBadge(ready: videoReady)),
+///       Positioned(
+///         top: 12,
+///         left: 12,
+///         child: LiveBadge(
+///           ready: videoReady,
+///           unavailableMessage: videoFailed ? cannotPlayMessage : null,
+///         ),
+///       ),
 ///   ],
 /// );
 /// ```
@@ -36,12 +47,21 @@ class LiveBadge extends StatelessWidget {
   /// False dims the dot and the text while the video loads, true lights them.
   final bool? ready;
 
-  /// Creates the badge. Pass [ready] for the viewer form.
-  const LiveBadge({super.key, this.ready});
+  /// Why the live video cannot play, in the caller's words; null when it can
+  /// or is still loading.
+  ///
+  /// Set, it draws the viewer badge disabled whatever [ready] says, and shows
+  /// this as its tooltip.
+  final String? unavailableMessage;
+
+  /// Creates the badge. Pass [ready] for the viewer form, and
+  /// [unavailableMessage] for its disabled state.
+  const LiveBadge({super.key, this.ready, this.unavailableMessage});
 
   @override
   Widget build(BuildContext context) {
-    final ready = this.ready;
+    final unavailableMessage = this.unavailableMessage;
+    final ready = unavailableMessage == null ? this.ready : false;
     if (ready == null) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -60,7 +80,7 @@ class LiveBadge extends StatelessWidget {
         ),
       );
     }
-    return Container(
+    final badge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: Colors.black54,
@@ -70,11 +90,18 @@ class LiveBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            QuarkIcons.circle,
-            size: 8,
-            color: ready ? Colors.yellowAccent : Colors.white38,
-          ),
+          if (unavailableMessage != null)
+            const Icon(
+              QuarkIcons.error_outline,
+              size: 12,
+              color: Colors.white54,
+            )
+          else
+            Icon(
+              QuarkIcons.circle,
+              size: 8,
+              color: ready ? Colors.yellowAccent : Colors.white38,
+            ),
           const SizedBox(width: 5),
           Text(
             'LIVE',
@@ -83,10 +110,17 @@ class LiveBadge extends StatelessWidget {
               fontSize: 11,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.5,
+              decoration: unavailableMessage == null
+                  ? null
+                  : TextDecoration.lineThrough,
+              decorationColor: Colors.white54,
             ),
           ),
         ],
       ),
     );
+    return unavailableMessage == null
+        ? badge
+        : Tooltip(message: unavailableMessage, child: badge);
   }
 }

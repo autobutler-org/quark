@@ -4,10 +4,14 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_icons/quark_icons.dart';
-import 'package:video_player/video_player.dart';
+import 'package:quark/controllers/live_photo_controller.dart';
+import 'package:quark/widgets/image_viewer/live_motion_layer.dart';
 
-/// The photo on screen: the Live Photo video while it plays, otherwise the
-/// rotatable, zoomable still.
+/// The photo on screen: the rotatable, zoomable still, with a Live Photo's
+/// motion fading in over it while it plays.
+///
+/// The motion sits inside the still's rotation and zoom and fills the still's
+/// own box, so it lines up with the still in every orientation (#4158).
 ///
 /// A double-tap on the still reports where its second tap went down, in the
 /// zoom's own viewport coordinates, through [onDoubleTapDown], then fires
@@ -21,8 +25,10 @@ class CurrentPhoto extends StatelessWidget {
   final Animation<double> rotation;
   final TransformationController zoomController;
   final bool zoomedIn;
-  final bool liveVideoPlaying;
-  final VideoPlayerController? liveVideoController;
+
+  /// The Live Photo motion to draw over the still; null for a photo the
+  /// caller knows has none.
+  final LivePhotoController? live;
 
   /// Called with the point a double-tap's second tap went down on.
   final ValueChanged<Offset> onDoubleTapDown;
@@ -36,8 +42,7 @@ class CurrentPhoto extends StatelessWidget {
     required this.rotation,
     required this.zoomController,
     required this.zoomedIn,
-    required this.liveVideoPlaying,
-    required this.liveVideoController,
+    this.live,
     required this.onDoubleTapDown,
     required this.onDoubleTap,
   });
@@ -63,12 +68,7 @@ class CurrentPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (liveVideoPlaying && liveVideoController != null) {
-      return AspectRatio(
-        aspectRatio: liveVideoController!.value.aspectRatio.clamp(0.1, 10.0),
-        child: VideoPlayer(liveVideoController!),
-      );
-    }
+    final live = this.live;
     return AnimatedBuilder(
       animation: rotation,
       builder: (_, child) =>
@@ -81,33 +81,42 @@ class CurrentPhoto extends StatelessWidget {
         child: InteractiveViewer(
           transformationController: zoomController,
           child: LayoutBuilder(
-            builder: (context, constraints) => Image.memory(
-              bytes,
-              fit: BoxFit.contain,
-              cacheWidth: _decodeWidth(context, constraints),
-              // Keep the downscaled frame on screen while the full-resolution
-              // one decodes, so starting a pinch doesn't blank the photo.
-              gaplessPlayback: true,
-              errorBuilder: (context, error, stack) => const Padding(
-                key: ValueKey('current_photo_unshowable'),
-                padding: EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      QuarkIcons.broken_image,
-                      size: 64,
-                      color: Colors.white54,
+            // The stack takes the still's size, so the motion filling it
+            // lands on exactly the still's rect.
+            builder: (context, constraints) => Stack(
+              children: [
+                Image.memory(
+                  bytes,
+                  fit: BoxFit.contain,
+                  cacheWidth: _decodeWidth(context, constraints),
+                  // Keep the downscaled frame on screen while the
+                  // full-resolution one decodes, so starting a pinch doesn't
+                  // blank the photo.
+                  gaplessPlayback: true,
+                  errorBuilder: (context, error, stack) => const Padding(
+                    key: ValueKey('current_photo_unshowable'),
+                    padding: EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          QuarkIcons.broken_image,
+                          size: 64,
+                          color: Colors.white54,
+                        ),
+                        SizedBox(height: 16),
+                        Text(
+                          Errors.photoUnshowable,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                      ],
                     ),
-                    SizedBox(height: 16),
-                    Text(
-                      Errors.photoUnshowable,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                if (live != null)
+                  Positioned.fill(child: LiveMotionLayer(controller: live)),
+              ],
             ),
           ),
         ),

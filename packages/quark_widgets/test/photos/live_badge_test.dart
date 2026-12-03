@@ -59,6 +59,29 @@ void main() {
     expect(tester.widget<Text>(find.text('LIVE')).style?.color, Colors.white);
   });
 
+  testWidgets('a live video that cannot play disables the badge and says why', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      const LiveBadge(ready: false, unavailableMessage: 'Cannot play this.'),
+      size: narrowViewport,
+    );
+
+    expect(find.byIcon(QuarkIcons.circle), findsNothing);
+    expect(find.byIcon(QuarkIcons.error_outline), findsOneWidget);
+    final style = tester.widget<Text>(find.text('LIVE')).style!;
+    expect(style.color, Colors.white54);
+    expect(style.decoration, TextDecoration.lineThrough);
+    expect(find.byTooltip('Cannot play this.'), findsOneWidget);
+  });
+
+  testWidgets('a badge that can play has no tooltip', (tester) async {
+    await pumpAt(tester, const LiveBadge(ready: true), size: narrowViewport);
+
+    expect(find.byType(Tooltip), findsNothing);
+  });
+
   testWidgets('draws no dot on a thumbnail', (tester) async {
     await pumpAt(tester, const LiveBadge(), size: narrowViewport);
 
@@ -78,7 +101,13 @@ void main() {
   testLargeText('fits its text', (tester, size) async {
     await pumpAt(
       tester,
-      const Column(children: [LiveBadge(), LiveBadge(ready: true)]),
+      const Column(
+        children: [
+          LiveBadge(),
+          LiveBadge(ready: true),
+          LiveBadge(ready: false, unavailableMessage: 'Cannot play this.'),
+        ],
+      ),
       size: size,
     );
 
