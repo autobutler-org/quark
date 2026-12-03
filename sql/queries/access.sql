@@ -202,3 +202,24 @@ WHERE
     group_id = sqlc.arg(group_id)
     AND device_serial = sqlc.arg(device_serial)
     AND rel_path = sqlc.arg(rel_path);
+
+-- ListPathOwners lists every owner row, with the name of the account or group
+-- it was granted to, for the per-account totals of the photos storage view
+-- (#4189). Ordered so that when a path has two owners the earlier grant comes
+-- first, as ListPathAccessOnAncestors orders them. The CAST gives sqlc a type
+-- for the COALESCE.
+-- name: ListPathOwners :many
+SELECT
+    path_access.device_serial,
+    path_access.rel_path,
+    CAST(COALESCE(users.username, groups.name) AS TEXT) AS name
+FROM
+    path_access
+    LEFT JOIN users ON users.id = path_access.user_id
+    LEFT JOIN groups ON groups.id = path_access.group_id
+WHERE
+    path_access.level = 'owner'
+ORDER BY
+    path_access.device_serial,
+    path_access.rel_path,
+    path_access.id;

@@ -26,11 +26,13 @@ const maxLimit = 200
 // Sort field and order values ListPhotos and the album-items listing accept.
 // An unrecognized value falls back to SortAdded / OrderDesc, the historical
 // fixed order (#2509). SortTaken orders by the EXIF capture date, where one is
-// known, and by the date added otherwise (#2592).
+// known, and by the date added otherwise (#2592). SortSize orders by file
+// size, for the storage view's biggest items (#4189).
 const (
 	SortAdded = "added"
 	SortName  = "name"
 	SortTaken = "taken"
+	SortSize  = "size"
 
 	OrderAsc  = "asc"
 	OrderDesc = "desc"
@@ -131,7 +133,7 @@ func ParsePagination(offsetRaw, limitRaw string) (offset, limit int) {
 // anything unrecognized.
 func ParseSort(raw string) string {
 	switch raw {
-	case SortName, SortTaken:
+	case SortName, SortTaken, SortSize:
 		return raw
 	}
 	return SortAdded
@@ -248,15 +250,18 @@ func sortPhotos(photos []PhotoSummary, sortBy, order string) {
 		return
 	}
 	key := func(p PhotoSummary) int64 { return p.MTime }
-	if sortBy == SortTaken {
+	switch sortBy {
+	case SortTaken:
 		key = func(p PhotoSummary) int64 {
 			if p.TakenAt != 0 {
 				return p.TakenAt
 			}
 			return p.MTime
 		}
+	case SortSize:
+		key = func(p PhotoSummary) int64 { return p.Size }
 	}
-	sort.Slice(photos, func(i, j int) bool {
+	sort.SliceStable(photos, func(i, j int) bool {
 		if ascending {
 			return key(photos[i]) < key(photos[j])
 		}
@@ -274,6 +279,41 @@ func sortPhotos(photos []PhotoSummary, sortBy, order string) {
 // no longer walks every device on every request (#2759); without one it is
 // walked through the VFS.
 func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
+	allPhotos, err := libraryItems(params, false)
+	if err != nil {
+		return ListPhotosResult{}, err
+	}
+
+	pending := 0
+	if params.Sort == SortTaken && params.Queries != nil {
+		if pending, err = fillTakenDates(params, allPhotos); err != nil {
+			return ListPhotosResult{}, err
+		}
+	}
+	sortPhotos(allPhotos, params.Sort, params.Order)
+
+	total := len(allPhotos)
+	page := []PhotoSummary{}
+	if params.Offset < total {
+		page = allPhotos[params.Offset:min(params.Offset+params.Limit, total)]
+	}
+	fillDurations(params, page)
+	return ListPhotosResult{
+		Photos:       page,
+		Total:        total,
+		Offset:       params.Offset,
+		Limit:        params.Limit,
+		PendingDates: pending,
+	}, nil
+}
+
+// libraryItems is every photo, and every video when params.IncludeVideos asks
+// for them, that ListPhotos lists, unsorted and unpaged: the files the caller
+// can read and whose name matches params.Query, less a Live Photo's companion
+// video and the pictures a presentation import copied out of a deck.
+// withCompanions keeps a Live Photo's companion video too, as a video of its
+// own: it is not listed, but it takes space all the same (#4189).
+func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary, error) {
 	// Every video is seen, to mark the photos that are Live Photos, and every
 	// presentation, to leave out the pictures an import copied out of them: a
 	// slide's diagrams and icons are not photos.
@@ -312,11 +352,11 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 		})
 	})
 	if err != nil {
-		return ListPhotosResult{}, err
+		return nil, err
 	}
 	motionPhotos, err := motionPhotoSet(params)
 	if err != nil {
-		return ListPhotosResult{}, err
+		return nil, err
 	}
 	adopted := adoptLegacyDocumentMedia(params.Ctx, params.Registry, slides)
 	markerCache := map[DuplicatePhoto]bool{}
@@ -337,7 +377,7 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 		key := liveVideoKey(photo.Serial, photo.RelPath)
 		if photo.IsVideo {
 			// A Live Photo's video is part of its photo, not a clip of its own.
-			if livePhotos[key] {
+			if livePhotos[key] && !withCompanions {
 				continue
 			}
 		} else {
@@ -346,28 +386,7 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 		}
 		allPhotos = append(allPhotos, photo)
 	}
-
-	pending := 0
-	if params.Sort == SortTaken && params.Queries != nil {
-		if pending, err = fillTakenDates(params, allPhotos); err != nil {
-			return ListPhotosResult{}, err
-		}
-	}
-	sortPhotos(allPhotos, params.Sort, params.Order)
-
-	total := len(allPhotos)
-	page := []PhotoSummary{}
-	if params.Offset < total {
-		page = allPhotos[params.Offset:min(params.Offset+params.Limit, total)]
-	}
-	fillDurations(params, page)
-	return ListPhotosResult{
-		Photos:       page,
-		Total:        total,
-		Offset:       params.Offset,
-		Limit:        params.Limit,
-		PendingDates: pending,
-	}, nil
+	return allPhotos, nil
 }
 
 // motionPhotoSet is every photo recorded as holding an embedded video, empty

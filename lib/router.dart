@@ -22,6 +22,7 @@ import 'package:quark/pages/music_artist_page.dart';
 import 'package:quark/pages/music_page.dart';
 import 'package:quark/pages/photo_backup_page.dart';
 import 'package:quark/pages/photo_duplicates_page.dart';
+import 'package:quark/pages/photo_storage_page.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/plaintext_editor_page.dart';
 import 'package:quark/pages/recover_page.dart';
@@ -73,6 +74,9 @@ class AppRoutes {
   /// Which devices have copied photos to the Quark and whether each one's
   /// photos are safely on it, a drill-down from Photos (#3569).
   static const photoBackup = '/photos/backup';
+
+  /// Where the photo and video space went, a drill-down from Photos (#4189).
+  static const photoStorage = '/photos/storage';
 
   /// The query parameter naming the album the Photos page shows.
   static const photosAlbumParam = 'album';
@@ -769,6 +773,10 @@ final router = GoRouter(
         GoRoute(
           path: 'backup',
           builder: (context, state) => const PhotoBackupPage(),
+        ),
+        GoRoute(
+          path: 'storage',
+          builder: (context, state) => const PhotoStoragePage(),
         ),
       ],
     ),

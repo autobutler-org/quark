@@ -571,6 +571,12 @@ type Querier interface {
 	// path, so two owners of one folder need an order: the earlier grant comes
 	// first. It is the order SQLite already returned, reading idx_path_access_path.
 	ListPathAccessOnAncestors(ctx context.Context, arg ListPathAccessOnAncestorsParams) ([]ListPathAccessOnAncestorsRow, error)
+	// ListPathOwners lists every owner row, with the name of the account or group
+	// it was granted to, for the per-account totals of the photos storage view
+	// (#4189). Ordered so that when a path has two owners the earlier grant comes
+	// first, as ListPathAccessOnAncestors orders them. The CAST gives sqlc a type
+	// for the COALESCE.
+	ListPathOwners(ctx context.Context) ([]ListPathOwnersRow, error)
 	// The pending jobs, oldest first, for the dispatcher to pick from by lane.
 	ListPendingJobs(ctx context.Context) ([]ListPendingJobsRow, error)
 	ListPhotoBackupDevices(ctx context.Context, userID int64) ([]PhotoBackupDevice, error)

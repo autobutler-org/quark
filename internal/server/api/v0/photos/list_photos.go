@@ -44,7 +44,7 @@ type PhotoListing struct {
 // @Param offset query int false "Pagination offset (default 0)"
 // @Param limit query int false "Page size (default 50, max 200)"
 // @Param serial query string false "Device serial to filter by"
-// @Param sort query string false "Sort field: added (date added), taken (date taken) or name (default added)"
+// @Param sort query string false "Sort field: added (date added), taken (date taken), name, or size (file size, for the storage view's biggest items) (default added)"
 // @Param order query string false "Sort order: asc or desc (default desc)"
 // @Param includeVideos query bool false "List videos beside the photos (default false, for clients that only open images)"
 // @Param q query string false "File name substring to keep, ignoring case. Blank lists the whole library"

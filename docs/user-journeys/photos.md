@@ -953,3 +953,39 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
   says the clip could not be exported.
 - Choosing a different frame of the clip as the still is #4159, and video held inside a single photo file is #3502;
   neither is here. Nothing exports the clip as an animated image yet.
+
+### JN-PH-036: See what takes the space
+
+**Preconditions:** Demo mode is off, and the library holds photos and videos.
+
+**Steps:**
+
+1. On Photos, tap **Storage** in the second bar row, or **Tools › Storage** on a phone (`/photos/storage`).
+2. Read the totals at the top.
+3. Scroll to **Biggest items** and tap one.
+4. Go back, tap the circle at the end of one or more items, tap **Delete N items** and confirm.
+
+**Expected result:**
+
+- **Your photos and videos** shows, for each drive holding any, how much space photos take and how many there are,
+  and the same for videos: with 10 GB of photos and 30 GB of videos on the internal drive, it reads **Photos: 10 GB**
+  and **Videos: 30 GB** under **Inside your Quark**. A plugged-in drive is shown under its own name.
+- "Photos" are what Photos lists. "Videos" are every video in the same folders, a Live Photo's own video included,
+  since it takes space even though it is shown with its photo.
+- Only what the account can read is counted. An admin also sees **By account**: each account's photos and videos,
+  counted by who owns the folder they are in rather than by who can read them, with folders nobody owns under
+  **No owner**. Anyone else sees only their own numbers.
+- When the trash holds anything, a line says how much (**2.1 GB in the trash**) and **Open trash** goes to the trash,
+  where it can be emptied. Space in the trash is not counted with the photos and videos.
+- **Review** beside **Duplicates** opens the duplicates review (JN-PH-022).
+- **Biggest items** lists the largest photos and videos first, each with its size, date and folder, and a video
+  marked as one. **Show more** loads the next page, so the view stays quick on a large library.
+- Tapping an item opens it in the viewer; closing the viewer comes back to the storage view.
+- While items are marked, the bar at the bottom counts them and adds up their size. Nothing is deleted before the
+  confirmation. After the delete, a message says how much moved to the trash and that emptying the trash frees it;
+  space is never promised beforehand.
+
+**Notes:**
+
+- The totals and the list are read when the page opens, so a file added while it is open shows on the next visit or
+  refresh.

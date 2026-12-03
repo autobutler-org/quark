@@ -1367,6 +1367,18 @@ func (a *postgresQueries) ListPathAccessOnAncestors(ctx context.Context, arg Lis
 	return items, nil
 }
 
+func (a *postgresQueries) ListPathOwners(ctx context.Context) ([]ListPathOwnersRow, error) {
+	rows, err := a.q.ListPathOwners(ctx)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListPathOwnersRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListPathOwnersRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListPendingJobs(ctx context.Context) ([]ListPendingJobsRow, error) {
 	rows, err := a.q.ListPendingJobs(ctx)
 	if err != nil || rows == nil {
