@@ -212,7 +212,7 @@ func RestoreFiles(params RestoreFilesParams) (RestoreFilesResult, error) {
 			return result, fmt.Errorf("restore %s: %w", folder.Folder, err)
 		}
 		root := path.Join(runDir(params.Run), folder.Folder)
-		err = vfs.Walk(ctx, drive, root, func(info vfs.FileInfo) error {
+		err = walkBackedUp(ctx, drive, root, func(info vfs.FileInfo) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -275,7 +275,7 @@ func restoreFile(ctx context.Context, params RestoreFilesParams, drive vfs.VFS, 
 
 // countFiles counts the files under dir in fsys.
 func countFiles(ctx context.Context, fsys vfs.VFS, dir string) (files int, err error) {
-	err = vfs.Walk(ctx, fsys, dir, func(fi vfs.FileInfo) error {
+	err = walkBackedUp(ctx, fsys, dir, func(fi vfs.FileInfo) error {
 		if !fi.IsDir {
 			files++
 		}

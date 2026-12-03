@@ -12,6 +12,8 @@ func (r *router) Routes() []*serverutil.Route {
 		getMetadataRoute,
 		rotatePhotoRoute,
 		copyPhotoRoute,
+		savePhotoEditRoute,
+		revertPhotoEditRoute,
 		listDuplicatesRoute,
 		knownHashesRoute,
 	}
@@ -35,6 +37,27 @@ type copyPhotoRequest struct {
 
 type copyPhotoResponse struct {
 	RelPath string `json:"relPath"`
+}
+
+// editMode is how a finished edit is saved.
+type editMode string
+
+const (
+	// editModeReplace saves the edit over the photo and keeps the original.
+	editModeReplace editMode = "replace"
+	// editModeCopy saves the edit as a new photo.
+	editModeCopy editMode = "copy"
+)
+
+type savePhotoEditResponse struct {
+	// RelPath is the file that holds the edit: the photo itself after a save
+	// over it, or the new copy.
+	RelPath string `json:"relPath"`
+}
+
+type revertPhotoEditRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
 }
 
 type rotatePhotoRequest struct {

@@ -261,14 +261,27 @@ const WriteTempPrefix = ".vfs-write-"
 // docs/architecture/versions.md.
 const VersionsDirName = ".quark-versions"
 
+// OriginalsDirName is the hidden directory beside an edited photo that holds
+// the file as it was before its first saved edit, under the photo's own name
+// (#4163). See docs/architecture/photo-edits.md.
+const OriginalsDirName = ".quark-originals"
+
+// IsBackedUpInternalName reports whether an internal directory holds files a
+// backup must copy even though every listing hides it: a kept original is the
+// only copy of the camera's bytes (#4163). A version store is not: it is
+// history that retention prunes anyway.
+func IsBackedUpInternalName(name string) bool {
+	return name == OriginalsDirName
+}
+
 // IsInternalName reports whether a directory entry is Quark's own bookkeeping
-// rather than user content: the old hidden trash, a file's version store, or a
-// write still in flight. The trash itself sits beside FilesDir now (#2173),
+// rather than user content: the old hidden trash, a file's version store, an
+// edited photo's kept original, or a write still in flight. The trash itself sits beside FilesDir now (#2173),
 // but trashed items are still addressed as `.trash/...`, so the name stays
 // reserved, and an old trash is hidden until its first use moves it out. Every
 // other dotfile is the user's — a `.env` they uploaded must stay visible.
 func IsInternalName(name string) bool {
-	return name == TrashPathPrefix || name == VersionsDirName || strings.HasPrefix(name, WriteTempPrefix)
+	return name == TrashPathPrefix || name == VersionsDirName || name == OriginalsDirName || strings.HasPrefix(name, WriteTempPrefix)
 }
 
 // NumberedName is fileName with _(n) before its extension: NumberedName("a.txt",

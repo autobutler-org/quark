@@ -32,6 +32,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/provisionutil"
 	"github.com/autobutler-org/quark/pkg/util/remoteutil"
 	"github.com/autobutler-org/quark/pkg/util/requestlogutil"
@@ -154,6 +155,12 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 	// Keep each file's version history beside it as it is moved, and drop it
 	// once the file leaves the trash for good (#1173).
 	deps.FileVersions().Watch(fileversionutil.WatchParams{
+		Bus: deps.EventBus(), Registry: deps.VFSRegistry(),
+	})
+
+	// Keep each edited photo's original beside it as the photo is moved, and
+	// drop it once the photo leaves the trash for good (#4163).
+	deps.PhotoEdits().Watch(photoeditutil.WatchParams{
 		Bus: deps.EventBus(), Registry: deps.VFSRegistry(),
 	})
 

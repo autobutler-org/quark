@@ -1278,6 +1278,66 @@ class FilesService with AuthenticatedService {
     await PhotoDiskCache.evict(relPath, serial: serial);
   }
 
+  /// Finishes a photo edit (#4163): sends [bytes], the rendered edit, to the
+  /// Quark and returns the path of the file that now holds it.
+  ///
+  /// Without [asCopy] the edit is saved over the photo at [relPath], which
+  /// keeps its path, albums and favorite; the Quark keeps the original for
+  /// [revertPhotoEdit]. With [asCopy] it is written as a new photo beside the
+  /// original, or in [destDir], and the original is not touched.
+  ///
+  /// The Quark answers 422 to a save over a photo in another format than
+  /// [bytes], which a caller answers by offering the copy.
+  ///
+  /// api: POST /api/v0/photos/edit
+  static Future<String> savePhotoEdit(
+    String relPath,
+    Uint8List bytes, {
+    String? serial,
+    bool asCopy = false,
+    String? destDir,
+  }) async {
+    final uri = apiBaseUri
+        .resolve('/api/v0/photos/edit')
+        .replace(
+          queryParameters: {
+            'relPath': relPath,
+            'serial': serial?.trim() ?? '',
+            'mode': asCopy ? 'copy' : 'replace',
+            if (asCopy && destDir != null) 'destDir': destDir,
+          },
+        );
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/octet-stream'},
+      body: bytes,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to save the photo edit');
+    }
+    // A save over the photo changed its content under the same path.
+    if (!asCopy) await PhotoDiskCache.evict(relPath, serial: serial);
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return json['relPath'] as String;
+  }
+
+  /// Puts the photo at [relPath] back to its original, the file it held
+  /// before the first edit saved over it (#4163).
+  ///
+  /// api: POST /api/v0/photos/edit/revert
+  static Future<void> revertPhotoEdit(String relPath, {String? serial}) async {
+    final uri = apiBaseUri.resolve('/api/v0/photos/edit/revert');
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'relPath': relPath, 'serial': serial?.trim() ?? ''}),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to revert the photo');
+    }
+    await PhotoDiskCache.evict(relPath, serial: serial);
+  }
+
   /// Duplicates a photo on the server. Returns the relative path of the new
   /// file (e.g. "photos/IMG_001_copy.jpg").
   ///

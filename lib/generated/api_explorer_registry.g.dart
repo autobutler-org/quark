@@ -7071,6 +7071,144 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.getDuplicates'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/edit',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Finish a photo edit: save over the photo, or save as a copy',
+    description: 'The request body is the rendered edit, an image (JPEG, PNG, WebP, GIF or BMP), streamed. With mode=replace it takes the photo\'s place at the same path, so the photo keeps its albums and favorite, and the file that was there is kept out of sight for POST /photos/edit/revert; that needs write access on the photo and content in the photo\'s own format. With mode=copy it is written as a new file, the photo\'s name followed by " (edited)", numbered when taken, beside the photo or in destDir, and the photo is not touched; that needs read access on the photo and write access on the folder.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Relative path to the photo that was edited',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial',
+      ),
+      ApiParameter(
+        name: 'mode',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'replace or copy',
+      ),
+      ApiParameter(
+        name: 'destDir',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'With mode=copy, the folder on the same device the copy goes to. Default is the photo\'s own',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'string',
+        description: 'The rendered image',
+      ),
+    ],
+    requestSchema: '{"type":"string"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"relPath":{"description":"RelPath is the file that holds the edit: the photo itself after a save\\nover it, or the new copy.","type":"string"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'No free name for the copy',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '415',
+        description: 'The body is not a supported image',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'The body is not in the photo\'s own format; save it as a copy',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.savePhotoEdit'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/edit/revert',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Revert a photo to its original',
+    description: 'Puts back, byte for byte, the file a photo held before the first edit saved over it, and drops the kept copy. The photo keeps its path, albums and favorite. Needs write access on the photo.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The photo to revert',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["relPath"],"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'The photo has no original to revert to',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.revertPhotoEdit'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/photos/favorite',
     inSwagger: true,
@@ -7297,7 +7435,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get metadata for a single photo',
-    description: 'Returns EXIF, file info, and the caller\'s own favorite state and album membership for the specified photo.',
+    description: 'Returns EXIF, file info, the caller\'s own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -7317,7 +7455,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"type":"object","properties":{"albums":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"}}}},"exif":{"type":"object","properties":{"aperture":{"type":"number"},"dateTaken":{"type":"string"},"focalLength":{"type":"number"},"iso":{"type":"integer"},"latitude":{"type":"number"},"lens":{"type":"string"},"longitude":{"type":"number"},"make":{"type":"string"},"model":{"type":"string"},"shutterSpeed":{"type":"string"}}},"fileName":{"type":"string"},"fileSize":{"type":"integer"},"height":{"type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"mtime":{"type":"integer"},"rotationQuarters":{"type":"integer"},"width":{"type":"integer"}}}',
+        schema: '{"type":"object","properties":{"albums":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"}}}},"exif":{"type":"object","properties":{"aperture":{"type":"number"},"dateTaken":{"type":"string"},"focalLength":{"type":"number"},"iso":{"type":"integer"},"latitude":{"type":"number"},"lens":{"type":"string"},"longitude":{"type":"number"},"make":{"type":"string"},"model":{"type":"string"},"shutterSpeed":{"type":"string"}}},"fileName":{"type":"string"},"fileSize":{"type":"integer"},"height":{"type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"mtime":{"type":"integer"},"originalPath":{"description":"OriginalPath is set once an edit has been saved over the photo: the\\npath, on the same device, of the file it held before. It downloads\\nthrough GET /files/download, and POST /photos/edit/revert puts it back.","type":"string"},"rotationQuarters":{"type":"integer"},"width":{"type":"integer"}}}',
       ),
       ApiResponse(
         status: '400',

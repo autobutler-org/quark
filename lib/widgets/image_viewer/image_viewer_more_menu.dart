@@ -9,7 +9,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// narrow bar has no room for (#1709); a phone's favorite and info sit in the
 /// row under the photo instead (#4235). The server actions only
 /// exist for a photo on the Quark, which is when [relPath] is set. A HEIC
-/// photo there also offers "Download as JPEG" (#4188).
+/// photo there also offers "Download as JPEG" (#4188), and one an edit was
+/// saved over offers "Download original" and "Revert to original" (#4163).
 ///
 /// [onSlideshow] adds Slideshow, including for a photo only this phone has.
 ///
@@ -31,6 +32,8 @@ class ImageViewerMoreMenu {
     required this.onShare,
     required this.onDelete,
     this.onDownloadAsJpeg,
+    this.onDownloadOriginal,
+    this.onRevertToOriginal,
     this.onSlideshow,
   });
 
@@ -63,6 +66,14 @@ class ImageViewerMoreMenu {
   /// Saves a JPEG copy of a HEIC photo (#4188), or null to leave the entry
   /// out, as for every other format.
   final VoidCallback? onDownloadAsJpeg;
+
+  /// Saves the file the photo held before an edit was saved over it (#4163).
+  /// Null leaves the entry out, as for a photo that was never edited.
+  final VoidCallback? onDownloadOriginal;
+
+  /// Puts the photo back to how it was before its edits (#4163). Null leaves
+  /// the entry out, as for a photo that was never edited.
+  final VoidCallback? onRevertToOriginal;
 
   /// Plays the list this viewer was opened from, starting at the photo on
   /// screen. Null leaves Slideshow out.
@@ -97,6 +108,10 @@ class ImageViewerMoreMenu {
         if (includeBarActions) const QuarkMenuEntry.divider(),
         if (onDownloadAsJpeg != null)
           entry('download_jpeg', 'Download as JPEG', onDownloadAsJpeg),
+        if (onDownloadOriginal != null)
+          entry('download_original', 'Download original', onDownloadOriginal),
+        if (onRevertToOriginal != null)
+          entry('revert', 'Revert to original', onRevertToOriginal),
         if (sourceAlbum != null)
           entry(
             'remove_from_album',
