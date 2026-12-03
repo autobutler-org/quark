@@ -1,9 +1,13 @@
 package v0_photos
 
+// cspell:ignore photoexportutil
+
 import (
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/gin-gonic/gin"
 )
 
 type router struct{}
@@ -16,6 +20,8 @@ func (r *router) Routes() []*serverutil.Route {
 		rotatePhotoRoute,
 		copyPhotoRoute,
 		savePhotoEditRoute,
+		exportPhotosRoute,
+		downloadPhotoExportRoute,
 		revertPhotoEditRoute,
 		exportClipRoute,
 		listDuplicatesRoute,
@@ -143,4 +149,36 @@ type recordBackupUploadsRequest struct {
 type recordBackupUploadsResponse struct {
 	// Recorded is how many of the paths hold a photo the account can read.
 	Recorded int `json:"recorded"`
+}
+
+type exportPhotosRequest struct {
+	Photos  []photoexportutil.Photo `json:"photos" binding:"required"`
+	Options photoexportutil.Options `json:"options"`
+	// Folder is where the exports go. Absent puts each beside its photo.
+	Folder *photoexportutil.Folder `json:"folder"`
+}
+
+type exportPhotosResponse struct {
+	// Serial and RelPath are the new file, for an export of one photo.
+	Serial  string `json:"serial,omitempty"`
+	RelPath string `json:"relPath,omitempty"`
+	// JobID is the photo-file-export job, for an export of several.
+	JobID int64 `json:"jobId,omitempty"`
+}
+
+// firstWriteHeaders sets headers on the response with its first write.
+type firstWriteHeaders struct {
+	c       *gin.Context
+	headers map[string]string
+	sent    bool
+}
+
+func (w *firstWriteHeaders) Write(p []byte) (int, error) {
+	if !w.sent {
+		w.sent = true
+		for k, v := range w.headers {
+			w.c.Header(k, v)
+		}
+	}
+	return w.c.Writer.Write(p)
 }

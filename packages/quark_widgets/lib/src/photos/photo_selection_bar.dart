@@ -28,6 +28,7 @@ import '../theme/quark_tokens.dart';
 ///
 /// Key prefixes: `photo_selection_add_to_album`, `photo_selection_slideshow`,
 /// `photo_selection_favorite`, `photo_selection_download`,
+/// `photo_selection_export`,
 /// `photo_selection_share`, `photo_selection_copy`,
 /// `photo_selection_remove_from_album`, `photo_selection_delete`, and `photo_selection_more` on the More menu.
 ///
@@ -49,6 +50,7 @@ class PhotoSelectionBar extends StatelessWidget {
     this.onSlideshow,
     this.onFavorite,
     this.onDownload,
+    this.onExport,
     this.onShare,
     this.onCopy,
     this.onRemoveFromAlbum,
@@ -82,6 +84,10 @@ class PhotoSelectionBar extends StatelessWidget {
   /// Downloads the selection, which the app saves as one zip. Null leaves
   /// the action out.
   final VoidCallback? onDownload;
+
+  /// Exports the selection as new files of a chosen size, format and
+  /// metadata (#4209). Null leaves the action out.
+  final VoidCallback? onExport;
 
   /// Opens the share sheet for the selection. Null leaves the action out.
   final VoidCallback? onShare;
@@ -136,6 +142,13 @@ class PhotoSelectionBar extends StatelessWidget {
               icon: QuarkIcons.download_outlined,
               label: 'Download',
               onPressed: onDownload,
+            ),
+          if (onExport case final onExport?)
+            (
+              key: 'photo_selection_export',
+              icon: QuarkIcons.photo_size_select_large_outlined,
+              label: 'Export…',
+              onPressed: onExport,
             ),
           if (onShare case final onShare?)
             (

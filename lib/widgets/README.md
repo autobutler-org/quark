@@ -444,7 +444,9 @@ the package `UploadTargetPicker`. Selecting wears the package
 `photos/export/` is the export dialog (#3501): `ExportPhotosController` in
 `lib/controllers/` makes the calls, and the dialog's views are app-side because
 they read that controller and `Errors`; its folder step wraps the package
-`QuarkFolderPicker`.
+`QuarkFolderPicker`. `photos/export/photo_export_sheet.dart` is the export of
+photos as new files (#4209): it composes the package `PhotoExportForm` over
+`PhotoExportController` and reuses the export dialog's folder picker.
 
 Settings is split into tabs (#2350), one widget each under `settings/`:
 `settings_general_tab.dart` (which also carries the left-handed switch, #1812), `settings_account_tab.dart`,

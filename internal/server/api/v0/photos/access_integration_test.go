@@ -1,5 +1,7 @@
 package v0_photos_test
 
+// cspell:ignore photoexportutil
+
 import (
 	"context"
 	"database/sql"
@@ -20,6 +22,8 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -64,7 +68,13 @@ func newPhotoHarness(t *testing.T) photoHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry).WithDatabase(database)
+	// Exporting several photos queues a job (#4209). The queue is not run:
+	// the job's own tests cover what it does.
+	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
+	queue.Register(jobutil.RegisterParams{Kind: photoexportutil.Kind, Handler: photoexportutil.NewHandler(photoexportutil.NewHandlerParams{
+		Database: database, Storage: svc, Registry: registry,
+	})})
+	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry).WithDatabase(database).WithJobQueue(queue)
 	system := accessutil.System
 	principal := &system
 
