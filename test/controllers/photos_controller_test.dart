@@ -26,6 +26,8 @@ wire.PhotoItem _wirePhoto(
   int mtime = 0,
   int? takenAt,
   bool isVideo = false,
+  String? stackId,
+  String? stackKind,
 }) => wire.PhotoItem(
   relPath: isVideo ? 'camera/$i.mp4' : 'camera/$i.jpg',
   fileName: isVideo ? '$i.mp4' : '$i.jpg',
@@ -36,6 +38,8 @@ wire.PhotoItem _wirePhoto(
   takenAt: takenAt,
   isVideo: isVideo,
   duration: isVideo ? const Duration(seconds: 42) : null,
+  stackId: stackId,
+  stackKind: stackKind,
 );
 
 PhotoAlbum _album(int id, String name, {String? smartType, int count = 0}) =>
@@ -144,6 +148,10 @@ class _FakeQuark {
   /// Which listed items are videos (#3428).
   bool Function(int i) videoOf = (_) => false;
 
+  /// The stack id and kind the Quark reports for photo i, null for none
+  /// (#4184).
+  (String, String)? Function(int i) stackOf = (_) => null;
+
   /// Paths whose favorite, download, copy or album removal the Quark
   /// refuses (#4154).
   final Set<String> failing = {};
@@ -248,6 +256,8 @@ class _FakeQuark {
                   mtime: mtimeOf(i),
                   takenAt: takenOf(i),
                   isVideo: videoOf(i),
+                  stackId: stackOf(i)?.$1,
+                  stackKind: stackOf(i)?.$2,
                 ),
             ],
             total: ids.length,
@@ -393,6 +403,9 @@ void main() {
     AppSettings.instance.photoSortField.value = PhotoSortField.added;
     AppSettings.instance.photoSortOrder.value = PhotoSortOrder.desc;
     AppSettings.instance.albumSort.value = AlbumSort.nameAsc;
+    AppSettings.instance.stackPhotos.value = true;
+    AppSettings.instance.unstackedPhotoStacks.value = const {};
+    AppSettings.instance.photoStackPicks.value = const {};
   });
 
   group('refresh', () {
@@ -990,6 +1003,112 @@ void main() {
       expect(video?.url.queryParameters['filePath'], 'camera/1.mp4');
       expect(video?.url.queryParameters['serial'], 'sd1');
       expect(controller.videoAt(index == 0 ? 1 : 0), isNull);
+    });
+  });
+
+  group('stacks (#4184)', () {
+    // 0 alone, 1-3 a burst, 4 and 5 a RAW+JPEG pair, as the Quark sends
+    // them: together, the pick first.
+    Future<PhotosController> loaded() async {
+      final quark = _FakeQuark(total: 6)
+        ..stackOf = (i) => switch (i) {
+          1 || 2 || 3 => ('sd1:camera/1.jpg', 'burst'),
+          4 || 5 => ('sd1:camera/4.jpg', 'raw'),
+          _ => null,
+        };
+      final controller = quark.controller();
+      await controller.refresh();
+      return controller;
+    }
+
+    List<String> names(PhotosController c) => [
+      for (final p in c.photos) p.name,
+    ];
+
+    test('folds each stack into one tile showing its pick, counted', () async {
+      final controller = await loaded();
+
+      expect(names(controller), ['0.jpg', '1.jpg', '4.jpg']);
+      expect(controller.photoCount, 3);
+      final burst = controller.photos[1];
+      expect(burst.stackCount, 3);
+      expect(burst.stackKind, PhotoStackKind.burst);
+      expect(burst.stackExpanded, isFalse);
+      expect(controller.photos[2].stackKind, PhotoStackKind.raw);
+      expect(controller.photos[0].isStack, isFalse);
+      // The counts count photos, not tiles.
+      final quark = controller.categories.firstWhere((c) => c.id == 'quark');
+      expect(quark.count, 6);
+      // The month header covers the three tiles the grid draws.
+      expect(controller.photoSections?.single.count, 3);
+    });
+
+    test('the viewer steps through tiles', () async {
+      final controller = await loaded();
+
+      final (_, name, _, _) = await controller.loadPhotoAt(2);
+      expect(name, '4.jpg');
+    });
+
+    test('opens and folds a stack from any of its tiles', () async {
+      final controller = await loaded();
+      final burstId = controller.photos[1].id;
+
+      controller.toggleStack(burstId);
+      expect(names(controller), ['0.jpg', '1.jpg', '2.jpg', '3.jpg', '4.jpg']);
+      expect(controller.photos[2].stackExpanded, isTrue);
+      expect(controller.photos[2].stackCount, 3);
+
+      controller.toggleStack(controller.photos[3].id);
+      expect(names(controller), ['0.jpg', '1.jpg', '4.jpg']);
+    });
+
+    test('a chosen pick shows on the folded tile', () async {
+      final controller = await loaded();
+      controller.toggleStack(controller.photos[1].id);
+      final third = controller.photos[3].id;
+      expect(controller.stackOf(third)?.isPick, isFalse);
+
+      await controller.choosePick(third);
+
+      expect(names(controller), ['0.jpg', '3.jpg', '4.jpg']);
+      expect(controller.stackOf(third), (
+        count: 3,
+        expanded: false,
+        isPick: true,
+      ));
+    });
+
+    test('unstacking shows the photos separately', () async {
+      final controller = await loaded();
+
+      await controller.unstack(controller.photos[2].id);
+
+      expect(names(controller), ['0.jpg', '1.jpg', '4.jpg', '5.jpg']);
+      expect(controller.stackOf(controller.photos[2].id), isNull);
+    });
+
+    test('with stacking off every photo is its own tile', () async {
+      final controller = await loaded();
+
+      await controller.setStacking(false);
+
+      expect(controller.photoCount, 6);
+      expect(controller.photos.where((p) => p.isStack), isEmpty);
+      expect(AppSettings.instance.stackPhotos.value, isFalse);
+    });
+
+    test('selecting all in a stack selects its folded photos too', () async {
+      final controller = await loaded();
+
+      controller.selectAllInStack(controller.photos[1].id);
+
+      expect(controller.selectionMode, isTrue);
+      expect(controller.selectedIds, {
+        'sd1:camera/1.jpg',
+        'sd1:camera/2.jpg',
+        'sd1:camera/3.jpg',
+      });
     });
   });
 

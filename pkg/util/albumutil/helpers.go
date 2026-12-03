@@ -1,6 +1,7 @@
 package albumutil
 
 import (
+	"context"
 	"database/sql"
 	"path"
 	"sort"
@@ -8,9 +9,11 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 // checkSlash refuses a name containing the album path separator.
@@ -81,4 +84,35 @@ func sortItems(items []db.PhotoAlbumItem, sortBy, order string, takenAt map[int6
 			return items[i].AddedAt.Before(items[j].AddedAt)
 		})
 	}
+}
+
+// stackItems groups result's items into stacks, as the library does, and
+// moves each stack's members together (#4184). Only the album's own items
+// are grouped: an album holding two frames of a burst shows a stack of two.
+func stackItems(ctx context.Context, queries db.Querier, result *ListItemsResult) error {
+	stored, err := photoutil.StackSignals(photoutil.StackSignalsParams{Ctx: ctx, Queries: queries})
+	if err != nil {
+		return err
+	}
+	key := func(item db.PhotoAlbumItem) photoutil.DuplicatePhoto {
+		return photoutil.DuplicatePhoto{DeviceSerial: item.DeviceSerial, RelPath: accessutil.Canonical(item.RelPath)}
+	}
+	var members []photoutil.StackMember
+	for _, item := range result.Items {
+		if strings.HasPrefix(vfs.MimeTypeForName(item.RelPath), "video/") {
+			continue
+		}
+		member := stored.Signals[key(item)]
+		member.Photo = key(item)
+		members = append(members, member)
+	}
+	stacks := photoutil.GroupStacks(photoutil.GroupStacksParams{Members: members}).Stacks
+	result.Stacks = map[int64]photoutil.StackInfo{}
+	for _, item := range result.Items {
+		if info, ok := stacks[key(item)]; ok {
+			result.Stacks[item.ID] = info
+		}
+	}
+	result.Items = photoutil.OrderStacks(result.Items, key, stacks)
+	return nil
 }

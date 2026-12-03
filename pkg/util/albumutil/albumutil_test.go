@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -293,5 +294,43 @@ func TestAlbumsPerAccount(t *testing.T) {
 	}
 	if _, err := albumutil.MoveAlbum(ctx, albumutil.MoveAlbumParams{Queries: q, UserID: other.ID, ID: mine.ID}); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("moving another account's album: error = %v, want sql.ErrNoRows", err)
+	}
+}
+
+// TestListItems_Stacks: an album holding two frames of a burst, with a third
+// frame left in the library, shows them as a stack of two, and a RAW+JPEG
+// pair as a pair (#4184).
+func TestListItems_Stacks(t *testing.T) {
+	q, owner := newOwnedQueries(t)
+	ctx := context.Background()
+	album := create(t, q, owner, "Bursts", sql.NullInt64{})
+	start := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	for i, name := range []string{"b1.jpg", "b2.jpg", "b3.jpg"} {
+		if err := q.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{
+			DeviceSerial: "dev", RelPath: name, Dhash: sql.NullString{String: "a5c3f00f5a3c0ff0", Valid: true},
+			TakenAt: sql.NullTime{Time: start.Add(time.Duration(i) * time.Second), Valid: true}, TakenChecked: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"b1.jpg", "other.jpg", "b2.jpg", "A.JPG", "A.CR2"} {
+		if _, err := q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{AlbumID: album.ID, DeviceSerial: "dev", RelPath: name}); err != nil {
+			t.Fatalf("AddPhotoToAlbum(%q): %v", name, err)
+		}
+	}
+
+	result, err := albumutil.ListItems(ctx, albumutil.ListItemsParams{
+		Queries: q, Access: fullAccess(t), AlbumID: album.ID, Sort: photoutil.SortName, Order: photoutil.OrderAsc, Stacks: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, item := range result.Items {
+		got = append(got, item.RelPath+"/"+result.Stacks[item.ID].Kind)
+	}
+	want := []string{"A.JPG/raw", "A.CR2/raw", "b1.jpg/burst", "b2.jpg/burst", "other.jpg/"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("listed %v, want %v", got, want)
 	}
 }

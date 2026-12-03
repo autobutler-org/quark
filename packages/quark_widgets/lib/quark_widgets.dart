@@ -234,6 +234,7 @@ export 'src/photos/photo_timeline_scrubber.dart';
 export 'src/photos/photo_viewer_action_bar.dart';
 export 'src/photos/photo_years_view.dart';
 export 'src/photos/photo_zoom_view.dart';
+export 'src/photos/stack_badge.dart';
 export 'src/photos/video_badge.dart';
 export 'src/settings/discovered_quark_list.dart';
 export 'src/settings/feature_flag_tile.dart';

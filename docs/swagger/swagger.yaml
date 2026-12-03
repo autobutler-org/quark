@@ -2070,6 +2070,14 @@ definitions:
         type: integer
       relPath:
         type: string
+      stackId:
+        description: |-
+          StackID names the RAW+JPEG pair or burst among the album's items the
+          photo belongs to, sent under stacks=true (#4184).
+        type: string
+      stackKind:
+        description: StackKind is raw or burst, beside StackID.
+        type: string
       takenAt:
         description: |-
           TakenAt is the photo's EXIF capture date, sent under sort=taken when
@@ -3203,6 +3211,15 @@ definitions:
         type: string
       size:
         type: integer
+      stackId:
+        description: |-
+          StackID names the RAW+JPEG pair or burst the photo belongs to, set
+          under Stacks for a photo in one (#4184). A stack's members arrive
+          together, its pick first, so a client draws the run as one tile.
+        type: string
+      stackKind:
+        description: StackKind is StackKindRaw or StackKindBurst, beside StackID.
+        type: string
       takenAt:
         description: |-
           TakenAt is the EXIF capture date in Unix seconds, set under SortTaken
@@ -5456,6 +5473,11 @@ paths:
         in: query
         name: order
         type: string
+      - description: Mark the RAW+JPEG pairs and bursts among the album's items and
+          list each one's members together (default false)
+        in: query
+        name: stacks
+        type: boolean
       produces:
       - application/json
       responses:
@@ -10960,7 +10982,9 @@ paths:
         the library and its search; collection=archived lists their archive instead,
         and collection=private their private collection, which answers 403 until POST
         /photos/private/unlock opens it. Another account's marks change nothing in
-        this listing.
+        this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId
+        and stackKind (raw or burst), and its members arrive together, the pick first;
+        total still counts every photo.
       parameters:
       - description: Pagination offset (default 0)
         in: query
@@ -10998,6 +11022,11 @@ paths:
         in: query
         name: collection
         type: string
+      - description: Mark RAW+JPEG pairs and bursts and list each one's members together
+          (default false)
+        in: query
+        name: stacks
+        type: boolean
       produces:
       - application/json
       responses:

@@ -95,6 +95,7 @@ class PhotoGrid extends StatefulWidget {
     required this.onLongPress,
     this.onDoubleTap,
     this.onMenu,
+    this.onStackTap,
     this.onRangeSelect,
     this.onDragSelectStart,
     this.onDragSelectUpdate,
@@ -137,6 +138,10 @@ class PhotoGrid extends StatefulWidget {
   /// Offered on remote photos outside [selectionMode] only. Null gives the
   /// tiles no menu.
   final void Function(int index, Offset globalPosition)? onMenu;
+
+  /// Called with the index of a stack whose badge was tapped, to open or fold
+  /// it (#4184). Null leaves the badges drawn but not tappable.
+  final ValueChanged<int>? onStackTap;
 
   /// Called with the index of a tile clicked or tapped with Shift held,
   /// instead of [onTap]. Null leaves a shift-click a plain [onTap].
@@ -217,6 +222,7 @@ class PhotoGridState extends State<PhotoGrid> {
       :isLoadingMore,
       :onDoubleTap,
       :onMenu,
+      :onStackTap,
       :onRangeSelect,
       :sections,
     ) = widget;
@@ -290,6 +296,9 @@ class PhotoGridState extends State<PhotoGrid> {
               ? (position) => onMenu(index, position)
               : null,
           longPressOpensMenu: longPressOpensMenu,
+          onStackTap: onStackTap != null && photo.isStack
+              ? () => onStackTap(index)
+              : null,
         ),
       );
     }

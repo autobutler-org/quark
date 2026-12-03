@@ -63,6 +63,14 @@ class PhotoItem {
   /// whose container the Quark cannot read.
   final Duration? duration;
 
+  /// The RAW+JPEG pair or burst the photo belongs to, null for none (#4184).
+  /// A stack's photos arrive one after another, its pick first, and the grid
+  /// folds the run into one tile.
+  final String? stackId;
+
+  /// `raw` or `burst`, beside [stackId].
+  final String? stackKind;
+
   const PhotoItem({
     required this.relPath,
     required this.fileName,
@@ -74,6 +82,8 @@ class PhotoItem {
     this.rotationQuarters = 0,
     this.isVideo = false,
     this.duration,
+    this.stackId,
+    this.stackKind,
   });
 
   factory PhotoItem.fromJson(Map<String, dynamic> json) {
@@ -91,6 +101,8 @@ class PhotoItem {
         final int ms when ms > 0 => Duration(milliseconds: ms),
         _ => null,
       },
+      stackId: json['stackId'] as String?,
+      stackKind: json['stackKind'] as String?,
     );
   }
 }

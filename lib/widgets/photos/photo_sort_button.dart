@@ -8,9 +8,13 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// rather than two separate bar widgets that overflow the actions row on a
 /// phone.
 ///
+/// Given [onStackingChanged], the menu ends with a check row, "Stack bursts
+/// and RAW+JPEG", that folds them into one tile or shows every photo (#4184):
+/// how the grid shows the library, beside how it orders it.
+///
 /// Key prefixes: `photos_sort` on the button, `photos_sort_option_<id>` on
 /// each menu row (`taken_desc`, `taken_asc`, `added_desc`, `added_asc`,
-/// `name_asc`, `name_desc`).
+/// `name_asc`, `name_desc`), and `photos_sort_stacks` on the stacking row.
 class PhotoSortButton extends StatelessWidget {
   /// Creates the sort button showing [sortField]/[sortOrder] as the current
   /// choice, calling [onChanged] with the option the user picks.
@@ -18,6 +22,8 @@ class PhotoSortButton extends StatelessWidget {
     required this.sortField,
     required this.sortOrder,
     required this.onChanged,
+    this.stacking = false,
+    this.onStackingChanged,
     super.key,
   });
 
@@ -29,6 +35,13 @@ class PhotoSortButton extends StatelessWidget {
 
   /// Called with the field and order the user chose from the menu.
   final void Function(PhotoSortField field, PhotoSortOrder order) onChanged;
+
+  /// Whether the grid folds bursts and RAW+JPEG pairs into one tile, which
+  /// checks the stacking row.
+  final bool stacking;
+
+  /// Called with the stacking the user switched to. Null leaves the row out.
+  final ValueChanged<bool>? onStackingChanged;
 
   static const _options = [
     (
@@ -87,6 +100,20 @@ class PhotoSortButton extends StatelessWidget {
               label: Text(option.label),
             ),
           ),
+        if (onStackingChanged case final onStackingChanged?) ...[
+          const Divider(height: 1),
+          MenuItemButton(
+            key: const ValueKey('photos_sort_stacks'),
+            onPressed: () => onStackingChanged(!stacking),
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.photo_stack),
+              trailing: stacking
+                  ? Icon(QuarkIcons.check, color: tokens.primary)
+                  : null,
+              label: const Text('Stack bursts and RAW+JPEG'),
+            ),
+          ),
+        ],
       ],
       builder: (context, controller, _) => QuarkBarIconButton(
         key: const ValueKey('photos_sort'),

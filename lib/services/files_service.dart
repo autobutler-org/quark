@@ -230,6 +230,9 @@ class FilesService with AuthenticatedService {
       'sort=$sort',
       'order=$order',
       'includeVideos=true',
+      // Always asked for: whether the grid folds them is a setting on this
+      // device, which the stack ids leave to the client (#4184).
+      'stacks=true',
     ];
     final serialValue = serial?.trim() ?? '';
     if (serialValue.isNotEmpty) {
