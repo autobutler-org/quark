@@ -41,6 +41,7 @@ import 'package:quark/widgets/image_viewer/projected_photo.dart';
 import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/image_viewer/video_page_card.dart';
 import 'package:quark/pages/photo_adjust_page.dart';
+import 'package:quark/pages/photo_geometry_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
@@ -952,17 +953,28 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
-  /// Opens the light and color editor on the photo showing (#4204). A save
-  /// over the photo shows the edited photo in its place; a copy says where
-  /// it went.
-  Future<void> _adjust() async {
+  /// Opens the light and color editor on the photo showing (#4204).
+  Future<void> _adjust() => _openEditor(
+    (relPath, serial) => PhotoAdjustPage(relPath: relPath, serial: serial),
+  );
+
+  /// Opens the perspective and lens editor on the photo showing (#4206).
+  Future<void> _editGeometry() => _openEditor(
+    (relPath, serial) => PhotoGeometryPage(relPath: relPath, serial: serial),
+  );
+
+  /// Opens the editor [editor] builds on the photo showing. A save over the
+  /// photo shows the edited photo in its place; a copy says where it went.
+  Future<void> _openEditor(
+    Widget Function(String relPath, String? serial) editor,
+  ) async {
     final relPath = _currentRelPath;
     if (relPath == null) return;
     final serial = _currentSerial;
     final saved = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => PhotoAdjustPage(relPath: relPath, serial: serial),
+        builder: (_) => editor(relPath, serial),
       ),
     );
     if (saved == null || !mounted) return;
@@ -1307,6 +1319,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onRevertToOriginal: isEdited ? _revertToOriginal : null,
       onExportClip: (metadata?.canExportClip ?? false) ? _exportClip : null,
       onAdjust: _currentVideo == null ? _adjust : null,
+      onFixGeometry: _currentVideo == null ? _editGeometry : null,
       onSlideshow: widget.onSlideshow == null
           ? null
           : () => widget.onSlideshow!(_currentIndex),

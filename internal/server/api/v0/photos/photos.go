@@ -4,9 +4,10 @@
 // a copy into the one kept,
 // the space photos and videos take per drive and, for an admin, per account, which content hashes the account
 // already holds, rotating or copying a photo, finishing an edit: saving it over the photo or as a copy,
-// adjusting its light and color on the Quark first and previewing that adjustment, and reverting a photo to
-// its original, exporting the companion clip of a paired photo, the backup record under
-// /photos/backup-devices: which devices the account copies photos from and what each has on the Quark, and
+// adjusting its light and color or correcting its perspective and lens on the Quark first and previewing
+// either, and reverting a photo to its original, exporting the companion clip of a paired photo, the backup
+// record under /photos/backup-devices: which devices the account copies photos from and what each has on the
+// Quark, and
 // each account's archive and private collection (#3499): marking photos, and unlocking or locking the private
 // collection on a session. The library index status and pausing or resuming the pass behind it,
 // GET /photos/index-status and POST /photos/index/pause and /photos/index/resume, are admin-only.

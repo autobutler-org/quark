@@ -1,5 +1,6 @@
-/// Tuning for the light and color editor (#4204).
-abstract final class PhotoAdjustConfig {
+/// Tuning for the editors whose preview the Quark draws: light and color
+/// (#4204) and perspective and lens (#4206).
+abstract final class PhotoEditConfig {
   /// How long the sliders rest before the editor asks the Quark for a new
   /// preview. Each preview decodes the whole photo on the Quark, so a drag
   /// asks for one when it pauses rather than at every step.

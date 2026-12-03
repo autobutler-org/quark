@@ -1467,3 +1467,42 @@ and some photos deleted from Photos or Files.
   is a favorite. Nothing reads what the picture shows. **Documents** gathers files named `Scan_…`, `Scan …` or
   `CamScanner…` and folders named `Documents`, `Scans` or `Receipts`.
 - A collection takes no photos by hand and no sub-albums, and Export leaves it out; convert it to do either.
+
+---
+
+### JN-PH-054: Straighten a photo's perspective and lens
+
+**Preconditions:** JN-PH-001, with a JPEG or PNG photo of a building taken looking up, so its sides lean in toward
+the top, or one taken with a wide lens that bows straight lines out.
+
+**Steps:**
+
+1. Open the photo and choose **More** › **Fix perspective and lens**.
+2. On **Perspective**, drag **Vertical** right until the building's sides stand straight.
+3. Or choose **Corners** and drag the four corners onto lines that should be straight, such as the edges of a wall or
+   a sign.
+4. On **Lens**, drag **Distortion** until lines near the edges stop bowing, and **Dark corners** to lift corners the
+   lens left dark.
+5. Turn on **Crop empty edges**.
+6. Choose **Save**, or **Save as copy**.
+
+**Expected result:**
+
+- A moment after a slider or a corner rests, the photo on screen updates to what Save writes, with a small loader
+  in its corner while the Quark draws it.
+- On **Corners** the photo shows with only its lens corrections and the four corners over it; the perspective
+  shows again on the other tools.
+- With **Crop empty edges** on, no empty area shows at the edges; the photo keeps its proportions.
+- **Save** shows the corrected photo in the viewer at once and everywhere else, in the same albums and still a
+  favorite. **More** › **Revert to original** then puts back the photo exactly as it was.
+- **Save as copy** says where the copy went, `<name> (edited)` beside the photo. The photo itself is unchanged.
+- A JPEG keeps its date taken, camera details and orientation.
+
+**Notes:**
+
+- Cancel with changes asks **Discard your changes?** first.
+- The Quark draws the preview and the saved photo with the same mapping (`docs/architecture/photo-edits.md`), so
+  they match. Each preview decodes the whole photo on the Quark, so a large photo can take a second or two to update.
+- Any other format, such as WebP, offers only **Save as copy**, which is written as a JPEG. A HEIC or a camera RAW
+  photo cannot be corrected yet and says it could not load the photo.
+- The lens corrections are by hand. Correcting automatically from the lens the photo names is not in yet.

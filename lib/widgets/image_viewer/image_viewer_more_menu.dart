@@ -15,7 +15,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// A photo whose Download can lose its location offers the other location
 /// choice for one download, [locationDownload] (#4496).
 /// A photo on the Quark offers "Adjust light and color" through [onAdjust]
-/// (#4204).
+/// (#4204) and "Fix perspective and lens" through [onFixGeometry] (#4206).
 ///
 /// A photo paired with a short clip also offers "Export clip…" through
 /// [onExportClip] (#3571).
@@ -47,6 +47,7 @@ class ImageViewerMoreMenu {
     this.onRevertToOriginal,
     this.onExportClip,
     this.onAdjust,
+    this.onFixGeometry,
     this.onSlideshow,
     this.onSaveToPhone,
   });
@@ -103,6 +104,10 @@ class ImageViewerMoreMenu {
   /// entry out, as for a video.
   final VoidCallback? onAdjust;
 
+  /// Opens the perspective and lens editor on the photo (#4206). Null
+  /// leaves the entry out, as for a video.
+  final VoidCallback? onFixGeometry;
+
   /// Plays the list this viewer was opened from, starting at the photo on
   /// screen. Null leaves Slideshow out.
   final VoidCallback? onSlideshow;
@@ -144,6 +149,8 @@ class ImageViewerMoreMenu {
           entry('save_to_phone', 'Save to phone', onSaveToPhone),
         if (onAdjust != null)
           entry('adjust', 'Adjust light and color', onAdjust),
+        if (onFixGeometry != null)
+          entry('geometry', 'Fix perspective and lens', onFixGeometry),
         if (otherFormatDownload != null)
           entry(
             'download_other_format',
