@@ -42,6 +42,10 @@ enum FileMenuAction {
 
   /// Imports a PowerPoint file as a presentation and opens it (#1171).
   openAsPresentation,
+
+  /// Saves every photo in a phone backup folder into this phone's photo
+  /// library (#4167).
+  restoreToPhone,
 }
 
 enum SortDirection { asc, desc }
@@ -143,6 +147,7 @@ class FileBrowserView extends StatefulWidget {
     FileMenuAction.extractHere,
     FileMenuAction.convertVideo,
     FileMenuAction.openAsPresentation,
+    FileMenuAction.restoreToPhone,
     FileMenuAction.navigateToFolder,
   };
 

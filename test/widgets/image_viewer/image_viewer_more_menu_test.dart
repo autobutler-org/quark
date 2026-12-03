@@ -12,6 +12,7 @@ void main() {
     String? copyUnavailableReason,
     VoidCallback? onDownloadAsJpeg,
     VoidCallback? onExportClip,
+    VoidCallback? onSaveToPhone,
   }) => ImageViewerMoreMenu(
     includeBarActions: false,
     relPath: relPath,
@@ -27,6 +28,7 @@ void main() {
     onDelete: () {},
     onDownloadAsJpeg: onDownloadAsJpeg,
     onExportClip: onExportClip,
+    onSaveToPhone: onSaveToPhone,
   );
 
   QuarkMenuEntry entryOf(ImageViewerMoreMenu m, String id) =>
@@ -54,6 +56,25 @@ void main() {
 
     expect(entryOf(m, 'copy').onSelected, isNull);
     expect(entryOf(m, 'duplicate').onSelected, isNotNull);
+  });
+
+  test('offers Save to phone only where the app passes it (#4167)', () {
+    final events = <String>[];
+    final m = menu(events: events, onSaveToPhone: () => events.add('save'));
+
+    final save = entryOf(m, 'save_to_phone');
+    expect(save.label, 'Save to phone');
+    save.onSelected!();
+    expect(events, ['save']);
+
+    expect(
+      menu(events: events).entries.map((e) => e.key),
+      isNot(contains(const ValueKey('image_viewer_more_save_to_phone'))),
+    );
+    expect(
+      menu(events: events, relPath: null, onSaveToPhone: () {}).entries,
+      isEmpty,
+    );
   });
 
   test('a device photo has neither', () {

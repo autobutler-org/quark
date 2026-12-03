@@ -310,6 +310,22 @@ abstract final class Errors {
       "Quark isn't allowed to add to your photos, so this was saved as a file "
       'instead. You can allow it in Settings.';
 
+  /// Save to phone (#4167) was refused permission to add to the photo
+  /// library, so nothing was saved.
+  static const String photoLibraryAddDenied =
+      "Quark isn't allowed to add to your photos, so nothing was saved. You "
+      'can allow it in Settings.';
+
+  /// A file Save to phone met that the phone's photo library does not take,
+  /// such as a camera RAW format Apple Photos refuses.
+  static const String photoLibraryRefusesKind =
+      "Your phone's photo library doesn't take this kind of file. Download it "
+      'instead.';
+
+  /// Why one file of a Save to phone run was not saved (#4167).
+  static String saveToPhone(Object? error) =>
+      message(error, 'save it to this phone');
+
   /// Files dropped onto the Photos page that are not images. The page leaves
   /// them out rather than filling the library with them (#2214).
   static String notPhotos(int count) => count == 1

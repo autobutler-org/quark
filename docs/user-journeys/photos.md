@@ -953,3 +953,45 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
   says the clip could not be exported.
 - Choosing a different frame of the clip as the still is #4159, and video held inside a single photo file is #3502;
   neither is here. Nothing exports the clip as an animated image yet.
+
+### JN-PH-036: Put photos from the Quark back on this phone
+
+**Preconditions:** Running on iOS or Android, logged in (JN-AUTH-002), Demo mode off, with photos on the Quark: in
+the library (JN-PH-001), in an album (JN-PH-012), or in a `Phone backup` folder another phone filled (JN-PH-032).
+
+**Steps:**
+
+1. Open a photo, tap **More options**, and choose **Save to phone**.
+2. Select several photos (JN-PH-027) and choose **Save to phone** in the selection bar.
+3. Open an album's menu and choose **Restore to this phone**.
+4. In Files, open the account's home, open the menu of `Phone backup` or a folder inside it, and choose **Restore to
+   this phone**.
+5. Start a long restore and tap **Cancel**.
+
+**Expected result:**
+
+- The first time, the phone asks for access to Photos. On iOS, when Quark was not given full access, it asks only
+  to add photos. Declining saves nothing and the dialog says how to allow it in Settings.
+- A dialog shows how many photos have been tried, how many were saved and how many were already on the phone,
+  with a progress bar. It cannot be closed while the run is going, only canceled.
+- Each photo or video lands in Apple Photos or the Android gallery as the original file, on its original date: the
+  EXIF stays in the file, and the photo's date in the library is its capture date.
+- An iPhone Live Photo stored on the Quark as its still and its `.MOV` under the same name goes back as one Live
+  Photo on iOS. Android, which has no Live Photos, gets the still and the video.
+- A photo the phone already has is skipped and counted, not saved twice. Each file of a selection is saved once.
+- Step 5 stops once the photos being saved are done; the dialog says how many were saved before stopping.
+- When it finishes, the dialog says how many were saved and lists each photo that wasn't, with why: a format the
+  photo library does not take (a camera RAW file Apple Photos refuses, say), or the Quark out of reach.
+- Nothing is deleted, on the phone or the Quark.
+
+**Notes:**
+
+- At most two files download at a time, each streamed to a temporary file that is removed once the photo library
+  has it.
+- On the phone that made a backup, a photo is recognized from the backup's own record, by where it was uploaded
+  and by its SHA-256. Anywhere else, a photo in the library taken at the same moment with the same size in bytes
+  counts as already there. With add-only access the app cannot look at the library, so nothing is skipped that
+  way.
+- The web has no **Save to phone** or **Restore to this phone**: **Download** is there instead.
+- The run lives in its dialog: closing the app stops it. Starting it again skips what was saved, as long as Quark
+  may look at the library or the phone made the backup.

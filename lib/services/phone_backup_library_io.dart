@@ -1,11 +1,10 @@
 import 'dart:io';
-import 'dart:isolate';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/services/phone_gallery_io.dart' show sha256OfFile;
 import 'package:quark/services/upload_chunk_source_io.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 
@@ -144,15 +143,9 @@ Future<PhoneBackupFile?> _open(
     part: part,
     name: title.isEmpty ? path.split(Platform.pathSeparator).last : title,
     source: source,
-    hash: () => _sha256Of(path),
+    hash: () => sha256OfFile(path),
   );
 }
-
-/// Streams the file at [path] through SHA-256 on another isolate, so hashing
-/// a long video neither holds it in memory nor stalls the screen.
-Future<String> _sha256Of(String path) => Isolate.run(
-  () async => (await sha256.bind(File(path).openRead()).first).toString(),
-);
 
 /// Deletes those of [paths] that are copies the photo plugin exported into
 /// the app's own temporary folders. A path anywhere else is the photo

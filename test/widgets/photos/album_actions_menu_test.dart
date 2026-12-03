@@ -18,6 +18,7 @@ void main() {
   final delete = find.byKey(const ValueKey('album_action_delete'));
   final export = find.byKey(const ValueKey('album_action_export'));
   final keep = find.byKey(const ValueKey('album_action_keep_on_phone'));
+  final restore = find.byKey(const ValueKey('album_action_restore_to_phone'));
 
   /// A tile wired the way the photos page wires a user album.
   Future<void> pumpTile(
@@ -26,6 +27,7 @@ void main() {
     required List<String> events,
     bool canKeep = false,
     bool isKept = false,
+    bool canRestore = false,
   }) async {
     setViewport(tester, size);
 
@@ -48,6 +50,9 @@ void main() {
                     onCreateSubAlbum: () => events.add('sub'),
                     onDelete: () => events.add('delete'),
                     onExport: () => events.add('export'),
+                    onRestoreToPhone: canRestore
+                        ? () => events.add('restore')
+                        : null,
                     onKeepOnPhone: canKeep ? () => events.add('keep') : null,
                     isKeptOnPhone: isKept,
                   ).showAt(context, position),
@@ -192,6 +197,33 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Stop keeping on this phone'), findsOneWidget);
+    });
+  });
+
+  group('restore to this phone (#4167)', () {
+    testWidgets('the entry is left out without a handler', (tester) async {
+      await pumpTile(tester, size: narrowViewport, events: []);
+      await tester.tap(find.byKey(const ValueKey('album_menu_7')));
+      await tester.pumpAndSettle();
+
+      expect(restore, findsNothing);
+    });
+
+    testWidgets('it runs the restore', (tester) async {
+      final events = <String>[];
+      await pumpTile(
+        tester,
+        size: narrowViewport,
+        events: events,
+        canRestore: true,
+      );
+      await tester.tap(find.byKey(const ValueKey('album_menu_7')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Restore to this phone'), findsOneWidget);
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+      expect(events, ['restore']);
     });
   });
 }

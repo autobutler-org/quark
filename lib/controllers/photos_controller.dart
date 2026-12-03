@@ -13,6 +13,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/models/save_to_phone.dart';
 import 'package:quark/controllers/slideshow_controller.dart';
 import 'package:quark/models/slideshow_photo.dart';
 import 'package:quark/services/album_service.dart';
@@ -1913,6 +1914,18 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     await pool.drain();
     return (failed: failed, error: error);
   }
+
+  /// The selected photos on the Quark, for Save to phone (#4167). A photo
+  /// only this phone has is left out: the phone has it already.
+  List<SaveToPhoneItem> selectedSaveToPhoneItems() => [
+    for (final photo in _selectedPhotos())
+      if (photo.relPath case final relPath?)
+        SaveToPhoneItem(
+          serial: photo.serial ?? '',
+          path: relPath,
+          takenAt: photo.takenDate,
+        ),
+  ];
 
   /// The selected photos, each once, wherever the grid found them.
   List<_Photo> _selectedPhotos() {

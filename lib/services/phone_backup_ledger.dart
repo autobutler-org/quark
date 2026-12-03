@@ -15,6 +15,9 @@ abstract class PhoneBackupLedger {
   /// never been backed up.
   PhoneBackupLedgerEntry? entry(String assetId, String part);
 
+  /// Every entry, one per asset and part.
+  Iterable<PhoneBackupLedgerEntry> get all;
+
   /// Keeps [entry], replacing the one for the same asset and part.
   Future<void> record(PhoneBackupLedgerEntry entry);
 }
@@ -28,6 +31,9 @@ class InMemoryPhoneBackupLedger implements PhoneBackupLedger {
   @override
   PhoneBackupLedgerEntry? entry(String assetId, String part) =>
       entries[(assetId, part)];
+
+  @override
+  Iterable<PhoneBackupLedgerEntry> get all => entries.values;
 
   @override
   Future<void> record(PhoneBackupLedgerEntry entry) async {
