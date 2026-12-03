@@ -164,6 +164,10 @@ void main() {
       text(PhoneBackupPhase.waitingForWifi),
       'Phone backup is waiting for Wi-Fi',
     );
+    expect(
+      text(PhoneBackupPhase.waitingForCharger),
+      'Phone backup is waiting for a charger',
+    );
     expect(text(PhoneBackupPhase.finished), 'Backed up just now');
     expect(
       text(PhoneBackupPhase.finished, now: at.add(const Duration(minutes: 5))),
@@ -175,5 +179,15 @@ void main() {
     );
     expect(PhoneBackupText.count(1234567), '1,234,567');
     expect(PhoneBackupText.count(999), '999');
+    expect(
+      PhoneBackupText.notification(
+        const PhoneBackupStatus(
+          phase: PhoneBackupPhase.running,
+          total: 3400,
+          backedUp: 120,
+        ),
+      ),
+      'Backing up 120 of 3,400 to your Quark',
+    );
   });
 }

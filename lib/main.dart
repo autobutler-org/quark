@@ -22,6 +22,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/download_notices.dart';
+import 'package:quark/services/phone_backup_background.dart';
 import 'package:quark/services/local_trust_overrides_stub.dart'
     if (dart.library.io) 'package:quark/services/local_trust_overrides_io.dart';
 import 'package:quark/services/video_playback_backend.dart';
@@ -39,6 +40,13 @@ import 'package:quark/probe_bootstrap.dart';
 
 /// Runs the app with every uncaught error recorded in the app log on this device's own disk (#1822).
 void main() => AppLog.instance.guard(_run);
+
+/// Where Android wakes the app to back up the phone's photos while it is
+/// closed (#4165): `PhoneBackupWorker.kt` starts a headless engine here
+/// instead of at [main], and no page is ever shown.
+@pragma('vm:entry-point')
+void phoneBackupBackgroundMain() =>
+    AppLog.instance.guard(PhoneBackupBackground.main);
 
 /// Loads the saved settings, trusts the local Quark's self-signed certificate, starts the jobs and notifications
 /// watchers, and runs the app, holding its first frame until the router has a page to show.

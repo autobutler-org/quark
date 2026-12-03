@@ -28,6 +28,9 @@ void main() {
   final wifiOnly = find.byKey(
     const ValueKey('settings_phone_backup_wifi_only'),
   );
+  final chargingOnly = find.byKey(
+    const ValueKey('settings_phone_backup_charging_only'),
+  );
   final changeAccess = find.byKey(
     const ValueKey('settings_phone_backup_change_access'),
   );
@@ -103,6 +106,7 @@ void main() {
     expect(device, findsNothing);
     expect(name, findsNothing);
     expect(wifiOnly, findsNothing);
+    expect(chargingOnly, findsNothing);
   });
 
   testBothViewports('turning it on shows the device, the name and Wi-Fi only', (
@@ -124,6 +128,7 @@ void main() {
     );
     expect(tester.widget<TextField>(name).controller!.text, 'Pixel 8');
     expect(isOn(tester, wifiOnly), isTrue);
+    expect(isOn(tester, chargingOnly), isFalse);
     expect(find.text(PhoneBackupText.limitedAccess), findsNothing);
   });
 
@@ -157,7 +162,9 @@ void main() {
     expect(device, findsNothing);
   });
 
-  testBothViewports('saves the name and the Wi-Fi switch', (tester) async {
+  testBothViewports('saves the name, the Wi-Fi and the charging switches', (
+    tester,
+  ) async {
     await tester.tap(
       find.descendant(of: enabled, matching: find.byType(Switch)),
     );
@@ -174,6 +181,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(settings.wifiOnly, isFalse);
+
+    await tester.ensureVisible(chargingOnly);
+    await tester.tap(
+      find.descendant(of: chargingOnly, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+    expect(settings.chargingOnly, isTrue);
+    expect(isOn(tester, chargingOnly), isTrue);
   });
 
   testBothViewports('says so when the storage devices cannot be listed', (

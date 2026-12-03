@@ -12,6 +12,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/services/phone_backup_library.dart';
+import 'package:quark/services/phone_backup_platform.dart';
 import 'package:quark/services/phone_backup_prefs.dart';
 import 'package:quark/services/photo_hashes_service.dart';
 import 'package:quark/services/resumable_upload_service.dart';
@@ -44,8 +45,8 @@ typedef PhoneBackupDevicePicker =
       String? notice,
     );
 
-/// Backs up the phone's photo library to the Quark while the app is open
-/// (#4162), and holds the Phone backup settings.
+/// Backs up the phone's photo library to the Quark (#4162), and holds the
+/// Phone backup settings.
 ///
 /// A run lists every photo and video, skips the ones the ledger says the
 /// Quark holds, hashes the rest, asks the Quark which hashes it already
@@ -54,8 +55,10 @@ typedef PhoneBackupDevicePicker =
 /// Nothing is ever deleted, on the phone or the Quark.
 ///
 /// [start] runs it when the app opens and each time it returns to the
-/// foreground. Every platform and service call is a constructor parameter,
-/// so a test passes fakes.
+/// foreground. On Android a background wake (#4165) runs a controller of its
+/// own in another engine; [load] tells Android when to wake one, and a
+/// process-wide lock keeps the two runs from overlapping. Every platform and
+/// service call is a constructor parameter, so a test passes fakes.
 class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Creates a controller. The defaults are the real phone and the real
   /// Quark.
@@ -72,6 +75,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     Future<PhoneBackupOpened> Function(PhoneBackupAsset asset) openAsset =
         PhoneBackupLibrary.open,
     Future<bool> Function() isOnWifi = phoneIsOnWifi,
+    Future<bool> Function() isCharging = phoneIsCharging,
     Future<String> Function() deviceModel = phoneModel,
     Future<List<StorageDevice>> Function() listDevices = listDevicesFresh,
     Future<String?> Function({
@@ -91,6 +95,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         PhoneBackupPrefs.saveSettings,
     PhoneBackupAccount? Function() account = signedInAccount,
     bool Function() isSupported = runsOnPhone,
+    Future<bool> Function() tryLock = PhoneBackupPlatform.tryLock,
+    Future<void> Function() unlock = PhoneBackupPlatform.unlock,
+    Future<void> Function(PhoneBackupSettings? settings) schedule =
+        PhoneBackupPlatform.schedule,
+    Future<void> Function() requestNotifications =
+        PhoneBackupPlatform.requestNotifications,
     DateTime Function() now = DateTime.now,
     int chunkSizeBytes = UploadConfig.chunkSizeBytes,
     Duration chunkRetryBackoff = UploadConfig.chunkRetryBackoff,
@@ -101,6 +111,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _listAssets = listAssets,
        _openAsset = openAsset,
        _isOnWifi = isOnWifi,
+       _isCharging = isCharging,
        _deviceModel = deviceModel,
        _listDevices = listDevices,
        _resolveSerial = resolveSerial,
@@ -110,6 +121,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _saveSettings = saveSettings,
        _account = account,
        _isSupported = isSupported,
+       _tryLock = tryLock,
+       _unlock = unlock,
+       _schedule = schedule,
+       _requestNotifications = requestNotifications,
        _now = now,
        _chunkSizeBytes = chunkSizeBytes,
        _chunkRetryBackoff = chunkRetryBackoff;
@@ -146,6 +161,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   final Future<List<PhoneBackupAsset>> Function() _listAssets;
   final Future<PhoneBackupOpened> Function(PhoneBackupAsset asset) _openAsset;
   final Future<bool> Function() _isOnWifi;
+  final Future<bool> Function() _isCharging;
   final Future<String> Function() _deviceModel;
   final Future<List<StorageDevice>> Function() _listDevices;
   final Future<String?> Function({
@@ -160,6 +176,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   _saveSettings;
   final PhoneBackupAccount? Function() _account;
   final bool Function() _isSupported;
+  final Future<bool> Function() _tryLock;
+  final Future<void> Function() _unlock;
+  final Future<void> Function(PhoneBackupSettings? settings) _schedule;
+  final Future<void> Function() _requestNotifications;
   final DateTime Function() _now;
   final int _chunkSizeBytes;
   final Duration _chunkRetryBackoff;
@@ -171,11 +191,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   bool _running = false;
   bool _started = false;
   bool _disposed = false;
-
-  /// The ledger and session store of the account last used, opened once.
-  String? _openedKey;
-  PhoneBackupLedger? _ledger;
-  UploadSessionStore? _sessions;
+  bool _canceled = false;
 
   /// Whether this platform has a phone library. Settings hides the section
   /// when it does not.
@@ -237,14 +253,24 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     if (!_disposed) notifyListeners();
   }
 
+  /// Stops the run that is going and keeps any later one from starting. A
+  /// background wake calls it when Android ends the work early; the next
+  /// run carries on from the ledger.
+  void cancel() {
+    _canceled = true;
+    _notify();
+  }
+
   /// Reads the signed-in account's settings and, when backup is on, what the
-  /// phone allows and the chosen device's name.
+  /// phone allows and the chosen device's name. Tells Android when to wake
+  /// a background run for them, or that none should.
   Future<void> load() async {
     final account = _account();
     _settings = account == null
         ? const PhoneBackupSettings()
         : await _loadSettings(account.key);
     _notify();
+    await _schedule(account == null ? null : _settings);
     if (!_settings.enabled) return;
     _photoAccess = await _access();
     _notify();
@@ -272,7 +298,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     final account = _account();
     _settings = settings;
     _notify();
-    if (account != null) await _saveSettings(account.key, settings);
+    if (account == null) return;
+    await _saveSettings(account.key, settings);
+    await _schedule(settings);
   }
 
   /// Turns backup on or off. Turning it on asks the phone for full access
@@ -302,6 +330,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       _settings.copyWith(enabled: true, serial: serial, phoneName: phoneName),
     );
     await _refreshDeviceName();
+    // A long background run shows its progress, which Android 13 and later
+    // only allow once asked.
+    unawaited(_requestNotifications());
     unawaited(run());
   }
 
@@ -310,6 +341,13 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setWifiOnly(bool wifiOnly) async {
     await _save(_settings.copyWith(wifiOnly: wifiOnly));
     if (!wifiOnly) unawaited(run());
+  }
+
+  /// Sets whether a run waits for a charger. Turning it off starts a run,
+  /// since one may have been waiting.
+  Future<void> setChargingOnly(bool chargingOnly) async {
+    await _save(_settings.copyWith(chargingOnly: chargingOnly));
+    if (!chargingOnly) unawaited(run());
   }
 
   /// Names the folder this phone backs up to. Characters a folder name
@@ -353,20 +391,26 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Backs up whatever the Quark does not hold yet. Does nothing when a run
-  /// is already going, off iOS and Android, signed out, or with backup off.
+  /// is already going, here or in another engine, off iOS and Android,
+  /// signed out, with backup off, or once [cancel] has been called.
   Future<void> run() async {
-    if (_running || !_isSupported()) return;
+    if (_running || _canceled || !_isSupported()) return;
     final account = _account();
     if (account == null) return;
     _running = true;
+    var locked = false;
     try {
-      await _run(account);
+      // The other engine's run, a background wake while the app is open or
+      // the app while a wake is going, backs up the same library.
+      locked = await _tryLock();
+      if (locked) await _run(account);
     } catch (e) {
       // Whatever it was, the ledger holds everything that landed, and the
       // next run carries on from there.
       debugPrint('[phone_backup_controller.dart] Run stopped: $e');
       _end(PhoneBackupPhase.interrupted);
     } finally {
+      if (locked) await _unlock();
       _running = false;
       _notify();
     }
@@ -404,6 +448,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     if (settings.wifiOnly && !await _isOnWifi()) {
       return _end(PhoneBackupPhase.waitingForWifi);
     }
+    if (settings.chargingOnly && !await _isCharging()) {
+      return _end(PhoneBackupPhase.waitingForCharger);
+    }
     _photoAccess = await _access();
     if (_photoAccess == PhoneBackupAccess.denied) {
       return _end(PhoneBackupPhase.needsAccess);
@@ -421,17 +468,14 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     }
     _deviceName = device?.name ?? _deviceName;
 
-    if (_openedKey != account.key) {
-      _ledger = await _openLedger(account.key);
-      _sessions = await _openSessions(account.key);
-      _openedKey = account.key;
-    }
+    // Read afresh each run: a run in the other engine may have added to
+    // them since.
     final run = _Run(
       account: account,
       settings: settings,
       serial: serial,
-      ledger: _ledger!,
-      sessions: _sessions!..pruneStale(now: _now()),
+      ledger: await _openLedger(account.key),
+      sessions: (await _openSessions(account.key))..pruneStale(now: _now()),
     );
 
     final assets = await _listAssets();
@@ -485,9 +529,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Whether [run] should take no more work: the Quark stopped answering,
   /// the phone left Wi-Fi, backup was turned off, the account signed out or
-  /// changed, or the controller is gone.
+  /// changed, the run was canceled, or the controller is gone.
   bool _shouldStop(_Run run) =>
       _disposed ||
+      _canceled ||
       run.stopped ||
       !_settings.enabled ||
       _account()?.key != run.account.key;

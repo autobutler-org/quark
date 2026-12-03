@@ -1,8 +1,9 @@
 package org.autobutler
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -10,6 +11,9 @@ import io.flutter.plugin.common.MethodChannel
 import java.util.TimeZone
 
 class MainActivity : FlutterActivity() {
+    // This activity's engine, as the backup lock knows it.
+    private val backupOwner = "app:${System.identityHashCode(this)}"
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // The device's IANA zone, which the app sends with each calendar event
@@ -35,26 +39,33 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
-        // What phone backup asks the phone (#4162): whether the connection is
-        // Wi-Fi, so a Wi-Fi-only backup stays off mobile data, and the model,
-        // which names the phone's backup folder.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.autobutler.quark/phone")
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "isOnWifi" -> result.success(isOnWifi())
-                    "deviceModel" -> result.success(Build.MODEL ?: "")
-                    else -> result.notImplemented()
-                }
+        PhoneChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // The backup lock and schedule (#4165), and the notification
+        // permission a long background run needs to show its progress.
+        PhoneBackupChannel.register(flutterEngine.dartExecutor.binaryMessenger, this, backupOwner) { call, result ->
+            if (call.method == "requestNotifications") {
+                requestNotifications()
+                result.success(null)
+                true
+            } else {
+                false
             }
+        }
     }
 
-    // Wired Ethernet counts: like Wi-Fi, it is not the mobile plan. A VPN
-    // reports the transport underneath it as well as its own.
-    private fun isOnWifi(): Boolean {
-        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
-        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    // An engine that goes away mid-run never says unlock.
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        PhoneBackupLock.release(backupOwner)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS_REQUEST)
+    }
+
+    private companion object {
+        const val NOTIFICATIONS_REQUEST = 4165
     }
 }

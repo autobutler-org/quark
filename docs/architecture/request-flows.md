@@ -75,6 +75,13 @@ asks `POST /photos/known-hashes` about up to 1000 hashes at a time, and uploads 
 session carrying the hash, two at a time. A file enters the ledger once the Quark has verified it, and a session
 cut off mid-file is resumed by the next run from the offset `GET /files/upload-session/{id}` reports.
 
+On Android the same run also happens with the app closed (#4165). `PhoneBackupScheduler.kt` asks WorkManager for a
+periodic wake about every hour and a MediaStore content-URI wake soon after a new photo or video, both under the
+Wi-Fi only (unmetered network) and Only while charging constraints. A wake starts a headless Flutter engine at
+`phoneBackupBackgroundMain`, which runs a `PhoneBackupController` of its own; a run with more than ten files to send
+becomes a `dataSync` foreground service with a progress notification. Both engines take `PhoneBackupLock.kt`, one
+lock for the app's process, before a run, so a wake and the open app never run at once.
+
 ## Live events
 
 ```mermaid

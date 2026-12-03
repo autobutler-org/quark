@@ -30,6 +30,11 @@ abstract final class PhoneBackupConfig {
   /// How many files in a row may fail to reach the Quark before the run
   /// stops and waits for the next one.
   static const int maxConsecutiveUnreachable = 3;
+
+  /// How many files a background run has to send before it shows a progress
+  /// notification and asks Android for a `dataSync` foreground service, as
+  /// long work there must (#4165). A handful is done before it matters.
+  static const int foregroundServiceThreshold = 10;
 }
 
 /// Every sentence phone backup shows that is not an error (#4162). Error
@@ -40,9 +45,8 @@ abstract final class PhoneBackupText {
 
   /// What the section says backup does.
   static const String description =
-      'Every photo and video on this phone is copied to your Quark while '
-      'the app is open. Nothing is ever deleted from this phone or your '
-      'Quark.';
+      'Every photo and video on this phone is copied to your Quark. '
+      'Nothing is ever deleted from this phone or your Quark.';
 
   /// The switch.
   static const String enable = 'Back up this phone';
@@ -53,6 +57,13 @@ abstract final class PhoneBackupText {
   /// Under the Wi-Fi switch.
   static const String wifiOnlyDetail =
       'Wait for Wi-Fi instead of using mobile data.';
+
+  /// The charging switch.
+  static const String chargingOnly = 'Only while charging';
+
+  /// Under the charging switch.
+  static const String chargingOnlyDetail =
+      'Wait until this phone is plugged in.';
 
   /// The storage device row.
   static const String device = 'Storage device';
@@ -94,6 +105,8 @@ abstract final class PhoneBackupText {
             : 'Backing up ${count(status.backedUp)} of ${count(status.total)}';
       case PhoneBackupPhase.waitingForWifi:
         return 'Phone backup is waiting for Wi-Fi';
+      case PhoneBackupPhase.waitingForCharger:
+        return 'Phone backup is waiting for a charger';
       case PhoneBackupPhase.needsAccess:
         return "Phone backup can't see your photos";
       case PhoneBackupPhase.needsDevice:
@@ -111,6 +124,12 @@ abstract final class PhoneBackupText {
         return parts.join(' · ');
     }
   }
+
+  /// The progress notification Android shows during a long background run
+  /// (#4165): "Backing up 120 of 3,400 to your Quark".
+  static String notification(PhoneBackupStatus status) =>
+      'Backing up ${count(status.backedUp)} of ${count(status.total)} '
+      'to your Quark';
 
   /// [value] with a comma between each group of three digits: `3,400`.
   static String count(int value) {

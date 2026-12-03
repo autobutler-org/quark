@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
+import 'package:quark/services/phone_backup_background.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/storage_service.dart';
@@ -17,8 +20,16 @@ void main() {
   late InMemoryPhoneBackupLedger ledger;
   late InMemoryUploadSessionStore sessions;
   late PhoneBackupSettings settings;
+  late _Lock lock;
+  late List<PhoneBackupSettings?> scheduled;
+  late int notificationRequests;
+  PhoneBackupAccount? account;
 
   setUp(() {
+    lock = _Lock();
+    scheduled = [];
+    notificationRequests = 0;
+    account = (key: 'quark-ada', home: '/users/ada');
     phone = _Phone();
     quark = _Quark();
     ledger = InMemoryPhoneBackupLedger();
@@ -42,16 +53,24 @@ void main() {
       listAssets: phone.list,
       openAsset: phone.open,
       isOnWifi: () async => phone.onWifi,
+      isCharging: () async => phone.charging,
       deviceModel: () async => phone.model,
-      listDevices: () async => quark.devices,
+      listDevices: () async {
+        if (quark.devicesError) throw Exception('the Quark is not there');
+        return quark.devices;
+      },
       resolveSerial: ({required pick, bool chooseDevice = false}) async =>
           (await pick(const [], _target, null))?.serial,
       openLedger: (_) async => ledger,
       openSessions: (_) async => sessions,
       loadSettings: (_) async => settings,
       saveSettings: (_, saved) async => settings = saved,
-      account: () => (key: 'quark-ada', home: '/users/ada'),
+      account: () => account,
       isSupported: () => true,
+      tryLock: lock.tryLock,
+      unlock: lock.unlock,
+      schedule: (settings) async => scheduled.add(settings),
+      requestNotifications: () async => notificationRequests++,
       now: () => DateTime(2026, 12, 2, 9),
       chunkSizeBytes: 4,
       chunkRetryBackoff: Duration.zero,
@@ -350,6 +369,199 @@ void main() {
     expect(controller.deviceName, 'Backup drive');
   });
 
+  test('Only while charging holds a run off the charger', () async {
+    phone.add('a');
+    phone.charging = false;
+    settings = settings.copyWith(chargingOnly: true);
+    final controller = build();
+
+    await controller.run();
+
+    expect(phone.listed, 0);
+    expect(controller.status.phase, PhoneBackupPhase.waitingForCharger);
+
+    await controller.setChargingOnly(false);
+    await pumpEventQueue();
+
+    expect(settings.chargingOnly, isFalse);
+    expect(quark.landed, hasLength(1));
+    expect(controller.status.phase, PhoneBackupPhase.finished);
+  });
+
+  test(
+    'tells Android when to wake a run, and signing out cancels it',
+    () async {
+      final controller = build();
+
+      await controller.load();
+      expect(scheduled.last?.enabled, isTrue);
+      expect(scheduled.last?.wifiOnly, isTrue);
+      expect(scheduled.last?.chargingOnly, isFalse);
+
+      await controller.setChargingOnly(true);
+      expect(scheduled.last?.chargingOnly, isTrue);
+
+      await controller.setWifiOnly(false);
+      expect(scheduled.last?.wifiOnly, isFalse);
+
+      account = null;
+      await controller.load();
+      expect(scheduled.last, isNull);
+    },
+  );
+
+  test('a run gives the lock back however it ends', () async {
+    phone.add('a');
+    quark.devicesError = true;
+    final controller = build();
+
+    await controller.run();
+
+    expect(controller.status.phase, PhoneBackupPhase.interrupted);
+    expect(lock.taken, 1);
+    expect(lock.held, isFalse);
+  });
+
+  group('a background wake', () {
+    List<({String text, bool foreground})> reports = [];
+
+    Future<void> wake(PhoneBackupController controller) {
+      reports = [];
+      return PhoneBackupBackground.wake(
+        controller,
+        report: ({required title, required text, required foreground}) async {
+          expect(title, 'Phone backup');
+          reports.add((text: text, foreground: foreground));
+        },
+      );
+    }
+
+    test('makes the same run and reports its progress', () async {
+      for (var i = 0; i < 12; i++) {
+        phone.add('a$i');
+      }
+      final controller = build();
+
+      await wake(controller);
+
+      expect(quark.landed, hasLength(12));
+      expect(ledger.entries, hasLength(12));
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+      expect(scheduled.last?.enabled, isTrue, reason: 'it loads the settings');
+      expect(reports.first, (
+        text: 'Backing up 0 of 12 to your Quark',
+        foreground: true,
+      ));
+      expect(reports.last, (
+        text: 'Backing up 12 of 12 to your Quark',
+        foreground: false,
+      ));
+      expect(lock.held, isFalse);
+    });
+
+    test('a short run asks for no foreground service', () async {
+      phone.add('a');
+      final controller = build();
+
+      await wake(controller);
+
+      expect(quark.landed, hasLength(1));
+      expect(reports.map((r) => r.foreground), everyElement(isFalse));
+    });
+
+    test('waits for Wi-Fi when Wi-Fi only is on', () async {
+      phone.add('a');
+      phone.onWifi = false;
+      final controller = build();
+
+      await wake(controller);
+
+      expect(phone.listed, 0);
+      expect(quark.created, isEmpty);
+      expect(reports, isEmpty);
+      expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
+    });
+
+    test('waits for a charger when Only while charging is on', () async {
+      phone.add('a');
+      phone.charging = false;
+      settings = settings.copyWith(chargingOnly: true);
+      final controller = build();
+
+      await wake(controller);
+
+      expect(phone.listed, 0);
+      expect(quark.created, isEmpty);
+      expect(controller.status.phase, PhoneBackupPhase.waitingForCharger);
+
+      phone.charging = true;
+      await wake(build());
+
+      expect(quark.landed, hasLength(1));
+    });
+
+    test('never overlaps a run the app is making', () async {
+      phone.add('a');
+      phone.add('b');
+      final app = build();
+      final gate = phone.listGate = Completer<void>();
+
+      final appRun = app.run();
+      await pumpEventQueue();
+      expect(lock.held, isTrue);
+
+      await wake(build());
+
+      expect(phone.listed, 1, reason: 'only the app listed the library');
+      expect(reports, isEmpty);
+
+      gate.complete();
+      await appRun;
+      expect(quark.landed, hasLength(2));
+      expect(lock.held, isFalse);
+
+      // With the app done, the next wake runs, and finds nothing to send.
+      await wake(build());
+      expect(phone.listed, 2);
+      expect(quark.created, hasLength(2));
+    });
+
+    test('the app does not start a run while a wake is going', () async {
+      phone.add('a');
+      final background = build();
+      final gate = phone.listGate = Completer<void>();
+
+      final wakeRun = wake(background);
+      await pumpEventQueue();
+      await build().run();
+
+      expect(phone.listed, 1);
+
+      gate.complete();
+      await wakeRun;
+      expect(quark.landed, hasLength(1));
+      expect(lock.held, isFalse);
+    });
+
+    test('Android stopping the work cancels the run', () async {
+      phone.add('a');
+      phone.add('b');
+      phone.add('c');
+      final controller = build();
+      quark.onLanded = controller.cancel;
+
+      await wake(controller);
+
+      expect(quark.landed.values, isNot(contains('sha-c')));
+      expect(ledger.entry('c', PhoneBackupFile.mainPart), isNull);
+      expect(controller.status.phase, PhoneBackupPhase.interrupted);
+      expect(lock.held, isFalse);
+
+      await controller.run();
+      expect(phone.listed, 1, reason: 'a canceled controller runs no more');
+    });
+  });
+
   test('does nothing while backup is off', () async {
     phone.add('a');
     settings = const PhoneBackupSettings();
@@ -377,7 +589,9 @@ void main() {
       expect(settings.serial, _target.serial);
       expect(settings.phoneName, 'Pixel 8');
       expect(settings.wifiOnly, isTrue);
+      expect(settings.chargingOnly, isFalse);
       expect(quark.landed, hasLength(1));
+      expect(notificationRequests, 1);
     });
 
     test('stays off when the phone refuses access', () async {
@@ -453,6 +667,10 @@ class _Phone {
   final Set<String> inICloud = {};
   PhoneBackupAccess access = PhoneBackupAccess.full;
   bool onWifi = true;
+  bool charging = true;
+
+  /// Holds [list] until it completes, so a test can catch a run mid-way.
+  Completer<void>? listGate;
   String model = 'Pixel 8';
   int accessRequests = 0;
   int pickerOpened = 0;
@@ -487,6 +705,7 @@ class _Phone {
 
   Future<List<PhoneBackupAsset>> list() async {
     listed++;
+    await listGate?.future;
     return [for (final entry in _assets.values) entry.asset];
   }
 
@@ -597,6 +816,7 @@ class _Quark implements ResumableUploadClient {
 
   Duration chunkDelay = Duration.zero;
   List<StorageDevice> devices = [];
+  bool devicesError = false;
   int _inFlight = 0;
   int mostAtOnce = 0;
 
@@ -714,4 +934,20 @@ class _Quark implements ResumableUploadClient {
 
   @override
   Future<bool> wasCanceled(String sessionId) async => false;
+}
+
+/// The process-wide lock both engines share, as `PhoneBackupLock.kt` keeps
+/// it.
+class _Lock {
+  bool held = false;
+  int taken = 0;
+
+  Future<bool> tryLock() async {
+    if (held) return false;
+    held = true;
+    taken++;
+    return true;
+  }
+
+  Future<void> unlock() async => held = false;
 }
