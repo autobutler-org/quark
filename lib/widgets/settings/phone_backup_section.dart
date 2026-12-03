@@ -10,7 +10,7 @@ import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Phone backup section of Settings (#4162): the switch, the storage
-/// device, the phone's name and Wi-Fi only.
+/// device, the phone's name, Wi-Fi only and Only while charging.
 ///
 /// App-coupled: it reads and drives [PhoneBackupController], opens the
 /// **Upload to device** sheet, and words a failure with [Errors]. Shown on
@@ -20,7 +20,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// `settings_phone_backup_change_access` on the button that opens the
 /// phone's photo picker, `settings_phone_backup_device` on the storage
 /// device row, `settings_phone_backup_name` on the name field and
-/// `settings_phone_backup_wifi_only` on the Wi-Fi switch.
+/// `settings_phone_backup_wifi_only` on the Wi-Fi switch and
+/// `settings_phone_backup_charging_only` on the charging switch.
 ///
 /// ```dart
 /// if (PhoneBackupController.instance.isSupported) const PhoneBackupSection()
@@ -186,6 +187,14 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                   value: settings.wifiOnly,
                   flush: true,
                   onChanged: _controller.setWifiOnly,
+                ),
+                SettingsRow.toggle(
+                  key: const ValueKey('settings_phone_backup_charging_only'),
+                  title: const Text(PhoneBackupText.chargingOnly),
+                  subtitle: const Text(PhoneBackupText.chargingOnlyDetail),
+                  value: settings.chargingOnly,
+                  flush: true,
+                  onChanged: _controller.setChargingOnly,
                 ),
               ],
             ],

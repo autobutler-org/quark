@@ -40,12 +40,13 @@ abstract final class PhoneBackupPrefs {
   }
 
   /// The store of upload sessions a run of [accountKey]'s backup left open,
-  /// so the next run resumes them.
-  static Future<UploadSessionStore> openSessions(String accountKey) async =>
-      PrefsUploadSessionStore(
-        await SharedPreferences.getInstance(),
-        'phoneBackup.sessions.$accountKey',
-      );
+  /// so the next run resumes them. Read from disk, not the cache, since a
+  /// run in the other engine (#4165) may have written them.
+  static Future<UploadSessionStore> openSessions(String accountKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return PrefsUploadSessionStore(prefs, 'phoneBackup.sessions.$accountKey');
+  }
 }
 
 /// Upload session records kept in [SharedPreferences] under one key, so a

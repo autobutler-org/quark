@@ -824,7 +824,8 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
 **Expected result:**
 
 - Step 1 starts a backup run by itself. With **Wi-Fi only** on and the phone on mobile data, nothing is uploaded
-  and the line says "Phone backup is waiting for Wi-Fi".
+  and the line says "Phone backup is waiting for Wi-Fi". With **Only while charging** on and the phone off its
+  charger, nothing is uploaded and the line says "Phone backup is waiting for a charger".
 - During the run the line counts it: "Backing up 120 of 3,400". After it, the line says "Backed up just now", or
   "3 couldn't be backed up" when some failed.
 - Every photo and video the phone lets Quark read is copied, screenshots included, to
@@ -846,7 +847,7 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
 
 - At most two files upload at a time. Each is sent with its SHA-256 and counts as backed up only once the Quark
   has verified it; a file that fails that check is sent once more and then counted as not backed up.
-- Backup runs only while the app is open. Running in the background is a later slice of #285.
+- On iOS, backup runs only while the app is open. On Android it also runs with the app closed (JN-PH-036).
 - The uploads are listed under **Jobs** (System) like any other, and canceling one there leaves that file not
   backed up until the next run.
 - With the chosen drive unplugged or not enabled, nothing is uploaded and the line says "Phone backup is waiting
@@ -953,3 +954,33 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
   says the clip could not be exported.
 - Choosing a different frame of the clip as the still is #4159, and video held inside a single photo file is #3502;
   neither is here. Nothing exports the clip as an animated image yet.
+
+### JN-PH-036: Keep backing up with the app closed (Android)
+
+**Preconditions:** Running on Android, logged in (JN-AUTH-002), and **Back up this phone** turned on in Settings
+(JN-ST-040), with notifications allowed when the phone asked.
+
+**Steps:**
+
+1. Close Quark, or switch to another app.
+2. Take a photo with the phone's camera app.
+3. Leave the phone for a few minutes on Wi-Fi, then open Quark and navigate to `/photos`.
+4. With Quark closed again, add a few hundred photos to the phone, for example by copying them from a computer.
+
+**Expected result:**
+
+- A few minutes after step 2 the new photo is on the Quark in the backup folder (JN-PH-032), without Quark
+  being opened. Android also wakes a run about every hour.
+- Step 3 shows "Backed up just now" or carries on from where the background run stopped. Nothing is uploaded twice.
+- During step 4 a notification says "Backing up 120 of 3,400 to your Quark" and counts up. Tapping it opens Quark.
+  It goes away when the run ends.
+- With **Wi-Fi only** on, nothing is uploaded until the phone is on Wi-Fi; with **Only while charging** on, nothing
+  is uploaded until it is plugged in.
+- A background run and a run in the open app never go at once: whichever starts second does nothing.
+
+**Notes:**
+
+- Android decides when a background run actually starts and may delay it to save battery. A run Android stops
+  early is picked up by the next one.
+- A background run reaches the Quark at its saved home address only, so away from home it waits for the next run.
+- Turning backup off, or signing out, cancels the background runs.

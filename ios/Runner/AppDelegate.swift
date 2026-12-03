@@ -61,8 +61,9 @@ import UIKit
       }
     }
     // What phone backup asks the phone (#4162): whether the connection is
-    // Wi-Fi, so a Wi-Fi-only backup stays off mobile data, and the model,
-    // which names the phone's backup folder.
+    // Wi-Fi, so a Wi-Fi-only backup stays off mobile data, whether it is on
+    // a charger, for Only while charging (#4165), and the model, which names
+    // the phone's backup folder.
     FlutterMethodChannel(
       name: "org.autobutler.quark/phone",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
@@ -70,6 +71,8 @@ import UIKit
       switch call.method {
       case "isOnWifi":
         PhoneInfo.isOnWifi { result($0) }
+      case "isCharging":
+        result(PhoneInfo.isCharging)
       case "deviceModel":
         result(UIDevice.current.model)
       default:
@@ -122,6 +125,15 @@ enum PhoneInfo {
       DispatchQueue.main.async { done(onWifi) }
     }
     monitor.start(queue: queue)
+  }
+
+  /// Whether the phone is plugged in: charging, or full and still on the
+  /// charger. Battery monitoring is off until something turns it on, and
+  /// the state reads unknown until it is.
+  static var isCharging: Bool {
+    UIDevice.current.isBatteryMonitoringEnabled = true
+    let state = UIDevice.current.batteryState
+    return state == .charging || state == .full
   }
 }
 
