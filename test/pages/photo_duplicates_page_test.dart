@@ -22,8 +22,8 @@ void main() {
   const group = DuplicateGroup(
     isExact: true,
     photos: [
-      (deviceSerial: '', relPath: 'Camera/beach.jpg'),
-      (deviceSerial: '', relPath: 'Backups/beach.jpg'),
+      DuplicateCopy(deviceSerial: '', relPath: 'Camera/beach.jpg'),
+      DuplicateCopy(deviceSerial: '', relPath: 'Backups/beach.jpg'),
     ],
   );
 
@@ -43,9 +43,9 @@ void main() {
         return deleted.isEmpty ? groups : const [];
       },
       listDevices: () async => const [],
-      deleteFile: (rootDir, fileName, {deviceSerial}) async {
+      mergeDuplicate: ({required keep, required delete}) async {
         if (deleteFails) throw const ApiException(500);
-        deleted.add('$rootDir/$fileName');
+        deleted.add(delete.relPath);
       },
       thumbnailUrl: (path, {serial, size}) => Uri.parse('memory:$path'),
     );
@@ -79,16 +79,16 @@ void main() {
         DuplicateGroup(
           isExact: true,
           photos: [
-            (deviceSerial: '', relPath: 'Camera/beach.jpg'),
-            (deviceSerial: '', relPath: 'Backups/beach.jpg'),
-            (deviceSerial: '', relPath: 'beach copy.jpg'),
+            DuplicateCopy(deviceSerial: '', relPath: 'Camera/beach.jpg'),
+            DuplicateCopy(deviceSerial: '', relPath: 'Backups/beach.jpg'),
+            DuplicateCopy(deviceSerial: '', relPath: 'beach copy.jpg'),
           ],
         ),
         DuplicateGroup(
           isExact: true,
           photos: [
-            (deviceSerial: '', relPath: 'Camera/cat.jpg'),
-            (deviceSerial: '', relPath: 'cat copy.jpg'),
+            DuplicateCopy(deviceSerial: '', relPath: 'Camera/cat.jpg'),
+            DuplicateCopy(deviceSerial: '', relPath: 'cat copy.jpg'),
           ],
         ),
       ],
@@ -137,8 +137,8 @@ void main() {
           isExact: false,
           maxDistance: 9,
           photos: [
-            (deviceSerial: '', relPath: 'Camera/IMG_1.HEIC'),
-            (deviceSerial: '', relPath: 'Export/IMG_1.jpg'),
+            DuplicateCopy(deviceSerial: '', relPath: 'Camera/IMG_1.HEIC'),
+            DuplicateCopy(deviceSerial: '', relPath: 'Export/IMG_1.jpg'),
           ],
         ),
       ],
@@ -155,8 +155,8 @@ void main() {
           isExact: false,
           maxDistance: 1,
           photos: [
-            (deviceSerial: '', relPath: 'Camera/IMG_1.HEIC'),
-            (deviceSerial: '', relPath: 'Export/Beach day.jpg'),
+            DuplicateCopy(deviceSerial: '', relPath: 'Camera/IMG_1.HEIC'),
+            DuplicateCopy(deviceSerial: '', relPath: 'Export/Beach day.jpg'),
           ],
         ),
       ],
@@ -197,6 +197,40 @@ void main() {
     expect(find.text('No duplicates found'), findsOneWidget);
   });
 
+  testWidgets('the confirmation says what moves to the copy kept', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      groups: const [
+        DuplicateGroup(
+          isExact: true,
+          photos: [
+            DuplicateCopy(deviceSerial: '', relPath: 'Camera/beach.jpg'),
+            DuplicateCopy(
+              deviceSerial: '',
+              relPath: 'Backups/beach.jpg',
+              favorite: true,
+              albumIds: [7],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    await tester.tap(tile(':Backups/beach.jpg'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('duplicates_delete')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining(
+        'An album membership and a favorite move to beach.jpg.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('says when a copy could not be deleted', (tester) async {
     await pumpPage(tester, deleteFails: true);
 
@@ -224,38 +258,38 @@ void main() {
     DuplicateGroup(
       isExact: true,
       photos: [
-        (deviceSerial: '', relPath: 'Camera/a.jpg'),
-        (deviceSerial: '', relPath: 'Backups/a.jpg'),
-        (deviceSerial: '', relPath: 'Old/a.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Camera/a.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Backups/a.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Old/a.jpg'),
       ],
     ),
     DuplicateGroup(
       isExact: true,
       photos: [
-        (deviceSerial: '', relPath: 'Camera/b.jpg'),
-        (deviceSerial: '', relPath: 'Backups/b.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Camera/b.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Backups/b.jpg'),
       ],
     ),
     DuplicateGroup(
       isExact: true,
       photos: [
-        (deviceSerial: '', relPath: 'Camera/c.jpg'),
-        (deviceSerial: '', relPath: 'Backups/c.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Camera/c.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Backups/c.jpg'),
       ],
     ),
     DuplicateGroup(
       isExact: true,
       photos: [
-        (deviceSerial: '', relPath: 'Camera/d.jpg'),
-        (deviceSerial: 'USB1', relPath: 'Backups/d.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Camera/d.jpg'),
+        DuplicateCopy(deviceSerial: 'USB1', relPath: 'Backups/d.jpg'),
       ],
     ),
     DuplicateGroup(
       isExact: false,
       maxDistance: 9,
       photos: [
-        (deviceSerial: '', relPath: 'Camera/dog.jpg'),
-        (deviceSerial: '', relPath: 'Edits/dog.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Camera/dog.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Edits/dog.jpg'),
       ],
     ),
   ];
@@ -394,11 +428,11 @@ void main() {
             DuplicateGroup(
               isExact: true,
               photos: [
-                (
+                DuplicateCopy(
                   deviceSerial: '',
                   relPath: 'users/ux-test/photos/dup-copy-1.jpg',
                 ),
-                (
+                DuplicateCopy(
                   deviceSerial: '',
                   relPath: 'users/ux-test/photos/Trips/dup-copy-2.jpg',
                 ),
@@ -458,8 +492,8 @@ void main() {
           isExact: false,
           maxDistance: 9,
           photos: [
-            (deviceSerial: '', relPath: 'Camera/dog.jpg'),
-            (deviceSerial: 'USB1', relPath: 'Edits/dog.jpg'),
+            DuplicateCopy(deviceSerial: '', relPath: 'Camera/dog.jpg'),
+            DuplicateCopy(deviceSerial: 'USB1', relPath: 'Edits/dog.jpg'),
           ],
         ),
       ],

@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 const addPhotoToAlbum = `-- name: AddPhotoToAlbum :one
@@ -38,6 +39,34 @@ func (q *Queries) AddPhotoToAlbum(ctx context.Context, arg AddPhotoToAlbumParams
 		&i.AddedAt,
 	)
 	return i, err
+}
+
+const copyAlbumItem = `-- name: CopyAlbumItem :exec
+INSERT INTO
+    photo_album_items (album_id, device_serial, rel_path, added_at)
+VALUES
+    (?1, ?2, ?3, ?4)
+ON CONFLICT (album_id, device_serial, rel_path) DO NOTHING
+`
+
+type CopyAlbumItemParams struct {
+	AlbumID      int64
+	DeviceSerial string
+	RelPath      string
+	AddedAt      time.Time
+}
+
+// CopyAlbumItem puts a photo in an album with the time an earlier copy was
+// added, so a duplicate merge keeps the album's order. An album that already
+// holds the photo holds it once.
+func (q *Queries) CopyAlbumItem(ctx context.Context, arg CopyAlbumItemParams) error {
+	_, err := q.db.ExecContext(ctx, copyAlbumItem,
+		arg.AlbumID,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.AddedAt,
+	)
+	return err
 }
 
 const countAlbumItems = `-- name: CountAlbumItems :one
@@ -191,6 +220,58 @@ func (q *Queries) ListAlbumItems(ctx context.Context, albumID int64) ([]PhotoAlb
 			&i.RelPath,
 			&i.AddedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAlbumItemsAt = `-- name: ListAlbumItemsAt :many
+SELECT
+    pai.album_id,
+    pai.added_at,
+    pa.user_id
+FROM
+    photo_album_items pai
+    JOIN photo_albums pa ON pa.id = pai.album_id
+WHERE
+    pai.device_serial = ?1
+    AND pai.rel_path = ?2
+ORDER BY
+    pai.id
+`
+
+type ListAlbumItemsAtParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+type ListAlbumItemsAtRow struct {
+	AlbumID int64
+	AddedAt time.Time
+	UserID  sql.NullInt64
+}
+
+// ListAlbumItemsAt lists every album row on one path with the account that
+// owns the album, for a duplicate merge to carry each onto the copy that is
+// kept (#4185).
+func (q *Queries) ListAlbumItemsAt(ctx context.Context, arg ListAlbumItemsAtParams) ([]ListAlbumItemsAtRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAlbumItemsAt, arg.DeviceSerial, arg.RelPath)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAlbumItemsAtRow
+	for rows.Next() {
+		var i ListAlbumItemsAtRow
+		if err := rows.Scan(&i.AlbumID, &i.AddedAt, &i.UserID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

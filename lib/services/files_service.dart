@@ -222,6 +222,31 @@ class FilesService with AuthenticatedService {
     ];
   }
 
+  /// Moves the duplicate copy [delete] to the trash after carrying its
+  /// favorites, album memberships and rotation onto the copy [keep] (#4185).
+  /// A failure leaves both copies and their rows as they were.
+  ///
+  /// api: POST /api/v0/photos/duplicates/merge
+  static Future<void> mergeDuplicate({
+    required DuplicateCopy keep,
+    required DuplicateCopy delete,
+  }) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.resolve('/api/v0/photos/duplicates/merge'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'keep': {'deviceSerial': keep.deviceSerial, 'relPath': keep.relPath},
+        'delete': {
+          'deviceSerial': delete.deviceSerial,
+          'relPath': delete.relPath,
+        },
+      }),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      _throwRefusal(response, 'Failed to merge duplicate');
+    }
+  }
+
   /// The `serial` values for a listing filter, trimmed. A blank one is kept:
   /// inside a non-empty filter it names the internal drive, while no values
   /// at all means every device (#3201).

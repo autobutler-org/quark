@@ -52,6 +52,14 @@ type Querier interface {
 	// CloseChatPoll closes a poll by hand, once: a poll already closed keeps its
 	// first closed_at and the count is 0.
 	CloseChatPoll(ctx context.Context, messageID int64) (int64, error)
+	// CopyAlbumItem puts a photo in an album with the time an earlier copy was
+	// added, so a duplicate merge keeps the album's order. An album that already
+	// holds the photo holds it once.
+	CopyAlbumItem(ctx context.Context, arg CopyAlbumItemParams) error
+	// CopyFavorite gives an account a favorite stamped with when it was first
+	// made, the copy a duplicate merge leaves on the kept photo. A favorite the
+	// account already holds there stays as it was.
+	CopyFavorite(ctx context.Context, arg CopyFavoriteParams) error
 	// A disabled admin cannot sign in, so only active admins count (#1908).
 	CountActiveAdmins(ctx context.Context) (int64, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
@@ -377,6 +385,10 @@ type Querier interface {
 	// (#1911): active ones only, and nothing about them beyond their names.
 	ListActiveUsers(ctx context.Context) ([]ListActiveUsersRow, error)
 	ListAlbumItems(ctx context.Context, albumID int64) ([]PhotoAlbumItem, error)
+	// ListAlbumItemsAt lists every album row on one path with the account that
+	// owns the album, for a duplicate merge to carry each onto the copy that is
+	// kept (#4185).
+	ListAlbumItemsAt(ctx context.Context, arg ListAlbumItemsAtParams) ([]ListAlbumItemsAtRow, error)
 	ListAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, error)
 	// ListAlbumsContainingPhoto lists the albums of one account that hold a photo.
 	ListAlbumsContainingPhoto(ctx context.Context, arg ListAlbumsContainingPhotoParams) ([]PhotoAlbum, error)
@@ -482,6 +494,9 @@ type Querier interface {
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
 	ListExactDuplicates(ctx context.Context) ([]ListExactDuplicatesRow, error)
 	ListFavorites(ctx context.Context, userID int64) ([]PhotoFavorite, error)
+	// ListFavoritesAt lists every account's favorite on one path, for a duplicate
+	// merge to carry each onto the copy that is kept (#4185).
+	ListFavoritesAt(ctx context.Context, arg ListFavoritesAtParams) ([]PhotoFavorite, error)
 	// Feed subscriptions (#3714). Every query takes the account's user_id, so no
 	// call can reach another account's rows. url is a credential and is returned
 	// only to that account.

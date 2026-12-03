@@ -39,34 +39,32 @@ class DuplicatesController extends ChangeNotifier with SafeNotifier {
         FilesService.getDuplicates,
     Future<List<StorageDevice>> Function() listDevices =
         StorageService.listDevices,
-    Future<void> Function(
-          String rootDir,
-          String fileName, {
-          String? deviceSerial,
+    Future<void> Function({
+          required DuplicateCopy keep,
+          required DuplicateCopy delete,
         })
-        deleteFile =
-        FilesService.deleteFile,
+        mergeDuplicate =
+        FilesService.mergeDuplicate,
     Uri Function(String filePath, {String? serial, String? size}) thumbnailUrl =
         FilesService.constructThumbnailUrl,
   }) : _getDuplicates = getDuplicates,
        _listDevices = listDevices,
-       _deleteFile = deleteFile,
+       _mergeDuplicate = mergeDuplicate,
        _thumbnailUrl = thumbnailUrl;
 
   final Future<List<DuplicateGroup>> Function() _getDuplicates;
   final Future<List<StorageDevice>> Function() _listDevices;
-  final Future<void> Function(
-    String rootDir,
-    String fileName, {
-    String? deviceSerial,
+  final Future<void> Function({
+    required DuplicateCopy keep,
+    required DuplicateCopy delete,
   })
-  _deleteFile;
+  _mergeDuplicate;
   final Uri Function(String filePath, {String? serial, String? size})
   _thumbnailUrl;
 
   List<DuplicateGroupItem> _groups = const [];
   final Map<String, int?> _maxDistances = {};
-  final Map<String, ({String serial, String relPath})> _paths = {};
+  final Map<String, DuplicateCopy> _copies = {};
   final Set<String> _selected = {};
   bool _isLoading = false;
   bool _isDeleting = false;
@@ -117,16 +115,18 @@ class DuplicatesController extends ChangeNotifier with SafeNotifier {
   /// The path and drive of the copy [id], for its thumbnail to retry a busy
   /// Quark and backfill one it lacks (#3362); null for an unknown id.
   ({String path, String serial})? thumbnailSource(String id) {
-    final path = _paths[id];
-    return path == null ? null : (path: path.relPath, serial: path.serial);
+    final copy = _copies[id];
+    return copy == null
+        ? null
+        : (path: copy.relPath, serial: copy.deviceSerial);
   }
 
   /// The thumbnail of the copy [id].
   Uri? thumbnailUrl(String id) {
-    final path = _paths[id];
-    return path == null
+    final copy = _copies[id];
+    return copy == null
         ? null
-        : _thumbnailUrl(path.relPath, serial: path.serial);
+        : _thumbnailUrl(copy.relPath, serial: copy.deviceSerial);
   }
 
   /// Loads the groups, keeping the marks in every group it has shown before
@@ -138,9 +138,9 @@ class DuplicatesController extends ChangeNotifier with SafeNotifier {
     try {
       final groups = await _getDuplicates();
       final devices = await _deviceNames(groups);
-      final seen = {..._paths.keys};
+      final seen = {..._copies.keys};
       final marked = {..._selected};
-      _paths.clear();
+      _copies.clear();
       _selected.clear();
       _maxDistances
         ..clear()
@@ -153,10 +153,7 @@ class DuplicatesController extends ChangeNotifier with SafeNotifier {
           DuplicateGroupItem(
             id: 'g$index',
             isExact: group.isExact,
-            photos: [
-              for (final photo in group.photos)
-                _item(photo.deviceSerial, photo.relPath, devices),
-            ],
+            photos: [for (final photo in group.photos) _item(photo, devices)],
           ),
       ];
       for (final group in _groups) {
@@ -229,30 +226,76 @@ class DuplicatesController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
-  /// Moves every marked copy to the trash, then reloads. Returns how many
+  /// What deleting the marked copies carries onto the copies kept, one
+  /// sentence per group with anything to carry, in the order the page lists
+  /// the groups: "2 album memberships and a favorite move to IMG_1.jpg". Only
+  /// the signed-in account's own favorites and albums are counted; an album
+  /// that already holds the kept copy gains nothing.
+  List<String> get carrySummary => [
+    for (final group in _groups) ?_carry(group),
+  ];
+
+  /// Moves every marked copy to the trash, then reloads. Each one is merged
+  /// into the copy its group keeps, the first one left unmarked (#4185), so
+  /// its favorites, albums and rotation are not lost with it. Returns how many
   /// could not be deleted; the page words that.
   Future<int> deleteSelected() async {
     if (_selected.isEmpty || _isDeleting) return 0;
     _isDeleting = true;
     notifyListeners();
     var failed = 0;
-    for (final id in [..._selected]) {
-      final path = _paths[id];
-      if (path == null) continue;
-      final slash = path.relPath.lastIndexOf('/');
-      try {
-        await _deleteFile(
-          slash < 0 ? '' : path.relPath.substring(0, slash),
-          path.relPath.substring(slash + 1),
-          deviceSerial: path.serial.isEmpty ? null : path.serial,
-        );
-      } catch (_) {
-        failed++;
+    for (final group in _groups) {
+      final keep = _keptCopy(group);
+      for (final photo in group.photos) {
+        final copy = _copies[photo.id];
+        if (keep == null || copy == null || !_selected.contains(photo.id)) {
+          continue;
+        }
+        try {
+          await _mergeDuplicate(keep: keep, delete: copy);
+        } catch (_) {
+          failed++;
+        }
       }
     }
     _isDeleting = false;
     await load();
     return failed;
+  }
+
+  /// The copy [group]'s marked copies merge into: the first one left
+  /// unmarked. Null when the group has nothing marked.
+  DuplicateCopy? _keptCopy(DuplicateGroupItem group) {
+    if (!group.photos.any((p) => _selected.contains(p.id))) return null;
+    for (final photo in group.photos) {
+      if (!_selected.contains(photo.id)) return _copies[photo.id];
+    }
+    return null;
+  }
+
+  /// The sentence [carrySummary] says for [group], or null when deleting its
+  /// marked copies carries nothing.
+  String? _carry(DuplicateGroupItem group) {
+    final keep = _keptCopy(group);
+    if (keep == null) return null;
+    final deleted = [
+      for (final photo in group.photos)
+        if (_selected.contains(photo.id)) ?_copies[photo.id],
+    ];
+    final albums = {
+      for (final copy in deleted) ...copy.albumIds,
+    }.difference(keep.albumIds.toSet()).length;
+    final favorite = !keep.favorite && deleted.any((c) => c.favorite);
+    final parts = [
+      if (albums == 1) 'an album membership',
+      if (albums > 1) '$albums album memberships',
+      if (favorite) 'a favorite',
+    ];
+    if (parts.isEmpty) return null;
+    final verb = albums > 1 || parts.length > 1 ? 'move' : 'moves';
+    final name = keep.relPath.substring(keep.relPath.lastIndexOf('/') + 1);
+    final sentence = '${parts.join(' and ')} $verb to $name';
+    return '${sentence[0].toUpperCase()}${sentence.substring(1)}.';
   }
 
   /// Device names by serial, fetched only when a copy is on a drive other
@@ -272,13 +315,11 @@ class DuplicatesController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  DuplicatePhotoItem _item(
-    String serial,
-    String relPath,
-    Map<String, String> devices,
-  ) {
+  DuplicatePhotoItem _item(DuplicateCopy copy, Map<String, String> devices) {
+    final serial = copy.deviceSerial;
+    final relPath = copy.relPath;
     final id = '$serial:$relPath';
-    _paths[id] = (serial: serial, relPath: relPath);
+    _copies[id] = copy;
     return DuplicatePhotoItem(
       id: id,
       name: relPath.substring(relPath.lastIndexOf('/') + 1),
@@ -341,7 +382,7 @@ class DuplicatesController extends ChangeNotifier with SafeNotifier {
 
   /// The file name of the copy [id].
   String _name(String id) {
-    final relPath = _paths[id]?.relPath ?? '';
+    final relPath = _copies[id]?.relPath ?? '';
     return relPath.substring(relPath.lastIndexOf('/') + 1);
   }
 }
