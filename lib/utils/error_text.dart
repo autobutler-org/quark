@@ -2,6 +2,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/account_keys.dart';
+import 'package:quark/models/phone_backup.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/photo_index_service.dart';
@@ -326,6 +327,21 @@ abstract final class Errors {
         PhotoIndexFailureReason.tooLarge => 'Too large to check',
         PhotoIndexFailureReason.unreadable => "Couldn't be opened",
         PhotoIndexFailureReason.unknown => "Couldn't be checked",
+      };
+
+  /// Why phone backup could not back up a photo or video (#4166), one plain
+  /// reason per [PhoneBackupFailureReason], for the Phone backup screen.
+  static String phoneBackupFailure(PhoneBackupFailureReason reason) =>
+      switch (reason) {
+        PhoneBackupFailureReason.unreadable => "This phone couldn't open it",
+        PhoneBackupFailureReason.empty => 'The file is empty',
+        PhoneBackupFailureReason.changed =>
+          'It changed while it was being backed up',
+        PhoneBackupFailureReason.mismatch =>
+          "It didn't reach your Quark intact",
+        PhoneBackupFailureReason.refused => "Your Quark didn't accept it",
+        PhoneBackupFailureReason.canceled => 'Its upload was canceled',
+        PhoneBackupFailureReason.expired => 'Its upload kept being cut off',
       };
 
   /// An action on a selection of photos that failed for [failed] of the

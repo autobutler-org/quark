@@ -856,6 +856,7 @@ installed service (`sudo quark install`), or in a container with a restart polic
 - **Phone name** starts as the phone's model and names the folder under `Phone backup`. A name loses `/` and `\`,
   and an empty one is put back as it was.
 - **Wi-Fi only** is on by default. Turning it off starts a run if one was waiting for Wi-Fi.
+- **Backup status** opens the Phone backup screen (JN-PH-036).
 - If the storage devices cannot be listed, nothing changes and a message says so.
 
 **Notes:**

@@ -17,6 +17,7 @@ void main() {
   late InMemoryPhoneBackupLedger ledger;
   late InMemoryUploadSessionStore sessions;
   late PhoneBackupSettings settings;
+  late DateTime now;
 
   setUp(() {
     phone = _Phone();
@@ -28,6 +29,7 @@ void main() {
       serial: '',
       phoneName: 'Pixel 8',
     );
+    now = DateTime(2026, 12, 2, 9);
   });
 
   PhoneBackupController build() {
@@ -52,7 +54,7 @@ void main() {
       saveSettings: (_, saved) async => settings = saved,
       account: () => (key: 'quark-ada', home: '/users/ada'),
       isSupported: () => true,
-      now: () => DateTime(2026, 12, 2, 9),
+      now: () => now,
       chunkSizeBytes: 4,
       chunkRetryBackoff: Duration.zero,
     );
@@ -413,6 +415,190 @@ void main() {
     });
   });
 
+  group('the Phone backup screen (#4166)', () {
+    PhoneBackupLedgerEntry held(String id, DateTime created) =>
+        PhoneBackupLedgerEntry(
+          assetId: id,
+          part: PhoneBackupFile.mainPart,
+          modified: DateTime(2024, 1, 1),
+          size: 10,
+          sha256: 'sha-$id',
+          path: '',
+          created: created,
+        );
+
+    test('counts and the newest date come from the ledger', () async {
+      await ledger.record(held('a', DateTime(2025, 6, 1)));
+      await ledger.record(held('b', DateTime(2026, 11, 20)));
+      await ledger.record(held('c', DateTime(2024, 2, 2)));
+      await ledger.recordRun(
+        PhoneBackupRun(
+          at: DateTime(2026, 12, 1, 18),
+          finished: true,
+          total: 5,
+          backedUp: 3,
+          waitingOnICloud: 1,
+        ),
+      );
+      final controller = build();
+      expect(controller.isLoaded, isFalse);
+
+      await controller.load();
+
+      expect(controller.isLoaded, isTrue);
+      expect(phone.listed, 0, reason: 'nothing ran');
+      expect(controller.status.total, 5);
+      expect(controller.status.backedUp, 3);
+      expect(controller.status.waitingOnICloud, 1);
+      expect(controller.status.phase, PhoneBackupPhase.idle);
+      expect(controller.newestCapture, DateTime(2026, 11, 20));
+      expect(controller.lastFinishedAt, DateTime(2026, 12, 1, 18));
+    });
+
+    test('a run records capture dates and when it finished', () async {
+      phone.add('a', created: DateTime(2024, 3, 9));
+      phone.add('b', created: DateTime(2025, 11, 30));
+      phone.inICloud.add('c');
+      phone.add('c', created: DateTime(2026, 1, 1));
+      final controller = build();
+
+      await controller.run();
+
+      expect(controller.newestCapture, DateTime(2025, 11, 30));
+      expect(controller.lastFinishedAt, now);
+      final run = ledger.lastRun!;
+      expect(run.finished, isTrue);
+      expect(run.total, 3);
+      expect(run.backedUp, 2);
+      expect(run.waitingOnICloud, 1);
+    });
+
+    test('a run that stops short does not count as finished', () async {
+      phone.add('a');
+      final controller = build();
+      quark.onChunk = (start) {
+        if (start == 4) phone.onWifi = false;
+      };
+
+      await controller.run();
+
+      expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
+      expect(ledger.lastRun!.finished, isFalse);
+      expect(controller.lastFinishedAt, isNull);
+    });
+
+    test('a failure is listed with its name and reason', () async {
+      phone.add('a', name: 'IMG_0001.HEIC');
+      quark.mismatches = 2;
+      final controller = build();
+
+      await controller.run();
+
+      expect(controller.failures, hasLength(1));
+      final failure = controller.failures.single;
+      expect(failure.assetId, 'a');
+      expect(failure.name, 'IMG_0001.HEIC');
+      expect(failure.reason, PhoneBackupFailureReason.mismatch);
+      expect(controller.status.failed, 1);
+    });
+
+    test('retry runs just the items it is given', () async {
+      phone.add('a');
+      phone.add('b');
+      quark.mismatches = 4;
+      final controller = build();
+      await controller.run();
+      expect(
+        controller.failures.map((f) => f.assetId),
+        unorderedEquals(['a', 'b']),
+      );
+      final finished = ledger.lastRun;
+      phone.add('c');
+      now = now.add(const Duration(hours: 1));
+
+      await controller.retry(['a']);
+
+      expect(quark.landed.values, ['sha-a']);
+      expect(controller.failures.map((f) => f.assetId), ['b']);
+      expect(controller.status.failed, 1);
+      expect(controller.status.backedUp, 1);
+      expect(controller.status.total, 3);
+      expect(
+        ledger.lastRun,
+        same(finished),
+        reason: 'a retry is not a run through the library',
+      );
+    });
+
+    test('retry all runs every failure and nothing else', () async {
+      phone.add('a');
+      phone.add('b');
+      quark.mismatches = 4;
+      final controller = build();
+      await controller.run();
+      phone.add('c');
+
+      await controller.retryAll();
+
+      expect(quark.landed.values, unorderedEquals(['sha-a', 'sha-b']));
+      expect(controller.failures, isEmpty);
+      expect(controller.status.failed, 0);
+    });
+
+    test('a failure for an item no longer on the phone is not shown', () async {
+      phone.add('a');
+      phone.add('b');
+      quark.mismatches = 4;
+      final controller = build();
+      await controller.run();
+
+      phone.remove('a');
+      quark.mismatches = 2;
+      await controller.run();
+
+      expect(controller.failures.map((f) => f.assetId), ['b']);
+      expect(controller.status.failed, 1);
+    });
+
+    test('warns after 7 days without a finished run, and clears', () async {
+      await ledger.recordRun(
+        PhoneBackupRun(at: DateTime(2026, 11, 25, 10), finished: true),
+      );
+      final controller = build();
+      await controller.load();
+      expect(controller.needsCatchUp, isFalse, reason: 'an hour short of 7');
+
+      now = DateTime(2026, 12, 2, 10);
+      expect(controller.needsCatchUp, isTrue);
+
+      phone.onWifi = false;
+      await controller.run();
+      expect(controller.needsCatchUp, isTrue, reason: 'nothing finished');
+
+      phone.onWifi = true;
+      await controller.run();
+      expect(controller.needsCatchUp, isFalse);
+    });
+
+    test('counts the 7 days from turning backup on', () async {
+      settings = const PhoneBackupSettings();
+      phone.onWifi = false;
+      final controller = build();
+      await controller.setEnabled(
+        true,
+        pick: (targets, initial, notice) async => _target,
+      );
+      await pumpEventQueue();
+      expect(settings.enabledAt, now);
+
+      now = now.add(const Duration(days: 8));
+      expect(controller.needsCatchUp, isTrue);
+
+      await controller.setEnabled(false, pick: (_, _, _) async => null);
+      expect(controller.needsCatchUp, isFalse, reason: 'backup is off');
+    });
+  });
+
   test('a phone name keeps nothing a folder name cannot hold', () {
     expect(
       PhoneBackupController.cleanPhoneName(' Ada/s  phone. '),
@@ -484,6 +670,9 @@ class _Phone {
       ],
     );
   }
+
+  /// Takes the asset [id] off the phone.
+  void remove(String id) => _assets.remove(id);
 
   Future<List<PhoneBackupAsset>> list() async {
     listed++;

@@ -30,6 +30,14 @@ abstract final class PhoneBackupConfig {
   /// How many files in a row may fail to reach the Quark before the run
   /// stops and waits for the next one.
   static const int maxConsecutiveUnreachable = 3;
+
+  /// How long backup may be on without finishing a run before the Phone
+  /// backup screen warns (#4166).
+  static const Duration catchUpAfter = Duration(days: 7);
+
+  /// The edge of a failed item's thumbnail on the Phone backup screen, in
+  /// pixels.
+  static const int thumbnailSize = 160;
 }
 
 /// Every sentence phone backup shows that is not an error (#4162). Error
@@ -81,6 +89,36 @@ abstract final class PhoneBackupText {
   static const String noAccess =
       "Quark isn't allowed to see your photos. Allow it in this phone's "
       'settings to back them up.';
+
+  /// The Phone backup screen's title, and the Settings row that opens it
+  /// (#4166).
+  static const String statusTitle = 'Backup status';
+
+  /// Under the Settings row that opens the Phone backup screen.
+  static const String statusDetail =
+      "What's on your Quark, what's left, and anything that failed";
+
+  /// Shown on the Phone backup screen while backup is off.
+  static const String off =
+      'Phone backup is off. Turn it on in Settings to copy this phone\'s '
+      'photos to your Quark.';
+
+  /// The warning on the Phone backup screen when no run has finished in
+  /// [PhoneBackupConfig.catchUpAfter].
+  static const String catchUpWarning =
+      "This phone hasn't backed up in 7 days. Open Quark on Wi-Fi to catch "
+      'up.';
+
+  /// The last backup on the Phone backup screen: "2 hours ago", or "Not yet"
+  /// before a run has finished.
+  static String lastBackup(DateTime? at, {DateTime? now}) =>
+      at == null ? 'Not yet' : _capitalized(ago(at, now: now));
+
+  /// A failed item whose file name the phone could not give.
+  static const String unnamedItem = 'Photo or video';
+
+  static String _capitalized(String text) =>
+      text.isEmpty ? text : '${text[0].toUpperCase()}${text.substring(1)}';
 
   /// The Photos status line for [status], or null when there is nothing to
   /// say. [now] is the time to measure "just now" from.

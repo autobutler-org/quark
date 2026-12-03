@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:quark/models/phone_backup.dart';
 
 /// The web has no photo library to read.
@@ -13,3 +14,6 @@ Future<List<PhoneBackupAsset>> listPhoneBackupAssets() async => const [];
 /// The web has no photo library to open.
 Future<PhoneBackupOpened> openPhoneBackupAsset(PhoneBackupAsset asset) async =>
     const PhoneBackupUnreadable();
+
+/// The web has no photo library to draw thumbnails from.
+Future<Uint8List?> phoneBackupThumbnail(String assetId) async => null;

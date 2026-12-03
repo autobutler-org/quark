@@ -1,0 +1,103 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/phone_backup_config.dart';
+import 'package:quark/widgets/layout/chrome_app_bar.dart';
+import 'package:quark/widgets/photos/phone_backup_thumbnail.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+/// What this phone has safely on the Quark and what it has not (#4166): the
+/// last finished backup, the counts, the newest capture date the Quark
+/// holds, what waits on iCloud, and every item that failed with Retry and
+/// Retry all. Warns when backup is on but no run has finished in a week.
+///
+/// A drill-down at `/photos/phone-backup`, opened from the Photos status line and
+/// from Settings > Phone backup, so it has a back button rather than the
+/// drawer. Everything comes from [PhoneBackupController], which reads the
+/// phone's own ledger; nothing is asked of the Quark.
+class PhoneBackupPage extends StatefulWidget {
+  /// Creates the page over [controller], [PhoneBackupController.instance]
+  /// unless a test passes its own.
+  const PhoneBackupPage({super.key, this.controller});
+
+  /// The controller the page reads and drives.
+  final PhoneBackupController? controller;
+
+  @override
+  State<PhoneBackupPage> createState() => _PhoneBackupPageState();
+}
+
+class _PhoneBackupPageState extends State<PhoneBackupPage> {
+  late final PhoneBackupController _controller =
+      widget.controller ?? PhoneBackupController.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    // The controller is the app's and always live; this only makes sure it
+    // has read the ledger before the first run of this launch has.
+    unawaited(_controller.load());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) {
+        final status = _controller.status;
+        final running = _controller.isRunning;
+        return Scaffold(
+          key: const ValueKey('phone_backup_page'),
+          appBar: ChromeAppBar(title: const Text(PhoneBackupText.title)),
+          body: SafeArea(
+            child: ListView(
+              padding: EdgeInsets.all(tokens.spacingMd),
+              children: [
+                if (!_controller.settings.enabled)
+                  const QuarkInfoNote(text: PhoneBackupText.off),
+                PhoneBackupSummary(
+                  lastBackup: PhoneBackupText.lastBackup(
+                    _controller.lastFinishedAt,
+                  ),
+                  backedUp: status.backedUp,
+                  remaining: status.total - status.backedUp,
+                  newestCapture: _controller.newestCapture,
+                  waitingOnICloud: status.waitingOnICloud,
+                  status: PhoneBackupText.statusLine(status),
+                  isRunning: running,
+                  warning: _controller.needsCatchUp
+                      ? PhoneBackupText.catchUpWarning
+                      : null,
+                  isLoading: !_controller.isLoaded,
+                ),
+                SizedBox(height: tokens.spacingLg),
+                PhoneBackupFailureList(
+                  failures: [
+                    for (final failure in _controller.failures)
+                      PhoneBackupFailureItem(
+                        id: failure.assetId,
+                        name: failure.name.isEmpty
+                            ? PhoneBackupText.unnamedItem
+                            : failure.name,
+                        reason: Errors.phoneBackupFailure(failure.reason),
+                      ),
+                  ],
+                  thumbnailBuilder: (context, item) => PhoneBackupThumbnail(
+                    assetId: item.id,
+                    controller: _controller,
+                  ),
+                  onRetry: (id) => unawaited(_controller.retry([id])),
+                  onRetryAll: () => unawaited(_controller.retryAll()),
+                  isRetrying: running,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
