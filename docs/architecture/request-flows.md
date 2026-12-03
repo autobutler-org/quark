@@ -83,6 +83,11 @@ background `URLSession` as one `PUT` of every byte the Quark lacks, so it keeps 
 app. The session accepts a self-signed certificate only when it matches the Quark's pin. Its answer waits on disk,
 and the next run writes the file to the ledger only when that answer carries the hash the phone read.
 
+`PhoneFreeUpController` is the only code that deletes from the phone, and only on request. It offers what the
+ledger holds unchanged, asks `POST /photos/known-hashes` again with every file's ledger hash just before
+deleting, and hands the phone only the assets whose every file the Quark confirmed. The phone's own prompt does
+the deletion, into its recently deleted items.
+
 ## Live events
 
 ```mermaid

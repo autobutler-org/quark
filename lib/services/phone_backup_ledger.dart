@@ -19,6 +19,25 @@ abstract class PhoneBackupLedger {
   Future<void> record(PhoneBackupLedgerEntry entry);
 }
 
+/// What a ledger says about a whole asset.
+extension PhoneBackupLedgerAssets on PhoneBackupLedger {
+  /// The entries for every file of [asset] as it is now, main file first, or
+  /// null when the ledger misses one. An asset edited on the phone has a
+  /// newer modification date than its entries, so it is not held.
+  List<PhoneBackupLedgerEntry>? holding(PhoneBackupAsset asset) {
+    final entries = [
+      for (final part in [
+        PhoneBackupFile.mainPart,
+        if (asset.isLivePhoto) PhoneBackupFile.livePart,
+      ])
+        entry(asset.id, part),
+    ];
+    return entries.every((e) => e?.modified == asset.modified)
+        ? entries.nonNulls.toList()
+        : null;
+  }
+}
+
 /// A ledger that lives only as long as the app does: what a platform with no
 /// disk gets, and a ready-made fake for tests.
 class InMemoryPhoneBackupLedger implements PhoneBackupLedger {

@@ -860,6 +860,7 @@ installed service (`sudo quark install`), or in a container with a restart polic
 - On an iPhone only, **Only while charging** sits under **Wi-Fi only** and is off by default. Below it the section
   says "iPhone decides when background backup runs, usually while charging on Wi-Fi. Opening Quark always backs up
   right away." Turned on, step 6 keeps background runs to when the phone is plugged in (JN-PH-036).
+- **Free up space on this phone** opens the dialog of JN-PH-040.
 - If the storage devices cannot be listed, nothing changes and a message says so.
 
 **Notes:**
