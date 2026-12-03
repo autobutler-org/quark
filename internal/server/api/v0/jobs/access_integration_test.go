@@ -1,5 +1,7 @@
 package v0_jobs_test
 
+// cspell:ignore photoexportutil
+
 import (
 	"context"
 	"database/sql"
@@ -21,6 +23,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
@@ -63,6 +66,11 @@ func newAccessHarness(t *testing.T) accessHarness {
 	queue.Register(jobutil.RegisterParams{Kind: testKind, Handler: jobutil.Handler{
 		Run: func(context.Context, json.RawMessage, func(float64)) error {
 			return errors.New("remux: " + filesDir + "/shared/a.mkv: boom")
+		},
+	}})
+	queue.Register(jobutil.RegisterParams{Kind: photoexportutil.Kind, Handler: jobutil.Handler{
+		Run: func(context.Context, json.RawMessage, func(float64)) error {
+			return errors.New("export failed")
 		},
 	}})
 	deps := deputil.NewDependencies().
@@ -250,6 +258,63 @@ func TestJobAccess(t *testing.T) {
 		}
 		if got := retry(admin, unowned); got != http.StatusAccepted {
 			t.Errorf("an admin's retry of a job with no creator = %d, want 202", got)
+		}
+	})
+
+	t.Run("non-admin retry of batch photo export into home root", func(t *testing.T) {
+		h.grant(t, h.bob, "users/bob", accessutil.Write)
+		res, err := h.queue.Enqueue(context.Background(), jobutil.EnqueueParams{
+			Kind: photoexportutil.Kind,
+			Name: "Export 2 photos",
+			Params: photoexportutil.JobParams{
+				Serial:  "",
+				RelPath: "users/bob",
+				Photos:  []photoexportutil.Photo{{RelPath: "users/bob/a.jpg"}, {RelPath: "users/bob/b.jpg"}},
+				Options: photoexportutil.Options{Format: photoexportutil.FormatJPEG},
+				Folder:  &photoexportutil.Folder{RelPath: "users/bob"},
+			},
+			UserID: h.bob,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(testTimeout)
+		for {
+			got, err := h.queue.Get(context.Background(), jobutil.GetParams{ID: res.Job.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Job.Status == jobutil.StatusFailed {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("export job is %s, want failed", got.Job.Status)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		// Bob has write on users/bob (not on users/), so retrying into his home root succeeds.
+		if w := h.do(bob, http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", res.Job.ID)); w.Code != http.StatusAccepted {
+			t.Fatalf("bob retry into home root = %d, want 202: %s", w.Code, w.Body.String())
+		}
+		// Wait for the retried job to fail again, then revoke write and confirm 403.
+		deadline = time.Now().Add(testTimeout)
+		for {
+			got, err := h.queue.Get(context.Background(), jobutil.GetParams{ID: res.Job.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Job.Status == jobutil.StatusFailed && got.Job.Attempts >= 2 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("retried export job is %s (attempts=%d), want failed attempt 2", got.Job.Status, got.Job.Attempts)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		h.grant(t, h.bob, "users/bob", accessutil.Read)
+		if w := h.do(bob, http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", res.Job.ID)); w.Code != http.StatusForbidden {
+			t.Errorf("bob retry after losing write on home root = %d, want 403", w.Code)
 		}
 	})
 }

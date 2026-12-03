@@ -1,5 +1,7 @@
 package v0_photos_test
 
+// cspell:ignore photoexportutil
+
 import (
 	"context"
 	"crypto/rand"
@@ -22,6 +24,8 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -83,7 +87,11 @@ func newVisibilityHarness(t *testing.T) (*visibilityHarness, visibilityCaller, v
 	admin := newUser("root", true)
 	bob := newUser("bob", false)
 
-	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry).WithDatabase(database)
+	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
+	queue.Register(jobutil.RegisterParams{Kind: photoexportutil.Kind, Handler: photoexportutil.NewHandler(photoexportutil.NewHandlerParams{
+		Database: database, Storage: svc, Registry: registry,
+	})})
+	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry).WithDatabase(database).WithJobQueue(queue)
 	h := &visibilityHarness{current: &bob}
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
@@ -100,7 +108,7 @@ func newVisibilityHarness(t *testing.T) (*visibilityHarness, visibilityCaller, v
 	serverutil.RegisterRouterWithGroup(group, v0_albums.NewRouter())
 	serverutil.RegisterRouterWithGroup(group, v0_thumbnails.NewRouter())
 
-	h.photoHarness = photoHarness{engine: engine, filesDir: filesDir, database: database, userID: bob.principal.UserID}
+	h.photoHarness = photoHarness{engine: engine, filesDir: filesDir, database: database, deps: deps, userID: bob.principal.UserID}
 	for _, rel := range []string{"shared/a.jpg", "shared/b.jpg", "shared/c.jpg"} {
 		h.writeJPEG(t, rel)
 	}
@@ -351,5 +359,110 @@ func TestVisibility_ClipExport(t *testing.T) {
 		return row.RelPath == exported.RelPath && row.State == "private"
 	}) {
 		t.Errorf("exported clip %s is not private: %+v", exported.RelPath, view)
+	}
+}
+
+// Locked private photos cannot be exported (GET download, single-photo POST,
+// or multi-photo POST); once unlocked, single-photo exports carry both private
+// and archived marks onto the exported file, including across drives.
+func TestVisibility_PhotoExport(t *testing.T) {
+	h, admin, bob := newVisibilityHarness(t)
+	if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
+		RelPath: "shared", UserID: sql.NullInt64{Int64: bob.principal.UserID, Valid: true}, Level: accessutil.Write.String(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.as(&bob)
+	h.mark(t, "archived", true, "shared/a.jpg", http.StatusOK)
+	h.mark(t, "private", true, "shared/b.jpg", http.StatusOK)
+
+	// Locked: GET download, single-photo POST, and multi-photo POST all refuse with 404.
+	if w := h.do(http.MethodGet, "/api/v0/photos/export?relPath=shared/b.jpg&format=jpeg", ""); w.Code != http.StatusNotFound {
+		t.Errorf("GET export locked private = %d, want 404", w.Code)
+	}
+	if code, got := h.export(t, map[string]any{
+		"photos":  photos("shared/b.jpg"),
+		"options": map[string]any{"format": "jpeg"},
+	}); code != http.StatusNotFound {
+		t.Errorf("POST single export locked private = %d %v, want 404", code, got)
+	}
+	if code, got := h.export(t, map[string]any{
+		"photos":  photos("shared/a.jpg", "shared/b.jpg"),
+		"options": map[string]any{"format": "jpeg"},
+	}); code != http.StatusNotFound {
+		t.Errorf("POST batch export locked private = %d %v, want 404", code, got)
+	}
+
+	// Unlock Bob's private collection: GET and single-photo POST now succeed,
+	// and both private and archived marks propagate onto the exported files.
+	if w := h.do(http.MethodPost, "/api/v0/photos/private/unlock", `{"password":"`+bob.authKey+`"}`); w.Code != http.StatusOK {
+		t.Fatalf("unlock = %d: %s", w.Code, w.Body.String())
+	}
+	if w := h.do(http.MethodGet, "/api/v0/photos/export?relPath=shared/b.jpg&format=jpeg", ""); w.Code != http.StatusOK {
+		t.Errorf("GET export unlocked private = %d, want 200", w.Code)
+	}
+	code, privGot := h.export(t, map[string]any{
+		"photos":  photos("shared/b.jpg"),
+		"options": map[string]any{"format": "jpeg"},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("POST export unlocked private = %d %v", code, privGot)
+	}
+	code, archGot := h.export(t, map[string]any{
+		"photos":  photos("shared/a.jpg"),
+		"options": map[string]any{"format": "jpeg"},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("POST export archived = %d %v", code, archGot)
+	}
+
+	rows, err := h.database.Queries.ListPhotoVisibility(context.Background(), bob.principal.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privPath := privGot["relPath"].(string)
+	archPath := archGot["relPath"].(string)
+	if !slices.ContainsFunc(rows, func(r db.ListPhotoVisibilityRow) bool {
+		return r.DeviceSerial == "" && r.RelPath == privPath && r.State == "private"
+	}) {
+		t.Errorf("exported private photo %s lost private mark: %+v", privPath, rows)
+	}
+	if !slices.ContainsFunc(rows, func(r db.ListPhotoVisibilityRow) bool {
+		return r.DeviceSerial == "" && r.RelPath == archPath && r.State == "archived"
+	}) {
+		t.Errorf("exported archived photo %s lost archived mark: %+v", archPath, rows)
+	}
+
+	// Cross-serial export carries the mark onto the destination device serial.
+	const usbSerial = "usb-export"
+	usbFS := vfs.NewMemVFS(vfs.FilesNamespace(usbSerial))
+	if err := usbFS.MkdirAll(context.Background(), "out"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.deps.VFSRegistry().Register(vfs.Namespace{ID: vfs.FilesNamespace(usbSerial)}, usbFS); err != nil {
+		t.Fatal(err)
+	}
+	h.as(&admin)
+	h.mark(t, "private", true, "shared/c.jpg", http.StatusOK)
+	if w := h.do(http.MethodPost, "/api/v0/photos/private/unlock", `{"password":"`+admin.authKey+`"}`); w.Code != http.StatusOK {
+		t.Fatalf("admin unlock = %d: %s", w.Code, w.Body.String())
+	}
+	code, usbGot := h.export(t, map[string]any{
+		"photos":  photos("shared/c.jpg"),
+		"options": map[string]any{"format": "jpeg"},
+		"folder":  map[string]any{"serial": usbSerial, "relPath": "out"},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("cross-serial export = %d %v", code, usbGot)
+	}
+	rows, err = h.database.Queries.ListPhotoVisibility(context.Background(), admin.principal.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usbPath := usbGot["relPath"].(string)
+	if !slices.ContainsFunc(rows, func(r db.ListPhotoVisibilityRow) bool {
+		return r.DeviceSerial == usbSerial && r.RelPath == usbPath && r.State == "private"
+	}) {
+		t.Errorf("cross-serial exported photo %s:%s lost private mark: %+v", usbSerial, usbPath, rows)
 	}
 }

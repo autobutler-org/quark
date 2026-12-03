@@ -1,14 +1,18 @@
 package v0_jobs
 
+// cspell:ignore photoexportutil
+
 import (
 	"errors"
 	"net/http"
 	"path"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
 	"github.com/gin-gonic/gin"
@@ -54,9 +58,14 @@ func retryJob(c *gin.Context) *serverutil.Response {
 	case err != nil:
 		return serverutil.InternalServerError(err)
 	}
-	if serial, relPath := job.Source(); relPath != "" &&
-		!creator.Access.Check(serial, path.Dir(accessutil.Canonical(relPath)), accessutil.Write).Allowed {
-		return serverutil.Forbidden(errCreatorReadOnly)
+	if serial, relPath := job.Source(); relPath != "" || job.Kind == photoexportutil.Kind {
+		writeDir := path.Dir(accessutil.Canonical(relPath))
+		if job.Kind == photoexportutil.Kind || job.Kind == albumexportutil.Kind {
+			writeDir = accessutil.Canonical(relPath)
+		}
+		if !creator.Access.Check(serial, writeDir, accessutil.Write).Allowed {
+			return serverutil.Forbidden(errCreatorReadOnly)
+		}
 	}
 
 	result, err := deps.JobQueue().Retry(c.Request.Context(), jobutil.RetryParams{ID: job.ID})
