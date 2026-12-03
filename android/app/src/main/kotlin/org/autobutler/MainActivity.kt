@@ -2,6 +2,8 @@ package org.autobutler
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -33,5 +35,26 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+        // What phone backup asks the phone (#4162): whether the connection is
+        // Wi-Fi, so a Wi-Fi-only backup stays off mobile data, and the model,
+        // which names the phone's backup folder.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.autobutler.quark/phone")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "isOnWifi" -> result.success(isOnWifi())
+                    "deviceModel" -> result.success(Build.MODEL ?: "")
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    // Wired Ethernet counts: like Wi-Fi, it is not the mobile plan. A VPN
+    // reports the transport underneath it as well as its own.
+    private fun isOnWifi(): Boolean {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 }

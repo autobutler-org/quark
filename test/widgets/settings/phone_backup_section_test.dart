@@ -1,0 +1,191 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/models/phone_backup.dart';
+import 'package:quark/services/phone_backup_ledger.dart';
+import 'package:quark/utils/phone_backup_config.dart';
+import 'package:quark/utils/upload_session_record.dart';
+import 'package:quark/widgets/settings/phone_backup_section.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+import '../../support/tap_target_guidelines.dart' show setViewport;
+
+/// The Phone backup section of Settings (#4162), over a controller whose
+/// phone and Quark are fakes.
+void main() {
+  const narrowViewport = Size(360, 640);
+  const wideViewport = Size(1280, 800);
+  const builtIn = UploadTarget(
+    serial: '',
+    name: 'Built-in storage',
+    mountPoint: '/',
+    isInternal: true,
+  );
+
+  final enabled = find.byKey(const ValueKey('settings_phone_backup_enabled'));
+  final device = find.byKey(const ValueKey('settings_phone_backup_device'));
+  final name = find.byKey(const ValueKey('settings_phone_backup_name'));
+  final wifiOnly = find.byKey(
+    const ValueKey('settings_phone_backup_wifi_only'),
+  );
+  final changeAccess = find.byKey(
+    const ValueKey('settings_phone_backup_change_access'),
+  );
+
+  late PhoneBackupSettings settings;
+  late PhoneBackupAccess access;
+  late int pickerOpened;
+  late bool devicesFail;
+
+  setUp(() {
+    settings = const PhoneBackupSettings();
+    access = PhoneBackupAccess.full;
+    pickerOpened = 0;
+    devicesFail = false;
+  });
+
+  /// Runs [body] against both viewports every widget has to survive.
+  void testBothViewports(
+    String description,
+    Future<void> Function(WidgetTester tester) body,
+  ) {
+    for (final size in [narrowViewport, wideViewport]) {
+      final label = size == narrowViewport ? 'narrow' : 'wide';
+      testWidgets('$description ($label)', (tester) async {
+        setViewport(tester, size);
+        final controller = PhoneBackupController(
+          access: ({bool request = false}) async => access,
+          chooseAllowedPhotos: () async => pickerOpened++,
+          listAssets: () async => const [],
+          isOnWifi: () async => true,
+          deviceModel: () async => 'Pixel 8',
+          listDevices: () async => const [],
+          resolveSerial: ({required pick, bool chooseDevice = false}) async {
+            if (devicesFail) throw Exception('no devices');
+            return (await pick(const [builtIn], builtIn, null))?.serial;
+          },
+          knownHashes: (_) async => const {},
+          openLedger: (_) async => InMemoryPhoneBackupLedger(),
+          openSessions: (_) async => InMemoryUploadSessionStore(),
+          loadSettings: (_) async => settings,
+          saveSettings: (_, saved) async => settings = saved,
+          account: () => (key: 'quark-ada', home: '/users/ada'),
+          isSupported: () => true,
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: PhoneBackupSection(
+                  controller: controller,
+                  pickDevice: (_, initial, _) async => initial,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await body(tester);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  bool isOn(WidgetTester tester, Finder row) =>
+      tester.widget<SettingsRow>(row).value!;
+
+  testBothViewports('shows only the switch while backup is off', (
+    tester,
+  ) async {
+    expect(find.text(PhoneBackupText.title), findsOneWidget);
+    expect(isOn(tester, enabled), isFalse);
+    expect(device, findsNothing);
+    expect(name, findsNothing);
+    expect(wifiOnly, findsNothing);
+  });
+
+  testBothViewports('turning it on shows the device, the name and Wi-Fi only', (
+    tester,
+  ) async {
+    await tester.tap(
+      find.descendant(of: enabled, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(settings.enabled, isTrue);
+    expect(isOn(tester, enabled), isTrue);
+    expect(
+      find.descendant(
+        of: device,
+        matching: find.text(PhoneBackupText.builtInStorage),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.widget<TextField>(name).controller!.text, 'Pixel 8');
+    expect(isOn(tester, wifiOnly), isTrue);
+    expect(find.text(PhoneBackupText.limitedAccess), findsNothing);
+  });
+
+  testBothViewports('says so when the phone allows only some photos', (
+    tester,
+  ) async {
+    access = PhoneBackupAccess.limited;
+    await tester.tap(
+      find.descendant(of: enabled, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(PhoneBackupText.limitedAccess), findsOneWidget);
+    await tester.ensureVisible(changeAccess);
+    await tester.tap(changeAccess);
+    await tester.pumpAndSettle();
+    expect(pickerOpened, 1);
+  });
+
+  testBothViewports('stays off and says why when the phone refuses', (
+    tester,
+  ) async {
+    access = PhoneBackupAccess.denied;
+    await tester.tap(
+      find.descendant(of: enabled, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(settings.enabled, isFalse);
+    expect(find.text(PhoneBackupText.noAccess), findsOneWidget);
+    expect(device, findsNothing);
+  });
+
+  testBothViewports('saves the name and the Wi-Fi switch', (tester) async {
+    await tester.tap(
+      find.descendant(of: enabled, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(name, "Ada's phone");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(settings.phoneName, "Ada's phone");
+
+    await tester.ensureVisible(wifiOnly);
+    await tester.tap(
+      find.descendant(of: wifiOnly, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+    expect(settings.wifiOnly, isFalse);
+  });
+
+  testBothViewports('says so when the storage devices cannot be listed', (
+    tester,
+  ) async {
+    devicesFail = true;
+    await tester.tap(
+      find.descendant(of: enabled, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(settings.enabled, isFalse);
+    expect(find.text("Couldn't load your storage devices."), findsOneWidget);
+  });
+}

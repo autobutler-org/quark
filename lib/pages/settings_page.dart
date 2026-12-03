@@ -8,6 +8,7 @@ import 'package:quark/controllers/change_password_controller.dart';
 import 'package:quark/controllers/feature_flags_controller.dart';
 import 'package:quark/controllers/new_recovery_phrase_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
+import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/remote_access_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -30,6 +31,7 @@ import 'package:quark/widgets/settings/change_password/change_password_dialog.da
 import 'package:quark/widgets/settings/connected_devices_card.dart';
 import 'package:quark/widgets/settings/new_recovery_phrase/new_recovery_phrase_dialog.dart';
 import 'package:quark/widgets/settings/kept_albums_setting.dart';
+import 'package:quark/widgets/settings/phone_backup_section.dart';
 import 'package:quark/widgets/settings/photo_cache_setting.dart';
 import 'package:quark/widgets/settings/remote_access_card.dart';
 import 'package:quark/widgets/settings/remote_access_setup_sheet.dart';
@@ -676,6 +678,14 @@ class _SettingsPageState extends State<SettingsPage> {
                         KeptAlbumsSetting(),
                       ],
                     ),
+              // Settings are kept per Quark and account, so there is
+              // nothing to show signed out (#4162).
+              phoneBackup:
+                  PhoneBackupController.instance.isSupported &&
+                      hasHost &&
+                      settings.sessionToken != null
+                  ? const PhoneBackupSection()
+                  : null,
               refreshIntervalSeconds: settings.refreshIntervalSeconds,
               onRefreshIntervalChanged: _setRefreshInterval,
               demoMode: _demoMode,

@@ -198,6 +198,10 @@ lib/widgets/
   photos/
     add_to_album_sheet.dart     AlbumPickerSheet host for a photo in an album
                                 view: calls AlbumService, shows snack bars
+    phone_backup_status_line.dart
+                                the line under the Photos bar saying where
+                                phone backup stands (#4162); reads
+                                PhoneBackupController
     photo_index_status_section.dart
                                 PhotoIndexStatusPanel host above duplicates:
                                 reads AppSettings.isAdmin, words errors with
@@ -225,6 +229,11 @@ lib/widgets/
     kept_albums_setting.dart    the albums kept on this phone (#4222): each
                                 one's size and download state, and Remove;
                                 listens to KeptAlbumsController
+    phone_backup_section.dart   the General tab's Phone backup section
+                                (#4162): the switch, storage device, phone
+                                name and Wi-Fi only; drives
+                                PhoneBackupController, opens the Upload to
+                                device sheet, words errors with Errors
     photo_cache_setting.dart    the General tab's photo cache section
                                 (#4221): its size, the preview budget and
                                 "Clear cached photos"; reads PhotoDiskCache

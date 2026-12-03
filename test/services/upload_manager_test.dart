@@ -1730,6 +1730,7 @@ class _FakeUploadServer implements ResumableUploadClient {
     required int totalSize,
     String? serial,
     UploadConflictChoice? conflict,
+    String? sha256,
   }) async {
     createdConflicts.add(conflict);
     final refusal = refuseUntilAnswered && conflict == null

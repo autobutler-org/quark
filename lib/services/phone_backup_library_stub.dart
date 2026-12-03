@@ -1,0 +1,15 @@
+import 'package:quark/models/phone_backup.dart';
+
+/// The web has no photo library to read.
+Future<PhoneBackupAccess> phoneBackupAccess({required bool request}) async =>
+    PhoneBackupAccess.denied;
+
+/// The web has no photo picker to open.
+Future<void> choosePhoneBackupPhotos() async {}
+
+/// The web has no photo library to list.
+Future<List<PhoneBackupAsset>> listPhoneBackupAssets() async => const [];
+
+/// The web has no photo library to open.
+Future<PhoneBackupOpened> openPhoneBackupAsset(PhoneBackupAsset asset) async =>
+    const PhoneBackupUnreadable();

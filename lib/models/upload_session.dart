@@ -78,6 +78,7 @@ class ChunkAccepted extends ChunkUploadOutcome {
     required this.offset,
     required this.complete,
     this.path,
+    this.sha256,
   });
 
   factory ChunkAccepted.fromJson(Map<String, dynamic> json) {
@@ -85,6 +86,7 @@ class ChunkAccepted extends ChunkUploadOutcome {
       offset: (json['offset'] as num?)?.toInt() ?? 0,
       complete: json['complete'] as bool? ?? false,
       path: json['path'] as String?,
+      sha256: json['sha256'] as String?,
     );
   }
 
@@ -96,6 +98,10 @@ class ChunkAccepted extends ChunkUploadOutcome {
 
   /// Where the finished file landed. Only set when [complete].
   final String? path;
+
+  /// The SHA-256 the Quark verified the finished file against, in lowercase
+  /// hex. Only set when [complete] on a session opened with one (#4160).
+  final String? sha256;
 }
 
 /// The chunk did not start where the server's offset is (409).

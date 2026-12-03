@@ -60,6 +60,22 @@ import UIKit
         result(FlutterMethodNotImplemented)
       }
     }
+    // What phone backup asks the phone (#4162): whether the connection is
+    // Wi-Fi, so a Wi-Fi-only backup stays off mobile data, and the model,
+    // which names the phone's backup folder.
+    FlutterMethodChannel(
+      name: "org.autobutler.quark/phone",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setMethodCallHandler { call, result in
+      switch call.method {
+      case "isOnWifi":
+        PhoneInfo.isOnWifi { result($0) }
+      case "deviceModel":
+        result(UIDevice.current.model)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }
 
@@ -82,6 +98,30 @@ enum NetworkPath {
   static var isMetered: Bool {
     let path = monitor.currentPath
     return path.status != .satisfied || path.isExpensive || path.isConstrained
+  }
+}
+
+/// What phone backup asks about the phone (#4162).
+enum PhoneInfo {
+  private static let queue = DispatchQueue(label: "org.autobutler.quark.phone")
+
+  /// Answers once, on the main queue, with whether the current network path
+  /// runs over Wi-Fi or wired Ethernet rather than the mobile plan.
+  static func isOnWifi(_ done: @escaping (Bool) -> Void) {
+    let monitor = NWPathMonitor()
+    var answered = false
+    monitor.pathUpdateHandler = { path in
+      // The monitor reports every change until it is canceled; only the
+      // first answer goes back.
+      if answered { return }
+      answered = true
+      monitor.cancel()
+      let onWifi =
+        path.status == .satisfied
+        && (path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
+      DispatchQueue.main.async { done(onWifi) }
+    }
+    monitor.start(queue: queue)
   }
 }
 

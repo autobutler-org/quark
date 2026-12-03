@@ -41,6 +41,7 @@ import 'package:quark/widgets/photos/album_name_dialog.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
 import 'package:quark/widgets/photos/delete_album_dialog.dart';
 import 'package:quark/widgets/photos/keep_album_dialog.dart';
+import 'package:quark/widgets/photos/phone_backup_status_line.dart';
 import 'package:quark/widgets/photos/photo_library_nav.dart';
 import 'package:quark/widgets/photos/photo_library_sheet.dart';
 import 'package:quark/widgets/photos/photo_sort_button.dart';
@@ -1095,6 +1096,7 @@ class PhotosPageState extends State<PhotosPage>
                       onChanged: c.setSearchQuery,
                       onClose: _toggleSearch,
                     ),
+                  if (!_demo) const PhoneBackupStatusLine(),
                   Expanded(
                     child: UploadDropZone(
                       enabled: !c.isUploading,

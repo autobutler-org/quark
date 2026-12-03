@@ -74,6 +74,33 @@ void main() {
     expect(accepted.path, 'photos/2024/clip.mp4');
   });
 
+  test('the last chunk of a checked session reports its hash', () async {
+    final (outcome, _) = await put(
+      http.Response(
+        '{"sessionId":"abc","offset":20,"complete":true,'
+        '"path":"photos/clip.mp4","sha256":"abc123"}',
+        200,
+      ),
+      start: 16,
+      end: 20,
+    );
+
+    expect((outcome as ChunkAccepted).sha256, 'abc123');
+  });
+
+  test('a checksum mismatch is a 422 rejection', () async {
+    final (outcome, _) = await put(
+      http.Response(
+        '{"error":"The uploaded file did not match its checksum."}',
+        422,
+      ),
+      start: 16,
+      end: 20,
+    );
+
+    expect((outcome as ChunkRejected).statusCode, 422);
+  });
+
   test('a 404 is a session that is gone, not an error to report', () async {
     final (outcome, _) = await put(
       http.Response('{"error":"no session"}', 404),
