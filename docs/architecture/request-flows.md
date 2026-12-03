@@ -75,6 +75,11 @@ asks `POST /photos/known-hashes` about up to 1000 hashes at a time, and uploads 
 session carrying the hash, two at a time. A file enters the ledger once the Quark has verified it, and a session
 cut off mid-file is resumed by the next run from the offset `GET /files/upload-session/{id}` reports.
 
+`PhoneFreeUpController` is the only code that deletes from the phone, and only on request. It offers what the
+ledger holds unchanged, asks `POST /photos/known-hashes` again with every file's ledger hash just before
+deleting, and hands the phone only the assets whose every file the Quark confirmed. The phone's own prompt does
+the deletion, into its recently deleted items.
+
 ## Live events
 
 ```mermaid

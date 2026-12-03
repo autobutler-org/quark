@@ -233,7 +233,13 @@ lib/widgets/
                                 (#4162): the switch, storage device, phone
                                 name and Wi-Fi only; drives
                                 PhoneBackupController, opens the Upload to
-                                device sheet, words errors with Errors
+                                device sheet and PhoneFreeUpDialog, words
+                                errors with Errors
+    phone_free_up_dialog.dart   Free up space on this phone (#4168): the
+                                scope, the favorites switch, the one
+                                confirmation and what was removed; drives
+                                PhoneFreeUpController, words errors with
+                                Errors
     photo_cache_setting.dart    the General tab's photo cache section
                                 (#4221): its size, the preview budget and
                                 "Clear cached photos"; reads PhotoDiskCache
