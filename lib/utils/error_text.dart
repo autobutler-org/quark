@@ -226,6 +226,11 @@ abstract final class Errors {
   static const String saveFramePathUnknown =
       "This frame can't be saved because the video's location is unknown.";
 
+  /// The photo viewer has the file but cannot draw it: a format nothing here
+  /// decodes, like JPEG XL (#4200), or bytes that are not a picture.
+  static const String photoUnshowable =
+      "This photo can't be shown here. You can still download it.";
+
   /// Why a file in a list or grid has no thumbnail when nothing could make
   /// one (#3559). A format this device cannot picture is not a fault in the
   /// file, so it says the file may still play or open elsewhere; a file that

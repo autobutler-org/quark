@@ -61,4 +61,66 @@ void main() {
       expect(thumbnailImageExtensions, contains(ext), reason: ext);
     }
   });
+
+  // #4200: the extension lists disagreed, so a RAW format could be an image
+  // the viewer never asked the Quark to convert.
+  test('every image extension has exactly one way to be shown (#4200)', () {
+    final groups = [
+      clientDecodedImageExtensions,
+      heicImageExtensions,
+      serverConvertedImageExtensions,
+      undecodedImageExtensions,
+    ];
+    for (final extension in knownFileExtensions) {
+      if (fileKindForName('a$extension') != FileKind.image) continue;
+      expect(
+        groups.where((group) => group.contains(extension)),
+        hasLength(1),
+        reason: extension,
+      );
+    }
+    for (final extension in groups.expand((group) => group)) {
+      expect(fileKindForName('a$extension'), FileKind.image, reason: extension);
+    }
+    expect(undecodedImageExtensions, {'.avif', '.jxl'});
+  });
+
+  test('every camera RAW format and JPEG XL is an image (#4200)', () {
+    for (final extension in [
+      '.raf',
+      '.pef',
+      '.3fr',
+      '.iiq',
+      '.erf',
+      '.mrw',
+      '.srw',
+      '.kdc',
+      '.dcr',
+      '.mos',
+      '.jxl',
+    ]) {
+      expect(fileKindForName('a$extension'), FileKind.image, reason: extension);
+      expect(
+        fileKindForName('A${extension.toUpperCase()}'),
+        FileKind.image,
+        reason: extension,
+      );
+    }
+    expect(rawImageExtensions, hasLength(23));
+    for (final extension in rawImageExtensions) {
+      expect(fileKindForName('a$extension'), FileKind.image, reason: extension);
+      expect(serverConvertedImageExtensions, contains(extension));
+    }
+  });
+
+  test('nothing asks for a JPEG XL to be decoded (#4201)', () {
+    for (final group in [
+      serverConvertedImageExtensions,
+      thumbnailImageExtensions,
+      clientDecodedImageExtensions,
+      rawImageExtensions,
+    ]) {
+      expect(group, isNot(contains('.jxl')));
+    }
+  });
 }

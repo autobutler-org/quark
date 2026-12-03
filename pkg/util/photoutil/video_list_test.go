@@ -3,6 +3,7 @@ package photoutil_test
 import (
 	"context"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
@@ -140,4 +141,29 @@ func keys(m map[string]photoutil.PhotoSummary) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// TestListPhotos_EveryRawAndJPEGXL: a Fujifilm, Pentax or Hasselblad RAW was
+// typed as an image with no image/ MIME type, so Photos left it out, and a
+// JPEG XL was not an image at all (#4200).
+func TestListPhotos_EveryRawAndJPEGXL(t *testing.T) {
+	want := []string{"a.3fr", "a.jxl", "a.pef", "a.raf"}
+	files := map[string]string{"notes.txt": "x"}
+	for _, name := range want {
+		files[name] = "x"
+	}
+	page, err := photoutil.ListPhotos(photoutil.ListPhotosParams{
+		Ctx: context.Background(), Registry: twoDevices(t, files, nil), Access: systemAccess(t),
+		Sort: photoutil.SortName, Order: photoutil.OrderAsc, Limit: 50,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range page.Photos {
+		got = append(got, p.RelPath)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("listed %v, want %v", got, want)
+	}
 }

@@ -115,22 +115,50 @@ const clientDecodedImageExtensions = {'.png', '.jpg', '.jpeg', '.gif', '.webp'};
 /// a viewer shows the thumbnail a client rendered and the Quark stored.
 const heicImageExtensions = {'.heic', '.heif'};
 
-/// Image extensions `Image.memory` cannot decode, so the client asks the
-/// server for a JPEG instead (`?format=jpeg`, #1567). HEIC is not among them:
-/// see [heicImageExtensions].
-const serverConvertedImageExtensions = {
-  '.tiff',
-  '.tif',
-  '.bmp',
+/// Every camera RAW extension: storageutil's RAW list in Go, mirrored (#4200).
+/// The Quark converts each to a JPEG for the viewer.
+const rawImageExtensions = {
   '.raw',
   '.cr2',
   '.cr3',
   '.nef',
+  '.nrw',
   '.arw',
-  '.dng',
+  '.srf',
+  '.sr2',
   '.orf',
   '.rw2',
+  '.pef',
+  '.dng',
+  '.raf',
+  '.rwl',
+  '.x3f',
+  '.3fr',
+  '.iiq',
+  '.erf',
+  '.mrw',
+  '.srw',
+  '.kdc',
+  '.dcr',
+  '.mos',
 };
+
+/// Image extensions `Image.memory` cannot decode, so the client asks the
+/// server for a JPEG instead (`?format=jpeg`, #1567): TIFF, BMP and every
+/// camera RAW. HEIC is not among them: see [heicImageExtensions].
+const serverConvertedImageExtensions = {
+  '.tiff',
+  '.tif',
+  '.bmp',
+  ...rawImageExtensions,
+};
+
+/// Images nothing decodes yet: not the Quark, so there is no thumbnail and no
+/// JPEG to ask for, and not `Image.memory` on every platform (#4201). They are
+/// listed in Photos and Files all the same; a tile says the format has no
+/// preview, and the viewer shows the file where the platform happens to
+/// decode it and says it cannot where it does not.
+const undecodedImageExtensions = {'.avif', '.jxl'};
 
 /// Every extension [fileKindForName] knows, for tests that walk the table.
 @visibleForTesting
@@ -167,7 +195,9 @@ const _kindByExtension = {
   '.tiff': FileKind.image,
   '.tif': FileKind.image,
   '.avif': FileKind.image,
-  // Raw camera formats
+  // Nothing decodes JPEG XL yet: see [undecodedImageExtensions].
+  '.jxl': FileKind.image,
+  // Raw camera formats: every one of [rawImageExtensions].
   '.raw': FileKind.image,
   '.cr2': FileKind.image,
   '.cr3': FileKind.image,
@@ -183,6 +213,14 @@ const _kindByExtension = {
   '.raf': FileKind.image,
   '.rwl': FileKind.image,
   '.x3f': FileKind.image,
+  '.3fr': FileKind.image,
+  '.iiq': FileKind.image,
+  '.erf': FileKind.image,
+  '.mrw': FileKind.image,
+  '.srw': FileKind.image,
+  '.kdc': FileKind.image,
+  '.dcr': FileKind.image,
+  '.mos': FileKind.image,
   '.mp3': FileKind.audio,
   '.wav': FileKind.audio,
   '.flac': FileKind.audio,

@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
-	"mime"
 	"path/filepath"
 	"strings"
 	"time"
@@ -229,7 +228,7 @@ func (m *MemVFS) Write(ctx context.Context, path string, r io.Reader, opts Write
 
 	mimeType := opts.ContentType
 	if mimeType == "" {
-		mimeType = mime.TypeByExtension(filepath.Ext(p))
+		mimeType = MimeTypeForName(p)
 	}
 
 	name := parts[len(parts)-1]
