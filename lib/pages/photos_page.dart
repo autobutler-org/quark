@@ -20,10 +20,8 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_viewer_actions.dart'
     show downloadViewedPhotoAsJpeg;
-import 'package:quark/services/client_thumbnails.dart'
-    show canConvertImageToJpeg;
 import 'package:quark/services/photo_jpeg_download.dart'
-    show offersJpegDownload;
+    show downloadsAsJpeg, offersJpegDownload, otherFormatDownloadLabel;
 import 'package:quark/utils/overlay_history.dart';
 import 'package:quark/utils/photo_grid_config.dart';
 import 'package:quark/utils/trash_config.dart';
@@ -654,11 +652,21 @@ class PhotosPageState extends State<PhotosPage>
   void _showLibraryPhotoActions(PhotoItem photo, Offset position) {
     final path = _controller.quarkPathOf(photo.id);
     if (path == null) return;
+    // A HEIC downloads in the format chosen in Settings, and the menu offers
+    // the other one beside it (#4188).
+    void original() => _downloadPhoto(photo.id);
+    void jpeg() => downloadViewedPhotoAsJpeg(
+      context,
+      path: path.relPath,
+      serial: path.serial.isEmpty ? null : path.serial,
+      name: photo.name,
+    );
+    final asJpeg = downloadsAsJpeg(photo.name);
     LibraryPhotoMenu(
       isFavorite: photo.isFavorite,
       onAddToAlbum: () => _showAddToAlbumSheet(path),
       onToggleFavorite: () => _toggleFavorite(photo.id),
-      onDownload: () => _downloadPhoto(photo.id),
+      onDownload: asJpeg ? jpeg : original,
       onShare: () => showShareSheet(
         context,
         deviceSerial: path.serial,
@@ -671,12 +679,10 @@ class PhotosPageState extends State<PhotosPage>
       copyUnavailableReason: imageClipboardUnavailableReason,
       onDuplicate: photo.isVideo ? null : () => _duplicatePhoto(photo.id),
       onDelete: () => _deletePhoto(photo),
-      onDownloadAsJpeg: canConvertImageToJpeg && offersJpegDownload(photo.name)
-          ? () => downloadViewedPhotoAsJpeg(
-              context,
-              path: path.relPath,
-              serial: path.serial.isEmpty ? null : path.serial,
-              name: photo.name,
+      otherFormatDownload: offersJpegDownload(photo.name)
+          ? (
+              label: otherFormatDownloadLabel(photo.name),
+              onSelected: asJpeg ? original : jpeg,
             )
           : null,
     ).showAt(context, position);

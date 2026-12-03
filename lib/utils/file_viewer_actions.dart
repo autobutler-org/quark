@@ -55,6 +55,23 @@ Future<void> downloadViewedPhotoAsJpeg(
   messenger.showSnackBar(SnackBar(content: Text(message)));
 }
 
+/// Download for the photo at [path], in the format chosen in Settings
+/// (#4188): [downloadViewedPhotoAsJpeg] when [downloadsAsJpeg] says so,
+/// [downloadViewedFile] otherwise. [otherFormat] picks the other one, for the
+/// menu entry beside Download ([otherFormatDownloadLabel]).
+Future<void> downloadViewedPhoto(
+  BuildContext context, {
+  required String path,
+  required String? serial,
+  required String name,
+  bool otherFormat = false,
+}) {
+  final download = downloadsAsJpeg(name) != otherFormat
+      ? downloadViewedPhotoAsJpeg
+      : downloadViewedFile;
+  return download(context, path: path, serial: serial, name: name);
+}
+
 /// What [downloadViewedPhotoAsJpeg] converts and saves with. A test, which
 /// has no Quark or decoder, swaps it.
 @visibleForTesting

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -163,6 +164,14 @@ class SettingsService with AuthenticatedService {
     await _saveMyPersonalSettings({_documentDarkPageKey: enabled});
   }
 
+  /// Sets what downloading a HEIC photo saves (#4188), see [setMyThemeMode].
+  static Future<void> setMyPhotoDownloadFormat(
+    PhotoDownloadFormat format,
+  ) async {
+    await AppSettings.instance.setPhotoDownloadFormat(format);
+    await _saveMyPersonalSettings({_photoDownloadFormatKey: format.name});
+  }
+
   /// Awaits [save], one of the `setMy…` calls, for a caller with nowhere to
   /// show a failed save to the account: it is logged, and the change stays
   /// on this device.
@@ -209,6 +218,12 @@ class SettingsService with AuthenticatedService {
       if (autoSave is bool) await settings.setDocumentAutoSave(autoSave);
       final darkPage = mine[_documentDarkPageKey];
       if (darkPage is bool) await settings.setDocumentDarkPage(darkPage);
+      final downloadFormat = PhotoDownloadFormat.parse(
+        mine[_photoDownloadFormatKey],
+      );
+      if (downloadFormat != null) {
+        await settings.setPhotoDownloadFormat(downloadFormat);
+      }
       if (missing.isEmpty || !current()) return;
       // What another device saved in the meantime wins over this one's.
       await updateMySettings((latest) => {...missing, ...latest});
@@ -221,12 +236,14 @@ class SettingsService with AuthenticatedService {
   static const _refreshIntervalKey = 'refreshIntervalSeconds';
   static const _documentAutoSaveKey = 'documentAutoSave';
   static const _documentDarkPageKey = 'documentDarkPage';
+  static const _photoDownloadFormatKey = 'photoDownloadFormat';
 
   static Map<String, Object> _localPersonalSettings(AppSettings settings) => {
     _themeModeKey: settings.themeMode.value.name,
     _refreshIntervalKey: settings.refreshIntervalSeconds,
     _documentAutoSaveKey: settings.documentAutoSave.value,
     _documentDarkPageKey: settings.documentDarkPage.value,
+    _photoDownloadFormatKey: settings.photoDownloadFormat.value.name,
   };
 
   /// Merges [fields] into the signed-in account's settings. Signed out it

@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:quark/models/photo_download_format.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/client_thumbnails.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/file_kind.dart';
@@ -66,7 +68,31 @@ String jpegFileName(String name) {
   return '${dot <= 0 ? name : name.substring(0, dot)}.jpg';
 }
 
-/// Whether the photo [name] gets a "Download as JPEG" entry: a HEIC or
-/// HEIF, the formats the other side most often cannot open.
-bool offersJpegDownload(String name) =>
+/// Whether the photo [name] offers a choice of format: a HEIC or HEIF, the
+/// formats the other side most often cannot open, on a device that can
+/// convert them ([canConvert], which only a test passes).
+bool offersJpegDownload(String name, {bool? canConvert}) =>
+    (canConvert ?? canConvertImageToJpeg) &&
     heicImageExtensions.contains(fileExtension(name));
+
+/// Whether a plain Download of the photo [name] saves a JPEG copy: a photo
+/// that [offersJpegDownload], for an account whose [format] (by default the
+/// one chosen in Settings, #4188) is [PhotoDownloadFormat.compatible].
+/// Everything else downloads as stored.
+bool downloadsAsJpeg(
+  String name, {
+  PhotoDownloadFormat? format,
+  bool? canConvert,
+}) =>
+    (format ?? AppSettings.instance.photoDownloadFormat.value) ==
+        PhotoDownloadFormat.compatible &&
+    offersJpegDownload(name, canConvert: canConvert);
+
+/// The menu label for the format a plain Download of [name] does not save,
+/// offered beside it so one photo can go the other way without a trip to
+/// Settings: "Download as JPEG", or, when Download already converts,
+/// "Download as HEIC" (the photo's own extension).
+String otherFormatDownloadLabel(String name, {PhotoDownloadFormat? format}) =>
+    downloadsAsJpeg(name, format: format, canConvert: true)
+    ? 'Download as ${fileExtension(name).substring(1).toUpperCase()}'
+    : 'Download as JPEG';

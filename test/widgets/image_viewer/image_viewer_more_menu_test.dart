@@ -10,7 +10,7 @@ void main() {
     required List<String> events,
     String? relPath = 'Photos/beach.jpg',
     String? copyUnavailableReason,
-    VoidCallback? onDownloadAsJpeg,
+    ({String label, VoidCallback onSelected})? otherFormatDownload,
     VoidCallback? onExportClip,
   }) => ImageViewerMoreMenu(
     includeBarActions: false,
@@ -25,7 +25,7 @@ void main() {
     onDuplicate: () => events.add('duplicate'),
     onShare: () {},
     onDelete: () {},
-    onDownloadAsJpeg: onDownloadAsJpeg,
+    otherFormatDownload: otherFormatDownload,
     onExportClip: onExportClip,
   );
 
@@ -87,26 +87,30 @@ void main() {
     expect(events, ['slideshow']);
   });
 
-  test('a HEIC photo offers Download as JPEG (#4188)', () {
+  test('a HEIC photo offers the other format under its label (#4188)', () {
     final events = <String>[];
     final m = menu(
       events: events,
       relPath: 'Photos/IMG_0001.HEIC',
-      onDownloadAsJpeg: () => events.add('download_jpeg'),
+      otherFormatDownload: (
+        label: 'Download as HEIC',
+        onSelected: () => events.add('download_other_format'),
+      ),
     );
 
-    final jpeg = entryOf(m, 'download_jpeg');
-    expect(jpeg.label, 'Download as JPEG');
-    jpeg.onSelected!();
-    expect(events, ['download_jpeg']);
+    final other = entryOf(m, 'download_other_format');
+    expect(other.label, 'Download as HEIC');
+    other.onSelected!();
+    expect(events, ['download_other_format']);
   });
 
-  test('without a JPEG action there is no such entry (#4188)', () {
+  test('without another format there is no such entry (#4188)', () {
     final m = menu(events: <String>[]);
 
     expect(
       m.entries.where(
-        (e) => e.key == const ValueKey('image_viewer_more_download_jpeg'),
+        (e) =>
+            e.key == const ValueKey('image_viewer_more_download_other_format'),
       ),
       isEmpty,
     );

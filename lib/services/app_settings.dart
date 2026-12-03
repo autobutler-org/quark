@@ -12,6 +12,7 @@ import 'package:quark/controllers/file_browser_cache.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark/models/file_list_column.dart';
+import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
@@ -173,6 +174,13 @@ class AppSettings {
   /// Whether the document editor draws its page dark (#938). Off by default.
   /// Follows the account like [themeMode].
   final ValueNotifier<bool> documentDarkPage = ValueNotifier(false);
+
+  /// What downloading a HEIC photo saves (#4188): the original by default.
+  /// Follows the account like [themeMode]. Change it with
+  /// [setPhotoDownloadFormat].
+  final ValueNotifier<PhotoDownloadFormat> photoDownloadFormat = ValueNotifier(
+    PhotoDownloadFormat.original,
+  );
 
   /// The personal preferences last used on each Quark by each account, keyed
   /// by [_hostKey] and then username, each slot keyed like the device-wide
@@ -364,6 +372,7 @@ class AppSettings {
   static const _refreshIntervalKey = 'refreshIntervalSeconds';
   static const _documentAutoSaveKey = 'document_editor_auto_save';
   static const _documentDarkPageKey = 'document_editor_dark_page';
+  static const _photoDownloadFormatKey = 'photoDownloadFormat';
   static const _highContrastKey = 'highContrast';
   static const _leftHandedKey = 'leftHanded';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
@@ -677,8 +686,8 @@ class AppSettings {
   }
 
   /// Puts the current Quark and account's personal preferences into
-  /// [themeMode], [refreshInterval], [documentAutoSave] and
-  /// [documentDarkPage], before anything is fetched, so the sign-in page and
+  /// [themeMode], [refreshInterval], [documentAutoSave], [documentDarkPage]
+  /// and [photoDownloadFormat], before anything is fetched, so the sign-in page and
   /// an unreachable Quark show them too (#1914).
   ///
   /// An account with no slot yet takes this device's own values, which is
@@ -699,12 +708,16 @@ class AppSettings {
     refreshInterval.value = interval is int ? interval : 15;
     documentAutoSave.value = autoSave is bool ? autoSave : true;
     documentDarkPage.value = darkPage is bool ? darkPage : false;
+    photoDownloadFormat.value =
+        PhotoDownloadFormat.parse(read(_photoDownloadFormatKey)) ??
+        PhotoDownloadFormat.original;
     if (slot != null || host == null || user == null) return;
     (_personalSettings[_hostKey(host)] ??= {})[user] = {
       _themeModeKey: themeMode.value.name,
       _refreshIntervalKey: refreshInterval.value,
       _documentAutoSaveKey: documentAutoSave.value,
       _documentDarkPageKey: documentDarkPage.value,
+      _photoDownloadFormatKey: photoDownloadFormat.value.name,
     };
     unawaited(_persistPersonalSettings());
   }
@@ -1322,6 +1335,12 @@ class AppSettings {
     documentDarkPage.value = enabled;
     await _prefs?.setBool(_documentDarkPageKey, enabled);
     await _savePersonalSetting(_documentDarkPageKey, enabled);
+  }
+
+  Future<void> setPhotoDownloadFormat(PhotoDownloadFormat format) async {
+    photoDownloadFormat.value = format;
+    await _prefs?.setString(_photoDownloadFormatKey, format.name);
+    await _savePersonalSetting(_photoDownloadFormatKey, format.name);
   }
 
   Future<void> setHighContrast(bool enabled) async {

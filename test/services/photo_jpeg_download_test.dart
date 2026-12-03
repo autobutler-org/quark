@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/services/photo_jpeg_download.dart';
 
 /// #4188: "Download as JPEG" fetches the original, converts it on this
@@ -72,9 +73,61 @@ void main() {
   });
 
   test('offersJpegDownload is only for HEIC and HEIF', () {
-    expect(offersJpegDownload('IMG.HEIC'), isTrue);
-    expect(offersJpegDownload('IMG.heif'), isTrue);
-    expect(offersJpegDownload('IMG.jpg'), isFalse);
-    expect(offersJpegDownload('IMG.dng'), isFalse);
+    expect(offersJpegDownload('IMG.HEIC', canConvert: true), isTrue);
+    expect(offersJpegDownload('IMG.heif', canConvert: true), isTrue);
+    expect(offersJpegDownload('IMG.jpg', canConvert: true), isFalse);
+    expect(offersJpegDownload('IMG.dng', canConvert: true), isFalse);
+  });
+
+  test('offersJpegDownload is never on a device that cannot convert', () {
+    expect(offersJpegDownload('IMG.HEIC', canConvert: false), isFalse);
+  });
+
+  group('the remembered format (#4188)', () {
+    const original = PhotoDownloadFormat.original;
+    const compatible = PhotoDownloadFormat.compatible;
+
+    test('Download converts a HEIC only under Most compatible', () {
+      expect(
+        downloadsAsJpeg('IMG.HEIC', format: compatible, canConvert: true),
+        isTrue,
+      );
+      expect(
+        downloadsAsJpeg('IMG.HEIC', format: original, canConvert: true),
+        isFalse,
+      );
+    });
+
+    test('Download leaves every other file as stored', () {
+      expect(
+        downloadsAsJpeg('IMG.jpg', format: compatible, canConvert: true),
+        isFalse,
+      );
+      expect(
+        downloadsAsJpeg('IMG.HEIC', format: compatible, canConvert: false),
+        isFalse,
+      );
+    });
+
+    test('the entry beside Download names the format it does not save', () {
+      expect(
+        otherFormatDownloadLabel('IMG.HEIC', format: original),
+        'Download as JPEG',
+      );
+      expect(
+        otherFormatDownloadLabel('IMG.HEIC', format: compatible),
+        'Download as HEIC',
+      );
+      expect(
+        otherFormatDownloadLabel('IMG.heif', format: compatible),
+        'Download as HEIF',
+      );
+    });
+
+    test('an account that never chose downloads the original', () {
+      expect(PhotoDownloadFormat.parse(null), isNull);
+      expect(PhotoDownloadFormat.parse('jpeg'), isNull);
+      expect(PhotoDownloadFormat.parse('compatible'), compatible);
+    });
   });
 }
