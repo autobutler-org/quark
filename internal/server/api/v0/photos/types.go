@@ -1,8 +1,10 @@
 package v0_photos
 
 import (
+	"fmt"
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/photogeometryutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
@@ -16,6 +18,7 @@ func (r *router) Routes() []*serverutil.Route {
 		rotatePhotoRoute,
 		copyPhotoRoute,
 		savePhotoEditRoute,
+		savePhotoGeometryRoute,
 		revertPhotoEditRoute,
 		exportClipRoute,
 		listDuplicatesRoute,
@@ -57,10 +60,29 @@ const (
 	editModeCopy editMode = "copy"
 )
 
+// errEditMode is a finish that is neither a save over the photo nor a copy.
+var errEditMode = fmt.Errorf("mode must be %s or %s", editModeReplace, editModeCopy)
+
+// valid reports whether m is a mode an edit can finish in.
+func (m editMode) valid() bool {
+	return m == editModeReplace || m == editModeCopy
+}
+
 type savePhotoEditResponse struct {
 	// RelPath is the file that holds the edit: the photo itself after a save
 	// over it, or the new copy.
 	RelPath string `json:"relPath"`
+}
+
+// savePhotoGeometryRequest finishes a geometry edit the Quark renders.
+type savePhotoGeometryRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
+	// Mode is replace or copy, as for POST /photos/edit.
+	Mode editMode `json:"mode" binding:"required"`
+	// DestDir is, with mode copy, the folder the copy goes to.
+	DestDir  string                     `json:"destDir"`
+	Geometry photogeometryutil.Geometry `json:"geometry"`
 }
 
 type revertPhotoEditRequest struct {

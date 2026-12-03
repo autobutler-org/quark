@@ -2,7 +2,6 @@ package v0_photos
 
 import (
 	"fmt"
-	"path"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
@@ -44,29 +43,13 @@ func savePhotoEdit(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
 	}
 	mode := editMode(c.Query("mode"))
-	if mode != editModeReplace && mode != editModeCopy {
-		return serverutil.BadRequest(fmt.Errorf("mode must be %s or %s", editModeReplace, editModeCopy))
+	if !mode.valid() {
+		return serverutil.BadRequest(errEditMode)
 	}
 
-	// A save over the photo changes the file, so it needs write on it. A copy
-	// reads the photo and writes beside it or into the folder picked (#1904).
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	required, writes := accessutil.Write, relPath
-	if mode == editModeCopy {
-		required = accessutil.Read
-		if writes = c.Query("destDir"); writes == "" {
-			writes = path.Dir(accessutil.Canonical(relPath))
-		}
-	}
-	check := access.Check(serial, relPath, required)
-	if !check.Readable {
-		return serverutil.NotFound(errNoAccess)
-	}
-	if !check.Allowed || !access.Check(serial, writes, accessutil.Write).Allowed {
-		return serverutil.Forbidden(errReadOnly)
+	access, denied := checkEditAccess(c, deps, serial, relPath, mode, c.Query("destDir"))
+	if denied != nil {
+		return denied
 	}
 
 	fsys, err := photoutil.DeviceFS(deps.VFSRegistry(), serial)

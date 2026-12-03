@@ -16,6 +16,7 @@ import 'widgets/duplicate_group_list_demo.dart';
 import 'widgets/framed_viewport.dart';
 import 'widgets/model_viewer_demo.dart';
 import 'widgets/password_strength_demo.dart';
+import 'widgets/photo_geometry_demo.dart';
 import 'widgets/poll_editor_demo.dart';
 import 'widgets/resizable_pane_demo.dart';
 import 'widgets/split_view_demo.dart';
@@ -2225,6 +2226,37 @@ final List<GalleryEntry> registry = [
           hasChanges: true,
           onCancel: () => log('PhotoEditFinishBar.onCancel'),
           onSaveCopy: () => log('PhotoEditFinishBar.onSaveCopy (read-only)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoGeometryCanvas',
+    group: 'Photos',
+    // With the controls under it, over a drawn grid: the grid's lines bow
+    // in from a pinching lens until Distortion straightens them.
+    build: (context, log) => PhotoGeometryDemo(log: log),
+  ),
+  GalleryEntry(
+    name: 'PhotoGeometryControls',
+    group: 'Photos',
+    build: (context, log) => Column(
+      children: [
+        PhotoGeometryControls(
+          geometry: const PhotoGeometry(vertical: 0.4),
+          tool: PhotoGeometryTool.perspective,
+          onToolChanged: (t) => log('PhotoGeometryControls.onToolChanged $t'),
+          onChanged: (g) =>
+              log('PhotoGeometryControls.onChanged ${g.toJson()}'),
+        ),
+        const SizedBox(height: 16),
+        // Lens, with the crop on.
+        PhotoGeometryControls(
+          geometry: const PhotoGeometry(distortion: 0.3, cropToClean: true),
+          tool: PhotoGeometryTool.lens,
+          onToolChanged: (t) => log('PhotoGeometryControls.onToolChanged $t'),
+          onChanged: (g) =>
+              log('PhotoGeometryControls.onChanged ${g.toJson()}'),
         ),
       ],
     ),
