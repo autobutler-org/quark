@@ -1491,6 +1491,18 @@ func (a *postgresQueries) ListUserJobs(ctx context.Context, arg ListUserJobsPara
 	return items, nil
 }
 
+func (a *postgresQueries) ListUserSettings(ctx context.Context) ([]UserSetting, error) {
+	rows, err := a.q.ListUserSettings(ctx)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]UserSetting, len(rows))
+	for i, row := range rows {
+		items[i] = UserSetting(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
 	rows, err := a.q.ListUsers(ctx)
 	if err != nil || rows == nil {

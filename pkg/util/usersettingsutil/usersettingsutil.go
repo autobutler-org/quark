@@ -24,12 +24,15 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/notificationutil"
+	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 )
 
 // MaxRequestBytes caps a settings request body. The settings are a handful of
-// short strings and a list of notification types that cannot repeat.
-const MaxRequestBytes int64 = 4 << 10
+// short strings, a list of notification types that cannot repeat, and up to
+// photoutil.MaxFolderRules photo folders of up to
+// photoutil.MaxFolderRulePathBytes each.
+const MaxRequestBytes int64 = 128 << 10
 
 // ErrInvalid reports settings that are not well-formed: a body that is not
 // one JSON object, a field Settings does not have, or a value its field
@@ -57,6 +60,11 @@ type Settings struct {
 	// DocumentDarkPage is whether the document editor draws its page dark in
 	// a dark theme. Nil means this account never chose.
 	DocumentDarkPage *bool `json:"documentDarkPage,omitempty"`
+	// PhotoFolders is the folders this account lets into Photos (#4172):
+	// every folder except the ones listed, or only those. Nil lets every
+	// folder in. A folder moved or renamed in Files keeps its rule
+	// (photoutil.MoveFolderRules).
+	PhotoFolders *photoutil.FolderFilter `json:"photoFolders,omitempty"`
 }
 
 // MaxRefreshIntervalSeconds is the longest RefreshIntervalSeconds accepts:
@@ -68,9 +76,13 @@ var ThemeModes = []string{"system", "light", "dark"}
 
 // Validate reports settings with a value its field rejects as ErrInvalid: a
 // malformed theme color, a notification type that is unknown or listed
-// twice, a theme mode not in ThemeModes, or a refresh interval outside 0
-// through MaxRefreshIntervalSeconds.
+// twice, a theme mode not in ThemeModes, a refresh interval outside 0
+// through MaxRefreshIntervalSeconds, or photo folders
+// photoutil.FolderFilter.Validate refuses.
 func (s Settings) Validate() error {
+	if err := s.PhotoFolders.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
 	if err := settingsutil.ValidateThemeColor(s.ThemeColor); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -148,7 +160,8 @@ type ImportResult struct {
 
 // Decode reads settings from a request body. Anything but a single JSON
 // object holding only Settings' fields, each with a value it accepts, is
-// ErrInvalid. The caller bounds the reader (MaxRequestBytes).
+// ErrInvalid. Photo folder paths are cleaned first, so "/Camera/" names the
+// same folder as "Camera". The caller bounds the reader (MaxRequestBytes).
 func Decode(r io.Reader) (Settings, error) {
 	dec := json.NewDecoder(r)
 	dec.DisallowUnknownFields()
@@ -159,6 +172,7 @@ func Decode(r io.Reader) (Settings, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return Settings{}, fmt.Errorf("%w: more than one JSON value", ErrInvalid)
 	}
+	s.PhotoFolders.Normalize()
 	if err := s.Validate(); err != nil {
 		return Settings{}, err
 	}

@@ -24,7 +24,7 @@ type MoveFileParams struct {
 	Registry vfs.Registry
 	// EventBus is told where the file went.
 	EventBus *eventbus.Bus
-	// Database holds the favorites, album items and rotations that follow the file. Nil
+	// Database holds the favorites, album items, rotations and photo folders that follow the file. Nil
 	// skips that half.
 	Database *db.DatabaseSqlc
 	// OldFilePath and NewFilePath are the paths moved between.
@@ -60,6 +60,19 @@ func MoveFile(params MoveFileParams) (MoveFileResult, error) {
 		if err := movePhotoRows(context.WithoutCancel(params.Ctx), params.Database.Queries,
 			params.OldDeviceSerial, params.OldFilePath, params.NewDeviceSerial, params.NewFilePath); err != nil {
 			log.Printf("quark: move cleanup: carry favorites, album items and rotations from %q to %q: %v",
+				params.OldFilePath, params.NewFilePath, err)
+		}
+		// Each account's photo folders follow a folder moved or renamed
+		// (#4172).
+		if _, err := photoutil.MoveFolderRules(photoutil.MoveFolderRulesParams{
+			Ctx:       context.WithoutCancel(params.Ctx),
+			Queries:   params.Database.Queries,
+			OldSerial: params.OldDeviceSerial,
+			OldPath:   params.OldFilePath,
+			NewSerial: params.NewDeviceSerial,
+			NewPath:   params.NewFilePath,
+		}); err != nil {
+			log.Printf("quark: move cleanup: carry photo folders from %q to %q: %v",
 				params.OldFilePath, params.NewFilePath, err)
 		}
 	}

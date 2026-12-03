@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/notificationutil"
+	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 )
 
@@ -480,5 +482,34 @@ func TestCopy_GoesWithTheAccount(t *testing.T) {
 	}
 	if _, ok := stored(t, queries, admin); !ok {
 		t.Error("deleting the copy took the admin's settings")
+	}
+}
+
+// TestPhotoFolders_RoundTrip: an account's photo folders are decoded with
+// their paths cleaned, stored, and read back; a malformed list is refused
+// (#4172).
+func TestPhotoFolders_RoundTrip(t *testing.T) {
+	queries := dbtest.NewDB(t).Queries
+	id := addUser(t, queries, "alice")
+	got, err := usersettingsutil.Decode(strings.NewReader(
+		`{"photoFolders":{"mode":"include","folders":[{"serial":"","path":"/Camera/"},{"serial":"USB-1","path":"Camera"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	save(t, queries, id, got)
+	folders := load(t, queries, id).PhotoFolders
+	want := []photoutil.FolderRule{{Path: "Camera"}, {Serial: "USB-1", Path: "Camera"}}
+	if folders == nil || folders.Mode != photoutil.FolderModeInclude || !slices.Equal(folders.Folders, want) {
+		t.Errorf("photo folders = %+v, want include %v", folders, want)
+	}
+
+	for _, body := range []string{
+		`{"photoFolders":{"mode":"some"}}`,
+		`{"photoFolders":{"folders":[{"path":"Camera"},{"path":"/Camera"}]}}`,
+		`{"photoFolders":{"folders":[{"path":"Camera","color":"red"}]}}`,
+	} {
+		if _, err := usersettingsutil.Decode(strings.NewReader(body)); !errors.Is(err, usersettingsutil.ErrInvalid) {
+			t.Errorf("Decode(%s) = %v, want ErrInvalid", body, err)
+		}
 	}
 }

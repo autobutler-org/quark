@@ -1539,6 +1539,28 @@ definitions:
       shutterSpeed:
         type: string
     type: object
+  photoutil.FolderFilter:
+    properties:
+      folders:
+        description: Folders are the rules, each at most once.
+        items:
+          $ref: '#/definitions/photoutil.FolderRule'
+        type: array
+      mode:
+        description: Mode is FolderModeExclude (also the empty string) or FolderModeInclude.
+        type: string
+    type: object
+  photoutil.FolderRule:
+    properties:
+      path:
+        description: |-
+          Path is the folder, relative to the device's files and without a
+          leading slash. Empty is the whole device.
+        type: string
+      serial:
+        description: Serial is the device, empty for the internal drive.
+        type: string
+    type: object
   photoutil.IndexFailure:
     properties:
       reason:
@@ -1851,6 +1873,14 @@ definitions:
           DocumentDarkPage is whether the document editor draws its page dark in
           a dark theme. Nil means this account never chose.
         type: boolean
+      photoFolders:
+        allOf:
+        - $ref: '#/definitions/photoutil.FolderFilter'
+        description: |-
+          PhotoFolders is the folders this account lets into Photos (#4172):
+          every folder except the ones listed, or only those. Nil lets every
+          folder in. A folder moved or renamed in Files keeps its rule
+          (photoutil.MoveFolderRules).
       refreshIntervalSeconds:
         description: |-
           RefreshIntervalSeconds is how often the app refreshes the page on
@@ -3099,6 +3129,12 @@ definitions:
     type: object
   v0_photos.PaginatedPhotosResponse:
     properties:
+      folderFilter:
+        description: |-
+          FolderFilter is set when the caller's photo folders setting leaves
+          some folders out of the listing (#4172), so a client can say why a
+          photo in Files is not here.
+        type: boolean
       limit:
         type: integer
       offset:
@@ -10791,7 +10827,9 @@ paths:
         its EXIF capture date as takenAt, read on the spot for a photo never read
         before, and pendingDates counts those left for a later listing. q keeps the
         photos whose file name contains that text, ignoring case, and total counts
-        those matches.
+        those matches. The caller's photo folders setting (photoFolders in /settings/me)
+        leaves out the folders it excludes, or everything outside the folders it includes,
+        and folderFilter is true while it does.
       parameters:
       - description: Pagination offset (default 0)
         in: query
@@ -12018,15 +12056,18 @@ paths:
       - settings
   /settings/me:
     get:
-      description: Returns the settings the caller chose for their own account. themeColor
-        overrides the Quark's theme color; the empty string, which is also what an
+      description: 'Returns the settings the caller chose for their own account. themeColor
+        overrides the Quark''s theme color; the empty string, which is also what an
         account that has chosen nothing gets, means follow the Quark. disabledNotifications
         lists the notification types the caller turned off, and is left out when every
         type is on. themeMode (system, light or dark), refreshIntervalSeconds (0,
         auto-refresh off, through 3600), documentAutoSave and documentDarkPage are
         each left out when the account never chose one, and the app then keeps its
-        own. A new account starts with a copy of the settings of the admin who created
-        or approved it.
+        own. photoFolders, left out until the account chooses, is the folders that
+        feed its Photos: mode exclude (the default) lists everything but folders,
+        include only what is in them; each folder is a device serial (empty for the
+        internal drive) and a path, and covers its subfolders. A new account starts
+        with a copy of the settings of the admin who created or approved it.'
       produces:
       - application/json
       responses:
@@ -12058,10 +12099,12 @@ paths:
         at most once; because the body replaces the settings whole, leaving it out
         turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds
         is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage
-        are booleans. Leaving any of those four out stores it as never chosen. A field
-        the settings do not have, an unknown notification type, a repeated one, an
-        unknown theme mode and a refresh interval out of range are refused. Publishes
-        no event: the change concerns only the caller.'
+        are booleans. Leaving any of those four out stores it as never chosen. photoFolders
+        has a mode, exclude or include, and up to 100 folders, each a device serial
+        and a path relative to that device; paths are cleaned, and a folder listed
+        twice is refused. A field the settings do not have, an unknown notification
+        type, a repeated one, an unknown theme mode and a refresh interval out of
+        range are refused. Publishes no event: the change concerns only the caller.'
       parameters:
       - description: The settings
         in: body

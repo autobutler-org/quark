@@ -7,7 +7,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The General tab of Settings (#2350): backend hosts, theme, the high
 /// contrast switch (#2601), the left-handed switch (#1812), the theme color (#2740), the view Calendar opens on
-/// (#2521), the [notifications] switches (#2493), the [photoCache] (#4221), [phoneBackup] (#4162), the auto-refresh interval and demo mode, plus a link to the
+/// (#2521), the [notifications] switches (#2493), the [photoCache] (#4221), [phoneBackup] (#4162), the [photoFolders] (#4172), the auto-refresh interval and demo mode, plus a link to the
 /// drives. Beta switches live on the Features tab (#2542).
 ///
 /// First because it holds the backend hosts, which every "manage hosts" link
@@ -32,6 +32,7 @@ class SettingsGeneralTab extends StatelessWidget {
     this.notifications,
     this.photoCache,
     this.phoneBackup,
+    this.photoFolders,
     required this.refreshIntervalSeconds,
     required this.onRefreshIntervalChanged,
     required this.demoMode,
@@ -99,6 +100,10 @@ class SettingsGeneralTab extends StatelessWidget {
   /// The Phone backup section (#4162), shown under [photoCache]; null shows
   /// nothing, as everywhere but iOS and Android.
   final Widget? phoneBackup;
+
+  /// The section choosing which folders feed Photos (#4172), shown under
+  /// [photoCache]; null shows nothing, as signed out.
+  final Widget? photoFolders;
 
   /// How often pages refresh themselves, in seconds; 0 is off.
   final int refreshIntervalSeconds;
@@ -234,6 +239,10 @@ class SettingsGeneralTab extends StatelessWidget {
           notifications!,
         ],
         if (photoCache != null) ...[const SizedBox(height: 24), photoCache!],
+        if (photoFolders != null) ...[
+          const SizedBox(height: 24),
+          photoFolders!,
+        ],
         if (phoneBackup != null) ...[const SizedBox(height: 24), phoneBackup!],
         const SizedBox(height: 24),
         QuarkSection(

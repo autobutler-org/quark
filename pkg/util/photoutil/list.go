@@ -97,6 +97,10 @@ type ListPhotosParams struct {
 	// videos were listed, never gets one; the hashing backfill leaves it off
 	// too, since a video has nothing to hash or read EXIF from.
 	IncludeVideos bool
+	// Folders is the caller's choice of folders that feed Photos (#4172). Nil
+	// lists every folder; the backfill and the library export pass nil, so
+	// duplicates and exports still cover the whole drive.
+	Folders *FolderFilter
 }
 
 // ListPhotosResult is a page of photos plus the pagination metadata.
@@ -267,7 +271,7 @@ func sortPhotos(photos []PhotoSummary, sortBy, order string) {
 // ListPhotos returns one page of the photo library, sorted by Sort and Order.
 // The library is every image and every video but a Live Photo's companion,
 // when IncludeVideos asks for them (#3428). The pictures a PowerPoint import copied into the folder beside its .qslide
-// are the presentation's, and are left out. Query narrows the page to photos whose file name contains that text, and
+// are the presentation's, and are left out, and so is whatever Folders keeps out. Query narrows the page to photos whose file name contains that text, and
 // Total counts those matches.
 //
 // With an Index the library is read from memory, so paging through the grid
@@ -298,6 +302,7 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 		}
 		listed := strings.HasPrefix(fi.MimeType, "image/") || (isVideo && params.IncludeVideos)
 		if !listed ||
+			!params.Folders.Keeps(serial, fi.Path) ||
 			!params.Access.Check(serial, fi.Path, accessutil.Read).Readable ||
 			!nameMatches(fi.Name, params.Query) {
 			return

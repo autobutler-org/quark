@@ -601,6 +601,8 @@ type Querier interface {
 	// ListJobs for one account, so a non-admin's listing never loads every other
 	// account's jobs (#2756).
 	ListUserJobs(ctx context.Context, arg ListUserJobsParams) ([]Job, error)
+	// For a folder move, which keeps every account's photo folders on it (#4172).
+	ListUserSettings(ctx context.Context) ([]UserSetting, error)
 	ListUsers(ctx context.Context) ([]ListUsersRow, error)
 	// Queries behind pkg/vfs: vfs_metadata (SQLiteMetadataStore).
 	ListVFSMetadata(ctx context.Context, arg ListVFSMetadataParams) ([]ListVFSMetadataRow, error)

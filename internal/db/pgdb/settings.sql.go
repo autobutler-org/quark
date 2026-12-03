@@ -159,6 +159,34 @@ func (q *Queries) ListSettings(ctx context.Context) ([]Setting, error) {
 	return items, nil
 }
 
+const listUserSettings = `-- name: ListUserSettings :many
+SELECT user_id, settings FROM user_settings ORDER BY user_id
+`
+
+// For a folder move, which keeps every account's photo folders on it (#4172).
+func (q *Queries) ListUserSettings(ctx context.Context) ([]UserSetting, error) {
+	rows, err := q.db.QueryContext(ctx, listUserSettings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserSetting
+	for rows.Next() {
+		var i UserSetting
+		if err := rows.Scan(&i.UserID, &i.Settings); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setSetting = `-- name: SetSetting :exec
 INSERT INTO settings (key, value) VALUES ($1, $2)
 ON CONFLICT (key) DO UPDATE SET value = excluded.value
