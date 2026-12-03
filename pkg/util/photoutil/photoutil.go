@@ -115,7 +115,7 @@ func ApplyRotation(img image.Image, quarters int64) image.Image {
 // library photo is never buffered; holding the whole image to get a seek put
 // a multi-hundred-megabyte TIFF on the heap per request (#1723).
 // ext is the lowercase file extension (e.g. ".jpg") used for format detection.
-// RAW and video files are not supported — callers must use GenerateThumbnail for those.
+// RAW and video files are not supported — a RAW goes through GenerateRawThumbnail.
 func GenerateThumbnailFromReader(rs io.ReadSeeker, ext string, width, height uint) (*GenerateThumbnailResult, error) {
 	fileType := storageutil.DetermineFileTypeFromPath("file" + ext)
 	if fileType != storageutil.FileTypeImage {
@@ -135,6 +135,31 @@ func GenerateThumbnailFromReader(rs io.ReadSeeker, ext string, width, height uin
 	return &GenerateThumbnailResult{Thumbnail: cropped, Format: format, DHash: uprightDHash(img, orientation)}, nil
 }
 
+// GenerateRawThumbnailParams names a camera RAW in a namespace and the
+// thumbnail size to make of it.
+type GenerateRawThumbnailParams struct {
+	Ctx     context.Context
+	FS      vfs.VFS
+	RelPath string
+	Width   uint
+	Height  uint
+}
+
+// GenerateRawThumbnail creates a thumbnail of a camera RAW from the preview
+// it carries, read from the namespace ([DecodeRaw]), turned upright, with
+// the dHash of the whole upright preview.
+func GenerateRawThumbnail(params GenerateRawThumbnailParams) (*GenerateThumbnailResult, error) {
+	raw, err := DecodeRaw(DecodeRawParams{Ctx: params.Ctx, FS: params.FS, RelPath: params.RelPath})
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert RAW file: %w", err)
+	}
+	thumbnail, err := uprightThumbnail(raw.Image, raw.Orientation, params.Width, params.Height)
+	if err != nil {
+		return nil, fmt.Errorf("crop RAW thumbnail: %w", err)
+	}
+	return &GenerateThumbnailResult{Thumbnail: thumbnail, Format: "jpeg", DHash: uprightDHash(raw.Image, raw.Orientation)}, nil
+}
+
 // GenerateThumbnailFromImage creates a thumbnail from an image that is
 // already decoded and upright, such as a video's keyframe. It has no source
 // format to report beyond the JPEG the thumbnail is cached as, and no DHash.
@@ -146,26 +171,13 @@ func GenerateThumbnailFromImage(img image.Image, width, height uint) (*GenerateT
 	return &GenerateThumbnailResult{Thumbnail: cropped, Format: format}, nil
 }
 
-// GenerateThumbnail creates a thumbnail image from an image file. A video's
-// frame goes through GenerateThumbnailFromImage instead.
+// GenerateThumbnail creates a thumbnail image from an image file, a camera
+// RAW from its embedded preview. A video's frame goes through
+// GenerateThumbnailFromImage instead.
 func GenerateThumbnail(params GenerateThumbnailParams) (*GenerateThumbnailResult, error) {
 	ext := strings.ToLower(filepath.Ext(params.FilePath))
 	if storageutil.DetermineFileTypeFromPath("file"+ext) != storageutil.FileTypeImage {
 		return nil, fmt.Errorf("unsupported file type for thumbnail: %s", ext)
-	}
-
-	// RAW camera files can't be decoded by Go's image package — convert
-	// via an external tool first, then thumbnail the resulting JPEG.
-	if IsRawFile(params.FilePath) {
-		img, err := RawToJPEG(params.FilePath)
-		if err != nil {
-			return nil, fmt.Errorf("failed to convert RAW file: %w", err)
-		}
-		cropped, _, cropErr := cropToFit(img, params.Width, params.Height)
-		if cropErr != nil {
-			return nil, fmt.Errorf("crop RAW thumbnail: %w", cropErr)
-		}
-		return &GenerateThumbnailResult{Thumbnail: cropped, Format: "jpeg", DHash: DHashHex(img)}, nil
 	}
 
 	img, orientation, format, err := decodeImageFile(params.FilePath)

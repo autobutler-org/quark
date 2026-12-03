@@ -30,9 +30,10 @@ const (
 	// thumbnail. It is CPU-bound and holds one decoded frame, so it gets half
 	// the cores, at least one.
 	Video
-	// Raw is a camera RAW converted through dcraw or exiftool. Each
-	// runs a child process and decodes a full-size preview, so it gets a
-	// quarter of the cores, at least one.
+	// Raw is a camera RAW: its embedded JPEG preview decoded in-process, or,
+	// for a file with none, converted through dcraw or exiftool in a child
+	// process. Either decodes a full-size preview, so it gets a quarter of
+	// the cores, at least one.
 	Raw
 	// Copy is a whole-file disk copy: backup sync and snapshot backup. It is
 	// bound by one disk rather than by cores, so it stays at two slots

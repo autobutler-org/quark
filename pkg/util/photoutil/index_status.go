@@ -14,8 +14,8 @@ const (
 	// IndexFailureUndecodable is a photo no decoder here can read, so it has
 	// a content hash but no perceptual one.
 	IndexFailureUndecodable = "undecodable"
-	// IndexFailureMissingConverter is a camera RAW photo on a device with no
-	// RAW converter (dcraw or exiftool) installed.
+	// IndexFailureMissingConverter is a camera RAW photo with no embedded
+	// preview, on a device with no RAW converter (dcraw or exiftool) installed.
 	IndexFailureMissingConverter = "missing_converter"
 	// IndexFailureTooLarge is an image whose header claims more than
 	// [MaxDecodePixels] pixels.
