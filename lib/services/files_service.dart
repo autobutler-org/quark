@@ -1110,6 +1110,18 @@ class FilesService with AuthenticatedService {
 
   static DownloadedFile? _openWithDownload;
 
+  /// Streams the file at [filePath] onto a temporary file, never whole into
+  /// memory: what Save to phone hands the photo library (#4167). The caller
+  /// owns the returned file and must delete it. Not available on web.
+  ///
+  /// api: GET /api/v0/files/download
+  static Future<DownloadedFile> downloadToTemporaryFile(
+    String filePath, {
+    String? serial,
+  }) => instance.authenticatedDownload(
+    _buildDownloadUri(filePath, serial: serial),
+  );
+
   /// Saves raw bytes to disk (or browser download) using the same logic as [saveFile].
   static Future<String?> saveBytesToFile(
     Uint8List bytes,
