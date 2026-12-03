@@ -23,12 +23,16 @@ import '../theme/quark_tokens.dart';
 /// tooltip that says why. Slideshow stays on, because a phone photo plays
 /// from the phone. Every action is disabled at a count of zero.
 ///
+/// Make a collage and Make an animated GIF (#4190) are passed only while
+/// the selection holds a number of photos each can take.
+///
 /// At [collapseBelow] and narrower, only the count and Add to album stay in
 /// the row and the rest move into a menu labeled More.
 ///
 /// Key prefixes: `photo_selection_add_to_album`, `photo_selection_slideshow`,
 /// `photo_selection_favorite`, `photo_selection_download`,
 /// `photo_selection_save_to_phone`, `photo_selection_share`, `photo_selection_copy`,
+/// `photo_selection_collage`, `photo_selection_animation`,
 /// `photo_selection_remove_from_album`, `photo_selection_delete`, and `photo_selection_more` on the More menu.
 ///
 /// ```dart
@@ -52,6 +56,8 @@ class PhotoSelectionBar extends StatelessWidget {
     this.onSaveToPhone,
     this.onShare,
     this.onCopy,
+    this.onCollage,
+    this.onAnimation,
     this.onRemoveFromAlbum,
     this.removeFromAlbumLabel = 'Remove from album',
     this.onDelete,
@@ -93,6 +99,13 @@ class PhotoSelectionBar extends StatelessWidget {
 
   /// Makes a copy of every selected photo. Null leaves the action out.
   final VoidCallback? onCopy;
+
+  /// Opens the collage editor on the selection. Null leaves the action out.
+  final VoidCallback? onCollage;
+
+  /// Opens the animated GIF editor on the selection. Null leaves the action
+  /// out.
+  final VoidCallback? onAnimation;
 
   /// Takes the selection out of the album showing. Null leaves the action
   /// out.
@@ -162,6 +175,20 @@ class PhotoSelectionBar extends StatelessWidget {
               icon: QuarkIcons.content_copy,
               label: 'Make copies',
               onPressed: onCopy,
+            ),
+          if (onCollage case final onCollage?)
+            (
+              key: 'photo_selection_collage',
+              icon: QuarkIcons.collage,
+              label: 'Make a collage',
+              onPressed: onCollage,
+            ),
+          if (onAnimation case final onAnimation?)
+            (
+              key: 'photo_selection_animation',
+              icon: QuarkIcons.gif,
+              label: 'Make an animated GIF',
+              onPressed: onAnimation,
             ),
           if (onRemoveFromAlbum case final onRemove?)
             (

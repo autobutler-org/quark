@@ -412,6 +412,19 @@ abstract final class Errors {
       'Only works on photos stored on your Quark. Deselect the photos from '
       'this phone to use it.';
 
+  /// A collage or animated GIF the Quark could not make because it could not
+  /// open enough of the photos (#4190): today that is HEIC photos, which it
+  /// has no decoder for, or a damaged file.
+  static const String montageNothingToOpen =
+      "The Quark couldn't open enough of these photos to make this. HEIC "
+      "photos can't be used yet.";
+
+  /// What a saved collage or animated GIF left out: the photos the Quark could
+  /// not open, by [names] (#4190).
+  static String montageLeftOut(List<String> names) =>
+      "Left out ${names.join(', ')}: the Quark couldn't open "
+      "${names.length == 1 ? 'it' : 'them'}.";
+
   /// An album name a sibling already has, ignoring case — what the Quark's
   /// 409 means for creating, renaming or moving an album.
   static const String albumNameTaken =
