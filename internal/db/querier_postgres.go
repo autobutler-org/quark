@@ -262,6 +262,14 @@ func (a *postgresQueries) DeleteChatChannelGroupMember(ctx context.Context, arg 
 	return a.q.DeleteChatChannelGroupMember(ctx, pgdb.DeleteChatChannelGroupMemberParams(arg))
 }
 
+func (a *postgresQueries) DeleteChatChannelJoin(ctx context.Context, arg DeleteChatChannelJoinParams) error {
+	return a.q.DeleteChatChannelJoin(ctx, pgdb.DeleteChatChannelJoinParams(arg))
+}
+
+func (a *postgresQueries) DeleteChatChannelJoins(ctx context.Context, channelID int64) error {
+	return a.q.DeleteChatChannelJoins(ctx, channelID)
+}
+
 func (a *postgresQueries) DeleteChatChannelUserMember(ctx context.Context, arg DeleteChatChannelUserMemberParams) (int64, error) {
 	return a.q.DeleteChatChannelUserMember(ctx, pgdb.DeleteChatChannelUserMemberParams(arg))
 }
@@ -520,6 +528,10 @@ func (a *postgresQueries) GetChatChannelEvent(ctx context.Context, arg GetChatCh
 	return ChatChannelEvent(row), err
 }
 
+func (a *postgresQueries) GetChatChannelJoinVersion(ctx context.Context, arg GetChatChannelJoinVersionParams) (int64, error) {
+	return a.q.GetChatChannelJoinVersion(ctx, pgdb.GetChatChannelJoinVersionParams(arg))
+}
+
 func (a *postgresQueries) GetChatDirectMessage(ctx context.Context, dmKey sql.NullString) (ChatChannel, error) {
 	row, err := a.q.GetChatDirectMessage(ctx, dmKey)
 	return ChatChannel(row), err
@@ -669,6 +681,10 @@ func (a *postgresQueries) GetVaultKey(ctx context.Context, userID int64) (VaultK
 
 func (a *postgresQueries) HeartbeatJobs(ctx context.Context, owner string) ([]int64, error) {
 	return a.q.HeartbeatJobs(ctx, owner)
+}
+
+func (a *postgresQueries) InsertChatChannelJoin(ctx context.Context, arg InsertChatChannelJoinParams) error {
+	return a.q.InsertChatChannelJoin(ctx, pgdb.InsertChatChannelJoinParams(arg))
 }
 
 func (a *postgresQueries) InsertChatKeyGrant(ctx context.Context, arg InsertChatKeyGrantParams) error {
@@ -877,6 +893,18 @@ func (a *postgresQueries) ListChatChannelGroupUsers(ctx context.Context, channel
 
 func (a *postgresQueries) ListChatChannelIDs(ctx context.Context) ([]int64, error) {
 	return a.q.ListChatChannelIDs(ctx)
+}
+
+func (a *postgresQueries) ListChatChannelJoins(ctx context.Context, channelID int64) ([]ListChatChannelJoinsRow, error) {
+	rows, err := a.q.ListChatChannelJoins(ctx, channelID)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListChatChannelJoinsRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListChatChannelJoinsRow(row)
+	}
+	return items, nil
 }
 
 func (a *postgresQueries) ListChatChannelKeys(ctx context.Context, channelID int64) ([]ChatChannelKey, error) {
@@ -1591,6 +1619,11 @@ func (a *postgresQueries) SetChatBranchReadMarker(ctx context.Context, arg SetCh
 
 func (a *postgresQueries) SetChatChannelGroupMember(ctx context.Context, arg SetChatChannelGroupMemberParams) error {
 	return a.q.SetChatChannelGroupMember(ctx, pgdb.SetChatChannelGroupMemberParams(arg))
+}
+
+func (a *postgresQueries) SetChatChannelHideHistory(ctx context.Context, arg SetChatChannelHideHistoryParams) (ChatChannel, error) {
+	row, err := a.q.SetChatChannelHideHistory(ctx, pgdb.SetChatChannelHideHistoryParams(arg))
+	return ChatChannel(row), err
 }
 
 func (a *postgresQueries) SetChatChannelPseudonymAlias(ctx context.Context, arg SetChatChannelPseudonymAliasParams) (int64, error) {

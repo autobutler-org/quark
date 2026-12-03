@@ -55,6 +55,7 @@ typedef UpdateChatChannelFn =
       required String name,
       required String topic,
       int? slowModeSeconds,
+      bool? hideHistory,
     });
 
 /// A message sent from this client that the Quark has not stored yet.
@@ -1578,13 +1579,15 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     return userId == null ? null : startConversation({userId});
   }
 
-  /// Renames the open channel to [name] and sets its [topic], and its slow
-  /// mode to [slowModeSeconds] when given (#4434). Whether it worked;
-  /// otherwise [saveError] says why.
+  /// Renames the open channel to [name] and sets its [topic].
+  /// [slowModeSeconds], when given, sets its slow mode (#4434).
+  /// [hideHistory], when given, sets whether new members see its earlier
+  /// messages (#4426). Whether it worked; otherwise [saveError] says why.
   Future<bool> updateChannel(
     String name,
     String topic, {
     int? slowModeSeconds,
+    bool? hideHistory,
   }) async {
     final channel = _selected;
     if (channel == null) return false;
@@ -1594,6 +1597,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         name: name,
         topic: topic,
         slowModeSeconds: slowModeSeconds,
+        hideHistory: hideHistory,
       );
       await _loadChannels();
       return true;

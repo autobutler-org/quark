@@ -76,8 +76,10 @@ class ChatChannelsService with AuthenticatedService {
     return ChatChannel.fromJson(_json(response));
   }
 
-  /// Renames channel [channelId] to [name] and sets its [topic], and its
-  /// slow mode to [slowModeSeconds] when that is given (#4434), 0 for off.
+  /// Renames channel [channelId] to [name] and sets its [topic].
+  /// [slowModeSeconds], when given, sets its slow mode (#4434), 0 for off.
+  /// A non-null [hideHistory] also turns hiding earlier messages from new
+  /// members on or off (#4426).
   ///
   /// api: PATCH /api/v0/chat/channels/{id}
   static Future<ChatChannel> updateChannel(
@@ -85,6 +87,7 @@ class ChatChannelsService with AuthenticatedService {
     required String name,
     required String topic,
     int? slowModeSeconds,
+    bool? hideHistory,
   }) async {
     final response = await instance.authenticatedPatch(
       _uri('/$channelId'),
@@ -93,6 +96,7 @@ class ChatChannelsService with AuthenticatedService {
         'name': name,
         'topic': topic,
         'slowModeSeconds': ?slowModeSeconds,
+        'hideHistory': ?hideHistory,
       }),
     );
     _checkName(response, 'update chat channel $channelId');

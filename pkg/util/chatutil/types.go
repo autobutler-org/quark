@@ -26,6 +26,11 @@ type keyState struct {
 	// strangers is whether a current-version grant belongs to an account that
 	// is no longer an active member, or was deleted.
 	strangers bool
+	// hidden is whether the channel hides its history from new members
+	// (#4426). Then joins is the first version each member may hold, and a
+	// member without one joined after the current version was made.
+	hidden bool
+	joins  map[int64]int64
 }
 
 // memberEventPayload is a member_set or member_removed event's payload.
@@ -43,13 +48,47 @@ type keyEventPayload struct {
 }
 
 // rotationNeeded is whether someone outside the channel holds its current
-// key, so the next message needs a new one.
+// key, so the next message needs a new one, or, in a channel that hides its
+// history (#4426), whether a member with published keys joined after the
+// current version was made and may hold only one made from now on.
 func (s keyState) rotationNeeded() bool {
-	return s.current > 0 && s.strangers
+	return s.current > 0 && (s.strangers || len(s.newcomers()) > 0)
+}
+
+// newcomers are the members with published keys of a channel that hides its
+// history who have no join point yet: they joined after the current version
+// was made. Always none in a channel that shows it.
+func (s keyState) newcomers() []int64 {
+	newcomers := []int64{}
+	if !s.hidden {
+		return newcomers
+	}
+	for id := range s.boxKeys {
+		if _, ok := s.joins[id]; !ok {
+			newcomers = append(newcomers, id)
+		}
+	}
+	slices.Sort(newcomers)
+	return newcomers
+}
+
+// firstVersion is the oldest version member id may hold: 1 in a channel that
+// shows its history, and in one that hides it their join point, or for a
+// newcomer the version after the current one.
+func (s keyState) firstVersion(id int64) int64 {
+	if !s.hidden {
+		return 1
+	}
+	if first, ok := s.joins[id]; ok {
+		return first
+	}
+	return s.current + 1
 }
 
 // pending lists every member with published keys who lacks a version, by
-// version then account. New members get every version, so they see history.
+// version then account. New members get every version, so they see history,
+// unless the channel hides it (#4426): then only the versions from their
+// join point on.
 func (s keyState) pending() []PendingGrant {
 	users := make([]int64, 0, len(s.boxKeys))
 	for id := range s.boxKeys {
@@ -59,7 +98,7 @@ func (s keyState) pending() []PendingGrant {
 	pending := []PendingGrant{}
 	for _, v := range s.versions {
 		for _, id := range users {
-			if !s.holders[v.Version][id] {
+			if !s.holders[v.Version][id] && v.Version >= s.firstVersion(id) {
 				pending = append(pending, PendingGrant{Version: v.Version, UserID: id, BoxPublicKey: s.boxKeys[id]})
 			}
 		}

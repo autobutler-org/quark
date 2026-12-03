@@ -67,6 +67,10 @@ func seedChat(t *testing.T, d *sql.DB) {
 	chatExec(t, d, `UPDATE chat_channels SET anonymous = 1, slow_mode_seconds = 60 WHERE id = 2`)
 	chatExec(t, d, `INSERT INTO chat_channel_pseudonyms (channel_id, user_id, pseudonym_id, alias, box_public_key, sign_public_key) VALUES (2, 1, -11, 'Anonymous 1011', ?, ?), (2, 3, -33, 'Owl', NULL, NULL)`,
 		[]byte("alice-anon-box"), []byte("alice-anon-sign"))
+	// plans hides its history from new members (#4426): alice was in from
+	// the start, carol joined at version 2.
+	chatExec(t, d, `UPDATE chat_channels SET hide_history = 1 WHERE id = 2`)
+	chatExec(t, d, `INSERT INTO chat_channel_joins (channel_id, user_id, first_version) VALUES (2, 1, 1), (2, 3, 2)`)
 
 	addChatKeys(t, d, "alice", "alice")
 	addChatKeys(t, d, "bob", "bob")

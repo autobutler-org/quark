@@ -221,8 +221,13 @@ func TestChat_ChannelLifecycle(t *testing.T) {
 
 	var updated chatutil.Channel
 	h.expect(t, http.StatusOK, http.MethodPatch, path, "bob", `{"topic":"sunday"}`, &updated)
-	if updated.Name != "plans" || updated.Topic != "sunday" {
+	if updated.Name != "plans" || updated.Topic != "sunday" || updated.HideHistory {
 		t.Errorf("updated %+v", updated)
+	}
+	h.expect(t, http.StatusForbidden, http.MethodPatch, path, "carol", `{"hideHistory":true}`, nil)
+	h.expect(t, http.StatusOK, http.MethodPatch, path, "bob", `{"hideHistory":true}`, &updated)
+	if updated.Name != "plans" || updated.Topic != "sunday" || !updated.HideHistory {
+		t.Errorf("after hiding history %+v", updated)
 	}
 	h.expect(t, http.StatusOK, http.MethodDelete, path+"/members", "carol", userBody(h.users["carol"]), nil)
 	h.expect(t, http.StatusNotFound, http.MethodDelete, path+"/members", "bob", userBody(h.users["carol"]), nil)

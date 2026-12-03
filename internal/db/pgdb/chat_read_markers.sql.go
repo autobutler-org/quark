@@ -81,13 +81,30 @@ SELECT
     COUNT(*) AS unread
 FROM
     chat_messages
+    JOIN chat_channels ON chat_channels.id = chat_messages.channel_id
     LEFT JOIN chat_read_markers ON chat_read_markers.channel_id = chat_messages.channel_id
     AND chat_read_markers.user_id = $1
+    LEFT JOIN chat_channel_joins ON chat_channel_joins.channel_id = chat_messages.channel_id
+    AND chat_channel_joins.user_id = $1
 WHERE
     chat_messages.id > COALESCE(chat_read_markers.last_read_message_id, 0)
     AND chat_messages.deleted_at IS NULL
     AND chat_messages.root_id IS NULL
     AND COALESCE(chat_messages.author_id, 0) <> $1
+    AND (
+        chat_channels.hide_history = 0
+        OR chat_messages.key_version >= COALESCE(
+            chat_channel_joins.first_version,
+            (
+                SELECT
+                    MAX(chat_channel_keys.version) + 1
+                FROM
+                    chat_channel_keys
+                WHERE
+                    chat_channel_keys.channel_id = chat_messages.channel_id
+            )
+        )
+    )
 GROUP BY
     chat_messages.channel_id
 `
@@ -101,7 +118,10 @@ type CountChatUnreadForUserRow struct {
 // marker that someone else wrote and that are not deleted. A side
 // conversation's replies are not counted (#4345). A channel with
 // none has no row. It counts every channel, whatever the account may read
-// there; chatutil keeps only the counts of channels it reads.
+// there; chatutil keeps only the counts of channels it reads. In a channel
+// that hides its history from new members (#4426) it counts only what was
+// sealed from the account's first key version on, or, with no row in
+// chat_channel_joins yet, nothing sealed under a version that already exists.
 // ponytail: a channel never opened counts its whole history on every list.
 // Cap the count or cache it if a long channel ever makes the list slow.
 func (q *Queries) CountChatUnreadForUser(ctx context.Context, userID int64) ([]CountChatUnreadForUserRow, error) {

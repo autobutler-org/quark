@@ -15,7 +15,7 @@ const createChatChannel = `-- name: CreateChatChannel :one
 INSERT INTO
     chat_channels (server_id, name, topic, created_by, anonymous)
 VALUES
-    ((SELECT MIN(id) FROM chat_servers), $1, $2, $3, $4) RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds
+    ((SELECT MIN(id) FROM chat_servers), $1, $2, $3, $4) RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
 `
 
 type CreateChatChannelParams struct {
@@ -48,6 +48,7 @@ func (q *Queries) CreateChatChannel(ctx context.Context, arg CreateChatChannelPa
 		&i.Forked,
 		&i.Anonymous,
 		&i.SlowModeSeconds,
+		&i.HideHistory,
 	)
 	return i, err
 }
@@ -56,7 +57,7 @@ const createChatDirectMessage = `-- name: CreateChatDirectMessage :one
 INSERT INTO
     chat_channels (server_id, kind, created_by, dm_key, forked)
 VALUES
-    ((SELECT MIN(id) FROM chat_servers), 'dm', $1, $2, $3) ON CONFLICT (dm_key) DO NOTHING RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds
+    ((SELECT MIN(id) FROM chat_servers), 'dm', $1, $2, $3) ON CONFLICT (dm_key) DO NOTHING RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
 `
 
 type CreateChatDirectMessageParams struct {
@@ -85,6 +86,7 @@ func (q *Queries) CreateChatDirectMessage(ctx context.Context, arg CreateChatDir
 		&i.Forked,
 		&i.Anonymous,
 		&i.SlowModeSeconds,
+		&i.HideHistory,
 	)
 	return i, err
 }
@@ -138,7 +140,7 @@ func (q *Queries) DeleteChatChannelUserMember(ctx context.Context, arg DeleteCha
 }
 
 const getChatChannel = `-- name: GetChatChannel :one
-SELECT id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds FROM chat_channels WHERE id = $1 LIMIT 1
+SELECT id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history FROM chat_channels WHERE id = $1 LIMIT 1
 `
 
 func (q *Queries) GetChatChannel(ctx context.Context, id int64) (ChatChannel, error) {
@@ -157,12 +159,13 @@ func (q *Queries) GetChatChannel(ctx context.Context, id int64) (ChatChannel, er
 		&i.Forked,
 		&i.Anonymous,
 		&i.SlowModeSeconds,
+		&i.HideHistory,
 	)
 	return i, err
 }
 
 const getChatDirectMessage = `-- name: GetChatDirectMessage :one
-SELECT id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds FROM chat_channels WHERE dm_key = $1 LIMIT 1
+SELECT id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history FROM chat_channels WHERE dm_key = $1 LIMIT 1
 `
 
 func (q *Queries) GetChatDirectMessage(ctx context.Context, dmKey sql.NullString) (ChatChannel, error) {
@@ -181,6 +184,7 @@ func (q *Queries) GetChatDirectMessage(ctx context.Context, dmKey sql.NullString
 		&i.Forked,
 		&i.Anonymous,
 		&i.SlowModeSeconds,
+		&i.HideHistory,
 	)
 	return i, err
 }
@@ -197,6 +201,7 @@ SELECT
     chat_channels.created_at,
     chat_channels.anonymous,
     chat_channels.slow_mode_seconds,
+    chat_channels.hide_history,
     CAST(CASE WHEN NOT EXISTS (
         SELECT
             1
@@ -229,6 +234,7 @@ type ListAllChatChannelsRow struct {
 	CreatedAt       time.Time
 	Anonymous       int64
 	SlowModeSeconds int64
+	HideHistory     int64
 	IsPrivate       int64
 }
 
@@ -256,6 +262,7 @@ func (q *Queries) ListAllChatChannels(ctx context.Context) ([]ListAllChatChannel
 			&i.CreatedAt,
 			&i.Anonymous,
 			&i.SlowModeSeconds,
+			&i.HideHistory,
 			&i.IsPrivate,
 		); err != nil {
 			return nil, err
@@ -523,6 +530,7 @@ SELECT
     chat_channels.forked,
     chat_channels.anonymous,
     chat_channels.slow_mode_seconds,
+    chat_channels.hide_history,
     chat_channel_members.permissions,
     CAST(CASE WHEN NOT EXISTS (
         SELECT
@@ -575,6 +583,7 @@ type ListChatChannelsForUserRow struct {
 	Forked          int64
 	Anonymous       int64
 	SlowModeSeconds int64
+	HideHistory     int64
 	Permissions     int64
 	IsPrivate       int64
 }
@@ -605,6 +614,7 @@ func (q *Queries) ListChatChannelsForUser(ctx context.Context, userID sql.NullIn
 			&i.Forked,
 			&i.Anonymous,
 			&i.SlowModeSeconds,
+			&i.HideHistory,
 			&i.Permissions,
 			&i.IsPrivate,
 		); err != nil {
@@ -665,6 +675,38 @@ func (q *Queries) SetChatChannelGroupMember(ctx context.Context, arg SetChatChan
 	return err
 }
 
+const setChatChannelHideHistory = `-- name: SetChatChannelHideHistory :one
+UPDATE chat_channels SET hide_history = $1 WHERE id = $2 RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
+`
+
+type SetChatChannelHideHistoryParams struct {
+	HideHistory int64
+	ID          int64
+}
+
+// SetChatChannelHideHistory turns hiding earlier messages from new members
+// on (1) or off (0) (#4426).
+func (q *Queries) SetChatChannelHideHistory(ctx context.Context, arg SetChatChannelHideHistoryParams) (ChatChannel, error) {
+	row := q.db.QueryRowContext(ctx, setChatChannelHideHistory, arg.HideHistory, arg.ID)
+	var i ChatChannel
+	err := row.Scan(
+		&i.ID,
+		&i.ServerID,
+		&i.Kind,
+		&i.Name,
+		&i.Topic,
+		&i.IsDefault,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.DmKey,
+		&i.Forked,
+		&i.Anonymous,
+		&i.SlowModeSeconds,
+		&i.HideHistory,
+	)
+	return i, err
+}
+
 const setChatChannelUserMember = `-- name: SetChatChannelUserMember :exec
 INSERT INTO
     chat_channel_members (channel_id, user_id, permissions)
@@ -691,7 +733,7 @@ func (q *Queries) SetChatChannelUserMember(ctx context.Context, arg SetChatChann
 }
 
 const updateChatChannel = `-- name: UpdateChatChannel :one
-UPDATE chat_channels SET name = $1, topic = $2, slow_mode_seconds = $3 WHERE id = $4 RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds
+UPDATE chat_channels SET name = $1, topic = $2, slow_mode_seconds = $3 WHERE id = $4 RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
 `
 
 type UpdateChatChannelParams struct {
@@ -724,6 +766,7 @@ func (q *Queries) UpdateChatChannel(ctx context.Context, arg UpdateChatChannelPa
 		&i.Forked,
 		&i.Anonymous,
 		&i.SlowModeSeconds,
+		&i.HideHistory,
 	)
 	return i, err
 }

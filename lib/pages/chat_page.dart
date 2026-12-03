@@ -631,10 +631,11 @@ class _ChatPageState extends State<ChatPage>
     _controller.clearSaveError();
     // Not disposed, for the same reason as in _createChannel.
     final slowMode = ValueNotifier(channel.slowModeSeconds);
+    final showHistory = ValueNotifier(!channel.hideHistory);
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => ListenableBuilder(
-        listenable: Listenable.merge([_controller, slowMode]),
+        listenable: Listenable.merge([_controller, slowMode, showHistory]),
         builder: (dialogContext, _) => QuarkChannelDialog(
           title: 'Edit #${channel.name}',
           submitLabel: 'Save',
@@ -646,15 +647,19 @@ class _ChatPageState extends State<ChatPage>
           error: _saveError('save the channel'),
           slowModeSeconds: slowMode.value,
           onSlowModeChanged: (value) => slowMode.value = value,
+          showHistory: showHistory.value,
+          onShowHistoryChanged: (value) => showHistory.value = value,
           onSubmit: (name, topic) async {
             // Only a change is sent, so saving the name never undoes a slow
-            // mode someone else set meanwhile.
+            // mode or a history setting someone else set meanwhile.
+            final hide = !showHistory.value;
             final saved = await _controller.updateChannel(
               name,
               topic,
               slowModeSeconds: slowMode.value == channel.slowModeSeconds
                   ? null
                   : slowMode.value,
+              hideHistory: hide == channel.hideHistory ? null : hide,
             );
             if (saved && dialogContext.mounted) {
               Navigator.of(dialogContext).pop();

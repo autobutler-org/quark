@@ -340,6 +340,12 @@ type Channel struct {
 	// pseudonym (#2949). It is set when the channel is created and never
 	// changes; a direct message is never anonymous.
 	Anonymous bool `json:"anonymous"`
+	// HideHistory marks a channel whose new members read only what is sent
+	// from when they joined (#4426), enforced by its keys: a newcomer is never
+	// granted a key version made before they joined. False, what every
+	// channel did before, gives them the whole history. A direct message
+	// never sets it.
+	HideHistory bool `json:"hideHistory"`
 	// SelfID is the caller's own pseudonym in an anonymous channel they are
 	// in, the id the app binds in place of its account id wherever a channel
 	// signs or encrypts one. Absent otherwise.
@@ -474,19 +480,19 @@ func ListChannels(params ListChannelsParams) (ListChannelsResult, error) {
 			continue
 		}
 		channels = append(channels, Channel{
-			ID:          row.ID,
-			ServerID:    row.ServerID,
-			Kind:        row.Kind,
-			Name:        row.Name,
-			Topic:       row.Topic,
-			IsDefault:   row.IsDefault != 0,
-			IsPrivate:   row.IsPrivate != 0,
-			Permissions: Perms(row.Permissions),
-			CreatedBy:   row.CreatedBy.Int64,
-			CreatedAt:   row.CreatedAt,
-			Forked:      row.Forked != 0,
-			Anonymous:   row.Anonymous != 0,
-
+			ID:              row.ID,
+			ServerID:        row.ServerID,
+			Kind:            row.Kind,
+			Name:            row.Name,
+			Topic:           row.Topic,
+			IsDefault:       row.IsDefault != 0,
+			IsPrivate:       row.IsPrivate != 0,
+			Permissions:     Perms(row.Permissions),
+			CreatedBy:       row.CreatedBy.Int64,
+			CreatedAt:       row.CreatedAt,
+			Forked:          row.Forked != 0,
+			Anonymous:       row.Anonymous != 0,
+			HideHistory:     row.HideHistory != 0,
 			SlowModeSeconds: row.SlowModeSeconds,
 		})
 	}
@@ -513,17 +519,17 @@ func ListChannels(params ListChannelsParams) (ListChannelsResult, error) {
 			continue
 		}
 		channels = append(channels, Channel{
-			ID:        row.ID,
-			ServerID:  row.ServerID,
-			Kind:      row.Kind,
-			Name:      row.Name,
-			Topic:     row.Topic,
-			IsDefault: row.IsDefault != 0,
-			IsPrivate: row.IsPrivate != 0,
-			CreatedBy: row.CreatedBy.Int64,
-			CreatedAt: row.CreatedAt,
-			Anonymous: row.Anonymous != 0,
-
+			ID:              row.ID,
+			ServerID:        row.ServerID,
+			Kind:            row.Kind,
+			Name:            row.Name,
+			Topic:           row.Topic,
+			IsDefault:       row.IsDefault != 0,
+			IsPrivate:       row.IsPrivate != 0,
+			CreatedBy:       row.CreatedBy.Int64,
+			CreatedAt:       row.CreatedAt,
+			Anonymous:       row.Anonymous != 0,
+			HideHistory:     row.HideHistory != 0,
 			SlowModeSeconds: row.SlowModeSeconds,
 		})
 	}
@@ -591,12 +597,14 @@ func CreateChannel(params CreateChannelParams) (CreateChannelResult, error) {
 	return CreateChannelResult{Channel: channel}, err
 }
 
-// UpdateChannelParams renames a channel, changes its topic, or sets its slow
-// mode. A nil field is left as it is.
+// UpdateChannelParams renames a channel, changes its topic, sets its slow
+// mode, or turns hiding its history from new members on or off. A nil field
+// is left as it is.
 type UpdateChannelParams struct {
 	Ctx      context.Context
 	Database *db.DatabaseSqlc
-	// EventBus hears chat_channel_changed. Nil skips it.
+	// EventBus hears chat_channel_changed, and chat_key_needed when members
+	// are now owed versions. Nil skips both.
 	EventBus  *eventbus.Bus
 	Principal accessutil.Principal
 	ChannelID int64
@@ -605,6 +613,9 @@ type UpdateChannelParams struct {
 	// SlowModeSeconds is how long each member waits between two posts, 0 to
 	// MaxSlowModeSeconds, 0 turning slow mode off (#4434).
 	SlowModeSeconds *int64
+	// HideHistory turns hiding earlier messages from new members on or off
+	// (#4426).
+	HideHistory *bool
 }
 
 // UpdateChannelResult is the channel as it now stands.
@@ -612,9 +623,14 @@ type UpdateChannelResult struct {
 	Channel Channel
 }
 
-// UpdateChannel renames a channel, changes its topic or sets its slow mode,
-// for a holder of manage_channel or an admin. A slow mode outside 0 to
-// MaxSlowModeSeconds is ErrInvalidSlowMode. Anyone with an empty set who isn't an admin gets
+// UpdateChannel renames a channel, changes its topic, sets its slow mode, or
+// turns hiding its history from new members on or off, for a holder of
+// manage_channel or an admin. A slow mode outside 0 to MaxSlowModeSeconds is
+// ErrInvalidSlowMode. Turning hiding on lets everyone already in keep the
+// whole history, and only those who join later start from a new key version.
+// Turning it off takes nothing back, and makes anyone who joined while it was
+// on pending for the earlier versions too (#4426). Anyone with an empty set
+// who isn't an admin gets
 // ErrChannelNotFound, and a member without manage_channel ErrForbidden. A
 // direct message is ErrChannelNotFound to everyone outside it, admins
 // included, and ErrDirectMessage to its members, here and in DeleteChannel
@@ -648,8 +664,20 @@ func UpdateChannel(params UpdateChannelParams) (UpdateChannelResult, error) {
 	if err != nil {
 		return UpdateChannelResult{}, err
 	}
-	row, err := queries.UpdateChatChannel(params.Ctx, db.UpdateChatChannelParams{
-		ID: params.ChannelID, Name: name, Topic: topic, SlowModeSeconds: slowMode,
+	var row db.ChatChannel
+	err = db.InTx(params.Ctx, params.Database.Db, func(q db.Querier) error {
+		var err error
+		row, err = q.UpdateChatChannel(params.Ctx, db.UpdateChatChannelParams{
+			ID: params.ChannelID, Name: name, Topic: topic, SlowModeSeconds: slowMode,
+		})
+		if err != nil {
+			return err
+		}
+		if params.HideHistory == nil || *params.HideHistory == (row.HideHistory != 0) {
+			return nil
+		}
+		row, err = setHideHistory(params.Ctx, q, params.ChannelID, *params.HideHistory)
+		return err
 	})
 	if sqlutil.IsUniqueConstraintErr(err) {
 		return UpdateChannelResult{}, ErrNameTaken
@@ -662,6 +690,9 @@ func UpdateChannel(params UpdateChannelParams) (UpdateChannelResult, error) {
 		return UpdateChannelResult{}, err
 	}
 	publish(params.EventBus, row.ID, audience)
+	if _, err := notifyChannel(params.Ctx, queries, params.EventBus, row.ID); err != nil {
+		return UpdateChannelResult{}, err
+	}
 	channel := channelFromRow(row, perms, private)
 	err = viewChannel(params.Ctx, queries, params.Principal, &channel)
 	return UpdateChannelResult{Channel: channel}, err
@@ -1426,8 +1457,9 @@ type UploadGrantsResult struct {
 
 // UploadGrants stores grants from a member who holds each version, to members
 // with published chat keys. The first grant for a member and version wins and
-// later ones are ignored. The caller's published signing key is recorded with
-// each grant. Publishes chat_key_granted to the recipients. In an anonymous
+// later ones are ignored. In a channel that hides its history, a version made
+// before the recipient joined is ErrInvalidGrant (#4426). The caller's
+// published signing key is recorded with each grant. Publishes chat_key_granted to the recipients. In an anonymous
 // channel a grant names, and its signature covers, the recipient's pseudonym;
 // an account id there is ErrInvalidGrant. There the signing key is the one the
 // caller published for the channel, and a grant is sealed to the recipient's
@@ -1461,7 +1493,10 @@ func UploadGrants(params UploadGrantsParams) (UploadGrantsResult, error) {
 		if !state.holders[g.Version][params.Principal.UserID] {
 			return UploadGrantsResult{}, ErrNotHolder
 		}
-		if !validGrant(g.SealedKey, g.Signature) || state.boxKeys[recipient] == nil || (p != nil && g.UserID > 0) {
+		// In a channel that hides its history, a version made before the
+		// recipient joined is not theirs to hold (#4426).
+		if !validGrant(g.SealedKey, g.Signature) || state.boxKeys[recipient] == nil || (p != nil && g.UserID > 0) ||
+			g.Version < state.firstVersion(recipient) {
 			return UploadGrantsResult{}, ErrInvalidGrant
 		}
 		if !grantSigned(signKey, params.ChannelID, g) {
@@ -1628,6 +1663,9 @@ func CreateKeyVersion(params CreateKeyVersionParams) (CreateKeyVersionResult, er
 			ChannelID: params.ChannelID, Version: params.Version, CreatedBy: actor,
 		})
 		if err != nil {
+			return err
+		}
+		if err := recordJoins(params.Ctx, q, params.ChannelID, state, params.Version); err != nil {
 			return err
 		}
 		grant, err := insertGrant(params.Ctx, q, params.ChannelID, own, params.Principal.UserID, signKey)
@@ -2223,12 +2261,16 @@ func ListMessages(params ListMessagesParams) (ListMessagesResult, error) {
 	if _, err := memberPerms(params.Ctx, queries, params.Principal, params.ChannelID); err != nil {
 		return ListMessagesResult{}, err
 	}
+	start, err := historyStart(params.Ctx, queries, params.ChannelID, params.Principal.UserID)
+	if err != nil {
+		return ListMessagesResult{}, err
+	}
 	messages, err := pageMessages(params.Forward, params.Before, params.After, params.Limit,
 		func(id, limit int64) ([]db.ChatMessage, error) {
-			return queries.ListChatMessagesBefore(params.Ctx, db.ListChatMessagesBeforeParams{ChannelID: params.ChannelID, ID: id, Limit: limit})
+			return queries.ListChatMessagesBefore(params.Ctx, db.ListChatMessagesBeforeParams{ChannelID: params.ChannelID, KeyVersion: start, ID: id, Limit: limit})
 		},
 		func(id, limit int64) ([]db.ChatMessage, error) {
-			return queries.ListChatMessagesAfter(params.Ctx, db.ListChatMessagesAfterParams{ChannelID: params.ChannelID, ID: id, Limit: limit})
+			return queries.ListChatMessagesAfter(params.Ctx, db.ListChatMessagesAfterParams{ChannelID: params.ChannelID, KeyVersion: start, ID: id, Limit: limit})
 		})
 	if err != nil {
 		return ListMessagesResult{}, err
@@ -2281,12 +2323,16 @@ func ListReplies(params ListRepliesParams) (ListMessagesResult, error) {
 		return ListMessagesResult{}, err
 	}
 	rootID := sql.NullInt64{Int64: root.ID, Valid: true}
+	start, err := historyStart(params.Ctx, queries, root.ChannelID, params.Principal.UserID)
+	if err != nil {
+		return ListMessagesResult{}, err
+	}
 	messages, err := pageMessages(params.Forward, params.Before, params.After, params.Limit,
 		func(id, limit int64) ([]db.ChatMessage, error) {
-			return queries.ListChatRepliesBefore(params.Ctx, db.ListChatRepliesBeforeParams{RootID: rootID, ID: id, Limit: limit})
+			return queries.ListChatRepliesBefore(params.Ctx, db.ListChatRepliesBeforeParams{RootID: rootID, KeyVersion: start, ID: id, Limit: limit})
 		},
 		func(id, limit int64) ([]db.ChatMessage, error) {
-			return queries.ListChatRepliesAfter(params.Ctx, db.ListChatRepliesAfterParams{RootID: rootID, ID: id, Limit: limit})
+			return queries.ListChatRepliesAfter(params.Ctx, db.ListChatRepliesAfterParams{RootID: rootID, KeyVersion: start, ID: id, Limit: limit})
 		})
 	if err != nil {
 		return ListMessagesResult{}, err

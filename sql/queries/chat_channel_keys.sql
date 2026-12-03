@@ -74,3 +74,30 @@ WHERE
     AND channel_id = sqlc.arg(channel_id)
     AND actor_id = sqlc.arg(actor_id)
     AND signature IS NULL;
+
+-- ListChatChannelJoins is the first key version each member of a channel that
+-- hides its history may hold (#4426).
+-- name: ListChatChannelJoins :many
+SELECT user_id, first_version FROM chat_channel_joins WHERE channel_id = sqlc.arg(channel_id) ORDER BY user_id;
+
+-- GetChatChannelJoinVersion is one account's first key version on a channel
+-- that hides its history.
+-- name: GetChatChannelJoinVersion :one
+SELECT first_version FROM chat_channel_joins WHERE channel_id = sqlc.arg(channel_id) AND user_id = sqlc.arg(user_id);
+
+-- InsertChatChannelJoin records an account's first key version unless it
+-- already has one: a member's join point never moves while they stay.
+-- name: InsertChatChannelJoin :exec
+INSERT INTO chat_channel_joins (channel_id, user_id, first_version)
+VALUES (sqlc.arg(channel_id), sqlc.arg(user_id), sqlc.arg(first_version))
+ON CONFLICT (channel_id, user_id) DO NOTHING;
+
+-- DeleteChatChannelJoin drops the join point of an account no longer in a
+-- channel, so coming back starts from a new one.
+-- name: DeleteChatChannelJoin :exec
+DELETE FROM chat_channel_joins WHERE channel_id = sqlc.arg(channel_id) AND user_id = sqlc.arg(user_id);
+
+-- DeleteChatChannelJoins drops every join point of a channel, for when it
+-- stops hiding its history.
+-- name: DeleteChatChannelJoins :exec
+DELETE FROM chat_channel_joins WHERE channel_id = sqlc.arg(channel_id);

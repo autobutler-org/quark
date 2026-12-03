@@ -23,6 +23,7 @@ class ChatChannel {
     this.forked = false,
     this.createdAt,
     this.anonymous = false,
+    this.hideHistory = false,
     this.selfId,
     this.slowModeSeconds = 0,
     this.slowModeExempt = false,
@@ -97,6 +98,12 @@ class ChatChannel {
   /// message never is.
   final bool anonymous;
 
+  /// Whether someone who joins sees only what is sent from then on (#4426):
+  /// the Quark grants them no key version made before they joined, and
+  /// serves them no message sealed under one. False, the default, gives a
+  /// newcomer the whole history. A direct message never sets it.
+  final bool hideHistory;
+
   /// The caller's own pseudonym in an anonymous channel it is in: the id it
   /// binds and signs wherever it would bind its account id elsewhere, and
   /// the one its messages, reactions and answers carry. Null in any other
@@ -159,6 +166,7 @@ class ChatChannel {
     forked: json['forked'] as bool? ?? false,
     createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
     anonymous: json['anonymous'] as bool? ?? false,
+    hideHistory: json['hideHistory'] as bool? ?? false,
     selfId: (json['selfId'] as num?)?.toInt(),
     slowModeSeconds: (json['slowModeSeconds'] as num?)?.toInt() ?? 0,
     slowModeExempt: json['slowModeExempt'] as bool? ?? false,

@@ -33,6 +33,11 @@ import 'quark_channel_dialog/channel_privacy_option.dart';
 /// is the caller's: [slowModeSeconds] in, [onSlowModeChanged] out. A value
 /// that is not among the choices is offered too, so it is not lost.
 ///
+/// With [onShowHistoryChanged] set, as when editing a channel, a switch asks
+/// whether people added later read the messages sent before they joined
+/// (#4426). Whether it is on is the caller's: [showHistory] in,
+/// [onShowHistoryChanged] out.
+///
 /// The typed text is [State] because it is the form's own transient input,
 /// thrown away when the dialog closes.
 ///
@@ -40,6 +45,7 @@ import 'quark_channel_dialog/channel_privacy_option.dart';
 /// `channel_dialog_private`, `channel_dialog_public`,
 /// `channel_dialog_anonymous`, `channel_dialog_slow_mode`,
 /// `channel_dialog_slow_mode_<seconds>` on each of its choices,
+/// `channel_dialog_history`,
 /// `channel_dialog_cancel`, and `channel_dialog_submit`.
 ///
 /// ```dart
@@ -77,6 +83,8 @@ class QuarkChannelDialog extends StatefulWidget {
     this.onAnonymousChanged,
     this.slowModeSeconds = 0,
     this.onSlowModeChanged,
+    this.showHistory = true,
+    this.onShowHistoryChanged,
     super.key,
   });
 
@@ -164,6 +172,14 @@ class QuarkChannelDialog extends StatefulWidget {
     return 'One message every $every';
   }
 
+  /// Whether people added to the channel later read the messages sent before
+  /// they joined. Shown only with [onShowHistoryChanged].
+  final bool showHistory;
+
+  /// Called with whether new members should read earlier messages when the
+  /// switch is flipped. Null offers no choice, as for a new channel.
+  final ValueChanged<bool>? onShowHistoryChanged;
+
   @override
   State<QuarkChannelDialog> createState() => _QuarkChannelDialogState();
 }
@@ -196,6 +212,7 @@ class _QuarkChannelDialogState extends State<QuarkChannelDialog> {
     final onPrivacyChanged = widget.onPrivacyChanged;
     final onAnonymousChanged = widget.onAnonymousChanged;
     final onSlowModeChanged = widget.onSlowModeChanged;
+    final onShowHistoryChanged = widget.onShowHistoryChanged;
 
     return AlertDialog(
       scrollable: true,
@@ -304,6 +321,25 @@ class _QuarkChannelDialogState extends State<QuarkChannelDialog> {
                 'who manage the channel or delete messages, and admins, are '
                 'exempt.',
                 style: TextStyle(color: tokens.mutedForeground),
+              ),
+            ],
+            if (onShowHistoryChanged != null) ...[
+              SizedBox(height: tokens.spacingSm),
+              SwitchListTile(
+                key: const ValueKey('channel_dialog_history'),
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(QuarkIcons.schedule_rounded),
+                title: const Text('New members see earlier messages'),
+                subtitle: Text(
+                  widget.showHistory
+                      ? 'People you add can read everything sent here '
+                            'before they joined.'
+                      : 'People you add see only what is sent after they '
+                            'join. Anyone already here keeps what they '
+                            'can read.',
+                ),
+                value: widget.showHistory,
+                onChanged: onShowHistoryChanged,
               ),
             ],
             if (error != null) ...[
