@@ -38,6 +38,7 @@ import 'package:quark/widgets/image_viewer/mobile_body.dart';
 import 'package:quark/widgets/image_viewer/photo_area.dart';
 import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/image_viewer/video_page_card.dart';
+import 'package:quark/pages/photo_geometry_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
@@ -936,31 +937,65 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     if (confirmed != true || !mounted) return;
     try {
       await FilesService.revertPhotoEdit(relPath, serial: serial);
-      await _evictCachedPhoto(_rotationQuarters);
-      // A rotation leaves the preview's pixels alone; a revert does not.
-      PhotoBytesCache.instance.evict(
-        PhotoBytesCache.previewKey(relPath, serial),
-      );
-      _listChanged = true;
-      final bytes = await FilesService.downloadFileBytes(
-        relPath,
-        serial: serial,
-      );
-      if (!mounted) return;
-      showMessage(context, 'Reverted to the original');
-      // The user may have stepped to another photo while it loaded.
-      if (relPath != _currentRelPath || serial != _currentSerial) return;
-      if (bytes != null) {
-        setState(() {
-          _currentBytes = bytes;
-          _showingOriginal = true;
-        });
-      }
-      await _loadMetadataForCurrent();
+      await _showRewritten(relPath, serial, 'Reverted to the original');
     } catch (e) {
       if (!mounted) return;
       showMessage(context, Errors.message(e, 'revert the photo'));
     }
+  }
+
+  /// Opens the geometry editor on the photo showing (#4206). A save over the
+  /// photo shows the edited photo in its place; a copy says where it went.
+  Future<void> _editGeometry() async {
+    final relPath = _currentRelPath;
+    if (relPath == null) return;
+    final serial = _currentSerial;
+    final saved = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => PhotoGeometryPage(relPath: relPath, serial: serial),
+      ),
+    );
+    if (saved == null || !mounted) return;
+    _listChanged = true;
+    if (_samePath(saved, relPath)) {
+      try {
+        await _showRewritten(relPath, serial, 'Saved');
+      } catch (e) {
+        if (mounted) showMessage(context, Errors.message(e, 'load the photo'));
+      }
+      return;
+    }
+    showMessage(context, 'Saved as a copy: ${saved.split('/').last}');
+  }
+
+  static bool _samePath(String a, String b) =>
+      a.replaceFirst(RegExp('^/+'), '') == b.replaceFirst(RegExp('^/+'), '');
+
+  /// Shows the photo at [relPath] again after the Quark rewrote it, a
+  /// revert or a saved edit, and says [message]: its cached copies and
+  /// preview go, and its bytes and metadata are fetched anew.
+  Future<void> _showRewritten(
+    String relPath,
+    String? serial,
+    String message,
+  ) async {
+    await _evictCachedPhoto(_rotationQuarters);
+    // A rotation leaves the preview's pixels alone; a rewrite does not.
+    PhotoBytesCache.instance.evict(PhotoBytesCache.previewKey(relPath, serial));
+    _listChanged = true;
+    final bytes = await FilesService.downloadFileBytes(relPath, serial: serial);
+    if (!mounted) return;
+    showMessage(context, message);
+    // The user may have stepped to another photo while it loaded.
+    if (relPath != _currentRelPath || serial != _currentSerial) return;
+    if (bytes != null) {
+      setState(() {
+        _currentBytes = bytes;
+        _showingOriginal = true;
+      });
+    }
+    await _loadMetadataForCurrent();
   }
 
   /// Saves the photo showing in the format chosen in Settings, or with
@@ -1245,6 +1280,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onDownloadOriginal: isEdited ? _downloadOriginal : null,
       onRevertToOriginal: isEdited ? _revertToOriginal : null,
       onExportClip: isLive ? _exportClip : null,
+      onFixGeometry: _currentVideo == null ? _editGeometry : null,
       onSlideshow: widget.onSlideshow == null
           ? null
           : () => widget.onSlideshow!(_currentIndex),
