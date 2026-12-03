@@ -9615,6 +9615,93 @@ const docTemplate = `{
                 }
             }
         },
+        "/photos/edit/retouch": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The Quark renders the edit from the photo itself, at full size: each region, a rectangle, an ellipse or a freehand shape in fractions of the upright photo, is blurred or pixelated in order, never weaker than a floor that keeps what it hides unreadable. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Blur or pixelate regions of a photo, and save it over the photo or as a copy",
+                "parameters": [
+                    {
+                        "description": "The photo, how to save, and the regions",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.savePhotoRetouchRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.savePhotoEditResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "No free name for the copy",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "413": {
+                        "description": "The photo is too large to edit",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "415": {
+                        "description": "The Quark cannot edit photos in this format",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "422": {
+                        "description": "The Quark cannot save over this format; save it as a copy",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/photos/edit/revert": {
             "post": {
                 "security": [
@@ -18867,6 +18954,17 @@ const docTemplate = `{
                 }
             }
         },
+        "v0_photos.editMode": {
+            "type": "string",
+            "enum": [
+                "replace",
+                "copy"
+            ],
+            "x-enum-varnames": [
+                "editModeReplace",
+                "editModeCopy"
+            ]
+        },
         "v0_photos.exportClipRequest": {
             "type": "object",
             "required": [
@@ -19032,6 +19130,61 @@ const docTemplate = `{
                 }
             }
         },
+        "v0_photos.retouchEdit": {
+            "type": "object",
+            "properties": {
+                "regions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/v0_photos.retouchRegion"
+                    }
+                }
+            }
+        },
+        "v0_photos.retouchPoint": {
+            "type": "object",
+            "properties": {
+                "x": {
+                    "type": "number"
+                },
+                "y": {
+                    "type": "number"
+                }
+            }
+        },
+        "v0_photos.retouchRegion": {
+            "type": "object",
+            "properties": {
+                "effect": {
+                    "type": "string",
+                    "enum": [
+                        "blur",
+                        "pixelate"
+                    ]
+                },
+                "points": {
+                    "description": "Points are two opposite corners of a rectangle or an ellipse, or a\nfreehand outline, in fractions of the upright photo.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/v0_photos.retouchPoint"
+                    }
+                },
+                "shape": {
+                    "type": "string",
+                    "enum": [
+                        "rectangle",
+                        "ellipse",
+                        "freehand"
+                    ]
+                },
+                "strength": {
+                    "description": "Strength runs from 0, the floor that keeps what is hidden unreadable,\nto 1.",
+                    "type": "number",
+                    "maximum": 1,
+                    "minimum": 0
+                }
+            }
+        },
         "v0_photos.revertPhotoEditRequest": {
             "type": "object",
             "required": [
@@ -19069,6 +19222,36 @@ const docTemplate = `{
             "properties": {
                 "relPath": {
                     "description": "RelPath is the file that holds the edit: the photo itself after a save\nover it, or the new copy.",
+                    "type": "string"
+                }
+            }
+        },
+        "v0_photos.savePhotoRetouchRequest": {
+            "type": "object",
+            "required": [
+                "mode",
+                "relPath"
+            ],
+            "properties": {
+                "destDir": {
+                    "description": "DestDir is, with mode copy, the folder the copy goes to.",
+                    "type": "string"
+                },
+                "mode": {
+                    "description": "Mode is replace or copy, as for POST /photos/edit.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v0_photos.editMode"
+                        }
+                    ]
+                },
+                "relPath": {
+                    "type": "string"
+                },
+                "retouch": {
+                    "$ref": "#/definitions/v0_photos.retouchEdit"
+                },
+                "serial": {
                     "type": "string"
                 }
             }
