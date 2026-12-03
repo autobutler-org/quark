@@ -3,11 +3,12 @@ package db
 // LibraryBackupVersion is the format of the library backup file, stored in
 // its user_version. It moves when LibraryBackupSchemaDDL does, and a restore
 // refuses a version it does not know rather than guess at its columns.
-const LibraryBackupVersion = 1
+const LibraryBackupVersion = 2
 
 // LibraryBackupSchemaDDL is the schema of the library backup file pkg/backup
 // writes beside a snapshot (#4214), library_backup.db: each account's albums,
-// favorites and settings. Like ChatBackupSchemaDDL it is a transport format:
+// favorites, settings, and which of its devices have copied photos. Like
+// ChatBackupSchemaDDL it is a transport format:
 // each table has the live table's columns in the live table's order and none
 // of its constraints, which the live schema enforces again when a restore
 // loads the rows.
@@ -23,7 +24,7 @@ const LibraryBackupVersion = 1
 // version bump, the table list and a restore step in pkg/backup.
 // TestEveryTableIsClassified there fails until the table is placed.
 const LibraryBackupSchemaDDL = `
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 
 CREATE TABLE users (
     id       INTEGER PRIMARY KEY,
@@ -59,5 +60,24 @@ CREATE TABLE photo_favorites (
 CREATE TABLE user_settings (
     user_id  INTEGER PRIMARY KEY,
     settings TEXT NOT NULL
+);
+
+CREATE TABLE photo_backup_devices (
+    id                 INTEGER PRIMARY KEY,
+    user_id            INTEGER NOT NULL,
+    client_id          TEXT NOT NULL,
+    platform           TEXT NOT NULL,
+    library_count      INTEGER,
+    library_newest_at  DATETIME,
+    library_checked_at DATETIME,
+    last_upload_at     DATETIME,
+    created_at         DATETIME NOT NULL
+);
+
+CREATE TABLE photo_backup_uploads (
+    id               INTEGER PRIMARY KEY,
+    backup_device_id INTEGER NOT NULL,
+    device_serial    TEXT NOT NULL,
+    rel_path         TEXT NOT NULL
 );
 `

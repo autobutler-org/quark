@@ -46,10 +46,12 @@ var tableClasses = map[string]string{
 	"vault_keys":  classVault,
 	"vault_items": classVault,
 
-	"photo_albums":      classLibrary,
-	"photo_album_items": classLibrary,
-	"photo_favorites":   classLibrary,
-	"user_settings":     classLibrary,
+	"photo_albums":         classLibrary,
+	"photo_album_items":    classLibrary,
+	"photo_favorites":      classLibrary,
+	"user_settings":        classLibrary,
+	"photo_backup_devices": classLibrary,
+	"photo_backup_uploads": classLibrary,
 
 	"photo_hashes": classDerived,
 	"file_index":   classDerived,

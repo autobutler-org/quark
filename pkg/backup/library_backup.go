@@ -38,10 +38,13 @@ var libraryBackupTables = []string{
 	"photo_album_items",
 	"photo_favorites",
 	"user_settings",
+	"photo_backup_devices",
+	"photo_backup_uploads",
 }
 
 // libraryBackup is the library's table backup, library_backup.db: each
-// account's albums, favorites and settings (#4214).
+// account's albums, favorites, settings, and which of its devices have copied
+// photos (#4214).
 var libraryBackup = tableBackup{
 	filename:   backupLibraryFilename,
 	feature:    "Albums and favorites backup",
@@ -104,6 +107,20 @@ var libraryRestoreSteps = []restoreStep{
 		SELECT u.live_id, s.settings
 		FROM library_backup.user_settings AS s
 		JOIN temp.restore_users AS u ON u.backup_id = s.user_id`},
+	// Devices before the photos they copied. An account the backup does not
+	// know drops its devices, and the uploads go with them.
+	{"clear backup devices", `DELETE FROM main.photo_backup_devices`},
+	{"photo_backup_devices", `
+		INSERT INTO main.photo_backup_devices (id, user_id, client_id, platform, library_count, library_newest_at, library_checked_at, last_upload_at, created_at)
+		SELECT d.id, u.live_id, d.client_id, d.platform, d.library_count, d.library_newest_at, d.library_checked_at, d.last_upload_at, d.created_at
+		FROM library_backup.photo_backup_devices AS d
+		JOIN temp.restore_users AS u ON u.backup_id = d.user_id`},
+	{"photo_backup_uploads", `
+		INSERT INTO main.photo_backup_uploads (id, backup_device_id, device_serial, rel_path)
+		SELECT u.id, u.backup_device_id, COALESCE(s.live_serial, u.device_serial), u.rel_path
+		FROM library_backup.photo_backup_uploads AS u
+		JOIN main.photo_backup_devices AS d ON d.id = u.backup_device_id
+		LEFT JOIN temp.restore_serials AS s ON s.backup_serial = u.device_serial`},
 }
 
 // libraryDrives is what a restore knows about the drives the backup's rows
