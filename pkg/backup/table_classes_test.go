@@ -36,6 +36,7 @@ var tableClasses = map[string]string{
 	"chat_channel_keys":       classChat,
 	"chat_key_grants":         classChat,
 	"chat_channel_events":     classChat,
+	"chat_channel_joins":      classChat,
 	"chat_messages":           classChat,
 	"chat_reactions":          classChat,
 	"chat_polls":              classChat,
