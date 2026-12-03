@@ -3,6 +3,7 @@ package zipselectionutil
 import (
 	"archive/zip"
 	"compress/flate"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/pkg/util/photoutil"
 )
 
 // skippedHeader opens the skipped list.
@@ -43,14 +45,17 @@ func (z *selectionZip) add(p Path) error {
 		z.skip(p)
 		return nil
 	}
-	r, err := fsys.Open(z.ctx, p.FilePath)
-	if err != nil {
+	r, err := fileutil.OpenStripped(fileutil.OpenStrippedParams{Ctx: z.ctx, FS: fsys, FilePath: p.FilePath, Info: info, Options: z.strip})
+	if err != nil && !errors.Is(err, photoutil.ErrCannotStrip) {
 		z.skip(p)
 		return nil
 	}
-	defer r.Close()
-
 	name := z.names.claim(path.Base(key.FilePath))
+	if !z.notice.Record(name, r, err) {
+		return nil
+	}
+	defer r.Source.Close()
+
 	w, err := z.zw.CreateHeader(&zip.FileHeader{
 		Name:               name,
 		Method:             fileutil.ZipMethod(info.Name, info.MimeType, info.Size),
@@ -62,7 +67,7 @@ func (z *selectionZip) add(p Path) error {
 	}
 	// The reader is wrapped so a WriteTo cannot bypass buf and allocate its
 	// own per entry.
-	if _, err := io.CopyBuffer(w, struct{ io.Reader }{r}, z.buf); err != nil {
+	if _, err := io.CopyBuffer(w, struct{ io.Reader }{r.File}, z.buf); err != nil {
 		return fmt.Errorf("failed to write zip entry %s: %w", name, err)
 	}
 	z.result.Entries++

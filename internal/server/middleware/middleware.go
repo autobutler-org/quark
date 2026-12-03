@@ -473,7 +473,9 @@ func Use(router *gin.Engine, deps deputil.Dependencies) {
 		"Accept",
 		"X-Requested-With",
 	}
-	config.ExposeHeaders = []string{"Content-Length"}
+	// The app reads whether a download's photo lost its metadata
+	// (fileutil.MetadataRemovedHeader, #4177).
+	config.ExposeHeaders = []string{"Content-Length", "X-Quark-Metadata-Removed"}
 	config.AllowCredentials = false // see comment above
 	config.MaxAge = 12 * time.Hour
 	router.Use(cors.New(config))
