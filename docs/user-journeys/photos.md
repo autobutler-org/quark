@@ -1262,3 +1262,57 @@ on.
   ends the background one before its next file.
 - A background run reaches the Quark only at its saved home address. Away from home it waits for the next run.
 - Turning backup off, or signing out, cancels the background runs.
+
+---
+
+### JN-PH-050: Export a photo as a new file
+
+**Preconditions:** JN-PH-001, with a JPEG or PNG photo on the Quark, ideally one taken on a phone with its
+location on.
+
+**Steps:**
+
+1. Open the photo and choose **Export…** in the viewer's **More** menu.
+2. Under **Size** choose **2048 px**. Under **Format** keep **JPEG** and leave **Quality** at 90. Under **Metadata**
+   keep **Remove location**. Under **Where** keep **Beside the original**.
+3. Tap **Export**.
+4. Export the same photo again, this time choosing **PNG**, **Original**, and **Choose a folder…** to pick another
+   folder.
+5. Export it once more with **Download to this device**.
+
+**Expected result:**
+
+- The sheet offers WebP, AVIF and HEIC but they cannot be picked, and one line under the formats says the Quark
+  can't save photos in them yet. Quality only shows for JPEG.
+- After step 3 the sheet closes and says the photo was exported. Beside the photo is a new file named
+  `<name> (export).jpg`, 2048 px on its long edge (or the photo's own size if it is smaller, since an export never
+  makes a photo larger), upright, and with no location in its details. A second export beside the same photo is
+  `<name> (export) (1).jpg`, and so on.
+- After step 4 the chosen folder holds `<name> (export).png`, the photo at its own size and pixel for pixel the same.
+- After step 5 the export is saved to this device and nothing new appears on the Quark.
+- The original photo is never changed. A photo an edit was saved over (JN-PH-021) exports with the edit.
+
+**Notes:**
+
+- **Remove location and camera details** also drops the camera's make, model, lens and serial numbers. **Keep all**
+  keeps the location. Every choice turns the photo upright, including a turn saved in the viewer.
+- A HEIC or RAW photo, or one over 64 megapixels, can't be exported yet, and the sheet says so.
+
+---
+
+### JN-PH-051: Export a selection of photos
+
+**Preconditions:** JN-PH-027, with several Quark photos selected.
+
+**Steps:**
+
+1. In the selection bar choose **Export…** (under **More** on a phone).
+2. Pick a size, format and metadata, keep **Beside the originals**, and tap **Export 3 photos**.
+3. Open **Jobs**.
+
+**Expected result:**
+
+- The sheet offers the same choices as for one photo, without **Download to this device**.
+- After step 2 the sheet closes and says the photos are exporting and can be followed in Jobs; the selection ends.
+- Jobs lists one export job with its progress. When it finishes, each photo has its export beside it. A photo that
+  could not be exported is counted, the rest are exported, and the job ends as failed rather than finished.

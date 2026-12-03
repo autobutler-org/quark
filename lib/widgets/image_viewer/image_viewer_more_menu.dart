@@ -10,8 +10,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// row under the photo instead (#4235). The server actions only
 /// exist for a photo on the Quark, which is when [relPath] is set. A HEIC
 /// photo there also offers the format Download does not save,
-/// [otherFormatDownload] (#4188), and one an edit was
-/// saved over offers "Download original" and "Revert to original" (#4163).
+/// [otherFormatDownload] (#4188), any photo there "Export…" (#4209), and
+/// one an edit was saved over offers "Download original" and "Revert to
+/// original" (#4163).
 ///
 /// A photo paired with a short clip also offers "Export clip…" through
 /// [onExportClip] (#3571).
@@ -38,6 +39,7 @@ class ImageViewerMoreMenu {
     required this.onShare,
     required this.onDelete,
     this.otherFormatDownload,
+    this.onExport,
     this.onDownloadOriginal,
     this.onRevertToOriginal,
     this.onExportClip,
@@ -75,6 +77,10 @@ class ImageViewerMoreMenu {
   /// does not (#4188): "Download as JPEG", or the original when Download
   /// already converts. Null leaves it out, as for every other format.
   final ({String label, VoidCallback onSelected})? otherFormatDownload;
+
+  /// Opens the export sheet: a new file of a chosen size, format, quality
+  /// and metadata (#4209). Null leaves the entry out.
+  final VoidCallback? onExport;
 
   /// Saves the file the photo held before an edit was saved over it (#4163).
   /// Null leaves the entry out, as for a photo that was never edited.
@@ -132,6 +138,7 @@ class ImageViewerMoreMenu {
             otherFormatDownload.label,
             otherFormatDownload.onSelected,
           ),
+        if (onExport != null) entry('export', 'Export…', onExport),
         if (onDownloadOriginal != null)
           entry('download_original', 'Download original', onDownloadOriginal),
         if (onRevertToOriginal != null)

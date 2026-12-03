@@ -47,6 +47,7 @@ import 'package:quark/widgets/photos/photo_sort_button.dart';
 import 'package:quark/widgets/photos/photo_thumbnail.dart';
 import 'package:quark/widgets/photos/photos_bar_bottom.dart';
 import 'package:quark/widgets/photos/photos_empty_state.dart';
+import 'package:quark/widgets/photos/export/photo_export_sheet.dart';
 import 'package:quark/widgets/photos/photos_search_bar.dart';
 import 'package:quark/widgets/photos/remove_from_album_dialog.dart';
 import 'package:quark/widgets/photos/save_to_phone/save_to_phone_dialog.dart';
@@ -527,6 +528,16 @@ class PhotosPageState extends State<PhotosPage>
     title: 'Restore to this phone',
     items: () => SaveToPhoneController.albumItems(album.id),
   );
+
+  /// Exports the selection as new files of a chosen size, format and
+  /// metadata (#4209): one photo at once, several as one job.
+  Future<void> _exportSelection() async {
+    final photos = _controller.selectedQuarkPhotos;
+    if (photos.isEmpty) return;
+    if (await exportPhotosWithSheet(context, photos) && mounted) {
+      _controller.exitSelectionMode();
+    }
+  }
 
   Future<void> _copySelection() async {
     final outcome = await _controller.copySelected();
@@ -1124,6 +1135,7 @@ class PhotosPageState extends State<PhotosPage>
                       onSaveToPhone: _demo || !SaveToPhoneController.isAvailable
                           ? null
                           : _saveSelectionToPhone,
+                      onExport: _demo ? null : _exportSelection,
                       // The share sheet takes one path.
                       onShare: _demo || selectedIds.length != 1
                           ? null

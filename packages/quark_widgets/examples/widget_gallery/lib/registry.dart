@@ -2155,6 +2155,7 @@ final List<GalleryEntry> registry = [
           onFavorite: () => log('PhotoSelectionBar.onFavorite'),
           onDownload: () => log('PhotoSelectionBar.onDownload'),
           onSaveToPhone: () => log('PhotoSelectionBar.onSaveToPhone'),
+          onExport: () => log('PhotoSelectionBar.onExport'),
           onSlideshow: () => log('PhotoSelectionBar.onSlideshow'),
           onCopy: () => log('PhotoSelectionBar.onCopy'),
           onDelete: () => log('PhotoSelectionBar.onDelete'),
@@ -2273,6 +2274,43 @@ final List<GalleryEntry> registry = [
         ],
       ),
     ),
+  ),
+  GalleryEntry(
+    name: 'PhotoExportForm',
+    group: 'Photos',
+    build: (context, log) {
+      var settings = const PhotoExportSettings();
+      String? folder;
+      return StatefulBuilder(
+        builder: (context, setState) => SingleChildScrollView(
+          child: PhotoExportForm(
+            settings: settings,
+            photoCount: 3,
+            folderName: folder,
+            unavailableFormats: const {
+              PhotoExportFormat.webp: "The Quark can't save this format yet.",
+              PhotoExportFormat.avif: "The Quark can't save this format yet.",
+              PhotoExportFormat.heic: "The Quark can't save this format yet.",
+            },
+            onChanged: (next) {
+              log('PhotoExportForm.onChanged');
+              setState(() => settings = next);
+            },
+            onChooseFolder: () {
+              log('PhotoExportForm.onChooseFolder');
+              setState(() {
+                folder = 'For Mom';
+                settings = settings.copyWith(
+                  destination: PhotoExportDestination.folder,
+                );
+              });
+            },
+            onExport: () => log('PhotoExportForm.onExport'),
+            onCancel: () => log('PhotoExportForm.onCancel'),
+          ),
+        ),
+      );
+    },
   ),
   GalleryEntry(
     name: 'LiveBadge',
