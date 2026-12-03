@@ -6960,7 +6960,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'sort',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Sort field: added (date added), taken (date taken) or name (default added)',
+        description: 'Sort field: added (date added), taken (date taken), name, or size (file size, for the storage view\'s biggest items) (default added)',
       ),
       ApiParameter(
         name: 'order',
@@ -7009,7 +7009,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],
-    callers: ['FilesService.getPhotos'],
+    callers: ['FilesService.getLargestPhotos', 'FilesService.getPhotos'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -7865,6 +7865,27 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['FilesService.rotatePhoto'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/photos/storage',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Space used by photos and videos',
+    description: 'Totals the space photos and videos the caller can read take on each drive, for the Photos storage view. Photos are what GET /photos lists; videos are every video in the same folders, a Live Photo\'s companion included. For an admin, accounts splits the same files by the account or group owning the folder each sits in, with an empty name for folders nobody owns; a non-admin gets no accounts. trash is what the caller can see in each drive\'s trash, counted apart. The biggest items are GET /photos with sort=size.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"accounts":{"description":"Accounts splits the totals by folder owner, for an admin only.","type":"array","items":{"type":"object","properties":{"drives":{"type":"array","items":{"type":"object","properties":{"photoBytes":{"type":"integer"},"photoCount":{"type":"integer"},"serial":{"description":"Serial names the drive, empty for the internal one.","type":"string"},"videoBytes":{"type":"integer"},"videoCount":{"type":"integer"}}}},"name":{"description":"Name is the account or group that owns the folders, empty for folders\\nnobody owns, which only an admin can reach.","type":"string"}}}},"drives":{"description":"Drives totals what the caller can read, one entry per drive holding\\nany.","type":"array","items":{"type":"object","properties":{"photoBytes":{"type":"integer"},"photoCount":{"type":"integer"},"serial":{"description":"Serial names the drive, empty for the internal one.","type":"string"},"videoBytes":{"type":"integer"},"videoCount":{"type":"integer"}}}},"trash":{"description":"Trash is what the caller can see in each drive\'s trash.","type":"array","items":{"type":"object","properties":{"bytes":{"type":"integer"},"count":{"type":"integer"},"serial":{"type":"string"}}}}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.getPhotoStorageUsage'],
   ),
   ApiEndpoint(
     method: 'POST',

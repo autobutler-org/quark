@@ -3,6 +3,7 @@ package v0_photos
 import (
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 )
@@ -29,6 +30,7 @@ func (r *router) Routes() []*serverutil.Route {
 		getPrivateStatusRoute,
 		unlockPrivateRoute,
 		lockPrivateRoute,
+		getStorageUsageRoute,
 	}
 }
 
@@ -167,4 +169,16 @@ type unlockPrivateRequest struct {
 type privateStatusResponse struct {
 	Unlocked  bool       `json:"unlocked"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+// storageUsageResponse is where a caller's photo and video space went
+// (#4189).
+type storageUsageResponse struct {
+	// Drives totals what the caller can read, one entry per drive holding
+	// any.
+	Drives []photoutil.MediaUsage `json:"drives"`
+	// Accounts splits the totals by folder owner, for an admin only.
+	Accounts []photoutil.AccountMediaUsage `json:"accounts,omitempty"`
+	// Trash is what the caller can see in each drive's trash.
+	Trash []photoutil.TrashUsage `json:"trash"`
 }
