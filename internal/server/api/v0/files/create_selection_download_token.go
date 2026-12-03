@@ -48,11 +48,19 @@ func createSelectionDownloadToken(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 
+	view, resp := loadView(c, deps)
+	if resp != nil {
+		return resp
+	}
+
 	selection := zipselectionutil.SelectionKey(request.Paths)
 	result, err := deps.DownloadTokens().IssueToken(downloadutil.IssueTokenParams{
 		Username: username,
 		UserID:   access.Principal().UserID,
 		FilePath: selection,
+		// The zip serves the caller's private photos only if their
+		// collection is open now (#3499).
+		PrivateUnlocked: view.Unlocked(),
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)

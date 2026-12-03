@@ -47,6 +47,10 @@ func downloadSelection(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
+	view, resp := loadView(c, deps)
+	if resp != nil {
+		return resp
+	}
 
 	const name = "selection.zip"
 	release, ok := acquireZipSlot(c, deps, name)
@@ -59,11 +63,12 @@ func downloadSelection(c *gin.Context) *serverutil.Response {
 	c.Writer.Header().Set("Content-Type", "application/zip")
 	c.Header("Cache-Control", "no-store")
 	if _, err := zipselectionutil.ZipSelection(zipselectionutil.ZipSelectionParams{
-		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
-		Access:   access,
-		Paths:    paths,
-		Writer:   c.Writer,
+		Ctx:        c.Request.Context(),
+		Registry:   deps.VFSRegistry(),
+		Access:     access,
+		Visibility: view,
+		Paths:      paths,
+		Writer:     c.Writer,
 	}); err != nil {
 		return zipError(c, name, err)
 	}

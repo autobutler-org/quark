@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
@@ -60,11 +59,11 @@ func renameAlbum(c *gin.Context) *serverutil.Response {
 		return albumWriteError(err)
 	}
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
+	access, view, err := callerAccess(c, deps)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	count := countItems(deps.Database().Queries, access, result.Album.ID)
+	count := countItems(deps.Database().Queries, access, view, result.Album.ID)
 
 	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(toAlbumJSON(result.Album, count))
 }

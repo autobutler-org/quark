@@ -9005,7 +9005,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches.",
+                "description": "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing.",
                 "produces": [
                     "application/json"
                 ],
@@ -9055,6 +9055,12 @@ const docTemplate = `{
                         "description": "File name substring to keep, ignoring case. Blank lists the whole library",
                         "name": "q",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Which photos to list: blank for the library, archived for the caller's archive, private for their private collection",
+                        "name": "collection",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -9062,6 +9068,18 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/v0_photos.PaginatedPhotosResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Unknown collection",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "collection=private while the caller's private collection is locked",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
                         }
                     },
                     "500": {
@@ -9334,7 +9352,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns groups of duplicate photos, each photo in at most one group. A group is exact when every photo shares a SHA-256 content hash, and near when their perceptual dHashes are within the threshold. Each group carries maxDistance, the largest Hamming distance between any two of its dHashes (0 for exact). Exact groups come first, then near groups by ascending maxDistance; ties sort by first photo, and photos within a group by device, then path. Photos are hashed when a thumbnail is rendered or uploaded, and a pass at server start hashes the rest of the library; trashed photos and photos no longer on disk are left out.",
+                "description": "Returns groups of duplicate photos, each photo in at most one group. A group is exact when every photo shares a SHA-256 content hash, and near when their perceptual dHashes are within the threshold. Each group carries maxDistance, the largest Hamming distance between any two of its dHashes (0 for exact). Exact groups come first, then near groups by ascending maxDistance; ties sort by first photo, and photos within a group by device, then path. Photos are hashed when a thumbnail is rendered or uploaded, and a pass at server start hashes the rest of the library; trashed photos, photos no longer on disk, and the caller's archived and private photos are left out.",
                 "produces": [
                     "application/json"
                 ],
@@ -9562,7 +9580,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Copies the short companion clip stored beside a photo into a folder on the same device, under the clip's own name, numbered when that name is taken. The photo and its clip are left as they are. Needs read access on the photo and its clip and write access on the folder; the caller owns the copy.",
+                "description": "Copies the short companion clip stored beside a photo into a folder on the same device, under the clip's own name, numbered when that name is taken. The photo and its clip are left as they are. Needs read access on the photo and its clip and write access on the folder; the caller owns the copy. The caller's own private photo answers 404 while their private collection is locked, and the copy carries the photo's archive and private marks.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9738,7 +9756,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the photos the caller has favorited and can still read, newest first. Every account has its own favorites, admins included.",
+                "description": "Returns the photos the caller has favorited and can still read, newest first, leaving out the ones in the caller's private collection. Every account has its own favorites, admins included.",
                 "produces": [
                     "application/json"
                 ],
@@ -9934,7 +9952,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set.",
+                "description": "Returns EXIF, file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set.",
                 "produces": [
                     "application/json"
                 ],
@@ -9971,7 +9989,7 @@ const docTemplate = `{
                         }
                     },
                     "404": {
-                        "description": "Not Found",
+                        "description": "Not Found, or the caller's own private photo while their private collection is locked",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -10049,6 +10067,137 @@ const docTemplate = `{
                 }
             }
         },
+        "/photos/private": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Reports whether the caller's private collection is unlocked on this session, and until when (#3499). It is locked on every other session, and after a restart.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Whether the private photo collection is open",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.privateStatusResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/photos/private/lock": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Locks the caller's private collection on this session now, before its 10 minutes are up (#3499). Locking one that is already locked is not an error.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Close the private photo collection",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.privateStatusResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/photos/private/unlock": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Re-checks the caller's password and opens their private collection on this session for 10 minutes (#3499): collection=private lists it, and its photos' thumbnails, metadata and downloads are served to the caller. It opens nothing for any other account or session. The attempt spends from the sign-in rate limit.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Open the private photo collection",
+                "parameters": [
+                    {
+                        "description": "The auth key the app derives from the password, as sign-in sends it",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.unlockPrivateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.privateStatusResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request, or a request without a session (HTTP Basic)",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Wrong password",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "426": {
+                        "description": "A raw password from an app too old to send an auth key",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "429": {
+                        "description": "Too many attempts",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/photos/rotate": {
             "post": {
                 "security": [
@@ -10099,6 +10248,69 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/photos/visibility": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Adds or removes one mark, archived or private, on up to 1000 photos or videos, for the caller alone (#3499). Nothing is deleted or moved: the files, their album items and every other account's view, an admin's included, stay as they are. An archived photo leaves the caller's library, month sections and photo search, and stays in the albums it is already in until the caller removes it there. A private photo leaves all of those and the caller's albums too, and its thumbnail, metadata and download answer 404 to the caller until they unlock the private collection with POST /photos/private/unlock. Putting a photo in the private collection never needs the unlock; taking one out does, and answers 403 while it is locked. Removing a mark restores exactly the visibility the photo had before it. Every photo must be one the caller can read, or the request answers 404 and marks nothing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Archive photos, or put them in the private collection",
+                "parameters": [
+                    {
+                        "description": "The mark, whether to add or remove it, and the photos",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.markPhotoVisibilityRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request: an unknown state, no photos or more than 1000, or a file that is not a photo or video",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Taking photos out of the private collection while it is locked",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "A photo the caller cannot read",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -14626,7 +14838,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "unattachedDriveItems": {
-                    "description": "UnattachedDriveItems is the favorites and album items that name a drive\nwhich is not attached. They are kept, and show again once the drive is\nback. [ImportLibrary] knows no drives and leaves it 0.",
+                    "description": "UnattachedDriveItems is the favorites, album items and archive or private marks that name a drive\nwhich is not attached. They are kept, and show again once the drive is\nback. [ImportLibrary] knows no drives and leaves it 0.",
                     "type": "integer"
                 },
                 "unmatchedUsers": {
@@ -18286,6 +18498,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/photoutil.AlbumRef"
                     }
                 },
+                "archived": {
+                    "description": "Archived and Private are the caller's own marks on the photo (#3499).\nAnother account's marks are never reported.",
+                    "type": "boolean"
+                },
                 "exif": {
                     "$ref": "#/definitions/photoutil.ExifSummary"
                 },
@@ -18322,6 +18538,9 @@ const docTemplate = `{
                 "originalPath": {
                     "description": "OriginalPath is set once an edit has been saved over the photo: the\npath, on the same device, of the file it held before. It downloads\nthrough GET /files/download, and POST /photos/edit/revert puts it back.",
                     "type": "string"
+                },
+                "private": {
+                    "type": "boolean"
                 },
                 "rotationQuarters": {
                     "type": "integer"
@@ -18467,6 +18686,41 @@ const docTemplate = `{
                 }
             }
         },
+        "v0_photos.markPhotoVisibilityRequest": {
+            "type": "object",
+            "required": [
+                "marked",
+                "photos",
+                "state"
+            ],
+            "properties": {
+                "marked": {
+                    "description": "Marked adds the mark when true and removes it when false.",
+                    "type": "boolean"
+                },
+                "photos": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/visibilityutil.Photo"
+                    }
+                },
+                "state": {
+                    "description": "State is \"archived\" or \"private\".",
+                    "type": "string"
+                }
+            }
+        },
+        "v0_photos.privateStatusResponse": {
+            "type": "object",
+            "properties": {
+                "expiresAt": {
+                    "type": "string"
+                },
+                "unlocked": {
+                    "type": "boolean"
+                }
+            }
+        },
         "v0_photos.recordBackupUploadsRequest": {
             "type": "object",
             "required": [
@@ -18555,6 +18809,17 @@ const docTemplate = `{
             "properties": {
                 "relPath": {
                     "description": "RelPath is the file that holds the edit: the photo itself after a save\nover it, or the new copy.",
+                    "type": "string"
+                }
+            }
+        },
+        "v0_photos.unlockPrivateRequest": {
+            "type": "object",
+            "required": [
+                "password"
+            ],
+            "properties": {
+                "password": {
                     "type": "string"
                 }
             }
@@ -19585,6 +19850,17 @@ const docTemplate = `{
                 "ReasonFragmented",
                 "ReasonCannotTrim"
             ]
+        },
+        "visibilityutil.Photo": {
+            "type": "object",
+            "properties": {
+                "relPath": {
+                    "type": "string"
+                },
+                "serial": {
+                    "type": "string"
+                }
+            }
         },
         "zipselectionutil.Path": {
             "type": "object",

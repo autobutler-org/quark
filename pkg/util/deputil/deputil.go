@@ -27,6 +27,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/sshutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/util/workerutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -60,6 +61,9 @@ type Dependencies interface {
 	ChatRateLimiter() *ratelimitutil.Limiter
 	Database() *db.DatabaseSqlc
 	DownloadTokens() *downloadutil.TokenStore
+	// PhotoUnlocks holds the sessions whose private photo collection is
+	// open (#3499).
+	PhotoUnlocks() *visibilityutil.UnlockStore
 	EventBus() *eventbus.Bus
 	FileIndex() *indexutil.FileIndex
 	// FileVersions keeps each file's version history (#1173).
@@ -92,6 +96,7 @@ type Dependencies interface {
 	WithChatRateLimiter(limiter *ratelimitutil.Limiter) Dependencies
 	WithDatabase(database *db.DatabaseSqlc) Dependencies
 	WithDownloadTokens(store *downloadutil.TokenStore) Dependencies
+	WithPhotoUnlocks(store *visibilityutil.UnlockStore) Dependencies
 	WithEventBus(b *eventbus.Bus) Dependencies
 	WithFileIndex(idx *indexutil.FileIndex) Dependencies
 	WithFileVersions(store *fileversionutil.Store) Dependencies
@@ -130,6 +135,9 @@ func NewDependencies() Dependencies {
 		// downloadTokens is built here for the same reason: a map and nothing
 		// else, swept lazily on each issue (#2226).
 		downloadTokens: downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{}),
+		// photoUnlocks is a map and nothing else: a restart locks every
+		// private collection, which errs the safe way (#3499).
+		photoUnlocks: visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{}),
 		// zipSlots is a channel and nothing else, sized from the cores; see
 		// downloadutil.DefaultZipSlots (#2757).
 		zipSlots: downloadutil.NewZipSlots(downloadutil.ZipSlotsParams{}),

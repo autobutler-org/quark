@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,7 +185,7 @@ func TestZipVFSDirWrapsEntriesInTheFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := fileutil.ZipVFSDir(context.Background(), fsys, "folder", "My Folder", system.Access, &buf); err != nil {
+	if err := fileutil.ZipVFSDir(context.Background(), fsys, "folder", "My Folder", system.Access, visibilityutil.View{}, &buf); err != nil {
 		t.Fatalf("ZipVFSDir failed: %v", err)
 	}
 
@@ -207,7 +208,7 @@ func TestZipVFSDirTrimsABasePathInAnySpelling(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := fileutil.ZipVFSDir(context.Background(), fsys, "/folder/", "My Folder", system.Access, &buf); err != nil {
+	if err := fileutil.ZipVFSDir(context.Background(), fsys, "/folder/", "My Folder", system.Access, visibilityutil.View{}, &buf); err != nil {
 		t.Fatalf("ZipVFSDir failed: %v", err)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
@@ -258,7 +259,7 @@ func TestZipVFSDirOnADevice(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := fileutil.ZipVFSDir(context.Background(), fsys, "folder", "folder", system.Access, &buf); err != nil {
+	if err := fileutil.ZipVFSDir(context.Background(), fsys, "folder", "folder", system.Access, visibilityutil.View{}, &buf); err != nil {
 		t.Fatalf("ZipVFSDir failed: %v", err)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))

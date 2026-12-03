@@ -150,7 +150,7 @@ func TestMigrationsApplyCleanly(t *testing.T) {
 		"users", "sessions",
 		"device_names", "device_roles",
 		"connected_devices",
-		"photo_albums", "photo_album_items", "photo_rotations", "photo_favorites", "photo_hashes",
+		"photo_albums", "photo_album_items", "photo_rotations", "photo_favorites", "photo_hashes", "photo_visibility",
 		"vault_keys", "vault_items",
 		"file_content", "file_content_fts",
 		"file_index", "file_index_fts",
@@ -172,12 +172,13 @@ func TestMigrationsApplyCleanly(t *testing.T) {
 	}
 
 	columns := map[string][]string{
-		"users":           {"is_admin", "status"},
-		"sessions":        {"last_used_at"},
-		"photo_hashes":    {"dhash", "content_hash"},
-		"photo_albums":    {"user_id"},
-		"photo_favorites": {"user_id"},
-		"calendar_events": {"created_by", "repeat_until"},
+		"users":            {"is_admin", "status"},
+		"sessions":         {"last_used_at"},
+		"photo_hashes":     {"dhash", "content_hash"},
+		"photo_albums":     {"user_id"},
+		"photo_favorites":  {"user_id"},
+		"photo_visibility": {"user_id", "state"},
+		"calendar_events":  {"created_by", "repeat_until"},
 	}
 	for table, names := range columns {
 		for _, name := range names {

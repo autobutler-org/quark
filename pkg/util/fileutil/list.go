@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -158,6 +159,9 @@ type ListRecentParams struct {
 	Serials []string
 	// Access drops the files the caller cannot read, before the limit applies.
 	Access accessutil.Access
+	// Visibility drops the caller's own private photos while their private
+	// collection is locked (#3499).
+	Visibility visibilityutil.View
 	// Limit caps how many files come back.
 	Limit int
 	// Index answers the listing from memory when one has been built; nil
@@ -176,16 +180,17 @@ func ListRecent(params ListRecentParams) (ListRecentResult, error) {
 	if err != nil {
 		return ListRecentResult{}, err
 	}
-	return ListRecentResult{Files: readableNewestFirst(params.Access, files, params.Limit)}, nil
+	return ListRecentResult{Files: readableNewestFirst(params.Access, params.Visibility, files, params.Limit)}, nil
 }
 
 // readableNewestFirst drops the files the caller cannot read, orders the rest
 // by modification time descending, and truncates to limit, in that order so a
 // page of recent files stays full (#1907). A limit of zero or less leaves the
 // listing whole.
-func readableNewestFirst(access accessutil.Access, files []FileNode, limit int) []FileNode {
+func readableNewestFirst(access accessutil.Access, view visibilityutil.View, files []FileNode, limit int) []FileNode {
 	files = slices.DeleteFunc(files, func(f FileNode) bool {
-		return !access.Check(f.DeviceSerial, f.DirPath, accessutil.Read).Readable
+		return !access.Check(f.DeviceSerial, f.DirPath, accessutil.Read).Readable ||
+			!view.Servable(f.DeviceSerial, f.DirPath)
 	})
 	sort.Slice(files, func(i, j int) bool {
 		return files[i].ModifiedAt.After(files[j].ModifiedAt)
@@ -206,6 +211,9 @@ type ListByTypeParams struct {
 	Serials []string
 	// Access drops the files the caller cannot read.
 	Access accessutil.Access
+	// Visibility drops the caller's own private photos while their private
+	// collection is locked (#3499).
+	Visibility visibilityutil.View
 	// FileType is the type every returned file matches.
 	FileType storageutil.FileType
 	// Cache keeps the walk between requests. Nil walks every time.
@@ -243,7 +251,7 @@ func ListByType(params ListByTypeParams) (ListByTypeResult, error) {
 	// readableNewestFirst filters and sorts in place, so it gets a copy of
 	// what the cache holds.
 	files = append(make([]FileNode, 0, len(files)), files...)
-	files = readableNewestFirst(params.Access, files, 0)
+	files = readableNewestFirst(params.Access, params.Visibility, files, 0)
 	return ListByTypeResult{Files: withoutMirrorCopies(files, params.MirrorSerial)}, nil
 }
 
@@ -334,6 +342,9 @@ type SearchFilesParams struct {
 	Serials []string
 	// Access drops the matches the caller cannot read.
 	Access accessutil.Access
+	// Visibility drops the caller's own private photos while their private
+	// collection is locked (#3499).
+	Visibility visibilityutil.View
 }
 
 // SearchFilesResult is the set of matching files.
@@ -375,7 +386,8 @@ func SearchFiles(params SearchFilesParams) (SearchFilesResult, error) {
 	// index's lock, so a match the caller cannot read costs no disk access.
 	var matches []indexutil.IndexedFile
 	params.Index.SearchEach(params.Query, serialSet, func(f indexutil.IndexedFile) bool {
-		if params.Access.Level(f.DeviceSerial, f.RelPath) < accessutil.Read {
+		if params.Access.Level(f.DeviceSerial, f.RelPath) < accessutil.Read ||
+			!params.Visibility.Servable(f.DeviceSerial, f.RelPath) {
 			return true
 		}
 		matches = append(matches, f)
@@ -438,7 +450,8 @@ func searchFilesVFS(params SearchFilesParams) (SearchFilesResult, error) {
 			continue
 		}
 		if !strings.Contains(strings.ToLower(fi.Name), strings.ToLower(params.Query)) ||
-			!readable(params.Access, fi.DeviceSerial, fi.Path) {
+			!readable(params.Access, fi.DeviceSerial, fi.Path) ||
+			!params.Visibility.Servable(fi.DeviceSerial, fi.Path) {
 			continue
 		}
 		result = append(result, vfsFileNode(fi))

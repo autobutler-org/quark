@@ -230,7 +230,7 @@ type LibraryImportResult struct {
 	Favorites  int `json:"favorites"`
 	// Settings is the accounts whose settings came back.
 	Settings int `json:"settings"`
-	// UnattachedDriveItems is the favorites and album items that name a drive
+	// UnattachedDriveItems is the favorites, album items and archive or private marks that name a drive
 	// which is not attached. They are kept, and show again once the drive is
 	// back. [ImportLibrary] knows no drives and leaves it 0.
 	UnattachedDriveItems int `json:"unattachedDriveItems"`

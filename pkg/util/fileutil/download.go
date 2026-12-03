@@ -13,6 +13,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 
 	// Register the BMP, TIFF and WebP decoders with image.Decode.
@@ -141,14 +142,16 @@ func JPEGFileName(filePath string) string {
 // Only entries access can read go in. The walk does not descend into a
 // symlinked folder, but it does list a symlinked file, and opening it follows
 // the link — so a link inside a shared folder would otherwise carry whatever
-// it points at into the archive (#1903).
+// it points at into the archive (#1903). Nor does any photo view says is not
+// servable: the caller's own private photos while their collection is locked
+// (#3499).
 //
 // Each entry is stored or deflated as ZipMethod says. Nothing is buffered
 // beyond the zip writer's own: the archive goes onto w as it is built, and
 // entries over 4 GiB, or archives past 65,535 entries, get zip64 records. The
 // listing leaves out the names the storage layer keeps for itself
 // (storageutil.IsInternalName), so they never reach the archive either.
-func ZipVFSDir(ctx context.Context, fsys vfs.VFS, basePath string, root string, access accessutil.Access, w io.Writer) error {
+func ZipVFSDir(ctx context.Context, fsys vfs.VFS, basePath string, root string, access accessutil.Access, view visibilityutil.View, w io.Writer) error {
 	zipWriter := newFolderZipWriter(w)
 	defer zipWriter.Close()
 	buf := make([]byte, zipCopyBuffer)
@@ -161,7 +164,8 @@ func ZipVFSDir(ctx context.Context, fsys vfs.VFS, basePath string, root string, 
 		return fmt.Errorf("failed to list folder: %w", err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir || !access.Check(entry.DeviceSerial, entry.Path, accessutil.Read).Readable {
+		if entry.IsDir || !access.Check(entry.DeviceSerial, entry.Path, accessutil.Read).Readable ||
+			!view.Servable(entry.DeviceSerial, entry.Path) {
 			continue
 		}
 		r, err := fsys.Open(ctx, entry.Path)

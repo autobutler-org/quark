@@ -403,6 +403,11 @@ type MoveRowsResult struct {
 // went, including onto another device (#1905). Rows on the destination and
 // beneath it are dropped first: whatever they described has been replaced.
 // Both happen in one transaction.
+//
+// Every account's archive and private marks (photo_visibility, #3499) move in
+// the same transaction, because they too describe the file at a path. Moving
+// into and out of the trash comes through here, so a private photo stays
+// private while it sits in the trash and after it is restored.
 func MoveRows(params MoveRowsParams) (MoveRowsResult, error) {
 	oldPath, newPath := Canonical(params.OldPath), Canonical(params.NewPath)
 	sameDevice := params.OldSerial == params.NewSerial
@@ -427,8 +432,11 @@ func MoveRows(params MoveRowsParams) (MoveRowsResult, error) {
 			OldDeviceSerial: params.OldSerial,
 			OldRelPath:      oldPath,
 		})
+		if err != nil {
+			return err
+		}
 		moved = n
-		return err
+		return moveMarks(params.Ctx, q, params.OldSerial, oldPath, params.NewSerial, newPath)
 	})
 	if err != nil {
 		return MoveRowsResult{}, err
@@ -463,6 +471,8 @@ type DeleteRowsResult struct {
 // DeleteRows drops the rows on each path and everything beneath it, in one
 // transaction, so something created at that path later starts with none
 // (#1905). A device root is never deleted, so its rows are never dropped.
+// Every account's archive and private marks on those paths go with them
+// (#3499).
 func DeleteRows(params DeleteRowsParams) (DeleteRowsResult, error) {
 	if params.Database == nil || len(params.Paths) == 0 {
 		return DeleteRowsResult{}, nil
@@ -481,6 +491,12 @@ func DeleteRows(params DeleteRowsParams) (DeleteRowsResult, error) {
 				RelPath:      rel,
 			})
 			if err != nil {
+				return err
+			}
+			if err := q.DeletePhotoVisibilityUnder(params.Ctx, db.DeletePhotoVisibilityUnderParams{
+				DeviceSerial: params.DeviceSerial,
+				RelPath:      rel,
+			}); err != nil {
 				return err
 			}
 			if n > 0 {

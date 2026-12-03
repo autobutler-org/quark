@@ -134,6 +134,7 @@ erDiagram
     photo_albums { int id  int parent_id  string name  string smart_type }
     photo_album_items { int album_id  string device_serial  string rel_path }
     photo_favorites { string device_serial  string rel_path }
+    photo_visibility { int user_id  string device_serial  string rel_path  string state }
     photo_rotations { string device_serial  string rel_path  int rotation_quarters }
     photo_hashes { string device_serial  string rel_path  string dhash  string content_hash }
     photo_backup_devices { int id  int user_id  string client_id  string platform  datetime last_upload_at }
@@ -175,6 +176,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `037_per_account_vault` | `vault_keys`, `vault_items`                                            |
 | `038_drop_household_vault` | drops `005_vault`'s tables                                          |
 | `041_content_search`   | PostgreSQL only: `file_content.search_vector` (a generated `tsvector`) and its GIN index; nothing on SQLite |
+| `060_photo_visibility` | `photo_visibility`: each account's archived and private photos (#3499) |
 | `042_feeds`            | `feeds`, `feed_entries`                                                     |
 | `046_file_index`       | `file_index`, `file_index_fts` (FTS5 trigram, SQLite only); PostgreSQL's `instr` |
 | `057_photo_backup_devices` | `photo_backup_devices`, `photo_backup_uploads`                        |

@@ -23,14 +23,19 @@ func listRecentFiles(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
+	view, resp := loadView(c, deps)
+	if resp != nil {
+		return resp
+	}
 
 	result, err := fileutil.ListRecent(fileutil.ListRecentParams{
-		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
-		Serials:  c.QueryArray("serial"),
-		Access:   access,
-		Limit:    fileutil.ParseRecentLimit(c.Query("limit")),
-		Index:    deps.FileIndex(),
+		Ctx:        c.Request.Context(),
+		Registry:   deps.VFSRegistry(),
+		Serials:    c.QueryArray("serial"),
+		Access:     access,
+		Visibility: view,
+		Limit:      fileutil.ParseRecentLimit(c.Query("limit")),
+		Index:      deps.FileIndex(),
 	})
 	if err != nil {
 		return fileError(err)

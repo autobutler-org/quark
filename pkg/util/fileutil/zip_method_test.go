@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"io"
 	"os"
 	"path/filepath"
@@ -84,10 +85,10 @@ func TestZipDirsStoreCompressedEntries(t *testing.T) {
 
 	for label, write := range map[string]func(io.Writer) error{
 		"ZipVFSDir on a device": func(w io.Writer) error {
-			return fileutil.ZipVFSDir(context.Background(), device, "", "My Folder", system.Access, w)
+			return fileutil.ZipVFSDir(context.Background(), device, "", "My Folder", system.Access, visibilityutil.View{}, w)
 		},
 		"ZipVFSDir": func(w io.Writer) error {
-			return fileutil.ZipVFSDir(context.Background(), fsys, "folder", "My Folder", system.Access, w)
+			return fileutil.ZipVFSDir(context.Background(), fsys, "folder", "My Folder", system.Access, visibilityutil.View{}, w)
 		},
 	} {
 		var buf bytes.Buffer
@@ -166,7 +167,7 @@ func zipAll(tb testing.TB, fsys vfs.VFS, w io.Writer, root string) error {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	return fileutil.ZipVFSDir(context.Background(), fsys, "", root, system.Access, w)
+	return fileutil.ZipVFSDir(context.Background(), fsys, "", root, system.Access, visibilityutil.View{}, w)
 }
 
 // makeSmallFiles writes n files of size bytes each, half photos and half text,
