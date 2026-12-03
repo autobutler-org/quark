@@ -402,6 +402,10 @@ func (a *postgresQueries) DeletePhotoRotationsUnder(ctx context.Context, arg Del
 	return a.q.DeletePhotoRotationsUnder(ctx, pgdb.DeletePhotoRotationsUnderParams(arg))
 }
 
+func (a *postgresQueries) DeletePhotoVisibilityUnder(ctx context.Context, arg DeletePhotoVisibilityUnderParams) error {
+	return a.q.DeletePhotoVisibilityUnder(ctx, pgdb.DeletePhotoVisibilityUnderParams(arg))
+}
+
 func (a *postgresQueries) DeleteSession(ctx context.Context, token string) error {
 	return a.q.DeleteSession(ctx, token)
 }
@@ -1415,6 +1419,18 @@ func (a *postgresQueries) ListPhotoTakenAt(ctx context.Context) ([]ListPhotoTake
 	return items, nil
 }
 
+func (a *postgresQueries) ListPhotoVisibility(ctx context.Context, userID int64) ([]ListPhotoVisibilityRow, error) {
+	rows, err := a.q.ListPhotoVisibility(ctx, userID)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListPhotoVisibilityRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListPhotoVisibilityRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListPhotosByContentHash(ctx context.Context, contentHash sql.NullString) ([]ListPhotosByContentHashRow, error) {
 	rows, err := a.q.ListPhotosByContentHash(ctx, contentHash)
 	if err != nil || rows == nil {
@@ -1547,6 +1563,10 @@ func (a *postgresQueries) LockInstall(ctx context.Context) error {
 	return a.q.LockInstall(ctx)
 }
 
+func (a *postgresQueries) MarkPhotoVisibility(ctx context.Context, arg MarkPhotoVisibilityParams) error {
+	return a.q.MarkPhotoVisibility(ctx, pgdb.MarkPhotoVisibilityParams(arg))
+}
+
 func (a *postgresQueries) MoveAlbum(ctx context.Context, arg MoveAlbumParams) (PhotoAlbum, error) {
 	row, err := a.q.MoveAlbum(ctx, pgdb.MoveAlbumParams(arg))
 	return PhotoAlbum(row), err
@@ -1578,6 +1598,10 @@ func (a *postgresQueries) MovePhotoBackupUploads(ctx context.Context, arg MovePh
 
 func (a *postgresQueries) MovePhotoRotations(ctx context.Context, arg MovePhotoRotationsParams) error {
 	return a.q.MovePhotoRotations(ctx, pgdb.MovePhotoRotationsParams(arg))
+}
+
+func (a *postgresQueries) MovePhotoVisibility(ctx context.Context, arg MovePhotoVisibilityParams) error {
+	return a.q.MovePhotoVisibility(ctx, pgdb.MovePhotoVisibilityParams(arg))
 }
 
 func (a *postgresQueries) NewestPhotoBackupTakenAt(ctx context.Context, backupDeviceID int64) (sql.NullTime, error) {
@@ -1782,6 +1806,10 @@ func (a *postgresQueries) TombstoneChatMessage(ctx context.Context, id int64) (C
 
 func (a *postgresQueries) TrimAccountRequestHistory(ctx context.Context, limit int64) error {
 	return a.q.TrimAccountRequestHistory(ctx, limit)
+}
+
+func (a *postgresQueries) UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error {
+	return a.q.UnmarkPhotoVisibility(ctx, pgdb.UnmarkPhotoVisibilityParams(arg))
 }
 
 func (a *postgresQueries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEventParams) (CalendarEvent, error) {

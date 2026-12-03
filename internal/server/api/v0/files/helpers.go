@@ -18,6 +18,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -94,6 +95,29 @@ func loadAccess(c *gin.Context, deps deputil.Dependencies) (accessutil.Access, *
 		return accessutil.Access{}, serverutil.InternalServerError(err)
 	}
 	return access, nil
+}
+
+// loadView reads the caller's archive and private marks (#3499).
+func loadView(c *gin.Context, deps deputil.Dependencies) (visibilityutil.View, *serverutil.Response) {
+	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
+	if err != nil {
+		return visibilityutil.View{}, serverutil.InternalServerError(err)
+	}
+	return view, nil
+}
+
+// gateServable answers 404 for the caller's own private photo while their
+// private collection is locked, as for a file they cannot read (#3499), and
+// nil for anything else.
+func gateServable(c *gin.Context, deps deputil.Dependencies, serial, p string) (visibilityutil.View, *serverutil.Response) {
+	view, resp := loadView(c, deps)
+	if resp != nil {
+		return view, resp
+	}
+	if !view.Servable(serial, p) {
+		return view, serverutil.NotFound(errNoAccess)
+	}
+	return view, nil
 }
 
 func gate(access accessutil.Access, serial, p string, level accessutil.Level) *serverutil.Response {

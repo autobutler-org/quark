@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 )
 
 type router struct{}
@@ -24,6 +25,10 @@ func (r *router) Routes() []*serverutil.Route {
 		reportBackupLibraryRoute,
 		recordBackupUploadsRoute,
 		forgetBackupDeviceRoute,
+		markPhotoVisibilityRoute,
+		getPrivateStatusRoute,
+		unlockPrivateRoute,
+		lockPrivateRoute,
 	}
 }
 
@@ -143,4 +148,23 @@ type recordBackupUploadsRequest struct {
 type recordBackupUploadsResponse struct {
 	// Recorded is how many of the paths hold a photo the account can read.
 	Recorded int `json:"recorded"`
+}
+
+type markPhotoVisibilityRequest struct {
+	// State is "archived" or "private".
+	State string `json:"state" binding:"required"`
+	// Marked adds the mark when true and removes it when false.
+	Marked *bool                  `json:"marked" binding:"required"`
+	Photos []visibilityutil.Photo `json:"photos" binding:"required"`
+}
+
+type unlockPrivateRequest struct {
+	Password string `json:"password" binding:"required"`
+}
+
+// privateStatusResponse says whether the caller's private collection is open
+// on this session, and until when.
+type privateStatusResponse struct {
+	Unlocked  bool       `json:"unlocked"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }

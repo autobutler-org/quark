@@ -52,6 +52,10 @@ func copyPhoto(c *gin.Context) *serverutil.Response {
 	if !access.Check(req.Serial, path.Dir(accessutil.Canonical(req.RelPath)), accessutil.Write).Allowed {
 		return serverutil.Forbidden(errReadOnly)
 	}
+	view, resp := servableView(c, deps, req.Serial, req.RelPath)
+	if resp != nil {
+		return resp
+	}
 
 	result, err := photoutil.CopyPhoto(photoutil.CopyPhotoParams{
 		Ctx:      c.Request.Context(),
@@ -67,6 +71,7 @@ func copyPhoto(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, req.Serial, result.RelPath)
+	carryMarks(c, deps, view, req.Serial, req.RelPath, result.RelPath)
 
 	return serverutil.Ok().
 		WithContentType(serverutil.ContentTypeJSON).

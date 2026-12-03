@@ -50,6 +50,9 @@ func rotatePhoto(c *gin.Context) *serverutil.Response {
 	if !check.Allowed {
 		return serverutil.Forbidden(errReadOnly)
 	}
+	if _, resp := servableView(c, deps, req.Serial, req.RelPath); resp != nil {
+		return resp
+	}
 
 	if err := photoutil.SaveRotation(photoutil.SaveRotationParams{
 		Ctx:              context.Background(),

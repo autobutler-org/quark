@@ -47,6 +47,9 @@ func getMotionVideo(c *gin.Context) *serverutil.Response {
 	if !access.Check(serial, relPath, accessutil.Read).Readable {
 		return serverutil.NotFound(errNoAccess)
 	}
+	if _, resp := servableView(c, deps, serial, relPath); resp != nil {
+		return resp
+	}
 
 	result, err := photoutil.OpenMotionVideo(photoutil.OpenMotionVideoParams{
 		Ctx:      c.Request.Context(),

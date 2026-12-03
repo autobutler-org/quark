@@ -40,6 +40,9 @@ func statFile(c *gin.Context) *serverutil.Response {
 	if !access.Check(c.Query("serial"), filePath, accessutil.Read).Readable {
 		return serverutil.NotFound(errNoAccess)
 	}
+	if _, resp := gateServable(c, deps, c.Query("serial"), filePath); resp != nil {
+		return resp
+	}
 
 	// The namespace of the device the request names: the serial used to be
 	// dropped here, so a device path was stat-ed on the internal drive (#2642).

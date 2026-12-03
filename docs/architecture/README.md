@@ -13,6 +13,7 @@ repository root; everything here expands on it. Diagrams are Mermaid, so GitHub 
 | [Backup](backup.md)                   | what a snapshot holds, the chat export, restoring chat, and backup reminders |
 | [Version history](versions.md)        | file snapshots: storage, retention, restore, following moves   |
 | [Photo edits](photo-edits.md)         | Save, Save as copy and Revert: the kept original, write order, backups |
+| [Archive and private collection](photo-visibility.md) | Per-account archived and private photos: what each hides, unlocking, derived data |
 | [Capacity](capacity.md)               | concurrency model, measured load limits, what to fix first     |
 | [Frontend](frontend.md)               | Flutter app layers, routing, the widget package                |
 | [Styling](styling.md)                 | design tokens, the theme, and what keeps pages visually consistent |

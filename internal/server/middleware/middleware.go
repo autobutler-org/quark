@@ -41,6 +41,8 @@ var authRateLimitedPaths = map[string]bool{
 	"/api/v0/auth/recovery-key":      true,
 	"/api/v0/auth/password":          true,
 	"/api/v0/storage/devices/role":   true,
+	// It re-confirms the password to open the private photo collection (#3499).
+	"/api/v0/photos/private/unlock": true,
 	// POST is each one's only method, and it re-confirms the admin's password.
 	"/api/v0/storage/devices/snapshot-backup/restore-vault":   true,
 	"/api/v0/storage/devices/snapshot-backup/restore-chat":    true,
@@ -356,6 +358,9 @@ func requireAuth(deps deputil.Dependencies) gin.HandlerFunc {
 					})
 				}()
 				c = ctxutil.With(c, "downloadToken", true)
+				// Whether the session that asked for the token had its private
+				// photos open (#3499); visibilityutil.LoadRequest reads it.
+				c = ctxutil.With(c, "privateUnlocked", consumed.PrivateUnlocked)
 				authenticated(c, db.Queries, consumed.Username, consumed.UserID)
 				return
 			}

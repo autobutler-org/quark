@@ -44,12 +44,19 @@ func createDownloadToken(c *gin.Context) *serverutil.Response {
 	if !access.Check(serial, filePath, accessutil.Read).Readable {
 		return serverutil.NotFound(errNoAccess)
 	}
+	view, resp := gateServable(c, deps, serial, filePath)
+	if resp != nil {
+		return resp
+	}
 
 	result, err := deps.DownloadTokens().IssueToken(downloadutil.IssueTokenParams{
 		Username: username,
 		UserID:   access.Principal().UserID,
 		FilePath: filePath,
 		Serial:   serial,
+		// A folder's zip, fetched later with this token, serves the caller's
+		// private photos only if their collection is open now.
+		PrivateUnlocked: view.Unlocked(),
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
