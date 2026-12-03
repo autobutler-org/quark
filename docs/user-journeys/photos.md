@@ -882,3 +882,45 @@ the picture (Pixel "Motion", Samsung "Motion photo"), uploaded as it came off th
 - A Live Photo with its video in a second file beside it (`IMG_1.HEIC` and `IMG_1.MOV`) works as before, and its
   companion video is the one played.
 - The video plays as it is stored. Nothing is converted, so a browser without the video's codec says so instead.
+
+### JN-PH-034: Check which devices' photos are safely on the Quark
+
+**Preconditions:** Signed in, Demo mode off. For a device to be listed it has uploaded photos from Photos
+(JN-PH-006 or JN-PH-017) since this page existed, or it is a phone or tablet that has opened the page with access
+to its whole photo library allowed.
+
+**Steps:**
+
+1. In Photos, choose **Backup** in the Photos bar (**Backup check** under **Tools** on a phone). The page opens at
+   `/photos/backup`.
+2. On a phone or tablet, allow access to all photos if asked.
+3. Read the card for each device. The device in hand is first and marked "(this device)".
+4. Pull down to check again.
+5. On a device no longer used, tap **Remove from this list** and confirm.
+
+**Expected result:**
+
+- Each card lists when the device last copied photos to the Quark, how many of its photos are on the Quark, the
+  date the newest of them was taken ("not known yet" until the library index has read it), and, when the device
+  can say, how many photos are on the device itself and when it last said so.
+- A device whose library holds a photo made after its last copy, or that has photos and has copied none, shows a
+  warning that it has photos not yet on the Quark.
+- A device that has not copied a photo for 30 days, and whose library could not be checked in that time, shows a
+  warning naming the date of its last copy.
+- A device that cannot say what its library holds — a web browser, a computer, or a phone without access to all
+  its photos — shows "Can't check this device's photo library", never a claim that everything is copied.
+- A device whose library has nothing made since its last copy says so, and adds that older photos left out of an
+  upload are not counted.
+- A photo deleted from the Quark stops counting toward its device; a photo moved or renamed still counts.
+- Step 5 asks first, says the photos stay on the Quark, and then drops the card. If the device uploads again it
+  comes back, counting from then.
+- With no device listed, the page says a device shows up once it uploads photos.
+
+**Notes:**
+
+- The page reports what uploads already did. It starts no upload and copies nothing.
+- Only uploads made from Photos are recorded. A photo put on the Quark through Files, or before this page
+  existed, is on the Quark but does not count toward a device.
+- A device is an app install or a browser profile, named by its kind ("iPhone or iPad", "Web browser"). Two
+  phones of one kind read alike; a private browser window is a new device each time.
+

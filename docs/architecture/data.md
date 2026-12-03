@@ -136,6 +136,8 @@ erDiagram
     photo_favorites { string device_serial  string rel_path }
     photo_rotations { string device_serial  string rel_path  int rotation_quarters }
     photo_hashes { string device_serial  string rel_path  string dhash  string content_hash }
+    photo_backup_devices { int id  int user_id  string client_id  string platform  datetime last_upload_at }
+    photo_backup_uploads { int backup_device_id  string device_serial  string rel_path }
     file_content { string serial  string rel_path  string extracted }
     music_tracks { string serial  string rel_path  string title  string album_key }
     file_index { string serial  string dir  string name  bool is_dir  int size  int mod_time }
@@ -175,6 +177,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `041_content_search`   | PostgreSQL only: `file_content.search_vector` (a generated `tsvector`) and its GIN index; nothing on SQLite |
 | `042_feeds`            | `feeds`, `feed_entries`                                                     |
 | `046_file_index`       | `file_index`, `file_index_fts` (FTS5 trigram, SQLite only); PostgreSQL's `instr` |
+| `057_photo_backup_devices` | `photo_backup_devices`, `photo_backup_uploads`                        |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -190,6 +193,13 @@ a later unread count has one owner. `url` is the feed address and may carry a pr
 a public http or https address before anything is fetched, and errors and events never repeat it. `name` is the
 account's own label; `title` is the publisher's title. `folder` is the one label the account files the feed
 under. `feed_entries` holds items once a feed is read; this migration only creates the table.
+
+`photo_backup_devices` (#3569) is the backup record: one row per device an account copies photos from, named by
+an id the app makes up on that device, with when it last copied a photo and what it last said its own photo
+library holds. `photo_backup_uploads` has one row per photo a device copied, keyed by where the photo is. A
+delete drops the row and a move carries it, as for a favorite, so counting the rows counts photos on the Quark and
+not uploads once made. The newest capture date comes from joining them to `photo_hashes.taken_at`. Neither table
+is a cache: nothing on disk says which device a photo came from.
 
 Migrations are numbered, gap-free and paired; `make check/migrations` fails a PR whose number is at or below
 `main`'s highest, because golang-migrate would silently skip it on upgraded devices. It also fails a migration

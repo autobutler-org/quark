@@ -361,6 +361,25 @@ type PhotoAlbumItem struct {
 	AddedAt      time.Time
 }
 
+type PhotoBackupDevice struct {
+	ID               int64
+	UserID           int64
+	ClientID         string
+	Platform         string
+	LibraryCount     sql.NullInt64
+	LibraryNewestAt  sql.NullTime
+	LibraryCheckedAt sql.NullTime
+	LastUploadAt     sql.NullTime
+	CreatedAt        time.Time
+}
+
+type PhotoBackupUpload struct {
+	ID             int64
+	BackupDeviceID int64
+	DeviceSerial   string
+	RelPath        string
+}
+
 type PhotoFavorite struct {
 	ID           int64
 	UserID       int64

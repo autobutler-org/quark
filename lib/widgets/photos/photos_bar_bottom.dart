@@ -30,9 +30,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// with the tools.
 ///
 /// Key prefixes: `photos_library_picker` on the title chip,
-/// `photos_duplicates`, `photos_export`, `photos_slideshow` and
+/// `photos_duplicates`, `photos_backup`, `photos_export`, `photos_slideshow` and
 /// `photos_grid_size` on the tool chips, `app_bar_bottom_menu` on the menu,
-/// and `photos_menu_duplicates`, `photos_menu_export`,
+/// and `photos_menu_duplicates`, `photos_menu_backup`, `photos_menu_export`,
 /// `photos_menu_slideshow`, `photos_menu_grid_size` and
 /// `photos_menu_upload_to_device` on its items.
 class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
@@ -40,6 +40,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   const PhotosBarBottom({
     required this.title,
     this.onDuplicates,
+    this.onBackup,
     this.onExport,
     this.onSlideshow,
     this.onPickLibrary,
@@ -55,6 +56,10 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// Opens the duplicates review. Null leaves Duplicates out, for a library
   /// the Quark does not hold, such as Demo mode's.
   final VoidCallback? onDuplicates;
+
+  /// Opens the backup check: which devices' photos are safely on the Quark.
+  /// Null leaves Backup out, for a library the Quark does not hold.
+  final VoidCallback? onBackup;
 
   /// Opens the export dialog. Null leaves Export out, for a library the
   /// Quark does not hold, such as Demo mode's.
@@ -79,6 +84,8 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   final List<Widget> pinnedActions;
 
   static const _duplicatesTooltip = 'Find photos saved more than once';
+  static const _backupTooltip =
+      "Check which devices' photos are safely on the Quark";
   static const _exportTooltip = 'Copy albums or the library out as files';
 
   @override
@@ -88,6 +95,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final onDuplicates = this.onDuplicates;
+    final onBackup = this.onBackup;
     final onExport = this.onExport;
     final onSlideshow = this.onSlideshow;
     final onPickLibrary = this.onPickLibrary;
@@ -140,6 +148,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             keepLabel: true,
             onPressed: onDuplicates,
           ),
+        if (onBackup != null)
+          QuarkBarChip(
+            key: const ValueKey('photos_backup'),
+            icon: QuarkIcons.verified_outlined,
+            label: 'Backup',
+            tooltip: _backupTooltip,
+            keepLabel: true,
+            onPressed: onBackup,
+          ),
         if (onExport != null)
           QuarkBarChip(
             key: const ValueKey('photos_export'),
@@ -186,6 +203,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             child: quarkMenuLabel(
               leading: const Icon(QuarkIcons.content_copy),
               label: const Text('Duplicates'),
+            ),
+          ),
+        if (onBackup != null)
+          MenuItemButton(
+            key: const ValueKey('photos_menu_backup'),
+            onPressed: onBackup,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.verified_outlined),
+              label: const Text('Backup check'),
             ),
           ),
         if (onExport != null)

@@ -9066,6 +9066,197 @@
                 }
             }
         },
+        "/photos/backup-devices": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "For each phone or computer the signed-in account has copied photos from, or that has checked in: how many of its photos are on the Quark, when it last copied one, the latest capture date among them, and what the device last said its own photo library held. A device that cannot read its library has no library. The Quark compares nothing: the reader decides whether a device is behind.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "List the devices the account copies photos from",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.listBackupDevicesResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/photos/backup-devices/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "A device says how many photos its library holds and when the newest was made, so the account can see whether it has photos the Quark does not. A device that cannot read its library sends no library, which clears what it said before. The first report registers the device. The id is one the app makes up and keeps on the device: 8 to 64 letters, digits, hyphens or underscores.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Report what a device's own photo library holds",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The device's own id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The platform and the library",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.reportBackupLibraryRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Drops one of the signed-in account's devices from its backup record, for a phone that was replaced. The photos it copied stay on the Quark.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Forget a device the account copied photos from",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The device's own id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found: the account has no device with that id",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/photos/backup-devices/{id}/uploads": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "After an upload, the device names where its photos landed, at most 1000 paths. The Quark checks each one itself: a path is recorded only when a photo is on disk there, outside the trash, and the account can read it. The answer says how many were. Recording the same path again changes nothing. The first call registers the device.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Record the photos a device just copied to the Quark",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The device's own id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The platform and where the photos landed",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.recordBackupUploadsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.recordBackupUploadsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/photos/copy": {
             "post": {
                 "security": [
@@ -18066,6 +18257,56 @@
                 }
             }
         },
+        "v0_photos.backupDevice": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "description": "ID is the id the app made up and keeps on the device.",
+                    "type": "string"
+                },
+                "lastUploadAt": {
+                    "description": "LastUploadAt is when the device last copied a photo; absent until it has.",
+                    "type": "string"
+                },
+                "library": {
+                    "description": "Library is what the device last said its photo library held; absent\nfor a device that cannot read it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v0_photos.backupLibrary"
+                        }
+                    ]
+                },
+                "newestTakenAt": {
+                    "description": "NewestTakenAt is the latest capture date among the copied photos, as the\nphoto's own data spells it, with no time zone; absent while none is read.",
+                    "type": "string"
+                },
+                "photoCount": {
+                    "description": "PhotoCount is how many photos the device copied that are still on the Quark.",
+                    "type": "integer"
+                },
+                "platform": {
+                    "description": "Platform is android, ios, linux, macos, web or windows.",
+                    "type": "string"
+                }
+            }
+        },
+        "v0_photos.backupLibrary": {
+            "type": "object",
+            "properties": {
+                "checkedAt": {
+                    "description": "CheckedAt is when the device said so, by the Quark's clock. Ignored in a request.",
+                    "type": "string"
+                },
+                "count": {
+                    "description": "Count is how many photos the device's library holds.",
+                    "type": "integer"
+                },
+                "newestAt": {
+                    "description": "NewestAt is when the newest of them was made; absent for an empty library.",
+                    "type": "string"
+                }
+            }
+        },
         "v0_photos.copyPhotoRequest": {
             "type": "object",
             "required": [
@@ -18112,6 +18353,68 @@
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "v0_photos.listBackupDevicesResponse": {
+            "type": "object",
+            "properties": {
+                "devices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/v0_photos.backupDevice"
+                    }
+                }
+            }
+        },
+        "v0_photos.recordBackupUploadsRequest": {
+            "type": "object",
+            "required": [
+                "platform",
+                "relPaths"
+            ],
+            "properties": {
+                "platform": {
+                    "type": "string"
+                },
+                "relPaths": {
+                    "description": "RelPaths are where the photos landed, at most 1000.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "serial": {
+                    "description": "Serial is the storage device the photos landed on, empty for the internal drive.",
+                    "type": "string"
+                }
+            }
+        },
+        "v0_photos.recordBackupUploadsResponse": {
+            "type": "object",
+            "properties": {
+                "recorded": {
+                    "description": "Recorded is how many of the paths hold a photo the account can read.",
+                    "type": "integer"
+                }
+            }
+        },
+        "v0_photos.reportBackupLibraryRequest": {
+            "type": "object",
+            "required": [
+                "platform"
+            ],
+            "properties": {
+                "library": {
+                    "description": "Library is absent or null when the device cannot read its photo library.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v0_photos.backupLibrary"
+                        }
+                    ]
+                },
+                "platform": {
+                    "type": "string"
                 }
             }
         },

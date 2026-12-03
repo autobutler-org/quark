@@ -42,9 +42,11 @@ final class _Picked extends PlatformFile {
 void main() {
   test('a photo import resends only the photos that did not land', () async {
     final requests = <List<String>>[];
+    final recorded = <String>[];
     var call = 0;
     final controller = PhotosController(
       isWeb: true,
+      recordBackup: (relPaths, {serial}) async => recorded.addAll(relPaths),
       renderFromBytes: (name, bytes) async => null,
       uploadFiles:
           (
@@ -75,6 +77,9 @@ void main() {
       ['c.jpg'],
     ]);
     expect((outcome!.added, outcome.failed), (3, 0));
+    // Each photo goes into the backup record once, the two that landed
+    // before the batch broke included (#3569).
+    expect(recorded, ['a.jpg', 'b.jpg', 'c.jpg']);
   });
 
   test(

@@ -6996,6 +6996,148 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.getPhotos'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/photos/backup-devices',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'List the devices the account copies photos from',
+    description: 'For each phone or computer the signed-in account has copied photos from, or that has checked in: how many of its photos are on the Quark, when it last copied one, the latest capture date among them, and what the device last said its own photo library held. A device that cannot read its library has no library. The Quark compares nothing: the reader decides whether a device is behind.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"devices":{"type":"array","items":{"type":"object","properties":{"id":{"description":"ID is the id the app made up and keeps on the device.","type":"string"},"lastUploadAt":{"description":"LastUploadAt is when the device last copied a photo; absent until it has.","type":"string"},"library":{"description":"Library is what the device last said its photo library held; absent\\nfor a device that cannot read it.","allOf":[{"type":"object","properties":{"checkedAt":{"description":"CheckedAt is when the device said so, by the Quark\'s clock. Ignored in a request.","type":"string"},"count":{"description":"Count is how many photos the device\'s library holds.","type":"integer"},"newestAt":{"description":"NewestAt is when the newest of them was made; absent for an empty library.","type":"string"}}}]},"newestTakenAt":{"description":"NewestTakenAt is the latest capture date among the copied photos, as the\\nphoto\'s own data spells it, with no time zone; absent while none is read.","type":"string"},"photoCount":{"description":"PhotoCount is how many photos the device copied that are still on the Quark.","type":"integer"},"platform":{"description":"Platform is android, ios, linux, macos, web or windows.","type":"string"}}}}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoBackupService.list'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/photos/backup-devices/{id}',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Report what a device\'s own photo library holds',
+    description: 'A device says how many photos its library holds and when the newest was made, so the account can see whether it has photos the Quark does not. A device that cannot read its library sends no library, which clears what it said before. The first report registers the device. The id is one the app makes up and keeps on the device: 8 to 64 letters, digits, hyphens or underscores.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'The device\'s own id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The platform and the library',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["platform"],"properties":{"library":{"description":"Library is absent or null when the device cannot read its photo library.","allOf":[{"type":"object","properties":{"checkedAt":{"description":"CheckedAt is when the device said so, by the Quark\'s clock. Ignored in a request.","type":"string"},"count":{"description":"Count is how many photos the device\'s library holds.","type":"integer"},"newestAt":{"description":"NewestAt is when the newest of them was made; absent for an empty library.","type":"string"}}}]},"platform":{"type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoBackupService.reportLibrary'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/photos/backup-devices/{id}',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Forget a device the account copied photos from',
+    description: 'Drops one of the signed-in account\'s devices from its backup record, for a phone that was replaced. The photos it copied stay on the Quark.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'The device\'s own id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found: the account has no device with that id',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoBackupService.forget'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/backup-devices/{id}/uploads',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Record the photos a device just copied to the Quark',
+    description: 'After an upload, the device names where its photos landed, at most 1000 paths. The Quark checks each one itself: a path is recorded only when a photo is on disk there, outside the trash, and the account can read it. The answer says how many were. Recording the same path again changes nothing. The first call registers the device.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'The device\'s own id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The platform and where the photos landed',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["platform","relPaths"],"properties":{"platform":{"type":"string"},"relPaths":{"description":"RelPaths are where the photos landed, at most 1000.","type":"array","items":{"type":"string"}},"serial":{"description":"Serial is the storage device the photos landed on, empty for the internal drive.","type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"recorded":{"description":"Recorded is how many of the paths hold a photo the account can read.","type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoBackupService.recordUploads'],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v0/photos/copy',
     inSwagger: true,

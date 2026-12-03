@@ -1,6 +1,8 @@
 package v0_photos
 
 import (
+	"time"
+
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
@@ -17,6 +19,10 @@ func (r *router) Routes() []*serverutil.Route {
 		revertPhotoEditRoute,
 		listDuplicatesRoute,
 		knownHashesRoute,
+		listBackupDevicesRoute,
+		reportBackupLibraryRoute,
+		recordBackupUploadsRoute,
+		forgetBackupDeviceRoute,
 	}
 }
 
@@ -75,4 +81,53 @@ type knownHashesRequest struct {
 type knownHashesResponse struct {
 	// Known is the subset of the hashes asked about that the account can read.
 	Known []string `json:"known"`
+}
+
+type backupLibrary struct {
+	// Count is how many photos the device's library holds.
+	Count int64 `json:"count"`
+	// NewestAt is when the newest of them was made; absent for an empty library.
+	NewestAt *time.Time `json:"newestAt,omitempty"`
+	// CheckedAt is when the device said so, by the Quark's clock. Ignored in a request.
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+}
+
+type backupDevice struct {
+	// ID is the id the app made up and keeps on the device.
+	ID string `json:"id"`
+	// Platform is android, ios, linux, macos, web or windows.
+	Platform string `json:"platform"`
+	// PhotoCount is how many photos the device copied that are still on the Quark.
+	PhotoCount int64 `json:"photoCount"`
+	// LastUploadAt is when the device last copied a photo; absent until it has.
+	LastUploadAt *time.Time `json:"lastUploadAt,omitempty"`
+	// NewestTakenAt is the latest capture date among the copied photos, as the
+	// photo's own data spells it, with no time zone; absent while none is read.
+	NewestTakenAt *time.Time `json:"newestTakenAt,omitempty"`
+	// Library is what the device last said its photo library held; absent
+	// for a device that cannot read it.
+	Library *backupLibrary `json:"library,omitempty"`
+}
+
+type listBackupDevicesResponse struct {
+	Devices []backupDevice `json:"devices"`
+}
+
+type reportBackupLibraryRequest struct {
+	Platform string `json:"platform" binding:"required"`
+	// Library is absent or null when the device cannot read its photo library.
+	Library *backupLibrary `json:"library"`
+}
+
+type recordBackupUploadsRequest struct {
+	Platform string `json:"platform" binding:"required"`
+	// Serial is the storage device the photos landed on, empty for the internal drive.
+	Serial string `json:"serial"`
+	// RelPaths are where the photos landed, at most 1000.
+	RelPaths []string `json:"relPaths" binding:"required"`
+}
+
+type recordBackupUploadsResponse struct {
+	// Recorded is how many of the paths hold a photo the account can read.
+	Recorded int `json:"recorded"`
 }

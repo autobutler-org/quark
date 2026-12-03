@@ -27,6 +27,10 @@ func (a *postgresQueries) AddGroupMember(ctx context.Context, arg AddGroupMember
 	return a.q.AddGroupMember(ctx, pgdb.AddGroupMemberParams(arg))
 }
 
+func (a *postgresQueries) AddPhotoBackupUpload(ctx context.Context, arg AddPhotoBackupUploadParams) (int64, error) {
+	return a.q.AddPhotoBackupUpload(ctx, pgdb.AddPhotoBackupUploadParams(arg))
+}
+
 func (a *postgresQueries) AddPhotoToAlbum(ctx context.Context, arg AddPhotoToAlbumParams) (PhotoAlbumItem, error) {
 	row, err := a.q.AddPhotoToAlbum(ctx, pgdb.AddPhotoToAlbumParams(arg))
 	return PhotoAlbumItem(row), err
@@ -120,6 +124,10 @@ func (a *postgresQueries) CountOtherAccounts(ctx context.Context, id int64) (int
 
 func (a *postgresQueries) CountOtherActiveAdmins(ctx context.Context, id int64) (int64, error) {
 	return a.q.CountOtherActiveAdmins(ctx, id)
+}
+
+func (a *postgresQueries) CountPhotoBackupUploads(ctx context.Context, backupDeviceID int64) (int64, error) {
+	return a.q.CountPhotoBackupUploads(ctx, backupDeviceID)
 }
 
 func (a *postgresQueries) CountUserChatReactions(ctx context.Context, arg CountUserChatReactionsParams) (int64, error) {
@@ -364,6 +372,14 @@ func (a *postgresQueries) DeletePendingUser(ctx context.Context, username string
 
 func (a *postgresQueries) DeletePendingUsers(ctx context.Context) error {
 	return a.q.DeletePendingUsers(ctx)
+}
+
+func (a *postgresQueries) DeletePhotoBackupDevice(ctx context.Context, arg DeletePhotoBackupDeviceParams) (int64, error) {
+	return a.q.DeletePhotoBackupDevice(ctx, pgdb.DeletePhotoBackupDeviceParams(arg))
+}
+
+func (a *postgresQueries) DeletePhotoBackupUploadsUnder(ctx context.Context, arg DeletePhotoBackupUploadsUnderParams) error {
+	return a.q.DeletePhotoBackupUploadsUnder(ctx, pgdb.DeletePhotoBackupUploadsUnderParams(arg))
 }
 
 func (a *postgresQueries) DeletePhotoFromAllAlbums(ctx context.Context, arg DeletePhotoFromAllAlbumsParams) error {
@@ -1363,6 +1379,18 @@ func (a *postgresQueries) ListPendingJobs(ctx context.Context) ([]ListPendingJob
 	return items, nil
 }
 
+func (a *postgresQueries) ListPhotoBackupDevices(ctx context.Context, userID int64) ([]PhotoBackupDevice, error) {
+	rows, err := a.q.ListPhotoBackupDevices(ctx, userID)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]PhotoBackupDevice, len(rows))
+	for i, row := range rows {
+		items[i] = PhotoBackupDevice(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error) {
 	rows, err := a.q.ListPhotoHashStates(ctx)
 	if err != nil || rows == nil {
@@ -1544,8 +1572,16 @@ func (a *postgresQueries) MovePathAccessTree(ctx context.Context, arg MovePathAc
 	return a.q.MovePathAccessTree(ctx, pgdb.MovePathAccessTreeParams(arg))
 }
 
+func (a *postgresQueries) MovePhotoBackupUploads(ctx context.Context, arg MovePhotoBackupUploadsParams) error {
+	return a.q.MovePhotoBackupUploads(ctx, pgdb.MovePhotoBackupUploadsParams(arg))
+}
+
 func (a *postgresQueries) MovePhotoRotations(ctx context.Context, arg MovePhotoRotationsParams) error {
 	return a.q.MovePhotoRotations(ctx, pgdb.MovePhotoRotationsParams(arg))
+}
+
+func (a *postgresQueries) NewestPhotoBackupTakenAt(ctx context.Context, backupDeviceID int64) (sql.NullTime, error) {
+	return a.q.NewestPhotoBackupTakenAt(ctx, backupDeviceID)
 }
 
 func (a *postgresQueries) PromoteToAdmin(ctx context.Context, username string) (PromoteToAdminRow, error) {
@@ -1563,6 +1599,11 @@ func (a *postgresQueries) PruneFinishedJobs(ctx context.Context, arg PruneFinish
 
 func (a *postgresQueries) ReassignOwnerRows(ctx context.Context, arg ReassignOwnerRowsParams) (int64, error) {
 	return a.q.ReassignOwnerRows(ctx, pgdb.ReassignOwnerRowsParams(arg))
+}
+
+func (a *postgresQueries) RegisterPhotoBackupDevice(ctx context.Context, arg RegisterPhotoBackupDeviceParams) (PhotoBackupDevice, error) {
+	row, err := a.q.RegisterPhotoBackupDevice(ctx, pgdb.RegisterPhotoBackupDeviceParams(arg))
+	return PhotoBackupDevice(row), err
 }
 
 func (a *postgresQueries) RehashAuthKey(ctx context.Context, arg RehashAuthKeyParams) error {
@@ -1670,6 +1711,14 @@ func (a *postgresQueries) SetGroupPathAccess(ctx context.Context, arg SetGroupPa
 
 func (a *postgresQueries) SetMusicTrackAlbumKey(ctx context.Context, arg SetMusicTrackAlbumKeyParams) error {
 	return a.q.SetMusicTrackAlbumKey(ctx, pgdb.SetMusicTrackAlbumKeyParams(arg))
+}
+
+func (a *postgresQueries) SetPhotoBackupLastUpload(ctx context.Context, arg SetPhotoBackupLastUploadParams) error {
+	return a.q.SetPhotoBackupLastUpload(ctx, pgdb.SetPhotoBackupLastUploadParams(arg))
+}
+
+func (a *postgresQueries) SetPhotoBackupLibrary(ctx context.Context, arg SetPhotoBackupLibraryParams) error {
+	return a.q.SetPhotoBackupLibrary(ctx, pgdb.SetPhotoBackupLibraryParams(arg))
 }
 
 func (a *postgresQueries) SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error {
