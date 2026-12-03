@@ -30,8 +30,9 @@ func addFavoritesAlbums(t *testing.T, d *sql.DB) {
 
 // seedLibrary fills a fresh database with alice, bob and carol, and a library
 // for the first two. alice has Trips with Japan inside it, photos in both on
-// built-in storage and on the drive USB-OLD, two favorites, and settings. bob
-// has one album and one favorite. carol has only her Favorites album.
+// built-in storage and on the drive USB-OLD, two favorites, settings, and a
+// phone that copied both of those photos. bob has one album, one favorite,
+// and a phone that has not copied anything. carol has only her Favorites album.
 func seedLibrary(t *testing.T, d *sql.DB) {
 	t.Helper()
 	const at = "2026-01-02 03:04:05"
@@ -71,6 +72,32 @@ func seedLibrary(t *testing.T, d *sql.DB) {
 	item("Garden", "bob", "", "photos/rose.jpg")
 	favorite("bob", "", "photos/rose.jpg")
 	chatExec(t, d, `INSERT INTO user_settings (user_id, settings) SELECT id, '{"themeMode":"dark"}' FROM users WHERE username = 'bob'`)
+
+	device := func(owner, clientID, platform string, counted bool) {
+		if counted {
+			chatExec(t, d, `
+				INSERT INTO photo_backup_devices (user_id, client_id, platform, library_count, library_newest_at, library_checked_at, last_upload_at, created_at)
+				SELECT id, ?, ?, 2, ?, ?, ?, ? FROM users WHERE username = ?`,
+				clientID, platform, at, at, at, at, owner)
+			return
+		}
+		chatExec(t, d, `
+			INSERT INTO photo_backup_devices (user_id, client_id, platform, created_at)
+			SELECT id, ?, ?, ? FROM users WHERE username = ?`,
+			clientID, platform, at, owner)
+	}
+	upload := func(owner, clientID, serial, relPath string) {
+		chatExec(t, d, `
+			INSERT INTO photo_backup_uploads (backup_device_id, device_serial, rel_path)
+			SELECT d.id, ?, ? FROM photo_backup_devices AS d
+			JOIN users AS u ON u.id = d.user_id
+			WHERE u.username = ? AND d.client_id = ?`,
+			serial, relPath, owner, clientID)
+	}
+	device("alice", "alice-phone", "ios", true)
+	upload("alice", "alice-phone", "", "photos/kyoto.jpg")
+	upload("alice", "alice-phone", "USB-OLD", "camera/fuji.jpg")
+	device("bob", "bob-phone", "android", false)
 }
 
 // dumpLibrary reads the library by username and album name, not by id, so two
@@ -92,6 +119,14 @@ func dumpLibrary(t *testing.T, d *sql.DB) map[string][]string {
 		"user_settings": queryRows(t, d, `
 			SELECT u.username, s.settings
 			FROM user_settings AS s JOIN users AS u ON u.id = s.user_id ORDER BY 1`),
+		"photo_backup_devices": queryRows(t, d, `
+			SELECT u.username, d.client_id, d.platform, d.library_count, d.library_newest_at, d.library_checked_at, d.last_upload_at, d.created_at
+			FROM photo_backup_devices AS d JOIN users AS u ON u.id = d.user_id ORDER BY 1, 2`),
+		"photo_backup_uploads": queryRows(t, d, `
+			SELECT u.username, d.client_id, up.device_serial, up.rel_path
+			FROM photo_backup_uploads AS up
+			JOIN photo_backup_devices AS d ON d.id = up.backup_device_id
+			JOIN users AS u ON u.id = d.user_id ORDER BY 1, 2, 3, 4`),
 	}
 }
 
