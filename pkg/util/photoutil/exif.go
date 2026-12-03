@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/bep/imagemeta"
@@ -140,6 +141,11 @@ func DecodeExif(r io.ReadSeeker, format imagemeta.ImageFormat) (*ExifData, error
 		empty = false
 	}
 
+	if gpano, ok := readGPano(tags.XMP()); ok {
+		data.GPano = gpano
+		empty = false
+	}
+
 	if empty {
 		return nil, nil
 	}
@@ -171,6 +177,37 @@ func GetOrientation(r io.ReadSeeker, format imagemeta.ImageFormat) int {
 	})
 
 	return orientation
+}
+
+// readGPano reads the Photo Sphere tags out of a photo's XMP, and whether it
+// carried any of them. imagemeta keys an XMP tag by its local name alone, and
+// these names belong to the GPano schema only.
+func readGPano(xmp map[string]imagemeta.TagInfo) (GPano, bool) {
+	g := GPano{}
+	if v, ok := exifString(xmp, "ProjectionType"); ok {
+		g.ProjectionType = strings.ToLower(v)
+	}
+	g.FullWidth = xmpInt(xmp, "FullPanoWidthPixels")
+	g.FullHeight = xmpInt(xmp, "FullPanoHeightPixels")
+	g.CroppedWidth = xmpInt(xmp, "CroppedAreaImageWidthPixels")
+	g.CroppedHeight = xmpInt(xmp, "CroppedAreaImageHeightPixels")
+	g.CroppedTop = xmpInt(xmp, "CroppedAreaTopPixels")
+	return g, g != GPano{}
+}
+
+// xmpInt reads a whole-number XMP tag, which arrives as text, or 0 when it is
+// missing, negative or not a number.
+func xmpInt(xmp map[string]imagemeta.TagInfo, tag string) int {
+	if s, ok := exifString(xmp, tag); ok {
+		if v, err := strconv.Atoi(s); err == nil && v > 0 {
+			return v
+		}
+		return 0
+	}
+	if v, ok := exifInt(xmp, tag); ok && v > 0 && v <= math.MaxInt32 {
+		return int(v)
+	}
+	return 0
 }
 
 func exifString(exif map[string]imagemeta.TagInfo, tag string) (string, bool) {

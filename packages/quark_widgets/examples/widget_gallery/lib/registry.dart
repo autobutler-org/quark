@@ -2338,6 +2338,90 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'PanoramaBadge',
+    group: 'Photos',
+    build: (context, log) => Container(
+      width: 420,
+      color: const Color(0xFF7C8AA0),
+      alignment: Alignment.topLeft,
+      padding: const EdgeInsets.all(4),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          // The two thumbnail chips, then the viewer control looking around
+          // and showing the plain image.
+          const PanoramaBadge(kind: PanoramaKind.panorama),
+          const PanoramaBadge(kind: PanoramaKind.sphere),
+          PanoramaBadge(
+            kind: PanoramaKind.sphere,
+            onViewFlatChanged: (flat) => log('onViewFlatChanged($flat)'),
+          ),
+          PanoramaBadge(
+            kind: PanoramaKind.panorama,
+            viewFlat: true,
+            onViewFlatChanged: (flat) => log('onViewFlatChanged($flat)'),
+          ),
+        ],
+      ),
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'PanoramaView',
+    group: 'Photos',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 12,
+      children: [
+        // Flinging keeps it sliding; under reduced motion it stops where the
+        // drag ends.
+        for (final reduce in [false, true])
+          MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
+            child: SizedBox(
+              width: 320,
+              height: 120,
+              child: PanoramaView(
+                image: ResizeImage(
+                  MemoryImage(_gallerySlide),
+                  width: 1200,
+                  height: 120,
+                ),
+                semanticLabel: 'A panorama of colored squares',
+              ),
+            ),
+          ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'SphereView',
+    group: 'Photos',
+    build: (context, log) => Wrap(
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        // A drag that ends moving keeps turning; under reduced motion it
+        // stops where the drag ends.
+        for (final reduce in [false, true])
+          MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
+            child: SizedBox(
+              width: 320,
+              height: 240,
+              child: SphereView(
+                image: MemoryImage(_gallerySlide),
+                semanticLabel: 'A 360 photo of colored squares',
+              ),
+            ),
+          ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
     name: 'VideoBadge',
     group: 'Photos',
     build: (context, log) => Container(

@@ -41,11 +41,14 @@ type PhotoMetadataJSON struct {
 	// Another account's marks are never reported.
 	Archived bool `json:"archived"`
 	Private  bool `json:"private"`
+	// Projection marks a panorama or a 360 photo, read from its Photo Sphere
+	// XMP tags or, without them, its shape. Absent for a flat photo.
+	Projection *photoutil.ProjectionInfo `json:"projection,omitempty"`
 }
 
 // getMetadata godoc
 // @Summary Get metadata for a single photo
-// @Description Returns EXIF, file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set.
+// @Description Returns EXIF, file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.
 // @Tags photos
 // @Produce json
 // @Param serial query string false "Device serial"
@@ -118,6 +121,7 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 		OriginalPath:       result.OriginalPath,
 		MotionVideo:        result.MotionVideo,
 		HDR:                result.HDR,
+		Projection:         result.Projection,
 	})
 }
 

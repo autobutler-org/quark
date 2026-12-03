@@ -80,6 +80,9 @@ type MetadataResult struct {
 	// HDR is whether the photo carries a gain map an HDR screen can show
 	// its highlights with (#4193).
 	HDR bool
+	// Projection says the photo is a panorama or a 360 photo, nil for a
+	// flat one (#4192).
+	Projection *ProjectionInfo
 	// SoftErrors are lookups that failed without failing the request — the
 	// fields they cover come back zero-valued. Callers log them.
 	SoftErrors []error
@@ -87,8 +90,9 @@ type MetadataResult struct {
 
 // Metadata gathers everything the photo detail view needs: file stat, EXIF,
 // the server-side rotation, the account's favorite state and albums, the
-// original kept from before a saved edit, and the Live Photo video companion
-// or the video embedded in the photo itself.
+// original kept from before a saved edit, whether it is HDR, whether it is a
+// panorama or a 360 photo, and the Live Photo video companion or the video
+// embedded in the photo itself.
 //
 // A missing file comes back as [storageutil.ErrPathNotFound] and a relPath that
 // escapes its files directory as [ErrInvalidRelPath], so callers can map both to
@@ -164,6 +168,7 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		OriginalPath:       original.Path,
 		MotionVideo:        stat.motionVideo,
 		HDR:                stat.hdr,
+		Projection:         stat.projection,
 		SoftErrors:         softErrors,
 	}, nil
 }
@@ -212,6 +217,8 @@ type photoStat struct {
 	motionVideo *MotionVideoInfo
 	// hdr is whether the file carries a gain map.
 	hdr bool
+	// projection is how the photo is projected, nil for a flat one.
+	projection *ProjectionInfo
 	// softErrors are reads that failed and left a field above empty.
 	softErrors []error
 }
@@ -248,6 +255,7 @@ func statPhoto(params MetadataParams, fsys vfs.VFS) (photoStat, error) {
 		stat.exif = SummarizeExif(data)
 		stat.width = data.Width
 		stat.height = data.Height
+		stat.projection = DetectProjection(data)
 	}
 	motionVideo, err := describeMotionVideo(params.Ctx, f, fi.Size, params.RelPath)
 	if err != nil {
