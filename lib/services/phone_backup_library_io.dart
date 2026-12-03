@@ -130,6 +130,20 @@ Future<PhoneBackupOpened> openPhoneBackupAsset(PhoneBackupAsset asset) async {
   }
 }
 
+/// The asset's thumbnail as the library makes it, a few kilobytes.
+Future<Uint8List?> phoneBackupThumbnail(String assetId) async {
+  if (!_isPhone) return null;
+  try {
+    final entity = _listed[assetId] ?? await AssetEntity.fromId(assetId);
+    return await entity?.thumbnailDataWithSize(
+      const ThumbnailSize.square(PhoneBackupConfig.thumbnailSize),
+    );
+  } catch (e) {
+    debugPrint('[phone_backup_library_io.dart] No thumbnail: $e');
+    return null;
+  }
+}
+
 Future<PhoneBackupFile?> _open(
   String part,
   File? file,

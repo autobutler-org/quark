@@ -2947,6 +2947,44 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhoneBackupSummary',
+    group: 'Photos',
+    build: (context, log) => PhoneBackupSummary(
+      lastBackup: '8 days ago',
+      backedUp: 3398,
+      remaining: 2,
+      newestCapture: DateTime(2026, 11, 24),
+      waitingOnICloud: 5,
+      status: 'Backing up 3,398 of 3,400',
+      isRunning: true,
+      warning:
+          "This phone hasn't backed up in 7 days. Open Quark on Wi-Fi to "
+          'catch up.',
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhoneBackupFailureList',
+    group: 'Photos',
+    build: (context, log) => PhoneBackupFailureList(
+      failures: const [
+        PhoneBackupFailureItem(
+          id: 'asset-1',
+          name: 'IMG_0042.HEIC',
+          reason: "This phone couldn't open it",
+        ),
+        PhoneBackupFailureItem(
+          id: 'asset-2',
+          name: 'VID_0107.MOV',
+          reason: "Your Quark didn't accept it",
+        ),
+      ],
+      thumbnailBuilder: (context, item) =>
+          ColoredBox(color: QuarkTokens.of(context).border),
+      onRetry: (id) => log('PhoneBackupFailureList.onRetry($id)'),
+      onRetryAll: () => log('PhoneBackupFailureList.onRetryAll'),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoCategoryList',
     group: 'Photos',
     build: (context, log) => SizedBox(

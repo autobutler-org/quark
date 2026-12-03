@@ -65,6 +65,11 @@ typedef PhoneBackupDevicePicker =
 /// (#4164): [wake] answers those with the same run, and a large file goes to
 /// the phone's background uploader. Every platform and service call is a constructor parameter,
 /// so a test passes fakes.
+///
+/// It also answers the Phone backup screen (#4166) from the ledger: when a
+/// run last finished, the newest capture date the Quark holds, what could
+/// not be backed up, and whether the phone has gone a week without
+/// finishing a run. [retry] runs again for just the items it is given.
 class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Creates a controller. The defaults are the real phone and the real
   /// Quark.
@@ -87,6 +92,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         PhoneBackupLibrary.list,
     Future<PhoneBackupOpened> Function(PhoneBackupAsset asset) openAsset =
         PhoneBackupLibrary.open,
+    Future<Uint8List?> Function(String assetId) thumbnail =
+        PhoneBackupLibrary.thumbnail,
     Future<bool> Function() isOnWifi = phoneIsOnWifi,
     Future<bool> Function() isCharging = phoneIsCharging,
     PhoneBackupBackground background = const PhoneBackupBackgroundChannel(),
@@ -120,6 +127,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _chooseAllowedPhotos = chooseAllowedPhotos,
        _listAssets = listAssets,
        _openAsset = openAsset,
+       _thumbnail = thumbnail,
        _isOnWifi = isOnWifi,
        _isCharging = isCharging,
        _background = background,
@@ -174,6 +182,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   final Future<void> Function() _chooseAllowedPhotos;
   final Future<List<PhoneBackupAsset>> Function() _listAssets;
   final Future<PhoneBackupOpened> Function(PhoneBackupAsset asset) _openAsset;
+  final Future<Uint8List?> Function(String assetId) _thumbnail;
   final Future<bool> Function() _isOnWifi;
   final Future<bool> Function() _isCharging;
   final PhoneBackupBackground _background;
@@ -201,6 +210,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   PhoneBackupStatus _status = const PhoneBackupStatus();
   String? _deviceName;
   bool _running = false;
+  String? _runningAccountKey;
+  bool _loaded = false;
   bool _started = false;
   bool _listening = false;
 
@@ -214,8 +225,13 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// The ledger and session store of the account last used, opened once.
   String? _openedKey;
+  Future<void>? _opening;
   PhoneBackupLedger? _ledger;
   UploadSessionStore? _sessions;
+
+  /// The assets the last listing found, null before one. A failure for an
+  /// asset no longer on the phone is not shown.
+  Set<String>? _listedIds;
 
   /// Whether this platform has a phone library. Settings hides the section
   /// when it does not.
@@ -242,6 +258,61 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Whether a run is going.
   bool get isRunning => _running;
+
+  /// Whether [load] or a run has read the current account's state (or
+  /// confirmed no account is signed in), so the history getters below can be
+  /// shown.
+  bool get isLoaded => _loaded;
+
+  /// When a run last got through the whole library, from the ledger. Null
+  /// before one has, or before [load].
+  DateTime? get lastFinishedAt => _ledger?.lastFinishedAt;
+
+  /// The newest capture date among the photos the Quark holds, from the
+  /// ledger.
+  DateTime? get newestCapture => _ledger?.newestCapture;
+
+  /// The photos and videos the last attempt could not back up, newest
+  /// first, leaving out any the phone no longer has.
+  List<PhoneBackupFailure> get failures {
+    final listed = _listedIds;
+    return [
+      for (final failure in _ledger?.failures ?? const <PhoneBackupFailure>[])
+        if (listed == null || listed.contains(failure.assetId)) failure,
+    ]..sort((a, b) => b.at.compareTo(a.at));
+  }
+
+  /// Whether backup is on but no run has finished in
+  /// [PhoneBackupConfig.catchUpAfter], counted from the later of the last
+  /// finished run and when backup was last turned on.
+  bool get needsCatchUp {
+    if (!_settings.enabled) return false;
+    final finished = lastFinishedAt;
+    final enabled = _settings.enabledAt;
+    final since = switch ((finished, enabled)) {
+      (final a?, final b?) => a.isAfter(b) ? a : b,
+      (final a?, null) => a,
+      (null, final b?) => b,
+      (null, null) => null,
+    };
+    return since != null &&
+        _now().difference(since) >= PhoneBackupConfig.catchUpAfter;
+  }
+
+  /// A small thumbnail of the phone's asset [assetId], null when the phone
+  /// cannot make one.
+  Future<Uint8List?> thumbnail(String assetId) => _thumbnail(assetId);
+
+  /// Runs a backup of just [assetIds], the way a full run would back them
+  /// up. While a run is going, answers that run, which tries them anyway.
+  Future<void> retry(Iterable<String> assetIds) async {
+    final only = assetIds.toSet();
+    if (only.isNotEmpty) await run(only: only);
+  }
+
+  /// Runs a backup of every item in [failures].
+  Future<void> retryAll() =>
+      retry([for (final failure in failures) failure.assetId]);
 
   /// Runs a backup now, and again each time the app returns to the
   /// foreground or the signed-in account changes. Does nothing off iOS and
@@ -360,19 +431,78 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     if (!_disposed) notifyListeners();
   }
 
-  /// Reads the signed-in account's settings and, when backup is on, what the
-  /// phone allows and the chosen device's name.
+  bool _isCurrentAccount(String accountKey) =>
+      _openedKey == accountKey && _account()?.key == accountKey;
+
+  /// Reads the signed-in account's settings and ledger and, when backup is
+  /// on, what the phone allows and the chosen device's name.
   Future<void> load() async {
     final account = _account();
-    _settings = account == null
-        ? const PhoneBackupSettings()
-        : await _loadSettings(account.key);
+    if (account == null) {
+      _settings = const PhoneBackupSettings();
+      _openedKey = null;
+      _opening = null;
+      _ledger = null;
+      _sessions = null;
+      _listedIds = null;
+      _status = const PhoneBackupStatus();
+      _deviceName = null;
+      _loaded = true;
+      _notify();
+      await _schedule(_settings);
+      return;
+    }
+    final settings = await _loadSettings(account.key);
+    if (_account()?.key != account.key) return;
+    _settings = settings;
+    await _openFor(account.key);
+    if (!_isCurrentAccount(account.key)) return;
     _notify();
     await _schedule(_settings);
-    if (!_settings.enabled) return;
-    _photoAccess = await _access();
+    if (!_settings.enabled || !_isCurrentAccount(account.key)) return;
+    final access = await _access();
+    if (!_isCurrentAccount(account.key)) return;
+    _photoAccess = access;
     _notify();
     await _refreshDeviceName();
+  }
+
+  /// Opens [accountKey]'s ledger and session store, once however many
+  /// callers ask at the same time. A newly opened ledger seeds [status]
+  /// with how its last run ended.
+  Future<void> _openFor(String accountKey) {
+    final opening = _opening;
+    if (opening != null && _openedKey == accountKey) return opening;
+    _openedKey = accountKey;
+    return _opening = () async {
+      try {
+        final ledger = await _openLedger(accountKey);
+        final sessions = await _openSessions(accountKey);
+        if (!_isCurrentAccount(accountKey)) {
+          if (_openedKey == accountKey) {
+            _openedKey = null;
+            _opening = null;
+          }
+          return;
+        }
+        _ledger = ledger;
+        _sessions = sessions;
+        _listedIds = null;
+        _loaded = true;
+        if (_running && _runningAccountKey == accountKey) return;
+        final last = ledger.lastRun;
+        _status = PhoneBackupStatus(
+          total: last?.total ?? 0,
+          backedUp: last?.backedUp ?? 0,
+          waitingOnICloud: last?.waitingOnICloud ?? 0,
+          failed: ledger.failures.length,
+          finishedAt: last?.at,
+        );
+      } catch (_) {
+        if (_openedKey == accountKey) _opening = null;
+        rethrow;
+      }
+    }();
   }
 
   Future<void> _refreshDeviceName() async {
@@ -424,7 +554,13 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         ? cleanPhoneName(await _deviceModel())
         : _settings.phoneName;
     await _save(
-      _settings.copyWith(enabled: true, serial: serial, phoneName: phoneName),
+      _settings.copyWith(
+        enabled: true,
+        serial: serial,
+        phoneName: phoneName,
+        // The seven-day warning counts from here until a run finishes.
+        enabledAt: _settings.enabled ? null : _now(),
+      ),
     );
     await _refreshDeviceName();
     // A long background run shows its progress, which Android 13 and later
@@ -489,42 +625,55 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// answers that run rather than starting a second.
   ///
   /// [maxFiles] backs up only that many of the newest photos and videos the
-  /// Quark does not hold.
-  Future<void> run({int? maxFiles}) =>
-      _current ??= _runOnce(maxFiles).whenComplete(() => _current = null);
+  /// Quark does not hold, and [only] only those of the assets it names
+  /// (#4166). Only a run through the whole library, with neither, is
+  /// recorded in the ledger as a run.
+  Future<void> run({int? maxFiles, Set<String>? only}) =>
+      _current ??= _runOnce(maxFiles, only).whenComplete(() => _current = null);
 
-  Future<void> _runOnce(int? maxFiles) async {
+  Future<void> _runOnce(int? maxFiles, Set<String>? only) async {
     if (!_isSupported()) return;
     final account = _account();
     if (account == null) return;
     _running = true;
+    _runningAccountKey = account.key;
     _stopRequested = false;
+    _notify();
     try {
-      await _run(account, maxFiles: maxFiles);
+      await _run(account, maxFiles: maxFiles, only: only);
     } catch (e) {
       // Whatever it was, the ledger holds everything that landed, and the
       // next run carries on from there.
       debugPrint('[phone_backup_controller.dart] Run stopped: $e');
-      _end(PhoneBackupPhase.interrupted);
+      if (_account()?.key == account.key) {
+        _end(PhoneBackupPhase.interrupted);
+      }
     } finally {
       _running = false;
+      _runningAccountKey = null;
       _notify();
     }
   }
 
-  void _end(PhoneBackupPhase phase) {
+  void _end(PhoneBackupPhase phase, {int? failed, DateTime? finishedAt}) {
     _status = PhoneBackupStatus(
       phase: phase,
       total: _status.total,
       backedUp: _status.backedUp,
-      failed: _status.failed,
+      failed: failed ?? _status.failed,
       waitingOnICloud: _status.waitingOnICloud,
-      finishedAt: _now(),
+      finishedAt: finishedAt ?? _ledger?.lastFinishedAt,
     );
     _notify();
   }
 
-  void _progress({int backedUp = 0, int failed = 0, int waitingOnICloud = 0}) {
+  void _progress(
+    _Run run, {
+    int backedUp = 0,
+    int failed = 0,
+    int waitingOnICloud = 0,
+  }) {
+    if (!_isCurrentAccount(run.account.key)) return;
     _status = PhoneBackupStatus(
       phase: PhoneBackupPhase.running,
       total: _status.total,
@@ -535,22 +684,38 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     _notify();
   }
 
-  Future<void> _run(PhoneBackupAccount account, {int? maxFiles}) async {
-    final settings = _settings = await _loadSettings(account.key);
+  Future<void> _run(
+    PhoneBackupAccount account, {
+    int? maxFiles,
+    Set<String>? only,
+  }) async {
+    final settings = await _loadSettings(account.key);
+    if (_account()?.key != account.key) return;
+    _settings = settings;
     if (!settings.enabled) {
-      _status = const PhoneBackupStatus();
+      _status = PhoneBackupStatus(
+        total: _status.total,
+        backedUp: _status.backedUp,
+        failed: _status.failed,
+        waitingOnICloud: _status.waitingOnICloud,
+        finishedAt: _status.finishedAt,
+      );
       return;
     }
     if (settings.wifiOnly && !await _isOnWifi()) {
+      if (_account()?.key != account.key) return;
       return _end(PhoneBackupPhase.waitingForWifi);
     }
-    _photoAccess = await _access();
+    final access = await _access();
+    if (_account()?.key != account.key) return;
+    _photoAccess = access;
     if (_photoAccess == PhoneBackupAccess.denied) {
       return _end(PhoneBackupPhase.needsAccess);
     }
     final serial = settings.serial;
     if (serial == null) return _end(PhoneBackupPhase.needsDevice);
     final devices = await _listDevices();
+    if (_account()?.key != account.key) return;
     final device = devices
         .where((device) => device.serial == serial && device.isEnabled)
         .firstOrNull;
@@ -561,31 +726,44 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     }
     _deviceName = device?.name ?? _deviceName;
 
-    if (_openedKey != account.key) {
-      _ledger = await _openLedger(account.key);
-      _sessions = await _openSessions(account.key);
-      _openedKey = account.key;
-    }
+    await _openFor(account.key);
+    if (!_isCurrentAccount(account.key)) return;
+    final ledger = _ledger;
+    final sessions = _sessions;
+    if (ledger == null || sessions == null) return;
     final run = _Run(
       account: account,
       settings: settings,
       serial: serial,
-      ledger: _ledger!,
-      sessions: _sessions!..pruneStale(now: _now()),
+      ledger: ledger,
+      sessions: sessions..pruneStale(now: _now()),
     );
 
     final handedOff = await _collectHandOffs(run);
+    if (!_isCurrentAccount(account.key)) return;
     final assets = await _listAssets();
+    if (!_isCurrentAccount(account.key)) return;
+    _listedIds = {for (final asset in assets) asset.id};
     var pending = [
       for (final asset in assets)
         if (!_isBackedUp(run.ledger, asset) && !handedOff.contains(asset.id))
           asset,
     ];
+    if (only != null) {
+      pending = [
+        for (final asset in pending)
+          if (only.contains(asset.id)) asset,
+      ];
+    }
     if (maxFiles != null) {
       pending = (pending..sort((a, b) => b.created.compareTo(a.created)))
           .take(maxFiles)
           .toList();
     }
+    final partial = only != null || maxFiles != null;
+    final previousWaitingOnICloud = _status.waitingOnICloud > 0
+        ? _status.waitingOnICloud
+        : run.ledger.lastRun?.waitingOnICloud ?? 0;
     _status = PhoneBackupStatus(
       phase: PhoneBackupPhase.running,
       total: assets.length,
@@ -593,6 +771,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         for (final asset in assets)
           if (_isBackedUp(run.ledger, asset)) asset,
       ].length,
+      waitingOnICloud: partial ? previousWaitingOnICloud : 0,
     );
     _notify();
 
@@ -615,12 +794,60 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (!_shouldStop(run)) await _settle(run, batch);
     if (!_shouldStop(run)) await _backfillDates(run, assets);
-    _end(
-      run.leftWifi
-          ? PhoneBackupPhase.waitingForWifi
-          : run.unreachable || _shouldStop(run)
-          ? PhoneBackupPhase.interrupted
-          : PhoneBackupPhase.finished,
+    if (!_isCurrentAccount(account.key)) return;
+    final stoppedPhase = run.leftWifi
+        ? PhoneBackupPhase.waitingForWifi
+        : run.unreachable || _shouldStop(run)
+        ? PhoneBackupPhase.interrupted
+        : null;
+    final failedCount = failures.length;
+    if (!partial) {
+      final phase = stoppedPhase ?? PhoneBackupPhase.finished;
+      await run.ledger.recordRun(
+        PhoneBackupRun(
+          at: _now(),
+          finished: phase == PhoneBackupPhase.finished,
+          total: _status.total,
+          backedUp: _status.backedUp,
+          waitingOnICloud: _status.waitingOnICloud,
+        ),
+      );
+      if (!_isCurrentAccount(account.key)) return;
+      _end(
+        phase,
+        failed: failedCount,
+        finishedAt: phase == PhoneBackupPhase.finished
+            ? _now()
+            : run.ledger.lastFinishedAt,
+      );
+      return;
+    }
+    final lastFinishedAt = run.ledger.lastFinishedAt;
+    final remaining = _status.total - _status.backedUp;
+    final phase =
+        stoppedPhase ??
+        (failedCount > 0 || (lastFinishedAt != null && remaining == 0)
+            ? PhoneBackupPhase.finished
+            : PhoneBackupPhase.idle);
+    // Counted from the ledger, so failures a retry left alone still count.
+    _end(phase, failed: failedCount, finishedAt: lastFinishedAt);
+  }
+
+  /// Records that [asset] could not be backed up, and counts it.
+  Future<void> _fail(
+    _Run run,
+    PhoneBackupAsset asset,
+    PhoneBackupFailureReason reason, {
+    String name = '',
+  }) async {
+    _progress(run, failed: 1);
+    await run.ledger.recordFailure(
+      PhoneBackupFailure(
+        assetId: asset.id,
+        reason: reason,
+        at: _now(),
+        name: name,
+      ),
     );
   }
 
@@ -661,6 +888,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
               sha256: entry.sha256,
               path: path,
               serial: path.isEmpty ? null : entry.serial,
+              created: entry.created,
             ),
           );
         case 404 || 422:
@@ -709,12 +937,13 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     final opened = await _openAsset(asset);
     switch (opened) {
       case PhoneBackupInICloud():
-        _progress(waitingOnICloud: 1);
+        _progress(run, waitingOnICloud: 1);
         return null;
       case PhoneBackupUnreadable():
-        _progress(failed: 1);
+        await _fail(run, asset, PhoneBackupFailureReason.unreadable);
         return null;
       case PhoneBackupFiles():
+        final name = opened.files.firstOrNull?.name ?? '';
         try {
           final files = <String, _HashedFile>{};
           for (final file in opened.files) {
@@ -724,7 +953,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
             }
             // The upload protocol has no chunk to send for an empty file.
             if (file.source.size <= 0) {
-              _progress(failed: 1);
+              await _fail(
+                run,
+                asset,
+                PhoneBackupFailureReason.empty,
+                name: name,
+              );
               return null;
             }
             files[file.part] = (
@@ -735,7 +969,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           return _Hashed(asset, files);
         } catch (e) {
           debugPrint('[phone_backup_controller.dart] Cannot hash: $e');
-          _progress(failed: 1);
+          await _fail(
+            run,
+            asset,
+            PhoneBackupFailureReason.unreadable,
+            name: name,
+          );
           return null;
         } finally {
           await opened.release();
@@ -770,7 +1009,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         run.settled[file.sha256] = '';
       }
       if (hashed.files.values.every((f) => known.contains(f.sha256))) {
-        _progress(backedUp: 1);
+        _progress(run, backedUp: 1);
       } else {
         queue.add(hashed);
       }
@@ -802,6 +1041,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     sha256: file.sha256,
     path: path,
     serial: serial,
+    created: asset.created,
   );
 
   /// Uploads the files of [hashed] the Quark does not hold, and counts the
@@ -810,7 +1050,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     final asset = hashed.asset;
     final opened = await _openAsset(asset);
     if (opened is! PhoneBackupFiles) {
-      _progress(failed: 1);
+      await _fail(run, asset, PhoneBackupFailureReason.unreadable);
       return;
     }
     try {
@@ -841,7 +1081,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         if (path == null) {
           // Edited between the hash and now: the next run hashes it again.
           if (file.source.size != expected.size) {
-            throw const _FileFailed('changed while backing up');
+            throw const _FileFailed(
+              PhoneBackupFailureReason.changed,
+              'changed while backing up',
+            );
           }
           final sent = Completer<void>();
           run.sending[expected.sha256] = sent.future;
@@ -882,7 +1125,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       run.consecutiveUnreachable = 0;
-      _progress(backedUp: 1);
+      _progress(run, backedUp: 1);
     } on _HandedOff {
       // The phone's uploader has it now; a later run records where it landed.
       run.consecutiveUnreachable = 0;
@@ -898,7 +1141,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     } on _FileFailed catch (e) {
       debugPrint('[phone_backup_controller.dart] ${asset.id} failed: $e');
       run.consecutiveUnreachable = 0;
-      _progress(failed: 1);
+      await _fail(
+        run,
+        asset,
+        e.reason,
+        name: opened.files.firstOrNull?.name ?? '',
+      );
     } finally {
       await opened.release();
     }
@@ -1035,7 +1283,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         );
       } on _ChecksumMismatch {
         if (mismatches >= PhoneBackupConfig.checksumRetries) {
-          throw const _FileFailed('checksum mismatch');
+          throw const _FileFailed(
+            PhoneBackupFailureReason.mismatch,
+            'checksum mismatch',
+          );
         }
       }
     }
@@ -1116,11 +1367,17 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       // file this phone holds.
       final verified = accepted.sha256;
       if (verified != null && verified != expected.sha256) {
-        throw const _FileFailed('the Quark verified a different hash');
+        throw const _FileFailed(
+          PhoneBackupFailureReason.mismatch,
+          'the Quark verified a different hash',
+        );
       }
       return accepted.path ?? '';
     }
-    throw const _FileFailed('the upload session kept expiring');
+    throw const _FileFailed(
+      PhoneBackupFailureReason.expired,
+      'the upload session kept expiring',
+    );
   }
 
   /// The session stored for [fileKey], at the offset the Quark says it has
@@ -1176,7 +1433,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           if (complete) return outcome;
           if (committed >= total) {
             run.sessions.remove(record.fileKey);
-            throw const _FileFailed('held whole but not committed');
+            throw const _FileFailed(
+              PhoneBackupFailureReason.refused,
+              'held whole but not committed',
+            );
           }
           offset = committed;
           run.sessions.write(record.copyWith(offset: offset));
@@ -1184,14 +1444,20 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           if (committed <= offset &&
               ++stalledResyncs > UploadConfig.maxChunkAttempts) {
             run.sessions.remove(record.fileKey);
-            throw const _FileFailed('the offset would not move');
+            throw const _FileFailed(
+              PhoneBackupFailureReason.refused,
+              'the offset would not move',
+            );
           }
           offset = committed;
         case ChunkSessionGone():
           run.sessions.remove(record.fileKey);
           // Canceled from the Jobs page: a new session would undo that.
           if (await _guard(() => _client.wasCanceled(record.sessionId))) {
-            throw const _FileFailed('canceled');
+            throw const _FileFailed(
+              PhoneBackupFailureReason.canceled,
+              'canceled',
+            );
           }
           return null;
         case ChunkRejected(:final statusCode):
@@ -1199,7 +1465,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           run.sessions.remove(record.fileKey);
           if (statusCode == 422) throw const _ChecksumMismatch();
           unawaited(_client.deleteSession(record.sessionId));
-          throw _FileFailed('chunk refused ($statusCode)');
+          throw _FileFailed(
+            PhoneBackupFailureReason.refused,
+            'chunk refused ($statusCode)',
+          );
       }
     }
   }
@@ -1243,7 +1512,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       rethrow;
     } catch (e) {
       if (isQuarkUnreachableError(e)) throw _Unreachable('$e');
-      throw _FileFailed('$e');
+      throw _FileFailed(PhoneBackupFailureReason.refused, '$e');
     }
   }
 }
@@ -1329,12 +1598,13 @@ class _Unreachable implements Exception {
 
 /// The Quark refused the file, or the phone could not read it.
 class _FileFailed implements Exception {
-  const _FileFailed(this.reason);
+  const _FileFailed(this.reason, this.detail);
 
-  final String reason;
+  final PhoneBackupFailureReason reason;
+  final String detail;
 
   @override
-  String toString() => reason;
+  String toString() => detail;
 }
 
 /// The file went to the phone's background uploader (#4164).

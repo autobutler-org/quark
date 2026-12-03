@@ -1,6 +1,7 @@
 /// Models for phone backup (#4162): the settings, one asset in the phone's
 /// photo library, the files it is made of, the ledger of what the Quark
-/// already holds, and what the phone did when asked to free up space (#4168).
+/// already holds, what could not be backed up, how each run went (#4166),
+/// and what the phone did when asked to free up space (#4168).
 library;
 
 import 'package:quark/services/upload_chunk_source.dart';
@@ -15,6 +16,7 @@ class PhoneBackupSettings {
     this.phoneName = '',
     this.wifiOnly = true,
     this.chargingOnly = false,
+    this.enabledAt,
   });
 
   /// Reads what [toJson] wrote. Anything missing or mistyped takes its
@@ -25,12 +27,16 @@ class PhoneBackupSettings {
     final phoneName = json['phoneName'];
     final wifiOnly = json['wifiOnly'];
     final chargingOnly = json['chargingOnly'];
+    final enabledAt = json['enabledAt'];
     return PhoneBackupSettings(
       enabled: enabled is bool && enabled,
       serial: serial is String ? serial : null,
       phoneName: phoneName is String ? phoneName : '',
       wifiOnly: wifiOnly is! bool || wifiOnly,
       chargingOnly: chargingOnly is bool && chargingOnly,
+      enabledAt: enabledAt is int
+          ? DateTime.fromMillisecondsSinceEpoch(enabledAt)
+          : null,
     );
   }
 
@@ -52,6 +58,11 @@ class PhoneBackupSettings {
   /// Off by default. A run the app starts while it is open ignores it.
   final bool chargingOnly;
 
+  /// When backup was last turned on, null for settings stored before it was
+  /// kept (#4166). The seven-day warning counts from here until a run
+  /// finishes.
+  final DateTime? enabledAt;
+
   /// A copy with the given fields replaced.
   PhoneBackupSettings copyWith({
     bool? enabled,
@@ -59,12 +70,14 @@ class PhoneBackupSettings {
     String? phoneName,
     bool? wifiOnly,
     bool? chargingOnly,
+    DateTime? enabledAt,
   }) => PhoneBackupSettings(
     enabled: enabled ?? this.enabled,
     serial: serial ?? this.serial,
     phoneName: phoneName ?? this.phoneName,
     wifiOnly: wifiOnly ?? this.wifiOnly,
     chargingOnly: chargingOnly ?? this.chargingOnly,
+    enabledAt: enabledAt ?? this.enabledAt,
   );
 
   /// The stored form.
@@ -74,6 +87,7 @@ class PhoneBackupSettings {
     'phoneName': phoneName,
     'wifiOnly': wifiOnly,
     'chargingOnly': chargingOnly,
+    'enabledAt': ?enabledAt?.millisecondsSinceEpoch,
   };
 }
 
@@ -219,11 +233,12 @@ class PhoneBackupLedgerEntry {
     required this.path,
     this.serial,
     this.dated = false,
+    this.created,
   });
 
   /// Reads what [toJson] wrote, or null when [json] is not an entry.
   static PhoneBackupLedgerEntry? fromJson(Object? json) {
-    if (json is! Map<String, dynamic>) return null;
+    if (json is! Map<String, dynamic> || json['kind'] != null) return null;
     final assetId = json['id'];
     final part = json['part'];
     final modified = json['modified'];
@@ -232,6 +247,7 @@ class PhoneBackupLedgerEntry {
     final path = json['path'];
     final serial = json['serial'];
     final dated = json['dated'];
+    final created = json['created'];
     if (assetId is! String ||
         assetId.isEmpty ||
         modified is! int ||
@@ -248,6 +264,9 @@ class PhoneBackupLedgerEntry {
       path: path is String ? path : '',
       serial: serial is String ? serial : null,
       dated: dated is bool && dated,
+      created: created is int
+          ? DateTime.fromMillisecondsSinceEpoch(created)
+          : null,
     );
   }
 
@@ -280,6 +299,10 @@ class PhoneBackupLedgerEntry {
   /// which a later run dates.
   final bool dated;
 
+  /// When the photo was taken, null in an entry written before it was kept
+  /// (#4166).
+  final DateTime? created;
+
   /// This entry with [dated] set.
   PhoneBackupLedgerEntry asDated() => PhoneBackupLedgerEntry(
     assetId: assetId,
@@ -290,6 +313,7 @@ class PhoneBackupLedgerEntry {
     path: path,
     serial: serial,
     dated: true,
+    created: created,
   );
 
   /// The stored form.
@@ -302,6 +326,144 @@ class PhoneBackupLedgerEntry {
     'path': path,
     'serial': ?serial,
     if (dated) 'dated': true,
+    'created': ?created?.millisecondsSinceEpoch,
+  };
+}
+
+/// Why a photo or video could not be backed up (#4166). `Errors` words each
+/// one for the Phone backup screen.
+enum PhoneBackupFailureReason {
+  /// The phone could not hand over the file.
+  unreadable,
+
+  /// The file has no bytes to send.
+  empty,
+
+  /// The file changed on the phone while it was being sent.
+  changed,
+
+  /// The Quark's hash of what arrived did not match the phone's, twice.
+  mismatch,
+
+  /// The Quark refused the upload.
+  refused,
+
+  /// The upload was canceled from the Jobs page.
+  canceled,
+
+  /// The Quark kept forgetting the upload session.
+  expired,
+}
+
+/// One photo or video the last attempt could not back up, as the ledger
+/// records it (#4166). A later entry for the same asset clears it.
+class PhoneBackupFailure {
+  /// Creates a failure.
+  const PhoneBackupFailure({
+    required this.assetId,
+    required this.reason,
+    required this.at,
+    this.name = '',
+  });
+
+  /// The stored form's `kind`.
+  static const String kind = 'failure';
+
+  /// Reads what [toJson] wrote, or null when [json] is not a failure.
+  static PhoneBackupFailure? fromJson(Map<String, dynamic> json) {
+    final assetId = json['id'];
+    final reason = PhoneBackupFailureReason.values
+        .where((value) => value.name == json['reason'])
+        .firstOrNull;
+    final at = json['at'];
+    final name = json['name'];
+    if (json['kind'] != kind || assetId is! String || at is! int) return null;
+    return PhoneBackupFailure(
+      assetId: assetId,
+      reason: reason ?? PhoneBackupFailureReason.refused,
+      at: DateTime.fromMillisecondsSinceEpoch(at),
+      name: name is String ? name : '',
+    );
+  }
+
+  /// The asset that failed.
+  final String assetId;
+
+  /// Why.
+  final PhoneBackupFailureReason reason;
+
+  /// When it failed.
+  final DateTime at;
+
+  /// The file's name, empty when the phone could not say.
+  final String name;
+
+  /// The stored form.
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'id': assetId,
+    'reason': reason.name,
+    'at': at.millisecondsSinceEpoch,
+    'name': name,
+  };
+}
+
+/// How a run through the whole library ended, as the ledger records it
+/// (#4166). A run that retried only some files records none.
+class PhoneBackupRun {
+  /// Creates a run.
+  const PhoneBackupRun({
+    required this.at,
+    required this.finished,
+    this.total = 0,
+    this.backedUp = 0,
+    this.waitingOnICloud = 0,
+  });
+
+  /// The stored form's `kind`.
+  static const String kind = 'run';
+
+  /// Reads what [toJson] wrote, or null when [json] is not a run.
+  static PhoneBackupRun? fromJson(Map<String, dynamic> json) {
+    final at = json['at'];
+    int count(String key) => switch (json[key]) {
+      final int value => value,
+      _ => 0,
+    };
+    if (json['kind'] != kind || at is! int) return null;
+    return PhoneBackupRun(
+      at: DateTime.fromMillisecondsSinceEpoch(at),
+      finished: json['finished'] == true,
+      total: count('total'),
+      backedUp: count('backedUp'),
+      waitingOnICloud: count('waitingOnICloud'),
+    );
+  }
+
+  /// When the run ended.
+  final DateTime at;
+
+  /// Whether it got through the whole library, rather than stopping for
+  /// Wi-Fi or an unreachable Quark.
+  final bool finished;
+
+  /// Photos and videos in the library.
+  final int total;
+
+  /// How many of them the Quark held when the run ended.
+  final int backedUp;
+
+  /// How many were skipped because the original is only in iCloud.
+  final int waitingOnICloud;
+
+  /// The stored form.
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'at': at.millisecondsSinceEpoch,
+    'finished': finished,
+    'total': total,
+    'backedUp': backedUp,
+    'waitingOnICloud': waitingOnICloud,
   };
 }
 
