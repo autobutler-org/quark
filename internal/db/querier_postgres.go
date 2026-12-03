@@ -74,6 +74,14 @@ func (a *postgresQueries) CloseChatPoll(ctx context.Context, messageID int64) (i
 	return a.q.CloseChatPoll(ctx, messageID)
 }
 
+func (a *postgresQueries) CopyAlbumItem(ctx context.Context, arg CopyAlbumItemParams) error {
+	return a.q.CopyAlbumItem(ctx, pgdb.CopyAlbumItemParams(arg))
+}
+
+func (a *postgresQueries) CopyFavorite(ctx context.Context, arg CopyFavoriteParams) error {
+	return a.q.CopyFavorite(ctx, pgdb.CopyFavoriteParams(arg))
+}
+
 func (a *postgresQueries) CountActiveAdmins(ctx context.Context) (int64, error) {
 	return a.q.CountActiveAdmins(ctx)
 }
@@ -771,6 +779,18 @@ func (a *postgresQueries) ListAlbumItems(ctx context.Context, albumID int64) ([]
 	return items, nil
 }
 
+func (a *postgresQueries) ListAlbumItemsAt(ctx context.Context, arg ListAlbumItemsAtParams) ([]ListAlbumItemsAtRow, error) {
+	rows, err := a.q.ListAlbumItemsAt(ctx, pgdb.ListAlbumItemsAtParams(arg))
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListAlbumItemsAtRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListAlbumItemsAtRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, error) {
 	rows, err := a.q.ListAlbums(ctx, userID)
 	if err != nil || rows == nil {
@@ -1129,6 +1149,18 @@ func (a *postgresQueries) ListExactDuplicates(ctx context.Context) ([]ListExactD
 
 func (a *postgresQueries) ListFavorites(ctx context.Context, userID int64) ([]PhotoFavorite, error) {
 	rows, err := a.q.ListFavorites(ctx, userID)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]PhotoFavorite, len(rows))
+	for i, row := range rows {
+		items[i] = PhotoFavorite(row)
+	}
+	return items, nil
+}
+
+func (a *postgresQueries) ListFavoritesAt(ctx context.Context, arg ListFavoritesAtParams) ([]PhotoFavorite, error) {
+	rows, err := a.q.ListFavoritesAt(ctx, pgdb.ListFavoritesAtParams(arg))
 	if err != nil || rows == nil {
 		return nil, err
 	}

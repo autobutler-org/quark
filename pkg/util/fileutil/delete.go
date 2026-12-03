@@ -75,10 +75,14 @@ func DeleteFiles(params DeleteFilesParams) (DeleteFilesResult, error) {
 		return DeleteFilesResult{}, err
 	}
 
-	// ── Phase 1: fast filesystem op (returns in < 1 s even for large batches) ─
-
 	// A rename into the trash is a metadata-only op, microseconds on an SD card.
-	trashed, err := trashutil.Trash(trashutil.TrashParams{
+	trashed, err := trashutil.Trash(trashParams(params))
+	return DeleteFilesResult{}, finishDelete(params, trashed, err)
+}
+
+// trashParams is the trash half of a DeleteFiles call.
+func trashParams(params DeleteFilesParams) trashutil.TrashParams {
+	return trashutil.TrashParams{
 		Device: trashutil.Device{
 			Registry: params.Registry,
 			Serial:   params.Serial,
@@ -86,7 +90,14 @@ func DeleteFiles(params DeleteFilesParams) (DeleteFilesResult, error) {
 		RootDir:   params.RootDir,
 		Paths:     params.FilePaths,
 		TrashedBy: params.TrashedBy,
-	})
+	}
+}
+
+// finishDelete follows a trash of params' paths: it moves the access rows of
+// whatever was trashed, then, when the trash succeeded, dispatches the event
+// bus and database cleanup in the background. trashErr is the trash's error,
+// returned as the handler should see it.
+func finishDelete(params DeleteFilesParams, trashed trashutil.TrashResult, trashErr error) error {
 	// Access rows follow each item into the trash before this returns, so
 	// nothing created at the old path afterwards inherits them (#1905). That
 	// includes the items a failed batch moved before it stopped.
@@ -104,11 +115,11 @@ func DeleteFiles(params DeleteFilesParams) (DeleteFilesResult, error) {
 				item.OriginalPath, params.Serial, rowErr)
 		}
 	}
-	if err != nil {
-		if errors.Is(err, storageutil.ErrDeviceNotFound) {
-			return DeleteFilesResult{}, notFound(err)
+	if trashErr != nil {
+		if errors.Is(trashErr, storageutil.ErrDeviceNotFound) {
+			return notFound(trashErr)
 		}
-		return DeleteFilesResult{}, err
+		return trashErr
 	}
 
 	// ── Phase 2: async cleanup — event bus + DB ──────────────────────────────
@@ -166,5 +177,5 @@ func DeleteFiles(params DeleteFilesParams) (DeleteFilesResult, error) {
 		}
 	}()
 
-	return DeleteFilesResult{}, nil
+	return nil
 }

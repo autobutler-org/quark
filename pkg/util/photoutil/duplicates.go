@@ -32,7 +32,7 @@ type DuplicateGroup struct {
 	// Hamming distance within the configured threshold).
 	Kind string `json:"kind"`
 	// Photos is the list of photos in this duplicate group.
-	Photos []DuplicatePhoto `json:"photos"`
+	Photos []DuplicateCopy `json:"photos"`
 	// MaxDistance is the largest Hamming distance between any two of the
 	// group's dHashes, over every photo clustered, including any the caller
 	// cannot read. It is 0 for an exact group.
@@ -43,6 +43,18 @@ type DuplicateGroup struct {
 type DuplicatePhoto struct {
 	DeviceSerial string `json:"deviceSerial"`
 	RelPath      string `json:"relPath"`
+}
+
+// DuplicateCopy is one photo in a duplicate group, with what the caller has
+// done with it: the confirmation for deleting copies says what a merge
+// carries onto the copy that is kept (#4185).
+type DuplicateCopy struct {
+	DuplicatePhoto
+	// Favorite reports whether the caller has favorited this copy.
+	Favorite bool `json:"favorite"`
+	// AlbumIDs are the caller's albums that hold this copy, smart albums
+	// such as Favorites left out.
+	AlbumIDs []int64 `json:"albumIds"`
 }
 
 // ListDuplicatesParams selects how close two photos must be to be grouped.
@@ -143,14 +155,14 @@ func ListDuplicates(params ListDuplicatesParams) (ListDuplicatesResult, error) {
 	finish := func(members []candidate) {
 		// Clustered over every photo, then trimmed to what the caller can
 		// read, so a group means the same thing to everyone who can see it.
-		var photos []DuplicatePhoto
+		var photos []DuplicateCopy
 		kind := "exact"
 		for _, m := range members {
 			if m.content == "" || m.content != members[0].content {
 				kind = "near"
 			}
 			if readable(m.photo) {
-				photos = append(photos, m.photo)
+				photos = append(photos, DuplicateCopy{DuplicatePhoto: m.photo, AlbumIDs: []int64{}})
 			}
 		}
 		if len(photos) < 2 {
@@ -214,7 +226,10 @@ func ListDuplicates(params ListDuplicatesParams) (ListDuplicatesResult, error) {
 	}
 
 	for _, g := range groups {
-		slices.SortFunc(g.Photos, comparePhotos)
+		slices.SortFunc(g.Photos, compareCopies)
+		if err := markCallerRows(params.Ctx, params.Queries, params.Access.Principal().UserID, g.Photos); err != nil {
+			return ListDuplicatesResult{}, err
+		}
 	}
 	slices.SortFunc(groups, func(a, b DuplicateGroup) int {
 		if a.Kind != b.Kind {
@@ -226,12 +241,46 @@ func ListDuplicates(params ListDuplicatesParams) (ListDuplicatesResult, error) {
 		if c := cmp.Compare(a.MaxDistance, b.MaxDistance); c != 0 {
 			return c
 		}
-		return comparePhotos(a.Photos[0], b.Photos[0])
+		return compareCopies(a.Photos[0], b.Photos[0])
 	})
 	if groups == nil {
 		groups = []DuplicateGroup{}
 	}
 	return ListDuplicatesResult{Groups: groups}, nil
+}
+
+// markCallerRows fills in each copy's Favorite and AlbumIDs for the account
+// userID. No account, the system, has none.
+func markCallerRows(ctx context.Context, q db.Querier, userID int64, copies []DuplicateCopy) error {
+	if userID == 0 {
+		return nil
+	}
+	for i := range copies {
+		p := &copies[i]
+		favorite, err := q.IsFavorite(ctx, db.IsFavoriteParams{UserID: userID, DeviceSerial: p.DeviceSerial, RelPath: p.RelPath})
+		if err != nil {
+			return fmt.Errorf("failed to read the favorite on %q: %w", p.RelPath, err)
+		}
+		p.Favorite = favorite
+		albums, err := q.ListAlbumsContainingPhoto(ctx, db.ListAlbumsContainingPhotoParams{
+			UserID: userID, DeviceSerial: p.DeviceSerial, RelPath: p.RelPath,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to read the albums holding %q: %w", p.RelPath, err)
+		}
+		for _, a := range albums {
+			// The Favorites album mirrors Favorite.
+			if a.SmartType.String == "" {
+				p.AlbumIDs = append(p.AlbumIDs, a.ID)
+			}
+		}
+	}
+	return nil
+}
+
+// compareCopies orders copies by device, then path.
+func compareCopies(a, b DuplicateCopy) int {
+	return comparePhotos(a.DuplicatePhoto, b.DuplicatePhoto)
 }
 
 // comparePhotos orders photos by device, then path.

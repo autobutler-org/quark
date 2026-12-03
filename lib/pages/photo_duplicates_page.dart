@@ -18,6 +18,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Nothing is marked until the user marks it or taps Select suggested, and
 /// the confirmation names every marked copy before any is deleted (#3362).
+/// Deleting a copy merges it into the copy its group keeps, and the
+/// confirmation says which favorites and album memberships move there
+/// (#4185).
 class PhotoDuplicatesPage extends StatefulWidget {
   const PhotoDuplicatesPage({super.key, this.controller, this.indexController});
 
@@ -42,15 +45,20 @@ class _PhotoDuplicatesPageState extends State<PhotoDuplicatesPage>
 
   Future<void> _deleteSelected() async {
     final photos = _controller.selectedPhotos;
+    // What each kept copy gains (#4185): favorites and albums are carried
+    // over rather than lost with the copy.
+    final body = [
+      '${photos.length == 1 ? 'It moves' : 'They move'} to Trash. You '
+          'can restore ${photos.length == 1 ? 'it' : 'them'} for '
+          '${TrashConfig.retentionDays} days.',
+      ..._controller.carrySummary,
+    ].join('\n\n');
     final confirmed = await QuarkWidget.showDialog<bool>(
       context,
       useRootNavigator: true,
       builder: (dialogContext) => DuplicateDeleteDialog(
         photos: photos,
-        body:
-            '${photos.length == 1 ? 'It moves' : 'They move'} to Trash. You '
-            'can restore ${photos.length == 1 ? 'it' : 'them'} for '
-            '${TrashConfig.retentionDays} days.',
+        body: body,
         onConfirm: () => Navigator.of(dialogContext).pop(true),
         onCancel: () => Navigator.of(dialogContext).pop(false),
       ),

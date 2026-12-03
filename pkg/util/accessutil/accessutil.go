@@ -810,6 +810,39 @@ func LoadCreator(params LoadCreatorParams) (LoadResult, error) {
 	})
 }
 
+// AccountReadsParams checks other accounts' access to paths.
+type AccountReadsParams struct {
+	Ctx      context.Context
+	Database *db.DatabaseSqlc
+	Storage  *storageutil.StorageService
+}
+
+// AccountReads returns a check of whether an account may read a path, for
+// work one account does on rows other accounts own (#4185). Each account's
+// access is loaded once, on its first check. An account that is gone or no
+// longer active reads nothing.
+func AccountReads(params AccountReadsParams) func(userID int64, serial, p string) (bool, error) {
+	loaded := map[int64]Access{}
+	return func(userID int64, serial, p string) (bool, error) {
+		access, ok := loaded[userID]
+		if !ok {
+			result, err := LoadCreator(LoadCreatorParams{
+				Ctx: params.Ctx, Database: params.Database, Storage: params.Storage, UserID: userID,
+			})
+			if errors.Is(err, ErrCreatorInactive) {
+				// The zero principal is denied everything.
+				result, err = LoadResult{}, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			access = result.Access
+			loaded[userID] = access
+		}
+		return access.Check(serial, p, Read).Readable, nil
+	}
+}
+
 // ParseLevel reads a level's spelling, as the path_access table stores it and
 // the sharing API accepts it. Anything else is None.
 func ParseLevel(s string) Level {

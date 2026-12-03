@@ -16,6 +16,7 @@ func (r *router) Routes() []*serverutil.Route {
 		savePhotoEditRoute,
 		revertPhotoEditRoute,
 		listDuplicatesRoute,
+		mergeDuplicateRoute,
 		knownHashesRoute,
 	}
 }
@@ -29,6 +30,19 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		pauseIndexRoute,
 		resumeIndexRoute,
 	}
+}
+
+// mergeDuplicateRequest names the copy of a duplicated photo to keep and the
+// copy to delete into it.
+type mergeDuplicateRequest struct {
+	Keep   duplicateRef `json:"keep" binding:"required"`
+	Delete duplicateRef `json:"delete" binding:"required"`
+}
+
+// duplicateRef is one copy of a duplicated photo.
+type duplicateRef struct {
+	DeviceSerial string `json:"deviceSerial"`
+	RelPath      string `json:"relPath" binding:"required"`
 }
 
 type copyPhotoRequest struct {

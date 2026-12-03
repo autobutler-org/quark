@@ -169,3 +169,30 @@ WHERE
     AND pai.rel_path = sqlc.arg(rel_path)
 ORDER BY
     pa.name;
+
+-- ListAlbumItemsAt lists every album row on one path with the account that
+-- owns the album, for a duplicate merge to carry each onto the copy that is
+-- kept (#4185).
+-- name: ListAlbumItemsAt :many
+SELECT
+    pai.album_id,
+    pai.added_at,
+    pa.user_id
+FROM
+    photo_album_items pai
+    JOIN photo_albums pa ON pa.id = pai.album_id
+WHERE
+    pai.device_serial = sqlc.arg(device_serial)
+    AND pai.rel_path = sqlc.arg(rel_path)
+ORDER BY
+    pai.id;
+
+-- CopyAlbumItem puts a photo in an album with the time an earlier copy was
+-- added, so a duplicate merge keeps the album's order. An album that already
+-- holds the photo holds it once.
+-- name: CopyAlbumItem :exec
+INSERT INTO
+    photo_album_items (album_id, device_serial, rel_path, added_at)
+VALUES
+    (sqlc.arg(album_id), sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(added_at))
+ON CONFLICT (album_id, device_serial, rel_path) DO NOTHING;
