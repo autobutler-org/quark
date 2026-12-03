@@ -78,11 +78,21 @@ class HdrBadge extends StatelessWidget {
         button: true,
         toggled: on,
         label: 'HDR',
+        excludeSemantics: true,
+        onTap: onToggle,
         child: GestureDetector(
           key: const ValueKey('hdr_badge'),
           behavior: HitTestBehavior.opaque,
           onTap: onToggle,
-          child: MouseRegion(cursor: SystemMouseCursors.click, child: chip),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            // The chip is small to sit over a photo; the area a finger hits
+            // around it is the minimum tap target.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Center(widthFactor: 1, heightFactor: 1, child: chip),
+            ),
+          ),
         ),
       ),
     );
