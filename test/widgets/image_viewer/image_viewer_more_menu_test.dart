@@ -12,6 +12,7 @@ void main() {
     String? copyUnavailableReason,
     ({String label, VoidCallback onSelected})? otherFormatDownload,
     VoidCallback? onExportClip,
+    VoidCallback? onExport,
   }) => ImageViewerMoreMenu(
     includeBarActions: false,
     relPath: relPath,
@@ -27,6 +28,7 @@ void main() {
     onDelete: () {},
     otherFormatDownload: otherFormatDownload,
     onExportClip: onExportClip,
+    onExport: onExport,
   );
 
   QuarkMenuEntry entryOf(ImageViewerMoreMenu m, String id) =>
@@ -44,6 +46,20 @@ void main() {
     copy.onSelected!();
     duplicate.onSelected!();
     expect(events, ['copy', 'duplicate']);
+  });
+
+  test('offers Export… for a photo on the Quark (#4209)', () {
+    final events = <String>[];
+    final m = menu(events: events, onExport: () => events.add('export'));
+
+    final export = entryOf(m, 'export');
+    expect(export.label, 'Export…');
+    export.onSelected!();
+    expect(events, ['export']);
+    expect(
+      menu(events: events).entries.map((e) => e.key),
+      isNot(contains(const ValueKey('image_viewer_more_export'))),
+    );
   });
 
   test('disables Copy where the clipboard takes no image', () {

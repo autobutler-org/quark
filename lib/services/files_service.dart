@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:quark/models/duplicate_group.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart';
+import 'package:quark/models/photo_export.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_storage_usage.dart';
@@ -24,6 +25,8 @@ import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/web_download_stub.dart'
     if (dart.library.html) 'package:quark/utils/web_download_web.dart'
     as web_download;
+import 'package:quark_widgets/quark_widgets.dart'
+    show PhotoExportFormat, PhotoExportSettings;
 
 class FilesRequestException implements Exception {
   const FilesRequestException({
@@ -1433,6 +1436,92 @@ class FilesService with AuthenticatedService {
     }
     await PhotoDiskCache.evict(relPath, serial: serial);
   }
+
+  /// Exports [photos] as new files made the way [settings] says (#4209):
+  /// beside each photo, or in [folder] on [folderSerial]. The photos are not
+  /// touched. One photo is exported before this returns, and the answer names
+  /// the new file; several run as one job on the Quark, and the answer names
+  /// the job, whose progress the Jobs list shows.
+  ///
+  /// api: POST /api/v0/photos/export
+  static Future<PhotoExportOutcome> exportPhotos(
+    List<({String serial, String relPath})> photos,
+    PhotoExportSettings settings, {
+    String? folder,
+    String folderSerial = '',
+  }) async {
+    final uri = apiBaseUri.resolve('/api/v0/photos/export');
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'photos': [
+          for (final photo in photos)
+            {'serial': photo.serial, 'relPath': photo.relPath},
+        ],
+        'options': _photoExportOptions(settings),
+        if (folder != null)
+          'folder': {'serial': folderSerial, 'relPath': folder},
+      }),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to export photos');
+    }
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return (
+      relPath: json['relPath'] as String?,
+      jobId: (json['jobId'] as num?)?.toInt(),
+    );
+  }
+
+  /// Saves the photo at [relPath], made the way [settings] says, to this
+  /// device as `<name> (export).<ext>` (#4209). Nothing is written on the
+  /// Quark. Returns where it was saved, or null when the save was canceled.
+  ///
+  /// api: GET /api/v0/photos/export
+  static Future<String?> savePhotoExport(
+    String relPath,
+    PhotoExportSettings settings, {
+    String? serial,
+  }) async {
+    final uri = apiBaseUri
+        .resolve('/api/v0/photos/export')
+        .replace(
+          queryParameters: {
+            'relPath': relPath,
+            'serial': serial?.trim() ?? '',
+            for (final MapEntry(:key, :value) in _photoExportOptions(
+              settings,
+            ).entries)
+              key: '$value',
+          },
+        );
+    final base = relPath.split('/').last;
+    final dot = base.lastIndexOf('.');
+    final fileName =
+        '${dot > 0 ? base.substring(0, dot) : base} (export).'
+        '${settings.format == PhotoExportFormat.png ? 'png' : 'jpg'}';
+    if (kIsWeb) {
+      // A download-token link only reaches the download routes, so the
+      // export comes through here, the size it was asked to be.
+      final response = await instance.authenticatedGet(uri);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(response.statusCode, 'Failed to export $relPath');
+      }
+      return web_download.saveBytesForDownload(response.bodyBytes, fileName);
+    }
+    return _saveThroughDialog(uri, fileName: fileName, fallbackPath: relPath);
+  }
+
+  /// The export options [settings] names, as the export API takes them.
+  static Map<String, Object> _photoExportOptions(
+    PhotoExportSettings settings,
+  ) => {
+    'format': settings.format.wire,
+    'longEdge': settings.longEdge,
+    if (settings.format.isLossy) 'quality': settings.quality,
+    'metadata': settings.metadata.wire,
+  };
 
   /// Duplicates a photo on the server. Returns the relative path of the new
   /// file (e.g. "photos/IMG_001_copy.jpg").

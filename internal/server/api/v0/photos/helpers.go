@@ -1,5 +1,7 @@
 package v0_photos
 
+// cspell:ignore photoexportutil
+
 import (
 	"errors"
 	"log/slog"
@@ -10,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
+	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -91,4 +94,27 @@ func privateStatus(until time.Time) privateStatusResponse {
 	}
 	until = until.UTC()
 	return privateStatusResponse{Unlocked: true, ExpiresAt: &until}
+}
+
+// photoExportError maps a photoexportutil error onto its status.
+func photoExportError(err error) *serverutil.Response {
+	switch {
+	case errors.Is(err, photoexportutil.ErrInvalidOptions), errors.Is(err, photoexportutil.ErrNothingToExport),
+		errors.Is(err, photoexportutil.ErrTooManyPhotos):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, photoexportutil.ErrDestinationForbidden):
+		return serverutil.Forbidden(err)
+	case errors.Is(err, photoexportutil.ErrPhotoNotFound):
+		return serverutil.NotFound(errNoAccess)
+	case errors.Is(err, photoexportutil.ErrFolderNotFound):
+		return serverutil.NotFound(photoexportutil.ErrFolderNotFound)
+	case errors.Is(err, photoexportutil.ErrNoFreeName):
+		return serverutil.Conflict(err)
+	case errors.Is(err, photoexportutil.ErrNotAnImage):
+		return serverutil.NewResponse().WithStatusCode(http.StatusUnsupportedMediaType).WithError(photoexportutil.ErrNotAnImage)
+	case errors.Is(err, photoexportutil.ErrFormatUnavailable):
+		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(photoexportutil.ErrFormatUnavailable)
+	default:
+		return serverutil.InternalServerError(err)
+	}
 }

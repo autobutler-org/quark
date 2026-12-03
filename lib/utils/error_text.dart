@@ -556,6 +556,25 @@ abstract final class Errors {
     _ => null,
   };
 
+  /// A photo export the Quark refused (#4209): a 415 is a photo it cannot
+  /// read, which gets [cantReadPhotoToExport], and a 403 a folder the
+  /// person cannot add to. [count] is how many photos were being exported.
+  static String photoExport(Object? error, {required int count}) =>
+      switch (error) {
+        ApiException(statusCode: 415) => cantReadPhotoToExport,
+        ApiException(statusCode: 403) => cantSaveInFolder,
+        _ => message(
+          error,
+          count == 1 ? 'export the photo' : 'export the photos',
+        ),
+      };
+
+  /// The Quark has no decoder for the photo, or it is over the size a
+  /// decode admits (#4209).
+  static const String cantReadPhotoToExport =
+      "The Quark can't read this photo to export it. HEIC, RAW and very "
+      "large photos can't be exported yet.";
+
   /// A conversion that could not be started. A 422 names its cause, or gets
   /// [unreadableVideo] when it names none; a 403 gets [cantSaveInFolder] and
   /// a 500 [transcodeNotQueued].

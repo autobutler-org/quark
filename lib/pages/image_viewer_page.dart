@@ -40,6 +40,7 @@ import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
 import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
+import 'package:quark/widgets/photos/export/photo_export_sheet.dart';
 import 'package:quark/utils/quark_widget_items.dart';
 import 'package:quark/utils/thumbnail_version.dart';
 
@@ -974,6 +975,18 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     );
   }
 
+  /// Exports the photo showing as a new file of a chosen size, format,
+  /// quality and metadata (#4209). The photo itself is not touched.
+  Future<void> _export() async {
+    final relPath = _currentRelPath;
+    if (relPath == null) return;
+    final exported = await exportPhotosWithSheet(context, [
+      (serial: _currentSerial ?? '', relPath: relPath),
+    ]);
+    // A new file beside the photo belongs in the grid the viewer returns to.
+    if (exported) _listChanged = true;
+  }
+
   Future<void> _addToAlbum() async {
     final relPath = _currentRelPath;
     if (relPath == null) return;
@@ -1226,6 +1239,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               onSelected: () => _download(otherFormat: true),
             )
           : null,
+      onExport: _currentRelPath == null || _currentVideo != null
+          ? null
+          : _export,
       onDownloadOriginal: isEdited ? _downloadOriginal : null,
       onRevertToOriginal: isEdited ? _revertToOriginal : null,
       onExportClip: isLive ? _exportClip : null,
