@@ -46,6 +46,7 @@ class LivePhotoController extends ChangeNotifier {
   LiveMotionStatus _status = LiveMotionStatus.none;
   bool _playing = false;
   bool _hintPending = false;
+  bool _muted = false;
   bool _disposed = false;
 
   // Bumped by every play and stop, so a play that was still seeking when the
@@ -88,8 +89,21 @@ class LivePhotoController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Plays the whole motion once, with its sound.
-  Future<void> play() => _playFrom((_) => Duration.zero, volume: 1);
+  /// Whether [play] runs silent. A mute toggle sets it; [playHint] stays
+  /// silent either way.
+  bool get muted => _muted;
+
+  /// Plays the whole motion once. Sound is on unless [setMuted] said otherwise.
+  Future<void> play() =>
+      _playFrom((_) => Duration.zero, volume: _muted ? 0 : 1);
+
+  /// Turns the motion's sound off or on. A motion that is playing changes
+  /// immediately.
+  void setMuted(bool muted) {
+    _muted = muted;
+    if (_playing) unawaited(_player?.setVolume(muted ? 0 : 1));
+    notifyListeners();
+  }
 
   /// Plays the last [ImageViewerConfig.liveHintLength] of the motion once,
   /// muted, ending on the still.

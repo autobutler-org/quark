@@ -924,3 +924,32 @@ to its whole photo library allowed.
 - A device is an app install or a browser profile, named by its kind ("iPhone or iPad", "Web browser"). Two
   phones of one kind read alike; a private browser window is a new device each time.
 
+### JN-PH-035: Play, mute and export a photo's paired clip
+
+**Preconditions:** Quark photos are visible (JN-PH-001), and a HEIC or JPEG photo has a short clip beside it in the
+same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
+
+**Steps:**
+
+1. Open the photo in the image viewer.
+2. Tap **Play clip** in the photo's bottom left corner, or press and hold the photo.
+3. Tap **Mute**, then **Unmute**.
+4. Tap **Stop clip**, or lift the finger.
+5. Open More options, choose **Export clip…**, open a folder and tap **Save here**.
+
+**Expected result:**
+
+- The clip plays in place of the still and repeats until it is stopped, when the still comes back. **Play clip** is
+  dimmed until the clip has loaded.
+- **Mute** turns the clip's sound off at once and stays as it was set for the next photos, until the viewer closes.
+- After step 5 a copy of the clip is in the chosen folder under the clip's own name, numbered when that name is
+  taken (`IMG_0001_(1).MOV`), and the viewer says "Clip saved as" with the name. The photo and its clip are as they
+  were.
+
+**Notes:**
+
+- A photo with no clip beside it has no buttons and no **Export clip…**.
+- The folder is on the drive the photo is on. A folder the account can't add files to is refused, and the viewer
+  says the clip could not be exported.
+- Choosing a different frame of the clip as the still is #4159, and video held inside a single photo file is #3502;
+  neither is here. Nothing exports the clip as an animated image yet.

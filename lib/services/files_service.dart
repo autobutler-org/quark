@@ -1377,6 +1377,33 @@ class FilesService with AuthenticatedService {
     return data['relPath'] as String;
   }
 
+  /// Copies the short clip paired with the photo at [relPath] into [destDir],
+  /// a folder on the same drive, and returns the copy's relative path. The
+  /// photo and its clip are left as they are.
+  ///
+  /// api: POST /api/v0/photos/export-clip
+  static Future<String> exportPhotoClip(
+    String relPath, {
+    required String destDir,
+    String? serial,
+  }) async {
+    final uri = apiBaseUri.resolve('/api/v0/photos/export-clip');
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'relPath': relPath,
+        'serial': serial?.trim() ?? '',
+        'destDir': destDir,
+      }),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to export clip');
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return data['relPath'] as String;
+  }
+
   /// Asks the Quark for a token that authenticates one download of the file
   /// [downloadQuery] names, so the browser can fetch it with a plain link.
   ///

@@ -3250,6 +3250,25 @@ definitions:
       relPath:
         type: string
     type: object
+  v0_photos.exportClipRequest:
+    properties:
+      destDir:
+        description: |-
+          DestDir is the folder on the same device the clip is copied into; empty
+          or "/" is the top of the device.
+        type: string
+      relPath:
+        type: string
+      serial:
+        type: string
+    required:
+    - relPath
+    type: object
+  v0_photos.exportClipResponse:
+    properties:
+      relPath:
+        type: string
+    type: object
   v0_photos.knownHashesRequest:
     properties:
       hashes:
@@ -11162,6 +11181,49 @@ paths:
       security:
       - BearerAuth: []
       summary: Revert a photo to its original
+      tags:
+      - photos
+  /photos/export-clip:
+    post:
+      consumes:
+      - application/json
+      description: Copies the short companion clip stored beside a photo into a folder
+        on the same device, under the clip's own name, numbered when that name is
+        taken. The photo and its clip are left as they are. Needs read access on the
+        photo and its clip and write access on the folder; the caller owns the copy.
+      parameters:
+      - description: Export request
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_photos.exportClipRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_photos.exportClipResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Export a paired photo's clip
       tags:
       - photos
   /photos/favorite:

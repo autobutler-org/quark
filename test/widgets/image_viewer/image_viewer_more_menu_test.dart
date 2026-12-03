@@ -11,6 +11,7 @@ void main() {
     String? relPath = 'Photos/beach.jpg',
     String? copyUnavailableReason,
     VoidCallback? onDownloadAsJpeg,
+    VoidCallback? onExportClip,
   }) => ImageViewerMoreMenu(
     includeBarActions: false,
     relPath: relPath,
@@ -25,6 +26,7 @@ void main() {
     onShare: () {},
     onDelete: () {},
     onDownloadAsJpeg: onDownloadAsJpeg,
+    onExportClip: onExportClip,
   );
 
   QuarkMenuEntry entryOf(ImageViewerMoreMenu m, String id) =>
@@ -105,6 +107,27 @@ void main() {
     expect(
       m.entries.where(
         (e) => e.key == const ValueKey('image_viewer_more_download_jpeg'),
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a photo paired with a clip offers Export clip (#3571)', () {
+    final events = <String>[];
+    final m = menu(events: events, onExportClip: () => events.add('export'));
+
+    final export = entryOf(m, 'export_clip');
+    expect(export.label, 'Export clip…');
+    export.onSelected!();
+    expect(events, ['export']);
+  });
+
+  test('a photo with no clip has no Export clip', () {
+    final m = menu(events: <String>[]);
+
+    expect(
+      m.entries.where(
+        (e) => e.key == const ValueKey('image_viewer_more_export_clip'),
       ),
       isEmpty,
     );

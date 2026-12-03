@@ -17,6 +17,7 @@ func (r *router) Routes() []*serverutil.Route {
 		copyPhotoRoute,
 		savePhotoEditRoute,
 		revertPhotoEditRoute,
+		exportClipRoute,
 		listDuplicatesRoute,
 		knownHashesRoute,
 		listBackupDevicesRoute,
@@ -65,6 +66,18 @@ type savePhotoEditResponse struct {
 type revertPhotoEditRequest struct {
 	RelPath string `json:"relPath" binding:"required"`
 	Serial  string `json:"serial"`
+}
+
+type exportClipRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
+	// DestDir is the folder on the same device the clip is copied into; empty
+	// or "/" is the top of the device.
+	DestDir string `json:"destDir"`
+}
+
+type exportClipResponse struct {
+	RelPath string `json:"relPath"`
 }
 
 type rotatePhotoRequest struct {

@@ -2258,6 +2258,42 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'PhotoClipControls',
+    group: 'Photos',
+    build: (context, log) => Container(
+      width: 320,
+      height: 120,
+      color: const Color(0xFF7C8AA0),
+      alignment: Alignment.center,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          // Stopped with sound, playing muted, and a clip still loading.
+          PhotoClipControls(
+            playing: false,
+            muted: false,
+            onPlayToggle: () => log('onPlayToggle'),
+            onMuteToggle: () => log('onMuteToggle'),
+          ),
+          PhotoClipControls(
+            playing: true,
+            muted: true,
+            onPlayToggle: () => log('onPlayToggle'),
+            onMuteToggle: () => log('onMuteToggle'),
+          ),
+          PhotoClipControls(
+            playing: false,
+            muted: false,
+            onPlayToggle: null,
+            onMuteToggle: () => log('onMuteToggle'),
+          ),
+        ],
+      ),
+    ),
+  ),
+
+  GalleryEntry(
     name: 'VideoBadge',
     group: 'Photos',
     build: (context, log) => Container(

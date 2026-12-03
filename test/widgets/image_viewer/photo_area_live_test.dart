@@ -35,8 +35,11 @@ void main() {
             isLive: true,
             liveVideoReady: ready,
             liveUnavailableMessage: unavailable,
+            liveVideoPlaying: false,
+            liveVideoMuted: false,
             onStartLivePlayback: () => starts++,
             onStopLivePlayback: () => stops++,
+            onToggleLiveMute: () {},
           ),
         ),
       ),
@@ -95,7 +98,12 @@ void main() {
     await tester.pump();
 
     expect(starts, 0);
-    expect(find.byType(Tooltip), findsNothing);
+    // The clip buttons carry their own tooltips. The badge does not, until
+    // the motion is known to be unplayable.
+    expect(
+      tester.widget<LiveBadge>(find.byType(LiveBadge)).unavailableMessage,
+      isNull,
+    );
   });
 
   testWidgets('an unplayable motion disables the badge and says why', (
