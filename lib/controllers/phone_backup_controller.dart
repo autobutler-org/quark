@@ -51,7 +51,8 @@ typedef PhoneBackupDevicePicker =
 /// Quark holds, hashes the rest, asks the Quark which hashes it already
 /// knows, and uploads the others with their hash so the Quark verifies each
 /// one. A file enters the ledger only once the Quark has accepted it.
-/// Nothing is ever deleted, on the phone or the Quark.
+/// Nothing is deleted here, on the phone or the Quark; freeing up space on
+/// the phone is PhoneFreeUpController's (#4168).
 ///
 /// [start] runs it when the app opens and each time it returns to the
 /// foreground. Every platform and service call is a constructor parameter,
@@ -437,7 +438,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     final assets = await _listAssets();
     final pending = [
       for (final asset in assets)
-        if (!_isBackedUp(run.ledger, asset)) asset,
+        if (run.ledger.holding(asset) == null) asset,
     ];
     _status = PhoneBackupStatus(
       phase: PhoneBackupPhase.running,
@@ -471,16 +472,6 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           ? PhoneBackupPhase.interrupted
           : PhoneBackupPhase.finished,
     );
-  }
-
-  /// Whether the ledger holds every file of [asset] as it is now. An asset
-  /// edited on the phone has a newer modification date than its entry, so it
-  /// is backed up again.
-  static bool _isBackedUp(PhoneBackupLedger ledger, PhoneBackupAsset asset) {
-    bool holds(String part) =>
-        ledger.entry(asset.id, part)?.modified == asset.modified;
-    return holds(PhoneBackupFile.mainPart) &&
-        (!asset.isLivePhoto || holds(PhoneBackupFile.livePart));
   }
 
   /// Whether [run] should take no more work: the Quark stopped answering,

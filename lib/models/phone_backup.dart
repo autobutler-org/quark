@@ -1,6 +1,6 @@
 /// Models for phone backup (#4162): the settings, one asset in the phone's
-/// photo library, the files it is made of, and the ledger of what the Quark
-/// already holds.
+/// photo library, the files it is made of, the ledger of what the Quark
+/// already holds, and what the phone did when asked to free up space (#4168).
 library;
 
 import 'package:quark/services/upload_chunk_source.dart';
@@ -88,6 +88,7 @@ class PhoneBackupAsset {
     required this.modified,
     required this.created,
     this.isLivePhoto = false,
+    this.isFavorite = false,
   });
 
   /// The library's own id for the asset. Stable across launches.
@@ -101,6 +102,10 @@ class PhoneBackupAsset {
 
   /// Whether the asset is an iOS Live Photo: a still and a short video.
   final bool isLivePhoto;
+
+  /// Whether the asset is a favorite in the phone's own gallery, which
+  /// freeing up space leaves alone unless asked (#4168).
+  final bool isFavorite;
 }
 
 /// One file of an asset, open for hashing and upload.
@@ -162,6 +167,28 @@ class PhoneBackupInICloud extends PhoneBackupOpened {
 class PhoneBackupUnreadable extends PhoneBackupOpened {
   /// Creates the result.
   const PhoneBackupUnreadable();
+}
+
+/// What the phone did when asked to remove photos from its library (#4168).
+sealed class PhoneFreeUpDeletion {
+  const PhoneFreeUpDeletion();
+}
+
+/// The phone removed [ids], into its own recently deleted items. Empty when
+/// the person said no to the phone's prompt.
+class PhoneFreeUpDeleted extends PhoneFreeUpDeletion {
+  /// Creates the result.
+  const PhoneFreeUpDeleted(this.ids);
+
+  /// The assets the phone removed.
+  final List<String> ids;
+}
+
+/// The phone has no trash to move photos into (Android 10 and earlier), so
+/// nothing was removed.
+class PhoneFreeUpUnsupported extends PhoneFreeUpDeletion {
+  /// Creates the result.
+  const PhoneFreeUpUnsupported();
 }
 
 /// One file the Quark is known to hold, as the ledger records it.

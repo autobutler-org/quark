@@ -30,6 +30,14 @@ abstract final class PhoneBackupConfig {
   /// How many files in a row may fail to reach the Quark before the run
   /// stops and waits for the next one.
   static const int maxConsecutiveUnreachable = 3;
+
+  /// How old a photo has to be, from when it was taken, for "Older than 30
+  /// days" to offer it when freeing up space (#4168).
+  static const Duration freeUpMinAge = Duration(days: 30);
+
+  /// How many photos one deletion prompt asks the phone about. Android hands
+  /// the whole list to the system in one message, which has a size limit.
+  static const int freeUpBatchSize = 2000;
 }
 
 /// Every sentence phone backup shows that is not an error (#4162). Error
@@ -41,8 +49,8 @@ abstract final class PhoneBackupText {
   /// What the section says backup does.
   static const String description =
       'Every photo and video on this phone is copied to your Quark while '
-      'the app is open. Nothing is ever deleted from this phone or your '
-      'Quark.';
+      'the app is open. Nothing is deleted from this phone unless you free '
+      'up space, and nothing is ever deleted from your Quark.';
 
   /// The switch.
   static const String enable = 'Back up this phone';
@@ -81,6 +89,67 @@ abstract final class PhoneBackupText {
   static const String noAccess =
       "Quark isn't allowed to see your photos. Allow it in this phone's "
       'settings to back them up.';
+
+  /// The row that opens freeing up space, and the dialog's title.
+  static const String freeUp = 'Free up space on this phone';
+
+  /// Under the [freeUp] row.
+  static const String freeUpDetail =
+      'Remove photos and videos your Quark already holds from this phone.';
+
+  /// The scope choice for items taken more than 30 days ago.
+  static const String freeUpOlder = 'Older than 30 days';
+
+  /// The scope choice for everything backed up.
+  static const String freeUpEverything = 'Everything backed up';
+
+  /// The favorites switch.
+  static const String freeUpFavorites = 'Include favorites';
+
+  /// Under the favorites switch.
+  static const String freeUpFavoritesDetail =
+      'Photos you marked as favorites on this phone stay unless this is on.';
+
+  /// Shown while the phone's library is read.
+  static const String freeUpChecking = 'Checking what your Quark holds';
+
+  /// Shown when nothing in the chosen scope can be removed.
+  static const String freeUpNothing =
+      'Nothing to remove. Only photos and videos backed up from this phone '
+      'and still on your Quark can be removed.';
+
+  /// The button that deletes.
+  static const String freeUpDelete = 'Delete from this phone';
+
+  /// The one confirmation: [count] items taking [size].
+  static String freeUpConfirm(int count, String size) =>
+      'Delete ${items(count)} ($size) from this phone? They stay on your '
+      'Quark. The phone keeps them in its recently deleted items for 30 '
+      'days.';
+
+  /// Shown when the phone has no trash (Android 10 and earlier).
+  static const String freeUpUnsupported =
+      'This phone has no trash to move photos into, so Quark leaves them '
+      'where they are. Freeing up space needs Android 11 or later.';
+
+  /// Shown when the person said no to the phone's own prompt.
+  static const String freeUpCanceled = 'Nothing was deleted.';
+
+  /// Shown when the Quark did not confirm holding any of them just now.
+  static const String freeUpUnconfirmed =
+      "Your Quark couldn't confirm it still holds these, so nothing was "
+      'deleted.';
+
+  /// What was removed: [count] items taking [size].
+  static String freeUpDone(int count, String size) =>
+      'Removed ${items(count)} ($size) from this phone. The space comes back '
+      "once they leave the phone's recently deleted items, or right away if "
+      'you empty them there.';
+
+  /// "1 photo or video" or "1,240 photos and videos".
+  static String items(int count) => count == 1
+      ? '1 photo or video'
+      : '${PhoneBackupText.count(count)} photos and videos';
 
   /// The Photos status line for [status], or null when there is nothing to
   /// say. [now] is the time to measure "just now" from.

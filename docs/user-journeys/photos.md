@@ -840,7 +840,7 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
 - Closing the app or losing the connection in the middle of a file leaves it for the next run, which carries on
   from where the Quark has it. The line then says "Phone backup will carry on when your Quark is back in reach".
 - On iOS, a photo whose original is only in iCloud is skipped and counted: "12 waiting on iCloud".
-- Nothing is ever deleted, on the phone or the Quark.
+- Nothing is deleted, on the phone or the Quark. Removing phone copies is JN-PH-034, and only on request.
 
 **Notes:**
 
@@ -882,3 +882,45 @@ the picture (Pixel "Motion", Samsung "Motion photo"), uploaded as it came off th
 - A Live Photo with its video in a second file beside it (`IMG_1.HEIC` and `IMG_1.MOV`) works as before, and its
   companion video is the one played.
 - The video plays as it is stored. Nothing is converted, so a browser without the video's codec says so instead.
+
+### JN-PH-034: Free up space on this phone
+
+**Preconditions:** JN-PH-032 has backed up photos and videos from this phone, Demo mode off. iOS, or Android 11
+or later.
+
+**Steps:**
+
+1. Open Settings > General > Phone backup and tap **Free up space on this phone**.
+2. Leave **Older than 30 days** chosen, then switch to **Everything backed up**.
+3. Turn on **Include favorites**, then off again.
+4. Tap **Delete from this phone**.
+5. Say no to the phone's own prompt, then tap **Delete from this phone** again and allow it.
+
+**Expected result:**
+
+- Step 1 checks the phone against what it backed up and offers only photos and videos backed up from this phone
+  and unchanged since. A photo edited after its backup, or one never backed up, is not offered.
+- The dialog names the count and size of what is offered: "Delete 1,240 photos and videos (8.2 GB) from this
+  phone? They stay on your Quark. The phone keeps them in its recently deleted items for 30 days."
+- **Older than 30 days**, the default, offers only items taken more than 30 days ago. **Everything backed up**
+  offers them all.
+- Favorites on the phone are left out until **Include favorites** is on.
+- Step 4 first asks the Quark again, by each file's SHA-256, whether it still holds it. Anything it no longer
+  confirms is left on the phone. When none is confirmed, or the Quark cannot be reached, nothing is deleted and the
+  dialog says so.
+- Then the phone asks in its own words (iOS) or asks to move the items to its trash (Android). Saying no deletes
+  nothing and the dialog says "Nothing was deleted."
+- Allowing it removes them, and the dialog reports what the phone actually removed: "Removed 1,238 photos and
+  videos (8.1 GB) from this phone." It names the count and size only afterwards, never as a promise.
+- The removed items are in the phone's Recently Deleted (iOS) or trash (Android) for 30 days and can be restored
+  there. They stay in `Phone backup/<phone name>/` on the Quark.
+
+**Notes:**
+
+- Nothing is ever matched by name or date: only the SHA-256 the phone recorded when the Quark accepted the file.
+- A Live Photo is removed only when the Quark holds both its still and its video.
+- Items in the iPhone's Hidden album are never backed up, so they are never offered.
+- Android 10 and earlier have no trash, so the dialog says freeing up space needs Android 11 or later and deletes
+  nothing.
+- On iOS with iCloud Photos on, the phone's prompt says the items leave iCloud too. They stay on the Quark either
+  way.

@@ -1,11 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/controllers/phone_free_up_controller.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/upload_session_record.dart';
 import 'package:quark/widgets/settings/phone_backup_section.dart';
+import 'package:quark/widgets/settings/phone_free_up_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../support/tap_target_guidelines.dart' show setViewport;
@@ -28,6 +30,7 @@ void main() {
   final wifiOnly = find.byKey(
     const ValueKey('settings_phone_backup_wifi_only'),
   );
+  final freeUp = find.byKey(const ValueKey('settings_phone_backup_free_up'));
   final changeAccess = find.byKey(
     const ValueKey('settings_phone_backup_change_access'),
   );
@@ -80,6 +83,15 @@ void main() {
                 child: PhoneBackupSection(
                   controller: controller,
                   pickDevice: (_, initial, _) async => initial,
+                  freeUpDialog: () => PhoneFreeUpDialog(
+                    controller: PhoneFreeUpController(
+                      listAssets: () async => const [],
+                      openLedger: (_) async => InMemoryPhoneBackupLedger(),
+                      knownHashes: (_) async => const {},
+                      deleteAssets: (_) async => const PhoneFreeUpDeleted([]),
+                      account: () => (key: 'quark-ada', home: '/users/ada'),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -125,6 +137,21 @@ void main() {
     expect(tester.widget<TextField>(name).controller!.text, 'Pixel 8');
     expect(isOn(tester, wifiOnly), isTrue);
     expect(find.text(PhoneBackupText.limitedAccess), findsNothing);
+  });
+
+  testBothViewports('the free up space row opens its dialog', (tester) async {
+    expect(freeUp, findsNothing, reason: 'hidden while backup is off');
+    await tester.tap(
+      find.descendant(of: enabled, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(freeUp);
+    await tester.tap(freeUp);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PhoneFreeUpDialog), findsOneWidget);
+    expect(find.text(PhoneBackupText.freeUpNothing), findsOneWidget);
   });
 
   testBothViewports('says so when the phone allows only some photos', (
