@@ -444,7 +444,31 @@ class StorageService with AuthenticatedService {
     ),
   );
 
-  /// Posts a vault or chat restore to `snapshot-backup/<route>` with the auth
+  /// Restores every account's albums, favorites and settings from the
+  /// snapshot backup on [deviceSerial] (#4214), re-confirmed with the admin's
+  /// login [password] as [restoreSnapshotVault] is. The Quark restores only
+  /// when no account has an album or a favorite yet, and matches accounts by
+  /// username. A 4xx whose body carries `error` is a [MessageException]; a
+  /// 5xx stays an [ApiException].
+  ///
+  /// [run] is the backup to restore from; null is the newest complete one.
+  ///
+  /// api: POST /api/v0/storage/devices/snapshot-backup/restore-library
+  static Future<LibraryRestoreResult> restoreSnapshotLibrary({
+    required String deviceSerial,
+    required String password,
+    String? run,
+  }) async => LibraryRestoreResult.fromJson(
+    await _restoreFromBackup(
+      'restore-library',
+      'restore albums and favorites',
+      deviceSerial: deviceSerial,
+      password: password,
+      run: run,
+    ),
+  );
+
+  /// Posts a vault, chat or library restore to `snapshot-backup/<route>` with the auth
   /// key of [password], and answers the Quark's JSON. [context] names the
   /// action for the errors [_throwUnlessRunOk] raises.
   ///
@@ -881,6 +905,49 @@ class ChatRestoreResult {
   final List<String> unmatchedUsers;
 
   /// The run the chat came from. Null when the Quark did not say.
+  final String? run;
+}
+
+/// What `POST /storage/devices/snapshot-backup/restore-library` restored.
+///
+/// Counts and the name list default to empty when the Quark omits them.
+class LibraryRestoreResult {
+  /// Creates a result. An omitted list is empty and omitted counts are zero.
+  const LibraryRestoreResult({
+    this.albums = 0,
+    this.favorites = 0,
+    this.unattachedDriveItems = 0,
+    this.unmatchedUsers = const [],
+    this.run,
+  });
+
+  /// Parses the restore answer. A missing field is zero or an empty list.
+  factory LibraryRestoreResult.fromJson(Map<String, dynamic> json) {
+    return LibraryRestoreResult(
+      run: _nonEmpty(json['run']),
+      albums: (json['albums'] as num?)?.toInt() ?? 0,
+      favorites: (json['favorites'] as num?)?.toInt() ?? 0,
+      unattachedDriveItems:
+          (json['unattachedDriveItems'] as num?)?.toInt() ?? 0,
+      unmatchedUsers: _names(json['unmatchedUsers']),
+    );
+  }
+
+  /// How many albums people made came back. Favorites albums are not counted.
+  final int albums;
+
+  /// How many favorites came back.
+  final int favorites;
+
+  /// How many favorites and album photos are on a drive that is not plugged
+  /// in. They were kept, and show again once the drive is back.
+  final int unattachedDriveItems;
+
+  /// Usernames in the backup with no account here, sorted. Their albums,
+  /// favorites and settings were not restored.
+  final List<String> unmatchedUsers;
+
+  /// The run the library came from. Null when the Quark did not say.
   final String? run;
 }
 

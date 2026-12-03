@@ -57,9 +57,9 @@ var (
 // vaultutil.MaxItemRequestBytes, and the ciphertext travels in it as base64.
 const maxRestoredCiphertextBytes = vaultutil.MaxItemRequestBytes
 
-// vaultBackup is the per-account vault's ciphertext backup,
+// vaultBackup is the per-account vault's table backup,
 // vault_items_backup.db.
-var vaultBackup = ciphertextBackup{
+var vaultBackup = tableBackup{
 	filename:   backupVaultFilename,
 	feature:    "Vault backup",
 	ddl:        db.VaultItemsBackupSchemaDDL,

@@ -423,8 +423,9 @@ Every query lives in `sql/queries/*.sql` and reaches Go as generated code in `in
   cannot accept (FTS5 `MATCH`, `rank` and `snippet()` in `internal/db/content_search.go`, beside the
   PostgreSQL statement for the same search), DDL and
   statements built from `sqlite_master` at runtime (`internal/db/reset.go`), and writes to a database
-  outside the migration set (the chat and vault backup files in `pkg/backup/ciphertext_backup.go`, whose
-  schemas are `internal/db/chat_backup_schema.go` and `internal/db/vault_items_backup_schema.go`).
+  outside the migration set (the chat, vault and library backup files in `pkg/backup/table_backup.go`, whose
+  schemas are `internal/db/chat_backup_schema.go`, `internal/db/vault_items_backup_schema.go` and
+  `internal/db/library_backup_schema.go`).
 - **Raw SQL that only SQLite accepts sits behind `db.RequireSQLite`.** The main database may be PostgreSQL, and
   such a statement sent there fails with an error that tells nobody what is wrong. The guard returns a
   `*db.UnsupportedError` naming the feature and the issue that tracks it, which every handler answers as

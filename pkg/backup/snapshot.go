@@ -16,7 +16,7 @@ import (
 
 // SnapshotBackup copies every source onto target as a new run: a folder
 // under backups/ named after the minute it started, holding one folder per
-// source drive, the chat and vault exports, and the manifest (#4032). The run
+// source drive, the chat, vault and library exports, and the manifest (#4032). The run
 // is written under backups/.<run>.partial/ and renamed once it is complete,
 // so nothing that reads runs ever sees half of one, and a run that fails or
 // is canceled removes its partial folder. A file unchanged since its drive's
@@ -252,12 +252,12 @@ func writeRun(
 		}
 	}
 
-	// Phase 3: the chat and vault exports. They are ciphertext and need no
-	// password, so every snapshot of a SQLite-backed Quark carries both. On
+	// Phase 3: the chat, vault and library exports. None needs a password, so
+	// every snapshot of a SQLite-backed Quark carries all three. On
 	// PostgreSQL the database's own backups carry them, and the run is the
 	// files and the manifest.
 	if params.LiveDB != nil {
-		if err := exportCiphertextTo(ctx, params, target, partial); err != nil {
+		if err := exportTablesTo(ctx, params, target, partial); err != nil {
 			return time.Time{}, err
 		}
 	}
@@ -357,10 +357,10 @@ func scanTree(ctx context.Context, fsys vfs.VFS, linked func(vfs.FileInfo) bool)
 	return
 }
 
-// exportCiphertextTo writes the chat and vault exports into dir on the
+// exportTablesTo writes the chat, vault and library exports into dir on the
 // target, each bound to this Quark by a MAC beside it (#4010). On PostgreSQL
-// it writes neither: the database's own backups carry both.
-func exportCiphertextTo(ctx context.Context, params SnapshotBackupParams, target vfs.VFS, dir string) error {
+// it writes none: the database's own backups carry them.
+func exportTablesTo(ctx context.Context, params SnapshotBackupParams, target vfs.VFS, dir string) error {
 	if db.BackendOf(params.LiveDB) == db.Postgres {
 		return nil
 	}
@@ -375,7 +375,7 @@ func exportCiphertextTo(ctx context.Context, params SnapshotBackupParams, target
 			return err
 		}
 	}
-	for _, b := range ciphertextBackups {
+	for _, b := range tableBackups {
 		if _, err := b.export(ctx, params.LiveDB, hostPath, key); err != nil {
 			return fmt.Errorf("export %s: %w", b.filename, err)
 		}
@@ -383,8 +383,8 @@ func exportCiphertextTo(ctx context.Context, params SnapshotBackupParams, target
 	return nil
 }
 
-// hostDir is the host directory of dir on fsys. SQLite writes the chat and
-// vault exports and can only open them by a host path, so they are the one
+// hostDir is the host directory of dir on fsys. SQLite writes the chat, vault
+// and library exports and can only open them by a host path, so they are the one
 // reason a backup drive's host directory is asked for.
 func hostDir(ctx context.Context, fsys vfs.VFS, dir string) (string, error) {
 	hp, ok := fsys.(vfs.HostPather)

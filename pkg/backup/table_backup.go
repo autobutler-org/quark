@@ -26,11 +26,13 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// ciphertextBackup is one SQLite file a snapshot writes beside the files: a
-// copy of live tables whose secrets are ciphertext the Quark cannot open, so
-// it asks for no password and is as private as the database it came from.
-// The chat (#2428) and the vault (#3460) are the two.
-type ciphertextBackup struct {
+// tableBackup is one SQLite file a snapshot writes beside the files: a copy
+// of live tables, which asks for no password. The chat (#2428), the vault
+// (#3460) and the library (#4214) are the three. The chat's and the vault's
+// secrets are ciphertext the Quark cannot open, so those two are as private as
+// the database they came from. The library's rows name albums and photos in
+// the clear, as the files beside them on the drive already do.
+type tableBackup struct {
 	// filename is the file's name in the backup directory. Without ".db" it is
 	// also the name the file is attached under, which directory and steps
 	// spell out.
@@ -44,7 +46,7 @@ type ciphertextBackup struct {
 	// errVersion is what a restore answers a file of another version with.
 	errVersion error
 	// errRole is what a restore from a drive without the snapshot-backup
-	// role is answered with ([ciphertextBackup.fromDrive]).
+	// role is answered with ([tableBackup.fromDrive]).
 	errRole error
 	// directory copies the names behind every account (or group) id the rows
 	// mention, never a hash, so a restore can find the same account on a
@@ -87,30 +89,31 @@ type restoredAccount struct {
 }
 
 // restoreStep is one statement of a restore. name keys the rows it changed in
-// [ciphertextBackup.restore]'s result.
+// [tableBackup.restore]'s result.
 type restoreStep struct{ name, statement string }
 
-// ciphertextBackups is every ciphertext backup a snapshot writes.
-var ciphertextBackups = []ciphertextBackup{chatBackup, vaultBackup}
+// tableBackups is every table backup a snapshot writes: chat, vault and
+// library.
+var tableBackups = []tableBackup{chatBackup, vaultBackup, libraryBackup}
 
 // schema is the name the backup file is attached under.
-func (b ciphertextBackup) schema() string {
+func (b tableBackup) schema() string {
 	return strings.TrimSuffix(b.filename, ".db")
 }
 
-// ErrDatabaseBackedUpSeparately is what the chat and vault backups answer on
-// a PostgreSQL-backed Quark. There the chat and the vault are rows in the
+// ErrDatabaseBackedUpSeparately is what the chat, vault and library backups
+// answer on a PostgreSQL-backed Quark. There all three are rows in the
 // operator's database, and the operator's PostgreSQL backups (pg_dump, a
 // managed service's snapshots) carry them; a SQLite copy beside the files
 // would be a second, older copy nobody restores from (#2963).
 var ErrDatabaseBackedUpSeparately = errors.New(
-	"on PostgreSQL the chat and the vault are backed up with the database, by the operator's PostgreSQL backups, not by Quark")
+	"on PostgreSQL the chat, the vault, albums and favorites are backed up with the database, by the operator's PostgreSQL backups, not by Quark")
 
 // require turns away a live database the backup cannot attach a file to. The
 // copy is SQLite's ATTACH DATABASE on the live connection. This check stands
 // in for db.RequireSQLite in front of that SQLite-only SQL: on PostgreSQL the
 // refusal is by design, not a feature still to come.
-func (b ciphertextBackup) require(liveDB *sql.DB) error {
+func (b tableBackup) require(liveDB *sql.DB) error {
 	if db.BackendOf(liveDB) == db.Postgres {
 		return fmt.Errorf("%s: %w", b.feature, ErrDatabaseBackedUpSeparately)
 	}
@@ -124,10 +127,10 @@ func (b ciphertextBackup) require(liveDB *sql.DB) error {
 // temp (#3084).
 //
 // A key binds the file to this Quark: its MAC goes beside it, under
-// [bindingSuffix], and [ciphertextBackup.checkBinding] reads it back (#4010).
+// [bindingSuffix], and [tableBackup.checkBinding] reads it back (#4010).
 // With no key the file is unbound, which no restore from a drive takes, and
 // any binding an earlier export left is removed.
-func (b ciphertextBackup) export(ctx context.Context, liveDB *sql.DB, targetDir string, key []byte) (string, error) {
+func (b tableBackup) export(ctx context.Context, liveDB *sql.DB, targetDir string, key []byte) (string, error) {
 	if err := b.require(liveDB); err != nil {
 		return "", err
 	}
@@ -164,7 +167,7 @@ func (b ciphertextBackup) export(ctx context.Context, liveDB *sql.DB, targetDir 
 	return dbPath, nil
 }
 
-func (b ciphertextBackup) createFile(path string) error {
+func (b tableBackup) createFile(path string) error {
 	backupDB, err := sql.Open("sqlite", db.DSN(path))
 	if err != nil {
 		return err
@@ -190,7 +193,7 @@ func (b ciphertextBackup) createFile(path string) error {
 // (the database is not in WAL mode), and a writer gives up after
 // busy_timeout's five seconds. Copy in id ranges if a history ever takes
 // longer than that to write.
-func (b ciphertextBackup) copyTables(ctx context.Context, liveDB *sql.DB, backupPath string) error {
+func (b tableBackup) copyTables(ctx context.Context, liveDB *sql.DB, backupPath string) error {
 	conn, err := b.attach(ctx, liveDB, backupPath)
 	if err != nil {
 		return err
@@ -227,7 +230,7 @@ func (b ciphertextBackup) copyTables(ctx context.Context, liveDB *sql.DB, backup
 // The backup does not carry accounts, so every account a row names is looked
 // up by username on this Quark through temp.restore_users. A step treats an
 // account that is not here as the live schema treats a deleted one.
-func (b ciphertextBackup) restore(ctx context.Context, liveDB *sql.DB, backupDir string) (map[string]int64, []string, restoreReport, error) {
+func (b tableBackup) restore(ctx context.Context, liveDB *sql.DB, backupDir string) (map[string]int64, []string, restoreReport, error) {
 	if err := b.require(liveDB); err != nil {
 		return nil, nil, restoreReport{}, err
 	}
@@ -322,7 +325,7 @@ func (b ciphertextBackup) restore(ctx context.Context, liveDB *sql.DB, backupDir
 
 // unmatchedUsers lists the backup's accounts that have no account of the same
 // username on this Quark. A handful of names, so reading them is fine.
-func (b ciphertextBackup) unmatchedUsers(ctx context.Context, conn *sql.Conn) ([]string, error) {
+func (b tableBackup) unmatchedUsers(ctx context.Context, conn *sql.Conn) ([]string, error) {
 	usernames, err := queryStrings(ctx, conn, `
 		SELECT username FROM `+b.schema()+`.users
 		WHERE id NOT IN (SELECT backup_id FROM temp.restore_users)
@@ -354,11 +357,11 @@ func queryStrings(ctx context.Context, conn *sql.Conn, query string) ([]string, 
 }
 
 // attach takes a connection of its own out of liveDB and attaches the backup
-// file at path (or file: URI) to it under [ciphertextBackup.schema]. ATTACH
+// file at path (or file: URI) to it under [tableBackup.schema]. ATTACH
 // belongs to one connection, so everything that reads or writes the backup
 // has to run on the connection returned, and the caller ends with
 // [discardConn].
-func (b ciphertextBackup) attach(ctx context.Context, liveDB *sql.DB, path string) (*sql.Conn, error) {
+func (b tableBackup) attach(ctx context.Context, liveDB *sql.DB, path string) (*sql.Conn, error) {
 	conn, err := liveDB.Conn(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("take %s connection: %w", b.filename, err)
@@ -379,7 +382,7 @@ func discardConn(conn *sql.Conn) {
 	_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 }
 
-// bindingSuffix follows a ciphertext backup's file name to name the file
+// bindingSuffix follows a table backup's file name to name the file
 // holding its MAC, the hex of HMAC-SHA256 under [bindingKey] over the file
 // name, a NUL, and the file's bytes. The MAC is what binds the file to the
 // Quark that wrote it (#4010).
@@ -390,10 +393,10 @@ const bindingSuffix = ".mac"
 // username) for any username, so a label there could be asked for.
 const bindingKeyInfo = "quark snapshot backup binding v1"
 
-// bindingKey is the key this Quark MACs its chat and vault backups with,
-// derived from the install's salt secret in queries. The secret lives in the
-// settings table, which no snapshot copies, so a drive's contents cannot
-// produce it.
+// bindingKey is the key this Quark MACs its chat, vault and library backups
+// with, derived from the install's salt secret in queries. The secret lives
+// in the settings table, which no snapshot copies, so a drive's contents
+// cannot produce it.
 func bindingKey(ctx context.Context, queries db.Querier) ([]byte, error) {
 	secret, err := settingsutil.AuthSaltSecretIn(ctx, queries)
 	if err != nil {
@@ -403,7 +406,7 @@ func bindingKey(ctx context.Context, queries db.Querier) ([]byte, error) {
 }
 
 // fileMAC is the binding MAC of the file at path, read as a stream.
-func (b ciphertextBackup) fileMAC(key []byte, path string) ([]byte, error) {
+func (b tableBackup) fileMAC(key []byte, path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -419,7 +422,7 @@ func (b ciphertextBackup) fileMAC(key []byte, path string) ([]byte, error) {
 
 // writeBinding puts the MAC of the file at filePath, under key, in targetDir,
 // through a temp name and a rename. A nil key removes the binding instead.
-func (b ciphertextBackup) writeBinding(key []byte, filePath, targetDir string) error {
+func (b tableBackup) writeBinding(key []byte, filePath, targetDir string) error {
 	macPath := filepath.Join(targetDir, b.filename+bindingSuffix)
 	if key == nil {
 		if err := os.Remove(macPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -445,8 +448,8 @@ func (b ciphertextBackup) writeBinding(key []byte, filePath, targetDir string) e
 	return nil
 }
 
-// ErrBackupNotFromThisQuark reports a chat or vault backup file this Quark did
-// not write, or one changed since (#4010). Its error says which, and that
+// ErrBackupNotFromThisQuark reports a chat, vault or library backup file this
+// Quark did not write, or one changed since (#4010). Its error says which, and that
 // nothing was restored.
 var ErrBackupNotFromThisQuark = errors.New("this Quark did not write this backup file, so nothing was restored")
 
@@ -456,7 +459,7 @@ var ErrBackupNotFromThisQuark = errors.New("this Quark did not write this backup
 // restore reads was written with one, and a new install has never written to
 // any drive, so a record of the drives written to cannot tell a planted file
 // from an old snapshot. A missing file is left to the restore, which names it.
-func (b ciphertextBackup) checkBinding(ctx context.Context, queries db.Querier, backupDir string) error {
+func (b tableBackup) checkBinding(ctx context.Context, queries db.Querier, backupDir string) error {
 	dbPath := filepath.Join(backupDir, b.filename)
 	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -488,13 +491,13 @@ func (b ciphertextBackup) checkBinding(ctx context.Context, queries db.Querier, 
 // fromDrive finds the run a restore of b reads from, on the drive
 // params.DeviceSerial names: the run params.Run names, or the newest complete
 // one. It answers the run and the host folder b's file is in, once the drive
-// has the snapshot-backup role and the file passes [ciphertextBackup.checkBinding].
+// has the snapshot-backup role and the file passes [tableBackup.checkBinding].
 //
 // A drive that is not attached is a *fileutil.NotFoundError, one without the
 // role b.errRole, one with no complete run [ErrNoSnapshot], and a run it does
 // not hold [ErrRunNotFound]. A restore reads only the drive snapshots are
 // written to, never whatever drive holds a file of the right name.
-func (b ciphertextBackup) fromDrive(params RestoreVaultParams) (Run, string, error) {
+func (b tableBackup) fromDrive(params RestoreVaultParams) (Run, string, error) {
 	drive, err := fileutil.FilesVFS(params.Registry, params.DeviceSerial)
 	if err != nil {
 		return Run{}, "", err

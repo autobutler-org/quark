@@ -46,7 +46,7 @@ type JobParams struct {
 // NewHandlerParams configures NewHandler.
 type NewHandlerParams struct {
 	// Database holds the job rows a running backup saves its counts to, and
-	// the chat and vault tables it exports.
+	// the chat, vault and library tables it exports.
 	Database *db.DatabaseSqlc
 	// Storage lists the managed devices to copy from.
 	Storage *storageutil.StorageService

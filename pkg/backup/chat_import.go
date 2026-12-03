@@ -71,7 +71,7 @@ func RestoreChat(params RestoreChatParams) (ChatImportResult, error) {
 
 // chatRestoreSteps is the restore, in the order the live foreign keys need.
 //
-// Raw SQL rather than sqlc, for the reason [ciphertextBackup.copyTables]
+// Raw SQL rather than sqlc, for the reason [tableBackup.copyTables]
 // gives: each statement reads an attached database outside the migration set,
 // and keeps the rows inside SQLite instead of on the Go heap.
 //

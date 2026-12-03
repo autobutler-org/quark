@@ -31,8 +31,8 @@ var chatBackupTables = []string{
 	"chat_attachments",
 }
 
-// chatBackup is the chat's ciphertext backup, chat_backup.db.
-var chatBackup = ciphertextBackup{
+// chatBackup is the chat's table backup, chat_backup.db.
+var chatBackup = tableBackup{
 	filename:   backupChatFilename,
 	feature:    "Chat backup",
 	ddl:        db.ChatBackupSchemaDDL,

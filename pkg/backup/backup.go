@@ -1,6 +1,7 @@
-// Package backup snapshots managed-device files, and the chat and vault tables
-// as the ciphertext they are, onto a target device, keeps the files in sync as
-// they change, and verifies and restores what it wrote.
+// Package backup snapshots managed-device files, the chat and vault tables as
+// the ciphertext they are, and each account's albums, favorites and settings,
+// onto a target device, keeps the files in sync as they change, and verifies
+// and restores what it wrote.
 package backup
 
 import (
@@ -12,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -107,8 +109,8 @@ type ManifestDrive struct {
 }
 
 // Run is one complete snapshot run: a folder under backups/ on the backup
-// drive holding a copy of every source drive, the chat and vault exports, and
-// the manifest. [ListRuns] lists them.
+// drive holding a copy of every source drive, the chat, vault and library
+// exports, and the manifest. [ListRuns] lists them.
 type Run struct {
 	// Folder is the run's folder under backups/, named after the minute it
 	// started in the Quark's local time ("2026-11-07 21.57"), with " (2)"
@@ -209,6 +211,37 @@ type ChatImportResult struct {
 	Run string `json:"run,omitempty"`
 }
 
+// RestoreLibraryParams asks for the library backup a snapshot wrote to a
+// drive. It reads the fields [RestoreVault] does, and Storage.
+type RestoreLibraryParams struct {
+	RestoreVaultParams
+	// Storage names the attached drives, which is how a drive that changed
+	// serial since the run is known again. Nil follows no drive.
+	Storage *storageutil.StorageService
+}
+
+// LibraryImportResult reports what [ImportLibrary] restored.
+type LibraryImportResult struct {
+	// Albums is the albums accounts made themselves. The system Favorites
+	// albums come back too, and are not counted.
+	Albums int `json:"albums"`
+	// AlbumItems is the photos in albums, the Favorites albums included.
+	AlbumItems int `json:"albumItems"`
+	Favorites  int `json:"favorites"`
+	// Settings is the accounts whose settings came back.
+	Settings int `json:"settings"`
+	// UnattachedDriveItems is the favorites and album items that name a drive
+	// which is not attached. They are kept, and show again once the drive is
+	// back. [ImportLibrary] knows no drives and leaves it 0.
+	UnattachedDriveItems int `json:"unattachedDriveItems"`
+	// UnmatchedUsers is the usernames in the backup with no account on this
+	// Quark, sorted. Their albums, favorites and settings were not restored.
+	UnmatchedUsers []string `json:"unmatchedUsers"`
+	// Run is the run [RestoreLibrary] read the library from, a folder under
+	// backups/. [ImportLibrary] leaves it empty.
+	Run string `json:"run,omitempty"`
+}
+
 type SnapshotBackupParams struct {
 	TargetDeviceSerial string
 	Job                *BackupJob
@@ -216,9 +249,9 @@ type SnapshotBackupParams struct {
 	// saves nothing.
 	Save     func(job *BackupJob)
 	EventBus *eventbus.Bus
-	// LiveDB is the live database whose chat and vault tables are exported
-	// beside the files, as ciphertext. Nil, or a PostgreSQL database, skips
-	// both exports.
+	// LiveDB is the live database whose chat, vault and library tables are
+	// exported beside the files. Nil, or a PostgreSQL database, skips the
+	// exports.
 	LiveDB      *sql.DB
 	IOSemaphore *iosemutil.Semaphore // throttles file copies to yield to interactive requests
 	// Queries holds the target's run cache, rewritten after a prune and

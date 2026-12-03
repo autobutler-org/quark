@@ -1,0 +1,420 @@
+package backup
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/pkg/vfs"
+	_ "modernc.org/sqlite"
+)
+
+// addFavoritesAlbums gives every account the empty system Favorites album it
+// starts with.
+func addFavoritesAlbums(t *testing.T, d *sql.DB) {
+	t.Helper()
+	chatExec(t, d, `
+		INSERT INTO photo_albums (name, smart_type, user_id)
+		SELECT 'Favorites', 'favorites', id FROM users
+		WHERE id NOT IN (SELECT user_id FROM photo_albums WHERE smart_type = 'favorites')`)
+}
+
+// seedLibrary fills a fresh database with alice, bob and carol, and a library
+// for the first two. alice has Trips with Japan inside it, photos in both on
+// built-in storage and on the drive USB-OLD, two favorites, and settings. bob
+// has one album and one favorite. carol has only her Favorites album.
+func seedLibrary(t *testing.T, d *sql.DB) {
+	t.Helper()
+	const at = "2026-01-02 03:04:05"
+	addChatUsers(t, d, "alice", "bob", "carol")
+	addFavoritesAlbums(t, d)
+
+	album := func(owner, name string, parent any) {
+		chatExec(t, d, `
+			INSERT INTO photo_albums (name, parent_id, created_at, updated_at, user_id)
+			SELECT ?, (SELECT id FROM photo_albums WHERE name = ?), ?, ?, id FROM users WHERE username = ?`,
+			name, parent, at, at, owner)
+	}
+	item := func(albumName, owner, serial, relPath string) {
+		chatExec(t, d, `
+			INSERT INTO photo_album_items (album_id, device_serial, rel_path, added_at)
+			SELECT a.id, ?, ?, ? FROM photo_albums AS a JOIN users AS u ON u.id = a.user_id
+			WHERE a.name = ? AND u.username = ?`, serial, relPath, at, albumName, owner)
+	}
+	favorite := func(owner, serial, relPath string) {
+		chatExec(t, d, `
+			INSERT INTO photo_favorites (user_id, device_serial, rel_path, created_at)
+			SELECT id, ?, ?, ? FROM users WHERE username = ?`, serial, relPath, at, owner)
+		// As favoritesutil.ToggleFavorite does.
+		item("Favorites", owner, serial, relPath)
+	}
+
+	album("alice", "Trips", nil)
+	album("alice", "Japan", "Trips")
+	item("Trips", "alice", "", "photos/beach.jpg")
+	item("Japan", "alice", "", "photos/kyoto.jpg")
+	item("Japan", "alice", "USB-OLD", "camera/fuji.jpg")
+	favorite("alice", "", "photos/kyoto.jpg")
+	favorite("alice", "USB-OLD", "camera/fuji.jpg")
+	chatExec(t, d, `INSERT INTO user_settings (user_id, settings) SELECT id, '{"themeColor":"#112233"}' FROM users WHERE username = 'alice'`)
+
+	album("bob", "Garden", nil)
+	item("Garden", "bob", "", "photos/rose.jpg")
+	favorite("bob", "", "photos/rose.jpg")
+	chatExec(t, d, `INSERT INTO user_settings (user_id, settings) SELECT id, '{"themeMode":"dark"}' FROM users WHERE username = 'bob'`)
+}
+
+// dumpLibrary reads the library by username and album name, not by id, so two
+// Quarks that numbered their accounts differently dump the same.
+func dumpLibrary(t *testing.T, d *sql.DB) map[string][]string {
+	t.Helper()
+	return map[string][]string{
+		"photo_albums": queryRows(t, d, `
+			SELECT u.username, a.name, p.name, a.smart_type, a.created_at
+			FROM photo_albums AS a JOIN users AS u ON u.id = a.user_id
+			LEFT JOIN photo_albums AS p ON p.id = a.parent_id ORDER BY 1, 2`),
+		"photo_album_items": queryRows(t, d, `
+			SELECT u.username, a.name, i.device_serial, i.rel_path, i.added_at
+			FROM photo_album_items AS i JOIN photo_albums AS a ON a.id = i.album_id
+			JOIN users AS u ON u.id = a.user_id ORDER BY 1, 2, 3, 4`),
+		"photo_favorites": queryRows(t, d, `
+			SELECT u.username, f.device_serial, f.rel_path, f.created_at
+			FROM photo_favorites AS f JOIN users AS u ON u.id = f.user_id ORDER BY 1, 2, 3`),
+		"user_settings": queryRows(t, d, `
+			SELECT u.username, s.settings
+			FROM user_settings AS s JOIN users AS u ON u.id = s.user_id ORDER BY 1`),
+	}
+}
+
+func exportLibrary(t *testing.T, d *sql.DB) string {
+	t.Helper()
+	dir := t.TempDir()
+	if _, err := ExportLibrary(context.Background(), d, dir); err != nil {
+		t.Fatalf("ExportLibrary: %v", err)
+	}
+	return dir
+}
+
+// The issue's acceptance test (#4214): a restore onto an empty Quark brings
+// back albums, sub-albums, items, favorites and settings for the accounts of
+// the same username, whatever ids the new install gave them.
+func TestLibraryBackup_RoundTrip(t *testing.T) {
+	source := dbtest.NewDB(t).Db
+	seedLibrary(t, source)
+	want := dumpLibrary(t, source)
+	dir := exportLibrary(t, source)
+	backupPath := filepath.Join(dir, backupLibraryFilename)
+	sumBefore := fileChecksum(t, backupPath)
+
+	// The new install: the accounts in another order, the Favorites album
+	// each starts with, and a theme bob chose before the restore.
+	live := dbtest.NewDB(t).Db
+	addChatUsers(t, live, "carol", "bob", "alice")
+	addFavoritesAlbums(t, live)
+	chatExec(t, live, `INSERT INTO user_settings (user_id, settings) SELECT id, '{"themeMode":"light"}' FROM users WHERE username = 'bob'`)
+
+	result, err := ImportLibrary(context.Background(), live, dir)
+	if err != nil {
+		t.Fatalf("ImportLibrary: %v", err)
+	}
+	if want := (LibraryImportResult{Albums: 3, AlbumItems: 7, Favorites: 3, Settings: 2}); !reflect.DeepEqual(result, want) {
+		t.Errorf("result = %+v, want %+v", result, want)
+	}
+
+	got := dumpLibrary(t, live)
+	for _, table := range libraryBackupTables {
+		if len(want[table]) == 0 {
+			t.Errorf("%s: the seed left it empty, so the round trip proves nothing about it", table)
+		}
+		if !slices.Equal(got[table], want[table]) {
+			t.Errorf("%s after restore\n got %v\nwant %v", table, got[table], want[table])
+		}
+	}
+	// Japan is still inside Trips, and each account has one Favorites album.
+	assertRows(t, live, `
+		SELECT a.name, p.name FROM photo_albums AS a JOIN photo_albums AS p ON p.id = a.parent_id`, `["Japan" "Trips"]`)
+	assertRows(t, live, `SELECT COUNT(*) FROM photo_albums WHERE smart_type = 'favorites'`, "[3]")
+
+	if fileChecksum(t, backupPath) != sumBefore {
+		t.Error("the restore changed the backup file")
+	}
+}
+
+// An account the backup names that is not here is left out and named. One
+// that is here and not in the backup keeps its settings.
+func TestImportLibrary_FollowsAccountsByName(t *testing.T) {
+	source := dbtest.NewDB(t).Db
+	seedLibrary(t, source)
+	dir := exportLibrary(t, source)
+
+	live := dbtest.NewDB(t).Db
+	addChatUsers(t, live, "dave", "alice")
+	addFavoritesAlbums(t, live)
+	chatExec(t, live, `INSERT INTO user_settings (user_id, settings) SELECT id, '{"themeMode":"dark"}' FROM users WHERE username = 'dave'`)
+
+	result, err := ImportLibrary(context.Background(), live, dir)
+	if err != nil {
+		t.Fatalf("ImportLibrary: %v", err)
+	}
+	if want := (LibraryImportResult{Albums: 2, AlbumItems: 5, Favorites: 2, Settings: 1,
+		UnmatchedUsers: []string{"bob", "carol"}}); !reflect.DeepEqual(result, want) {
+		t.Errorf("result = %+v, want %+v", result, want)
+	}
+	assertRows(t, live, `
+		SELECT DISTINCT u.username FROM photo_albums AS a JOIN users AS u ON u.id = a.user_id`, `["alice"]`)
+	assertRows(t, live, `
+		SELECT u.username, s.settings FROM user_settings AS s JOIN users AS u ON u.id = s.user_id ORDER BY 1`,
+		`["alice" "{\"themeColor\":\"#112233\"}"]`, `["dave" "{\"themeMode\":\"dark\"}"]`)
+}
+
+func TestImportLibrary_RefusesALibraryWithData(t *testing.T) {
+	source := dbtest.NewDB(t).Db
+	seedLibrary(t, source)
+	dir := exportLibrary(t, source)
+
+	cases := map[string]string{
+		"an album of its own": `INSERT INTO photo_albums (name, user_id) VALUES ('Mine', 1)`,
+		"a favorite":          `INSERT INTO photo_favorites (user_id, rel_path) VALUES (1, 'photos/mine.jpg')`,
+	}
+	for name, occupy := range cases {
+		t.Run(name, func(t *testing.T) {
+			live := dbtest.NewDB(t).Db
+			addChatUsers(t, live, "alice", "bob", "carol")
+			addFavoritesAlbums(t, live)
+			chatExec(t, live, occupy)
+			before := dumpLibrary(t, live)
+
+			_, err := ImportLibrary(context.Background(), live, dir)
+			if !errors.Is(err, ErrLibraryNotEmpty) {
+				t.Fatalf("ImportLibrary = %v, want ErrLibraryNotEmpty", err)
+			}
+			if after := dumpLibrary(t, live); !reflect.DeepEqual(after, before) {
+				t.Errorf("a refused restore changed the live library\n got %v\nwant %v", after, before)
+			}
+		})
+	}
+}
+
+func TestImportLibrary_RefusesUnknownVersion(t *testing.T) {
+	source := dbtest.NewDB(t).Db
+	seedLibrary(t, source)
+	dir := exportLibrary(t, source)
+
+	backupDB, err := sql.Open("sqlite", db.DSN(filepath.Join(dir, backupLibraryFilename)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatExec(t, backupDB, fmt.Sprintf(`PRAGMA user_version = %d`, db.LibraryBackupVersion+1))
+	backupDB.Close()
+
+	live := dbtest.NewDB(t).Db
+	addChatUsers(t, live, "alice", "bob", "carol")
+	addFavoritesAlbums(t, live)
+	before := dumpLibrary(t, live)
+
+	if _, err := ImportLibrary(context.Background(), live, dir); !errors.Is(err, ErrLibraryBackupVersion) {
+		t.Fatalf("ImportLibrary = %v, want ErrLibraryBackupVersion", err)
+	}
+	if after := dumpLibrary(t, live); !reflect.DeepEqual(after, before) {
+		t.Errorf("a refused restore changed the live library\n got %v\nwant %v", after, before)
+	}
+}
+
+// ExportLibrary copies with SELECT * and ImportLibrary names the live
+// columns, so both are wrong the day a migration changes a library table and
+// the backup schema does not follow.
+func TestLibraryBackupSchema_MatchesLiveTables(t *testing.T) {
+	live := dbtest.NewDB(t).Db
+	backupDB, err := sql.Open("sqlite", db.DSN(filepath.Join(t.TempDir(), "schema.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backupDB.Close()
+	chatExec(t, backupDB, db.LibraryBackupSchemaDDL)
+
+	for _, table := range libraryBackupTables {
+		query := "SELECT cid, name FROM pragma_table_info('" + table + "') ORDER BY cid"
+		want := queryRows(t, live, query)
+		if len(want) == 0 {
+			t.Errorf("%s is not a live table", table)
+		}
+		if got := queryRows(t, backupDB, query); !slices.Equal(got, want) {
+			t.Errorf("%s columns: backup schema has %v, the migrations have %v;"+
+				" update LibraryBackupSchemaDDL, LibraryBackupVersion and libraryRestoreSteps", table, got, want)
+		}
+	}
+}
+
+// A run writes library_backup.db with its MAC, and the manifest covers both.
+func TestSnapshotBackup_ExportsLibraryWithItsMAC(t *testing.T) {
+	database := dbtest.NewDB(t)
+	seedLibrary(t, database.Db)
+	target := makeTarget(t)
+
+	if err := SnapshotBackup(context.Background(), SnapshotBackupParams{
+		TargetDeviceSerial: "TARGET",
+		Job:                newJob("TARGET"),
+		LiveDB:             database.Db,
+		Queries:            database.Queries,
+	}, nil, target.VFS); err != nil {
+		t.Fatalf("SnapshotBackup: %v", err)
+	}
+
+	dir := runHostDir(t, target)
+	manifest, err := ReadManifest(context.Background(), target, runDir(onlyRun(t, target).Folder))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{backupLibraryFilename, backupLibraryFilename + bindingSuffix} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("the run has no %s: %v", name, err)
+		}
+		if _, ok := manifest.Files[name]; !ok {
+			t.Errorf("the manifest does not cover %s: %v", name, manifest.Files)
+		}
+	}
+	if err := libraryBackup.checkBinding(context.Background(), database.Queries, dir); err != nil {
+		t.Errorf("the MAC beside %s does not bind it to this Quark: %v", backupLibraryFilename, err)
+	}
+
+	live := dbtest.NewDB(t).Db
+	addChatUsers(t, live, "alice", "bob", "carol")
+	result, err := ImportLibrary(context.Background(), live, dir)
+	if err != nil {
+		t.Fatalf("ImportLibrary: %v", err)
+	}
+	if result.Albums != 3 || result.Favorites != 3 {
+		t.Errorf("restored %+v from the snapshot, want 3 albums and 3 favorites", result)
+	}
+}
+
+func TestMovedSerials(t *testing.T) {
+	run := []ManifestDrive{
+		{Folder: "Built-in storage", Serial: "", Name: "Built-in storage"},
+		{Folder: "Photos (USB USB-OLD)", Serial: "USB-OLD", Name: "Photos"},
+		{Folder: "Music (USB USB-HERE)", Serial: "USB-HERE", Name: "Music"},
+	}
+	cases := map[string]struct {
+		attached map[string]string
+		want     map[string]string
+	}{
+		"the drive is back under another serial": {
+			map[string]string{"": "Built-in storage", "USB-NEW": "Photos", "USB-HERE": "Music"},
+			map[string]string{"USB-OLD": "USB-NEW"},
+		},
+		"the drive is attached as it was": {
+			map[string]string{"": "Built-in storage", "USB-OLD": "Photos", "USB-OTHER": "Photos"},
+			map[string]string{},
+		},
+		"the drive is away": {
+			map[string]string{"": "Built-in storage", "USB-NEW": "Holiday"},
+			map[string]string{},
+		},
+		"two attached drives share its name": {
+			map[string]string{"": "Built-in storage", "USB-A": "Photos", "USB-B": "Photos"},
+			map[string]string{},
+		},
+		"the only drive of its name is one the run already knows": {
+			map[string]string{"": "Built-in storage", "USB-HERE": "Photos"},
+			map[string]string{},
+		},
+	}
+	for name, c := range cases {
+		if got := movedSerials(run, c.attached); !maps.Equal(got, c.want) {
+			t.Errorf("%s: movedSerials = %v, want %v", name, got, c.want)
+		}
+	}
+
+	twins := []ManifestDrive{{Serial: "USB-1", Name: "Photos"}, {Serial: "USB-2", Name: "Photos"}}
+	if got := movedSerials(twins, map[string]string{"USB-NEW": "Photos"}); len(got) != 0 {
+		t.Errorf("two drives of one name that are both away: movedSerials = %v, want none", got)
+	}
+}
+
+// Rows follow a drive to the serial it is attached under now. Rows naming a
+// drive that is not attached are kept as they are, and counted.
+func TestImportLibrary_FollowsADriveToItsNewSerial(t *testing.T) {
+	source := dbtest.NewDB(t).Db
+	seedLibrary(t, source)
+	dir := exportLibrary(t, source)
+	restore := func(drives libraryDrives) (*sql.DB, LibraryImportResult) {
+		t.Helper()
+		live := dbtest.NewDB(t).Db
+		addChatUsers(t, live, "alice", "bob", "carol")
+		result, err := importLibrary(context.Background(), live, dir, drives)
+		if err != nil {
+			t.Fatalf("importLibrary: %v", err)
+		}
+		return live, result
+	}
+
+	live, result := restore(libraryDrives{moved: map[string]string{"USB-OLD": "USB-NEW"}, attached: []string{"", "USB-NEW"}})
+	if result.UnattachedDriveItems != 0 {
+		t.Errorf("UnattachedDriveItems = %d with the drive attached, want 0", result.UnattachedDriveItems)
+	}
+	assertRows(t, live, `SELECT DISTINCT device_serial FROM photo_favorites ORDER BY 1`, `[""]`, `["USB-NEW"]`)
+	assertRows(t, live, `SELECT DISTINCT device_serial FROM photo_album_items ORDER BY 1`, `[""]`, `["USB-NEW"]`)
+
+	// alice's favorite on the drive, and the same photo in Japan and Favorites.
+	live, result = restore(libraryDrives{attached: []string{""}})
+	if result.UnattachedDriveItems != 3 {
+		t.Errorf("UnattachedDriveItems = %d with the drive away, want 3", result.UnattachedDriveItems)
+	}
+	assertRows(t, live, `SELECT COUNT(*) FROM photo_favorites WHERE device_serial = 'USB-OLD'`, "[1]")
+	assertRows(t, live, `SELECT COUNT(*) FROM photo_album_items WHERE device_serial = 'USB-OLD'`, "[2]")
+}
+
+// RestoreLibrary reads the backup from the drive a snapshot wrote it to, and
+// checks the drive as RestoreChat does. A refusal leaves the library as it was.
+func TestRestoreLibrary_ReadsTheBackupDrive(t *testing.T) {
+	ctx := context.Background()
+	source := dbtest.NewDB(t)
+	seedLibrary(t, source.Db)
+	want := dumpLibrary(t, source.Db)
+	target := makeTarget(t)
+	if err := SnapshotBackup(ctx, SnapshotBackupParams{
+		TargetDeviceSerial: "BACKUP-1",
+		Job:                newJob("BACKUP-1"),
+		LiveDB:             source.Db,
+		Queries:            source.Queries,
+	}, nil, target.VFS); err != nil {
+		t.Fatalf("SnapshotBackup: %v", err)
+	}
+	reg := memNamespaces(t, map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace("")), "BACKUP-1": target.VFS})
+
+	live := dbtest.NewDB(t)
+	addChatUsers(t, live.Db, "alice", "bob", "carol")
+	addFavoritesAlbums(t, live.Db)
+	shareSaltSecret(t, source.Queries, live.Queries)
+	params := RestoreLibraryParams{RestoreVaultParams: RestoreVaultParams{
+		Ctx: ctx, LiveDB: live.Db, Queries: live.Queries, Registry: reg, DeviceSerial: "BACKUP-1",
+	}}
+
+	if _, err := RestoreLibrary(params); !errors.Is(err, ErrLibraryRestoreRoleRequired) {
+		t.Errorf("RestoreLibrary from a drive with no role = %v, want ErrLibraryRestoreRoleRequired", err)
+	}
+	assertRows(t, live.Db, `SELECT COUNT(*) FROM photo_albums WHERE smart_type IS NULL`, "[0]")
+	chatExec(t, live.Db, `INSERT INTO device_roles (device_serial, role) VALUES ('BACKUP-1', 'snapshot-backup')`)
+
+	result, err := RestoreLibrary(params)
+	if err != nil {
+		t.Fatalf("RestoreLibrary: %v", err)
+	}
+	// USB-OLD is not attached: alice's three rows on it are kept and counted.
+	if want := (LibraryImportResult{Albums: 3, AlbumItems: 7, Favorites: 3, Settings: 2, UnattachedDriveItems: 3,
+		Run: onlyRun(t, target.VFS).Folder}); !reflect.DeepEqual(result, want) {
+		t.Errorf("result = %+v, want %+v", result, want)
+	}
+	if got := dumpLibrary(t, live.Db); !reflect.DeepEqual(got, want) {
+		t.Errorf("library after restore\n got %v\nwant %v", got, want)
+	}
+}

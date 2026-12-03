@@ -30,6 +30,7 @@ class DeviceCard extends StatelessWidget {
     this.onVerify,
     this.onRestore,
     this.onRestoreChat,
+    this.onRestoreLibrary,
     this.onRestoreFiles,
     this.onEject,
     this.isEjecting = false,
@@ -60,6 +61,10 @@ class DeviceCard extends StatelessWidget {
   /// Restores the chat from this snapshot-backup drive. Null hides the
   /// button; disabled while a backup is running.
   final VoidCallback? onRestoreChat;
+
+  /// Restores albums, favorites and account settings from this
+  /// snapshot-backup drive. Null hides the action.
+  final VoidCallback? onRestoreLibrary;
 
   /// Restores the files on this snapshot-backup drive to the drives they
   /// came from. Null hides the button; disabled while a backup is running.
@@ -370,6 +375,15 @@ class DeviceCard extends StatelessWidget {
                       onPressed: isBackupRunning ? null : onRestoreChat,
                       icon: const Icon(QuarkIcons.restore, size: 16),
                       label: const Text('Restore chat'),
+                    ),
+                  if (onRestoreLibrary != null)
+                    OutlinedButton.icon(
+                      key: ValueKey(
+                        'device_card_restore_library_${device.serial}',
+                      ),
+                      onPressed: isBackupRunning ? null : onRestoreLibrary,
+                      icon: const Icon(QuarkIcons.restore, size: 16),
+                      label: const Text('Restore albums and favorites'),
                     ),
                   if (onRestoreFiles != null)
                     OutlinedButton.icon(

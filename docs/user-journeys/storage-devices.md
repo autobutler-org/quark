@@ -140,6 +140,7 @@ one other drive holds files.
   unchecked it copies only the checked drives, and the progress names only those.
 - No password is asked. The dialog says chat and every account's vault are backed up still encrypted: on the drive
   when Quark keeps its own database, or in the operator's PostgreSQL backups on a PostgreSQL-backed install.
+  Everyone's albums, favorites and personal settings are backed up the same way, and come back with JN-SD-020.
 - The progress shows on the backup drive's card and names the drives: "Preparing to back up onto Backup A",
   "Scanning Built-in storage, Photos", then "Copying Built-in storage onto Backup A · 42%" with file and byte
   counts. The drive it names changes as each data drive is copied.
@@ -149,7 +150,7 @@ one other drive holds files.
 - On failure a snack bar says the backup failed and why, and the progress goes. What the drive held before stays on
   its card.
 - While any backup runs, **Back up onto this drive**, **Verify**, **Restore vaults**, **Restore chat**, **Restore
-  files** and **Eject** are disabled on every drive card. That holds for a backup started in another tab, on another device, or by another
+  albums and favorites**, **Restore files** and **Eject** are disabled on every drive card. That holds for a backup started in another tab, on another device, or by another
   admin: the page finds it in the device list, shows its progress, and follows it to the end.
 
 **Notes:**
@@ -538,3 +539,46 @@ one other drive holds files.
   and only one backup per drive runs at a time.
 - Other open pages see the change: their cards reread the schedule.
 - Only admins see **Schedule** and the schedule line.
+
+---
+
+### JN-SD-020: Restore albums and favorites from a backup drive
+
+**Preconditions:** The Quark runs on SQLite, a snapshot backup (JN-SD-008) on an attached drive holds
+`library_backup.db`, and the drive has the **Backup drive** role. Nobody on this Quark has an album of their own or
+a favorite yet. The accounts whose albums should come back exist here under the same usernames. The caller is an
+admin.
+
+**Steps:**
+
+1. Navigate to `/system/storage` and tap **Restore albums and favorites** on the backup drive.
+2. The dialog is titled **Restore albums and favorites from this drive**. It says the restore brings back everyone's
+   albums, favorites and personal settings, and is refused, changing nothing, if anyone already has albums or
+   favorites. It says the backup does not carry accounts, that each person is matched by username, and to create
+   their accounts first. It says to restore the files as well. It names the backup it reads, the newest on the
+   drive; on a drive with more than one, the admin can pick another from the **Backup** menu.
+3. Enter the admin's login password and tap **Restore**.
+
+**Expected result:**
+
+- The snack bar says how many albums and favorites came back and from which backup, "Restored 3 albums and 12
+  favorites, backed up Nov 2, 09.00.".
+- Each person's albums, the albums inside them, the photos in each, their favorites and their personal settings
+  (theme, notifications) are as they were when the backup was taken.
+- When photos in an album or among the favorites are on a drive that is not plugged in, the snack bar says how
+  many: "2 photos are on a drive that is not plugged in, and show again once it is."
+- When a username in the backup has no account here, the snack bar names it, and that person's albums and
+  favorites are left out.
+- When someone already has an album or a favorite, the snack bar says "An account already has albums or
+  favorites." and nothing changes.
+
+**Notes:**
+
+- The empty **Favorites** album every account starts with does not count as an album of their own.
+- A person's settings are replaced by the backup's, even when they chose a theme on this Quark first.
+- An album only shows photos whose files are here: restore the files too (JN-SD-015).
+- A drive that was renamed or swapped keeps its photos in their albums when the backup can tell which attached
+  drive it is; otherwise they wait for the original drive.
+- On a PostgreSQL-backed install the Quark refuses: albums and favorites are in the operator's database backups.
+- **Restore albums and favorites** is offered only on a drive with the **Backup drive** role, and only to an admin
+  (JN-SD-010). It is disabled while any backup runs.
