@@ -11,6 +11,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// exist for a photo on the Quark, which is when [relPath] is set. A HEIC
 /// photo there also offers "Download as JPEG" (#4188), and one an edit was
 /// saved over offers "Download original" and "Revert to original" (#4163).
+/// A photo on the Quark offers "Blur or pixelate" (#4207).
 ///
 /// A photo paired with a short clip also offers "Export clip…" through
 /// [onExportClip] (#3571).
@@ -38,6 +39,7 @@ class ImageViewerMoreMenu {
     this.onDownloadOriginal,
     this.onRevertToOriginal,
     this.onExportClip,
+    this.onRetouch,
     this.onSlideshow,
   });
 
@@ -83,6 +85,10 @@ class ImageViewerMoreMenu {
   /// (#3571), or null to leave the entry out, as for a photo with no clip.
   final VoidCallback? onExportClip;
 
+  /// Opens the blur and pixelate editor on the photo (#4207). Null leaves
+  /// the entry out, as for a video.
+  final VoidCallback? onRetouch;
+
   /// Plays the list this viewer was opened from, starting at the photo on
   /// screen. Null leaves Slideshow out.
   final VoidCallback? onSlideshow;
@@ -114,6 +120,7 @@ class ImageViewerMoreMenu {
       ],
       if (relPath != null) ...[
         if (includeBarActions) const QuarkMenuEntry.divider(),
+        if (onRetouch != null) entry('retouch', 'Blur or pixelate', onRetouch),
         if (onDownloadAsJpeg != null)
           entry('download_jpeg', 'Download as JPEG', onDownloadAsJpeg),
         if (onDownloadOriginal != null)
