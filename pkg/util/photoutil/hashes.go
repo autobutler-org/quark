@@ -106,14 +106,7 @@ func readTakenAt(source io.ReadSeeker, relPath string) (sql.NullTime, error) {
 // DHashFile decodes an image file, RAW included, turns it upright, and returns
 // its perceptual hash: the same value [GenerateThumbnail] reports for it.
 func DHashFile(filePath string) (string, error) {
-	var img image.Image
-	orientation := 1
-	var err error
-	if IsRawFile(filePath) {
-		img, err = RawToJPEG(filePath)
-	} else {
-		img, orientation, _, err = decodeImageFile(filePath)
-	}
+	img, orientation, _, err := decodeImageFile(filePath)
 	if err != nil {
 		return "", err
 	}
@@ -122,15 +115,15 @@ func DHashFile(filePath string) (string, error) {
 
 // DHashSource returns the perceptual hash of relPath on fsys, the same value
 // [GenerateThumbnail] reports for it. An image is decoded from source, which
-// is relPath already open; a camera RAW goes to its converter by host path,
-// the one thing the converter can take.
+// is relPath already open; a camera RAW is hashed from its embedded preview
+// ([DecodeRaw]).
 func DHashSource(ctx context.Context, fsys vfs.VFS, relPath string, source io.ReadSeeker) (string, error) {
 	if IsRawFile(relPath) {
-		hostPath, err := HostPath(ctx, fsys, relPath)
+		raw, err := DecodeRaw(DecodeRawParams{Ctx: ctx, FS: fsys, RelPath: relPath})
 		if err != nil {
 			return "", err
 		}
-		return DHashFile(hostPath)
+		return uprightDHash(raw.Image, raw.Orientation), nil
 	}
 	if _, err := source.Seek(0, io.SeekStart); err != nil {
 		return "", fmt.Errorf("rewind photo: %w", err)
@@ -144,13 +137,26 @@ func DHashSource(ctx context.Context, fsys vfs.VFS, relPath string, source io.Re
 
 // decodeImageFile decodes an image file and reads the EXIF orientation that
 // turns it upright. The pixels are left as stored: turning a full-size image
-// is left to whoever needs it, which thumbnails do after shrinking it.
+// is left to whoever needs it, which thumbnails do after shrinking it. A
+// camera RAW is its embedded preview, or what a converter makes of the file.
 func decodeImageFile(filePath string) (image.Image, int, string, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("error opening image file %s: %w", filePath, err)
 	}
 	defer file.Close()
+
+	if IsRawFile(filePath) {
+		size, err := file.Seek(0, io.SeekEnd)
+		if err != nil {
+			return nil, 0, "", fmt.Errorf("error reading image file %s: %w", filePath, err)
+		}
+		img, orientation, err := decodeRaw(file, size, func() (string, error) { return filePath, nil })
+		if err != nil {
+			return nil, 0, "", fmt.Errorf("failed to convert RAW file: %w", err)
+		}
+		return img, orientation, "jpeg", nil
+	}
 
 	img, format, err := DecodeImage(file)
 	if err != nil {

@@ -62,6 +62,11 @@ void main() {
     }
   });
 
+  test('every camera RAW gets a server thumbnail (#4198)', () {
+    expect(thumbnailImageExtensions, contains('.cr2'));
+    expect(thumbnailImageExtensions, containsAll(rawImageExtensions));
+  });
+
   // #4200: the extension lists disagreed, so a RAW format could be an image
   // the viewer never asked the Quark to convert.
   test('every image extension has exactly one way to be shown (#4200)', () {

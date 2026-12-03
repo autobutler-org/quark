@@ -43,7 +43,7 @@ import (
 
 // SemaphoreClass is the kind of work generating the thumbnail for the file at
 // path is, so the caller holds that class's semaphore: a keyframe decode for
-// a video, a RAW conversion for a camera RAW, and an image decode for
+// a video, a RAW preview decode (or conversion) for a camera RAW, and an image decode for
 // everything else.
 func SemaphoreClass(path string, isVideo bool) iosemutil.Class {
 	switch {
@@ -196,8 +196,8 @@ type GenerateCoverParams struct {
 }
 
 // GenerateParams renders the thumbnail of a file in a namespace. An image is
-// decoded from the namespace; a camera RAW is handed to its external tool by
-// host path, and a video has a representative keyframe decoded from its host
+// decoded from the namespace; a camera RAW is decoded from the JPEG preview it
+// carries, read from the namespace, and a video has a representative keyframe decoded from its host
 // path, which fails with videoutil.ErrNoDecoder for any codec but AV1 and VP8.
 type GenerateParams struct {
 	// Ctx bounds the namespace reads and the video probe.

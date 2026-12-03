@@ -311,7 +311,7 @@ func TestGetThumbnail_DeviceFile(t *testing.T) {
 	for _, p := range []string{
 		"/api/v0/thumbnails/trip/red.png?size=sm",                  // not on the internal drive
 		"/api/v0/thumbnails/trip/red.png?size=sm&serial=UNPLUGGED", // no such drive
-		"/api/v0/thumbnails/trip/raw.cr2?size=sm&serial=" + serial, // no host path to convert from
+		"/api/v0/thumbnails/trip/raw.cr2?size=sm&serial=" + serial, // no preview, and no host path to convert from
 	} {
 		if w := get(engine, p); w.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404: %s", p, w.Code, w.Body.String())
