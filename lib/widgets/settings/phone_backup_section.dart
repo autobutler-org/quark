@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/router.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/phone_backup_config.dart';
@@ -15,8 +17,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The Phone backup section of Settings (#4162): the switch, the storage
 /// device, the phone's name and Wi-Fi only, where backup runs in the
 /// background (iOS #4164, Android #4165) Only while charging with a note on
-/// when the phone runs it, and the row that frees up space on the phone
-/// (#4168).
+/// when the phone runs it, a row that opens the Phone backup status screen
+/// (#4166), and the row that frees up space on the phone (#4168).
 ///
 /// App-coupled: it reads and drives [PhoneBackupController], opens the
 /// **Upload to device** sheet, and words a failure with [Errors]. Shown on
@@ -27,8 +29,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// phone's photo picker, `settings_phone_backup_device` on the storage
 /// device row, `settings_phone_backup_name` on the name field,
 /// `settings_phone_backup_wifi_only` on the Wi-Fi switch,
-/// `settings_phone_backup_charging_only` on the charging switch and
-/// `settings_phone_backup_free_up` on the row that opens
+/// `settings_phone_backup_charging_only` on the charging switch,
+/// `settings_phone_backup_status` on the row that opens the status screen,
+/// and `settings_phone_backup_free_up` on the row that opens
 /// [PhoneFreeUpDialog].
 ///
 /// ```dart
@@ -220,6 +223,13 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                         : PhoneBackupText.backgroundNote,
                   ),
                 ],
+                SettingsRow(
+                  key: const ValueKey('settings_phone_backup_status'),
+                  title: const Text(PhoneBackupText.statusTitle),
+                  subtitle: const Text(PhoneBackupText.statusDetail),
+                  chevron: true,
+                  onTap: () => context.push(AppRoutes.phoneBackup),
+                ),
                 SettingsRow(
                   key: const ValueKey('settings_phone_backup_free_up'),
                   title: const Text(PhoneBackupText.freeUp),
