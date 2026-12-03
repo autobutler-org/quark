@@ -211,6 +211,7 @@ export 'src/photos/backup_device_list.dart';
 export 'src/photos/duplicate_delete_dialog.dart';
 export 'src/photos/duplicate_format_button.dart';
 export 'src/photos/duplicate_group_list.dart';
+export 'src/photos/hdr_badge.dart';
 export 'src/photos/live_badge.dart';
 export 'src/photos/photo_category_list.dart';
 export 'src/photos/photo_clip_controls.dart';

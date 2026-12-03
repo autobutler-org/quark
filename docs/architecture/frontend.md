@@ -75,6 +75,27 @@ proxy, the app-wide `HttpOverrides` — refuses any other through `local_trust_p
 Anything touching `dart:io` or the browser sits behind a conditional import (`foo_io.dart` / `foo_web.dart` /
 `foo_stub.dart`) — `upload_chunk_source`, `ws_connect`, `local_media_proxy`.
 
+## HDR photos
+
+The Quark marks a photo HDR when it carries a gain map (`IsHDR` in `pkg/util/photoutil/hdr.go`, the `hdr` field
+of `GET /photos/metadata`). Drawing one in HDR is beyond Flutter's engine on every platform (#4193): as of Flutter
+3.50, `dart:ui` has no extended-dynamic-range output and does not decode gain maps, so `Image.memory` always
+shows the SDR base image. The only color work past sRGB is wide gamut (Display P3) on iOS with Impeller, which is
+more color, not more brightness.
+
+So the viewer hands an HDR photo to the platform's own image view, laid over Flutter's image of the same bytes
+(`HdrPhotoLayer` in `lib/widgets/image_viewer/`, behind a conditional import):
+
+| Platform | HDR today | How, or why not |
+| -------- | --------- | --------------- |
+| Web | Yes, on an HDR screen (`(dynamic-range: high)`) in a browser that renders gain maps, such as Chrome | An `<img>` of the original's bytes through `HtmlElementView`. A HEIC is shown from its JPEG preview, which has no gain map, so it stays SDR. |
+| iOS | No (#4502) | Needs a `UIImageView` with `preferredImageDynamicRange = .high` (iOS 17+) as a platform view. |
+| Android | No (#4503) | Needs an `ImageView` platform view and the window's color mode set to HDR (Android 14+). |
+| Linux, macOS, Windows desktop | No | No platform view for images; waits on engine support. |
+
+Where HDR cannot be shown, the badge only marks the photo and Flutter's SDR image is what the user sees, as before.
+Downloads and copies serve the original, so the gain map is kept.
+
 ## Routing
 
 All routes are constants on `AppRoutes` in `lib/router.dart`, with `PathUrlStrategy` for clean URLs.

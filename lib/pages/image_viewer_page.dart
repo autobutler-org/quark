@@ -20,6 +20,7 @@ import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/services/client_thumbnails.dart'
     show canConvertImageToJpeg;
@@ -29,6 +30,7 @@ import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/utils/image_viewer_config.dart';
 import 'package:quark/widgets/image_viewer/current_photo.dart';
 import 'package:quark/widgets/image_viewer/desktop_body.dart';
+import 'package:quark/widgets/image_viewer/hdr_photo_layer.dart' as hdr_layer;
 import 'package:quark/widgets/image_viewer/live_motion_copy.dart';
 import 'package:quark/widgets/image_viewer/image_viewer_app_bar.dart';
 import 'package:quark/widgets/image_viewer/image_viewer_more_menu.dart';
@@ -167,6 +169,10 @@ class ImageViewerPage extends StatefulWidget {
   /// screen. Null leaves Slideshow out of the menu (#4358).
   final void Function(int startIndex)? onSlideshow;
 
+  /// Whether this screen can show a photo's HDR gain map; by default, asks
+  /// the browser, and says no off web, where Flutter draws no HDR (#4193).
+  final bool Function() screenShowsHdr;
+
   const ImageViewerPage({
     super.key,
     this.bytes,
@@ -188,6 +194,7 @@ class ImageViewerPage extends StatefulWidget {
     this.playVideo = pushVideoPlayer,
     this.onClose,
     this.onSlideshow,
+    this.screenShowsHdr = hdr_layer.screenShowsHdr,
   });
 
   /// Pushes the video player for [url] over the viewer.
@@ -233,6 +240,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   bool _sidebarOpen = true;
   // The phone's details drawer, closed on every open until Info asks (#4235).
   bool _infoOpen = false;
+  // Whether an HDR photo shows in HDR, where the screen can; the badge
+  // switches it for the rest of this viewer's photos (#4193).
+  bool _hdrOn = true;
   double _sidebarWidth = DesktopBody.defaultSidebarWidth;
   bool _isFavorite = false;
   int _rotationQuarters = 0; // 0/1/2/3 × 90°
@@ -708,6 +718,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           end: quarters * math.pi / 2,
         ).animate(_rotationAnim);
       });
+      // The gain map is only in the original, not in a preview.
+      if (_canShowHdr && _hdrOn) unawaited(_loadOriginal());
       final sidecar = meta.livePhotoVideoPath;
       final embedded = meta.motionVideo;
       final Uri? motionUrl;
@@ -750,6 +762,22 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   }
 
   bool get _isDesktop => MediaQuery.sizeOf(context).width >= 600;
+
+  /// Whether the photo on screen is HDR and this screen can show it so. A
+  /// HEIC is shown from its stored JPEG preview, which has no gain map.
+  bool get _canShowHdr =>
+      (_metadata?.hdr ?? false) &&
+      !heicImageExtensions.contains(
+        fileExtension(_currentRelPath ?? _currentName),
+      ) &&
+      widget.screenShowsHdr();
+
+  /// Switches HDR photos between HDR and SDR, fetching the original that
+  /// carries the gain map when it is not on screen yet.
+  void _toggleHdr() {
+    setState(() => _hdrOn = !_hdrOn);
+    if (_hdrOn) unawaited(_loadOriginal());
+  }
 
   /// Shows or hides the photo's details: the sidebar on a desktop, the
   /// drawer on a phone.
@@ -1188,6 +1216,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     final isEdited = metadata?.isEdited ?? false;
     final bytes = _currentBytes;
     final loadError = _loadError;
+    final canShowHdr = _canShowHdr;
     // One menu for the bar's `more_vert` and a right-click on the photo.
     final moreMenu = ImageViewerMoreMenu(
       includeBarActions: !isDesktop,
@@ -1227,6 +1256,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               zoomController: _zoomController,
               zoomedIn: _zoomedIn,
               live: _live,
+              showHdr: canShowHdr && _hdrOn && _showingOriginal,
               onDoubleTapDown: (at) => _doubleTapAt = at,
               onDoubleTap: _toggleZoom,
             )
@@ -1264,6 +1294,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onStartLivePlayback: _live.play,
       onStopLivePlayback: _live.stop,
       onToggleLiveMute: _toggleLiveMute,
+      isHdr: metadata?.hdr ?? false,
+      hdrOn: canShowHdr && _hdrOn,
+      onToggleHdr: canShowHdr ? _toggleHdr : null,
       onTapDismissSidebar: !isDesktop && _infoOpen
           ? () => setState(() => _infoOpen = false)
           : null,

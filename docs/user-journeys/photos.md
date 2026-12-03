@@ -60,6 +60,12 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 - When the motion cannot be played (for example an iPhone's HEVC video in a browser that cannot decode it), the
   badge is disabled and its tooltip says so; pressing and holding does nothing.
 - In the grid a Live Photo only carries the LIVE badge; nothing plays there.
+- An HDR photo (a gain map from a recent Pixel, iPhone or editor: Ultra HDR, Apple's HDR gain map, or ISO 21496-1)
+  shows an **HDR** badge. In a browser on an HDR screen the viewer loads the original and shows its highlights
+  brighter than SDR; tapping the badge switches the photo to SDR and back. On an SDR screen, for a HEIC in a
+  browser, and in the iOS and Android apps for now, the badge only marks the photo, its tooltip says it shows in
+  SDR, and the photo looks as it always has. Thumbnails stay SDR. See
+  [HDR photos](../architecture/frontend.md#hdr-photos).
 
 ---
 

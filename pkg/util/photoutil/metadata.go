@@ -77,6 +77,9 @@ type MetadataResult struct {
 	// MotionVideo describes the video embedded in the photo's own file, nil
 	// for a photo with none (#3502).
 	MotionVideo *MotionVideoInfo
+	// HDR is whether the photo carries a gain map an HDR screen can show
+	// its highlights with (#4193).
+	HDR bool
 	// SoftErrors are lookups that failed without failing the request — the
 	// fields they cover come back zero-valued. Callers log them.
 	SoftErrors []error
@@ -160,6 +163,7 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		LivePhotoVideoPath: liveVideoPath,
 		OriginalPath:       original.Path,
 		MotionVideo:        stat.motionVideo,
+		HDR:                stat.hdr,
 		SoftErrors:         softErrors,
 	}, nil
 }
@@ -206,12 +210,14 @@ type photoStat struct {
 	exif   *ExifSummary
 	// motionVideo is the video embedded in the file, nil without one.
 	motionVideo *MotionVideoInfo
+	// hdr is whether the file carries a gain map.
+	hdr bool
 	// softErrors are reads that failed and left a field above empty.
 	softErrors []error
 }
 
 // statPhoto stats the photo on fsys, decodes its EXIF, and looks for a video
-// embedded in it. Both are best effort: a file that does not decode still
+// and a gain map embedded in it. All three are best effort: a file that does not decode still
 // reports its size and modification time.
 func statPhoto(params MetadataParams, fsys vfs.VFS) (photoStat, error) {
 	if accessutil.Canonical(params.RelPath) == "" {
@@ -248,6 +254,11 @@ func statPhoto(params MetadataParams, fsys vfs.VFS) (photoStat, error) {
 		stat.softErrors = append(stat.softErrors, fmt.Errorf("read embedded video of %q: %w", params.RelPath, err))
 	}
 	stat.motionVideo = motionVideo
+	hdr, err := IsHDR(f, fi.Size)
+	if err != nil {
+		stat.softErrors = append(stat.softErrors, fmt.Errorf("look for a gain map in %q: %w", params.RelPath, err))
+	}
+	stat.hdr = hdr
 	return stat, nil
 }
 
