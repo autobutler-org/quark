@@ -27,7 +27,7 @@ change). Past that, the client's refresh-on-every-event turned each shared uploa
 | Event bus (`pkg/util/eventbus`) | `Publish` loops every subscriber under an `RLock`; each subscriber has a 16-slot channel and a full one **drops** the event silently | 16 per subscriber (#2753) |
 | Events WebSocket (`/api/v0/events`) | two goroutines per socket; filters, re-encodes and writes each event on its own goroutine; `account_changed` and `access_changed` make **every** socket query the database | none (#2764) |
 | Internal subscribers | file index, content indexer and backup sync, each one goroutine doing its work inline | share the drop policy (#2753) |
-| IO semaphores (`pkg/util/iosemutil`) | one per class of work, 30 s wait then 503: **decode** (thumbnails, JPEG conversion, hash backfill), **video** (keyframe decodes for video thumbnails), **raw** (RAW conversion), **copy** (backup sync and snapshot); held through the response write. One class running flat out never takes another's slots (#2762) | from `runtime.NumCPU()` (n): decode max(2, n/2), video max(1, n/2), raw max(1, n/4), copy 2 — 2/2/1/2 on a 4-core board |
+| IO semaphores (`pkg/util/iosemutil`) | one per class of work, 30 s wait then 503: **decode** (thumbnails, JPEG conversion, hash backfill), **video** (keyframe decodes for video thumbnails), **raw** (a RAW's embedded preview decoded in-process, or a RAW with none converted), **copy** (backup sync and snapshot); held through the response write. One class running flat out never takes another's slots (#2762) | from `runtime.NumCPU()` (n): decode max(2, n/2), video max(1, n/2), raw max(1, n/4), copy 2 — 2/2/1/2 on a 4-core board |
 | Job queue (`pkg/util/jobutil`) | SQLite-backed, 1 encode lane and 2 copy lanes, FIFO across users; `q.mu` held across the claim queries | lanes; queue depth unbounded; history pruned hourly to each account's newest 100 finished jobs, none older than 30 days (#2756) |
 | Rate limiters (`pkg/util/ratelimitutil`) | map of IP → limiter behind one mutex, auth paths only, swept every 5 min | ~200 B per IP |
 | Upload sessions (`pkg/util/uploadutil`) | map behind one mutex, O(1) lookups; per-session mutex held for one chunk's `io.CopyN` | one fd each, 24 h TTL, 32 per account and 256 overall, then 429 (#2756) |
@@ -156,7 +156,7 @@ the file index is a database table rather than heap (#2956). Decodes are refused
 PNG), and the decode class admits two at once on a 4-core board. `quark serve` sets a Go soft memory limit of 60% of RAM unless `GOMEMLIMIT` is
 set, so the heap collects near its live set, and `quark install` writes a systemd drop-in
 (`/etc/systemd/system/quark.service.d/50-memory.conf`) with `MemoryHigh` at 80% and `MemoryMax` at 90% of RAM, which
-cover its dcraw and exiftool children too: the kernel throttles and then kills inside the service before the board swaps (#2761).
+cover its dcraw and exiftool children too (run only for a RAW with no embedded preview, #4198): the kernel throttles and then kills inside the service before the board swaps (#2761).
 
 ## Known limits
 

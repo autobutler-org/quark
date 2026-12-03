@@ -507,7 +507,8 @@ added outside Quark shows up once its thumbnail loads or after the next restart.
   every photo is indexed it reads **All N photos indexed** with when the last pass finished. **Pause indexing** holds
   the pass after the photo it is reading, and **Resume indexing** carries on from there; a restart of the Quark
   forgets a pause. When photos could not be read, **N photos couldn't be read** lists each by name and folder with a
-  plain reason: it can't be read as a photo, it is a camera RAW photo and this Quark can't convert RAW files, it is
+  plain reason: it can't be read as a photo, it is a camera RAW photo with no embedded preview and this Quark
+  can't convert RAW files (#4198), it is
   too large to check, or it couldn't be opened. Since #4199 a large TIFF is checked from a smaller copy, so "too
   large to check" is left to images over 64 megapixels in other formats, 16-bit images that would need more than
   256 MiB in other formats, and large TIFFs saved with JPEG compression, separate color planes, CMYK, or
@@ -621,7 +622,7 @@ photo frame or a tablet, on the same network as the Quark.
   app sign-in does (30 days, renewed as the screen uses it).
 - A photo arrives as a screen-sized copy, its long edge at most 2048 px, a few hundred KB instead of the several MB
   of the original. A photo the Quark cannot make that copy of is shown from the original instead, and a GIF always is.
-- RAW photos are shown as JPEG, and HEIC photos as their stored thumbnail; a HEIC no app has made a thumbnail for
+- RAW photos are shown as JPEG, from the preview the camera embedded in the file (#4198), and HEIC photos as their stored thumbnail; a HEIC no app has made a thumbnail for
   yet is skipped. Videos and other files in the album are skipped.
 - If the Quark cannot be reached, the screen keeps the picture it has, says so at the bottom, and tries again every
   thirty seconds. If the sign-in has ended, the screen goes back to the sign-in form.
@@ -882,3 +883,29 @@ the picture (Pixel "Motion", Samsung "Motion photo"), uploaded as it came off th
 - A Live Photo with its video in a second file beside it (`IMG_1.HEIC` and `IMG_1.MOV`) works as before, and its
   companion video is the one played.
 - The video plays as it is stored. Nothing is converted, so a browser without the video's codec says so instead.
+
+### JN-PH-034: See a camera RAW photo on a Quark with no RAW tools
+
+**Preconditions:** JN-PH-001, on a Quark with neither `dcraw` nor `exiftool` installed, with a camera RAW photo
+(`.cr2`, `.cr3`, `.nef`, `.arw`, `.dng`, `.orf`, `.rw2`, `.raf`, `.mrw` and the other formats in JN-PH-001's notes)
+uploaded as it came off the camera.
+
+**Steps:**
+
+1. Open Files and find the RAW photo.
+2. Open Photos and find it in the grid.
+3. Open it.
+
+**Expected result:**
+
+- In Files the row shows a thumbnail of the photo rather than the plain image icon, and in Photos the tile does.
+- The viewer shows the photo as a JPEG, the right way up.
+- Both come from the JPEG preview the camera embedded in the file, read on the Quark with nothing extra installed
+  (#4198). The file is never changed.
+
+**Notes:**
+
+- The preview is what the camera rendered when it took the photo, not a fresh development of the sensor data.
+- A RAW with no preview the Quark can find still goes to `dcraw`, then `exiftool`, when one is installed. Without
+  either it has no thumbnail, and the library index lists it as a RAW photo this Quark can't convert (JN-PH-022).
+- A RAW inside an archive still has no thumbnail and downloads as it is (#1851).

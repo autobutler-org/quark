@@ -297,8 +297,8 @@ func OpenArchiveEntry(params OpenArchiveEntryParams) (OpenArchiveEntryResult, er
 		return OpenArchiveEntryResult{}, err
 	}
 
-	// RAW previews come from an external tool that needs an OS path, and an
-	// entry is only a stream, so RAW entries are served as they are (#1851).
+	// A RAW's preview is found by reading the file at offsets, and an entry
+	// is only a stream, so RAW entries are served as they are (#1851).
 	// The device has no HEIC decoder, so HEIC entries are too (#2382).
 	if params.WantsJPEG &&
 		storageutil.DetermineFileTypeFromPath(params.EntryPath) == storageutil.FileTypeImage &&

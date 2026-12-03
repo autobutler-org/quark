@@ -22,8 +22,9 @@ import (
 )
 
 // getArchiveThumbnail serves the thumbnail of an image inside an archive. An
-// entry is only a stream, so RAW and video entries, whose thumbnails need an
-// OS path for an external tool, get none, and neither does an entry that will
+// entry is only a stream, so RAW and video entries get none: a RAW's preview
+// is found by reading at offsets, and a video's keyframe decoder opens a host
+// path. Neither does an entry that will
 // not decode or is too large to hold in memory. Each of those is a 404, which
 // the client shows as the file icon.
 func getArchiveThumbnail(

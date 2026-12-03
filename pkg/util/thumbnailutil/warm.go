@@ -37,16 +37,14 @@ func NewWarmer(params WarmerParams) *Warmer {
 
 // Warms reports whether a [Warmer] takes the file at name: a photo the device
 // decodes itself. HEIC, video and 3D models are a client's to render
-// ([NeedsClientRender]), a camera RAW needs a converter on the PATH, and
-// nothing in the trash is warmed.
+// ([NeedsClientRender]), and nothing in the trash is warmed. A camera RAW is,
+// from the preview it carries.
 func Warms(name string) bool {
 	canonical := accessutil.Canonical(name)
 	switch {
 	case storageutil.IsTrashPath(canonical), NeedsClientRender(canonical),
 		storageutil.DetermineFileTypeFromPath(canonical) != storageutil.FileTypeImage:
 		return false
-	case photoutil.IsRawFile(canonical):
-		return photoutil.IsRawConverterAvailable()
 	}
 	return true
 }

@@ -2,6 +2,7 @@ package v0_files
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -56,8 +57,7 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 	c.Header("Cache-Control", "no-cache")
 
 	// One path for every device: the namespace of the device the request
-	// names (#2642). A RAW file asked for as JPEG is the one case that needs a
-	// host path, which the namespace hands over for the conversion tool.
+	// names (#2642).
 	fsys, err := fileutil.FilesVFS(deps.VFSRegistry(), serial)
 	if err != nil {
 		return fileError(err)
@@ -90,6 +90,15 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 		}
 		return nil
 
+	case fileutil.DownloadRawPreview:
+		// The RAW's own JPEG, already upright: its bytes go out as they are,
+		// streamed from the file with no decode.
+		defer opened.Preview.Close()
+		c.DataFromReader(http.StatusOK, opened.PreviewLength, opened.ContentType, opened.Preview, map[string]string{
+			"Content-Disposition": contentDisposition(c, opened.FileName, fmt.Sprintf("inline; filename=%s", opened.FileName)),
+		})
+		return nil
+
 	case fileutil.DownloadRawJPEG, fileutil.DownloadJPEG:
 		// Acquire IO semaphore: JPEG conversion is the most memory-intensive IO
 		// path (full uncompressed image.Image decode + re-encode). Limit
@@ -113,28 +122,19 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 			defer sem.Release()
 		}
 
+		// Decoded before the headers go out, so a RAW whose preview is too
+		// large is a 422 rather than a cut-off 200.
+		var img image.Image
 		if opened.Kind == fileutil.DownloadRawJPEG {
-			// The conversion is written straight onto the response, matching the
-			// non-RAW branch below. Buffering it first put a whole converted
-			// image on the heap per concurrent request (#1723). The trade is
-			// that a mid-encode failure arrives after the headers, so it can
-			// only be logged — same as the branch below.
-			c.Header("Content-Disposition", contentDisposition(c, opened.FileName, fmt.Sprintf("inline; filename=%s", opened.FileName)))
-			c.Header("Content-Type", opened.ContentType)
-			c.Status(http.StatusOK)
-			if err := fileutil.WriteRawJPEG(c.Writer, opened.HostPath); err != nil {
-				slog.Error("download: RAW to JPEG stream failed", "path", filePath, "err", err)
+			img, err = fileutil.DecodeRaw(ctx, fsys, filePath)
+		} else {
+			r, openErr := fsys.Open(ctx, filePath)
+			if openErr != nil {
+				return serverutil.NotFound(openErr)
 			}
-			return nil
+			defer r.Close()
+			img, err = fileutil.DecodeImage(r)
 		}
-
-		r, err := fsys.Open(ctx, filePath)
-		if err != nil {
-			return serverutil.NotFound(err)
-		}
-		defer r.Close()
-
-		img, err := fileutil.DecodeImage(r)
 		if err != nil {
 			return decodeError(err)
 		}
