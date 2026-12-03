@@ -1,9 +1,11 @@
 package photorenderutil
 
 import (
+	"context"
 	"errors"
 	"image"
 	"image/color"
+	"io"
 )
 
 // jpegQuality is the quality an edited JPEG is written at: high enough that
@@ -25,6 +27,7 @@ type fetchFunc func(x, y int) color.RGBA
 // bandImage is the output as an image.Image whose pixels are rendered a band
 // of rows at a time, as an encoder reads them, in the frame it is stored in.
 type bandImage struct {
+	ctx    context.Context
 	p      *Photo
 	out    Output
 	rows   int
@@ -58,5 +61,19 @@ func (b *bandImage) At(x, y int) color.Color {
 type writerFunc func(p []byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// ctxWriter fails every Write once ctx is canceled, so an encoder stops
+// writing promptly instead of finishing a canceled photo.
+type ctxWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (cw ctxWriter) Write(p []byte) (int, error) {
+	if err := cw.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return cw.w.Write(p)
+}
 
 // cspell:ignore photorenderutil photoretouchutil

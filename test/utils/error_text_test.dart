@@ -454,6 +454,26 @@ void main() {
     });
   });
 
+  group('Errors.photoEdit', () {
+    test('maps 415 and 413 to photo edit copy', () {
+      expect(
+        Errors.photoEdit(const ApiException(415), 'save the photo'),
+        Errors.photoEditUnsupportedFormat,
+      );
+      expect(
+        Errors.photoEdit(const ApiException(413), 'save the photo'),
+        Errors.photoEditTooLarge,
+      );
+    });
+
+    test('anything else reads like Errors.message', () {
+      expect(
+        Errors.photoEdit(const ApiException(403), 'save the photo'),
+        Errors.message(const ApiException(403), 'save the photo'),
+      );
+    });
+  });
+
   group('throwApiError', () {
     test('prefers the Quark\'s message when it sent one', () {
       expect(

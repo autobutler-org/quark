@@ -18,6 +18,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photogeometryutil"
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
+	"github.com/autobutler-org/quark/pkg/util/photoretouchutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
@@ -33,6 +34,9 @@ var errNoAccess = errors.New("photo not found")
 // errReadOnly is what a caller hears when they may see a photo but not change
 // it or write beside it.
 var errReadOnly = errors.New("you do not have permission to change this")
+
+// errBodyTooLarge is the 413 a JSON body over its limit gets.
+var errBodyTooLarge = errors.New("request body is too large")
 
 // checkEditAccess checks that the caller may finish an edit of the photo at
 // relPath in mode, and returns their access and their view of the library,
@@ -92,16 +96,16 @@ func acquireDecode(c *gin.Context, deps deputil.Dependencies) (release func(), b
 }
 
 // photoEditError maps a photo edit failure to its response: 400 for a path
-// no photo can have, or adjustments or a geometry out of range, 404 for a
-// missing photo or device, 409 for a revert with nothing to revert to or a
-// copy with no free name, 413 for a photo too large to decode, 415 for
-// content that is not a supported image or a photo the Quark cannot decode,
-// and 422 for a save over a photo in another format, which a client answers
-// by offering the copy instead.
+// no photo can have, or adjustments, a geometry or a retouch out of range,
+// 404 for a missing photo or device, 409 for a revert with nothing to revert
+// to or a copy with no free name, 413 for a photo too large to decode, 415
+// for content that is not a supported image or a photo the Quark cannot
+// decode, and 422 for a save over a photo in another format, which a client
+// answers by offering the copy instead.
 func photoEditError(err error) *serverutil.Response {
 	switch {
 	case errors.Is(err, photoeditutil.ErrInvalidPath), errors.Is(err, photoadjustutil.ErrInvalidAdjustments),
-		errors.Is(err, photogeometryutil.ErrInvalidGeometry):
+		errors.Is(err, photogeometryutil.ErrInvalidGeometry), errors.Is(err, photoretouchutil.ErrInvalidRetouch):
 		return serverutil.BadRequest(err)
 	case errors.Is(err, photoeditutil.ErrNotFound), errors.Is(err, vfs.ErrNotFound):
 		return serverutil.NotFound(err)

@@ -3927,6 +3927,48 @@ definitions:
     required:
     - platform
     type: object
+  v0_photos.retouchEdit:
+    properties:
+      regions:
+        items:
+          $ref: '#/definitions/v0_photos.retouchRegion'
+        type: array
+    type: object
+  v0_photos.retouchPoint:
+    properties:
+      x:
+        type: number
+      "y":
+        type: number
+    type: object
+  v0_photos.retouchRegion:
+    properties:
+      effect:
+        enum:
+        - blur
+        - pixelate
+        type: string
+      points:
+        description: |-
+          Points are two opposite corners of a rectangle or an ellipse, or a
+          freehand outline, in fractions of the upright photo.
+        items:
+          $ref: '#/definitions/v0_photos.retouchPoint'
+        type: array
+      shape:
+        enum:
+        - rectangle
+        - ellipse
+        - freehand
+        type: string
+      strength:
+        description: |-
+          Strength runs from 0, the floor that keeps what is hidden unreadable,
+          to 1.
+        maximum: 1
+        minimum: 0
+        type: number
+    type: object
   v0_photos.revertPhotoEditRequest:
     properties:
       relPath:
@@ -3994,6 +4036,28 @@ definitions:
         - copy
       relPath:
         type: string
+      serial:
+        type: string
+    required:
+    - mode
+    - relPath
+    type: object
+  v0_photos.savePhotoRetouchRequest:
+    properties:
+      destDir:
+        description: DestDir is, with mode copy, the folder the copy goes to.
+        type: string
+      mode:
+        allOf:
+        - $ref: '#/definitions/v0_photos.editMode'
+        description: Mode is replace or copy, as for POST /photos/edit.
+        enum:
+        - replace
+        - copy
+      relPath:
+        type: string
+      retouch:
+        $ref: '#/definitions/v0_photos.retouchEdit'
       serial:
         type: string
     required:
@@ -12531,6 +12595,76 @@ paths:
       security:
       - BearerAuth: []
       summary: Draw a small copy of a photo with its perspective and lens corrected
+      tags:
+      - photos
+  /photos/edit/retouch:
+    post:
+      consumes:
+      - application/json
+      description: 'The Quark renders the edit from the photo itself, at full size:
+        each region, a rectangle, an ellipse or a freehand shape in fractions of the
+        upright photo, is blurred or pixelated in order, never weaker than a floor
+        that keeps what it hides unreadable. The result finishes as POST /photos/edit
+        does, with the same access rules: mode=replace saves it over the photo and
+        keeps the original for revert, mode=copy writes it as a new photo. A JPEG
+        keeps its EXIF, without the embedded thumbnail and maker note, and its color
+        profile. The Quark saves over a JPEG or a PNG only; any other format is 422,
+        and a copy keeps the edit as a JPEG.'
+      parameters:
+      - description: The photo, how to save, and the regions
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_photos.savePhotoRetouchRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_photos.savePhotoEditResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "409":
+          description: No free name for the copy
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "413":
+          description: The photo is too large to edit, or the request body is over
+            8 MiB
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "415":
+          description: The Quark cannot edit photos in this format
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "422":
+          description: The Quark cannot save over this format; save it as a copy
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "503":
+          description: Server busy, retry
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Blur or pixelate regions of a photo, and save it over the photo or
+        as a copy
       tags:
       - photos
   /photos/edit/revert:

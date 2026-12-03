@@ -594,6 +594,7 @@
     "photoadjustutil",
     "photoeditutil",
     "photorenderutil",
+    "photoretouchutil",
     "photoutil",
     "PHPicker",
     "phraseto",

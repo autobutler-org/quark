@@ -1,0 +1,194 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/photo_retouch_controller.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+ui.Image _image() {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawRect(
+    const ui.Rect.fromLTWH(0, 0, 4, 4),
+    ui.Paint()..color = const ui.Color(0xFF7F7F7F),
+  );
+  return recorder.endRecording().toImageSync(4, 4);
+}
+
+/// #4207: the blur and pixelate editor's regions, history and save.
+void main() {
+  late List<List<PhotoRetouchRegion>> renders;
+  late List<(List<Map<String, Object?>>, bool)> saves;
+
+  PhotoRetouchController make({String relPath = 'Trip/sign.jpg'}) =>
+      PhotoRetouchController(
+        relPath: relPath,
+        loadPreview: (path, {serial}) async => Uint8List(1),
+        decode: (_) async => PhotoPixels(
+          image: _image(),
+          rgba: Uint8List(64),
+          width: 4,
+          height: 4,
+        ),
+        render: (photo, regions) async {
+          renders.add(regions);
+          return photo.rgba;
+        },
+        toImage: (rgba, w, h) async => _image(),
+        saveRetouch: (path, regions, {serial, asCopy = false}) async {
+          saves.add((regions, asCopy));
+          return asCopy ? 'Trip/sign (edited).jpg' : path;
+        },
+      );
+
+  const box = [ui.Offset(0.1, 0.1), ui.Offset(0.4, 0.4)];
+  const other = [ui.Offset(0.5, 0.5), ui.Offset(0.9, 0.9)];
+
+  setUp(() {
+    renders = [];
+    saves = [];
+  });
+
+  test('each region is a step that undo and redo walk', () async {
+    final c = make();
+    await c.load();
+    expect(c.preview, isNotNull);
+    expect(c.hasChanges, isFalse);
+
+    c.addRegion(box);
+    c
+      ..setEffect(PhotoRetouchEffect.pixelate)
+      ..setShape(PhotoRetouchShape.ellipse)
+      ..setStrength(0.5)
+      ..addRegion(other);
+    expect(c.regions, hasLength(2));
+    expect(c.regions.last.effect, PhotoRetouchEffect.pixelate);
+    expect(c.regions.last.shape, PhotoRetouchShape.ellipse);
+    expect(c.regions.last.strength, 0.5);
+    expect(c.regions.first.effect, PhotoRetouchEffect.blur);
+
+    c.undo();
+    expect(c.regions, hasLength(1));
+    expect(c.canRedo, isTrue);
+    c.redo();
+    expect(c.regions, hasLength(2));
+    c
+      ..undo()
+      ..undo();
+    expect(c.hasChanges, isFalse);
+    expect(c.canUndo, isFalse);
+
+    // A new step drops what was undone.
+    c.redo();
+    c.addRegion(other);
+    expect(c.canRedo, isFalse);
+    expect(c.regions, hasLength(2));
+    await pumpEventQueue();
+    expect(renders, isNotEmpty);
+    c.dispose();
+  });
+
+  test('removing the selected region is a step of its own', () async {
+    final c = make();
+    await c.load();
+    c
+      ..addRegion(box)
+      ..addRegion(other)
+      ..select(0);
+    expect(c.selected, 0);
+    c.removeSelected();
+    expect(c.selected, isNull);
+    expect(c.regions.single.points, other);
+    c.undo();
+    expect(c.regions, hasLength(2));
+    c.dispose();
+  });
+
+  test('saves the regions in order, over the photo or as a copy', () async {
+    final c = make();
+    await c.load();
+    c
+      ..addRegion(box)
+      ..addRegion(other);
+    expect(await c.save(asCopy: false), 'Trip/sign.jpg');
+    expect(await c.save(asCopy: true), 'Trip/sign (edited).jpg');
+    expect(saves.map((s) => s.$2), [false, true]);
+    final sent = saves.first.$1;
+    expect(sent, hasLength(2));
+    expect(sent.first['effect'], 'blur');
+    expect(sent.first['shape'], 'rectangle');
+    expect(c.isSaving, isFalse);
+    c.dispose();
+  });
+
+  test('saves over only the formats the Quark encodes', () {
+    expect(make(relPath: 'a.JPG').canSaveOver, isTrue);
+    expect(make(relPath: 'a.png').canSaveOver, isTrue);
+    expect(make(relPath: 'a.webp').canSaveOver, isFalse);
+    expect(make(relPath: 'a.heic').canSaveOver, isFalse);
+  });
+
+  test('keeps a load failure to show', () async {
+    final c = PhotoRetouchController(
+      relPath: 'a.jpg',
+      loadPreview: (path, {serial}) async => null,
+    );
+    await c.load();
+    expect(c.loadError, isNotNull);
+    expect(c.preview, isNull);
+    c.dispose();
+  });
+
+  test(
+    'refuses camera RAW and HEIC photos up front without loading a preview',
+    () async {
+      for (final path in [
+        'Trip/IMG_001.CR2',
+        'Trip/IMG_001.dng',
+        'Trip/IMG_001.NEF',
+        'Trip/IMG_001.heic',
+        'Trip/IMG_001.HEIF',
+        'Trip/IMG_001.avif',
+        'Trip/IMG_001.jxl',
+      ]) {
+        var previewCalled = false;
+        final c = PhotoRetouchController(
+          relPath: path,
+          loadPreview: (_, {serial}) async {
+            previewCalled = true;
+            return Uint8List(1);
+          },
+        );
+        await c.load();
+        expect(
+          previewCalled,
+          isFalse,
+          reason: '$path should be refused up front',
+        );
+        expect(
+          Errors.photoEdit(c.loadError, 'load the photo'),
+          Errors.photoEditUnsupportedFormat,
+          reason: '$path should record unsupported-format error',
+        );
+        expect(c.preview, isNull, reason: '$path should have no preview');
+        c.dispose();
+      }
+      for (final path in [
+        'a.jpg',
+        'a.JPEG',
+        'a.png',
+        'a.gif',
+        'a.webp',
+        'a.bmp',
+        'a.tif',
+        'a.TIFF',
+      ]) {
+        expect(
+          make(relPath: path).canEdit,
+          isTrue,
+          reason: '$path is editable',
+        );
+      }
+    },
+  );
+}

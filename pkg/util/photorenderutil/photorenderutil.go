@@ -137,6 +137,8 @@ func Decode(src io.ReadSeeker, name string) (*Photo, error) {
 
 // EncodeParams encodes an edit's output.
 type EncodeParams struct {
+	// Ctx stops encoding when canceled. Nil never cancels.
+	Ctx    context.Context
 	Photo  *Photo
 	Output Output
 	// Dest receives the encoded photo.
@@ -155,11 +157,16 @@ type EncodeResult struct {
 // Encode writes the output, a band of rows at a time: a PNG for a PNG, and a
 // JPEG, in the source's stored frame with its metadata, for anything else.
 func Encode(params EncodeParams) (EncodeResult, error) {
+	if params.Ctx != nil {
+		if err := params.Ctx.Err(); err != nil {
+			return EncodeResult{}, err
+		}
+	}
 	p, out := params.Photo, params.Output
 	if out.Width < 1 || out.Height < 1 || out.Renderer == nil {
 		return EncodeResult{}, errors.New("photorenderutil: empty output")
 	}
-	if err := encode(params.Dest, p, out); err != nil {
+	if err := encode(params.Ctx, params.Dest, p, out); err != nil {
 		return EncodeResult{}, err
 	}
 	w, h := storedSize(p, out)
@@ -198,6 +205,11 @@ type SaveResult struct {
 // Quark can only write as a JPEG (a WebP, say) is
 // photoeditutil.ErrFormatMismatch, and the copy is the way to keep that edit.
 func Save(params SaveParams) (SaveResult, error) {
+	if params.Ctx != nil {
+		if err := params.Ctx.Err(); err != nil {
+			return SaveResult{}, err
+		}
+	}
 	f, err := params.FS.Open(params.Ctx, params.Path)
 	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrIsDirectory) {
 		return SaveResult{}, photoeditutil.ErrNotFound
@@ -219,7 +231,7 @@ func Save(params SaveParams) (SaveResult, error) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, err := Encode(EncodeParams{Photo: photo, Output: out, Dest: pw})
+		_, err := Encode(EncodeParams{Ctx: params.Ctx, Photo: photo, Output: out, Dest: pw})
 		pw.CloseWithError(err)
 	}()
 	result := SaveResult{Path: params.Path}
