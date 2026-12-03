@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 const addFavorite = `-- name: AddFavorite :exec
@@ -25,6 +26,34 @@ type AddFavoriteParams struct {
 
 func (q *Queries) AddFavorite(ctx context.Context, arg AddFavoriteParams) error {
 	_, err := q.db.ExecContext(ctx, addFavorite, arg.UserID, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
+const copyFavorite = `-- name: CopyFavorite :exec
+INSERT INTO
+    photo_favorites (user_id, device_serial, rel_path, created_at)
+VALUES
+    (?1, ?2, ?3, ?4)
+ON CONFLICT (user_id, device_serial, rel_path) DO NOTHING
+`
+
+type CopyFavoriteParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	CreatedAt    time.Time
+}
+
+// CopyFavorite gives an account a favorite stamped with when it was first
+// made, the copy a duplicate merge leaves on the kept photo. A favorite the
+// account already holds there stays as it was.
+func (q *Queries) CopyFavorite(ctx context.Context, arg CopyFavoriteParams) error {
+	_, err := q.db.ExecContext(ctx, copyFavorite,
+		arg.UserID,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.CreatedAt,
+	)
 	return err
 }
 
@@ -139,6 +168,54 @@ ORDER BY
 
 func (q *Queries) ListFavorites(ctx context.Context, userID int64) ([]PhotoFavorite, error) {
 	rows, err := q.db.QueryContext(ctx, listFavorites, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PhotoFavorite
+	for rows.Next() {
+		var i PhotoFavorite
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFavoritesAt = `-- name: ListFavoritesAt :many
+SELECT
+    id, user_id, device_serial, rel_path, created_at
+FROM
+    photo_favorites
+WHERE
+    device_serial = ?1
+    AND rel_path = ?2
+ORDER BY
+    id
+`
+
+type ListFavoritesAtParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// ListFavoritesAt lists every account's favorite on one path, for a duplicate
+// merge to carry each onto the copy that is kept (#4185).
+func (q *Queries) ListFavoritesAt(ctx context.Context, arg ListFavoritesAtParams) ([]PhotoFavorite, error) {
+	rows, err := q.db.QueryContext(ctx, listFavoritesAt, arg.DeviceSerial, arg.RelPath)
 	if err != nil {
 		return nil, err
 	}

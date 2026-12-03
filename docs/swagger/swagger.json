@@ -9385,6 +9385,69 @@
                 }
             }
         },
+        "/photos/duplicates/merge": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Moves one copy of a duplicated photo to the trash after carrying its favorites, album memberships and rotation onto a copy that is kept (#4185). Every account's favorite and album membership is carried when that account can read the kept copy, and dropped otherwise; an album that held both copies holds the kept one once; the kept copy's own rotation wins. The carry and the trash happen in one transaction, so a failure leaves both copies and their rows as they were. Needs read access on the kept copy and write access on the deleted one.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Delete a duplicate copy, keeping what was done with it",
+                "parameters": [
+                    {
+                        "description": "The copy to keep and the copy to delete",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.mergeDuplicateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request: a missing or invalid path, or the same copy twice",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/photos/edit": {
             "post": {
                 "security": [
@@ -16368,6 +16431,28 @@
                 }
             }
         },
+        "photoutil.DuplicateCopy": {
+            "type": "object",
+            "properties": {
+                "albumIds": {
+                    "description": "AlbumIDs are the caller's albums that hold this copy, smart albums\nsuch as Favorites left out.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "deviceSerial": {
+                    "type": "string"
+                },
+                "favorite": {
+                    "description": "Favorite reports whether the caller has favorited this copy.",
+                    "type": "boolean"
+                },
+                "relPath": {
+                    "type": "string"
+                }
+            }
+        },
         "photoutil.DuplicateGroup": {
             "type": "object",
             "properties": {
@@ -16383,19 +16468,8 @@
                     "description": "Photos is the list of photos in this duplicate group.",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/photoutil.DuplicatePhoto"
+                        "$ref": "#/definitions/photoutil.DuplicateCopy"
                     }
-                }
-            }
-        },
-        "photoutil.DuplicatePhoto": {
-            "type": "object",
-            "properties": {
-                "deviceSerial": {
-                    "type": "string"
-                },
-                "relPath": {
-                    "type": "string"
                 }
             }
         },
@@ -18700,6 +18774,20 @@
                 }
             }
         },
+        "v0_photos.duplicateRef": {
+            "type": "object",
+            "required": [
+                "relPath"
+            ],
+            "properties": {
+                "deviceSerial": {
+                    "type": "string"
+                },
+                "relPath": {
+                    "type": "string"
+                }
+            }
+        },
         "v0_photos.exportClipRequest": {
             "type": "object",
             "required": [
@@ -18785,6 +18873,21 @@
                 "state": {
                     "description": "State is \"archived\" or \"private\".",
                     "type": "string"
+                }
+            }
+        },
+        "v0_photos.mergeDuplicateRequest": {
+            "type": "object",
+            "required": [
+                "delete",
+                "keep"
+            ],
+            "properties": {
+                "delete": {
+                    "$ref": "#/definitions/v0_photos.duplicateRef"
+                },
+                "keep": {
+                    "$ref": "#/definitions/v0_photos.duplicateRef"
                 }
             }
         },

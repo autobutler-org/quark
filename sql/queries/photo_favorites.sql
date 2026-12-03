@@ -90,3 +90,26 @@ WHERE
     AND smart_type = 'favorites'
 LIMIT
     1;
+
+-- ListFavoritesAt lists every account's favorite on one path, for a duplicate
+-- merge to carry each onto the copy that is kept (#4185).
+-- name: ListFavoritesAt :many
+SELECT
+    *
+FROM
+    photo_favorites
+WHERE
+    device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path)
+ORDER BY
+    id;
+
+-- CopyFavorite gives an account a favorite stamped with when it was first
+-- made, the copy a duplicate merge leaves on the kept photo. A favorite the
+-- account already holds there stays as it was.
+-- name: CopyFavorite :exec
+INSERT INTO
+    photo_favorites (user_id, device_serial, rel_path, created_at)
+VALUES
+    (sqlc.arg(user_id), sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(created_at))
+ON CONFLICT (user_id, device_serial, rel_path) DO NOTHING;

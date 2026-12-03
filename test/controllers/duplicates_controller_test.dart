@@ -25,16 +25,16 @@ class _FakeQuark {
     DuplicateGroup(
       isExact: true,
       photos: [
-        (deviceSerial: '', relPath: 'Camera/beach.jpg'),
-        (deviceSerial: 'USB1', relPath: 'Backups/beach.jpg'),
-        (deviceSerial: '', relPath: 'beach copy.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Camera/beach.jpg'),
+        DuplicateCopy(deviceSerial: 'USB1', relPath: 'Backups/beach.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'beach copy.jpg'),
       ],
     ),
     DuplicateGroup(
       isExact: false,
       photos: [
-        (deviceSerial: '', relPath: 'Camera/dog.jpg'),
-        (deviceSerial: '', relPath: 'Edits/dog.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Camera/dog.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Edits/dog.jpg'),
       ],
     ),
   ];
@@ -50,9 +50,14 @@ class _FakeQuark {
       return groups;
     },
     listDevices: () async => [_device('USB1', 'Backup drive')],
-    deleteFile: (rootDir, fileName, {deviceSerial}) async {
-      if (failingDeletes.contains(fileName)) throw const ApiException(500);
-      calls.add('delete($rootDir, $fileName, $deviceSerial)');
+    mergeDuplicate: ({required keep, required delete}) async {
+      if (failingDeletes.contains(delete.relPath)) {
+        throw const ApiException(500);
+      }
+      calls.add(
+        'merge(${delete.deviceSerial}:${delete.relPath} '
+        'into ${keep.deviceSerial}:${keep.relPath})',
+      );
     },
     thumbnailUrl: (path, {serial, size}) =>
         Uri.parse('https://quark.local/thumb?path=$path&serial=$serial'),
@@ -85,8 +90,14 @@ void main() {
         DuplicateGroup(
           isExact: true,
           photos: [
-            (deviceSerial: '', relPath: 'users/ux-test/photos/dup-copy-1.jpg'),
-            (deviceSerial: '', relPath: 'users/ux-test/photos/2024/dup.jpg'),
+            DuplicateCopy(
+              deviceSerial: '',
+              relPath: 'users/ux-test/photos/dup-copy-1.jpg',
+            ),
+            DuplicateCopy(
+              deviceSerial: '',
+              relPath: 'users/ux-test/photos/2024/dup.jpg',
+            ),
           ],
         ),
       ];
@@ -234,8 +245,8 @@ void main() {
       const DuplicateGroup(
         isExact: true,
         photos: [
-          (deviceSerial: '', relPath: 'Camera/cat.jpg'),
-          (deviceSerial: '', relPath: 'cat copy.jpg'),
+          DuplicateCopy(deviceSerial: '', relPath: 'Camera/cat.jpg'),
+          DuplicateCopy(deviceSerial: '', relPath: 'cat copy.jpg'),
         ],
       ),
     ];
@@ -255,8 +266,8 @@ void main() {
       const DuplicateGroup(
         isExact: true,
         photos: [
-          (deviceSerial: 'USB1', relPath: 'Backups/beach.jpg'),
-          (deviceSerial: '', relPath: 'beach copy.jpg'),
+          DuplicateCopy(deviceSerial: 'USB1', relPath: 'Backups/beach.jpg'),
+          DuplicateCopy(deviceSerial: '', relPath: 'beach copy.jpg'),
         ],
       ),
     ];
@@ -272,8 +283,8 @@ void main() {
       isExact: false,
       maxDistance: 1,
       photos: [
-        (deviceSerial: '', relPath: 'Camera/IMG_1.HEIC'),
-        (deviceSerial: '', relPath: 'Export/IMG_1.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Camera/IMG_1.HEIC'),
+        DuplicateCopy(deviceSerial: '', relPath: 'Export/IMG_1.jpg'),
       ],
     ),
   ];
@@ -287,8 +298,8 @@ void main() {
             isExact: false,
             maxDistance: 1,
             photos: [
-              (deviceSerial: '', relPath: 'Camera/IMG_1.HEIC'),
-              (deviceSerial: '', relPath: 'Export/Beach day.jpg'),
+              DuplicateCopy(deviceSerial: '', relPath: 'Camera/IMG_1.HEIC'),
+              DuplicateCopy(deviceSerial: '', relPath: 'Export/Beach day.jpg'),
             ],
           ),
         ];
@@ -311,8 +322,8 @@ void main() {
             isExact: false,
             maxDistance: distance,
             photos: const [
-              (deviceSerial: '', relPath: 'Camera/IMG_1.HEIC'),
-              (deviceSerial: '', relPath: 'Export/IMG_1.jpg'),
+              DuplicateCopy(deviceSerial: '', relPath: 'Camera/IMG_1.HEIC'),
+              DuplicateCopy(deviceSerial: '', relPath: 'Export/IMG_1.jpg'),
             ],
           ),
       ];
@@ -384,8 +395,8 @@ void main() {
         isExact: false,
         maxDistance: 2,
         photos: [
-          (deviceSerial: '', relPath: 'Camera/IMG_2.heic'),
-          (deviceSerial: '', relPath: 'Export/IMG_2.jpeg'),
+          DuplicateCopy(deviceSerial: '', relPath: 'Camera/IMG_2.heic'),
+          DuplicateCopy(deviceSerial: '', relPath: 'Export/IMG_2.jpeg'),
         ],
       ),
     ];
@@ -410,24 +421,27 @@ void main() {
     expect(controller.selectedIds, contains(':Camera/IMG_1.HEIC'));
   });
 
-  test('deletes each marked copy from its folder, then reloads', () async {
-    final quark = _FakeQuark();
-    final controller = quark.controller();
-    await controller.load();
-    controller.toggle('USB1:Backups/beach.jpg');
-    controller.toggle(':beach copy.jpg');
-    quark.calls.clear();
+  test(
+    'merges each marked copy into the first kept one, then reloads',
+    () async {
+      final quark = _FakeQuark();
+      final controller = quark.controller();
+      await controller.load();
+      controller.toggle('USB1:Backups/beach.jpg');
+      controller.toggle(':beach copy.jpg');
+      quark.calls.clear();
 
-    final failed = await controller.deleteSelected();
+      final failed = await controller.deleteSelected();
 
-    expect(failed, 0);
-    expect(quark.calls, [
-      'delete(Backups, beach.jpg, USB1)',
-      'delete(, beach copy.jpg, null)',
-      'load',
-    ]);
-    expect(controller.isDeleting, isFalse);
-  });
+      expect(failed, 0);
+      expect(quark.calls, [
+        'merge(USB1:Backups/beach.jpg into :Camera/beach.jpg)',
+        'merge(:beach copy.jpg into :Camera/beach.jpg)',
+        'load',
+      ]);
+      expect(controller.isDeleting, isFalse);
+    },
+  );
 
   test('counts the copies it could not delete', () async {
     final quark = _FakeQuark()..failingDeletes.add('beach copy.jpg');
@@ -447,5 +461,73 @@ void main() {
     expect(controller.error, isA<ApiException>());
     expect(controller.groups, isEmpty);
     expect(controller.isLoading, isFalse);
+  });
+
+  group('carry summary', () {
+    DuplicatesController summaryController(List<DuplicateCopy> copies) =>
+        DuplicatesController(
+          getDuplicates: () async => [
+            DuplicateGroup(isExact: true, photos: copies),
+          ],
+          listDevices: () async => const [],
+          mergeDuplicate: ({required keep, required delete}) async {},
+          thumbnailUrl: (path, {serial, size}) => Uri.parse('memory:$path'),
+        );
+
+    test('names what moves to the copy kept', () async {
+      final controller = summaryController(const [
+        DuplicateCopy(deviceSerial: '', relPath: 'Camera/IMG_1.jpg'),
+        DuplicateCopy(
+          deviceSerial: '',
+          relPath: 'Export/IMG_1.jpg',
+          favorite: true,
+          albumIds: [1, 2],
+        ),
+      ]);
+      await controller.load();
+      expect(controller.carrySummary, isEmpty);
+
+      controller.toggle(':Export/IMG_1.jpg');
+
+      expect(controller.carrySummary, [
+        '2 album memberships and a favorite move to IMG_1.jpg.',
+      ]);
+    });
+
+    test('leaves out what the kept copy already has', () async {
+      final controller = summaryController(const [
+        DuplicateCopy(
+          deviceSerial: '',
+          relPath: 'Camera/a.jpg',
+          favorite: true,
+          albumIds: [1],
+        ),
+        DuplicateCopy(
+          deviceSerial: '',
+          relPath: 'b.jpg',
+          favorite: true,
+          albumIds: [1, 2],
+        ),
+        DuplicateCopy(deviceSerial: '', relPath: 'c.jpg', albumIds: [2]),
+      ]);
+      await controller.load();
+      controller
+        ..toggle(':b.jpg')
+        ..toggle(':c.jpg');
+
+      expect(controller.carrySummary, ['An album membership moves to a.jpg.']);
+    });
+
+    test('carries onto the first copy left unmarked', () async {
+      final controller = summaryController(const [
+        DuplicateCopy(deviceSerial: '', relPath: 'a.jpg', favorite: true),
+        DuplicateCopy(deviceSerial: '', relPath: 'b.jpg'),
+        DuplicateCopy(deviceSerial: '', relPath: 'c.jpg'),
+      ]);
+      await controller.load();
+      controller.toggle(':a.jpg');
+
+      expect(controller.carrySummary, ['A favorite moves to b.jpg.']);
+    });
   });
 }

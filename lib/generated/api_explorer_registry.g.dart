@@ -7218,7 +7218,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"type":"object","properties":{"groups":{"type":"array","items":{"type":"object","properties":{"kind":{"description":"Kind is \\"exact\\" (identical content hash) or \\"near\\" (perceptual hash\\nHamming distance within the configured threshold).","type":"string"},"maxDistance":{"description":"MaxDistance is the largest Hamming distance between any two of the\\ngroup\'s dHashes, over every photo clustered, including any the caller\\ncannot read. It is 0 for an exact group.","type":"integer"},"photos":{"description":"Photos is the list of photos in this duplicate group.","type":"array","items":{"type":"object","properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}}}}}}}}}',
+        schema: '{"type":"object","properties":{"groups":{"type":"array","items":{"type":"object","properties":{"kind":{"description":"Kind is \\"exact\\" (identical content hash) or \\"near\\" (perceptual hash\\nHamming distance within the configured threshold).","type":"string"},"maxDistance":{"description":"MaxDistance is the largest Hamming distance between any two of the\\ngroup\'s dHashes, over every photo clustered, including any the caller\\ncannot read. It is 0 for an exact group.","type":"integer"},"photos":{"description":"Photos is the list of photos in this duplicate group.","type":"array","items":{"type":"object","properties":{"albumIds":{"description":"AlbumIDs are the caller\'s albums that hold this copy.","type":"array","items":{"type":"integer"}},"deviceSerial":{"type":"string"},"favorite":{"description":"Favorite reports whether the caller has favorited this copy.","type":"boolean"},"relPath":{"type":"string"}}}}}}}}}',
       ),
       ApiResponse(
         status: '500',
@@ -7227,6 +7227,52 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['FilesService.getDuplicates'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/duplicates/merge',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Delete a duplicate copy, keeping what was done with it',
+    description: 'Moves one copy of a duplicated photo to the trash after carrying its favorites, album memberships and rotation onto a copy that is kept (#4185). Every account\'s favorite and album membership is carried when that account can read the kept copy, and dropped otherwise; an album that held both copies holds the kept one once; the kept copy\'s own rotation wins. The carry and the trash happen in one transaction, so a failure leaves both copies and their rows as they were. Needs read access on the kept copy and write access on the deleted one.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The copy to keep and the copy to delete',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["delete","keep"],"properties":{"delete":{"type":"object","required":["relPath"],"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}}},"keep":{"type":"object","required":["relPath"],"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}}}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request: a missing or invalid path, or the same copy twice',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.mergeDuplicate'],
   ),
   ApiEndpoint(
     method: 'POST',

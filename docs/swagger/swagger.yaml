@@ -1502,6 +1502,23 @@ definitions:
       name:
         type: string
     type: object
+  photoutil.DuplicateCopy:
+    properties:
+      albumIds:
+        description: |-
+          AlbumIDs are the caller's albums that hold this copy, smart albums
+          such as Favorites left out.
+        items:
+          type: integer
+        type: array
+      deviceSerial:
+        type: string
+      favorite:
+        description: Favorite reports whether the caller has favorited this copy.
+        type: boolean
+      relPath:
+        type: string
+    type: object
   photoutil.DuplicateGroup:
     properties:
       kind:
@@ -1518,15 +1535,8 @@ definitions:
       photos:
         description: Photos is the list of photos in this duplicate group.
         items:
-          $ref: '#/definitions/photoutil.DuplicatePhoto'
+          $ref: '#/definitions/photoutil.DuplicateCopy'
         type: array
-    type: object
-  photoutil.DuplicatePhoto:
-    properties:
-      deviceSerial:
-        type: string
-      relPath:
-        type: string
     type: object
   photoutil.ExifSummary:
     properties:
@@ -3305,6 +3315,15 @@ definitions:
       relPath:
         type: string
     type: object
+  v0_photos.duplicateRef:
+    properties:
+      deviceSerial:
+        type: string
+      relPath:
+        type: string
+    required:
+    - relPath
+    type: object
   v0_photos.exportClipRequest:
     properties:
       destDir:
@@ -3366,6 +3385,16 @@ definitions:
     - marked
     - photos
     - state
+    type: object
+  v0_photos.mergeDuplicateRequest:
+    properties:
+      delete:
+        $ref: '#/definitions/v0_photos.duplicateRef'
+      keep:
+        $ref: '#/definitions/v0_photos.duplicateRef'
+    required:
+    - delete
+    - keep
     type: object
   v0_photos.privateStatusResponse:
     properties:
@@ -11184,6 +11213,53 @@ paths:
       security:
       - BearerAuth: []
       summary: List duplicate photos
+      tags:
+      - photos
+  /photos/duplicates/merge:
+    post:
+      consumes:
+      - application/json
+      description: Moves one copy of a duplicated photo to the trash after carrying
+        its favorites, album memberships and rotation onto a copy that is kept (#4185).
+        Every account's favorite and album membership is carried when that account
+        can read the kept copy, and dropped otherwise; an album that held both copies
+        holds the kept one once; the kept copy's own rotation wins. The carry and
+        the trash happen in one transaction, so a failure leaves both copies and their
+        rows as they were. Needs read access on the kept copy and write access on
+        the deleted one.
+      parameters:
+      - description: The copy to keep and the copy to delete
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_photos.mergeDuplicateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "400":
+          description: 'Bad Request: a missing or invalid path, or the same copy twice'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete a duplicate copy, keeping what was done with it
       tags:
       - photos
   /photos/edit:
