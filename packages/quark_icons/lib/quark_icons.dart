@@ -491,6 +491,12 @@ class QuarkIcons {
   /// A picture that failed to load. Outlined.
   static const IconData broken_image = Icons.broken_image_outlined;
 
+  /// Look around inside a 360 photo. Filled; Material has no outlined form.
+  static const IconData threesixty = Icons.threesixty;
+
+  /// Look along a panorama. Outlined.
+  static const IconData panorama = Icons.panorama_outlined;
+
   /// The photo library. Outlined.
   static const IconData photo_library = Icons.photo_library_outlined;
   static const IconData photo_album_outlined = Icons.photo_album_outlined;

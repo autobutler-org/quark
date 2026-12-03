@@ -33,11 +33,14 @@ type PhotoMetadataJSON struct {
 	// MotionVideo is the video embedded in the photo's own file, played from
 	// GET /photos/motion-video. Absent for a photo with none.
 	MotionVideo *photoutil.MotionVideoInfo `json:"motionVideo,omitempty"`
+	// Projection marks a panorama or a 360 photo, read from its Photo Sphere
+	// XMP tags or, without them, its shape. Absent for a flat photo.
+	Projection *photoutil.ProjectionInfo `json:"projection,omitempty"`
 }
 
 // getMetadata godoc
 // @Summary Get metadata for a single photo
-// @Description Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot.
+// @Description Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.
 // @Tags photos
 // @Produce json
 // @Param serial query string false "Device serial"
@@ -103,6 +106,7 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 		LivePhotoVideoPath: result.LivePhotoVideoPath,
 		OriginalPath:       result.OriginalPath,
 		MotionVideo:        result.MotionVideo,
+		Projection:         result.Projection,
 	})
 }
 

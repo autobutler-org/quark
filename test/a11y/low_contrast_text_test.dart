@@ -49,6 +49,8 @@ void main() {
     'packages/quark_widgets/lib/src/photos/live_badge.dart': 2,
     // The pill's border, and the play glyph disabled while the clip loads.
     'packages/quark_widgets/lib/src/photos/photo_clip_controls.dart': 2,
+    // The viewer badge's border and its View flat button's border.
+    'packages/quark_widgets/lib/src/photos/panorama_badge.dart': 2,
     // The tile's hairline, selection scrim and the button's backdrop.
     'packages/quark_widgets/lib/src/photos/photo_grid_tile.dart': 4,
     // Still a faded hint, left to the #2607 change that owns this file.

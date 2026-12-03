@@ -83,6 +83,30 @@ type ExifData struct {
 	HasGPS       bool
 	Width        int
 	Height       int
+	// GPano holds the Google Photo Sphere XMP tags a panorama or a 360 photo
+	// carries, zero-valued for a photo without them.
+	GPano GPano
+}
+
+// GPano is the part of the Google Photo Sphere XMP schema (the GPano
+// namespace) that says how a photo was projected: Google's phones, Insta360
+// and Ricoh Theta cameras, and most phone panorama modes write it.
+type GPano struct {
+	// ProjectionType is GPano:ProjectionType, lowercased: "equirectangular"
+	// for a photo sphere, "cylindrical" for some panoramas. Empty without
+	// one.
+	ProjectionType string
+	// FullWidth and FullHeight are the size, in pixels, of the whole sphere
+	// the image is a part of (GPano:FullPanoWidthPixels and
+	// GPano:FullPanoHeightPixels).
+	FullWidth  int
+	FullHeight int
+	// CroppedWidth, CroppedHeight and CroppedTop place the image inside that
+	// sphere (GPano:CroppedAreaImageWidthPixels,
+	// GPano:CroppedAreaImageHeightPixels and GPano:CroppedAreaTopPixels).
+	CroppedWidth  int
+	CroppedHeight int
+	CroppedTop    int
 }
 
 // GenerateThumbnailParams contains parameters for generating a thumbnail
