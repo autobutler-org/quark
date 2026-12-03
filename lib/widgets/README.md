@@ -184,6 +184,11 @@ lib/widgets/
                                 ModelViewerController; reads AppSettings
                                 for the disconnected state and writes its
                                 sentences with Errors
+  montage/
+    montage_photo_image.dart    a photo in the collage or animated GIF
+                                editor (#4190): its preview, turned by the
+                                user's rotation; reads the app's
+                                MontagePreview
   notifications/
     notification_copy.dart      the title, body and Settings label of each
                                 notification type; the Quark sends no text

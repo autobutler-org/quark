@@ -562,6 +562,18 @@ class QuarkIcons {
   static const IconData print_outlined = Icons.print_outlined;
   static const IconData palette_outlined = Icons.palette_outlined;
 
+  /// A collage of photos. Outlined.
+  static const IconData collage = Icons.auto_awesome_mosaic_outlined;
+
+  /// An animated GIF. Outlined.
+  static const IconData gif = Icons.gif_box_outlined;
+
+  /// Play from the start again after the end.
+  static const IconData loop = Icons.repeat;
+
+  /// Play forward, then back.
+  static const IconData bounce = Icons.swap_horiz;
+
   // ── Media playback ───────────────────────────────────────────────────────────────
   /// Play. Sharp. Playback does not use the rounded play glyph.
   static const IconData play_arrow = Icons.play_arrow;

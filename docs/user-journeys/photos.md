@@ -953,3 +953,38 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
   says the clip could not be exported.
 - Choosing a different frame of the clip as the still is #4159, and video held inside a single photo file is #3502;
   neither is here. Nothing exports the clip as an animated image yet.
+
+### JN-PH-036: Make a collage or an animated GIF from photos
+
+**Preconditions:** JN-PH-001, with at least four photos on the Quark in a folder the account can write to.
+
+**Steps:**
+
+1. Open Photos, select four photos, and choose **Make a collage** in the selection bar (under **More** on a
+   phone).
+2. Pick the two-by-two layout and the **Square** shape. Drag one photo inside its tile to move it, and pinch or
+   scroll over it to zoom. Press and hold another tile and drop it on a third to swap their photos. Set a border
+   width and a color.
+3. Choose **Save**.
+4. Select ten photos and choose **Make an animated GIF**.
+5. Hold a photo in the strip and drag it to a new place. Set the speed, and choose **Loop** or **Bounce**.
+6. Choose **Save**.
+
+**Expected result:**
+
+- The collage editor previews the collage as it will be saved, and the GIF editor plays the photos in the order
+  and at the speed set; with reduced motion on, the preview waits for **Play**.
+- Each save closes the editor, leaves selection, and says the new file's name: `<first photo> collage.jpg` or
+  `<first photo> animation.gif` beside the first photo, numbered when the name is taken. It appears in Photos
+  without a refresh.
+- The collage is one JPEG, 4096 pixels on its long side, with each photo where it was put. The GIF plays every
+  photo in the order chosen, each for the time chosen, forever, at most 1080 pixels on its long side.
+- The photos it was made from are not changed.
+
+**Notes:**
+
+- A collage takes 2 to 9 photos and a GIF 2 to 30; outside that the actions do not show. Videos in the selection
+  are left out, and a selection holding a photo only this phone has turns both actions off.
+- A photo the Quark can't open, a HEIC today, is left out: its collage tile is the border color, and the message
+  after saving names it. When too few are left to make anything, the save says so and nothing is written.
+- A photo the account has rotated is used as the library shows it, turned.

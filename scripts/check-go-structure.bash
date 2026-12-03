@@ -101,6 +101,8 @@ HOST_PATH_ALLOWED=(
     "pkg/util/photoutil/device.go"
     # A RAW photo's hash comes from the converter, which takes a host path.
     "pkg/util/photoutil/hashes.go"
+    # A RAW photo in a collage or an animation is converted by dcraw, which takes a host path.
+    "pkg/util/photoutil/montage.go"
     # A RAW photo's thumbnail comes from dcraw, and a video's keyframe decoder opens a path.
     "pkg/util/thumbnailutil/generate.go"
     # A RAW download converted to JPEG goes through dcraw.

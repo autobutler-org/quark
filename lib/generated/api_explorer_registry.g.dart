@@ -6996,6 +6996,67 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.getPhotos'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/animation',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Make an animated GIF from photos',
+    description: 'Plays 2 to 30 photos in the order given as a new GIF that repeats forever, named after the first photo ("IMG_1 animation.gif"), numbered when taken, beside the first photo or in destDir on its device. Each photo shows for frameDelayMs (20 to 10000). With bounce the photos play forward and then back. The frame is the first photo\'s shape, at most longSide pixels (at most and by default 1080); the others are scaled to cover it and centered. A photo the Quark cannot decode (a HEIC) is left out and listed in skipped; the source photos are not changed. Needs read access on every photo and write access on the folder.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The animation',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["frameDelayMs","photos"],"properties":{"bounce":{"description":"Bounce plays forward and then back; otherwise the animation starts over.","type":"boolean"},"destDir":{"description":"DestDir is the folder on the first photo\'s device the animation goes\\nin; empty is that photo\'s own folder.","type":"string"},"frameDelayMs":{"type":"integer"},"longSide":{"description":"LongSide is the frame\'s long side in pixels; 0 is the largest, 1080.","type":"integer"},"photos":{"description":"Photos play in this order.","type":"array","items":{"type":"object","required":["relPath"],"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}}}}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"relPath":{"type":"string"},"serial":{"type":"string"},"skipped":{"description":"Skipped are the photos the Quark could not decode, left out.","type":"array","items":{"type":"object","required":["relPath"],"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}}}}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'No free name for the animation',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Fewer than two photos could be decoded',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Server busy, retry',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoMontageService.createAnimation'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/photos/backup-devices',
     inSwagger: true,
@@ -7136,6 +7197,67 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['PhotoBackupService.recordUploads'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/collage',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Make a collage from photos',
+    description: 'Draws 2 to 9 photos into tiles and saves the result as a new JPEG named after the first photo ("IMG_1 collage.jpg"), numbered when taken, beside the first tile\'s photo or in destDir on its device. Each tile\'s rect is where it sits in fractions of the collage, which is width × height pixels (at most 4096 a side) with a border pixels wide around and between the tiles; crop is the part of the photo, as the library shows it, in fractions of the photo, and null is the centered part with the tile\'s shape. A photo the Quark cannot decode (a HEIC) leaves its tile the border color and is listed in skipped; the source photos are not changed. Needs read access on every photo and write access on the folder.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The collage',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["height","tiles","width"],"properties":{"border":{"description":"Border is the gap around and between the tiles, in pixels.","type":"integer"},"borderColor":{"description":"BorderColor is \\"#rrggbb\\"; empty is white.","type":"string"},"destDir":{"description":"DestDir is the folder on the first photo\'s device the collage goes in;\\nempty is that photo\'s own folder.","type":"string"},"height":{"type":"integer"},"tiles":{"type":"array","items":{"type":"object","required":["relPath"],"properties":{"crop":{"description":"Crop is the part of the photo the tile shows, in fractions of the photo\\nas the library shows it. Null is the centered part with the tile\'s shape.","allOf":[{"type":"object","properties":{"h":{"type":"number"},"w":{"type":"number"},"x":{"type":"number"},"y":{"type":"number"}}}]},"rect":{"description":"Rect is where the tile sits, in fractions of the collage.","allOf":[{"type":"object","properties":{"h":{"type":"number"},"w":{"type":"number"},"x":{"type":"number"},"y":{"type":"number"}}}]},"relPath":{"type":"string"},"serial":{"type":"string"}}}},"width":{"type":"integer"}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"relPath":{"type":"string"},"serial":{"type":"string"},"skipped":{"description":"Skipped are the photos the Quark could not decode, left out.","type":"array","items":{"type":"object","required":["relPath"],"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}}}}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'No free name for the collage',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'No photo could be decoded',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Server busy, retry',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoMontageService.createCollage'],
   ),
   ApiEndpoint(
     method: 'POST',
