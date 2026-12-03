@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/services/phone_backup_background.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/upload_session_record.dart';
@@ -28,6 +29,9 @@ void main() {
   final wifiOnly = find.byKey(
     const ValueKey('settings_phone_backup_wifi_only'),
   );
+  final chargingOnly = find.byKey(
+    const ValueKey('settings_phone_backup_charging_only'),
+  );
   final changeAccess = find.byKey(
     const ValueKey('settings_phone_backup_change_access'),
   );
@@ -36,8 +40,10 @@ void main() {
   late PhoneBackupAccess access;
   late int pickerOpened;
   late bool devicesFail;
+  late _Background background;
 
   setUp(() {
+    background = _Background();
     settings = const PhoneBackupSettings();
     access = PhoneBackupAccess.full;
     pickerOpened = 0;
@@ -71,6 +77,7 @@ void main() {
           saveSettings: (_, saved) async => settings = saved,
           account: () => (key: 'quark-ada', home: '/users/ada'),
           isSupported: () => true,
+          background: background,
         );
         addTearDown(controller.dispose);
         await tester.pumpWidget(
@@ -103,6 +110,7 @@ void main() {
     expect(device, findsNothing);
     expect(name, findsNothing);
     expect(wifiOnly, findsNothing);
+    expect(chargingOnly, findsNothing);
   });
 
   testBothViewports('turning it on shows the device, the name and Wi-Fi only', (
@@ -188,4 +196,74 @@ void main() {
     expect(settings.enabled, isFalse);
     expect(find.text("Couldn't load your storage devices."), findsOneWidget);
   });
+
+  testBothViewports('offers Only while charging where backup runs closed', (
+    tester,
+  ) async {
+    await tester.tap(
+      find.descendant(of: enabled, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(PhoneBackupText.backgroundNote), findsOneWidget);
+    expect(isOn(tester, chargingOnly), isFalse);
+    await tester.ensureVisible(chargingOnly);
+    await tester.tap(
+      find.descendant(of: chargingOnly, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+    expect(settings.chargingOnly, isTrue);
+    expect(background.chargingOnly, isTrue);
+  });
+
+  testBothViewports(
+    'leaves out Only while charging where it never runs closed',
+    (tester) async {
+      background.isAvailable = false;
+      await tester.tap(
+        find.descendant(of: enabled, matching: find.byType(Switch)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(wifiOnly, findsOneWidget);
+      expect(chargingOnly, findsNothing);
+      expect(find.text(PhoneBackupText.backgroundNote), findsNothing);
+    },
+  );
+}
+
+/// The phone's background work, which only records what it is asked.
+class _Background implements PhoneBackupBackground {
+  @override
+  bool isAvailable = true;
+
+  bool? chargingOnly;
+
+  @override
+  void listen({
+    required Future<bool> Function(PhoneBackupWake wake) onWake,
+    required VoidCallback onStop,
+  }) {}
+
+  @override
+  Future<void> schedule({
+    required bool enabled,
+    required bool chargingOnly,
+  }) async => this.chargingOnly = chargingOnly;
+
+  @override
+  Future<bool> handOff({
+    required String id,
+    required String sessionId,
+    required String path,
+    required int offset,
+    required int total,
+    required bool wifiOnly,
+    required Map<String, dynamic> tag,
+  }) async => false;
+
+  @override
+  Future<({Set<String> inFlight, List<PhoneBackupHandOffResult> finished})>
+  takeHandOffs() async =>
+      (inFlight: <String>{}, finished: const <PhoneBackupHandOffResult>[]);
 }

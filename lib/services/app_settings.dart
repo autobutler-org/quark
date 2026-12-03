@@ -1071,6 +1071,12 @@ class AppSettings {
     return _certificates.value.containsValue(sha256);
   }
 
+  /// The SHA-256 of the certificate the Quark at [address] is pinned to,
+  /// null when none is. For an uploader outside the app that checks the
+  /// certificate itself (#4164).
+  String? pinnedCertificateFor(String? address) =>
+      _certificates.value[_certificateKeyOf(address)];
+
   /// Whether a certificate is pinned for the Quark at [hostAddress].
   bool hasCertificateFor(String? hostAddress) =>
       _certificates.value.containsKey(_certificateKeyOf(hostAddress));

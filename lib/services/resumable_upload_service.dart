@@ -166,6 +166,25 @@ class ResumableUploadService
     }
   }
 
+  /// The address and headers of a chunk PUT carrying bytes [start] to [end]
+  /// (exclusive) of [totalSize], for an uploader outside the app that sends
+  /// the request itself: the phone's background uploader (#4164).
+  ///
+  /// api: PUT /api/v0/files/upload-session/{sessionId}
+  ({Uri uri, Map<String, String> headers}) chunkRequest({
+    required String sessionId,
+    required int start,
+    required int end,
+    required int totalSize,
+  }) => (
+    uri: _sessionUri(sessionId),
+    headers: {
+      ...authHeaders,
+      'Content-Type': 'application/octet-stream',
+      'Content-Range': 'bytes $start-${end - 1}/$totalSize',
+    },
+  );
+
   /// api: GET /api/v0/files/upload-session/{sessionId}
   @override
   Future<UploadSessionStatus?> getSession(String sessionId) async {

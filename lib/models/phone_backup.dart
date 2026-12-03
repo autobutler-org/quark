@@ -14,6 +14,7 @@ class PhoneBackupSettings {
     this.serial,
     this.phoneName = '',
     this.wifiOnly = true,
+    this.chargingOnly = false,
   });
 
   /// Reads what [toJson] wrote. Anything missing or mistyped takes its
@@ -23,11 +24,13 @@ class PhoneBackupSettings {
     final serial = json['serial'];
     final phoneName = json['phoneName'];
     final wifiOnly = json['wifiOnly'];
+    final chargingOnly = json['chargingOnly'];
     return PhoneBackupSettings(
       enabled: enabled is bool && enabled,
       serial: serial is String ? serial : null,
       phoneName: phoneName is String ? phoneName : '',
       wifiOnly: wifiOnly is! bool || wifiOnly,
+      chargingOnly: chargingOnly is bool && chargingOnly,
     );
   }
 
@@ -45,17 +48,23 @@ class PhoneBackupSettings {
   /// Whether a run waits for Wi-Fi. On by default.
   final bool wifiOnly;
 
+  /// Whether a background run waits for the phone to be charging (#4164).
+  /// Off by default. A run the app starts while it is open ignores it.
+  final bool chargingOnly;
+
   /// A copy with the given fields replaced.
   PhoneBackupSettings copyWith({
     bool? enabled,
     String? serial,
     String? phoneName,
     bool? wifiOnly,
+    bool? chargingOnly,
   }) => PhoneBackupSettings(
     enabled: enabled ?? this.enabled,
     serial: serial ?? this.serial,
     phoneName: phoneName ?? this.phoneName,
     wifiOnly: wifiOnly ?? this.wifiOnly,
+    chargingOnly: chargingOnly ?? this.chargingOnly,
   );
 
   /// The stored form.
@@ -64,6 +73,7 @@ class PhoneBackupSettings {
     'serial': ?serial,
     'phoneName': phoneName,
     'wifiOnly': wifiOnly,
+    'chargingOnly': chargingOnly,
   };
 }
 
@@ -111,6 +121,7 @@ class PhoneBackupFile {
     required this.name,
     required this.source,
     required this.hash,
+    this.path,
   });
 
   /// [part] of an asset's only or main file.
@@ -131,6 +142,11 @@ class PhoneBackupFile {
   /// Streams the file through SHA-256 and answers lowercase hex. The file is
   /// never held whole.
   final Future<String> Function() hash;
+
+  /// Where the file sits in the app's own container, so a background upload
+  /// can read it after the app is suspended (#4164). Null when it is not a
+  /// file the app can hand over.
+  final String? path;
 }
 
 /// What opening an asset gave.
