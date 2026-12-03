@@ -241,6 +241,26 @@ void main() {
     expect(find.text('This folder is empty'), findsNothing);
   });
 
+  testWidgets('selectLabel names the select button', (tester) async {
+    var selected = 0;
+    await pumpAt(
+      tester,
+      QuarkFolderPicker(
+        folders: _folders,
+        currentPath: '/',
+        currentName: 'My files',
+        canGoUp: false,
+        onOpen: (_) {},
+        onSelect: () => selected++,
+        selectLabel: 'Choose this folder',
+      ),
+    );
+
+    expect(find.text('Save here'), findsNothing);
+    await tester.tap(find.text('Choose this folder'));
+    expect(selected, 1);
+  });
+
   testWidgets('every icon-only button carries a tooltip', (tester) async {
     await pumpAt(tester, _picker());
 

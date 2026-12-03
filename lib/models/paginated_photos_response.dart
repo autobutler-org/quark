@@ -10,12 +10,18 @@ class PaginatedPhotosResponse {
   /// their date added, so a client asks again (#3356).
   final int pendingDates;
 
+  /// Whether the account's photo folders setting leaves some folders out of
+  /// the listing (#4172), so Photos can say why a picture in Files is not
+  /// here.
+  final bool folderFilter;
+
   const PaginatedPhotosResponse({
     required this.photos,
     required this.total,
     required this.offset,
     required this.limit,
     this.pendingDates = 0,
+    this.folderFilter = false,
   });
 
   factory PaginatedPhotosResponse.fromJson(Map<String, dynamic> json) {
@@ -31,6 +37,7 @@ class PaginatedPhotosResponse {
       offset: json['offset'] as int? ?? 0,
       limit: json['limit'] as int? ?? 50,
       pendingDates: json['pendingDates'] as int? ?? 0,
+      folderFilter: json['folderFilter'] as bool? ?? false,
     );
   }
 }

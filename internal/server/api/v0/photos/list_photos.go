@@ -28,6 +28,10 @@ type PaginatedPhotosResponse struct {
 	// listing reads them, so a client lists again while it is above zero
 	// (#3356).
 	PendingDates int `json:"pendingDates,omitempty"`
+	// FolderFilter is set when the caller's photo folders setting leaves
+	// some folders out of the listing (#4172), so a client can say why a
+	// photo in Files is not here.
+	FolderFilter bool `json:"folderFilter,omitempty"`
 }
 
 // PhotoListing is one photo or video of a listing page: its summary and its
@@ -41,7 +45,7 @@ type PhotoListing struct {
 
 // listPhotos godoc
 // @Summary List photos
-// @Description Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo.
+// @Description Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller's photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does.
 // @Tags photos
 // @Produce json
 // @Param offset query int false "Pagination offset (default 0)"
@@ -87,6 +91,10 @@ func listPhotos(c *gin.Context) *serverutil.Response {
 	if database := deps.Database(); database != nil {
 		queries = database.Queries
 	}
+	folders, err := callerPhotoFolders(c, queries)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
 
 	result, err := photoutil.ListPhotos(photoutil.ListPhotosParams{
 		Ctx:      c.Request.Context(),
@@ -105,6 +113,7 @@ func listPhotos(c *gin.Context) *serverutil.Response {
 		Index:         deps.FileIndex(),
 		Visibility:    view,
 		Collection:    collection,
+		Folders:       folders,
 	})
 	if errors.Is(err, visibilityutil.ErrLocked) {
 		return serverutil.Forbidden(err)
@@ -137,6 +146,7 @@ func listPhotos(c *gin.Context) *serverutil.Response {
 		Offset:       result.Offset,
 		Limit:        result.Limit,
 		PendingDates: result.PendingDates,
+		FolderFilter: folders.Active(),
 	})
 }
 

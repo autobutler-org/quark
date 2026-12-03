@@ -9047,7 +9047,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo.",
+                "description": "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller's photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does.",
                 "produces": [
                     "application/json"
                 ],
@@ -11111,7 +11111,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the settings the caller chose for their own account. themeColor overrides the Quark's theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat (original or compatible, what downloading a HEIC photo saves) are each left out when the account never chose one, and the app then keeps its own. removeDownloadLocation (on when left out) and removeDownloadCamera (off when left out) say what a photo the caller downloads loses. A new account starts with a copy of the settings of the admin who created or approved it.",
+                "description": "Returns the settings the caller chose for their own account. themeColor overrides the Quark's theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat (original or compatible, what downloading a HEIC photo saves) are each left out when the account never chose one, and the app then keeps its own. removeDownloadLocation (on when left out) and removeDownloadCamera (off when left out) say what a photo the caller downloads loses. photoFolders, left out until the account chooses, is the folders that feed its Photos: mode exclude (the default) lists everything but folders, include only what is in them; each folder is a device serial (empty for the internal drive) and a path, and covers its subfolders. A new account starts with a copy of the settings of the admin who created or approved it.",
                 "produces": [
                     "application/json"
                 ],
@@ -11146,7 +11146,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Replaces the settings of the caller's own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. A field the settings do not have, an unknown notification type, a repeated one, an unknown theme mode, an unknown photo download format and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.",
+                "description": "Replaces the settings of the caller's own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. photoFolders has a mode, exclude or include, and up to 100 folders, each a device serial and a path relative to that device; paths are cleaned, and a folder listed twice is refused. A field the settings do not have, an unknown notification type, a repeated one, an unknown theme mode, an unknown photo download format and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16563,6 +16563,35 @@ const docTemplate = `{
                 }
             }
         },
+        "photoutil.FolderFilter": {
+            "type": "object",
+            "properties": {
+                "folders": {
+                    "description": "Folders are the rules, each at most once.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoutil.FolderRule"
+                    }
+                },
+                "mode": {
+                    "description": "Mode is FolderModeExclude (also the empty string) or FolderModeInclude.",
+                    "type": "string"
+                }
+            }
+        },
+        "photoutil.FolderRule": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "description": "Path is the folder, relative to the device's files and without a\nleading slash. Empty is the whole device.",
+                    "type": "string"
+                },
+                "serial": {
+                    "description": "Serial is the device, empty for the internal drive.",
+                    "type": "string"
+                }
+            }
+        },
         "photoutil.IndexFailure": {
             "type": "object",
             "properties": {
@@ -16984,6 +17013,14 @@ const docTemplate = `{
                 "photoDownloadFormat": {
                     "description": "PhotoDownloadFormat is what downloading a HEIC photo saves (#4188):\n\"original\", the file as stored, or \"compatible\", a JPEG the other side\ncan open. Nil means this account never chose, and the app saves the\noriginal.",
                     "type": "string"
+                },
+                "photoFolders": {
+                    "description": "PhotoFolders is the folders this account lets into Photos (#4172):\nevery folder except the ones listed, or only those. Nil lets every\nfolder in. A folder moved or renamed in Files keeps its rule\n(photoutil.MoveFolderRules).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/photoutil.FolderFilter"
+                        }
+                    ]
                 },
                 "refreshIntervalSeconds": {
                     "description": "RefreshIntervalSeconds is how often the app refreshes the page on\nscreen, 0 (auto-refresh off) through MaxRefreshIntervalSeconds. Nil\nmeans this account never chose.",
@@ -18652,6 +18689,10 @@ const docTemplate = `{
         "v0_photos.PaginatedPhotosResponse": {
             "type": "object",
             "properties": {
+                "folderFilter": {
+                    "description": "FolderFilter is set when the caller's photo folders setting leaves\nsome folders out of the listing (#4172), so a client can say why a\nphoto in Files is not here.",
+                    "type": "boolean"
+                },
                 "limit": {
                     "type": "integer"
                 },

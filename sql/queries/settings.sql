@@ -17,6 +17,10 @@ ON CONFLICT (key) DO NOTHING;
 -- name: GetUserSettings :one
 SELECT settings FROM user_settings WHERE user_id = sqlc.arg(user_id);
 
+-- name: ListUserSettings :many
+-- For a folder move, which keeps every account's photo folders on it (#4172).
+SELECT user_id, settings FROM user_settings ORDER BY user_id;
+
 -- name: SetUserSettings :exec
 INSERT INTO user_settings (user_id, settings) VALUES (sqlc.arg(user_id), sqlc.arg(settings))
 ON CONFLICT (user_id) DO UPDATE SET settings = excluded.settings;

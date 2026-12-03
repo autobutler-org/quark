@@ -210,6 +210,9 @@ lib/widgets/
                                 the line under the Photos bar saying where
                                 phone backup stands (#4162); reads
                                 PhoneBackupController
+    photo_folders_note.dart     the line under the Photos bar saying the
+                                photo folders setting leaves folders out
+                                (#4172); data in, callback out
     photo_index_status_section.dart
                                 PhotoIndexStatusPanel host above duplicates:
                                 reads AppSettings.isAdmin, words errors with
@@ -249,6 +252,10 @@ lib/widgets/
                                 confirmation and what was removed; drives
                                 PhoneFreeUpController, words errors with
                                 Errors
+    photo_folders_setting.dart  the General tab's Folders in Photos section
+                                (#4172): the mode, the folders and Add
+                                folder; drives PhotoFoldersController and
+                                opens ExportFolderDialog
     photo_cache_setting.dart    the General tab's photo cache section
                                 (#4221): its size, the preview budget and
                                 "Clear cached photos"; reads PhotoDiskCache

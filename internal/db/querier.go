@@ -629,6 +629,8 @@ type Querier interface {
 	// placeholders from the highest number before them, so a named parameter
 	// written after it would bind a kind (sqlc-dev/sqlc#2452).
 	ListUserJobs(ctx context.Context, arg ListUserJobsParams) ([]Job, error)
+	// For a folder move, which keeps every account's photo folders on it (#4172).
+	ListUserSettings(ctx context.Context) ([]UserSetting, error)
 	ListUsers(ctx context.Context) ([]ListUsersRow, error)
 	// Queries behind pkg/vfs: vfs_metadata (SQLiteMetadataStore).
 	ListVFSMetadata(ctx context.Context, arg ListVFSMetadataParams) ([]ListVFSMetadataRow, error)

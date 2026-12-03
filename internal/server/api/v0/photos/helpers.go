@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
+	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -91,4 +94,18 @@ func privateStatus(until time.Time) privateStatusResponse {
 	}
 	until = until.UTC()
 	return privateStatusResponse{Unlocked: true, ExpiresAt: &until}
+}
+
+// callerPhotoFolders is the signed-in caller's choice of folders that feed
+// Photos (#4172). With no database or no account, nothing is filtered.
+func callerPhotoFolders(c *gin.Context, queries db.Querier) (*photoutil.FolderFilter, error) {
+	principal, ok := ctxutil.Get[accessutil.Principal](c, "principal")
+	if queries == nil || !ok || principal.UserID == 0 {
+		return nil, nil
+	}
+	result, err := usersettingsutil.Load(c.Request.Context(), usersettingsutil.LoadParams{Queries: queries, UserID: principal.UserID})
+	if err != nil {
+		return nil, err
+	}
+	return result.Settings.PhotoFolders, nil
 }

@@ -1048,6 +1048,43 @@ or later.
 - On iOS with iCloud Photos on, the phone's prompt says the items leave iCloud too. They stay on the Quark either
   way.
 
+### JN-PH-041: Choose which folders feed Photos
+
+**Preconditions:** JN-PH-001, logged in (JN-AUTH-002), with pictures in `Camera` and in `Downloads/icons` on the
+internal drive.
+
+**Steps:**
+
+1. Open Settings, General, and find **Folders in Photos**.
+2. Leave **Photos shows** on **Everything except these folders**, choose **Add folder**, open `Downloads`, open
+   `icons`, and choose **Choose this folder**.
+3. Open Photos, then search for the name of a picture in `Downloads/icons`.
+4. Open Files and rename `Downloads/icons` to `Downloads/app icons`, then open Photos again.
+5. Back in Settings, set **Photos shows** to **Only these folders**, remove `Downloads/app icons`, and add `Camera`.
+6. Open Photos, then sign in as another account and open Photos there.
+7. Remove every folder from the list.
+
+**Expected result:**
+
+- After step 2 the folder is listed under its drive's name. The choice is saved to the account at once and follows
+  it to every device it signs in on.
+- In step 3 the pictures in `Downloads/icons` and its subfolders are gone from All photos, from the month headers
+  and from the search. A line under the bar says "Some folders are not shown in Photos." and its **Change** button
+  opens the setting. The pictures are still in Files, and in any album that already held them.
+- In step 4 the rule follows the folder: Settings lists `Downloads/app icons`, and its pictures stay out of Photos.
+- In step 6 the first account's Photos shows only the pictures in `Camera` and its subfolders on the internal
+  drive; a `Camera` folder on a USB drive is a different folder and is not shown. The other account's Photos is
+  unchanged: each account's list is its own.
+- After step 7 every folder shows again and the line under the bar is gone, whichever mode is chosen.
+
+**Notes:**
+
+- A folder on a USB drive names that drive, so it can be chosen from the **Drive** list when more than one drive
+  is connected. A rule for a drive that is unplugged lists the drive's serial and takes effect again when it is
+  back.
+- The duplicates page (JN-PH-022) still looks at every folder, since it is a cleanup tool for the whole drive.
+- An album always shows what it holds, whatever this setting says.
+
 ---
 
 ### JN-PH-042: Photos leave the Quark without their location

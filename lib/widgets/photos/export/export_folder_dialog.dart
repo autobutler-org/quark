@@ -8,7 +8,9 @@ import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Asks which folder on one drive a photo export goes into (#3501), with the
-/// package's [QuarkFolderPicker], the way the chat's save picker does.
+/// package's [QuarkFolderPicker], the way the chat's save picker does. The
+/// Settings section choosing which folders feed Photos (#4172) asks with it
+/// too, under its own [selectLabel].
 ///
 /// [rootPath] is where Up stops, in the file browser's spelling: `''` for the
 /// top of the drive. Folders come from [listFiles], already bound to the
@@ -20,6 +22,7 @@ class ExportFolderDialog extends StatefulWidget {
     required this.driveName,
     required this.rootPath,
     required this.listFiles,
+    this.selectLabel = 'Save here',
     super.key,
   });
 
@@ -32,18 +35,23 @@ class ExportFolderDialog extends StatefulWidget {
   /// Lists a folder on the drive.
   final Future<List<FileNode>> Function(String path) listFiles;
 
+  /// The text of the button that chooses the folder on screen.
+  final String selectLabel;
+
   /// Shows the dialog and answers the chosen folder, or null.
   static Future<String?> show(
     BuildContext context, {
     required String driveName,
     required String rootPath,
     required Future<List<FileNode>> Function(String path) listFiles,
+    String selectLabel = 'Save here',
   }) => showDialog<String>(
     context: context,
     builder: (context) => ExportFolderDialog(
       driveName: driveName,
       rootPath: rootPath,
       listFiles: listFiles,
+      selectLabel: selectLabel,
     ),
   );
 
@@ -140,6 +148,7 @@ class _ExportFolderDialogState extends State<ExportFolderDialog> {
           onOpen: (folder) => unawaited(_open(folder.path)),
           onUp: _up,
           onSelect: () => Navigator.of(context).pop(_shownPath),
+          selectLabel: widget.selectLabel,
         ),
       ),
       actions: [
