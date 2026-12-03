@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -22,10 +24,14 @@ import (
 // @Param filePath query string false "File path to download"
 // @Param serial query string false "Device serial number to filter by"
 // @Param format query string false "Output format conversion: 'jpeg' converts camera RAW and other decodable images to JPEG. HEIC and HEIF are served as they are; the device does not decode them"
+// @Param stripLocation query bool false "true removes the GPS tags from a photo, false keeps them. Left out, a download through downloadToken and a folder zip follow the caller's removeDownloadLocation setting (on unless turned off), and any other request gets the stored bytes. JPEG, PNG and WebP are stripped in place at the same length, so Range requests still work; the stored file is never changed"
+// @Param stripCamera query bool false "true also removes the camera details: make, model, lens, serial numbers and the maker note. Left out, it follows removeDownloadCamera (off unless turned on) the way stripLocation does"
 // @Param downloadToken query string false "Token from POST /files/download-token, for a browser link that cannot send an Authorization header. It is good for one download: the first request, then retries that resume it with a Range header or start it over without one, until the file is delivered or 10 minutes pass with no request. The response is then always an attachment."
 // @Success 200 {file} file
+// @Header 200 {string} X-Quark-Metadata-Removed "Sent when a photo or video was asked to lose metadata: true when it did, false when its type cannot be stripped yet (HEIC, TIFF, RAW, video) and it went out unchanged. A folder zip ends with location-not-removed.txt instead"
+// @Failure 400 {object} serverutil.Response "stripLocation or stripCamera is not true or false"
 // @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 422 {object} serverutil.Response "Image too large to convert"
+// @Failure 422 {object} serverutil.Response "Image too large to convert, or a JPEG, PNG or WebP whose location could not be removed"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Failure 503 {object} serverutil.Response "Every folder zip slot is busy, or no JPEG conversion slot came free; retry after the Retry-After header"
 // @Header 503 {integer} Retry-After "seconds to wait before retrying"
@@ -72,6 +78,11 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return fileError(err)
 	}
+	viaToken, _ := ctxutil.Get[bool](c, "downloadToken")
+	strip, resp := resolveStrip(c, deps, access, viaToken || opened.Kind == fileutil.DownloadFolder)
+	if resp != nil {
+		return resp
+	}
 
 	switch opened.Kind {
 	case fileutil.DownloadFolder:
@@ -85,12 +96,17 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 		// client and the download landed with no .zip extension.
 		c.Writer.Header().Set("Content-Disposition", contentDisposition(c, opened.FileName, fmt.Sprintf("attachment; filename=%q", opened.FileName)))
 		c.Writer.Header().Set("Content-Type", "application/octet-stream")
-		if err := fileutil.ZipVFSDir(ctx, fsys, filePath, strings.TrimSuffix(opened.FileName, ".zip"), access, c.Writer); err != nil {
+		if err := fileutil.ZipVFSDir(ctx, fsys, filePath, strings.TrimSuffix(opened.FileName, ".zip"), access, strip, c.Writer); err != nil {
 			return zipError(c, filePath, err)
 		}
 		return nil
 
 	case fileutil.DownloadRawJPEG, fileutil.DownloadJPEG:
+		// A re-encoded JPEG carries no metadata at all, so whatever was asked
+		// to go has gone.
+		if strip.Any() {
+			c.Header(fileutil.MetadataRemovedHeader, "true")
+		}
 		// Acquire IO semaphore: JPEG conversion is the most memory-intensive IO
 		// path (full uncompressed image.Image decode + re-encode). Limit
 		// concurrency to prevent RAM spikes and disk thrashing under concurrent
@@ -149,18 +165,28 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 		return nil
 	}
 
-	r, err := fsys.Open(ctx, filePath)
+	r, err := fileutil.OpenStripped(fileutil.OpenStrippedParams{
+		Ctx:      ctx,
+		FS:       fsys,
+		FilePath: filePath,
+		Info:     opened.Info,
+		Options:  strip,
+	})
 	if err != nil {
-		return serverutil.NotFound(err)
+		return stripError(err)
 	}
-	defer r.Close()
+	defer r.Source.Close()
 
 	c.Header("Content-Disposition", contentDisposition(c, opened.FileName, fmt.Sprintf("inline; filename=%s", opened.FileName)))
 	c.Header("Content-Type", opened.ContentType)
+	if r.Attempted {
+		c.Header(fileutil.MetadataRemovedHeader, strconv.FormatBool(r.Removed))
+	}
 
-	// A vfs.File seeks, so http.ServeContent honors HTTP range requests
-	// (RFC 7233) — required for video seeking and resumable downloads.
-	http.ServeContent(c.Writer, c.Request, opened.Info.Name, opened.Info.ModTime, r)
+	// A vfs.File seeks, and a stripped copy is the same length and seeks
+	// too, so http.ServeContent honors HTTP range requests (RFC 7233) —
+	// required for video seeking and resumable downloads.
+	http.ServeContent(c.Writer, c.Request, opened.Info.Name, opened.Info.ModTime, r.File)
 	return nil
 }
 

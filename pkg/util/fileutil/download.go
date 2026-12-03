@@ -3,6 +3,7 @@ package fileutil
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -148,7 +149,13 @@ func JPEGFileName(filePath string) string {
 // entries over 4 GiB, or archives past 65,535 entries, get zip64 records. The
 // listing leaves out the names the storage layer keeps for itself
 // (storageutil.IsInternalName), so they never reach the archive either.
-func ZipVFSDir(ctx context.Context, fsys vfs.VFS, basePath string, root string, access accessutil.Access, w io.Writer) error {
+//
+// strip says what every photo in the archive loses (#4177). Stripping keeps
+// each file's length, so the size declared from its stat still holds. A
+// photo whose type cannot be stripped goes in unchanged, one the stripper
+// cannot walk is left out, and the archive ends with StripNoticeName naming
+// both.
+func ZipVFSDir(ctx context.Context, fsys vfs.VFS, basePath string, root string, access accessutil.Access, strip photoutil.StripOptions, w io.Writer) error {
 	zipWriter := newFolderZipWriter(w)
 	defer zipWriter.Close()
 	buf := make([]byte, zipCopyBuffer)
@@ -160,19 +167,23 @@ func ZipVFSDir(ctx context.Context, fsys vfs.VFS, basePath string, root string, 
 	if err != nil {
 		return fmt.Errorf("failed to list folder: %w", err)
 	}
+	var notice StripNotice
 	for _, entry := range entries {
 		if entry.IsDir || !access.Check(entry.DeviceSerial, entry.Path, accessutil.Read).Readable {
 			continue
-		}
-		r, err := fsys.Open(ctx, entry.Path)
-		if err != nil {
-			return fmt.Errorf("failed to open %s: %w", entry.Path, err)
 		}
 		// Compute a relative path inside the zip (trim the base filePath prefix).
 		// Entry paths come back in the VFS's one form, so the base is
 		// trimmed in that form too.
 		rel := strings.TrimPrefix(entry.Path, accessutil.Canonical(basePath))
 		rel = path.Join(root, strings.TrimPrefix(rel, "/"))
+		r, err := OpenStripped(OpenStrippedParams{Ctx: ctx, FS: fsys, FilePath: entry.Path, Info: entry, Options: strip})
+		if err != nil && !errors.Is(err, photoutil.ErrCannotStrip) {
+			return fmt.Errorf("failed to open %s: %w", entry.Path, err)
+		}
+		if !notice.Record(rel, r, err) {
+			continue
+		}
 		zw, err := zipWriter.CreateHeader(&zip.FileHeader{
 			Name:               rel,
 			Method:             ZipMethod(entry.Name, entry.MimeType, entry.Size),
@@ -180,16 +191,16 @@ func ZipVFSDir(ctx context.Context, fsys vfs.VFS, basePath string, root string, 
 			UncompressedSize64: uint64(max(entry.Size, 0)),
 		})
 		if err != nil {
-			r.Close()
+			r.Source.Close()
 			return fmt.Errorf("failed to create zip entry %s: %w", rel, err)
 		}
-		if _, err := copyEntry(zw, r, buf); err != nil {
-			r.Close()
+		if _, err := copyEntry(zw, r.File, buf); err != nil {
+			r.Source.Close()
 			return fmt.Errorf("failed to write zip entry %s: %w", rel, err)
 		}
-		r.Close()
+		r.Source.Close()
 	}
-	return nil
+	return notice.Write(zipWriter)
 }
 
 // WriteRawJPEG converts a camera RAW file to JPEG straight onto w by extracting its

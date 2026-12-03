@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
@@ -18,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
+	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -173,6 +175,41 @@ func decodeError(err error) *serverutil.Response {
 		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(err)
 	}
 	return serverutil.InternalServerError(err)
+}
+
+// resolveStrip decides what a download strips from the request's
+// stripLocation and stripCamera and, for a copy that is leaving, the caller's
+// account settings (#4177).
+func resolveStrip(c *gin.Context, deps deputil.Dependencies, access accessutil.Access, leaving bool) (photoutil.StripOptions, *serverutil.Response) {
+	var queries db.Querier
+	if database := deps.Database(); database != nil {
+		queries = database.Queries
+	}
+	result, err := usersettingsutil.ResolveDownloadStrip(usersettingsutil.ResolveDownloadStripParams{
+		Ctx:           c.Request.Context(),
+		Queries:       queries,
+		UserID:        access.Principal().UserID,
+		StripLocation: c.Query("stripLocation"),
+		StripCamera:   c.Query("stripCamera"),
+		Leaving:       leaving,
+	})
+	if errors.Is(err, usersettingsutil.ErrInvalid) {
+		return photoutil.StripOptions{}, serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return photoutil.StripOptions{}, serverutil.InternalServerError(err)
+	}
+	return result.Options, nil
+}
+
+// stripError answers a download whose file could not be opened for
+// stripping: 422 for a photo whose location could not be removed, which is
+// never served unchanged, and fileError's answer for anything else.
+func stripError(err error) *serverutil.Response {
+	if errors.Is(err, photoutil.ErrCannotStrip) {
+		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(err)
+	}
+	return fileError(err)
 }
 
 // zipError answers a folder download whose archive failed. Once any of the

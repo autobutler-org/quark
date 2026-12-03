@@ -347,15 +347,15 @@ func TestSave_TwoInstancesShareSettings(t *testing.T) {
 
 func ptr[T any](v T) *T { return &v }
 
-// TestAppSettings_RoundTrip checks theme mode, refresh interval and the two
-// document choices are stored and read back, including the zero values, and
+// TestAppSettings_RoundTrip checks theme mode, refresh interval, the two
+// document choices and the two download choices are stored and read back, including the zero values, and
 // that an account that never chose them stores none of the fields.
 func TestAppSettings_RoundTrip(t *testing.T) {
 	queries := dbtest.NewDB(t).Queries
 	id := addUser(t, queries, "first")
 	for _, settings := range []usersettingsutil.Settings{
-		{ThemeMode: ptr("dark"), RefreshIntervalSeconds: ptr(30), DocumentAutoSave: ptr(true), DocumentDarkPage: ptr(true)},
-		{ThemeMode: ptr("system"), RefreshIntervalSeconds: ptr(0), DocumentAutoSave: ptr(false), DocumentDarkPage: ptr(false)},
+		{ThemeMode: ptr("dark"), RefreshIntervalSeconds: ptr(30), DocumentAutoSave: ptr(true), DocumentDarkPage: ptr(true), RemoveDownloadLocation: ptr(true), RemoveDownloadCamera: ptr(true)},
+		{ThemeMode: ptr("system"), RefreshIntervalSeconds: ptr(0), DocumentAutoSave: ptr(false), DocumentDarkPage: ptr(false), RemoveDownloadLocation: ptr(false), RemoveDownloadCamera: ptr(false)},
 		{ThemeMode: ptr("light"), RefreshIntervalSeconds: ptr(usersettingsutil.MaxRefreshIntervalSeconds)},
 	} {
 		save(t, queries, id, settings)
@@ -365,7 +365,7 @@ func TestAppSettings_RoundTrip(t *testing.T) {
 	}
 	save(t, queries, id, usersettingsutil.Settings{ThemeColor: "teal"})
 	row, _ := stored(t, queries, id)
-	for _, field := range []string{"themeMode", "refreshIntervalSeconds", "documentAutoSave", "documentDarkPage"} {
+	for _, field := range []string{"themeMode", "refreshIntervalSeconds", "documentAutoSave", "documentDarkPage", "removeDownloadLocation", "removeDownloadCamera"} {
 		if strings.Contains(row, field) {
 			t.Errorf("settings that never chose %s store it: %s", field, row)
 		}

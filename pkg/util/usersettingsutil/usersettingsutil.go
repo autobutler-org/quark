@@ -57,6 +57,26 @@ type Settings struct {
 	// DocumentDarkPage is whether the document editor draws its page dark in
 	// a dark theme. Nil means this account never chose.
 	DocumentDarkPage *bool `json:"documentDarkPage,omitempty"`
+	// RemoveDownloadLocation is whether a photo this account downloads loses
+	// its GPS tags (#4177). Nil means this account never chose, which is on:
+	// see RemovesDownloadLocation.
+	RemoveDownloadLocation *bool `json:"removeDownloadLocation,omitempty"`
+	// RemoveDownloadCamera is whether a photo this account downloads also
+	// loses its camera details: make, model, lens and serial numbers. Nil
+	// means this account never chose, which is off.
+	RemoveDownloadCamera *bool `json:"removeDownloadCamera,omitempty"`
+}
+
+// RemovesDownloadLocation is RemoveDownloadLocation with its default applied:
+// on unless the account turned it off.
+func (s Settings) RemovesDownloadLocation() bool {
+	return s.RemoveDownloadLocation == nil || *s.RemoveDownloadLocation
+}
+
+// RemovesDownloadCamera is RemoveDownloadCamera with its default applied: off
+// unless the account turned it on.
+func (s Settings) RemovesDownloadCamera() bool {
+	return s.RemoveDownloadCamera != nil && *s.RemoveDownloadCamera
 }
 
 // MaxRefreshIntervalSeconds is the longest RefreshIntervalSeconds accepts:

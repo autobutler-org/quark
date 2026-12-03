@@ -458,7 +458,7 @@ by date (JN-PH-018).
   (capture date, camera). The phone or browser doing the download converts it, because the Quark has no HEIC decoder
   (#2382). The entry shows on iOS, Android and the web app, and not in the desktop apps, which cannot decode HEIC. A
   browser that cannot decode HEIC either (most besides Safari) saves the original and says that it could not convert
-  it. Downloading a selection or a folder zip always gives the files as stored.
+  it. Downloading a selection or a folder zip gives the files as stored, less their location (JN-PH-036).
 
 ---
 
@@ -953,3 +953,40 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
   says the clip could not be exported.
 - Choosing a different frame of the clip as the still is #4159, and video held inside a single photo file is #3502;
   neither is here. Nothing exports the clip as an animated image yet.
+
+---
+
+### JN-PH-036: Photos leave the Quark without their location
+
+**Preconditions:** JN-PH-001, with a JPEG, PNG or WebP photo whose EXIF or XMP records where it was taken (any phone
+photo with location services on).
+
+**Steps:**
+
+1. In the web app, open the photo's menu or the image viewer's More options and choose **Download**.
+2. Select a few photos and download them as a zip (JN-PH-027), or download their folder from Files.
+3. Open a downloaded photo in an app that shows location (a phone's photo info, `exiftool`).
+
+**Expected result:**
+
+- The downloaded copy has no GPS position. It looks the same as the original: same pixels, same size, the same
+  way up, and still carries its capture date and camera.
+- The photo stored on the Quark is never changed. The Quark itself, its map and its search still know where it
+  was taken.
+- **Remove location from photos I download** is an account setting, on by default. **Also remove camera details**,
+  off by default, also takes the make, model, lens and serial numbers off.
+- A HEIC, TIFF, camera RAW or video goes out unchanged, since its location cannot be removed yet. A zip holding one
+  ends with `location-not-removed.txt` naming it. A photo whose metadata the Quark cannot read is left out of a zip
+  rather than sent with its location, and the same file says so.
+
+**Notes:**
+
+- Until the app passes the choice itself (#4496), only the web app's single-file **Download** and every zip
+  (web, phone and desktop) remove location. **Download** in the phone and desktop apps, **Download as JPEG**,
+  and the phone's share sheet still give the file as stored. The settings toggles and a per-download switch come
+  with #4496.
+- Removal works in place: GPS tags and camera details are blanked inside the file rather than cut out, so the copy
+  is the same length, and a download that stops partway can resume.
+- **Share…** (JN-PH-016) gives another account access to the same file and copies nothing, so nothing is removed
+  there.
+- The video in a motion photo (JN-PH-033) goes out as it is stored. Videos are not stripped yet.
