@@ -213,6 +213,22 @@ class AppSettings {
     PhotoSortOrder.desc,
   );
 
+  /// Whether the photo grid folds a burst or a RAW+JPEG pair into one tile
+  /// (#4184). On until the user turns it off from the sort menu.
+  final ValueNotifier<bool> stackPhotos = ValueNotifier(true);
+
+  /// The stacks the user unstacked, by stack id, which the grid shows as
+  /// separate photos however [stackPhotos] is set (#4184).
+  final ValueNotifier<Set<String>> unstackedPhotoStacks = ValueNotifier(
+    const {},
+  );
+
+  /// The photo each stack shows on its tile, by stack id, where the user
+  /// chose one other than the first (#4184).
+  final ValueNotifier<Map<String, String>> photoStackPicks = ValueNotifier(
+    const {},
+  );
+
   /// How the Photos sidebar orders the user's albums (#2510).
   final ValueNotifier<AlbumSort> albumSort = ValueNotifier(AlbumSort.nameAsc);
 
@@ -372,6 +388,11 @@ class AppSettings {
   static const _defaultCalendarViewKey = 'defaultCalendarView';
   static const _photoSortFieldKey = 'photoSortField';
   static const _photoSortOrderKey = 'photoSortOrder';
+  static const _stackPhotosKey = 'stackPhotos';
+  static const _unstackedPhotoStacksKey = 'unstackedPhotoStacks';
+
+  /// Holds each pick as the stack id and the photo id joined by a tab.
+  static const _photoStackPicksKey = 'photoStackPicks';
   static const _albumSortKey = 'albumSort';
   static const _lastUploadSerialKey = 'lastUploadSerial';
   static const _fileListColumnsKey = 'fileListColumns';
@@ -466,6 +487,15 @@ class AppSettings {
       (o) => o.apiValue == sortOrderRaw,
       orElse: () => PhotoSortOrder.desc,
     );
+
+    stackPhotos.value = _prefs!.getBool(_stackPhotosKey) ?? true;
+    unstackedPhotoStacks.value = {
+      ...?_prefs!.getStringList(_unstackedPhotoStacksKey),
+    };
+    photoStackPicks.value = {
+      for (final entry in _prefs!.getStringList(_photoStackPicksKey) ?? [])
+        if (entry.split('\t') case [final stack, final pick]) stack: pick,
+    };
 
     final albumSortRaw = _prefs!.getString(_albumSortKey);
     albumSort.value = AlbumSort.values.firstWhere(
@@ -1359,6 +1389,31 @@ class AppSettings {
     photoSortOrder.value = order;
     await _prefs?.setString(_photoSortFieldKey, field.apiValue);
     await _prefs?.setString(_photoSortOrderKey, order.apiValue);
+  }
+
+  /// Turns folding bursts and RAW+JPEG pairs into one tile on or off, and
+  /// persists it (#4184).
+  Future<void> setStackPhotos(bool enabled) async {
+    stackPhotos.value = enabled;
+    await _prefs?.setBool(_stackPhotosKey, enabled);
+  }
+
+  /// Shows the stack [stackId] as separate photos from now on (#4184).
+  Future<void> unstackPhotos(String stackId) async {
+    unstackedPhotoStacks.value = {...unstackedPhotoStacks.value, stackId};
+    await _prefs?.setStringList(
+      _unstackedPhotoStacksKey,
+      unstackedPhotoStacks.value.toList(),
+    );
+  }
+
+  /// Shows [photoId] on the tile of the stack [stackId] (#4184).
+  Future<void> setPhotoStackPick(String stackId, String photoId) async {
+    photoStackPicks.value = {...photoStackPicks.value, stackId: photoId};
+    await _prefs?.setStringList(_photoStackPicksKey, [
+      for (final MapEntry(:key, :value) in photoStackPicks.value.entries)
+        '$key\t$value',
+    ]);
   }
 
   /// Shows or hides one of the Files list's columns and persists the choice

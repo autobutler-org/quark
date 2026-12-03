@@ -53,6 +53,11 @@ class PhotoAlbumItem {
   /// date-taken sort, and only once the Quark has read it (#2592).
   final DateTime? takenAt;
 
+  /// The RAW+JPEG pair or burst among the album's photos this one belongs
+  /// to, null for none (#4184), and its kind, `raw` or `burst`.
+  final String? stackId;
+  final String? stackKind;
+
   const PhotoAlbumItem({
     required this.id,
     required this.albumId,
@@ -60,6 +65,8 @@ class PhotoAlbumItem {
     required this.relPath,
     required this.addedAt,
     this.takenAt,
+    this.stackId,
+    this.stackKind,
   });
 
   factory PhotoAlbumItem.fromJson(Map<String, dynamic> json) {
@@ -72,6 +79,8 @@ class PhotoAlbumItem {
       takenAt: json['takenAt'] == null
           ? null
           : DateTime.parse(json['takenAt'] as String),
+      stackId: json['stackId'] as String?,
+      stackKind: json['stackKind'] as String?,
     );
   }
 
@@ -84,5 +93,7 @@ class PhotoAlbumItem {
     'relPath': relPath,
     'addedAt': addedAt.toIso8601String(),
     if (takenAt != null) 'takenAt': takenAt!.toIso8601String(),
+    if (stackId != null) 'stackId': stackId,
+    if (stackKind != null) 'stackKind': stackKind,
   };
 }

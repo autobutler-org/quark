@@ -21,6 +21,7 @@ void main() {
     bool withDoubleTap = false,
     bool withMenu = false,
     bool longPressOpensMenu = true,
+    bool withStackTap = false,
   }) {
     void record(String e) => events?.add(e);
     return pumpAt(
@@ -39,6 +40,7 @@ void main() {
             onDoubleTap: withDoubleTap ? () => record('double') : null,
             onMenu: withMenu ? (_) => record('menu') : null,
             longPressOpensMenu: longPressOpensMenu,
+            onStackTap: withStackTap ? () => record('stack') : null,
           ),
         ),
       ),
@@ -281,5 +283,97 @@ void main() {
     expect(events, ['menu']);
     handle.dispose();
     await expectTapTargetGuidelines(tester);
+  });
+
+  group('a stack (#4184)', () {
+    const burst = PhotoItem(
+      id: 'p1',
+      name: 'IMG_0001.JPG',
+      stackCount: 15,
+      stackKind: PhotoStackKind.burst,
+    );
+    const pair = PhotoItem(
+      id: 'p1',
+      name: 'DSC_0412.JPG',
+      stackCount: 2,
+      stackKind: PhotoStackKind.raw,
+    );
+
+    testBothViewports('a burst shows its count and opens from its badge', (
+      tester,
+      size,
+    ) async {
+      final events = <String>[];
+      await pumpTile(
+        tester,
+        size: size,
+        item: burst,
+        events: events,
+        withStackTap: true,
+      );
+
+      expect(find.text('15'), findsOneWidget);
+      expect(find.byIcon(QuarkIcons.photo_stack), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('photo_tile_stack_p1')));
+      await tester.pump();
+
+      // The badge opens the stack; it does not also open the photo.
+      expect(events, ['stack']);
+    });
+
+    testBothViewports('a RAW+JPEG pair reads RAW', (tester, size) async {
+      await pumpTile(tester, size: size, item: pair, withStackTap: true);
+
+      expect(find.text('RAW'), findsOneWidget);
+      expect(find.text('2'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('an open stack offers to fold it up', (
+      tester,
+      size,
+    ) async {
+      await pumpTile(
+        tester,
+        size: size,
+        item: const PhotoItem(
+          id: 'p1',
+          name: 'DSC_0412.NEF',
+          stackCount: 2,
+          stackKind: PhotoStackKind.raw,
+          stackExpanded: true,
+        ),
+        withStackTap: true,
+      );
+
+      expect(find.byIcon(QuarkIcons.unfold_less), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.byTooltip('Collapse stack'), findsOneWidget);
+    });
+
+    testWidgets('a screen reader hears the stack before the name', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpTile(tester, item: burst, withStackTap: true);
+
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('photo_tile_p1'))).label,
+        startsWith('Stack of 15 photos, IMG_0001.JPG'),
+      );
+      expect(
+        find.bySemanticsLabel('Stack of 15 photos, expand'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('a photo in no stack has no badge', (tester) async {
+      await pumpTile(tester, withStackTap: true);
+
+      expect(find.byKey(const ValueKey('photo_tile_stack_p1')), findsNothing);
+    });
   });
 }

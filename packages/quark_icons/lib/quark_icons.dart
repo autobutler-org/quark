@@ -418,6 +418,13 @@ class QuarkIcons {
   /// The device switcher on the drawer header. Rounded, with the chevrons.
   static const IconData unfold_more = Icons.unfold_more_rounded;
 
+  /// Folds an open stack of photos back into one tile (#4184). Rounded, the
+  /// pair of [unfold_more].
+  static const IconData unfold_less = Icons.unfold_less_rounded;
+
+  /// A stack of photos: a burst or a RAW+JPEG pair shown as one tile (#4184).
+  static const IconData photo_stack = Icons.burst_mode_outlined;
+
   /// The caret on a share-row menu. A dropdown triangle, not [expand_more].
   static const IconData arrow_drop_down = Icons.arrow_drop_down;
 
