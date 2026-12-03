@@ -101,6 +101,8 @@ HOST_PATH_ALLOWED=(
     "pkg/util/photoutil/device.go"
     # A RAW with no embedded preview falls back to dcraw or exiftool, which take a host path.
     "pkg/util/photoutil/raw_convert.go"
+    # A RAW photo in a collage or an animation is converted by dcraw, which takes a host path.
+    "pkg/util/photoutil/montage.go"
     # A video's keyframe decoder opens a path.
     "pkg/util/thumbnailutil/generate.go"
     # The chat and vault exports are written by SQLite, which takes a host directory.

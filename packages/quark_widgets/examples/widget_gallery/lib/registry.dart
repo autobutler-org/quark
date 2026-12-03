@@ -2157,6 +2157,8 @@ final List<GalleryEntry> registry = [
           onSaveToPhone: () => log('PhotoSelectionBar.onSaveToPhone'),
           onSlideshow: () => log('PhotoSelectionBar.onSlideshow'),
           onCopy: () => log('PhotoSelectionBar.onCopy'),
+          onCollage: () => log('PhotoSelectionBar.onCollage'),
+          onAnimation: () => log('PhotoSelectionBar.onAnimation'),
           onDelete: () => log('PhotoSelectionBar.onDelete'),
         ),
         const SizedBox(height: 16),
@@ -2273,6 +2275,187 @@ final List<GalleryEntry> registry = [
         ],
       ),
     ),
+  ),
+  GalleryEntry(
+    name: 'CollageCanvas',
+    group: 'Photos',
+    // The entry holds what the collage editor's controller would: which
+    // photo is in which tile, and each tile's crop. Drag to pan, scroll or
+    // pinch to zoom, and long-press a tile to drop it on another.
+    build: (context, log) {
+      const colors = [
+        Color(0xFFE57373),
+        Color(0xFF81C784),
+        Color(0xFF64B5F6),
+        Color(0xFFFFD54F),
+      ];
+      const aspects = [1.0, 4 / 3, 3 / 4, 16 / 9];
+      var order = [0, 1, 2, 3];
+      var crops = List.filled(4, CollageCrop.cover);
+      final layout = CollageLayout.all.firstWhere((l) => l.id == 'four_grid');
+      return StatefulBuilder(
+        builder: (context, setState) => SizedBox(
+          width: 320,
+          height: 320,
+          child: CollageCanvas(
+            aspect: 1,
+            layout: layout,
+            photoAspects: [for (final i in order) aspects[i]],
+            crops: crops,
+            borderFraction: .02,
+            borderColor: const Color(0xFFFFFFFF),
+            imageBuilder: (context, i) => DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [colors[order[i]], const Color(0xFF263238)],
+                ),
+              ),
+              child: Center(child: Text('Photo ${order[i] + 1}')),
+            ),
+            onCropChanged: (i, crop) {
+              log('CollageCanvas.onCropChanged($i)');
+              setState(() => crops = [...crops]..[i] = crop);
+            },
+            onSwap: (from, to) {
+              log('CollageCanvas.onSwap($from, $to)');
+              setState(() {
+                order = [...order];
+                final photo = order[from];
+                order[from] = order[to];
+                order[to] = photo;
+                crops = [...crops]
+                  ..[from] = CollageCrop.cover
+                  ..[to] = CollageCrop.cover;
+              });
+            },
+          ),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'CollageControls',
+    group: 'Photos',
+    build: (context, log) {
+      var layout = CollageLayout.all.first;
+      var aspect = CollageAspect.square;
+      var border = .02;
+      var color = const Color(0xFFFFFFFF);
+      return StatefulBuilder(
+        builder: (context, setState) => CollageControls(
+          layouts: CollageLayout.forPhotos(9),
+          layout: layout,
+          onLayoutChanged: (value) {
+            log('CollageControls.onLayoutChanged(${value.id})');
+            setState(() => layout = value);
+          },
+          aspect: aspect,
+          onAspectChanged: (value) {
+            log('CollageControls.onAspectChanged(${value.id})');
+            setState(() => aspect = value);
+          },
+          borderFraction: border,
+          onBorderChanged: (value) => setState(() => border = value),
+          borderColors: const [
+            (color: Color(0xFFFFFFFF), label: 'White'),
+            (color: Color(0xFF000000), label: 'Black'),
+            (color: Color(0xFFF5EBDD), label: 'Cream'),
+          ],
+          borderColor: color,
+          onBorderColorChanged: (value) {
+            log('CollageControls.onBorderColorChanged');
+            setState(() => color = value);
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'AnimationControls',
+    group: 'Photos',
+    build: (context, log) {
+      var order = List.generate(8, (i) => i);
+      var delay = const Duration(milliseconds: 500);
+      var bounce = false;
+      return StatefulBuilder(
+        builder: (context, setState) => AnimationControls(
+          frameCount: order.length,
+          frameBuilder: (context, i) => ColoredBox(
+            color: Color.lerp(
+              const Color(0xFF64B5F6),
+              const Color(0xFFE57373),
+              order[i] / 7,
+            )!,
+            child: Center(child: Text('${order[i] + 1}')),
+          ),
+          onReorder: (from, to) {
+            log('AnimationControls.onReorder($from, $to)');
+            setState(() {
+              order = [...order];
+              order.insert(to, order.removeAt(from));
+            });
+          },
+          frameDelay: delay,
+          onFrameDelayChanged: (value) => setState(() => delay = value),
+          bounce: bounce,
+          onBounceChanged: (value) {
+            log('AnimationControls.onBounceChanged($value)');
+            setState(() => bounce = value);
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'AnimationPreview',
+    group: 'Photos',
+    build: (context, log) {
+      Widget frame(BuildContext context, int i) => SizedBox(
+        width: 160,
+        height: 120,
+        child: ColoredBox(
+          color: Color.lerp(
+            const Color(0xFF64B5F6),
+            const Color(0xFFE57373),
+            i / 4,
+          )!,
+          child: Center(child: Text('Photo ${i + 1}')),
+        ),
+      );
+      return Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 240,
+              child: AnimationPreview(
+                frameCount: 5,
+                frameDelay: const Duration(milliseconds: 400),
+                bounce: true,
+                aspect: 4 / 3,
+                frameBuilder: frame,
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          // Reduced motion: paused on the first photo until Play.
+          Expanded(
+            child: SizedBox(
+              height: 240,
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                child: AnimationPreview(
+                  frameCount: 5,
+                  frameDelay: const Duration(milliseconds: 400),
+                  bounce: false,
+                  aspect: 4 / 3,
+                  frameBuilder: frame,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
   ),
   GalleryEntry(
     name: 'LiveBadge',
