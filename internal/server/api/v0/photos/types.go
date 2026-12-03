@@ -10,6 +10,7 @@ func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
 		listPhotosRoute,
 		getMetadataRoute,
+		getMotionVideoRoute,
 		rotatePhotoRoute,
 		copyPhotoRoute,
 		savePhotoEditRoute,

@@ -7,7 +7,9 @@ import 'package:quark_icons/quark_icons.dart';
 /// thumbnail corner wants: text only, small enough to sit over a grid tile.
 /// Given a value it is the larger viewer badge, with a status dot that lights
 /// up once the live video can play, because a full-screen viewer has room to
-/// say whether the video is still loading.
+/// say whether the video is still loading. When the video cannot be played
+/// the viewer badge stays dim and [error] is written under it, so the photo
+/// reads as a still with a reason and never as one still loading.
 ///
 /// The viewer badge has a third, disabled state for a live video that cannot
 /// play at all: pass [unavailableMessage] and the dot becomes a warning
@@ -34,6 +36,7 @@ import 'package:quark_icons/quark_icons.dart';
 ///         child: LiveBadge(
 ///           ready: videoReady,
 ///           unavailableMessage: videoFailed ? cannotPlayMessage : null,
+///           error: videoError,
 ///         ),
 ///       ),
 ///   ],
@@ -54,14 +57,20 @@ class LiveBadge extends StatelessWidget {
   /// this as its tooltip.
   final String? unavailableMessage;
 
-  /// Creates the badge. Pass [ready] for the viewer form, and
-  /// [unavailableMessage] for its disabled state.
-  const LiveBadge({super.key, this.ready, this.unavailableMessage});
+  /// Why the live video cannot be played, as a sentence the caller wrote, or
+  /// null when it can. Drawn under the viewer badge only; a thumbnail has no
+  /// room for it.
+  final String? error;
+
+  /// Creates the badge. Pass [ready] for the viewer form, [unavailableMessage]
+  /// for its disabled state, and [error] for a sentence under the badge.
+  const LiveBadge({super.key, this.ready, this.unavailableMessage, this.error});
 
   @override
   Widget build(BuildContext context) {
     final unavailableMessage = this.unavailableMessage;
     final ready = unavailableMessage == null ? this.ready : false;
+    final error = this.error;
     if (ready == null) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -119,8 +128,32 @@ class LiveBadge extends StatelessWidget {
         ],
       ),
     );
-    return unavailableMessage == null
-        ? badge
-        : Tooltip(message: unavailableMessage, child: badge);
+    Widget shown = badge;
+    if (error != null) {
+      shown = ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 280),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
+          children: [
+            badge,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                error,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (unavailableMessage == null) return shown;
+    return Tooltip(message: unavailableMessage, child: shown);
   }
 }

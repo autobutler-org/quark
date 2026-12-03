@@ -1,15 +1,17 @@
 -- UpsertPhotoHash stores a photo's hashes, and its capture date when
 -- taken_checked says the EXIF was read. A write that did not read it keeps
--- the date already stored.
+-- the date already stored. motion_video_bytes is kept the same way: NULL
+-- says the file was not looked at for an embedded video (#3502).
 -- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, taken_checked)
-VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(taken_checked))
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, taken_checked, motion_video_bytes)
+VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(taken_checked), sqlc.arg(motion_video_bytes))
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
     content_hash  = excluded.content_hash,
     taken_at      = CASE WHEN excluded.taken_checked THEN excluded.taken_at ELSE photo_hashes.taken_at END,
     taken_checked = photo_hashes.taken_checked OR excluded.taken_checked,
+    motion_video_bytes = COALESCE(excluded.motion_video_bytes, photo_hashes.motion_video_bytes),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now');
 
 -- SetPhotoTakenAt records the capture date of a photo whose hashes are
@@ -22,8 +24,26 @@ WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
 -- ListPhotoHashStates reports what is stored for every photo, for the
 -- backfill to find what is missing.
 -- name: ListPhotoHashStates :many
-SELECT device_serial, rel_path, dhash, CAST(content_hash IS NOT NULL AS BOOLEAN) AS has_content_hash, taken_checked
+SELECT
+    device_serial, rel_path, dhash,
+    CAST(content_hash IS NOT NULL AS BOOLEAN) AS has_content_hash,
+    taken_checked,
+    CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked
 FROM photo_hashes;
+
+-- SetPhotoMotionVideo records the size of the video embedded in a photo whose
+-- hashes are already stored, 0 for a photo holding none (#3502).
+-- name: SetPhotoMotionVideo :exec
+UPDATE photo_hashes
+SET motion_video_bytes = sqlc.arg(motion_video_bytes)
+WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
+
+-- ListMotionPhotos returns every photo known to hold an embedded video, for
+-- the listing to badge.
+-- name: ListMotionPhotos :many
+SELECT device_serial, rel_path
+FROM photo_hashes
+WHERE motion_video_bytes > 0;
 
 -- ListPhotoTakenAt returns every capture date known, for the date-taken sort.
 -- name: ListPhotoTakenAt :many

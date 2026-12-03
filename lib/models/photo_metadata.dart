@@ -60,8 +60,43 @@ class AlbumRef {
       AlbumRef(id: json['id'] as int, name: json['name'] as String);
 }
 
-/// What the Quark knows about one photo: its EXIF data, the albums it is in, its saved rotation, whether it
-/// is a Live Photo, and whether an edit was saved over it.
+/// The short video a motion photo carries inside its own file, as the Quark
+/// read it (#3502).
+class MotionVideo {
+  /// The video's size in bytes, zero when it is missing from the file.
+  final int size;
+
+  /// The video's length, zero when the Quark could not read it.
+  final Duration duration;
+
+  /// The video's codec, such as `h264` or `hevc`. Null when unread.
+  final String? videoCodec;
+
+  /// Why the Quark cannot play the video: `missing`, `damaged` or
+  /// `unsupported_format`. Null for a video it read.
+  final String? reason;
+
+  const MotionVideo({
+    this.size = 0,
+    this.duration = Duration.zero,
+    this.videoCodec,
+    this.reason,
+  });
+
+  /// Whether the Quark read the video and can hand it to a player.
+  bool get playable => reason == null;
+
+  factory MotionVideo.fromJson(Map<String, dynamic> json) => MotionVideo(
+    size: (json['size'] as int?) ?? 0,
+    duration: Duration(milliseconds: (json['durationMs'] as int?) ?? 0),
+    videoCodec: json['videoCodec'] as String?,
+    reason: json['reason'] as String?,
+  );
+}
+
+/// What the Quark knows about one photo: its EXIF data, the albums it is in,
+/// its saved rotation, whether it is a Live Photo or a motion photo, and
+/// whether an edit was saved over it.
 class PhotoMetadata {
   final String fileName;
   final int fileSize;
@@ -86,6 +121,10 @@ class PhotoMetadata {
   /// over, or reverted since.
   final String? originalPath;
 
+  /// The video embedded in the photo's own file (a motion photo). Null when
+  /// the file holds none.
+  final MotionVideo? motionVideo;
+
   const PhotoMetadata({
     required this.fileName,
     required this.fileSize,
@@ -98,12 +137,15 @@ class PhotoMetadata {
     required this.albums,
     this.livePhotoVideoPath,
     this.originalPath,
+    this.motionVideo,
   });
 
   /// Whether an edit was saved over this photo, so it can be reverted.
   bool get isEdited => originalPath != null;
 
-  bool get isLivePhoto => livePhotoVideoPath != null;
+  /// Whether the photo has a moving part: a companion video beside it, or a
+  /// video embedded in its file, playable or not.
+  bool get isLivePhoto => livePhotoVideoPath != null || motionVideo != null;
 
   factory PhotoMetadata.fromJson(Map<String, dynamic> json) => PhotoMetadata(
     fileName: json['fileName'] as String,
@@ -121,5 +163,8 @@ class PhotoMetadata {
         .toList(),
     livePhotoVideoPath: json['livePhotoVideoPath'] as String?,
     originalPath: json['originalPath'] as String?,
+    motionVideo: json['motionVideo'] != null
+        ? MotionVideo.fromJson(json['motionVideo'] as Map<String, dynamic>)
+        : null,
   );
 }

@@ -78,9 +78,26 @@ class FilesService with AuthenticatedService {
   }
 
   /// api: GET /api/v0/files/download
-  static Uri constructMediaUrl(String filePath, {String? serial}) {
+  static Uri constructMediaUrl(String filePath, {String? serial}) =>
+      _tokenUrl('/api/v0/files/download', 'filePath', filePath, serial);
+
+  /// The URL a player streams a motion photo's embedded video from (#3502).
+  /// [relPath] names the photo; the video is read out of it.
+  ///
+  /// api: GET /api/v0/photos/motion-video
+  static Uri constructMotionVideoUrl(String relPath, {String? serial}) =>
+      _tokenUrl('/api/v0/photos/motion-video', 'relPath', relPath, serial);
+
+  /// A media URL at [endpoint] for the file named by [pathParam], carrying
+  /// the session token.
+  static Uri _tokenUrl(
+    String endpoint,
+    String pathParam,
+    String filePath,
+    String? serial,
+  ) {
     final querySegments = <String>[
-      'filePath=${Uri.encodeQueryComponent(filePath)}',
+      '$pathParam=${Uri.encodeQueryComponent(filePath)}',
     ];
 
     final serialValue = serial?.trim() ?? '';
@@ -88,12 +105,12 @@ class FilesService with AuthenticatedService {
       querySegments.add('serial=${Uri.encodeQueryComponent(serialValue)}');
     }
     // Include token so the browser <video> element (which cannot send custom
-    // Authorization headers) can still authenticate against the download endpoint.
+    // Authorization headers) can still authenticate against the endpoint.
     final token = AppSettings.instance.bearerToken;
     if (token != null && token.isNotEmpty) {
       querySegments.add('token=${Uri.encodeQueryComponent(token)}');
     }
-    final endpointUri = apiBaseUri.resolve('/api/v0/files/download');
+    final endpointUri = apiBaseUri.resolve(endpoint);
     return endpointUri.replace(query: querySegments.join('&'));
   }
 

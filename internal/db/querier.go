@@ -515,6 +515,9 @@ type Querier interface {
 	// is the SQLite form and sql/queries/postgres/jobs_postgres.sql the PostgreSQL
 	// one: change both together.
 	ListJobs(ctx context.Context, kinds []string) ([]Job, error)
+	// ListMotionPhotos returns every photo known to hold an embedded video, for
+	// the listing to badge.
+	ListMotionPhotos(ctx context.Context) ([]ListMotionPhotosRow, error)
 	// Browse aggregates. An admin's page is one of these queries. A caller who
 	// cannot read the whole tree aggregates in Go from ListMusicTracksAfter
 	// instead.
@@ -744,6 +747,9 @@ type Querier interface {
 	// earlier grant to that group on that path carried.
 	SetGroupPathAccess(ctx context.Context, arg SetGroupPathAccessParams) error
 	SetMusicTrackAlbumKey(ctx context.Context, arg SetMusicTrackAlbumKeyParams) error
+	// SetPhotoMotionVideo records the size of the video embedded in a photo whose
+	// hashes are already stored, 0 for a photo holding none (#3502).
+	SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error
 	// SetPhotoTakenAt records the capture date of a photo whose hashes are
 	// already stored (#2592).
 	SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams) error
@@ -825,7 +831,8 @@ type Querier interface {
 	UpsertMusicTrack(ctx context.Context, arg UpsertMusicTrackParams) (MusicTrack, error)
 	// UpsertPhotoHash stores a photo's hashes, and its capture date when
 	// taken_checked says the EXIF was read. A write that did not read it keeps
-	// the date already stored.
+	// the date already stored. motion_video_bytes is kept the same way: NULL
+	// says the file was not looked at for an embedded video (#3502).
 	UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error
 	UpsertPhotoRotation(ctx context.Context, arg UpsertPhotoRotationParams) error
 	// UpsertUserChatKeys creates or replaces an account's chat identity row.

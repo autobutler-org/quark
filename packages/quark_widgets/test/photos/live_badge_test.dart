@@ -82,6 +82,35 @@ void main() {
     expect(find.byType(Tooltip), findsNothing);
   });
 
+  testBothViewports('says why the live video will not play', (
+    tester,
+    size,
+  ) async {
+    const reason = 'The motion part of this photo is missing from the file.';
+    await pumpAt(
+      tester,
+      const Align(
+        alignment: Alignment.topLeft,
+        child: LiveBadge(ready: false, error: reason),
+      ),
+      size: size,
+    );
+
+    expect(find.text(reason), findsOneWidget);
+    expect(find.text('LIVE'), findsOneWidget);
+    expect(
+      tester.getSize(find.byType(LiveBadge)).width,
+      lessThanOrEqualTo(280),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a thumbnail never draws the reason', (tester) async {
+    await pumpAt(tester, const LiveBadge(error: 'nope'), size: narrowViewport);
+
+    expect(find.text('nope'), findsNothing);
+  });
+
   testWidgets('draws no dot on a thumbnail', (tester) async {
     await pumpAt(tester, const LiveBadge(), size: narrowViewport);
 

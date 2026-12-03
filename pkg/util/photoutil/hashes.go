@@ -28,8 +28,9 @@ type StorePhotoHashesParams struct {
 	// [DHashFile]. Empty stores none.
 	DHash string
 	// Source is the photo file. It is rewound and streamed to the end for the
-	// SHA-256, and its EXIF read for the capture date. Nil stores no content
-	// hash and keeps whatever capture date was stored before.
+	// SHA-256, its EXIF read for the capture date, and its headers for an
+	// embedded video. Nil stores no content hash and keeps whatever capture
+	// date and embedded video were stored before.
 	Source io.ReadSeeker
 }
 
@@ -46,7 +47,9 @@ type StorePhotoHashesResult struct {
 // A trashed photo is never listed as a duplicate, so it is not stored.
 //
 // The photo's capture date rides along (#2592): the thumbnail paths already
-// hold the file open, so a new photo is dated the first time it renders.
+// hold the file open, so a new photo is dated the first time it renders. So
+// does the size of a video embedded in it (#3502), when Source can be read at
+// an offset.
 func StorePhotoHashes(params StorePhotoHashesParams) (StorePhotoHashesResult, error) {
 	relPath := accessutil.Canonical(params.RelPath)
 	if storageutil.IsTrashPath(relPath) {
@@ -54,11 +57,13 @@ func StorePhotoHashes(params StorePhotoHashesParams) (StorePhotoHashesResult, er
 	}
 	content := ""
 	var takenAt sql.NullTime
+	var motionVideoBytes sql.NullInt64
 	if params.Source != nil {
 		var err error
 		if takenAt, err = readTakenAt(params.Source, relPath); err != nil {
 			return StorePhotoHashesResult{}, err
 		}
+		motionVideoBytes.Int64, motionVideoBytes.Valid = readMotionVideoBytes(params.Source, relPath)
 		if _, err := params.Source.Seek(0, io.SeekStart); err != nil {
 			return StorePhotoHashesResult{}, fmt.Errorf("rewind photo: %w", err)
 		}
@@ -75,6 +80,8 @@ func StorePhotoHashes(params StorePhotoHashesParams) (StorePhotoHashesResult, er
 		ContentHash:  sql.NullString{String: content, Valid: content != ""},
 		TakenAt:      takenAt,
 		TakenChecked: params.Source != nil,
+
+		MotionVideoBytes: motionVideoBytes,
 	}); err != nil {
 		return StorePhotoHashesResult{}, fmt.Errorf("store photo hashes: %w", err)
 	}

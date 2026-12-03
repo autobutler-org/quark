@@ -38,12 +38,15 @@ const (
 
 // PhotoSummary is a photo or video file as the listing endpoints report it.
 type PhotoSummary struct {
-	RelPath      string `json:"relPath"`
-	FileName     string `json:"fileName"`
-	Size         int64  `json:"size"`
-	MTime        int64  `json:"mtime"`
-	Serial       string `json:"serial"`
-	HasLiveVideo bool   `json:"hasLiveVideo,omitempty"`
+	RelPath  string `json:"relPath"`
+	FileName string `json:"fileName"`
+	Size     int64  `json:"size"`
+	MTime    int64  `json:"mtime"`
+	Serial   string `json:"serial"`
+	// HasLiveVideo marks a photo that plays: a Live Photo with its companion
+	// video beside it, or a motion photo with the video in its own file
+	// (#3502), once that file has been looked at.
+	HasLiveVideo bool `json:"hasLiveVideo,omitempty"`
 	// TakenAt is the EXIF capture date in Unix seconds, set under SortTaken
 	// for a photo whose date is known (#2592). A photo whose EXIF has not been
 	// read yet is read by the listing itself, so a fresh upload carries its
@@ -76,7 +79,8 @@ type ListPhotosParams struct {
 	Sort  string
 	Order string
 	// Queries reads the capture dates SortTaken orders by, and records the
-	// ones the listing reads. Nil sorts SortTaken by the date added alone.
+	// ones the listing reads, and reads which photos hold an embedded video.
+	// Nil sorts SortTaken by the date added alone and marks no motion photo.
 	Queries db.Querier
 	// Query keeps the photos whose file name contains it, ignoring case.
 	// Blank keeps every photo. Total counts the matches, so a caller pages
@@ -310,6 +314,10 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 	if err != nil {
 		return ListPhotosResult{}, err
 	}
+	motionPhotos, err := motionPhotoSet(params)
+	if err != nil {
+		return ListPhotosResult{}, err
+	}
 	adopted := adoptLegacyDocumentMedia(params.Ctx, params.Registry, slides)
 	markerCache := map[DuplicatePhoto]bool{}
 	// All three need every file seen first.
@@ -333,7 +341,8 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 				continue
 			}
 		} else {
-			photo.HasLiveVideo = canHaveLiveVideo(photo.FileName) && liveVideos[key]
+			photo.HasLiveVideo = canHaveLiveVideo(photo.FileName) && (liveVideos[key] ||
+				motionPhotos[DuplicatePhoto{DeviceSerial: photo.Serial, RelPath: accessutil.Canonical(photo.RelPath)}])
 		}
 		allPhotos = append(allPhotos, photo)
 	}
@@ -359,6 +368,23 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 		Limit:        params.Limit,
 		PendingDates: pending,
 	}, nil
+}
+
+// motionPhotoSet is every photo recorded as holding an embedded video, empty
+// without Queries.
+func motionPhotoSet(params ListPhotosParams) (map[DuplicatePhoto]bool, error) {
+	if params.Queries == nil {
+		return nil, nil
+	}
+	rows, err := params.Queries.ListMotionPhotos(params.Ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list motion photos: %w", err)
+	}
+	set := make(map[DuplicatePhoto]bool, len(rows))
+	for _, row := range rows {
+		set[DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}] = true
+	}
+	return set, nil
 }
 
 // adoptLegacyDocumentMedia marks the old <stem>_media directories still

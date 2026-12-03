@@ -851,3 +851,34 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
   backed up until the next run.
 - With the chosen drive unplugged or not enabled, nothing is uploaded and the line says "Phone backup is waiting
   for its storage device".
+
+### JN-PH-033: Play the moving part of a photo
+
+**Preconditions:** JN-PH-001, with a photo taken on an Android phone that stores a short video in the same file as
+the picture (Pixel "Motion", Samsung "Motion photo"), uploaded as it came off the phone.
+
+**Steps:**
+
+1. Open Photos and find the photo in the grid.
+2. Open it.
+3. Press and hold on the photo, then let go.
+
+**Expected result:**
+
+- In the grid the photo carries the same **LIVE** chip as an iPhone Live Photo, once the Quark has looked at the
+  file: at the latest when its library check has passed over it.
+- In the viewer the still shows as any photo does, with the **LIVE** badge at the top left. Its dot lights when the
+  video is ready.
+- While the photo is held the video plays in its place; on letting go the still is back.
+- The photo is one photo everywhere: one tile, one favorite, one album entry, one file to download. The file is
+  never changed.
+
+**Notes:**
+
+- A photo that says it has a video which is not in the file, as some apps leave it after editing or sharing, shows
+  no chip in the grid. In the viewer the badge stays dim and a sentence under it says the moving part is missing.
+  The same goes for a video that is damaged, in a format the Quark can't read, or that this device can't play.
+  The still is shown normally in every case.
+- A Live Photo with its video in a second file beside it (`IMG_1.HEIC` and `IMG_1.MOV`) works as before, and its
+  companion video is the one played.
+- The video plays as it is stored. Nothing is converted, so a browser without the video's codec says so instead.

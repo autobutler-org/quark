@@ -355,14 +355,15 @@ type PhotoFavorite struct {
 }
 
 type PhotoHash struct {
-	ID           int64
-	DeviceSerial string
-	RelPath      string
-	Dhash        sql.NullString
-	ContentHash  sql.NullString
-	ComputedAt   time.Time
-	TakenAt      sql.NullTime
-	TakenChecked bool
+	ID               int64
+	DeviceSerial     string
+	RelPath          string
+	Dhash            sql.NullString
+	ContentHash      sql.NullString
+	ComputedAt       time.Time
+	TakenAt          sql.NullTime
+	TakenChecked     bool
+	MotionVideoBytes sql.NullInt64
 }
 
 type PhotoRotation struct {

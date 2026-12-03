@@ -6985,7 +6985,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"type":"object","properties":{"limit":{"type":"integer"},"offset":{"type":"integer"},"pendingDates":{"description":"PendingDates counts the photos whose capture date has still not been\\nread, under sort=taken only. They sort by their date added until a later\\nlisting reads them, so a client lists again while it is above zero\\n(#3356).","type":"integer"},"photos":{"type":"array","items":{"type":"object","properties":{"durationMs":{"description":"DurationMs is a video\'s length in milliseconds, read from its headers\\nfor the page being returned. Zero for a photo, and for a video whose\\ncontainer the device cannot parse.","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"isVideo":{"description":"IsVideo marks a video, which the library lists beside its photos\\n(#3428). A Live Photo\'s companion video is not listed on its own; it\\nsets its photo\'s HasLiveVideo instead.","type":"boolean"},"mtime":{"type":"integer"},"relPath":{"type":"string"},"rotationQuarters":{"type":"integer"},"serial":{"type":"string"},"size":{"type":"integer"},"takenAt":{"description":"TakenAt is the EXIF capture date in Unix seconds, set under SortTaken\\nfor a photo whose date is known (#2592). A photo whose EXIF has not been\\nread yet is read by the listing itself, so a fresh upload carries its\\ndate the first time it is listed (#3356).","type":"integer"}}}},"total":{"type":"integer"}}}',
+        schema: '{"type":"object","properties":{"limit":{"type":"integer"},"offset":{"type":"integer"},"pendingDates":{"description":"PendingDates counts the photos whose capture date has still not been\\nread, under sort=taken only. They sort by their date added until a later\\nlisting reads them, so a client lists again while it is above zero\\n(#3356).","type":"integer"},"photos":{"type":"array","items":{"type":"object","properties":{"durationMs":{"description":"DurationMs is a video\'s length in milliseconds, read from its headers\\nfor the page being returned. Zero for a photo, and for a video whose\\ncontainer the device cannot parse.","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"description":"HasLiveVideo marks a photo that plays: a Live Photo with its companion\\nvideo beside it, or a motion photo with the video in its own file\\n(#3502), once that file has been looked at.","type":"boolean"},"isVideo":{"description":"IsVideo marks a video, which the library lists beside its photos\\n(#3428). A Live Photo\'s companion video is not listed on its own; it\\nsets its photo\'s HasLiveVideo instead.","type":"boolean"},"mtime":{"type":"integer"},"relPath":{"type":"string"},"rotationQuarters":{"type":"integer"},"serial":{"type":"string"},"size":{"type":"integer"},"takenAt":{"description":"TakenAt is the EXIF capture date in Unix seconds, set under SortTaken\\nfor a photo whose date is known (#2592). A photo whose EXIF has not been\\nread yet is read by the listing itself, so a fresh upload carries its\\ndate the first time it is listed (#3356).","type":"integer"}}}},"total":{"type":"integer"}}}',
       ),
       ApiResponse(
         status: '500',
@@ -7435,7 +7435,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get metadata for a single photo',
-    description: 'Returns EXIF, file info, the caller\'s own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept.',
+    description: 'Returns EXIF, file info, the caller\'s own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -7455,7 +7455,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"type":"object","properties":{"albums":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"}}}},"exif":{"type":"object","properties":{"aperture":{"type":"number"},"dateTaken":{"type":"string"},"focalLength":{"type":"number"},"iso":{"type":"integer"},"latitude":{"type":"number"},"lens":{"type":"string"},"longitude":{"type":"number"},"make":{"type":"string"},"model":{"type":"string"},"shutterSpeed":{"type":"string"}}},"fileName":{"type":"string"},"fileSize":{"type":"integer"},"height":{"type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"mtime":{"type":"integer"},"originalPath":{"description":"OriginalPath is set once an edit has been saved over the photo: the\\npath, on the same device, of the file it held before. It downloads\\nthrough GET /files/download, and POST /photos/edit/revert puts it back.","type":"string"},"rotationQuarters":{"type":"integer"},"width":{"type":"integer"}}}',
+        schema: '{"type":"object","properties":{"albums":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"}}}},"exif":{"type":"object","properties":{"aperture":{"type":"number"},"dateTaken":{"type":"string"},"focalLength":{"type":"number"},"iso":{"type":"integer"},"latitude":{"type":"number"},"lens":{"type":"string"},"longitude":{"type":"number"},"make":{"type":"string"},"model":{"type":"string"},"shutterSpeed":{"type":"string"}}},"fileName":{"type":"string"},"fileSize":{"type":"integer"},"height":{"type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"motionVideo":{"description":"MotionVideo is the video embedded in the photo\'s own file, played from\\nGET /photos/motion-video. Absent for a photo with none.","allOf":[{"type":"object","properties":{"durationMs":{"description":"DurationMs is the video\'s length in milliseconds.","type":"integer"},"reason":{"description":"Reason is empty for a video the device read, and otherwise why it\\ncannot be played: \\"missing\\", or a videoutil.Reason (\\"damaged\\",\\n\\"unsupported_format\\").","type":"string","enum":["missing","damaged","unsupported_format"]},"size":{"description":"Size is the video\'s length in bytes, zero when Reason is\\n[MotionVideoMissing].","type":"integer"},"videoCodec":{"description":"VideoCodec is the video\'s codec under ffprobe\'s name, such as \\"h264\\" or\\n\\"hevc\\", for a client to say what its player could not play.","type":"string"}}}]},"mtime":{"type":"integer"},"originalPath":{"description":"OriginalPath is set once an edit has been saved over the photo: the\\npath, on the same device, of the file it held before. It downloads\\nthrough GET /files/download, and POST /photos/edit/revert puts it back.","type":"string"},"rotationQuarters":{"type":"integer"},"width":{"type":"integer"}}}',
       ),
       ApiResponse(
         status: '400',
@@ -7474,6 +7474,57 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['FilesService.getPhotoMetadata'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/photos/motion-video',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Play the video embedded in a motion photo',
+    description: 'Streams the short video an Android phone stores inside the same file as the still, read out of the photo as it is; the photo is never changed and nothing is transcoded. Honors Range requests, so a player can seek. The photo\'s metadata says whether it has one.',
+    parameters: [
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial',
+      ),
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Relative path to the photo file',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"file"}',
+      ),
+      ApiResponse(
+        status: '206',
+        description: 'Partial Content',
+        schema: '{"type":"file"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'No such photo, or no video embedded in it',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.constructMotionVideoUrl'],
   ),
   ApiEndpoint(
     method: 'POST',

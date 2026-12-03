@@ -30,11 +30,14 @@ type PhotoMetadataJSON struct {
 	// path, on the same device, of the file it held before. It downloads
 	// through GET /files/download, and POST /photos/edit/revert puts it back.
 	OriginalPath string `json:"originalPath,omitempty"`
+	// MotionVideo is the video embedded in the photo's own file, played from
+	// GET /photos/motion-video. Absent for a photo with none.
+	MotionVideo *photoutil.MotionVideoInfo `json:"motionVideo,omitempty"`
 }
 
 // getMetadata godoc
 // @Summary Get metadata for a single photo
-// @Description Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept.
+// @Description Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot.
 // @Tags photos
 // @Produce json
 // @Param serial query string false "Device serial"
@@ -99,6 +102,7 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 		Albums:             result.Albums,
 		LivePhotoVideoPath: result.LivePhotoVideoPath,
 		OriginalPath:       result.OriginalPath,
+		MotionVideo:        result.MotionVideo,
 	})
 }
 

@@ -89,6 +89,42 @@ func (q *Queries) ListExactDuplicates(ctx context.Context) ([]ListExactDuplicate
 	return items, nil
 }
 
+const listMotionPhotos = `-- name: ListMotionPhotos :many
+SELECT device_serial, rel_path
+FROM photo_hashes
+WHERE motion_video_bytes > 0
+`
+
+type ListMotionPhotosRow struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// ListMotionPhotos returns every photo known to hold an embedded video, for
+// the listing to badge.
+func (q *Queries) ListMotionPhotos(ctx context.Context) ([]ListMotionPhotosRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMotionPhotos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMotionPhotosRow
+	for rows.Next() {
+		var i ListMotionPhotosRow
+		if err := rows.Scan(&i.DeviceSerial, &i.RelPath); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNearDuplicates = `-- name: ListNearDuplicates :many
 SELECT dhash, content_hash, device_serial, rel_path
 FROM photo_hashes
@@ -132,7 +168,11 @@ func (q *Queries) ListNearDuplicates(ctx context.Context) ([]ListNearDuplicatesR
 }
 
 const listPhotoHashStates = `-- name: ListPhotoHashStates :many
-SELECT device_serial, rel_path, dhash, CAST(content_hash IS NOT NULL AS BOOLEAN) AS has_content_hash, taken_checked
+SELECT
+    device_serial, rel_path, dhash,
+    CAST(content_hash IS NOT NULL AS BOOLEAN) AS has_content_hash,
+    taken_checked,
+    CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked
 FROM photo_hashes
 `
 
@@ -142,6 +182,7 @@ type ListPhotoHashStatesRow struct {
 	Dhash          sql.NullString
 	HasContentHash bool
 	TakenChecked   bool
+	MotionChecked  bool
 }
 
 // ListPhotoHashStates reports what is stored for every photo, for the
@@ -161,6 +202,7 @@ func (q *Queries) ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashState
 			&i.Dhash,
 			&i.HasContentHash,
 			&i.TakenChecked,
+			&i.MotionChecked,
 		); err != nil {
 			return nil, err
 		}
@@ -252,6 +294,25 @@ func (q *Queries) ListPhotosByContentHash(ctx context.Context, contentHash sql.N
 	return items, nil
 }
 
+const setPhotoMotionVideo = `-- name: SetPhotoMotionVideo :exec
+UPDATE photo_hashes
+SET motion_video_bytes = $1
+WHERE device_serial = $2 AND rel_path = $3
+`
+
+type SetPhotoMotionVideoParams struct {
+	MotionVideoBytes sql.NullInt64
+	DeviceSerial     string
+	RelPath          string
+}
+
+// SetPhotoMotionVideo records the size of the video embedded in a photo whose
+// hashes are already stored, 0 for a photo holding none (#3502).
+func (q *Queries) SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error {
+	_, err := q.db.ExecContext(ctx, setPhotoMotionVideo, arg.MotionVideoBytes, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
 const setPhotoTakenAt = `-- name: SetPhotoTakenAt :exec
 UPDATE photo_hashes
 SET taken_at = $1, taken_checked = TRUE
@@ -272,29 +333,32 @@ func (q *Queries) SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams
 }
 
 const upsertPhotoHash = `-- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, taken_checked)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, taken_checked, motion_video_bytes)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
     content_hash  = excluded.content_hash,
     taken_at      = CASE WHEN excluded.taken_checked THEN excluded.taken_at ELSE photo_hashes.taken_at END,
     taken_checked = photo_hashes.taken_checked OR excluded.taken_checked,
+    motion_video_bytes = COALESCE(excluded.motion_video_bytes, photo_hashes.motion_video_bytes),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now')
 `
 
 type UpsertPhotoHashParams struct {
-	DeviceSerial string
-	RelPath      string
-	Dhash        sql.NullString
-	ContentHash  sql.NullString
-	TakenAt      sql.NullTime
-	TakenChecked bool
+	DeviceSerial     string
+	RelPath          string
+	Dhash            sql.NullString
+	ContentHash      sql.NullString
+	TakenAt          sql.NullTime
+	TakenChecked     bool
+	MotionVideoBytes sql.NullInt64
 }
 
 // UpsertPhotoHash stores a photo's hashes, and its capture date when
 // taken_checked says the EXIF was read. A write that did not read it keeps
-// the date already stored.
+// the date already stored. motion_video_bytes is kept the same way: NULL
+// says the file was not looked at for an embedded video (#3502).
 func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPhotoHash,
 		arg.DeviceSerial,
@@ -303,6 +367,7 @@ func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams
 		arg.ContentHash,
 		arg.TakenAt,
 		arg.TakenChecked,
+		arg.MotionVideoBytes,
 	)
 	return err
 }
