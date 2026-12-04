@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/services/phone_backup_library_stub.dart'
     if (dart.library.io) 'package:quark/services/phone_backup_library_io.dart'
@@ -26,4 +27,9 @@ abstract final class PhoneBackupLibrary {
   /// with no re-encoding and their EXIF intact.
   static Future<PhoneBackupOpened> open(PhoneBackupAsset asset) =>
       platform.openPhoneBackupAsset(asset);
+
+  /// A small square thumbnail of the asset [assetId], for the Phone backup
+  /// screen's list of failures (#4166). Null when the phone cannot make one.
+  static Future<Uint8List?> thumbnail(String assetId) =>
+      platform.phoneBackupThumbnail(assetId);
 }

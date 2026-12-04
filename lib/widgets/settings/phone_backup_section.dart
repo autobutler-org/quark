@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/router.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/phone_backup_config.dart';
@@ -10,7 +12,8 @@ import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Phone backup section of Settings (#4162): the switch, the storage
-/// device, the phone's name and Wi-Fi only.
+/// device, the phone's name, Wi-Fi only, and a row that opens the Phone
+/// backup status screen (#4166).
 ///
 /// App-coupled: it reads and drives [PhoneBackupController], opens the
 /// **Upload to device** sheet, and words a failure with [Errors]. Shown on
@@ -20,7 +23,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// `settings_phone_backup_change_access` on the button that opens the
 /// phone's photo picker, `settings_phone_backup_device` on the storage
 /// device row, `settings_phone_backup_name` on the name field and
-/// `settings_phone_backup_wifi_only` on the Wi-Fi switch.
+/// `settings_phone_backup_wifi_only` on the Wi-Fi switch and
+/// `settings_phone_backup_status` on the row that opens the status screen.
 ///
 /// ```dart
 /// if (PhoneBackupController.instance.isSupported) const PhoneBackupSection()
@@ -186,6 +190,13 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                   value: settings.wifiOnly,
                   flush: true,
                   onChanged: _controller.setWifiOnly,
+                ),
+                SettingsRow(
+                  key: const ValueKey('settings_phone_backup_status'),
+                  title: const Text(PhoneBackupText.statusTitle),
+                  subtitle: const Text(PhoneBackupText.statusDetail),
+                  chevron: true,
+                  onTap: () => context.push(AppRoutes.phoneBackup),
                 ),
               ],
             ],

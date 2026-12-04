@@ -1,37 +1,120 @@
+import 'package:flutter/foundation.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/services/phone_backup_ledger_stub.dart'
     if (dart.library.io) 'package:quark/services/phone_backup_ledger_io.dart'
     as platform;
 
 /// The phone's record of which library files the Quark holds (#4162), for
-/// one Quark and one account.
+/// one Quark and one account, and of how backup has gone (#4166): the files
+/// the last attempt could not back up and how the last run ended.
 ///
 /// A run skips whatever is here, so an entry is written only once the Quark
 /// has accepted the upload with a matching hash, or has said it already
 /// knows the hash. Nothing is ever removed: an edited asset gets a newer
-/// entry in place of the old one.
+/// entry in place of the old one, and an entry clears its asset's failure.
 abstract class PhoneBackupLedger {
   /// The entry for [part] of the asset [assetId], or null when that file has
   /// never been backed up.
   PhoneBackupLedgerEntry? entry(String assetId, String part);
 
-  /// Keeps [entry], replacing the one for the same asset and part.
+  /// Keeps [entry], replacing the one for the same asset and part, and
+  /// clears the asset's failure.
   Future<void> record(PhoneBackupLedgerEntry entry);
+
+  /// The assets the last attempt at each could not back up.
+  Iterable<PhoneBackupFailure> get failures;
+
+  /// Keeps [failure], replacing any earlier one for the same asset.
+  Future<void> recordFailure(PhoneBackupFailure failure);
+
+  /// How the last run through the whole library ended, null before one has.
+  PhoneBackupRun? get lastRun;
+
+  /// When a run last got through the whole library, null before one has.
+  DateTime? get lastFinishedAt;
+
+  /// Keeps [run] as the last one.
+  Future<void> recordRun(PhoneBackupRun run);
+
+  /// The newest capture date among the photos the Quark holds, null before
+  /// any entry carries one.
+  DateTime? get newestCapture;
 }
 
 /// A ledger that lives only as long as the app does: what a platform with no
 /// disk gets, and a ready-made fake for tests.
+///
+/// A subclass that keeps the ledger somewhere overrides [persist], and reads
+/// back what it kept through [apply].
 class InMemoryPhoneBackupLedger implements PhoneBackupLedger {
   /// Every entry, keyed by asset id and part.
   final Map<(String, String), PhoneBackupLedgerEntry> entries = {};
+
+  /// Every failure, keyed by asset id.
+  final Map<String, PhoneBackupFailure> failuresById = {};
+
+  PhoneBackupRun? _lastRun;
+  DateTime? _lastFinishedAt;
+  DateTime? _newestCapture;
 
   @override
   PhoneBackupLedgerEntry? entry(String assetId, String part) =>
       entries[(assetId, part)];
 
   @override
-  Future<void> record(PhoneBackupLedgerEntry entry) async {
-    entries[(entry.assetId, entry.part)] = entry;
+  Iterable<PhoneBackupFailure> get failures => failuresById.values;
+
+  @override
+  PhoneBackupRun? get lastRun => _lastRun;
+
+  @override
+  DateTime? get lastFinishedAt => _lastFinishedAt;
+
+  @override
+  DateTime? get newestCapture => _newestCapture;
+
+  @override
+  Future<void> record(PhoneBackupLedgerEntry entry) => _keep(entry.toJson());
+
+  @override
+  Future<void> recordFailure(PhoneBackupFailure failure) =>
+      _keep(failure.toJson());
+
+  @override
+  Future<void> recordRun(PhoneBackupRun run) => _keep(run.toJson());
+
+  Future<void> _keep(Map<String, dynamic> line) async {
+    await persist(line);
+    apply(line);
+  }
+
+  /// Stores one line before it takes effect. Nothing, in memory.
+  @protected
+  Future<void> persist(Map<String, dynamic> line) async {}
+
+  /// Takes one stored line into memory: an entry, a failure or a run. A
+  /// line this build cannot read is skipped.
+  void apply(Map<String, dynamic> line) {
+    switch (line['kind']) {
+      case PhoneBackupFailure.kind:
+        final failure = PhoneBackupFailure.fromJson(line);
+        if (failure != null) failuresById[failure.assetId] = failure;
+      case PhoneBackupRun.kind:
+        final run = PhoneBackupRun.fromJson(line);
+        if (run == null) return;
+        _lastRun = run;
+        if (run.finished) _lastFinishedAt = run.at;
+      default:
+        final entry = PhoneBackupLedgerEntry.fromJson(line);
+        if (entry == null) return;
+        entries[(entry.assetId, entry.part)] = entry;
+        failuresById.remove(entry.assetId);
+        final created = entry.created;
+        final newest = _newestCapture;
+        if (created != null && (newest == null || created.isAfter(newest))) {
+          _newestCapture = created;
+        }
+    }
   }
 }
 

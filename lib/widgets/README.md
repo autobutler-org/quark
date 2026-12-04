@@ -201,7 +201,11 @@ lib/widgets/
     phone_backup_status_line.dart
                                 the line under the Photos bar saying where
                                 phone backup stands (#4162); reads
-                                PhoneBackupController
+                                PhoneBackupController, and a tap pushes the
+                                Phone backup screen (#4166)
+    phone_backup_thumbnail.dart the phone's own thumbnail of a failed item
+                                on the Phone backup screen (#4166); asks
+                                PhoneBackupController for it
     photo_index_status_section.dart
                                 PhotoIndexStatusPanel host above duplicates:
                                 reads AppSettings.isAdmin, words errors with
@@ -233,7 +237,8 @@ lib/widgets/
                                 (#4162): the switch, storage device, phone
                                 name and Wi-Fi only; drives
                                 PhoneBackupController, opens the Upload to
-                                device sheet, words errors with Errors
+                                device sheet, words errors with Errors, and
+                                pushes the Phone backup screen (#4166)
     photo_cache_setting.dart    the General tab's photo cache section
                                 (#4221): its size, the preview budget and
                                 "Clear cached photos"; reads PhotoDiskCache
