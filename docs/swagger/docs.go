@@ -9934,7 +9934,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot.",
+                "description": "Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.",
                 "produces": [
                     "application/json"
                 ],
@@ -16264,6 +16264,26 @@ const docTemplate = `{
                 }
             }
         },
+        "photoutil.ProjectionInfo": {
+            "type": "object",
+            "properties": {
+                "coverBottom": {
+                    "type": "number"
+                },
+                "coverTop": {
+                    "description": "CoverTop and CoverBottom are, for a sphere, how far down the full\nsphere's height the image starts and ends, from 0 at the zenith to 1 at\nthe nadir: a phone's photo sphere often leaves out the sky and the\nground. 0 and 1 for a sphere the image covers top to bottom, and for a\npanorama.",
+                    "type": "number"
+                },
+                "kind": {
+                    "description": "Kind is [ProjectionPanorama] or [ProjectionSphere].",
+                    "type": "string",
+                    "enum": [
+                        "panorama",
+                        "sphere"
+                    ]
+                }
+            }
+        },
         "playbackutil.State": {
             "type": "object",
             "properties": {
@@ -18318,6 +18338,14 @@ const docTemplate = `{
                 "originalPath": {
                     "description": "OriginalPath is set once an edit has been saved over the photo: the\npath, on the same device, of the file it held before. It downloads\nthrough GET /files/download, and POST /photos/edit/revert puts it back.",
                     "type": "string"
+                },
+                "projection": {
+                    "description": "Projection marks a panorama or a 360 photo, read from its Photo Sphere\nXMP tags or, without them, its shape. Absent for a flat photo.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/photoutil.ProjectionInfo"
+                        }
+                    ]
                 },
                 "rotationQuarters": {
                     "type": "integer"

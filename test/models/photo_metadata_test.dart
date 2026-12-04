@@ -88,4 +88,44 @@ void main() {
     expect(url.queryParameters['relPath'], 'trip/MVIMG 1.jpg');
     expect(url.queryParameters['serial'], 'USB1');
   });
+
+  // #4192: a panorama or a 360 photo says so; a flat photo, or a kind this
+  // app does not know, opens flat.
+  test('reads a 360 photo with the band of the sphere it covers', () {
+    final projection = PhotoMetadata.fromJson(
+      body({
+        'projection': {
+          'kind': 'sphere',
+          'coverTop': 0.125,
+          'coverBottom': 0.875,
+        },
+      }),
+    ).projection;
+
+    expect(projection?.isSphere, isTrue);
+    expect(projection?.coverTop, 0.125);
+    expect(projection?.coverBottom, 0.875);
+  });
+
+  test('reads a panorama', () {
+    final projection = PhotoMetadata.fromJson(
+      body({
+        'projection': {'kind': 'panorama', 'coverTop': 0, 'coverBottom': 1},
+      }),
+    ).projection;
+
+    expect(projection?.isSphere, isFalse);
+  });
+
+  test('a flat photo, or an unknown kind, has no projection', () {
+    expect(PhotoMetadata.fromJson(body()).projection, isNull);
+    expect(
+      PhotoMetadata.fromJson(
+        body({
+          'projection': {'kind': 'fisheye'},
+        }),
+      ).projection,
+      isNull,
+    );
+  });
 }

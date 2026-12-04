@@ -1,0 +1,123 @@
+package photoutil_test
+
+import (
+	"bytes"
+	"image"
+	"image/jpeg"
+	"testing"
+
+	"github.com/bep/imagemeta"
+
+	"github.com/autobutler-org/quark/pkg/util/photoutil"
+)
+
+// plainJPEG encodes a gray JPEG of the given size, a photo with no metadata.
+func plainJPEG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, width, height)), nil); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// gpanoAttrs is a Photo Sphere XMP description, written the way a Pixel
+// phone or a 360 camera does: the GPano namespace declared on the element.
+func gpanoAttrs(attrs string) string {
+	return `xmlns:GPano="http://ns.google.com/photos/1.0/panorama/" ` + attrs + `/>`
+}
+
+func TestDetectProjection_FromXMP(t *testing.T) {
+	cases := []struct {
+		name   string
+		data   []byte
+		want   *photoutil.ProjectionInfo
+		reason string
+	}{
+		{
+			name: "photo sphere",
+			data: withXMP(plainJPEG(t, 64, 32), gpanoAttrs(
+				`GPano:ProjectionType="equirectangular" GPano:UsePanoramaViewer="True" `+
+					`GPano:FullPanoWidthPixels="64" GPano:FullPanoHeightPixels="32" `+
+					`GPano:CroppedAreaImageWidthPixels="64" GPano:CroppedAreaImageHeightPixels="32" GPano:CroppedAreaTopPixels="0"`)),
+			want: &photoutil.ProjectionInfo{Kind: photoutil.ProjectionSphere, CoverTop: 0, CoverBottom: 1},
+		},
+		{
+			name: "photo sphere missing the sky and the ground",
+			data: withXMP(plainJPEG(t, 64, 24), gpanoAttrs(
+				`GPano:ProjectionType="equirectangular" `+
+					`GPano:FullPanoWidthPixels="64" GPano:FullPanoHeightPixels="32" `+
+					`GPano:CroppedAreaImageWidthPixels="64" GPano:CroppedAreaImageHeightPixels="24" GPano:CroppedAreaTopPixels="4"`)),
+			want: &photoutil.ProjectionInfo{Kind: photoutil.ProjectionSphere, CoverTop: 0.125, CoverBottom: 0.875},
+		},
+		{
+			name:   "360 camera writing only the projection",
+			data:   withXMP(plainJPEG(t, 64, 32), gpanoAttrs(`GPano:ProjectionType="equirectangular"`)),
+			want:   &photoutil.ProjectionInfo{Kind: photoutil.ProjectionSphere, CoverTop: 0, CoverBottom: 1},
+			reason: "the tag alone marks a sphere",
+		},
+		{
+			name: "partial view is a panorama",
+			data: withXMP(plainJPEG(t, 48, 16), gpanoAttrs(
+				`GPano:ProjectionType="equirectangular" `+
+					`GPano:FullPanoWidthPixels="96" GPano:FullPanoHeightPixels="48" `+
+					`GPano:CroppedAreaImageWidthPixels="48" GPano:CroppedAreaImageHeightPixels="16" GPano:CroppedAreaTopPixels="16"`)),
+			want:   &photoutil.ProjectionInfo{Kind: photoutil.ProjectionPanorama, CoverTop: 0, CoverBottom: 1},
+			reason: "it covers half the sphere's width",
+		},
+		{
+			name:   "cylindrical projection is a panorama",
+			data:   withXMP(plainJPEG(t, 40, 20), gpanoAttrs(`GPano:ProjectionType="cylindrical"`)),
+			want:   &photoutil.ProjectionInfo{Kind: photoutil.ProjectionPanorama, CoverTop: 0, CoverBottom: 1},
+			reason: "any GPano projection is a panorama",
+		},
+		{
+			name: "6:1 phone panorama without tags",
+			data: plainJPEG(t, 120, 20),
+			want: &photoutil.ProjectionInfo{Kind: photoutil.ProjectionPanorama, CoverTop: 0, CoverBottom: 1},
+		},
+		{
+			name:   "2:1 photo without tags stays flat",
+			data:   plainJPEG(t, 64, 32),
+			reason: "a crop to 2:1 is not a sphere",
+		},
+		{
+			name: "ordinary photo stays flat",
+			data: plainJPEG(t, 40, 30),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			exif, err := photoutil.DecodeExif(bytes.NewReader(tc.data), imagemeta.JPEG)
+			if err != nil {
+				t.Fatalf("DecodeExif: %v", err)
+			}
+			got := photoutil.DetectProjection(exif)
+			switch {
+			case tc.want == nil && got != nil:
+				t.Fatalf("got %+v, want flat (%s)", *got, tc.reason)
+			case tc.want != nil && (got == nil || *got != *tc.want):
+				t.Fatalf("got %+v, want %+v (%s)", got, *tc.want, tc.reason)
+			}
+		})
+	}
+}
+
+func TestDetectProjection_OrientationTurnsATallFileWide(t *testing.T) {
+	// A panorama shot holding the phone sideways is stored tall and turned by
+	// its EXIF orientation.
+	tall := &photoutil.ExifData{Width: 20, Height: 120, Orientation: 6}
+	if got := photoutil.DetectProjection(tall); got == nil || got.Kind != photoutil.ProjectionPanorama {
+		t.Fatalf("got %+v, want a panorama", got)
+	}
+	upright := &photoutil.ExifData{Width: 20, Height: 120, Orientation: 1}
+	if got := photoutil.DetectProjection(upright); got != nil {
+		t.Fatalf("got %+v, want flat for a tall photo", got)
+	}
+}
+
+func TestDetectProjection_NilData(t *testing.T) {
+	if got := photoutil.DetectProjection(nil); got != nil {
+		t.Fatalf("got %+v, want nil", got)
+	}
+}
