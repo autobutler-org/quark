@@ -1,13 +1,16 @@
 # Photo edits: Save, Save as copy and Revert
 
+<!-- cspell:ignore photorenderutil photoretouchutil -->
+
 Every photo editing tool finishes the same way (#4163): the person chooses **Save**, which applies the edit to the
 photo, or **Save as copy**, which writes it as a new photo. A saved edit is a real, rendered image file. The Quark
 does not keep an edit as instructions to apply at view time, so every client, `/frame` and a share link show the
 edit without knowing one was made. `pkg/util/photoeditutil` holds the logic, and `internal/server/api/v0/photos/`
 serves it.
 
-No editing tool ships yet. This page describes what each one calls when the person is done, and the viewer's
-**Revert to original** and **Download original**, which work on any photo an edit was saved over.
+This page describes what each tool calls when the person is done, the render pipeline a tool that renders on the
+Quark goes through, the tools built on it, and the viewer's **Revert to original** and **Download original**, which
+work on any photo an edit was saved over.
 
 ## What is stored, and where
 
@@ -42,6 +45,49 @@ tool renders on the client or on the Quark is that tool's choice: a renderer on 
   `IMG_1.heic`. A mismatch is `422`, which a client answers by offering Save as copy.
 - **Save as copy** keeps the photo's extension when the content is in that format and takes the content's own
   otherwise, so a JPEG rendered from a HEIC lands as `IMG_1 (edited).jpg`.
+
+## Rendering on the Quark
+
+A tool that renders its edit on the Quark goes through `pkg/util/photorenderutil`, so every such tool reads, orients
+and writes a photo the same way, and only the pixels differ.
+
+- **`Decode`** reads the photo's EXIF orientation and decodes it once through `photoutil.DecodeImage`, which refuses
+  an image over the decode budget (`413`). A format it cannot decode, such as HEIC or camera RAW, is `415`. The tool
+  sees the photo upright (`Photo.At`, `Photo.Size`), the way a person does, whatever orientation the file carries.
+- **The tool is a `Renderer`**, whose `Render` fills a rectangle of the upright output. The pipeline asks for one
+  band of stored rows at a time as the encoder reads them, so the output is never held whole beside the source. A
+  tool that reads around each pixel asks for taller bands through `Output.BandRows`.
+- **What is written.** A JPEG stays a JPEG in its stored frame, so its EXIF orientation still applies. It keeps its
+  EXIF, ICC profile, JFIF and comments. The EXIF's embedded thumbnail (IFD1) and maker note are zeroed and IFD1 is
+  unlinked, because both are pictures of the photo before the edit. XMP, the multi-picture index and Adobe's
+  transform are dropped. A PNG stays a PNG with no metadata. Anything else is written as a JPEG, so only **Save as
+  copy** can hold it (`422` on Save).
+- **`Save`** pipes the encoder into `photoeditutil`'s `Save` or `SaveCopy`, so the kept original, Revert, events and
+  backups work as for an uploaded edit.
+
+The geometry editor (#4206) was written alongside this package with a private copy of the same pipeline. Moving it
+onto `photorenderutil` is #4515.
+
+## Retouch: blur and pixelate
+
+`POST /photos/edit/retouch` (#4207) hides regions a person draws, to share a photo without a face or a house number.
+The edit is a list of regions, each a rectangle, an ellipse or a freehand outline in fractions of the upright
+photo, with an effect and a strength, applied in order. `pkg/util/photoretouchutil` renders it and
+`quark_widgets`' `PhotoRetouchRenderer` previews it with the same integer math, held to the same bytes by
+`pkg/util/photoretouchutil/testdata/vectors.json`.
+
+- **Blur** is three box blurs approximating a Gaussian. **Pixelate** sets each pixel to the mean of its square block,
+  on a grid from the photo's top-left corner. Only pixels whose centers lie inside the shape change.
+- **The floor.** A region's blur standard deviation is at least 0.4% of the photo's long side and an eighth of the
+  region's short side; a block is at least 0.8% of the long side and a sixth of the short side. A face or a line of
+  text drawn around closely comes out as a smear or a few flat blocks, whatever its size. Strength raises that up to
+  four times, capped at 3% (blur) and 6% (blocks) of the long side.
+- **Tiles.** For each band, the renderer walks the regions from last to first to find the area each one has to read,
+  applies only the regions that reach the band, and copies the band out. A region far from a band costs it nothing.
+- **Undo, redo and removal** live in the editor (`PhotoRetouchController`): each region drawn and each removal is a
+  step, and only the regions as they stand are sent on save.
+- **Redaction and the original.** Save keeps the unedited photo in `.quark-originals`, which anyone who can read the
+  folder can download. The editor says so under the tools: share the photo as it shows, never **Download original**.
 
 ## Order of writes
 
@@ -86,6 +132,7 @@ reverted. `.quark-versions` is not backed up: it is history that retention prune
 | ------ | --------------------- | ------------------------------------------------------------------ |
 | `POST` | `/photos/edit` with `mode=replace` | write on the photo                                    |
 | `POST` | `/photos/edit` with `mode=copy`    | read on the photo, write on the folder the copy goes to |
+| `POST` | `/photos/edit/retouch` | as `/photos/edit`, by its `mode`                                  |
 | `POST` | `/photos/edit/revert` | write on the photo                                                 |
 | `GET`  | `/photos/metadata`    | read on the photo; `originalPath` is set once an edit was saved over it |
 | `GET`  | `/files/download`     | read on the folder; this is how **Download original** fetches `originalPath` |
@@ -102,3 +149,4 @@ original, and nobody else can.
 | A move event is missed (subscriber overflow, restart)               | The original is left at the old path until a delete in that folder sweeps it |
 | An edited photo is renamed while live sync mirrors the drive        | The mirror keeps the original under the old name until its next full pass copies it under the new one |
 | Revert                                                              | The stored rotation, which is an instruction and not part of the file, is kept |
+| A redacted photo saved over                                         | Its kept original still shows what was hidden, to anyone who can read the folder, until **Revert** or the photo is deleted |

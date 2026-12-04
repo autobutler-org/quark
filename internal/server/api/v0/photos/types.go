@@ -3,6 +3,7 @@ package v0_photos
 import (
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/photoretouchutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
@@ -16,6 +17,7 @@ func (r *router) Routes() []*serverutil.Route {
 		rotatePhotoRoute,
 		copyPhotoRoute,
 		savePhotoEditRoute,
+		savePhotoRetouchRoute,
 		revertPhotoEditRoute,
 		exportClipRoute,
 		listDuplicatesRoute,
@@ -61,6 +63,59 @@ type savePhotoEditResponse struct {
 	// RelPath is the file that holds the edit: the photo itself after a save
 	// over it, or the new copy.
 	RelPath string `json:"relPath"`
+}
+
+// savePhotoRetouchRequest is a retouch edit to render on the Quark and
+// finish as mode says.
+type savePhotoRetouchRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
+	// Mode is replace or copy, as for POST /photos/edit.
+	Mode editMode `json:"mode" binding:"required"`
+	// DestDir is, with mode copy, the folder the copy goes to.
+	DestDir string      `json:"destDir"`
+	Retouch retouchEdit `json:"retouch"`
+}
+
+// retouchEdit is a retouch edit as the request carries it: its regions,
+// applied in order.
+type retouchEdit struct {
+	Regions []retouchRegion `json:"regions"`
+}
+
+// retouchRegion is one region a person drew.
+type retouchRegion struct {
+	Effect string `json:"effect" enums:"blur,pixelate"`
+	Shape  string `json:"shape" enums:"rectangle,ellipse,freehand"`
+	// Points are two opposite corners of a rectangle or an ellipse, or a
+	// freehand outline, in fractions of the upright photo.
+	Points []retouchPoint `json:"points"`
+	// Strength runs from 0, the floor that keeps what is hidden unreadable,
+	// to 1.
+	Strength float64 `json:"strength" minimum:"0" maximum:"1"`
+}
+
+// retouchPoint is a place in a photo as fractions of its upright width and
+// height.
+type retouchPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// toRetouch is the edit the renderer takes.
+func (e retouchEdit) toRetouch() photoretouchutil.Retouch {
+	regions := make([]photoretouchutil.Region, len(e.Regions))
+	for i, r := range e.Regions {
+		points := make([]photoretouchutil.Point, len(r.Points))
+		for j, p := range r.Points {
+			points[j] = photoretouchutil.Point{X: p.X, Y: p.Y}
+		}
+		regions[i] = photoretouchutil.Region{
+			Effect: photoretouchutil.Effect(r.Effect), Shape: photoretouchutil.Shape(r.Shape),
+			Points: points, Strength: r.Strength,
+		}
+	}
+	return photoretouchutil.Retouch{Regions: regions}
 }
 
 type revertPhotoEditRequest struct {
@@ -144,3 +199,5 @@ type recordBackupUploadsResponse struct {
 	// Recorded is how many of the paths hold a photo the account can read.
 	Recorded int `json:"recorded"`
 }
+
+// cspell:ignore photorenderutil photoretouchutil
