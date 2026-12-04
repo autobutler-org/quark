@@ -11,9 +11,9 @@ import '../theme/quark_tokens.dart';
 /// The caller owns the data. [folders] is whatever the folder on screen
 /// contains, [currentPath] and [currentName] name that folder, and
 /// [canGoUp] says whether it has a parent. Tapping a row calls [onOpen] so
-/// the caller can list that folder. The up control calls [onUp]. "Save here"
-/// calls [onSelect] for the folder on screen, and stays available when that
-/// folder is empty.
+/// the caller can list that folder. The up control calls [onUp]. "Save here",
+/// or whatever [selectLabel] says, calls [onSelect] for the folder on screen,
+/// and stays available when that folder is empty.
 ///
 /// It never fetches. [isLoading] with no [folders] and no [error] draws a
 /// [QuarkLoader]. [error] is shown as the caller wrote it, in place of the
@@ -54,6 +54,7 @@ class QuarkFolderPicker extends StatelessWidget {
     this.isLoading = false,
     this.error,
     this.onUp,
+    this.selectLabel = 'Save here',
     super.key,
   });
 
@@ -91,6 +92,11 @@ class QuarkFolderPicker extends StatelessWidget {
   /// destination. Stays available while the folder is empty, loading, or
   /// failed, because the destination is [currentPath], not a child row.
   final VoidCallback onSelect;
+
+  /// The text of the button that calls [onSelect]: "Save here" unless the
+  /// caller is choosing a folder for something other than saving, such as
+  /// "Choose this folder".
+  final String selectLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -224,7 +230,7 @@ class QuarkFolderPicker extends StatelessWidget {
               child: FilledButton(
                 key: const ValueKey('folder_picker_select'),
                 onPressed: onSelect,
-                child: const Text('Save here'),
+                child: Text(selectLabel),
               ),
             ),
           ],

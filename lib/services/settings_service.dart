@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/models/photo_folders.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -135,6 +136,21 @@ class SettingsService with AuthenticatedService {
       if (token != null) load(getMyThemeColor, settings.setUserThemeColor),
     ]);
   }
+
+  /// The signed-in account's choice of folders that feed Photos (#4172).
+  static Future<PhotoFolders> getMyPhotoFolders() async =>
+      PhotoFolders.fromJson((await getMySettings())[_photoFoldersKey]);
+
+  /// Saves [folders] as the signed-in account's photo folders, keeping every
+  /// other setting, and returns what the Quark saved.
+  static Future<PhotoFolders> setMyPhotoFolders(PhotoFolders folders) async {
+    final saved = await updateMySettings(
+      (current) => {...current, _photoFoldersKey: folders.toJson()},
+    );
+    return PhotoFolders.fromJson(saved[_photoFoldersKey]);
+  }
+
+  static const _photoFoldersKey = 'photoFolders';
 
   /// Sets the theme mode on this device and, signed in, on the account.
   ///
