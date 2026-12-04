@@ -57,6 +57,11 @@ type Settings struct {
 	// DocumentDarkPage is whether the document editor draws its page dark in
 	// a dark theme. Nil means this account never chose.
 	DocumentDarkPage *bool `json:"documentDarkPage,omitempty"`
+	// PhotoDownloadFormat is what downloading a HEIC photo saves (#4188):
+	// "original", the file as stored, or "compatible", a JPEG the other side
+	// can open. Nil means this account never chose, and the app saves the
+	// original.
+	PhotoDownloadFormat *string `json:"photoDownloadFormat,omitempty"`
 }
 
 // MaxRefreshIntervalSeconds is the longest RefreshIntervalSeconds accepts:
@@ -66,16 +71,23 @@ const MaxRefreshIntervalSeconds = 3600
 // ThemeModes is every value ThemeMode accepts.
 var ThemeModes = []string{"system", "light", "dark"}
 
+// PhotoDownloadFormats is every value PhotoDownloadFormat accepts.
+var PhotoDownloadFormats = []string{"original", "compatible"}
+
 // Validate reports settings with a value its field rejects as ErrInvalid: a
 // malformed theme color, a notification type that is unknown or listed
-// twice, a theme mode not in ThemeModes, or a refresh interval outside 0
-// through MaxRefreshIntervalSeconds.
+// twice, a theme mode not in ThemeModes, a photo download format not in
+// PhotoDownloadFormats, or a refresh interval outside 0 through
+// MaxRefreshIntervalSeconds.
 func (s Settings) Validate() error {
 	if err := settingsutil.ValidateThemeColor(s.ThemeColor); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if s.ThemeMode != nil && !slices.Contains(ThemeModes, *s.ThemeMode) {
 		return fmt.Errorf("%w: unknown theme mode %q", ErrInvalid, *s.ThemeMode)
+	}
+	if s.PhotoDownloadFormat != nil && !slices.Contains(PhotoDownloadFormats, *s.PhotoDownloadFormat) {
+		return fmt.Errorf("%w: unknown photo download format %q", ErrInvalid, *s.PhotoDownloadFormat)
 	}
 	if n := s.RefreshIntervalSeconds; n != nil && (*n < 0 || *n > MaxRefreshIntervalSeconds) {
 		return fmt.Errorf("%w: refresh interval %d is outside 0 through %d seconds", ErrInvalid, *n, MaxRefreshIntervalSeconds)

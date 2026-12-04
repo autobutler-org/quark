@@ -8,6 +8,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/file_browser_actions.dart';
+import 'package:quark/services/photo_jpeg_download.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -146,6 +147,8 @@ class FileBrowserController {
     this.saveNode = downloadNode,
     this.saveArchiveFile = FilesService.saveArchiveFile,
     this.saveBytesToFile = FilesService.saveBytesToFile,
+    this.savePhotoAsJpeg = downloadPhotoAsJpeg,
+    this.convertsDownload = downloadsAsJpeg,
   });
 
   /// The saves behind Download, injectable so a test can fake them. Each
@@ -160,6 +163,19 @@ class FileBrowserController {
   saveArchiveFile;
   final Future<String?> Function(Uint8List bytes, String fileName)
   saveBytesToFile;
+
+  /// The JPEG copy a HEIC's Download saves when the account chose "Most
+  /// compatible" (#4188), injectable like the saves above.
+  final Future<PhotoJpegDownload> Function({
+    required String path,
+    required String? serial,
+    required String name,
+  })
+  savePhotoAsJpeg;
+
+  /// Whether Download saves the file named so as a JPEG copy: a HEIC, on a
+  /// device that converts it, for an account that chose "Most compatible".
+  final bool Function(String name) convertsDownload;
 
   /// The batch delete call, injectable so a test can see the batches.
   final DeleteFilesFn deleteFiles;
@@ -485,6 +501,19 @@ class FileBrowserController {
     List<StorageDevice> devices = const [],
   }) async {
     switch (action) {
+      case FileMenuAction.download
+          when !node.isDir && convertsDownload(node.name):
+        final saved = await savePhotoAsJpeg(
+          path: node.apiPath,
+          serial: serialOrNull(node.deviceSerial),
+          name: node.name,
+        );
+        if (saved.savedAt == null) return null;
+        return FileMenuActionOutcome(
+          message: saved.converted
+              ? 'Downloaded ${saved.fileName}'
+              : Errors.jpegConversionUnavailable(node.name),
+        );
       case FileMenuAction.download:
         final savedPath = await saveNode(node: node);
         if (savedPath == null) return null;

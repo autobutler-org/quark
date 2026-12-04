@@ -61,8 +61,11 @@ void main() {
                     copyUnavailableReason: copyUnavailableReason,
                     onDuplicate: video ? null : () => events.add('duplicate'),
                     onDelete: () => events.add('delete'),
-                    onDownloadAsJpeg: heic
-                        ? () => events.add('download_jpeg')
+                    otherFormatDownload: heic
+                        ? (
+                            label: 'Download as JPEG',
+                            onSelected: () => events.add('download_jpeg'),
+                          )
                         : null,
                   ).showAt(context, position),
                 ),
@@ -183,7 +186,7 @@ void main() {
     expect(events, isEmpty);
   });
 
-  testWidgets('a HEIC photo also offers Download as JPEG (#4188)', (
+  testWidgets('a HEIC photo also offers the other format (#4188)', (
     tester,
   ) async {
     final events = <String>[];
@@ -192,7 +195,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('photo_tile_menu_p1')));
     await tester.pumpAndSettle();
     expect(find.text('Download as JPEG'), findsOneWidget);
-    await tester.tap(action('download_jpeg'));
+    await tester.tap(action('download_other_format'));
     await tester.pumpAndSettle();
 
     expect(events, ['download_jpeg']);
@@ -204,6 +207,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('photo_tile_menu_p1')));
     await tester.pumpAndSettle();
 
-    expect(action('download_jpeg'), findsNothing);
+    expect(action('download_other_format'), findsNothing);
   });
 }

@@ -1,13 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/calendar_view.dart';
+import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/widgets/host_manager.dart';
 import 'package:quark/widgets/settings/calendar_view_setting.dart';
+import 'package:quark/widgets/settings/photo_download_format_setting.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The General tab of Settings (#2350): backend hosts, theme, the high
 /// contrast switch (#2601), the left-handed switch (#1812), the theme color (#2740), the view Calendar opens on
-/// (#2521), the [notifications] switches (#2493), the [photoCache] (#4221), [phoneBackup] (#4162), the auto-refresh interval and demo mode, plus a link to the
+/// (#2521), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the auto-refresh interval and demo mode, plus a link to the
 /// drives. Beta switches live on the Features tab (#2542).
 ///
 /// First because it holds the backend hosts, which every "manage hosts" link
@@ -31,6 +33,8 @@ class SettingsGeneralTab extends StatelessWidget {
     this.onDefaultCalendarViewChanged,
     this.notifications,
     this.photoCache,
+    this.photoDownloadFormat = PhotoDownloadFormat.original,
+    this.onPhotoDownloadFormatChanged,
     this.phoneBackup,
     required this.refreshIntervalSeconds,
     required this.onRefreshIntervalChanged,
@@ -96,6 +100,13 @@ class SettingsGeneralTab extends StatelessWidget {
   /// under [notifications]; null shows nothing, as on the web.
   final Widget? photoCache;
 
+  /// What downloading a HEIC photo saves (#4188).
+  final PhotoDownloadFormat photoDownloadFormat;
+
+  /// Called with the format the user picked for HEIC downloads. Null hides
+  /// the section, as on a device that cannot convert HEIC.
+  final ValueChanged<PhotoDownloadFormat>? onPhotoDownloadFormatChanged;
+
   /// The Phone backup section (#4162), shown under [photoCache]; null shows
   /// nothing, as everywhere but iOS and Android.
   final Widget? phoneBackup;
@@ -127,6 +138,7 @@ class SettingsGeneralTab extends StatelessWidget {
     final onThemeColorChanged = this.onThemeColorChanged;
     final onQuarkThemeColorChanged = this.onQuarkThemeColorChanged;
     final onDefaultCalendarViewChanged = this.onDefaultCalendarViewChanged;
+    final onPhotoDownloadFormatChanged = this.onPhotoDownloadFormatChanged;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -234,6 +246,13 @@ class SettingsGeneralTab extends StatelessWidget {
           notifications!,
         ],
         if (photoCache != null) ...[const SizedBox(height: 24), photoCache!],
+        if (onPhotoDownloadFormatChanged != null) ...[
+          const SizedBox(height: 24),
+          PhotoDownloadFormatSetting(
+            value: photoDownloadFormat,
+            onChanged: onPhotoDownloadFormatChanged,
+          ),
+        ],
         if (phoneBackup != null) ...[const SizedBox(height: 24), phoneBackup!],
         const SizedBox(height: 24),
         QuarkSection(

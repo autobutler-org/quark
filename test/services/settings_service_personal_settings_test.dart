@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -32,6 +33,7 @@ void main() {
       'refreshIntervalSeconds': 30,
       'document_editor_auto_save': false,
       'document_editor_dark_page': true,
+      'photoDownloadFormat': 'compatible',
       ...stored,
     });
     await settings.load();
@@ -67,6 +69,7 @@ void main() {
         'refreshIntervalSeconds': 30,
         'documentAutoSave': false,
         'documentDarkPage': true,
+        'photoDownloadFormat': 'compatible',
       });
       expect(settings.themeMode.value, ThemeMode.dark);
     });
@@ -84,6 +87,7 @@ void main() {
         'refreshIntervalSeconds': 30,
         'documentAutoSave': false,
         'documentDarkPage': true,
+        'photoDownloadFormat': 'compatible',
       });
       expect(settings.themeMode.value, ThemeMode.light);
     });
@@ -95,6 +99,7 @@ void main() {
         'refreshIntervalSeconds': 0,
         'documentAutoSave': true,
         'documentDarkPage': false,
+        'photoDownloadFormat': 'original',
       });
 
       await SettingsService.refreshPersonalSettings();
@@ -104,10 +109,12 @@ void main() {
       expect(settings.refreshIntervalSeconds, 0);
       expect(settings.documentAutoSave.value, true);
       expect(settings.documentDarkPage.value, false);
+      expect(settings.photoDownloadFormat.value, PhotoDownloadFormat.original);
       // Kept on the device for the next start's first frame.
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('themeMode'), 'light');
       expect(prefs.getBool('document_editor_dark_page'), false);
+      expect(prefs.getString('photoDownloadFormat'), 'original');
     });
 
     test('drops an answer that arrives after the session changed', () async {
@@ -155,6 +162,7 @@ void main() {
     'refreshIntervalSeconds': interval,
     'document_editor_auto_save': true,
     'document_editor_dark_page': false,
+    'photoDownloadFormat': 'original',
   };
 
   group('per Quark and account', () {
@@ -211,6 +219,7 @@ void main() {
         'refreshIntervalSeconds': 30,
         'document_editor_auto_save': false,
         'document_editor_dark_page': true,
+        'photoDownloadFormat': 'compatible',
       });
     });
 
@@ -243,6 +252,7 @@ void main() {
         'refreshIntervalSeconds': 0,
         'documentAutoSave': true,
         'documentDarkPage': false,
+        'photoDownloadFormat': 'original',
       });
 
       await SettingsService.refreshPersonalSettings();
@@ -261,6 +271,22 @@ void main() {
 
       expect(settings.documentDarkPage.value, false);
       expect(stored, {'themeColor': 'violet', 'documentDarkPage': false});
+    });
+
+    test('the photo download format follows the account (#4188)', () async {
+      await load();
+      final stored = <String, dynamic>{'themeColor': 'violet'};
+      serve(stored);
+
+      await SettingsService.setMyPhotoDownloadFormat(
+        PhotoDownloadFormat.original,
+      );
+
+      expect(settings.photoDownloadFormat.value, PhotoDownloadFormat.original);
+      expect(stored, {
+        'themeColor': 'violet',
+        'photoDownloadFormat': 'original',
+      });
     });
 
     test('signed out, save only locally', () async {

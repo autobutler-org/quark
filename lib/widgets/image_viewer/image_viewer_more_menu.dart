@@ -9,7 +9,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// narrow bar has no room for (#1709); a phone's favorite and info sit in the
 /// row under the photo instead (#4235). The server actions only
 /// exist for a photo on the Quark, which is when [relPath] is set. A HEIC
-/// photo there also offers "Download as JPEG" (#4188), and one an edit was
+/// photo there also offers the format Download does not save,
+/// [otherFormatDownload] (#4188), and one an edit was
 /// saved over offers "Download original" and "Revert to original" (#4163).
 ///
 /// A photo paired with a short clip also offers "Export clip…" through
@@ -34,7 +35,7 @@ class ImageViewerMoreMenu {
     required this.onDuplicate,
     required this.onShare,
     required this.onDelete,
-    this.onDownloadAsJpeg,
+    this.otherFormatDownload,
     this.onDownloadOriginal,
     this.onRevertToOriginal,
     this.onExportClip,
@@ -67,9 +68,10 @@ class ImageViewerMoreMenu {
   final VoidCallback onShare;
   final VoidCallback onDelete;
 
-  /// Saves a JPEG copy of a HEIC photo (#4188), or null to leave the entry
-  /// out, as for every other format.
-  final VoidCallback? onDownloadAsJpeg;
+  /// The entry beside Download that saves a HEIC photo in the format Download
+  /// does not (#4188): "Download as JPEG", or the original when Download
+  /// already converts. Null leaves it out, as for every other format.
+  final ({String label, VoidCallback onSelected})? otherFormatDownload;
 
   /// Saves the file the photo held before an edit was saved over it (#4163).
   /// Null leaves the entry out, as for a photo that was never edited.
@@ -94,6 +96,7 @@ class ImageViewerMoreMenu {
   /// The menu's rows, in order.
   List<QuarkMenuEntry> get entries {
     final sourceAlbum = this.sourceAlbum;
+    final otherFormatDownload = this.otherFormatDownload;
     QuarkMenuEntry entry(
       String id,
       String label,
@@ -114,8 +117,12 @@ class ImageViewerMoreMenu {
       ],
       if (relPath != null) ...[
         if (includeBarActions) const QuarkMenuEntry.divider(),
-        if (onDownloadAsJpeg != null)
-          entry('download_jpeg', 'Download as JPEG', onDownloadAsJpeg),
+        if (otherFormatDownload != null)
+          entry(
+            'download_other_format',
+            otherFormatDownload.label,
+            otherFormatDownload.onSelected,
+          ),
         if (onDownloadOriginal != null)
           entry('download_original', 'Download original', onDownloadOriginal),
         if (onRevertToOriginal != null)

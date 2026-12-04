@@ -21,10 +21,8 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
-import 'package:quark/services/client_thumbnails.dart'
-    show canConvertImageToJpeg;
 import 'package:quark/services/photo_jpeg_download.dart'
-    show offersJpegDownload;
+    show offersJpegDownload, otherFormatDownloadLabel;
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/utils/image_viewer_config.dart';
 import 'package:quark/widgets/image_viewer/current_photo.dart';
@@ -934,26 +932,17 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
-  Future<void> _download() async {
+  /// Saves the photo showing in the format chosen in Settings, or with
+  /// [otherFormat] the other one (#4188).
+  Future<void> _download({bool otherFormat = false}) async {
     final relPath = _currentRelPath;
     if (relPath == null) return;
-    await downloadViewedFile(
+    await downloadViewedPhoto(
       context,
       path: relPath,
       serial: _currentSerial,
       name: _currentName,
-    );
-  }
-
-  /// Saves a JPEG copy of the HEIC photo showing (#4188).
-  Future<void> _downloadAsJpeg() async {
-    final relPath = _currentRelPath;
-    if (relPath == null) return;
-    await downloadViewedPhotoAsJpeg(
-      context,
-      path: relPath,
-      serial: _currentSerial,
-      name: _currentName,
+      otherFormat: otherFormat,
     );
   }
 
@@ -1202,9 +1191,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onDuplicate: _duplicate,
       onShare: _share,
       onDelete: _confirmDelete,
-      onDownloadAsJpeg:
-          canConvertImageToJpeg && offersJpegDownload(_currentName)
-          ? _downloadAsJpeg
+      otherFormatDownload: offersJpegDownload(_currentName)
+          ? (
+              label: otherFormatDownloadLabel(_currentName),
+              onSelected: () => _download(otherFormat: true),
+            )
           : null,
       onDownloadOriginal: isEdited ? _downloadOriginal : null,
       onRevertToOriginal: isEdited ? _revertToOriginal : null,
