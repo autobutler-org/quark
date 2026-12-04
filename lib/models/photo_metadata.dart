@@ -95,8 +95,8 @@ class MotionVideo {
 }
 
 /// What the Quark knows about one photo: its EXIF data, the albums it is in,
-/// its saved rotation, whether it is a Live Photo or a motion photo, and
-/// whether an edit was saved over it.
+/// its saved rotation, whether it is a Live Photo or a motion photo, whether
+/// it is HDR, and whether an edit was saved over it.
 class PhotoMetadata {
   final String fileName;
   final int fileSize;
@@ -125,6 +125,10 @@ class PhotoMetadata {
   /// the file holds none.
   final MotionVideo? motionVideo;
 
+  /// Whether the photo carries an HDR gain map (Ultra HDR, Apple's HDR gain
+  /// map, ISO 21496-1), which an HDR screen shows brighter highlights with.
+  final bool hdr;
+
   const PhotoMetadata({
     required this.fileName,
     required this.fileSize,
@@ -138,6 +142,7 @@ class PhotoMetadata {
     this.livePhotoVideoPath,
     this.originalPath,
     this.motionVideo,
+    this.hdr = false,
   });
 
   /// Whether an edit was saved over this photo, so it can be reverted.
@@ -166,5 +171,6 @@ class PhotoMetadata {
     motionVideo: json['motionVideo'] != null
         ? MotionVideo.fromJson(json['motionVideo'] as Map<String, dynamic>)
         : null,
+    hdr: (json['hdr'] as bool?) ?? false,
   );
 }

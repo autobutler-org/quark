@@ -9927,7 +9927,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot.",
+                "description": "Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set.",
                 "produces": [
                     "application/json"
                 ],
@@ -18287,6 +18287,10 @@
                 },
                 "fileSize": {
                     "type": "integer"
+                },
+                "hdr": {
+                    "description": "HDR is true for a photo carrying a gain map (Ultra HDR, Apple's HDR\ngain map, ISO 21496-1), which an HDR screen shows brighter highlights\nwith. The original from GET /files/download keeps it.",
+                    "type": "boolean"
                 },
                 "height": {
                     "type": "integer"
