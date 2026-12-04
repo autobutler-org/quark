@@ -2131,6 +2131,7 @@ final List<GalleryEntry> registry = [
           onAddToAlbum: () => log('PhotoSelectionBar.onAddToAlbum'),
           onFavorite: () => log('PhotoSelectionBar.onFavorite'),
           onDownload: () => log('PhotoSelectionBar.onDownload'),
+          onSaveToPhone: () => log('PhotoSelectionBar.onSaveToPhone'),
           onSlideshow: () => log('PhotoSelectionBar.onSlideshow'),
           onCopy: () => log('PhotoSelectionBar.onCopy'),
           onDelete: () => log('PhotoSelectionBar.onDelete'),

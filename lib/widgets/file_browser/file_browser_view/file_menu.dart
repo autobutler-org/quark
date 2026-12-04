@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_kind.dart';
+import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_node_display.dart';
 
@@ -38,7 +40,8 @@ bool canChangeFileNode(
 /// [entries] leaves out whatever does not apply to [item]: nothing that
 /// changes or shares a file inside an archive, Extract only on an archive,
 /// Convert video only on a video file, Open as presentation only on a
-/// PowerPoint file the Quark can import, Navigate to folder only in search
+/// PowerPoint file the Quark can import, Restore to this phone only on a
+/// phone backup folder and only on a phone, Navigate to folder only in search
 /// results, and no Move/Rename or Delete on the `users` or `groups` folder, a
 /// home folder, or a group's folder itself unless the viewer is an admin.
 /// Version history is offered on a file on the internal drive, the only place
@@ -151,6 +154,12 @@ class FileMenu {
           !item.isDir &&
           SlidesService.isPowerPoint(item.name))
         entry(FileMenuAction.openAsPresentation, 'Open as presentation'),
+      if (menuActions.contains(FileMenuAction.restoreToPhone) &&
+          !inArchive &&
+          item.isDir &&
+          SaveToPhoneController.isAvailable &&
+          PhoneBackupConfig.isBackupFolder(path))
+        entry(FileMenuAction.restoreToPhone, 'Restore to this phone'),
       if (menuActions.contains(FileMenuAction.navigateToFolder) &&
           isSearchMode &&
           onNavigateToFolder != null)

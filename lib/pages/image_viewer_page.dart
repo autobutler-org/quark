@@ -7,8 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/live_photo_controller.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
+import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_metadata.dart';
+import 'package:quark/models/save_to_phone.dart';
 import 'package:quark/router.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/services/album_service.dart';
@@ -40,6 +42,7 @@ import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
 import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
+import 'package:quark/widgets/photos/save_to_phone/save_to_phone_dialog.dart';
 import 'package:quark/utils/quark_widget_items.dart';
 import 'package:quark/utils/thumbnail_version.dart';
 
@@ -945,6 +948,19 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     );
   }
 
+  /// Puts the photo showing, and a Live Photo's video with it, into the
+  /// phone's photo library (#4167).
+  Future<void> _saveToPhone() async {
+    final relPath = _currentRelPath;
+    if (relPath == null) return;
+    final item = SaveToPhoneItem(serial: _currentSerial ?? '', path: relPath);
+    await SaveToPhoneDialog.show(
+      context,
+      title: 'Save to phone',
+      items: () async => [item],
+    );
+  }
+
   /// Saves a JPEG copy of the HEIC photo showing (#4188).
   Future<void> _downloadAsJpeg() async {
     final relPath = _currentRelPath;
@@ -1212,6 +1228,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onSlideshow: widget.onSlideshow == null
           ? null
           : () => widget.onSlideshow!(_currentIndex),
+      onSaveToPhone: SaveToPhoneController.isAvailable ? _saveToPhone : null,
     );
     final video = _currentVideo;
     final photoArea = PhotoArea(

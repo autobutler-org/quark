@@ -16,6 +16,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [onExportClip] (#3571).
 ///
 /// [onSlideshow] adds Slideshow, including for a photo only this phone has.
+/// [onSaveToPhone] adds "Save to phone" for a photo on the Quark (#4167),
+/// which the app passes only on iOS and Android; the web has Download.
 ///
 /// Key prefix: `image_viewer_more_<action>` on each entry.
 @immutable
@@ -39,6 +41,7 @@ class ImageViewerMoreMenu {
     this.onRevertToOriginal,
     this.onExportClip,
     this.onSlideshow,
+    this.onSaveToPhone,
   });
 
   /// Whether to offer rotate and download, which a wide bar shows as buttons.
@@ -87,6 +90,10 @@ class ImageViewerMoreMenu {
   /// screen. Null leaves Slideshow out.
   final VoidCallback? onSlideshow;
 
+  /// Saves the photo into the phone's photo library (#4167). Null leaves
+  /// "Save to phone" out.
+  final VoidCallback? onSaveToPhone;
+
   /// Whether the menu has anything to offer.
   bool get isEmpty =>
       !includeBarActions && relPath == null && onSlideshow == null;
@@ -114,6 +121,8 @@ class ImageViewerMoreMenu {
       ],
       if (relPath != null) ...[
         if (includeBarActions) const QuarkMenuEntry.divider(),
+        if (onSaveToPhone != null)
+          entry('save_to_phone', 'Save to phone', onSaveToPhone),
         if (onDownloadAsJpeg != null)
           entry('download_jpeg', 'Download as JPEG', onDownloadAsJpeg),
         if (onDownloadOriginal != null)

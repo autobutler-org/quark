@@ -17,8 +17,10 @@ import 'package:quark/utils/folder_picker.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
+import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
+import 'package:quark/widgets/photos/save_to_phone/save_to_phone_dialog.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/slides/import/import_power_point.dart';
 import 'package:quark/widgets/video_viewer/convert_video.dart';
@@ -601,6 +603,17 @@ class FileBrowserController {
           serial: serial,
         );
         return null;
+      case FileMenuAction.restoreToPhone:
+        // The dialog reports its own outcome, file by file.
+        await SaveToPhoneDialog.show(
+          context,
+          title: 'Restore to this phone',
+          items: () => SaveToPhoneController.folderItems(
+            node.deviceSerial,
+            node.apiPath,
+          ),
+        );
+        return null;
       case FileMenuAction.delete:
         // The page deletes, optimistically, before calling handleFileAction.
         return null;
@@ -625,6 +638,7 @@ class FileBrowserController {
         FileMenuAction.restore => 'restore the item',
         FileMenuAction.convertVideo => 'convert the video',
         FileMenuAction.openAsPresentation => 'import the presentation',
+        FileMenuAction.restoreToPhone => 'restore the photos to this phone',
       });
 
   /// The path a move of [nodeApiPath] to [targetInput] lands on, or null when
