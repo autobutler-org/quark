@@ -44,6 +44,13 @@
   "ignoreRandomStrings": true,
   "gitignoreRoot": ".gitignore",
   "words": [
+    "bilinearly",
+    "halvings",
+    "homography",
+    "keystoning",
+    "lensfun",
+    "photogeometryutil",
+    "pincushion",
     "aaabcd",
     "AARRGGBB",
     "abema",
