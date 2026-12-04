@@ -9,8 +9,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// narrow bar has no room for (#1709); a phone's favorite and info sit in the
 /// row under the photo instead (#4235). The server actions only
 /// exist for a photo on the Quark, which is when [relPath] is set. A HEIC
-/// photo there also offers "Download as JPEG" (#4188), and one an edit was
-/// saved over offers "Download original" and "Revert to original" (#4163).
+/// photo there also offers "Download as JPEG" (#4188), any photo there
+/// "Export…" (#4209), and one an edit was saved over offers "Download
+/// original" and "Revert to original" (#4163).
 ///
 /// A photo paired with a short clip also offers "Export clip…" through
 /// [onExportClip] (#3571).
@@ -35,6 +36,7 @@ class ImageViewerMoreMenu {
     required this.onShare,
     required this.onDelete,
     this.onDownloadAsJpeg,
+    this.onExport,
     this.onDownloadOriginal,
     this.onRevertToOriginal,
     this.onExportClip,
@@ -70,6 +72,10 @@ class ImageViewerMoreMenu {
   /// Saves a JPEG copy of a HEIC photo (#4188), or null to leave the entry
   /// out, as for every other format.
   final VoidCallback? onDownloadAsJpeg;
+
+  /// Opens the export sheet: a new file of a chosen size, format, quality
+  /// and metadata (#4209). Null leaves the entry out.
+  final VoidCallback? onExport;
 
   /// Saves the file the photo held before an edit was saved over it (#4163).
   /// Null leaves the entry out, as for a photo that was never edited.
@@ -116,6 +122,7 @@ class ImageViewerMoreMenu {
         if (includeBarActions) const QuarkMenuEntry.divider(),
         if (onDownloadAsJpeg != null)
           entry('download_jpeg', 'Download as JPEG', onDownloadAsJpeg),
+        if (onExport != null) entry('export', 'Export…', onExport),
         if (onDownloadOriginal != null)
           entry('download_original', 'Download original', onDownloadOriginal),
         if (onRevertToOriginal != null)
