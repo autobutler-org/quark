@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -55,7 +56,11 @@ func trimVideo(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	if resp := checkEdit(access, req.Serial, req.RelPath); resp != nil {
+	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if resp := checkEdit(access, view, req.Serial, req.RelPath); resp != nil {
 		return resp
 	}
 

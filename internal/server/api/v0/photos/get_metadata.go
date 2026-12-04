@@ -33,18 +33,22 @@ type PhotoMetadataJSON struct {
 	// MotionVideo is the video embedded in the photo's own file, played from
 	// GET /photos/motion-video. Absent for a photo with none.
 	MotionVideo *photoutil.MotionVideoInfo `json:"motionVideo,omitempty"`
+	// Archived and Private are the caller's own marks on the photo (#3499).
+	// Another account's marks are never reported.
+	Archived bool `json:"archived"`
+	Private  bool `json:"private"`
 }
 
 // getMetadata godoc
 // @Summary Get metadata for a single photo
-// @Description Returns EXIF, file info, the caller's own favorite state and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot.
+// @Description Returns EXIF, file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot.
 // @Tags photos
 // @Produce json
 // @Param serial query string false "Device serial"
 // @Param relPath query string true "Relative path to the photo file"
 // @Success 200 {object} PhotoMetadataJSON
 // @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
+// @Failure 404 {object} serverutil.Response "Not Found, or the caller's own private photo while their private collection is locked"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/metadata [get]
@@ -66,6 +70,10 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 	}
 	if !access.Check(serial, relPath, accessutil.Read).Readable {
 		return serverutil.NotFound(errNoAccess)
+	}
+	view, resp := servableView(c, deps, serial, relPath)
+	if resp != nil {
+		return resp
 	}
 
 	result, err := photoutil.Metadata(photoutil.MetadataParams{
@@ -98,6 +106,8 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 		Height:             result.Height,
 		RotationQuarters:   result.RotationQuarters,
 		IsFavorite:         result.IsFavorite,
+		Archived:           view.Archived(serial, relPath),
+		Private:            view.Private(serial, relPath),
 		Exif:               result.Exif,
 		Albums:             result.Albums,
 		LivePhotoVideoPath: result.LivePhotoVideoPath,

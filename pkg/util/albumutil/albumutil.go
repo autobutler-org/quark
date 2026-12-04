@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 )
 
 // Sentinel errors the caller maps onto a status code. Their text is the copy a
@@ -81,6 +82,9 @@ type CountItemsParams struct {
 	// Access leaves out the items the caller cannot read (#1904).
 	Access  accessutil.Access
 	AlbumID int64
+	// Visibility leaves out the caller's private photos (#3499). The zero
+	// View leaves out nothing.
+	Visibility visibilityutil.View
 }
 
 // CountItemsResult carries the count.
@@ -89,10 +93,11 @@ type CountItemsResult struct {
 }
 
 // CountItems counts an album's items the caller can read, so an album they can
-// see does not reveal how many photos it holds that they cannot. An admin's
-// count is one COUNT query, as before.
+// see does not reveal how many photos it holds that they cannot, nor count
+// the caller's own private photos. An admin with no private photo of their
+// own is counted with one COUNT query, as before.
 func CountItems(ctx context.Context, params CountItemsParams) (CountItemsResult, error) {
-	if params.Access.Principal().IsAdmin {
+	if params.Access.Principal().IsAdmin && !params.Visibility.HasPrivate() {
 		count, err := params.Queries.CountAlbumItems(ctx, params.AlbumID)
 		return CountItemsResult{Count: count}, err
 	}
@@ -102,7 +107,8 @@ func CountItems(ctx context.Context, params CountItemsParams) (CountItemsResult,
 	}
 	var count int64
 	for _, item := range items {
-		if params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable {
+		if params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable &&
+			params.Visibility.InAlbums(item.DeviceSerial, item.RelPath) {
 			count++
 		}
 	}
@@ -120,6 +126,9 @@ type ListItemsParams struct {
 	// photoutil.OrderAsc (#2509, #2592).
 	Sort  string
 	Order string
+	// Visibility leaves out the caller's private photos; their archived ones
+	// stay in the albums they are in (#3499).
+	Visibility visibilityutil.View
 }
 
 // ListItemsResult carries the items the caller can read, in the requested
@@ -144,7 +153,8 @@ func ListItems(ctx context.Context, params ListItemsParams) (ListItemsResult, er
 	}
 	visible := make([]db.PhotoAlbumItem, 0, len(items))
 	for _, item := range items {
-		if params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable {
+		if params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable &&
+			params.Visibility.InAlbums(item.DeviceSerial, item.RelPath) {
 			visible = append(visible, item)
 		}
 	}

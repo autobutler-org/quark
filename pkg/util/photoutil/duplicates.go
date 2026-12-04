@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -57,6 +58,9 @@ type ListDuplicatesParams struct {
 	// Access drops the photos the caller cannot read from every group, and
 	// with them any group left with fewer than two.
 	Access accessutil.Access
+	// Visibility drops the caller's archived and private photos the same way:
+	// the review covers their library and nothing they set aside (#3499).
+	Visibility visibilityutil.View
 	// Exists reports whether a photo is still on disk. A photo that is not is
 	// left out and its hashes dropped, so a file deleted or moved outside
 	// Quark stops showing up. Nil treats every photo as present.
@@ -110,7 +114,8 @@ func ListDuplicates(params ListDuplicatesParams) (ListDuplicatesResult, error) {
 		return false
 	}
 	readable := func(p DuplicatePhoto) bool {
-		return params.Access.Check(p.DeviceSerial, p.RelPath, accessutil.Read).Readable
+		return params.Access.Check(p.DeviceSerial, p.RelPath, accessutil.Read).Readable &&
+			params.Visibility.InLibrary(p.DeviceSerial, p.RelPath)
 	}
 
 	nearRows, err := params.Queries.ListNearDuplicates(params.Ctx)

@@ -13,8 +13,10 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -55,13 +57,26 @@ func toAlbumJSON(album db.PhotoAlbum, itemCount int64) AlbumJSON {
 // the same as a photo that does not exist, because to them it does not.
 var errNoAccess = errors.New("photo not found")
 
-// countItems counts the album's items the caller can read (#1904). A failed
+// callerAccess loads what the caller can read and their archive and private
+// marks (#3499), which every album listing applies together.
+func callerAccess(c *gin.Context, deps deputil.Dependencies) (accessutil.Access, visibilityutil.View, error) {
+	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
+	if err != nil {
+		return accessutil.Access{}, visibilityutil.View{}, err
+	}
+	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
+	return access, view, err
+}
+
+// countItems counts the album's items the caller can read and has not put
+// in their private collection (#1904, #3499). A failed
 // count reads as zero, as the unfiltered count always has.
-func countItems(q db.Querier, access accessutil.Access, albumID int64) int64 {
+func countItems(q db.Querier, access accessutil.Access, view visibilityutil.View, albumID int64) int64 {
 	counted, _ := albumutil.CountItems(context.Background(), albumutil.CountItemsParams{
-		Queries: q,
-		Access:  access,
-		AlbumID: albumID,
+		Queries:    q,
+		Access:     access,
+		AlbumID:    albumID,
+		Visibility: view,
 	})
 	return counted.Count
 }

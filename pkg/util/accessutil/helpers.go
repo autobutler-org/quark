@@ -323,3 +323,25 @@ func loadAccount(ctx context.Context, params CacheGetParams) (CacheGetResult, er
 	}
 	return CacheGetResult{Active: true, Access: loaded.Access}, nil
 }
+
+// moveMarks carries every account's archive and private marks (#3499) from
+// oldPath, and everything beneath it, to newPath on q, the transaction
+// MoveRows moves the access rows in. Marks already on the destination
+// described the file that was replaced there, so they go first; any mark the
+// guarded update could not move is dropped with the old path.
+func moveMarks(ctx context.Context, q db.Querier, oldSerial, oldPath, newSerial, newPath string) error {
+	if err := q.DeletePhotoVisibilityUnder(ctx, db.DeletePhotoVisibilityUnderParams{
+		DeviceSerial: newSerial, RelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	if err := q.MovePhotoVisibility(ctx, db.MovePhotoVisibilityParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	return q.DeletePhotoVisibilityUnder(ctx, db.DeletePhotoVisibilityUnderParams{
+		DeviceSerial: oldSerial, RelPath: oldPath,
+	})
+}

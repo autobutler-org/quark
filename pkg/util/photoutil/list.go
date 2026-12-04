@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/pptxutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -97,6 +98,14 @@ type ListPhotosParams struct {
 	// videos were listed, never gets one; the hashing backfill leaves it off
 	// too, since a video has nothing to hash or read EXIF from.
 	IncludeVideos bool
+	// Visibility is the caller's archive and private collection (#3499). The
+	// zero View hides nothing, which is what background work gets.
+	Visibility visibilityutil.View
+	// Collection picks what is listed: visibilityutil.CollectionLibrary (the
+	// everyday library, without the caller's archived and private photos),
+	// CollectionArchived or CollectionPrivate. The private collection needs
+	// Visibility unlocked, or ListPhotos returns visibilityutil.ErrLocked.
+	Collection string
 }
 
 // ListPhotosResult is a page of photos plus the pagination metadata.
@@ -274,6 +283,9 @@ func sortPhotos(photos []PhotoSummary, sortBy, order string) {
 // no longer walks every device on every request (#2759); without one it is
 // walked through the VFS.
 func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
+	if params.Collection == visibilityutil.CollectionPrivate && !params.Visibility.Unlocked() {
+		return ListPhotosResult{}, visibilityutil.ErrLocked
+	}
 	// Every video is seen, to mark the photos that are Live Photos, and every
 	// presentation, to leave out the pictures an import copied out of them: a
 	// slide's diagrams and icons are not photos.
@@ -299,6 +311,7 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 		listed := strings.HasPrefix(fi.MimeType, "image/") || (isVideo && params.IncludeVideos)
 		if !listed ||
 			!params.Access.Check(serial, fi.Path, accessutil.Read).Readable ||
+			!params.Visibility.InCollection(params.Collection, serial, fi.Path) ||
 			!nameMatches(fi.Name, params.Query) {
 			return
 		}

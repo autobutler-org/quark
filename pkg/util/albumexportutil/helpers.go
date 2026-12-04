@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -22,8 +23,18 @@ import (
 // chosen album's photos, then its sub-albums', then, for the library, the
 // photos in no album. It reads the account's albums and pointers and the
 // library listing, and writes nothing.
+//
+// The account's private photos are never exported: a copy in a folder would
+// be a copy anyone with access to that folder sees (#3499). Its archived
+// photos go with the albums they are in, and are left out of the photos in no
+// album, as they are out of its library.
 func plan(ctx context.Context, params ExportParams) ([]entry, error) {
 	userID := params.Access.Principal().UserID
+	marks, err := visibilityutil.Load(visibilityutil.LoadParams{Ctx: ctx, Queries: params.Queries, UserID: userID})
+	if err != nil {
+		return nil, err
+	}
+	view := marks.View
 	albums, err := params.Queries.ListAlbums(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list albums: %w", err)
@@ -60,7 +71,8 @@ func plan(ctx context.Context, params ExportParams) ([]entry, error) {
 		// Oldest first, so the copies are numbered in the order they joined.
 		for i := len(listed) - 1; i >= 0; i-- {
 			item := listed[i]
-			if !params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable {
+			if !params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable ||
+				!view.InAlbums(item.DeviceSerial, item.RelPath) {
 				continue
 			}
 			items[a.ID] = append(items[a.ID], item)
@@ -113,6 +125,7 @@ func plan(ctx context.Context, params ExportParams) ([]entry, error) {
 			IncludeVideos: true,
 			Sort:          photoutil.SortName,
 			Order:         photoutil.OrderAsc,
+			Visibility:    view,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("list the library: %w", err)

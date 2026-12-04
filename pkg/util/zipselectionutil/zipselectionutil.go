@@ -22,6 +22,7 @@ import (
 	"io"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -76,7 +77,11 @@ type ZipSelectionParams struct {
 	Registry vfs.Registry
 	// Access is the caller's: every path is checked against it for read.
 	Access accessutil.Access
-	Paths  []Path
+	// Visibility leaves out the caller's own private photos while their
+	// collection is locked (#3499); they are listed in skipped.txt as any
+	// unreadable path is.
+	Visibility visibilityutil.View
+	Paths      []Path
 	// Writer receives the archive as it is built.
 	Writer io.Writer
 }
@@ -101,6 +106,7 @@ func ZipSelection(params ZipSelectionParams) (ZipSelectionResult, error) {
 		ctx:      params.Ctx,
 		registry: params.Registry,
 		access:   params.Access,
+		view:     params.Visibility,
 		zw:       zw,
 		buf:      make([]byte, copyBuffer),
 		names:    entryNames{taken: map[string]bool{}},

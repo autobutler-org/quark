@@ -78,6 +78,10 @@ type IssueTokenParams struct {
 	UserID   int64
 	FilePath string
 	Serial   string
+	// PrivateUnlocked records that the session asking had its private photo
+	// collection open (#3499), so the download serves its private photos and
+	// a token asked for while it was locked never does.
+	PrivateUnlocked bool
 }
 
 // IssueTokenResult is the token and when it stops working if unused.
@@ -97,6 +101,8 @@ type ConsumeTokenParams struct {
 type ConsumeTokenResult struct {
 	Username string
 	UserID   int64
+	// PrivateUnlocked is what the token was issued with.
+	PrivateUnlocked bool
 }
 
 // ReleaseTokenParams is the response a consumed token was served, reported

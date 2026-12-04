@@ -68,6 +68,10 @@ func savePhotoEdit(c *gin.Context) *serverutil.Response {
 	if !check.Allowed || !access.Check(serial, writes, accessutil.Write).Allowed {
 		return serverutil.Forbidden(errReadOnly)
 	}
+	view, resp := servableView(c, deps, serial, relPath)
+	if resp != nil {
+		return resp
+	}
 
 	fsys, err := photoutil.DeviceFS(deps.VFSRegistry(), serial)
 	if err != nil {
@@ -86,6 +90,7 @@ func savePhotoEdit(c *gin.Context) *serverutil.Response {
 		// The copy landed under a name nothing had, so its owner row never
 		// lands on an existing file.
 		accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, serial, saved)
+		carryMarks(c, deps, view, serial, relPath, saved)
 	} else if _, err := deps.PhotoEdits().Save(photoeditutil.SaveParams{
 		Ctx: c.Request.Context(), FS: fsys, Bus: deps.EventBus(), Serial: serial,
 		Path: relPath, Content: c.Request.Body,

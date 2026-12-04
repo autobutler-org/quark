@@ -43,6 +43,10 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 	if !access.Check(serial, filePath, accessutil.Read).Readable {
 		return serverutil.NotFound(errNoAccess)
 	}
+	view, resp := gateServable(c, deps, serial, filePath)
+	if resp != nil {
+		return resp
+	}
 
 	// Every branch below serves file content under a URL whose only variable is
 	// the path, so an edited file reuses the URL its previous contents were
@@ -85,7 +89,7 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 		// client and the download landed with no .zip extension.
 		c.Writer.Header().Set("Content-Disposition", contentDisposition(c, opened.FileName, fmt.Sprintf("attachment; filename=%q", opened.FileName)))
 		c.Writer.Header().Set("Content-Type", "application/octet-stream")
-		if err := fileutil.ZipVFSDir(ctx, fsys, filePath, strings.TrimSuffix(opened.FileName, ".zip"), access, c.Writer); err != nil {
+		if err := fileutil.ZipVFSDir(ctx, fsys, filePath, strings.TrimSuffix(opened.FileName, ".zip"), access, view, c.Writer); err != nil {
 			return zipError(c, filePath, err)
 		}
 		return nil

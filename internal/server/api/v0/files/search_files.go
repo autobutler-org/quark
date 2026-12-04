@@ -26,14 +26,19 @@ func searchFiles(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
+	view, resp := loadView(c, deps)
+	if resp != nil {
+		return resp
+	}
 
 	result, err := fileutil.SearchFiles(fileutil.SearchFilesParams{
-		Ctx:      c.Request.Context(),
-		Index:    deps.FileIndex(),
-		Registry: deps.VFSRegistry(),
-		Query:    c.Query("query"),
-		Serials:  c.QueryArray("serial"),
-		Access:   access,
+		Ctx:        c.Request.Context(),
+		Index:      deps.FileIndex(),
+		Registry:   deps.VFSRegistry(),
+		Query:      c.Query("query"),
+		Serials:    c.QueryArray("serial"),
+		Access:     access,
+		Visibility: view,
 	})
 	if err != nil {
 		if errors.Is(err, fileutil.ErrNoFilesNamespace) {

@@ -6,12 +6,13 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
 )
 
 // listFavorites godoc
 // @Summary List all favorited photos
-// @Description Returns the photos the caller has favorited and can still read, newest first. Every account has its own favorites, admins included.
+// @Description Returns the photos the caller has favorited and can still read, newest first, leaving out the ones in the caller's private collection. Every account has its own favorites, admins included.
 // @Tags favorites
 // @Produce json
 // @Success 200 {array} favoriteItemJSON
@@ -28,6 +29,10 @@ func listFavorites(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
+	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
 	items, err := deps.Database().Queries.ListFavorites(c.Request.Context(), access.Principal().UserID)
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -35,7 +40,10 @@ func listFavorites(c *gin.Context) *serverutil.Response {
 
 	result := make([]favoriteItemJSON, 0, len(items))
 	for _, item := range items {
-		if !access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable {
+		// A private photo is out of the caller's favorites as it is out of
+		// their albums (#3499); an archived one stays.
+		if !access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable ||
+			!view.InAlbums(item.DeviceSerial, item.RelPath) {
 			continue
 		}
 		result = append(result, favoriteItemJSON{

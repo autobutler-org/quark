@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -39,7 +38,7 @@ func getAlbum(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(nil)
 	}
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
+	access, view, err := callerAccess(c, deps)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -51,12 +50,12 @@ func getAlbum(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
-	count := countItems(deps.Database().Queries, access, id)
+	count := countItems(deps.Database().Queries, access, view, id)
 
 	children, _ := deps.Database().Queries.ListChildAlbums(context.Background(), sql.NullInt64{Int64: album.ID, Valid: true})
 	childJSON := make([]AlbumJSON, 0, len(children))
 	for _, ch := range children {
-		chCount := countItems(deps.Database().Queries, access, ch.ID)
+		chCount := countItems(deps.Database().Queries, access, view, ch.ID)
 		var chParentID *int64
 		if ch.ParentID.Valid {
 			chParentID = &ch.ParentID.Int64

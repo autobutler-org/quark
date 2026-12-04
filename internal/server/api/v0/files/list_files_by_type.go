@@ -37,6 +37,10 @@ func listFilesByType(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
+	view, resp := loadView(c, deps)
+	if resp != nil {
+		return resp
+	}
 	mirror, err := deviceutil.DefaultStorageSerial(deviceutil.DefaultStorageSerialParams{
 		Ctx:      c.Request.Context(),
 		Database: deps.Database(),
@@ -50,6 +54,7 @@ func listFilesByType(c *gin.Context) *serverutil.Response {
 		Registry:     deps.VFSRegistry(),
 		Serials:      c.QueryArray("serial"),
 		Access:       access,
+		Visibility:   view,
 		FileType:     storageutil.FileType(fileTypeParam),
 		Cache:        deps.ByTypeCache(),
 		MirrorSerial: mirror.Serial,

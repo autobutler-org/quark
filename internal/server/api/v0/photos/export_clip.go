@@ -15,7 +15,7 @@ import (
 
 // exportClip godoc
 // @Summary Export a paired photo's clip
-// @Description Copies the short companion clip stored beside a photo into a folder on the same device, under the clip's own name, numbered when that name is taken. The photo and its clip are left as they are. Needs read access on the photo and its clip and write access on the folder; the caller owns the copy.
+// @Description Copies the short companion clip stored beside a photo into a folder on the same device, under the clip's own name, numbered when that name is taken. The photo and its clip are left as they are. Needs read access on the photo and its clip and write access on the folder; the caller owns the copy. The caller's own private photo answers 404 while their private collection is locked, and the copy carries the photo's archive and private marks.
 // @Tags photos
 // @Accept json
 // @Produce json
@@ -48,6 +48,12 @@ func exportClip(c *gin.Context) *serverutil.Response {
 	if !access.Check(req.Serial, accessutil.Canonical(req.DestDir), accessutil.Write).Allowed {
 		return serverutil.Forbidden(errReadOnly)
 	}
+	// A locked private photo's clip is not copied out from under the lock
+	// (#3499), and the copy carries the photo's marks.
+	view, resp := servableView(c, deps, req.Serial, req.RelPath)
+	if resp != nil {
+		return resp
+	}
 
 	result, err := photoutil.ExportClip(photoutil.ExportClipParams{
 		Ctx:      c.Request.Context(),
@@ -57,7 +63,7 @@ func exportClip(c *gin.Context) *serverutil.Response {
 		RelPath:  req.RelPath,
 		DestDir:  req.DestDir,
 		ClipReadable: func(clip string) bool {
-			return access.Check(req.Serial, clip, accessutil.Read).Readable
+			return access.Check(req.Serial, clip, accessutil.Read).Readable && view.Servable(req.Serial, clip)
 		},
 	})
 	switch {
@@ -71,6 +77,7 @@ func exportClip(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, req.Serial, result.RelPath)
+	carryMarks(c, deps, view, req.Serial, req.RelPath, result.RelPath)
 
 	return serverutil.Ok().
 		WithContentType(serverutil.ContentTypeJSON).
