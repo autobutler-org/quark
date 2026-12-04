@@ -75,6 +75,14 @@ asks `POST /photos/known-hashes` about up to 1000 hashes at a time, and uploads 
 session carrying the hash, two at a time. A file enters the ledger once the Quark has verified it, and a session
 cut off mid-file is resumed by the next run from the offset `GET /files/upload-session/{id}` reports.
 
+On iOS the same run also starts while the app is closed (#4164). `PhoneBackupBackground.swift` registers a
+`BGProcessingTask` and a `BGAppRefreshTask` and hands each wake over the `org.autobutler.quark/phone_backup` channel
+to the app's own engine, or to an engine with no view running `phoneBackupBackgroundMain` when the app is not
+running. A refresh backs up the newest few files. A file of 32 MiB or more, outside a Live Photo, goes to a
+background `URLSession` as one `PUT` of every byte the Quark lacks, so it keeps uploading after iOS suspends the
+app. The session accepts a self-signed certificate only when it matches the Quark's pin. Its answer waits on disk,
+and the next run writes the file to the ledger only when that answer carries the hash the phone read.
+
 ## Live events
 
 ```mermaid

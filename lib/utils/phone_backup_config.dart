@@ -30,6 +30,19 @@ abstract final class PhoneBackupConfig {
   /// How many files in a row may fail to reach the Quark before the run
   /// stops and waits for the next one.
   static const int maxConsecutiveUnreachable = 3;
+
+  /// How many of the newest photos and videos a short background wake
+  /// backs up (#4164). iOS gives an app refresh about 30 seconds.
+  static const int refreshWakeMaxFiles = 5;
+
+  /// The smallest file handed to the phone's own background uploader
+  /// rather than sent by the app (#4164): a file this large is a video that
+  /// would not finish before iOS suspends the app.
+  static const int handOffMinBytes = 32 * 1024 * 1024;
+
+  /// How many files may be with the background uploader at once. Each holds
+  /// an upload session open on the Quark, which allows 32 per account.
+  static const int maxHandOffs = 4;
 }
 
 /// Every sentence phone backup shows that is not an error (#4162). Error
@@ -53,6 +66,18 @@ abstract final class PhoneBackupText {
   /// Under the Wi-Fi switch.
   static const String wifiOnlyDetail =
       'Wait for Wi-Fi instead of using mobile data.';
+
+  /// The charging switch (#4164).
+  static const String chargingOnly = 'Only while charging';
+
+  /// Under the charging switch.
+  static const String chargingOnlyDetail =
+      'Back up in the background only while this phone is charging.';
+
+  /// What the section says about backing up while Quark is closed (#4164).
+  static const String backgroundNote =
+      'iPhone decides when background backup runs, usually while charging '
+      'on Wi-Fi. Opening Quark always backs up right away.';
 
   /// The storage device row.
   static const String device = 'Storage device';

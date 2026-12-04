@@ -846,7 +846,7 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
 
 - At most two files upload at a time. Each is sent with its SHA-256 and counts as backed up only once the Quark
   has verified it; a file that fails that check is sent once more and then counted as not backed up.
-- Backup runs only while the app is open. Running in the background is a later slice of #285.
+- On Android, backup runs only while the app is open. On iOS it also runs while Quark is closed (JN-PH-036).
 - The uploads are listed under **Jobs** (System) like any other, and canceling one there leaves that file not
   backed up until the next run.
 - With the chosen drive unplugged or not enabled, nothing is uploaded and the line says "Phone backup is waiting
@@ -953,3 +953,34 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
   says the clip could not be exported.
 - Choosing a different frame of the clip as the still is #4159, and video held inside a single photo file is #3502;
   neither is here. Nothing exports the clip as an animated image yet.
+
+### JN-PH-036: Back up this iPhone while Quark is closed
+
+**Preconditions:** JN-PH-032 on an iPhone, with Background App Refresh allowed for Quark in the phone's settings.
+
+**Steps:**
+
+1. Take a few photos, leave Quark closed, and wait.
+2. Plug the phone in on Wi-Fi overnight with Quark closed.
+3. In Settings > Phone backup, turn on **Only while charging**, unplug the phone, and wait with Quark closed.
+4. Take a long video, open Quark until the Photos line shows the run has started, then leave it.
+
+**Expected result:**
+
+- iPhone decides when Quark may run, so none of these happen at a set time. When it does run, it is the same backup
+  as JN-PH-032: the same folders, the same check of each file's SHA-256, and nothing deleted.
+- Step 1: a short wake now and then backs up the newest few photos.
+- Step 2: a longer run, which iPhone usually allows while the phone charges on Wi-Fi, backs up the rest of the
+  library.
+- Step 3: nothing runs in the background until the phone is plugged in again. Opening Quark still backs up right
+  away.
+- **Wi-Fi only** holds in the background too: on mobile data nothing is sent.
+- Step 4: a large video keeps uploading after Quark leaves the screen. The next run records it as backed up once
+  the Quark has confirmed its checksum, and does not send it again.
+
+**Notes:**
+
+- A run never starts while another is going. Opening Quark during a background run ends the background one before
+  its next file.
+- A large video goes on uploading only over the Quark's home address. Over remote access it waits for Quark to be
+  open.

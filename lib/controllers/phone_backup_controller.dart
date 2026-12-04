@@ -10,6 +10,7 @@ import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/phone_backup_background.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/services/phone_backup_library.dart';
 import 'package:quark/services/phone_backup_prefs.dart';
@@ -54,7 +55,9 @@ typedef PhoneBackupDevicePicker =
 /// Nothing is ever deleted, on the phone or the Quark.
 ///
 /// [start] runs it when the app opens and each time it returns to the
-/// foreground. Every platform and service call is a constructor parameter,
+/// foreground. On iOS the phone also wakes the app for it while it is closed
+/// (#4164): [wake] answers those with the same run, and a large file goes to
+/// the phone's background uploader. Every platform and service call is a constructor parameter,
 /// so a test passes fakes.
 class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Creates a controller. The defaults are the real phone and the real
@@ -72,6 +75,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     Future<PhoneBackupOpened> Function(PhoneBackupAsset asset) openAsset =
         PhoneBackupLibrary.open,
     Future<bool> Function() isOnWifi = phoneIsOnWifi,
+    Future<bool> Function() isCharging = phoneIsCharging,
+    PhoneBackupBackground background = const PhoneBackupBackgroundChannel(),
     Future<String> Function() deviceModel = phoneModel,
     Future<List<StorageDevice>> Function() listDevices = listDevicesFresh,
     Future<String?> Function({
@@ -94,6 +99,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     DateTime Function() now = DateTime.now,
     int chunkSizeBytes = UploadConfig.chunkSizeBytes,
     Duration chunkRetryBackoff = UploadConfig.chunkRetryBackoff,
+    int handOffMinBytes = PhoneBackupConfig.handOffMinBytes,
   }) : _client = client ?? ResumableUploadService.instance,
        _knownHashes = knownHashes,
        _access = access,
@@ -101,6 +107,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _listAssets = listAssets,
        _openAsset = openAsset,
        _isOnWifi = isOnWifi,
+       _isCharging = isCharging,
+       _background = background,
        _deviceModel = deviceModel,
        _listDevices = listDevices,
        _resolveSerial = resolveSerial,
@@ -112,7 +120,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _isSupported = isSupported,
        _now = now,
        _chunkSizeBytes = chunkSizeBytes,
-       _chunkRetryBackoff = chunkRetryBackoff;
+       _chunkRetryBackoff = chunkRetryBackoff,
+       _handOffMinBytes = handOffMinBytes;
 
   /// The app's one controller, which `main` starts.
   static final PhoneBackupController instance = PhoneBackupController();
@@ -146,6 +155,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   final Future<List<PhoneBackupAsset>> Function() _listAssets;
   final Future<PhoneBackupOpened> Function(PhoneBackupAsset asset) _openAsset;
   final Future<bool> Function() _isOnWifi;
+  final Future<bool> Function() _isCharging;
+  final PhoneBackupBackground _background;
   final Future<String> Function() _deviceModel;
   final Future<List<StorageDevice>> Function() _listDevices;
   final Future<String?> Function({
@@ -163,6 +174,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   final DateTime Function() _now;
   final int _chunkSizeBytes;
   final Duration _chunkRetryBackoff;
+  final int _handOffMinBytes;
 
   PhoneBackupSettings _settings = const PhoneBackupSettings();
   PhoneBackupAccess? _photoAccess;
@@ -170,6 +182,14 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   String? _deviceName;
   bool _running = false;
   bool _started = false;
+  bool _listening = false;
+
+  /// The run going now, which a second caller waits on rather than starting
+  /// another.
+  Future<void>? _current;
+
+  /// Set when the phone takes back the time it gave a background wake.
+  bool _stopRequested = false;
   bool _disposed = false;
 
   /// The ledger and session store of the account last used, opened once.
@@ -180,6 +200,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether this platform has a phone library. Settings hides the section
   /// when it does not.
   bool get isSupported => _isSupported();
+
+  /// Whether backup also runs while the app is closed (#4164), which only
+  /// iOS does. Settings shows Only while charging when it does.
+  bool get runsInBackground => _isSupported() && _background.isAvailable;
 
   /// The signed-in account's settings, the defaults until [load] has read
   /// them.
@@ -205,6 +229,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   void start() {
     if (_started || !_isSupported()) return;
     _started = true;
+    listenForWakes();
     WidgetsBinding.instance.addObserver(this);
     // A sign-in moves the token and a switch of Quark moves the host;
     // either can put another account's backup in front of this controller.
@@ -214,6 +239,52 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _onAccountChanged() => unawaited(load().then((_) => run()));
+
+  /// Answers the phone's background wakes with [wake] (#4164). [start]
+  /// calls it; so does the app's background entry point, which iOS starts
+  /// without a screen when it wakes a closed app.
+  void listenForWakes() {
+    if (_listening || !runsInBackground) return;
+    _listening = true;
+    _background.listen(onWake: wake, onStop: stopWake);
+  }
+
+  /// Backs up because the phone woke the app in the background: the same
+  /// run as the foreground, or the one already going. A [PhoneBackupWake.refresh]
+  /// backs up only the newest few photos.
+  ///
+  /// Does nothing with backup off, or with Only while charging on and the
+  /// phone on battery. Completes with false when the phone took the time
+  /// back before the run was done.
+  Future<bool> wake(PhoneBackupWake wake) async {
+    final account = _account();
+    if (account == null || !_isSupported()) return true;
+    final settings = await _loadSettings(account.key);
+    if (!settings.enabled) return true;
+    if (settings.chargingOnly && !await _isCharging()) return true;
+    await run(
+      maxFiles: wake == PhoneBackupWake.refresh
+          ? PhoneBackupConfig.refreshWakeMaxFiles
+          : null,
+    );
+    return !_stopRequested;
+  }
+
+  /// Asks the run going now to stop before its next file or chunk: the
+  /// phone is taking back the time it gave a background wake.
+  void stopWake() {
+    if (_current != null) _stopRequested = true;
+  }
+
+  /// Asks the phone for the next background wakes as [settings] set them,
+  /// or cancels them with backup off.
+  Future<void> _schedule(PhoneBackupSettings settings) async {
+    if (!runsInBackground) return;
+    await _background.schedule(
+      enabled: settings.enabled,
+      chargingOnly: settings.chargingOnly,
+    );
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -245,6 +316,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         ? const PhoneBackupSettings()
         : await _loadSettings(account.key);
     _notify();
+    await _schedule(_settings);
     if (!_settings.enabled) return;
     _photoAccess = await _access();
     _notify();
@@ -273,6 +345,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     _settings = settings;
     _notify();
     if (account != null) await _saveSettings(account.key, settings);
+    await _schedule(settings);
   }
 
   /// Turns backup on or off. Turning it on asks the phone for full access
@@ -311,6 +384,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     await _save(_settings.copyWith(wifiOnly: wifiOnly));
     if (!wifiOnly) unawaited(run());
   }
+
+  /// Sets whether a background run waits for the phone to be charging.
+  Future<void> setChargingOnly(bool chargingOnly) =>
+      _save(_settings.copyWith(chargingOnly: chargingOnly));
 
   /// Names the folder this phone backs up to. Characters a folder name
   /// cannot hold are dropped, and an empty name is left as it was.
@@ -352,15 +429,23 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     return cleaned.isEmpty ? fallback : cleaned;
   }
 
-  /// Backs up whatever the Quark does not hold yet. Does nothing when a run
-  /// is already going, off iOS and Android, signed out, or with backup off.
-  Future<void> run() async {
-    if (_running || !_isSupported()) return;
+  /// Backs up whatever the Quark does not hold yet. Does nothing off iOS
+  /// and Android, signed out, or with backup off. While a run is going,
+  /// answers that run rather than starting a second.
+  ///
+  /// [maxFiles] backs up only that many of the newest photos and videos the
+  /// Quark does not hold.
+  Future<void> run({int? maxFiles}) =>
+      _current ??= _runOnce(maxFiles).whenComplete(() => _current = null);
+
+  Future<void> _runOnce(int? maxFiles) async {
+    if (!_isSupported()) return;
     final account = _account();
     if (account == null) return;
     _running = true;
+    _stopRequested = false;
     try {
-      await _run(account);
+      await _run(account, maxFiles: maxFiles);
     } catch (e) {
       // Whatever it was, the ledger holds everything that landed, and the
       // next run carries on from there.
@@ -395,7 +480,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     _notify();
   }
 
-  Future<void> _run(PhoneBackupAccount account) async {
+  Future<void> _run(PhoneBackupAccount account, {int? maxFiles}) async {
     final settings = _settings = await _loadSettings(account.key);
     if (!settings.enabled) {
       _status = const PhoneBackupStatus();
@@ -434,15 +519,25 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       sessions: _sessions!..pruneStale(now: _now()),
     );
 
+    final handedOff = await _collectHandOffs(run);
     final assets = await _listAssets();
-    final pending = [
+    var pending = [
       for (final asset in assets)
-        if (!_isBackedUp(run.ledger, asset)) asset,
+        if (!_isBackedUp(run.ledger, asset) && !handedOff.contains(asset.id))
+          asset,
     ];
+    if (maxFiles != null) {
+      pending = (pending..sort((a, b) => b.created.compareTo(a.created)))
+          .take(maxFiles)
+          .toList();
+    }
     _status = PhoneBackupStatus(
       phase: PhoneBackupPhase.running,
       total: assets.length,
-      backedUp: assets.length - pending.length,
+      backedUp: [
+        for (final asset in assets)
+          if (_isBackedUp(run.ledger, asset)) asset,
+      ].length,
     );
     _notify();
 
@@ -473,6 +568,62 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
+  /// Records what the phone's background uploader finished since the last
+  /// run, and answers the ids of the assets it is still sending, which this
+  /// run leaves alone.
+  ///
+  /// A file enters the ledger only when the Quark's answer says it landed
+  /// with the hash the phone read (#4160). Anything else is backed up again
+  /// by a later run: from the offset the Quark holds when the request never
+  /// got an answer, from the start when the Quark ended the session.
+  Future<Set<String>> _collectHandOffs(_Run run) async {
+    if (!_background.isAvailable) return const {};
+    final handOffs = await _background.takeHandOffs();
+    for (final result in handOffs.finished) {
+      final entry = PhoneBackupLedgerEntry.fromJson(result.tag);
+      // Another account's: its own runs find the file through known-hashes.
+      if (entry == null || result.tag['account'] != run.account.key) continue;
+      switch (result.statusCode) {
+        case 200:
+          final accepted = _acceptedFrom(result.body);
+          if (accepted == null || !accepted.complete) continue;
+          run.sessions.remove(result.id);
+          if (accepted.sha256 != entry.sha256) {
+            debugPrint(
+              '[phone_backup_controller.dart] ${entry.assetId} landed '
+              'without the hash it was sent with',
+            );
+            continue;
+          }
+          await run.ledger.record(
+            PhoneBackupLedgerEntry(
+              assetId: entry.assetId,
+              part: entry.part,
+              modified: entry.modified,
+              size: entry.size,
+              sha256: entry.sha256,
+              path: accepted.path ?? '',
+            ),
+          );
+        case 404 || 422:
+          // The Quark ended the session.
+          run.sessions.remove(result.id);
+      }
+    }
+    return {for (final id in handOffs.inFlight) id.split('|').first};
+  }
+
+  static ChunkAccepted? _acceptedFrom(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic>
+          ? ChunkAccepted.fromJson(decoded)
+          : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   /// Whether the ledger holds every file of [asset] as it is now. An asset
   /// edited on the phone has a newer modification date than its entry, so it
   /// is backed up again.
@@ -484,10 +635,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Whether [run] should take no more work: the Quark stopped answering,
-  /// the phone left Wi-Fi, backup was turned off, the account signed out or
-  /// changed, or the controller is gone.
+  /// the phone left Wi-Fi, the phone took back a background wake's time,
+  /// backup was turned off, the account signed out or changed, or the
+  /// controller is gone.
   bool _shouldStop(_Run run) =>
       _disposed ||
+      _stopRequested ||
       run.stopped ||
       !_settings.enabled ||
       _account()?.key != run.account.key;
@@ -635,6 +788,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           try {
             path = await _uploadFile(
               run,
+              handOff: _canHandOff(asset, file) ? (asset, file) : null,
               source: file.source,
               fileName:
                   file.part == PhoneBackupFile.livePart && landedBase != null
@@ -661,6 +815,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       }
       run.consecutiveUnreachable = 0;
       _progress(backedUp: 1);
+    } on _HandedOff {
+      // The phone's uploader has it now; a later run records where it landed.
+      run.consecutiveUnreachable = 0;
     } on _Unreachable catch (e) {
       debugPrint('[phone_backup_controller.dart] ${asset.id} left: $e');
       run.unreachable = true;
@@ -678,6 +835,16 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       await opened.release();
     }
   }
+
+  /// Whether [file] goes to the phone's background uploader rather than
+  /// through the app (#4164): a large file the app holds a copy of, on a
+  /// phone that has one. Never a Live Photo's, whose video has to take the
+  /// name its still landed under.
+  bool _canHandOff(PhoneBackupAsset asset, PhoneBackupFile file) =>
+      _background.isAvailable &&
+      !asset.isLivePhoto &&
+      file.path != null &&
+      file.source.size >= _handOffMinBytes;
 
   /// `<home>/Phone backup/<phone name>/<YYYY>/<MM>`, from when the photo
   /// was taken.
@@ -708,6 +875,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// it once more before giving up.
   Future<String> _uploadFile(
     _Run run, {
+    required _HandOff? handOff,
     required UploadChunkSource source,
     required String fileName,
     required String rootDir,
@@ -718,6 +886,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       try {
         return await _uploadVerified(
           run,
+          handOff: handOff,
           source: source,
           fileName: fileName,
           rootDir: rootDir,
@@ -734,8 +903,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Sends one file through a session, resuming the one an earlier run left
   /// open, and opening another when the Quark has forgotten it.
+  ///
+  /// With [handOff], the file goes to the phone's background uploader when
+  /// it takes it, and [_HandedOff] is thrown.
   Future<String> _uploadVerified(
     _Run run, {
+    required _HandOff? handOff,
     required UploadChunkSource source,
     required String fileName,
     required String rootDir,
@@ -773,6 +946,28 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         );
       }
       run.sessions.write(record);
+      if (handOff != null &&
+          run.handOffs < PhoneBackupConfig.maxHandOffs &&
+          await _background.handOff(
+            id: fileKey,
+            sessionId: record.sessionId,
+            path: handOff.$2.path!,
+            offset: record.offset,
+            total: total,
+            wifiOnly: _settings.wifiOnly,
+            tag: {
+              ..._entry(
+                handOff.$1,
+                handOff.$2.part,
+                expected,
+                path: '',
+              ).toJson(),
+              'account': run.account.key,
+            },
+          )) {
+        run.handOffs++;
+        throw const _HandedOff();
+      }
       final accepted = await _sendChunks(run, record, source);
       run.sessions.remove(fileKey);
       if (accepted == null) continue;
@@ -915,6 +1110,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 /// One file's size and SHA-256 as the phone read them.
 typedef _HashedFile = ({int size, String sha256});
 
+/// The asset and file a background upload would carry.
+typedef _HandOff = (PhoneBackupAsset, PhoneBackupFile);
+
 /// An asset and the hash of each of its files the ledger does not hold,
 /// keyed by part.
 class _Hashed {
@@ -961,6 +1159,9 @@ class _Run {
 
   /// Set once the run should take no more work.
   bool stopped = false;
+
+  /// How many files this run gave the phone's background uploader.
+  int handOffs = 0;
 }
 
 /// The Quark could not be reached, so the file is left for the next run.
@@ -983,6 +1184,11 @@ class _FileFailed implements Exception {
 
   @override
   String toString() => reason;
+}
+
+/// The file went to the phone's background uploader (#4164).
+class _HandedOff implements Exception {
+  const _HandedOff();
 }
 
 /// The Quark's hash of the uploaded bytes did not match the phone's (422).

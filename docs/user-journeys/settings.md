@@ -841,6 +841,7 @@ installed service (`sudo quark install`), or in a container with a restart polic
 3. Read **Storage device** and tap it to choose another.
 4. Change **Phone name** and press done.
 5. Turn **Wi-Fi only** off, then on again.
+6. On an iPhone, turn **Only while charging** on.
 
 **Expected result:**
 
@@ -856,6 +857,9 @@ installed service (`sudo quark install`), or in a container with a restart polic
 - **Phone name** starts as the phone's model and names the folder under `Phone backup`. A name loses `/` and `\`,
   and an empty one is put back as it was.
 - **Wi-Fi only** is on by default. Turning it off starts a run if one was waiting for Wi-Fi.
+- On an iPhone only, **Only while charging** sits under **Wi-Fi only** and is off by default. Below it the section
+  says "iPhone decides when background backup runs, usually while charging on Wi-Fi. Opening Quark always backs up
+  right away." Turned on, step 6 keeps background runs to when the phone is plugged in (JN-PH-036).
 - If the storage devices cannot be listed, nothing changes and a message says so.
 
 **Notes:**

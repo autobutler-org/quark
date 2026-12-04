@@ -2,7 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// The app's own channel to the phone (#4162): `MainActivity` on Android and
-/// `AppDelegate` on iOS answer `isOnWifi` and `deviceModel`.
+/// `AppDelegate` on iOS answer `isOnWifi` and `deviceModel`, and iOS answers
+/// `isCharging` (#4164).
 const phoneInfoChannel = MethodChannel('org.autobutler.quark/phone');
 
 bool get _isPhone =>
@@ -36,5 +37,20 @@ Future<String> phoneModel() async {
     return '';
   } on MissingPluginException {
     return '';
+  }
+}
+
+/// Whether the phone is plugged in, charging or full (#4164).
+///
+/// False whenever the phone does not say, so a charging-only backup never
+/// runs on battery on a guess. Always false off iOS and Android.
+Future<bool> phoneIsCharging() async {
+  if (!_isPhone) return false;
+  try {
+    return await phoneInfoChannel.invokeMethod<bool>('isCharging') ?? false;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
   }
 }

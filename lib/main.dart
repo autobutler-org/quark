@@ -40,6 +40,20 @@ import 'package:quark/probe_bootstrap.dart';
 /// Runs the app with every uncaught error recorded in the app log on this device's own disk (#1822).
 void main() => AppLog.instance.guard(_run);
 
+/// Where iOS starts the app when it wakes it in the background to back up
+/// photos and no screen is open (#4164): `PhoneBackupBackground.swift` runs
+/// it on an engine with no view. Loads the saved settings, trusts the local
+/// Quark the way the app does, and answers the wake with the same run the
+/// app makes while it is open.
+@pragma('vm:entry-point')
+void phoneBackupBackgroundMain() => AppLog.instance.guard(() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  AppLog.instance.info('Started in the background for phone backup');
+  await AppSettings.instance.load();
+  installLocalTrustHttpOverrides();
+  PhoneBackupController.instance.listenForWakes();
+});
+
 /// Loads the saved settings, trusts the local Quark's self-signed certificate, starts the jobs and notifications
 /// watchers, and runs the app, holding its first frame until the router has a page to show.
 ///
