@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/zipselectionutil"
 	"github.com/gin-gonic/gin"
@@ -55,7 +56,9 @@ func postSelection(t *testing.T, engine *gin.Engine, query string, paths []zipse
 }
 
 // zipEntries reads a response's archive back as its entry names, in order,
-// and their contents.
+// and their contents. It leaves out the location notice: the photos here are
+// placeholder text the stripper cannot read, so every zip names them there.
+// download_strip_test.go covers the notice.
 func zipEntries(t *testing.T, w *httptest.ResponseRecorder) ([]string, map[string]string) {
 	t.Helper()
 	if w.Code != http.StatusOK {
@@ -69,6 +72,9 @@ func zipEntries(t *testing.T, w *httptest.ResponseRecorder) ([]string, map[strin
 	var names []string
 	contents := map[string]string{}
 	for _, f := range zr.File {
+		if f.Name == fileutil.StripNoticeName {
+			continue
+		}
 		rc, err := f.Open()
 		if err != nil {
 			t.Fatal(err)

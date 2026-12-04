@@ -22,6 +22,7 @@ import (
 	"io"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -79,6 +80,11 @@ type ZipSelectionParams struct {
 	Paths  []Path
 	// Writer receives the archive as it is built.
 	Writer io.Writer
+	// Strip is what every photo in the archive loses (#4177). A photo whose
+	// type cannot be stripped goes in unchanged, one the stripper cannot walk
+	// is left out, and the archive ends with fileutil.StripNoticeName naming
+	// both.
+	Strip photoutil.StripOptions
 }
 
 // ZipSelectionResult is what the archive ended up holding.
@@ -105,6 +111,7 @@ func ZipSelection(params ZipSelectionParams) (ZipSelectionResult, error) {
 		buf:      make([]byte, copyBuffer),
 		names:    entryNames{taken: map[string]bool{}},
 		seen:     map[Path]bool{},
+		strip:    params.Strip,
 	}
 	for _, p := range params.Paths {
 		if err := z.add(p); err != nil {
@@ -113,6 +120,10 @@ func ZipSelection(params ZipSelectionParams) (ZipSelectionResult, error) {
 		}
 	}
 	if err := z.writeSkipped(); err != nil {
+		_ = zw.Close()
+		return z.result, err
+	}
+	if err := z.notice.Write(zw); err != nil {
 		_ = zw.Close()
 		return z.result, err
 	}

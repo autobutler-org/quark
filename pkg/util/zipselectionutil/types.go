@@ -5,6 +5,8 @@ import (
 	"context"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -23,6 +25,10 @@ type selectionZip struct {
 	// twice is zipped once.
 	seen   map[Path]bool
 	result ZipSelectionResult
+	// strip is what every photo loses, and notice records the ones whose
+	// metadata could not be removed.
+	strip  photoutil.StripOptions
+	notice fileutil.StripNotice
 }
 
 // entryNames hands out entry names no other entry in the archive has.
