@@ -8,6 +8,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/models/photo_storage_usage.dart';
 import 'package:quark/models/thumbnail_probe.dart';
 import 'package:quark/models/transcode_format.dart';
 import 'package:quark/models/trim_result.dart';
@@ -169,12 +170,65 @@ class FilesService with AuthenticatedService {
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
     String? q,
+  }) => _getPhotoPage(
+    offset: offset,
+    limit: limit,
+    sort: sort.apiValue,
+    order: order.apiValue,
+    serial: serial,
+    q: q,
+  );
+
+  /// The biggest photos and videos the caller can read, largest first, a
+  /// page at a time, for the Photos storage view (#4189). The library's own
+  /// sort menu never offers size, so it is not a [PhotoSortField].
+  ///
+  /// api: GET /api/v0/photos
+  static Future<PaginatedPhotosResponse> getLargestPhotos({
+    int offset = 0,
+    int limit = 50,
+  }) => _getPhotoPage(
+    offset: offset,
+    limit: limit,
+    sort: 'size',
+    order: PhotoSortOrder.desc.apiValue,
+  );
+
+  /// Where the caller's photo and video space went (#4189): per drive, per
+  /// account for an admin, and what each drive's trash holds.
+  ///
+  /// api: GET /api/v0/photos/storage
+  static Future<PhotoStorageUsage> getPhotoStorageUsage() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.resolve('/api/v0/photos/storage'),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load photo storage');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Unexpected photo storage response format');
+    }
+    return PhotoStorageUsage.fromJson(decoded);
+  }
+
+  /// One page of `GET /api/v0/photos`, for [getPhotos] and
+  /// [getLargestPhotos].
+  ///
+  /// api: none
+  static Future<PaginatedPhotosResponse> _getPhotoPage({
+    required int offset,
+    required int limit,
+    required String sort,
+    required String order,
+    String? serial,
+    String? q,
   }) async {
     final querySegments = <String>[
       'offset=$offset',
       'limit=$limit',
-      'sort=${sort.apiValue}',
-      'order=${order.apiValue}',
+      'sort=$sort',
+      'order=$order',
       'includeVideos=true',
     ];
     final serialValue = serial?.trim() ?? '';

@@ -34,6 +34,7 @@ void main() {
                 title: 'Library',
                 onDuplicates: () => taps.add('duplicates'),
                 onBackup: () => taps.add('backup'),
+                onStorage: () => taps.add('storage'),
                 onExport: () => taps.add('export'),
                 onSlideshow: slideshow ? () => taps.add('slideshow') : null,
                 onPickLibrary: phoneTools ? () => taps.add('picker') : null,
@@ -201,5 +202,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(taps, ['slideshow']);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Storage is a labeled chip wide and a menu item on a phone', (
+    tester,
+  ) async {
+    var taps = await pump(tester, wideViewport);
+    final chip = find.byKey(const ValueKey('photos_storage'));
+    expect(
+      find.descendant(of: chip, matching: find.text('Storage')),
+      findsOneWidget,
+    );
+    await tester.tap(chip);
+    expect(taps, ['storage']);
+
+    taps = await pump(tester, narrowViewport);
+    await tester.tap(find.byKey(const ValueKey('app_bar_bottom_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('photos_menu_storage')));
+    await tester.pumpAndSettle();
+    expect(taps, ['storage']);
   });
 }

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/format_bytes.dart';
 import '../../core/quark_progress_row.dart';
 import '../../models/upload_item.dart';
 import '../../theme/quark_tokens.dart';
@@ -80,19 +81,6 @@ String _statusLabel(UploadItemStatus status) => switch (status) {
   UploadItemStatus.canceled => 'Canceled',
   UploadItemStatus.expired => 'Timed out',
 };
-
-/// `512 B`, `1.5 KB`, `12 MB`, `2.3 GB`: one decimal below ten, none above.
-String formatBytes(int bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  var value = bytes < 0 ? 0.0 : bytes.toDouble();
-  var unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  final digits = unit == 0 || value >= 10 ? 0 : 1;
-  return '${value.toStringAsFixed(digits)} ${units[unit]}';
-}
 
 /// `Under a minute left`, `About 5 min left`, `About 2 h 10 min left`.
 String formatRemaining(Duration remaining) {

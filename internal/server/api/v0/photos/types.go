@@ -3,6 +3,7 @@ package v0_photos
 import (
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
@@ -24,6 +25,7 @@ func (r *router) Routes() []*serverutil.Route {
 		reportBackupLibraryRoute,
 		recordBackupUploadsRoute,
 		forgetBackupDeviceRoute,
+		getStorageUsageRoute,
 	}
 }
 
@@ -143,4 +145,16 @@ type recordBackupUploadsRequest struct {
 type recordBackupUploadsResponse struct {
 	// Recorded is how many of the paths hold a photo the account can read.
 	Recorded int `json:"recorded"`
+}
+
+// storageUsageResponse is where a caller's photo and video space went
+// (#4189).
+type storageUsageResponse struct {
+	// Drives totals what the caller can read, one entry per drive holding
+	// any.
+	Drives []photoutil.MediaUsage `json:"drives"`
+	// Accounts splits the totals by folder owner, for an admin only.
+	Accounts []photoutil.AccountMediaUsage `json:"accounts,omitempty"`
+	// Trash is what the caller can see in each drive's trash.
+	Trash []photoutil.TrashUsage `json:"trash"`
 }

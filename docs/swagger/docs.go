@@ -9034,7 +9034,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Sort field: added (date added), taken (date taken) or name (default added)",
+                        "description": "Sort field: added (date added), taken (date taken), name, or size (file size, for the storage view's biggest items) (default added)",
                         "name": "sort",
                         "in": "query"
                     },
@@ -10101,6 +10101,37 @@ const docTemplate = `{
                         "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/photos/storage": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Totals the space photos and videos the caller can read take on each drive, for the Photos storage view. Photos are what GET /photos lists; videos are every video in the same folders, a Live Photo's companion included. For an admin, accounts splits the same files by the account or group owning the folder each sits in, with an empty name for folders nobody owns; a non-admin gets no accounts. trash is what the caller can see in each drive's trash, counted apart. The biggest items are GET /photos with sort=size.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Space used by photos and videos",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.storageUsageResponse"
                         }
                     },
                     "500": {
@@ -16106,6 +16137,21 @@ const docTemplate = `{
                 "TypeBackupStale"
             ]
         },
+        "photoutil.AccountMediaUsage": {
+            "type": "object",
+            "properties": {
+                "drives": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoutil.MediaUsage"
+                    }
+                },
+                "name": {
+                    "description": "Name is the account or group that owns the folders, empty for folders\nnobody owns, which only an admin can reach.",
+                    "type": "string"
+                }
+            }
+        },
         "photoutil.AlbumRef": {
             "type": "object",
             "properties": {
@@ -16238,6 +16284,27 @@ const docTemplate = `{
                 }
             }
         },
+        "photoutil.MediaUsage": {
+            "type": "object",
+            "properties": {
+                "photoBytes": {
+                    "type": "integer"
+                },
+                "photoCount": {
+                    "type": "integer"
+                },
+                "serial": {
+                    "description": "Serial names the drive, empty for the internal one.",
+                    "type": "string"
+                },
+                "videoBytes": {
+                    "type": "integer"
+                },
+                "videoCount": {
+                    "type": "integer"
+                }
+            }
+        },
         "photoutil.MotionVideoInfo": {
             "type": "object",
             "properties": {
@@ -16260,6 +16327,20 @@ const docTemplate = `{
                 },
                 "videoCodec": {
                     "description": "VideoCodec is the video's codec under ffprobe's name, such as \"h264\" or\n\"hevc\", for a client to say what its player could not play.",
+                    "type": "string"
+                }
+            }
+        },
+        "photoutil.TrashUsage": {
+            "type": "object",
+            "properties": {
+                "bytes": {
+                    "type": "integer"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "serial": {
                     "type": "string"
                 }
             }
@@ -18552,6 +18633,32 @@ const docTemplate = `{
                 "relPath": {
                     "description": "RelPath is the file that holds the edit: the photo itself after a save\nover it, or the new copy.",
                     "type": "string"
+                }
+            }
+        },
+        "v0_photos.storageUsageResponse": {
+            "type": "object",
+            "properties": {
+                "accounts": {
+                    "description": "Accounts splits the totals by folder owner, for an admin only.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoutil.AccountMediaUsage"
+                    }
+                },
+                "drives": {
+                    "description": "Drives totals what the caller can read, one entry per drive holding\nany.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoutil.MediaUsage"
+                    }
+                },
+                "trash": {
+                    "description": "Trash is what the caller can see in each drive's trash.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoutil.TrashUsage"
+                    }
                 }
             }
         },

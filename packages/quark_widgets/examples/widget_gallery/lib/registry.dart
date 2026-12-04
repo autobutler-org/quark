@@ -2512,6 +2512,95 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoStorageSummary',
+    group: 'Photos',
+    build: (context, log) => PhotoStorageSummary(
+      drives: const [
+        MediaUsageItem(
+          id: 'internal',
+          label: 'Internal storage',
+          photoBytes: 10 << 30,
+          photoCount: 4200,
+          videoBytes: 30 << 30,
+          videoCount: 85,
+        ),
+        MediaUsageItem(
+          id: 'usb',
+          label: 'Backup drive',
+          photoBytes: 2 << 30,
+          photoCount: 900,
+        ),
+      ],
+      accounts: const [
+        AccountUsageItem(
+          id: 'alice',
+          name: 'alice',
+          drives: [
+            MediaUsageItem(
+              id: 'internal',
+              label: 'Internal storage',
+              photoBytes: 6 << 30,
+              photoCount: 3000,
+              videoBytes: 20 << 30,
+              videoCount: 60,
+            ),
+          ],
+        ),
+        AccountUsageItem(
+          id: 'bob',
+          name: 'bob',
+          drives: [
+            MediaUsageItem(
+              id: 'internal',
+              label: 'Internal storage',
+              photoBytes: 4 << 30,
+              photoCount: 1200,
+              videoBytes: 10 << 30,
+              videoCount: 25,
+            ),
+          ],
+        ),
+      ],
+      trashBytes: 2 << 30,
+      onOpenTrash: () => log('PhotoStorageSummary.onOpenTrash'),
+      onOpenDuplicates: () => log('PhotoStorageSummary.onOpenDuplicates'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'LargeMediaList',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      height: 480,
+      child: LargeMediaList(
+        items: [
+          LargeMediaItem(
+            id: 'party',
+            name: 'birthday-party.mp4',
+            sizeBytes: 3 << 30,
+            modified: DateTime(2024, 3, 5),
+            location: 'Camera/2024',
+            isVideo: true,
+          ),
+          LargeMediaItem(
+            id: 'pano',
+            name: 'mountain-panorama.tif',
+            sizeBytes: 420 << 20,
+            modified: DateTime(2023, 8, 14),
+            location: 'Backup drive · Trips',
+          ),
+        ],
+        selectedIds: const {'pano'},
+        thumbnailBuilder: (context, item) =>
+            const ColoredBox(color: Colors.blueGrey),
+        onOpen: (id) => log('LargeMediaList.onOpen($id)'),
+        onToggle: (id) => log('LargeMediaList.onToggle($id)'),
+        onDeleteSelected: () => log('LargeMediaList.onDeleteSelected'),
+        onClearSelection: () => log('LargeMediaList.onClearSelection'),
+        onLoadMore: () => log('LargeMediaList.onLoadMore'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoIndexStatusPanel',
     group: 'Photos',
     build: (context, log) => PhotoIndexStatusPanel(
