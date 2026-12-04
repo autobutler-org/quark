@@ -1,5 +1,14 @@
 import 'package:flutter/foundation.dart';
 
+/// What makes several photos one stack (#4184).
+enum PhotoStackKind {
+  /// A camera's RAW+JPEG pair: the same picture saved twice.
+  raw,
+
+  /// A burst: frames taken within a second of each other that look alike.
+  burst,
+}
+
 /// One photo or video as the widgets need it: an id, a name, and the flags
 /// that change how its tile is drawn.
 ///
@@ -19,6 +28,9 @@ class PhotoItem {
     this.isFavorite = false,
     this.isVideo = false,
     this.duration,
+    this.stackCount = 0,
+    this.stackKind,
+    this.stackExpanded = false,
   });
 
   /// The photo's stable identifier, unique across every source, and what
@@ -46,6 +58,20 @@ class PhotoItem {
   /// whose length is unknown.
   final Duration? duration;
 
+  /// How many photos the stack this item stands for holds (#4184), or 0 for
+  /// a photo in no stack. Two or more, with [stackKind], earns a stack badge.
+  final int stackCount;
+
+  /// What kind of stack this item stands for, null for none.
+  final PhotoStackKind? stackKind;
+
+  /// Whether this item is one frame of a stack that is open in the grid,
+  /// every frame its own tile, rather than the one tile the stack folds into.
+  final bool stackExpanded;
+
+  /// Whether this item stands for a stack, open or folded.
+  bool get isStack => stackCount > 1 && stackKind != null;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -56,7 +82,10 @@ class PhotoItem {
           other.hasLiveVideo == hasLiveVideo &&
           other.isFavorite == isFavorite &&
           other.isVideo == isVideo &&
-          other.duration == duration;
+          other.duration == duration &&
+          other.stackCount == stackCount &&
+          other.stackKind == stackKind &&
+          other.stackExpanded == stackExpanded;
 
   @override
   int get hashCode => Object.hash(
@@ -67,5 +96,8 @@ class PhotoItem {
     isFavorite,
     isVideo,
     duration,
+    stackCount,
+    stackKind,
+    stackExpanded,
   );
 }

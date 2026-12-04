@@ -476,6 +476,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// (#2510).
   AlbumSort _albumSort = AppSettings.instance.albumSort.value;
 
+  /// Whether the grid folds bursts and RAW+JPEG pairs into one tile
+  /// (#4184), loaded from the persisted setting.
+  bool _stacking = AppSettings.instance.stackPhotos.value;
+
+  /// The stacks open in the grid, every frame its own tile, by stack id.
+  /// Only for as long as the page lives.
+  final Set<String> _expandedStacks = {};
+
   bool _selectionMode = false;
   final Set<String> _selectedIds = {};
   bool _actingOnSelection = false;
@@ -541,8 +549,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
 
   /// The photos the grid shows for [selectedCategory], in the package's
   /// terms.
+  /// A burst or a RAW+JPEG pair is one tile showing its pick, counted and
+  /// badged, unless it is open, unstacked, or stacking is off (#4184).
   List<PhotoItem> get photos => [
-    for (final photo in _visible())
+    for (final (:photo, :members, :expanded) in _tiles())
       PhotoItem(
         id: photo.id,
         name: photo.name,
@@ -551,6 +561,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         isFavorite: _favoriteKeys.contains(photo.id),
         isVideo: photo.isVideo,
         duration: photo.duration,
+        stackCount: members.length,
+        stackKind: photo.stackKind,
+        stackExpanded: expanded,
       ),
   ];
 
@@ -559,16 +572,18 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// month header would split nothing meaningful (#979). While the Quark is
   /// still reading capture dates, the library under the taken sort is one
   /// "Organizing dates…" section instead (#3356).
+  /// A section counts tiles, since it splits the grid's list; a folded stack
+  /// falls under its pick's month.
   List<PhotoGridSection>? get photoSections => switch (_sortField) {
     PhotoSortField.name => null,
     PhotoSortField.added => photoMonthSections([
-      for (final photo in _visible()) photo.date,
+      for (final tile in _tiles()) tile.photo.date,
     ]),
     PhotoSortField.taken when isOrganizingDates => organizingDatesSections(
-      _visible().length,
+      _tiles().length,
     ),
     PhotoSortField.taken => photoMonthSections([
-      for (final photo in _visible()) photo.takenDate ?? photo.date,
+      for (final tile in _tiles()) tile.photo.takenDate ?? tile.photo.date,
     ]),
   };
 
@@ -577,8 +592,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   bool get isOrganizingDates =>
       _sortField == PhotoSortField.taken && _pendingDates > 0 && !_showsAlbum;
 
-  /// How many photos the grid shows.
-  int get photoCount => _visible().length;
+  /// How many tiles the grid shows, which the image viewer steps through: a
+  /// folded stack is one (#4184). The category counts and [photoTotal]'s
+  /// pages still to come count every photo.
+  int get photoCount => _tiles().length;
 
   /// How many photos the grid's view holds, pages not fetched yet included,
   /// so the image viewer counts the whole library rather than what has
@@ -718,7 +735,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// What a slideshow plays (#4179), in the grid's order: the selection
   /// while photos are selected, else every photo the grid shows.
   List<SlideshowPhoto> get slideshowPhotos => [
-    for (final photo in _visible())
+    for (final (:photo, members: _, expanded: _) in _tiles())
       if (!_selectionMode || _selectedIds.contains(photo.id))
         SlideshowPhoto(
           id: photo.id,
@@ -1150,6 +1167,58 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     };
   }
 
+  /// What the grid draws, in order: [_visible] with each run of a stack's
+  /// photos folded into one tile showing its pick (#4184). An open stack is
+  /// a tile per photo, each knowing its stack, so any of them folds it back.
+  /// A stack the user unstacked, or every stack with stacking off, is its
+  /// photos. The Quark sends a stack's photos together, so a run is the whole
+  /// stack once its pages have loaded.
+  List<_Tile> _tiles() {
+    final photos = _visible();
+    final unstacked = AppSettings.instance.unstackedPhotoStacks.value;
+    final tiles = <_Tile>[];
+    for (var start = 0; start < photos.length;) {
+      final stackId = photos[start].stackId;
+      var end = start + 1;
+      if (_stacking && stackId != null && !unstacked.contains(stackId)) {
+        while (end < photos.length && photos[end].stackId == stackId) {
+          end++;
+        }
+      }
+      final run = photos.sublist(start, end);
+      start = end;
+      if (run.length < 2) {
+        tiles.add((photo: run.single, members: const [], expanded: false));
+      } else if (_expandedStacks.contains(stackId)) {
+        tiles.addAll([
+          for (final photo in run) (photo: photo, members: run, expanded: true),
+        ]);
+      } else {
+        final pick = AppSettings.instance.photoStackPicks.value[stackId];
+        tiles.add((
+          photo: run.firstWhere((p) => p.id == pick, orElse: () => run.first),
+          members: run,
+          expanded: false,
+        ));
+      }
+    }
+    return tiles;
+  }
+
+  /// The photo the grid's tile at [index] shows, or null past either end.
+  _Photo? _tileAt(int index) {
+    final tiles = _tiles();
+    return index < 0 || index >= tiles.length ? null : tiles[index].photo;
+  }
+
+  /// The tile showing [id], open or folded, or null when it shows none.
+  _Tile? _tileOf(String id) {
+    for (final tile in _tiles()) {
+      if (tile.photo.id == id) return tile;
+    }
+    return null;
+  }
+
   /// The [photos] whose name contains [_query], whatever its case.
   List<_Photo> _matching(List<_Photo> photos) {
     if (_query.isEmpty) return photos;
@@ -1306,6 +1375,76 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     await loadAlbums();
   }
 
+  /// Whether the grid folds bursts and RAW+JPEG pairs into one tile (#4184).
+  bool get stacking => _stacking;
+
+  /// Turns stacking on or off, for this device from now on (#4184).
+  Future<void> setStacking(bool enabled) async {
+    _stacking = enabled;
+    notifyListeners();
+    await AppSettings.instance.setStackPhotos(enabled);
+  }
+
+  /// The stack the tile showing [id] stands for, or null for a photo in
+  /// none (#4184): how many photos it holds, whether it is open, and whether
+  /// [id] is the photo its folded tile shows.
+  ({int count, bool expanded, bool isPick})? stackOf(String id) {
+    final tile = _tileOf(id);
+    if (tile == null || tile.members.isEmpty) return null;
+    final pick = AppSettings.instance.photoStackPicks.value[tile.photo.stackId];
+    final isPick = tile.members.any((p) => p.id == pick)
+        ? pick == id
+        : tile.members.first.id == id;
+    return (
+      count: tile.members.length,
+      expanded: tile.expanded,
+      isPick: isPick,
+    );
+  }
+
+  /// Opens the stack the tile showing [id] stands for, every photo its own
+  /// tile, or folds it back up when it is open (#4184).
+  void toggleStack(String id) {
+    final stackId = _tileOf(id)?.photo.stackId;
+    if (stackId == null) return;
+    if (!_expandedStacks.remove(stackId)) _expandedStacks.add(stackId);
+    notifyListeners();
+  }
+
+  /// Shows the photos of the stack [id] is in as separate photos from now
+  /// on (#4184).
+  Future<void> unstack(String id) async {
+    final stackId = _tileOf(id)?.photo.stackId;
+    if (stackId == null) return;
+    _expandedStacks.remove(stackId);
+    await AppSettings.instance.unstackPhotos(stackId);
+    notifyListeners();
+  }
+
+  /// Makes [id] the photo its stack's tile shows, and folds the stack
+  /// (#4184).
+  Future<void> choosePick(String id) async {
+    final stackId = _tileOf(id)?.photo.stackId;
+    if (stackId == null) return;
+    _expandedStacks.remove(stackId);
+    await AppSettings.instance.setPhotoStackPick(stackId, id);
+    notifyListeners();
+  }
+
+  /// Selects every photo of the stack the tile showing [id] stands for,
+  /// folded ones included, so an action on the selection reaches them all
+  /// (#4184).
+  void selectAllInStack(String id) {
+    final members = _tileOf(id)?.members ?? const <_Photo>[];
+    if (members.isEmpty) return;
+    _startSelecting();
+    _selectedIds.addAll(
+      members.map((p) => p.id).where((id) => !_albumMemberIds.contains(id)),
+    );
+    _selectionAnchor = id;
+    notifyListeners();
+  }
+
   /// Starts selecting photos, with nothing selected. With [addingTo], the
   /// selection is headed for that album, and the grid switches to All photos
   /// to pick from until the selection is added or canceled. The photos
@@ -1371,8 +1510,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// already holds.
   void selectAll() {
     _selectedIds.addAll(
-      _visible()
-          .map((photo) => photo.id)
+      _tiles()
+          .map((tile) => tile.photo.id)
           .where((id) => !_albumMemberIds.contains(id)),
     );
     notifyListeners();
@@ -1400,7 +1539,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// to holds.
   void selectRangeTo(String id) {
     _startSelecting();
-    final ids = [for (final photo in _visible()) photo.id];
+    final ids = [for (final tile in _tiles()) tile.photo.id];
     final to = ids.indexOf(id);
     final from = _selectionAnchor == null ? -1 : ids.indexOf(_selectionAnchor!);
     if (to < 0) return;
@@ -2260,9 +2399,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// null when that item is a photo (#3428). A video is played from this
   /// URL, never downloaded whole.
   ({Uri url, String name})? videoAt(int index) {
-    final photos = _visible();
-    if (index < 0 || index >= photos.length) return null;
-    final photo = photos[index];
+    final photo = _tileAt(index);
+    if (photo == null) return null;
     final relPath = photo.relPath;
     if (!photo.isVideo || relPath == null) return null;
     return (url: _mediaUrl(relPath, serial: photo.serial), name: photo.name);
@@ -2272,9 +2410,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// null when there are no bytes to show. A video has none: it opens in the
   /// video player from [videoAt], so its bytes are never fetched (#3428).
   Future<LoadedPhoto?> openPhotoAt(int index) async {
-    final photos = _visible();
-    if (index < 0 || index >= photos.length) return null;
-    final photo = photos[index];
+    final photo = _tileAt(index);
+    if (photo == null) return null;
     if (photo.isVideo) return null;
     final relPath = photo.relPath;
     final Uint8List? bytes;
@@ -2293,9 +2430,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// page can tell a 404 from a dropped request (#1708). A video loads no
   /// bytes: the viewer shows it from [videoAt] instead (#3428).
   Future<LoadedPhoto> loadPhotoAt(int index) async {
-    final photos = _visible();
-    if (index < 0 || index >= photos.length) return (null, '', null, null);
-    final photo = photos[index];
+    final photo = _tileAt(index);
+    if (photo == null) return (null, '', null, null);
     final relPath = photo.relPath;
     if (photo.isVideo) return (null, photo.name, relPath, photo.serial);
     if (relPath == null) {
@@ -2308,9 +2444,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// is instant (#1710). Device photos come off disk and are skipped, and so
   /// are videos, which stream rather than download (#3428).
   Future<void> prefetchPhotoAt(int index) async {
-    final photos = _visible();
-    if (index < 0 || index >= photos.length) return;
-    final photo = photos[index];
+    final photo = _tileAt(index);
+    if (photo == null) return;
     if (photo.relPath == null || photo.isVideo) return;
     await _cachedBytes(photo);
   }
@@ -2329,6 +2464,11 @@ typedef _QuarkPage = ({
   Object? error,
 });
 
+/// One square of the grid: a photo, or a stack's [members] folded into the
+/// one [photo] its tile shows, or, [expanded], one photo of an open stack
+/// (#4184). [members] is empty for a photo in no stack.
+typedef _Tile = ({_Photo photo, List<_Photo> members, bool expanded});
+
 /// One photo from either source, with what the services need to reach it.
 class _Photo {
   const _Photo({
@@ -2343,6 +2483,8 @@ class _Photo {
     this.date,
     this.takenDate,
     this.thumbVersion,
+    this.stackId,
+    this.stackKind,
   });
 
   /// A Quark-stored photo from the paginated photos endpoint.
@@ -2371,6 +2513,8 @@ class _Photo {
           ? null
           : DateTime.fromMillisecondsSinceEpoch(photo.takenAt! * 1000),
       thumbVersion: thumbnailVersion(photo.mtime, photo.rotationQuarters),
+      stackId: photo.stackId,
+      stackKind: _stackKind(photo.stackKind),
     );
   }
 
@@ -2385,7 +2529,17 @@ class _Photo {
     serial: item.deviceSerial,
     date: item.addedAt,
     takenDate: item.takenAt,
+    stackId: item.stackId,
+    stackKind: _stackKind(item.stackKind),
   );
+
+  /// The package's kind for the Quark's `raw` or `burst`, null for anything
+  /// else, which a newer Quark may send and this app does not fold.
+  static PhotoStackKind? _stackKind(String? kind) => switch (kind) {
+    'raw' => PhotoStackKind.raw,
+    'burst' => PhotoStackKind.burst,
+    _ => null,
+  };
 
   /// A photo on this device.
   factory _Photo.fromAsset(AssetEntity asset) => _Photo(
@@ -2430,6 +2584,11 @@ class _Photo {
   /// as immutable (#4217). Null for an album item, which carries neither,
   /// and for a device photo.
   final String? thumbVersion;
+
+  /// The RAW+JPEG pair or burst this photo belongs to, and its kind, or
+  /// null for none (#4184).
+  final String? stackId;
+  final PhotoStackKind? stackKind;
 
   bool get isRemote => relPath != null;
 

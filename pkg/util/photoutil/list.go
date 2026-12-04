@@ -60,6 +60,12 @@ type PhotoSummary struct {
 	// for the page being returned. Zero for a photo, and for a video whose
 	// container the device cannot parse.
 	DurationMs int64 `json:"durationMs,omitempty"`
+	// StackID names the RAW+JPEG pair or burst the photo belongs to, set
+	// under Stacks for a photo in one (#4184). A stack's members arrive
+	// together, its pick first, so a client draws the run as one tile.
+	StackID string `json:"stackId,omitempty"`
+	// StackKind is StackKindRaw or StackKindBurst, beside StackID.
+	StackKind string `json:"stackKind,omitempty"`
 }
 
 // ListPhotosParams describes one page of the photo library.
@@ -97,6 +103,10 @@ type ListPhotosParams struct {
 	// videos were listed, never gets one; the hashing backfill leaves it off
 	// too, since a video has nothing to hash or read EXIF from.
 	IncludeVideos bool
+	// Stacks marks the RAW+JPEG pairs and bursts (#4184) with StackID and
+	// moves each stack's members together, pick first. Without Queries only
+	// pairs are found: a burst needs the stored capture dates and dHashes.
+	Stacks bool
 }
 
 // ListPhotosResult is a page of photos plus the pagination metadata.
@@ -354,6 +364,11 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 		}
 	}
 	sortPhotos(allPhotos, params.Sort, params.Order)
+	if params.Stacks {
+		if allPhotos, err = stackPhotos(params, allPhotos); err != nil {
+			return ListPhotosResult{}, err
+		}
+	}
 
 	total := len(allPhotos)
 	page := []PhotoSummary{}
@@ -368,6 +383,38 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 		Limit:        params.Limit,
 		PendingDates: pending,
 	}, nil
+}
+
+// stackPhotos marks the stacks among photos and moves each one's members
+// together, pick first (#4184).
+func stackPhotos(params ListPhotosParams, photos []PhotoSummary) ([]PhotoSummary, error) {
+	var signals map[DuplicatePhoto]StackMember
+	if params.Queries != nil {
+		stored, err := StackSignals(StackSignalsParams{Ctx: params.Ctx, Queries: params.Queries})
+		if err != nil {
+			return nil, err
+		}
+		signals = stored.Signals
+	}
+	key := func(p PhotoSummary) DuplicatePhoto {
+		return DuplicatePhoto{DeviceSerial: p.Serial, RelPath: accessutil.Canonical(p.RelPath)}
+	}
+	var members []StackMember
+	for _, photo := range photos {
+		if photo.IsVideo {
+			continue
+		}
+		member := signals[key(photo)]
+		member.Photo = key(photo)
+		members = append(members, member)
+	}
+	stacks := GroupStacks(GroupStacksParams{Members: members}).Stacks
+	for i, photo := range photos {
+		if info, ok := stacks[key(photo)]; ok {
+			photos[i].StackID, photos[i].StackKind = info.ID, info.Kind
+		}
+	}
+	return OrderStacks(photos, key, stacks), nil
 }
 
 // motionPhotoSet is every photo recorded as holding an embedded video, empty

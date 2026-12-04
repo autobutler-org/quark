@@ -953,3 +953,42 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
   says the clip could not be exported.
 - Choosing a different frame of the clip as the still is #4159, and video held inside a single photo file is #3502;
   neither is here. Nothing exports the clip as an animated image yet.
+
+### JN-PH-036: See a burst or a RAW+JPEG pair as one tile
+
+**Preconditions:** JN-PH-001, with a folder holding a camera's RAW+JPEG pair (`DSC_0412.NEF` and `DSC_0412.JPG`)
+and a burst: fifteen frames of the same scene taken within three seconds. The Quark has looked at the burst's
+frames, which it does when their thumbnails first render or when its library check passes over them.
+
+**Steps:**
+
+1. Open Photos and find the pair and the burst in the grid.
+2. Tap the badge in the corner of the burst's tile.
+3. Open the menu of a frame other than the first and choose **Show on the stack**.
+4. Open the pair's menu and choose **Unstack**.
+5. Open **Sort** and switch off **Stack bursts and RAW+JPEG**.
+
+**Expected result:**
+
+- The pair is one tile showing the JPEG, with a **RAW** badge. The burst is one tile showing its first frame, with
+  a stack badge reading **15**.
+- Tapping the badge opens the stack: every frame takes its own tile in place, each with the badge, and tapping any
+  of those badges folds it back up. **Expand stack** in the tile's menu does the same.
+- After **Show on the stack**, the stack folds and its tile shows the frame chosen.
+- After **Unstack**, the NEF and the JPEG are separate photos, and stay so.
+- With the setting off, every photo is its own tile. Switching it back on folds the stacks again, but not the one
+  unstacked.
+- Month headers fall where the tile's photo falls, and the library's counts count every photo, a stack of 15 as 15.
+- Two different photos taken a second apart stay two tiles.
+
+**Notes:**
+
+- A stack is a way of showing photos. No file moves, no album changes, and an album holding two frames of a burst
+  shows them as a stack of two.
+- Favorite, Add to album, Download and Delete on a folded stack's tile reach the photo it shows, and its menu says
+  so; **Select all in stack** selects every frame for the selection's actions. **Review duplicates** opens the
+  duplicates review (JN-PH-022), the place to delete extra frames.
+- A pair is a RAW file and a JPEG or HEIC in the same folder with the same name. A burst is frames in the same folder
+  taken within about a second of the one before, whose thumbnails look almost the same. Nothing reads what is in a
+  photo beyond the fingerprint the duplicates review already uses.
+- The picks chosen and the stacks unstacked are kept on this device.

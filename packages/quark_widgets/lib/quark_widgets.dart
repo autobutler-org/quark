@@ -222,6 +222,7 @@ export 'src/photos/photo_library_sidebar.dart';
 export 'src/photos/photo_edit_finish_bar.dart';
 export 'src/photos/photo_selection_bar.dart';
 export 'src/photos/photo_viewer_action_bar.dart';
+export 'src/photos/stack_badge.dart';
 export 'src/photos/video_badge.dart';
 export 'src/settings/discovered_quark_list.dart';
 export 'src/settings/feature_flag_tile.dart';

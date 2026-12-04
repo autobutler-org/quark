@@ -654,7 +654,21 @@ class PhotosPageState extends State<PhotosPage>
   void _showLibraryPhotoActions(PhotoItem photo, Offset position) {
     final path = _controller.quarkPathOf(photo.id);
     if (path == null) return;
+    final stack = _controller.stackOf(photo.id);
     LibraryPhotoMenu(
+      // A stack's tile acts on the photo it shows, and says so; its own
+      // entries reach the rest (#4184).
+      stackCount: stack?.count ?? 0,
+      stackExpanded: stack?.expanded ?? false,
+      onToggleStack: () => _controller.toggleStack(photo.id),
+      onChoosePick: stack == null || stack.isPick || !stack.expanded
+          ? null
+          : () => _controller.choosePick(photo.id),
+      onSelectAllInStack: () => _controller.selectAllInStack(photo.id),
+      onUnstack: () => _controller.unstack(photo.id),
+      onReviewDuplicates: _demo
+          ? null
+          : () => context.go(AppRoutes.photoDuplicates),
       isFavorite: photo.isFavorite,
       onAddToAlbum: () => _showAddToAlbumSheet(path),
       onToggleFavorite: () => _toggleFavorite(photo.id),
@@ -974,6 +988,8 @@ class PhotosPageState extends State<PhotosPage>
               sortField: c.sortField,
               sortOrder: c.sortOrder,
               onChanged: c.setSort,
+              stacking: c.stacking,
+              onStackingChanged: c.setStacking,
             );
             // A phone's bar holds two: Search and Select. Upload is the
             // + button and Sort joins the second row (#4150), with an album's
@@ -1234,6 +1250,7 @@ class PhotosPageState extends State<PhotosPage>
                                       position,
                                     ),
                               onDoubleTap: (i) => _toggleFavorite(photos[i].id),
+                              onStackTap: (i) => c.toggleStack(photos[i].id),
                             ),
                           ],
                         ),
