@@ -3,7 +3,7 @@
 # see docs/container.md for running it.
 
 # Alpine is fine for fetching -- this stage only moves bytes around and none of its layers ship.
-FROM alpine:3.24 AS fetch
+FROM alpine:3.25 AS fetch
 
 # Bare semver, no leading "v": [major].[minor].[patch], not v[major].[minor].[patch]
 ARG VERSION
