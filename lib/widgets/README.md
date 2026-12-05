@@ -175,10 +175,18 @@ lib/widgets/
                                 MarkdownViewerController; reads AppSettings
                                 for the disconnected state and writes its
                                 sentences with Errors
+    markdown_viewer_diagram.dart
+                                a ```mermaid block drawn as a diagram in a
+                                MermaidFrame, or its source with a sentence
+                                from Errors when it cannot be drawn
     markdown_viewer_image.dart  an image in a Markdown file: calls
                                 FilesService for one on the Quark, and holds
                                 a remote one behind a "Load remote image"
                                 button
+    mermaid_frame.dart          the page that draws a diagram, embedded: an
+                                iframe on web, a web view on iOS and Android
+                                (platform view, so it cannot be a package
+                                widget)
   model_viewer/
     model_viewer_body.dart      QuarkModelViewer fed from a
                                 ModelViewerController; reads AppSettings

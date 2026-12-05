@@ -1143,3 +1143,34 @@ Quark holds an earlier version of it.
 - Text color and highlighting are not shown, so a document stays readable in the dark theme.
 - A very long document is shown up to a limit, with a notice at the top saying so.
 - A document inside an archive (JN-FB-020) still downloads; it has no viewer there.
+
+---
+
+### JN-FB-051: See a Mermaid diagram in a Markdown file
+
+**Preconditions:** A `.md` file in Files holds a fenced ```` ```mermaid ```` block, such as a flowchart or a
+sequence diagram.
+
+**Steps:**
+
+1. Tap the file, or open its `/markdown/<path>` URL directly.
+2. Scroll to the block.
+3. Switch the app between the light and dark themes.
+4. Tap the source toggle.
+
+**Expected result:**
+
+- On web, iOS and Android the block shows as the diagram it describes, as wide as the text and in the app's
+  colors. A small loader holds its place until it is drawn. A wide diagram shrinks to fit rather than running off
+  the screen, and the page scrolls over it as over the rest of the text.
+- Switching theme redraws the diagram in the new colors.
+- The source toggle shows the block's text, as for any other part of the file.
+- A block Mermaid cannot read shows its text as code, with "Couldn't draw this diagram, so its source is shown
+  instead." under it. A very long one says it is too long to draw.
+- Other code blocks are unchanged.
+
+**Notes:**
+
+- Diagrams draw without an internet connection: Mermaid ships inside the app. The diagram cannot fetch anything,
+  run a click action, or reach the rest of the app.
+- The desktop apps show the block as code, without a note.
