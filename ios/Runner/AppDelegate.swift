@@ -8,16 +8,46 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // iOS requires background tasks to be registered before launch finishes
+    // (#4164).
+    PhoneBackupBackground.shared.register()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    AppChannels.register(messenger: messenger)
+    PhoneBackupBackground.shared.attach(messenger: messenger, isApp: true)
+  }
+
+  /// iOS relaunched the app to deliver what phone backup's background
+  /// uploads did while it was gone (#4164).
+  override func application(
+    _ application: UIApplication,
+    handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    guard identifier == PhoneBackupUploads.sessionIdentifier else {
+      super.application(
+        application, handleEventsForBackgroundURLSession: identifier,
+        completionHandler: completionHandler)
+      return
+    }
+    PhoneBackupUploads.shared.eventsCompletion = completionHandler
+    PhoneBackupUploads.shared.reconnect()
+  }
+}
+
+/// The app's own channels, on the app's engine and on the one a background
+/// wake starts (#4164).
+enum AppChannels {
+  static func register(messenger: FlutterBinaryMessenger) {
     // The device's IANA zone, which the app sends with each calendar event so
     // the Quark steps its occurrences in it (#3732).
     FlutterMethodChannel(
       name: "org.autobutler.quark/time_zone",
-      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+      binaryMessenger: messenger
     ).setMethodCallHandler { call, result in
       if call.method == "localTimeZone" {
         result(TimeZone.current.identifier)
@@ -28,7 +58,7 @@ import UIKit
     // Keeps the photo cache's folder out of iCloud backup (#4221).
     FlutterMethodChannel(
       name: "org.autobutler.quark/backup_exclusion",
-      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+      binaryMessenger: messenger
     ).setMethodCallHandler { call, result in
       guard call.method == "exclude",
         let args = call.arguments as? [String: Any],
@@ -52,7 +82,7 @@ import UIKit
     NetworkPath.start()
     FlutterMethodChannel(
       name: "org.autobutler.quark/network",
-      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+      binaryMessenger: messenger
     ).setMethodCallHandler { call, result in
       if call.method == "isMetered" {
         result(NetworkPath.isMetered)
@@ -65,13 +95,18 @@ import UIKit
     // which names the phone's backup folder.
     FlutterMethodChannel(
       name: "org.autobutler.quark/phone",
-      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+      binaryMessenger: messenger
     ).setMethodCallHandler { call, result in
       switch call.method {
       case "isOnWifi":
         PhoneInfo.isOnWifi { result($0) }
       case "deviceModel":
         result(UIDevice.current.model)
+      case "isCharging":
+        // Whether the phone is plugged in, for Only while charging (#4164).
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let state = UIDevice.current.batteryState
+        result(state == .charging || state == .full)
       default:
         result(FlutterMethodNotImplemented)
       }

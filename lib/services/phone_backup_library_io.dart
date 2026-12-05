@@ -145,6 +145,7 @@ Future<PhoneBackupFile?> _open(
     name: title.isEmpty ? path.split(Platform.pathSeparator).last : title,
     source: source,
     hash: () => _sha256Of(path),
+    path: path,
   );
 }
 
