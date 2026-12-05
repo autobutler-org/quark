@@ -16,6 +16,7 @@ import 'widgets/duplicate_group_list_demo.dart';
 import 'widgets/framed_viewport.dart';
 import 'widgets/model_viewer_demo.dart';
 import 'widgets/password_strength_demo.dart';
+import 'widgets/photo_timeline_demo.dart';
 import 'widgets/poll_editor_demo.dart';
 import 'widgets/resizable_pane_demo.dart';
 import 'widgets/split_view_demo.dart';
@@ -2441,6 +2442,63 @@ final List<GalleryEntry> registry = [
                 const ColoredBox(color: Color(0xFF7C8AA0)),
             onTap: (i) => log('PhotoGrid.onTap($i)'),
             onLongPress: (i) => log('PhotoGrid.onLongPress($i)'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoZoomView',
+    group: 'Photos',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PhotoTimelineDemo(log: log),
+        const SizedBox(height: 24),
+        const Text('Reduced motion: the levels swap without a transition'),
+        const SizedBox(height: 8),
+        PhotoTimelineDemo(log: log, reduceMotion: true),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoTimelineScrubber',
+    group: 'Photos',
+    build: (context, log) => PhotoTimelineDemo(log: log),
+  ),
+  GalleryEntry(
+    name: 'PhotoYearsView',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      height: 420,
+      child: CustomScrollView(
+        slivers: [
+          PhotoYearsView(
+            months: demoTimeline,
+            crossAxisCount: 3,
+            emptyState: const Center(child: Text('No photos yet')),
+            thumbnailBuilder: demoThumbnail,
+            onYearTap: (year) => log('PhotoYearsView.onYearTap($year)'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoMonthsView',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      height: 420,
+      child: CustomScrollView(
+        slivers: [
+          PhotoMonthsView(
+            months: demoTimeline,
+            crossAxisCount: 6,
+            emptyState: const Center(child: Text('No photos yet')),
+            thumbnailBuilder: demoThumbnail,
+            onMonthTap: (month) =>
+                log('PhotoMonthsView.onMonthTap(${month.id})'),
           ),
         ],
       ),
