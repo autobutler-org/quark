@@ -88,4 +88,19 @@ void main() {
     expect(url.queryParameters['relPath'], 'trip/MVIMG 1.jpg');
     expect(url.queryParameters['serial'], 'USB1');
   });
+
+  test('reads hdr, and a photo the Quark does not mark is not HDR', () {
+    Map<String, dynamic> json({bool? hdr}) => {
+      'fileName': 'sunset.jpg',
+      'fileSize': 1,
+      'mtime': 1700000000,
+      'width': 1,
+      'height': 1,
+      'albums': <Object>[],
+      'hdr': ?hdr,
+    };
+
+    expect(PhotoMetadata.fromJson(json(hdr: true)).hdr, isTrue);
+    expect(PhotoMetadata.fromJson(json()).hdr, isFalse);
+  });
 }

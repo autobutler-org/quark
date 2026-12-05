@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/image_viewer_config.dart';
+import 'package:quark/widgets/image_viewer/hdr_copy.dart';
 import 'package:quark/widgets/image_viewer/photo_page_scroll_physics.dart';
 import 'package:quark/widgets/image_viewer/single_finger_vertical_drag.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -14,6 +15,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// A photo with a clip shows [PhotoClipControls] in its bottom left corner:
 /// play or stop, and mute or unmute (#3571). Press-and-hold plays the clip
 /// for as long as the finger is down.
+///
+/// An HDR photo carries an HDR badge at the top right; given [onToggleHdr]
+/// it switches the photo between HDR and SDR (#4193).
 ///
 /// A Live Photo plays on a press and hold, or while a mouse rests on its
 /// LIVE badge, and stops when either ends (#4158).
@@ -62,6 +66,16 @@ class PhotoArea extends StatefulWidget {
   /// Mutes the clip, or unmutes it while [liveVideoMuted].
   final VoidCallback onToggleLiveMute;
 
+  /// Whether the photo on screen carries an HDR gain map.
+  final bool isHdr;
+
+  /// Whether the photo shows in HDR now.
+  final bool hdrOn;
+
+  /// Called to switch between HDR and SDR; null where this screen can only
+  /// show the photo in SDR.
+  final VoidCallback? onToggleHdr;
+
   /// Tapping the photo closes the mobile drawer; null wherever a tap should
   /// do nothing.
   final VoidCallback? onTapDismissSidebar;
@@ -90,6 +104,9 @@ class PhotoArea extends StatefulWidget {
     required this.onStartLivePlayback,
     required this.onStopLivePlayback,
     required this.onToggleLiveMute,
+    this.isHdr = false,
+    this.hdrOn = false,
+    this.onToggleHdr,
     this.onTapDismissSidebar,
     this.onSwipeDown,
   });
@@ -206,6 +223,16 @@ class _PhotoAreaState extends State<PhotoArea> {
                   ),
                 ),
               ],
+              if (widget.isHdr && !widget.loading)
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: HdrBadge(
+                    on: widget.hdrOn,
+                    onToggle: widget.onToggleHdr,
+                    unavailableMessage: hdrUnavailableMessage,
+                  ),
+                ),
             ],
           ),
         ),

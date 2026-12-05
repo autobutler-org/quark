@@ -2231,6 +2231,27 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'HdrBadge',
+    group: 'Photos',
+    build: (context, log) => Container(
+      width: 300,
+      color: const Color(0xFF7C8AA0),
+      alignment: Alignment.topLeft,
+      padding: const EdgeInsets.all(4),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          // The toggle on and off, then the mark alone for a screen that
+          // shows the photo in SDR only.
+          HdrBadge(on: true, onToggle: () => log('HdrBadge.onToggle (on)')),
+          HdrBadge(on: false, onToggle: () => log('HdrBadge.onToggle (off)')),
+          const HdrBadge(unavailableMessage: 'This screen shows it in SDR.'),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'LiveBadge',
     group: 'Photos',
     build: (context, log) => Container(

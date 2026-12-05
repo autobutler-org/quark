@@ -49,6 +49,8 @@ void main() {
     'packages/quark_widgets/lib/src/photos/live_badge.dart': 2,
     // The pill's border, and the play glyph disabled while the clip loads.
     'packages/quark_widgets/lib/src/photos/photo_clip_controls.dart': 2,
+    // The HDR badge's border while it is off or only marks the photo.
+    'packages/quark_widgets/lib/src/photos/hdr_badge.dart': 1,
     // The tile's hairline, selection scrim and the button's backdrop.
     'packages/quark_widgets/lib/src/photos/photo_grid_tile.dart': 4,
     // Still a faded hint, left to the #2607 change that owns this file.

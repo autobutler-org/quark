@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark/controllers/live_photo_controller.dart';
+import 'package:quark/widgets/image_viewer/hdr_photo_layer.dart';
 import 'package:quark/widgets/image_viewer/live_motion_layer.dart';
 
 /// The photo on screen: the rotatable, zoomable still, with a Live Photo's
@@ -16,6 +17,10 @@ import 'package:quark/widgets/image_viewer/live_motion_layer.dart';
 /// A double-tap on the still reports where its second tap went down, in the
 /// zoom's own viewport coordinates, through [onDoubleTapDown], then fires
 /// [onDoubleTap]: the caller zooms around that point (#3358).
+///
+/// With [showHdr], the platform's own image of the same bytes lies over
+/// Flutter's, inside the same rotation and zoom, to show the photo's HDR gain
+/// map (#4193).
 ///
 /// Bytes that will not decode, a JPEG XL among them, show
 /// [Errors.photoUnshowable] under a broken-image glyph, keyed
@@ -30,6 +35,10 @@ class CurrentPhoto extends StatelessWidget {
   /// caller knows has none.
   final LivePhotoController? live;
 
+  /// Whether to draw the photo in HDR over the SDR still: true only where
+  /// [screenShowsHdr] says yes and [bytes] are an HDR original.
+  final bool showHdr;
+
   /// Called with the point a double-tap's second tap went down on.
   final ValueChanged<Offset> onDoubleTapDown;
 
@@ -43,6 +52,7 @@ class CurrentPhoto extends StatelessWidget {
     required this.zoomController,
     required this.zoomedIn,
     this.live,
+    this.showHdr = false,
     required this.onDoubleTapDown,
     required this.onDoubleTap,
   });
@@ -114,6 +124,10 @@ class CurrentPhoto extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (showHdr)
+                  Positioned.fill(
+                    child: IgnorePointer(child: HdrPhotoLayer(bytes: bytes)),
+                  ),
                 if (live != null)
                   Positioned.fill(child: LiveMotionLayer(controller: live)),
               ],
