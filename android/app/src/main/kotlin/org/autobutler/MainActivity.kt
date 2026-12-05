@@ -1,8 +1,9 @@
 package org.autobutler
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -35,26 +36,29 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
-        // What phone backup asks the phone (#4162): whether the connection is
-        // Wi-Fi, so a Wi-Fi-only backup stays off mobile data, and the model,
-        // which names the phone's backup folder.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.autobutler.quark/phone")
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "isOnWifi" -> result.success(isOnWifi())
-                    "deviceModel" -> result.success(Build.MODEL ?: "")
-                    else -> result.notImplemented()
-                }
-            }
+        PhoneChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // Background phone backup's wakes, schedule and notification
+        // permission (#4165).
+        PhoneBackupBackground.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true) {
+            requestNotifications()
+        }
     }
 
-    // Wired Ethernet counts: like Wi-Fi, it is not the mobile plan. A VPN
-    // reports the transport underneath it as well as its own.
-    private fun isOnWifi(): Boolean {
-        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
-        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    // A wake this engine was running never gets its answer once it is gone.
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        PhoneBackupBackground.detachApp()
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    // A long background run shows its progress, which Android 13 and later
+    // allow only once the user agrees.
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS_REQUEST)
+    }
+
+    private companion object {
+        const val NOTIFICATIONS_REQUEST = 4165
     }
 }

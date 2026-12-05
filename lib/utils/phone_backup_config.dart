@@ -51,6 +51,12 @@ abstract final class PhoneBackupConfig {
   /// How many photos one deletion prompt asks the phone about. Android hands
   /// the whole list to the system in one message, which has a size limit.
   static const int freeUpBatchSize = 2000;
+
+  /// How many files a background run has to send before Android shows a
+  /// progress notification and keeps it alive as a `dataSync` foreground
+  /// service, as long work there must (#4165). A handful is done before it
+  /// matters.
+  static const int foregroundServiceThreshold = 10;
 }
 
 /// Every sentence phone backup shows that is not an error (#4162). Error
@@ -61,9 +67,9 @@ abstract final class PhoneBackupText {
 
   /// What the section says backup does.
   static const String description =
-      'Every photo and video on this phone is copied to your Quark while '
-      'the app is open. Nothing is deleted from this phone unless you free '
-      'up space, and nothing is ever deleted from your Quark.';
+      'Every photo and video on this phone is copied to your Quark. '
+      'Nothing is deleted from this phone unless you free up space, and '
+      'nothing is ever deleted from your Quark.';
 
   /// The switch.
   static const String enable = 'Back up this phone';
@@ -82,10 +88,18 @@ abstract final class PhoneBackupText {
   static const String chargingOnlyDetail =
       'Back up in the background only while this phone is charging.';
 
-  /// What the section says about backing up while Quark is closed (#4164).
+  /// What the section says about backing up while Quark is closed on an
+  /// iPhone (#4164).
   static const String backgroundNote =
       'iPhone decides when background backup runs, usually while charging '
       'on Wi-Fi. Opening Quark always backs up right away.';
+
+  /// What the section says about backing up while Quark is closed on
+  /// Android (#4165).
+  static const String backgroundNoteAndroid =
+      'With Quark closed, backup runs about every hour and soon after you '
+      'take a photo, when Android allows. Opening Quark always backs up '
+      'right away.';
 
   /// The storage device row.
   static const String device = 'Storage device';
@@ -205,6 +219,12 @@ abstract final class PhoneBackupText {
         return parts.join(' · ');
     }
   }
+
+  /// The progress notification Android shows during a long background run
+  /// (#4165): "Backing up 120 of 3,400 to your Quark".
+  static String notification(PhoneBackupStatus status) =>
+      'Backing up ${count(status.backedUp)} of ${count(status.total)} '
+      'to your Quark';
 
   /// [value] with a comma between each group of three digits: `3,400`.
   static String count(int value) {

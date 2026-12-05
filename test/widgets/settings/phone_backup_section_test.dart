@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
@@ -232,7 +233,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text(PhoneBackupText.backgroundNote), findsOneWidget);
+    // Tests run as Android.
+    expect(find.text(PhoneBackupText.backgroundNoteAndroid), findsOneWidget);
     expect(isOn(tester, chargingOnly), isFalse);
     await tester.ensureVisible(chargingOnly);
     await tester.tap(
@@ -241,6 +243,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.chargingOnly, isTrue);
     expect(background.chargingOnly, isTrue);
+  });
+
+  testBothViewports('says iPhone decides when it runs on iOS', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    await tester.tap(
+      find.descendant(of: enabled, matching: find.byType(Switch)),
+    );
+    await tester.pumpAndSettle();
+
+    final iosNote = find.text(PhoneBackupText.backgroundNote);
+    final androidNote = find.text(PhoneBackupText.backgroundNoteAndroid);
+    debugDefaultTargetPlatformOverride = null;
+    expect(iosNote, findsOneWidget);
+    expect(androidNote, findsNothing);
   });
 
   testBothViewports(
@@ -255,6 +271,7 @@ void main() {
       expect(wifiOnly, findsOneWidget);
       expect(chargingOnly, findsNothing);
       expect(find.text(PhoneBackupText.backgroundNote), findsNothing);
+      expect(find.text(PhoneBackupText.backgroundNoteAndroid), findsNothing);
     },
   );
 }
@@ -263,6 +280,9 @@ void main() {
 class _Background implements PhoneBackupBackground {
   @override
   bool isAvailable = true;
+
+  @override
+  bool get canHandOff => false;
 
   bool? chargingOnly;
 
@@ -276,7 +296,18 @@ class _Background implements PhoneBackupBackground {
   Future<void> schedule({
     required bool enabled,
     required bool chargingOnly,
+    required bool wifiOnly,
   }) async => this.chargingOnly = chargingOnly;
+
+  @override
+  Future<void> progress({
+    required String title,
+    required String text,
+    required bool foreground,
+  }) async {}
+
+  @override
+  Future<void> requestNotifications() async {}
 
   @override
   Future<bool> handOff({

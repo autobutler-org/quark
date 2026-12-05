@@ -101,6 +101,12 @@ flutter {
     source = "../.."
 }
 
+dependencies {
+    // Background phone backup (#4165): the periodic and new-photo wakes, and
+    // the foreground service a long run becomes.
+    implementation("androidx.work:work-runtime:2.11.2")
+}
+
 // Pins every Maven dependency the app resolves to android/app/gradle.lockfile; a module
 // not in it fails the build. Regenerate with `make generate/frontend/android/lockfile`
 // after a Flutter SDK, AGP, Kotlin or plugin bump. Only :app is locked: the Flutter plugin

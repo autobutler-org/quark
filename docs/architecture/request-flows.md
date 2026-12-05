@@ -88,6 +88,13 @@ ledger holds unchanged, asks `POST /photos/known-hashes` again with every file's
 deleting, and hands the phone only the assets whose every file the Quark confirmed. The phone's own prompt does
 the deletion, into its recently deleted items.
 
+On Android the same run starts while the app is closed too (#4165), over the same channel. `PhoneBackupScheduler.kt`
+asks WorkManager for a periodic wake about every hour and a MediaStore content-URI wake soon after a new photo or
+video, both under the Wi-Fi only (unmetered network) and Only while charging constraints. Each wake is a
+`PhoneBackupWorker`, and `PhoneBackupBackground.kt` hands it to the app's own engine or to an engine with no view,
+as iOS does. Android has no background uploader to hand a file to; instead a wake with more than ten files to send
+reports its progress and the worker becomes a `dataSync` foreground service with a notification.
+
 ## Live events
 
 ```mermaid

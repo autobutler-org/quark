@@ -202,8 +202,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// when it does not.
   bool get isSupported => _isSupported();
 
-  /// Whether backup also runs while the app is closed (#4164), which only
-  /// iOS does. Settings shows Only while charging when it does.
+  /// Whether backup also runs while the app is closed: iOS (#4164) and
+  /// Android (#4165). Settings shows Only while charging when it does.
   bool get runsInBackground => _isSupported() && _background.isAvailable;
 
   /// The signed-in account's settings, the defaults until [load] has read
@@ -252,7 +252,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Backs up because the phone woke the app in the background: the same
   /// run as the foreground, or the one already going. A [PhoneBackupWake.refresh]
-  /// backs up only the newest few photos.
+  /// backs up only the newest few photos. While the run goes, its progress is
+  /// reported for Android's notification (#4165).
   ///
   /// Does nothing with backup off, or with Only while charging on and the
   /// phone on battery. Completes with false when the phone took the time
@@ -263,13 +264,43 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     final settings = await _loadSettings(account.key);
     if (!settings.enabled) return true;
     if (settings.chargingOnly && !await _isCharging()) return true;
-    await run(
-      maxFiles: wake == PhoneBackupWake.refresh
-          ? PhoneBackupConfig.refreshWakeMaxFiles
-          : null,
-    );
+    String? reported;
+    void report() {
+      if (_status.phase != PhoneBackupPhase.running || _status.total == 0) {
+        return;
+      }
+      final text = PhoneBackupText.notification(_status);
+      if (text == reported) return;
+      reported = text;
+      unawaited(
+        _background.progress(
+          title: PhoneBackupText.title,
+          text: text,
+          foreground: needsForeground(_status),
+        ),
+      );
+    }
+
+    addListener(report);
+    try {
+      await run(
+        maxFiles: wake == PhoneBackupWake.refresh
+            ? PhoneBackupConfig.refreshWakeMaxFiles
+            : null,
+      );
+    } finally {
+      removeListener(report);
+    }
     return !_stopRequested;
   }
+
+  /// Whether a run at [status] still has more than
+  /// [PhoneBackupConfig.foregroundServiceThreshold] files to go, which on
+  /// Android makes a background run a foreground service with a
+  /// notification.
+  static bool needsForeground(PhoneBackupStatus status) =>
+      status.total - status.backedUp - status.failed - status.waitingOnICloud >
+      PhoneBackupConfig.foregroundServiceThreshold;
 
   /// Asks the run going now to stop before its next file or chunk: the
   /// phone is taking back the time it gave a background wake.
@@ -284,6 +315,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     await _background.schedule(
       enabled: settings.enabled,
       chargingOnly: settings.chargingOnly,
+      wifiOnly: settings.wifiOnly,
     );
   }
 
@@ -376,6 +408,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       _settings.copyWith(enabled: true, serial: serial, phoneName: phoneName),
     );
     await _refreshDeviceName();
+    // A long background run shows its progress, which Android 13 and later
+    // allow only once asked.
+    if (runsInBackground) unawaited(_background.requestNotifications());
     unawaited(run());
   }
 
@@ -578,7 +613,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// by a later run: from the offset the Quark holds when the request never
   /// got an answer, from the start when the Quark ended the session.
   Future<Set<String>> _collectHandOffs(_Run run) async {
-    if (!_background.isAvailable) return const {};
+    if (!_background.canHandOff) return const {};
     final handOffs = await _background.takeHandOffs();
     for (final result in handOffs.finished) {
       final entry = PhoneBackupLedgerEntry.fromJson(result.tag);
@@ -842,7 +877,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// phone that has one. Never a Live Photo's, whose video has to take the
   /// name its still landed under.
   bool _canHandOff(PhoneBackupAsset asset, PhoneBackupFile file) =>
-      _background.isAvailable &&
+      _background.canHandOff &&
       !asset.isLivePhoto &&
       file.path != null &&
       file.source.size >= _handOffMinBytes;

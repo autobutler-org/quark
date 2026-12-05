@@ -36,7 +36,12 @@ void main() {
   PhoneBackupController build({PhoneBackupBackground? background}) {
     final controller = PhoneBackupController(
       isCharging: () async => phone.charging,
-      background: background ?? const PhoneBackupBackgroundChannel(),
+      // Tests run as Android, where the real channel would now answer.
+      background:
+          background ??
+          (_Background()
+            ..isAvailable = false
+            ..canHandOff = false),
       client: quark,
       knownHashes: quark.knownHashes,
       access: ({bool request = false}) async {
@@ -445,6 +450,67 @@ void main() {
       expect(controller.status.phase, PhoneBackupPhase.finished);
     });
 
+    test('a long wake reports its progress for Android (#4165)', () async {
+      for (var i = 0; i < 12; i++) {
+        phone.add('a$i');
+      }
+      listening();
+
+      await background.wake(PhoneBackupWake.processing);
+
+      expect(quark.landed, hasLength(12));
+      expect(background.reports.first, (
+        title: 'Phone backup',
+        text: 'Backing up 0 of 12 to your Quark',
+        foreground: true,
+      ));
+      expect(background.reports.last, (
+        title: 'Phone backup',
+        text: 'Backing up 12 of 12 to your Quark',
+        foreground: false,
+      ));
+    });
+
+    test('a short wake asks for no foreground service', () async {
+      phone.add('a');
+      listening();
+
+      await background.wake(PhoneBackupWake.processing);
+
+      expect(quark.landed, hasLength(1));
+      expect(background.reports, isNotEmpty);
+      expect(
+        background.reports.map((r) => r.foreground),
+        everyElement(isFalse),
+      );
+    });
+
+    test('a run in the foreground reports nothing', () async {
+      phone.add('a');
+      final controller = listening();
+
+      await controller.run();
+
+      expect(quark.landed, hasLength(1));
+      expect(background.reports, isEmpty);
+    });
+
+    test(
+      'a large file is sent by the app where there is no uploader',
+      () async {
+        // Android keeps a long run alive as a foreground service instead.
+        background.canHandOff = false;
+        phone.add('v', name: 'VID_0001.MOV', size: _bigFile);
+        listening();
+
+        await background.wake(PhoneBackupWake.processing);
+
+        expect(background.handedOff, isEmpty);
+        expect(quark.landed.values, ['sha-v']);
+        expect(ledger.entry('v', PhoneBackupFile.mainPart), isNotNull);
+      },
+    );
+
     test('a wake respects Wi-Fi only', () async {
       phone.add('a');
       phone.onWifi = false;
@@ -547,7 +613,11 @@ void main() {
       settings = const PhoneBackupSettings();
       final controller = listening();
       await controller.load();
-      expect(background.schedules.last, (enabled: false, chargingOnly: false));
+      expect(background.schedules.last, (
+        enabled: false,
+        chargingOnly: false,
+        wifiOnly: true,
+      ));
 
       await controller.setEnabled(
         true,
@@ -558,10 +628,22 @@ void main() {
       await controller.setChargingOnly(true);
 
       expect(settings.chargingOnly, isTrue);
-      expect(background.schedules.last, (enabled: true, chargingOnly: true));
+      expect(background.schedules.last, (
+        enabled: true,
+        chargingOnly: true,
+        wifiOnly: true,
+      ));
+      expect(background.notificationRequests, 1);
 
       await controller.setEnabled(false, pick: (_, _, _) async => null);
-      expect(background.schedules.last, (enabled: false, chargingOnly: true));
+      expect(background.schedules.last, (
+        enabled: false,
+        chargingOnly: true,
+        wifiOnly: true,
+      ));
+
+      await controller.setWifiOnly(false);
+      expect(background.schedules.last.wifiOnly, isFalse);
     });
 
     test('a large file goes to the background uploader', () async {
@@ -990,7 +1072,9 @@ const _bigFile = 20;
 class _Background implements PhoneBackupBackground {
   Future<bool> Function(PhoneBackupWake wake)? _onWake;
   VoidCallback? _onStop;
-  final List<({bool enabled, bool chargingOnly})> schedules = [];
+  final List<({bool enabled, bool chargingOnly, bool wifiOnly})> schedules = [];
+  final List<({String title, String text, bool foreground})> reports = [];
+  int notificationRequests = 0;
   final List<
     ({
       String id,
@@ -1031,7 +1115,10 @@ class _Background implements PhoneBackupBackground {
   }
 
   @override
-  bool get isAvailable => true;
+  bool isAvailable = true;
+
+  @override
+  bool canHandOff = true;
 
   @override
   void listen({
@@ -1046,7 +1133,22 @@ class _Background implements PhoneBackupBackground {
   Future<void> schedule({
     required bool enabled,
     required bool chargingOnly,
-  }) async => schedules.add((enabled: enabled, chargingOnly: chargingOnly));
+    required bool wifiOnly,
+  }) async => schedules.add((
+    enabled: enabled,
+    chargingOnly: chargingOnly,
+    wifiOnly: wifiOnly,
+  ));
+
+  @override
+  Future<void> progress({
+    required String title,
+    required String text,
+    required bool foreground,
+  }) async => reports.add((title: title, text: text, foreground: foreground));
+
+  @override
+  Future<void> requestNotifications() async => notificationRequests++;
 
   @override
   Future<bool> handOff({
