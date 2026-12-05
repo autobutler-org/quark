@@ -12,6 +12,21 @@ import 'quark_markdown_view/markdown_block.dart';
 typedef QuarkMarkdownImageBuilder =
     Widget Function(BuildContext context, String src, String alt);
 
+/// Builds a code block, given its fence's [language] and its [code].
+///
+/// [language] is the word after the opening fence, lowercased (`mermaid`,
+/// `dart`), and empty for an indented block or a fence that names none.
+/// [code] is the block's text without its final line break. [fallback] is the
+/// view's own code block: return it for any block the builder does not draw
+/// itself, and when drawing fails.
+typedef QuarkMarkdownCodeBlockBuilder =
+    Widget Function(
+      BuildContext context,
+      String language,
+      String code,
+      Widget fallback,
+    );
+
 /// A read-only rendering of a Markdown file: headings, paragraphs, lists,
 /// task lists, quotes, GitHub alerts (`> [!NOTE]` and the rest, as colored
 /// callouts), code blocks, rules and tables, with selectable text.
@@ -20,7 +35,10 @@ typedef QuarkMarkdownImageBuilder =
 /// source is never interpreted: it appears as the text it was written as. The
 /// view never touches the network or the disk: an image is whatever
 /// [imageBuilder] returns for its `src`, and a tapped link only calls
-/// [onLinkTap] with its `href`. The caller decides what either may reach.
+/// [onLinkTap] with its `href`. The caller decides what either may reach. A
+/// code block is the view's own highlighted text unless [codeBlockBuilder]
+/// draws it, which is how a caller turns a ```` ```mermaid ```` fence into a
+/// diagram.
 ///
 /// States: a loader while [isLoading]; [error] with a Retry button; "Empty
 /// file" when the document has no content; otherwise the rendered text, in a
@@ -43,6 +61,8 @@ typedef QuarkMarkdownImageBuilder =
 ///   onRetry: controller.load,
 ///   onLinkTap: openLink,
 ///   imageBuilder: (context, src, alt) => FileImage(path: resolve(src)),
+///   codeBlockBuilder: (context, language, code, fallback) =>
+///       language == 'mermaid' ? Diagram(code) : fallback,
 /// );
 /// ```
 class QuarkMarkdownView extends StatelessWidget {
@@ -54,6 +74,7 @@ class QuarkMarkdownView extends StatelessWidget {
     this.onRetry,
     this.onLinkTap,
     this.imageBuilder,
+    this.codeBlockBuilder,
     this.statusLabel,
     super.key,
   });
@@ -83,6 +104,11 @@ class QuarkMarkdownView extends StatelessWidget {
   /// Builds each image from its raw `src` and `alt`. Null shows a placeholder
   /// carrying the alt text. The view never loads an image itself.
   final QuarkMarkdownImageBuilder? imageBuilder;
+
+  /// Builds each code block from its fence language and text, given the
+  /// view's own rendering as the fallback. Null shows every block as
+  /// highlighted text.
+  final QuarkMarkdownCodeBlockBuilder? codeBlockBuilder;
 
   /// A one-line notice above the content, such as "Showing the first 1 MB of
   /// 5 MB"; null shows nothing.
@@ -160,6 +186,7 @@ class QuarkMarkdownView extends StatelessWidget {
                             style: style,
                             onLinkTap: onLinkTap,
                             imageBuilder: imageBuilder,
+                            codeBlockBuilder: codeBlockBuilder,
                           ),
                         ),
                       ),

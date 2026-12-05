@@ -6,6 +6,23 @@ import '../../code/code_language.dart';
 import '../../theme/quark_tokens.dart';
 import 'markdown_inline_spans.dart';
 
+/// The language the fence of the `pre` element [block] names, lowercased:
+/// `dart` for ```` ```dart ````. Empty for an indented block or a bare fence.
+String markdownFenceLanguage(md.Element block) {
+  final code = block.children?.firstOrNull;
+  final fence = code is md.Element ? code.attributes['class'] ?? '' : '';
+  return fence.startsWith('language-')
+      ? fence.substring('language-'.length).toLowerCase()
+      : '';
+}
+
+/// The text of the `pre` element [block], without the line break that ends
+/// its last line.
+String markdownCodeText(md.Element block) {
+  final text = block.textContent;
+  return text.endsWith('\n') ? text.substring(0, text.length - 1) : text;
+}
+
 /// A fenced or indented code block of a `QuarkMarkdownView`: monospace text
 /// on a tinted panel that scrolls sideways, so a long line never wraps or
 /// overflows. A fence that names its language (```` ```dart ````) is colored
@@ -33,20 +50,12 @@ class MarkdownCodeBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final quark = QuarkTokens.of(context);
-    final code = block.children?.firstOrNull;
-    final fence = code is md.Element ? code.attributes['class'] ?? '' : '';
-    final name = fence.startsWith('language-')
-        ? fence.substring('language-'.length).toLowerCase()
-        : '';
+    final name = markdownFenceLanguage(block);
     // A fence names a language (`python`) or an extension (`py`).
     final language =
         CodeLanguage.values.asNameMap()[name] ?? codeLanguageFor('f.$name');
 
-    final text = block.textContent;
-    final lines =
-        (text.endsWith('\n') ? text.substring(0, text.length - 1) : text).split(
-          '\n',
-        );
+    final lines = markdownCodeText(block).split('\n');
     final spans = <TextSpan>[];
     var state = CodeLineState.initial;
     for (final (index, line) in lines.indexed) {

@@ -13,6 +13,7 @@ import 'package:quark/pages/markdown_viewer_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/markdown_viewer/markdown_viewer_diagram.dart';
 import 'package:quark/widgets/markdown_viewer/markdown_viewer_image.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -172,6 +173,22 @@ void main() {
       find.textContaining('<script>alert("pwned")</script>'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a mermaid block is a diagram; any other block stays code', (
+    tester,
+  ) async {
+    await pumpViewer(tester);
+    final build = view(tester).codeBlockBuilder!;
+    final context = tester.element(find.byType(QuarkMarkdownView));
+    const fallback = Text('code');
+    final diagram = build(context, 'mermaid', 'graph TD', fallback);
+    expect(diagram, isA<MarkdownViewerDiagram>());
+    expect((diagram as MarkdownViewerDiagram).source, 'graph TD');
+    expect(diagram.fallback, same(fallback));
+    for (final language in ['dart', '', 'mermaid-js']) {
+      expect(build(context, language, 'x', fallback), same(fallback));
+    }
   });
 
   testWidgets('the toggle swaps the rendered view for the source and back', (
