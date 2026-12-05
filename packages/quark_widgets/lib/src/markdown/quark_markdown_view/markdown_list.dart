@@ -21,6 +21,7 @@ class MarkdownList extends StatelessWidget {
     required this.style,
     this.onLinkTap,
     this.imageBuilder,
+    this.codeBlockBuilder,
     super.key,
   });
 
@@ -37,6 +38,10 @@ class MarkdownList extends StatelessWidget {
   /// Builds each image from its raw `src` and `alt`; null shows a
   /// placeholder.
   final QuarkMarkdownImageBuilder? imageBuilder;
+
+  /// Builds each code block, given the view's own as the fallback; null
+  /// shows every block as highlighted text.
+  final QuarkMarkdownCodeBlockBuilder? codeBlockBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +76,7 @@ class MarkdownList extends StatelessWidget {
                   style: style,
                   onLinkTap: onLinkTap,
                   imageBuilder: imageBuilder,
+                  codeBlockBuilder: codeBlockBuilder,
                 ),
               ),
             ],

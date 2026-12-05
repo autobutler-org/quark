@@ -245,6 +245,16 @@ abstract final class Errors {
   static const String saveFramePathUnknown =
       "This frame can't be saved because the video's location is unknown.";
 
+  /// A Mermaid diagram in a Markdown file that Mermaid could not draw
+  /// (#4523), shown under its source.
+  static const String diagramNotDrawn =
+      "Couldn't draw this diagram, so its source is shown instead.";
+
+  /// A Mermaid diagram longer than the viewer draws (#4523), shown under its
+  /// source.
+  static const String diagramTooLarge =
+      'This diagram is too long to draw, so its source is shown instead.';
+
   /// The photo viewer has the file but cannot draw it: a format nothing here
   /// decodes, like JPEG XL (#4200), or bytes that are not a picture.
   static const String photoUnshowable =

@@ -86,6 +86,9 @@ YQ_VERSION := v4.54.3
 # The Android command-line tools in the CI images, by Google's build number. Renovate has no
 # datasource for the Android SDK, so this is bumped by hand.
 ANDROID_CMDLINE_TOOLS_VERSION := 13114758
+# The mermaid build the Markdown viewer draws diagrams with (#4523), committed under
+# assets/mermaid/. Bumped by hand: change it, run `make generate/frontend/mermaid` and commit.
+MERMAID_VERSION := 12.4.1
 AIR := $(shell which air)
 # Only ask Go for its defaults when Go is actually installed. On a macOS CI runner
 # without it, $(GO) is empty and the shell call becomes `env GOOS`, which floods the
@@ -145,7 +148,8 @@ endif
 
 UNAME_S := $(shell uname -s)
 UNAME_M := $(shell uname -m)
-FLUTTER_VERSION := $(shell grep -Eo 'flutter: (.+)' pubspec.yaml | sed -E 's/^flutter: (.+)$$/\1/')
+# Anchor on the key. An unanchored "flutter: " also matches a dependency whose name ends in flutter.
+FLUTTER_VERSION := $(shell grep -Eo '^[[:space:]]*flutter:[[:space:]]+[^[:space:]]+' pubspec.yaml | sed -E 's/^[[:space:]]*flutter:[[:space:]]+//')
 GO_MOD_VERSION := $(shell awk '/^go /{print $$2; exit}' go.mod)
 export GOTOOLCHAIN=go$(GO_MOD_VERSION)
 
@@ -1102,6 +1106,17 @@ generate/frontend/android/lockfile: ## Regenerate android/app/gradle.lockfile (n
 	# The Gradle wrapper is gitignored; --config-only has Flutter write it.
 	flutter build apk --config-only
 	cd android && ./gradlew :app:dependencies --write-locks
+
+.PHONY: generate/frontend/mermaid
+generate/frontend/mermaid: ## Download the pinned mermaid build into assets/mermaid (commit the result)
+	# Not part of generate/frontend: it fetches from the npm registry, which checks the
+	# tarball against its published integrity hash. The app loads the file from its own
+	# assets, never a CDN, so diagrams draw with no internet connection.
+	rm -rf build/mermaid && mkdir -p build/mermaid
+	npm pack --silent --pack-destination build/mermaid mermaid@$(MERMAID_VERSION)
+	tar -xzf build/mermaid/mermaid-$(MERMAID_VERSION).tgz -C build/mermaid
+	cp build/mermaid/package/dist/mermaid.min.js build/mermaid/package/LICENSE \
+		build/mermaid/package/THIRD_PARTY_NOTICES assets/mermaid/
 
 .PHONY: generate/frontend/api-explorer
 generate/frontend/api-explorer: ## Generate the API explorer's endpoint registry from swagger.json and the api: tags in lib/services

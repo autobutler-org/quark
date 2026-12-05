@@ -31,6 +31,7 @@ class MarkdownBlock extends StatelessWidget {
     required this.style,
     this.onLinkTap,
     this.imageBuilder,
+    this.codeBlockBuilder,
     super.key,
   });
 
@@ -47,6 +48,10 @@ class MarkdownBlock extends StatelessWidget {
   /// Builds each image from its raw `src` and `alt`; null shows a
   /// placeholder.
   final QuarkMarkdownImageBuilder? imageBuilder;
+
+  /// Builds each code block, given the view's own as the fallback; null
+  /// shows every block as highlighted text.
+  final QuarkMarkdownCodeBlockBuilder? codeBlockBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -74,6 +79,7 @@ class MarkdownBlock extends StatelessWidget {
         style: style,
         onLinkTap: onLinkTap,
         imageBuilder: imageBuilder,
+        codeBlockBuilder: codeBlockBuilder,
       );
     }
     if (heading != null) {
@@ -93,6 +99,16 @@ class MarkdownBlock extends StatelessWidget {
         ),
       );
     }
+    if (node.tag == 'pre') {
+      final code = MarkdownCodeBlock(block: node, style: style);
+      return codeBlockBuilder?.call(
+            context,
+            markdownFenceLanguage(node),
+            markdownCodeText(node),
+            code,
+          ) ??
+          code;
+    }
     return switch (node.tag) {
       'p' => MarkdownInline(
         nodes: children,
@@ -111,6 +127,7 @@ class MarkdownBlock extends StatelessWidget {
             style: style.copyWith(color: quark.secondaryForeground),
             onLinkTap: onLinkTap,
             imageBuilder: imageBuilder,
+            codeBlockBuilder: codeBlockBuilder,
           ),
         ),
       ),
@@ -119,8 +136,8 @@ class MarkdownBlock extends StatelessWidget {
         style: style,
         onLinkTap: onLinkTap,
         imageBuilder: imageBuilder,
+        codeBlockBuilder: codeBlockBuilder,
       ),
-      'pre' => MarkdownCodeBlock(block: node, style: style),
       'hr' => Divider(color: quark.border, height: quark.spacingLg),
       'table' => MarkdownTable(
         table: node,
@@ -133,6 +150,7 @@ class MarkdownBlock extends StatelessWidget {
         style: style,
         onLinkTap: onLinkTap,
         imageBuilder: imageBuilder,
+        codeBlockBuilder: codeBlockBuilder,
       ),
     };
   }
