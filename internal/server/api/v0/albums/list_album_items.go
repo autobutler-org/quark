@@ -25,6 +25,7 @@ import (
 // @Param id path int true "Album ID"
 // @Param sort query string false "Sort field: added (date added), taken (date taken) or name (default added)"
 // @Param order query string false "Sort order: asc or desc (default desc)"
+// @Param stacks query bool false "Mark the RAW+JPEG pairs and bursts among the album's items and list each one's members together (default false)"
 // @Success 200 {array} AlbumItemJSON
 // @Failure 400 {object} serverutil.Response "Bad Request"
 // @Failure 404 {object} serverutil.Response "Not Found: no album of the caller's has that id"
@@ -61,6 +62,7 @@ func listAlbumItems(c *gin.Context) *serverutil.Response {
 		Order:   photoutil.ParseOrder(c.Query("order")),
 		// An archived photo stays in its albums; a private one is out of them.
 		Visibility: view,
+		Stacks:     c.Query("stacks") == "true",
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -75,6 +77,8 @@ func listAlbumItems(c *gin.Context) *serverutil.Response {
 			RelPath:      item.RelPath,
 			AddedAt:      sqlutil.FormatTime(item.AddedAt),
 			TakenAt:      takenAt(listResult.TakenAt, item.ID),
+			StackID:      listResult.Stacks[item.ID].ID,
+			StackKind:    listResult.Stacks[item.ID].Kind,
 		})
 	}
 

@@ -2360,6 +2360,41 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'StackBadge',
+    group: 'Photos',
+    build: (context, log) => Container(
+      width: 280,
+      height: 120,
+      color: const Color(0xFF7C8AA0),
+      alignment: Alignment.bottomLeft,
+      padding: const EdgeInsets.all(4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          // A folded burst, a folded RAW+JPEG pair, and an open burst.
+          StackBadge(
+            kind: PhotoStackKind.burst,
+            count: 20,
+            onTap: () => log('StackBadge.onTap(burst)'),
+          ),
+          StackBadge(
+            kind: PhotoStackKind.raw,
+            count: 2,
+            onTap: () => log('StackBadge.onTap(pair)'),
+          ),
+          StackBadge(
+            kind: PhotoStackKind.burst,
+            count: 20,
+            expanded: true,
+            onTap: () => log('StackBadge.onTap(open)'),
+          ),
+        ],
+      ),
+    ),
+  ),
+
+  GalleryEntry(
     name: 'PhotoGridTile',
     group: 'Photos',
     build: (context, log) => Wrap(
@@ -2390,6 +2425,28 @@ final List<GalleryEntry> registry = [
             false,
             false,
           ),
+          (
+            'burst',
+            PhotoItem(
+              id: 'p6',
+              name: 'IMG_0001.JPG',
+              stackCount: 15,
+              stackKind: PhotoStackKind.burst,
+            ),
+            false,
+            false,
+          ),
+          (
+            'RAW+JPEG',
+            PhotoItem(
+              id: 'p7',
+              name: 'DSC_0412.JPG',
+              stackCount: 2,
+              stackKind: PhotoStackKind.raw,
+            ),
+            false,
+            false,
+          ),
           ('unselected', PhotoItem(id: 'p3', name: 'dune.jpg'), true, false),
           ('selected', PhotoItem(id: 'p4', name: 'pier.jpg'), true, true),
         ])
@@ -2412,6 +2469,7 @@ final List<GalleryEntry> registry = [
                   onMenu: selectionMode
                       ? null
                       : (_) => log('PhotoGridTile.onMenu(${item.id})'),
+                  onStackTap: () => log('PhotoGridTile.onStackTap(${item.id})'),
                 ),
               ),
               const SizedBox(height: 4),

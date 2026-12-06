@@ -129,6 +129,9 @@ type ListItemsParams struct {
 	// Visibility leaves out the caller's private photos; their archived ones
 	// stay in the albums they are in (#3499).
 	Visibility visibilityutil.View
+	// Stacks marks the RAW+JPEG pairs and bursts among the album's own items
+	// and moves each stack's members together, pick first (#4184).
+	Stacks bool
 }
 
 // ListItemsResult carries the items the caller can read, in the requested
@@ -138,6 +141,9 @@ type ListItemsResult struct {
 	// TakenAt maps an item's ID to its photo's EXIF capture date, under
 	// photoutil.SortTaken, for the items whose date is known.
 	TakenAt map[int64]time.Time
+	// Stacks maps an item's ID to its place in a stack, under Stacks, for
+	// the items in one.
+	Stacks map[int64]photoutil.StackInfo
 }
 
 // ListItems returns an album's items the caller can read, sorted by Sort and
@@ -173,7 +179,13 @@ func ListItems(ctx context.Context, params ListItemsParams) (ListItemsResult, er
 		}
 	}
 	sortItems(visible, params.Sort, params.Order, takenAt)
-	return ListItemsResult{Items: visible, TakenAt: takenAt}, nil
+	result := ListItemsResult{Items: visible, TakenAt: takenAt}
+	if params.Stacks {
+		if err := stackItems(ctx, params.Queries, &result); err != nil {
+			return ListItemsResult{}, err
+		}
+	}
+	return result, nil
 }
 
 // CreateAlbum creates an album, refusing a name with '/' or one a sibling

@@ -173,7 +173,13 @@ class AlbumService with AuthenticatedService {
   }) async {
     final response = await instance.authenticatedGet(
       _apiUri('/albums/$albumId/items').replace(
-        queryParameters: {'sort': sort.apiValue, 'order': order.apiValue},
+        // Stack ids are always asked for; the grid folds them or not by a
+        // setting on this device (#4184).
+        queryParameters: {
+          'sort': sort.apiValue,
+          'order': order.apiValue,
+          'stacks': 'true',
+        },
       ),
     );
     if (response.statusCode != 200) {

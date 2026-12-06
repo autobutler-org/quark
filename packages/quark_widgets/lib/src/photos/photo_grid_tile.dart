@@ -4,11 +4,17 @@ import 'package:quark_icons/quark_icons.dart';
 import '../core/quark_tappable.dart';
 import '../models/photo_item.dart';
 import 'live_badge.dart';
+import 'stack_badge.dart';
 import 'video_badge.dart';
 
 /// One square of a photo grid: the thumbnail, a live badge, a video's
-/// [VideoBadge], a favorite star, and the selection chrome while photos are
-/// being selected.
+/// [VideoBadge], a stack's [StackBadge], a favorite star, and the selection
+/// chrome while photos are being selected.
+///
+/// An item that stands for a stack ([PhotoItem.isStack], #4184) shows its
+/// badge in the bottom left corner; [onStackTap] makes the badge a button
+/// that opens or folds the stack, and a screen reader hears the tile as
+/// "Stack of 15 photos" before the photo's name.
 ///
 /// The tile only reports gestures. What a tap means — opening the photo or
 /// toggling it in the selection — is the caller's decision, so [onTap],
@@ -37,9 +43,9 @@ import 'video_badge.dart';
 /// Tab and opens it with Enter or Space, as a [QuarkTappable] (#2604).
 ///
 /// Key prefixes: `photo_tile_<id>` on the tile, `photo_tile_check_<id>` on
-/// the selection checkbox, which is only rendered in [selectionMode], and
+/// the selection checkbox, which is only rendered in [selectionMode],
 /// `photo_tile_menu_<id>` on the menu button, which is only rendered with
-/// [onMenu].
+/// [onMenu], and `photo_tile_stack_<id>` on a stack's badge.
 ///
 /// ```dart
 /// PhotoGridTile(
@@ -63,6 +69,7 @@ class PhotoGridTile extends StatelessWidget {
     this.onDoubleTap,
     this.onMenu,
     this.longPressOpensMenu = true,
+    this.onStackTap,
     super.key,
   });
 
@@ -100,6 +107,10 @@ class PhotoGridTile extends StatelessWidget {
   /// Ignored without [onMenu].
   final bool longPressOpensMenu;
 
+  /// Called when a stack's badge is tapped, to open or fold the stack. Null
+  /// draws the badge without making it a button.
+  final VoidCallback? onStackTap;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -117,7 +128,14 @@ class PhotoGridTile extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: item.isVideo ? 'Video, ${item.name}' : item.name,
+      label: [
+        if (item.isStack)
+          item.stackKind == PhotoStackKind.raw
+              ? 'RAW and JPEG pair'
+              : 'Stack of ${item.stackCount} photos',
+        if (item.isVideo) 'Video',
+        item.name,
+      ].join(', '),
       selected: selectionMode ? isSelected : null,
       // The pointer gestures below stay out of the semantics tree: their
       // secondary tap reads as a second tap action, which split the tile into
@@ -158,6 +176,20 @@ class PhotoGridTile extends StatelessWidget {
                   bottom: 4,
                   left: 4,
                   child: VideoBadge(duration: item.duration),
+                ),
+              if (item.isStack)
+                Positioned(
+                  // A tappable badge brings its own inset around its 48dp
+                  // target.
+                  bottom: onStackTap == null ? StackBadge.inset : 0,
+                  left: onStackTap == null ? StackBadge.inset : 0,
+                  child: StackBadge(
+                    key: ValueKey('photo_tile_stack_${item.id}'),
+                    kind: item.stackKind!,
+                    count: item.stackCount,
+                    expanded: item.stackExpanded,
+                    onTap: onStackTap,
+                  ),
                 ),
               if (item.isFavorite && !selectionMode)
                 const Positioned(

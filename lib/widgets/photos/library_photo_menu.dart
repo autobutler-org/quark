@@ -16,6 +16,13 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// **Copy** puts the image on the system clipboard; **Duplicate** makes a
 /// second file on the Quark (#3436).
 ///
+/// A tile standing for a stack, a burst or a RAW+JPEG pair (#4184), passes
+/// [stackCount] and the stack's actions. The menu then opens with a line
+/// saying the actions below it reach the photo shown only, and closes with
+/// the stack's own: **Expand** or **Collapse**, **Show on the stack** for an
+/// open stack's other photos, **Select all in stack**, **Unstack**, and
+/// **Review duplicates**, where extra frames are deleted.
+///
 /// Key prefix: `library_photo_action_<action>` on the entries.
 @immutable
 class LibraryPhotoMenu {
@@ -31,6 +38,13 @@ class LibraryPhotoMenu {
     this.onDuplicate,
     required this.onDelete,
     this.otherFormatDownload,
+    this.stackCount = 0,
+    this.stackExpanded = false,
+    this.onToggleStack,
+    this.onChoosePick,
+    this.onSelectAllInStack,
+    this.onUnstack,
+    this.onReviewDuplicates,
   });
 
   /// Whether the photo is starred, which words the favorite entry.
@@ -58,6 +72,30 @@ class LibraryPhotoMenu {
   final VoidCallback? onDuplicate;
   final VoidCallback onDelete;
 
+  /// How many photos the stack the tile stands for holds, or 0 for a photo
+  /// in none, which leaves every stack entry out.
+  final int stackCount;
+
+  /// Whether that stack is open, which words the expand entry.
+  final bool stackExpanded;
+
+  /// Opens or folds the stack.
+  final VoidCallback? onToggleStack;
+
+  /// Makes this photo the one the stack's tile shows, or null for the photo
+  /// it already shows.
+  final VoidCallback? onChoosePick;
+
+  /// Selects every photo of the stack.
+  final VoidCallback? onSelectAllInStack;
+
+  /// Shows the stack's photos separately from now on.
+  final VoidCallback? onUnstack;
+
+  /// Opens the duplicates review, where extra frames are deleted, or null
+  /// to leave the entry out.
+  final VoidCallback? onReviewDuplicates;
+
   /// Opens the menu at [globalPosition].
   Future<void> showAt(BuildContext context, Offset globalPosition) {
     final otherFormatDownload = this.otherFormatDownload;
@@ -65,6 +103,19 @@ class LibraryPhotoMenu {
       context,
       position: globalPosition,
       entries: [
+        if (stackCount > 1) ...[
+          QuarkMenuEntry(
+            key: const ValueKey('library_photo_action_stack_note'),
+            label: stackExpanded
+                ? 'Actions below are for this photo only'
+                : 'Actions below are for the photo shown, '
+                      'not all $stackCount',
+            icon: QuarkIcons.info_outline,
+            // A note, not an action: shown disabled.
+            onSelected: null,
+          ),
+          const QuarkMenuEntry.divider(),
+        ],
         QuarkMenuEntry(
           key: const ValueKey('library_photo_action_add_to_album'),
           label: 'Add to album',
@@ -110,6 +161,43 @@ class LibraryPhotoMenu {
             icon: QuarkIcons.duplicate,
             onSelected: onDuplicate,
           ),
+        if (stackCount > 1) ...[
+          const QuarkMenuEntry.divider(),
+          QuarkMenuEntry(
+            key: const ValueKey('library_photo_action_toggle_stack'),
+            label: stackExpanded ? 'Collapse stack' : 'Expand stack',
+            icon: stackExpanded
+                ? QuarkIcons.unfold_less
+                : QuarkIcons.unfold_more,
+            onSelected: onToggleStack,
+          ),
+          if (onChoosePick != null)
+            QuarkMenuEntry(
+              key: const ValueKey('library_photo_action_choose_pick'),
+              label: 'Show on the stack',
+              icon: QuarkIcons.photo_stack,
+              onSelected: onChoosePick,
+            ),
+          QuarkMenuEntry(
+            key: const ValueKey('library_photo_action_select_stack'),
+            label: 'Select all in stack',
+            icon: QuarkIcons.check_circle_outline,
+            onSelected: onSelectAllInStack,
+          ),
+          QuarkMenuEntry(
+            key: const ValueKey('library_photo_action_unstack'),
+            label: 'Unstack',
+            icon: QuarkIcons.grid_view,
+            onSelected: onUnstack,
+          ),
+          if (onReviewDuplicates != null)
+            QuarkMenuEntry(
+              key: const ValueKey('library_photo_action_review_duplicates'),
+              label: 'Review duplicates',
+              icon: QuarkIcons.content_copy,
+              onSelected: onReviewDuplicates,
+            ),
+        ],
         const QuarkMenuEntry.divider(),
         QuarkMenuEntry(
           key: const ValueKey('library_photo_action_delete'),

@@ -27,6 +27,11 @@ type AlbumItemJSON struct {
 	// TakenAt is the photo's EXIF capture date, sent under sort=taken when
 	// it is known (#2592).
 	TakenAt string `json:"takenAt,omitempty"`
+	// StackID names the RAW+JPEG pair or burst among the album's items the
+	// photo belongs to, sent under stacks=true (#4184).
+	StackID string `json:"stackId,omitempty"`
+	// StackKind is raw or burst, beside StackID.
+	StackKind string `json:"stackKind,omitempty"`
 }
 
 type addPhotoRequest struct {

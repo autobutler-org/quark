@@ -30,6 +30,9 @@ void main() {
     String? copyUnavailableReason,
     bool heic = false,
     bool video = false,
+    int stackCount = 0,
+    bool stackExpanded = false,
+    bool isPick = true,
   }) async {
     setViewport(tester, size);
 
@@ -67,6 +70,15 @@ void main() {
                             onSelected: () => events.add('download_jpeg'),
                           )
                         : null,
+                    stackCount: stackCount,
+                    stackExpanded: stackExpanded,
+                    onToggleStack: () => events.add('toggle_stack'),
+                    onChoosePick: isPick
+                        ? null
+                        : () => events.add('choose_pick'),
+                    onSelectAllInStack: () => events.add('select_stack'),
+                    onUnstack: () => events.add('unstack'),
+                    onReviewDuplicates: () => events.add('review_duplicates'),
                   ).showAt(context, position),
                 ),
               ),
@@ -208,5 +220,74 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(action('download_other_format'), findsNothing);
+  });
+
+  group('a stack (#4184)', () {
+    const stackActions = [
+      'toggle_stack',
+      'select_stack',
+      'unstack',
+      'review_duplicates',
+    ];
+
+    for (final size in [narrowViewport, wideViewport]) {
+      final label = size == narrowViewport ? 'narrow' : 'wide';
+
+      testWidgets('says the actions reach the photo shown, and offers the '
+          "stack's own ($label)", (tester) async {
+        for (final id in stackActions) {
+          final events = <String>[];
+          await pumpTile(tester, size: size, events: events, stackCount: 20);
+
+          await tester.tap(find.byKey(const ValueKey('photo_tile_menu_p1')));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(
+            find.text('Actions below are for the photo shown, not all 20'),
+            findsOneWidget,
+          );
+          expect(find.text('Expand stack'), findsOneWidget);
+          expect(action('choose_pick'), findsNothing);
+
+          await tester.ensureVisible(action(id));
+          await tester.tap(action(id));
+          await tester.pumpAndSettle();
+          expect(events, [id]);
+        }
+      });
+    }
+
+    testWidgets("an open stack's other photo can become its pick", (
+      tester,
+    ) async {
+      final events = <String>[];
+      await pumpTile(
+        tester,
+        size: wideViewport,
+        events: events,
+        stackCount: 2,
+        stackExpanded: true,
+        isPick: false,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('photo_tile_menu_p1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Collapse stack'), findsOneWidget);
+      await tester.tap(action('choose_pick'));
+      await tester.pumpAndSettle();
+
+      expect(events, ['choose_pick']);
+    });
+
+    testWidgets('a photo in no stack has no stack entries', (tester) async {
+      await pumpTile(tester, size: wideViewport, events: <String>[]);
+
+      await tester.tap(find.byKey(const ValueKey('photo_tile_menu_p1')));
+      await tester.pumpAndSettle();
+
+      for (final id in [...stackActions, 'stack_note']) {
+        expect(action(id), findsNothing, reason: id);
+      }
+    });
   });
 }
