@@ -87,6 +87,15 @@ type FileMover interface {
 	StagingDir(ctx context.Context, name string) (string, error)
 }
 
+// TimeSetter is implemented by namespaces backed by a host directory, whose
+// files keep a modification time a client can set. A namespace that cannot
+// hold one does not implement it.
+type TimeSetter interface {
+	// SetModTime sets the modification time of the file at path to modTime,
+	// leaving its access time as it was. A missing file is [ErrNotFound].
+	SetModTime(ctx context.Context, path string, modTime time.Time) error
+}
+
 // Linker is implemented by namespaces backed by a host directory. Link makes
 // dst a hard link to the regular file at src, both in this namespace, so a
 // file kept in two places takes its space once. dst's folder must exist and

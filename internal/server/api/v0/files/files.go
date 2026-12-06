@@ -1,5 +1,5 @@
 // Package v0_files serves /api/v0/files: listing, searching and stat-ing files, uploads (including resumable upload
-// sessions), downloads and archive views, moves, deletes and new folders, spreadsheet conversions between .xlsx
+// sessions), downloads and archive views, moves, deletes, new folders and setting a file's modification time, spreadsheet conversions between .xlsx
 // and .qsheet (the .xlsx export streamed back as a download), and a presentation's .pptx export and import. The
 // .pptx routes are GET /files/export/pptx and POST /files/import/pptx. An upload that saves over a .qslide,
 // .qsheet or .qdoc snapshots the old content into its version history first.

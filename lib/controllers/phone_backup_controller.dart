@@ -10,6 +10,7 @@ import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/services/phone_backup_background.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/services/phone_backup_library.dart';
@@ -19,6 +20,7 @@ import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/utils/connection_error.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/phone_info.dart';
@@ -51,7 +53,10 @@ typedef PhoneBackupDevicePicker =
 /// A run lists every photo and video, skips the ones the ledger says the
 /// Quark holds, hashes the rest, asks the Quark which hashes it already
 /// knows, and uploads the others with their hash so the Quark verifies each
-/// one. A file enters the ledger only once the Quark has accepted it.
+/// one. A file enters the ledger only once the Quark has accepted it, and
+/// then takes the photo's capture date as its modification time on the
+/// Quark (#4170), so it sorts by when it was taken rather than when it was
+/// uploaded.
 /// Nothing is deleted here, on the phone or the Quark; freeing up space on
 /// the phone is PhoneFreeUpController's (#4168).
 ///
@@ -67,6 +72,13 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     ResumableUploadClient? client,
     Future<Set<String>> Function(List<String> hashes) knownHashes =
         PhotoHashesService.knownHashes,
+    Future<void> Function(
+          String filePath, {
+          String? serial,
+          required DateTime modifiedAt,
+        })
+        setModifiedTime =
+        FilesService.setModifiedTime,
     Future<PhoneBackupAccess> Function({bool request}) access =
         PhoneBackupLibrary.access,
     Future<void> Function() chooseAllowedPhotos =
@@ -103,6 +115,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     int handOffMinBytes = PhoneBackupConfig.handOffMinBytes,
   }) : _client = client ?? ResumableUploadService.instance,
        _knownHashes = knownHashes,
+       _setModifiedTime = setModifiedTime,
        _access = access,
        _chooseAllowedPhotos = chooseAllowedPhotos,
        _listAssets = listAssets,
@@ -151,6 +164,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   final ResumableUploadClient _client;
   final Future<Set<String>> Function(List<String> hashes) _knownHashes;
+  final Future<void> Function(
+    String filePath, {
+    String? serial,
+    required DateTime modifiedAt,
+  })
+  _setModifiedTime;
   final Future<PhoneBackupAccess> Function({bool request}) _access;
   final Future<void> Function() _chooseAllowedPhotos;
   final Future<List<PhoneBackupAsset>> Function() _listAssets;
@@ -595,6 +614,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     if (!_shouldStop(run)) await _settle(run, batch);
+    if (!_shouldStop(run)) await _backfillDates(run, assets);
     _end(
       run.leftWifi
           ? PhoneBackupPhase.waitingForWifi
@@ -631,6 +651,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
             );
             continue;
           }
+          final path = accepted.path ?? '';
           await run.ledger.record(
             PhoneBackupLedgerEntry(
               assetId: entry.assetId,
@@ -638,7 +659,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
               modified: entry.modified,
               size: entry.size,
               sha256: entry.sha256,
-              path: accepted.path ?? '',
+              path: path,
+              serial: path.isEmpty ? null : entry.serial,
             ),
           );
         case 404 || 422:
@@ -771,6 +793,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     String part,
     _HashedFile file, {
     required String path,
+    String? serial,
   }) => PhoneBackupLedgerEntry(
     assetId: asset.id,
     part: part,
@@ -778,6 +801,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     size: file.size,
     sha256: file.sha256,
     path: path,
+    serial: serial,
   );
 
   /// Uploads the files of [hashed] the Quark does not hold, and counts the
@@ -844,7 +868,15 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         }
         // Recorded only now that the Quark holds these bytes: it accepted
         // them, it knew the hash, or this run sent another copy of them.
-        await run.ledger.record(_entry(asset, file.part, expected, path: path));
+        final entry = _entry(
+          asset,
+          file.part,
+          expected,
+          path: path,
+          serial: path.isEmpty ? null : run.serial,
+        );
+        await run.ledger.record(entry);
+        await _date(run, asset, entry);
         if (file.part == PhoneBackupFile.mainPart) {
           landedBase = _baseName(path);
         }
@@ -869,6 +901,78 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       _progress(failed: 1);
     } finally {
       await opened.release();
+    }
+  }
+
+  /// Gives the file [entry] records the date [asset] was taken as its
+  /// modification time on the Quark (#4170), and records it as dated.
+  ///
+  /// Never fails the upload. A refusal for this one file (400, 403, 404) is
+  /// logged and the file is tried again by the next run. Anything else says
+  /// the Quark cannot date files now (it is unreachable, too old to have
+  /// the endpoint, or its device cannot keep the time), so [run] dates
+  /// nothing more and the next run tries again.
+  Future<void> _date(
+    _Run run,
+    PhoneBackupAsset asset,
+    PhoneBackupLedgerEntry entry,
+  ) async {
+    if (entry.dated || entry.path.isEmpty) return;
+    final existing = run.dateAttempts[entry.path];
+    if (existing != null) {
+      if (await existing) {
+        await run.ledger.record(entry.asDated());
+      }
+      return;
+    }
+    if (run.datingStopped) return;
+    final attempt = Completer<bool>();
+    run.dateAttempts[entry.path] = attempt.future;
+    var ok = false;
+    try {
+      await _setModifiedTime(
+        entry.path,
+        serial: serialOrNull(run.serial),
+        modifiedAt: asset.created,
+      );
+      ok = true;
+    } catch (e) {
+      final oneFile =
+          e is ApiException &&
+          e is! DriveNotConnected &&
+          const {400, 403, 404}.contains(e.statusCode);
+      debugPrint(
+        '[phone_backup_controller.dart] '
+        '${oneFile ? 'Cannot date ${entry.path}' : 'Dating stopped'}: $e',
+      );
+      if (!oneFile) run.datingStopped = true;
+    } finally {
+      attempt.complete(ok);
+    }
+    if (ok) {
+      await run.ledger.record(entry.asDated());
+    }
+  }
+
+  /// Dates every file the ledger holds that has not been dated yet: one
+  /// whose dating failed, one the background uploader sent, or one backed up
+  /// before files were dated at all. An asset gone from [assets] has no
+  /// capture date to give, one edited since has a newer entry coming, and
+  /// one recorded on another storage device waits for a run targeting it.
+  Future<void> _backfillDates(_Run run, List<PhoneBackupAsset> assets) async {
+    final byId = {for (final asset in assets) asset.id: asset};
+    final undated = [
+      for (final entry in run.ledger.all)
+        if (!entry.dated &&
+            entry.path.isNotEmpty &&
+            (entry.serial == null || entry.serial == run.serial))
+          entry,
+    ];
+    for (final entry in undated) {
+      if (_shouldStop(run) || run.datingStopped) return;
+      final asset = byId[entry.assetId];
+      if (asset == null || asset.modified != entry.modified) continue;
+      await _date(run, asset, entry);
     }
   }
 
@@ -997,6 +1101,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
                 handOff.$2.part,
                 expected,
                 path: '',
+                serial: run.serial,
               ).toJson(),
               'account': run.account.key,
             },
@@ -1198,6 +1303,16 @@ class _Run {
 
   /// How many files this run gave the phone's background uploader.
   int handOffs = 0;
+
+  /// Set once the Quark showed it cannot date files now, so the run asks it
+  /// to date nothing more.
+  bool datingStopped = false;
+
+  /// Each path this run has asked the Quark to date, mapped to whether it
+  /// succeeded. A refused path is asked about once a run; a second asset
+  /// sharing a dated path awaits the first attempt and marks itself dated
+  /// only when it succeeded.
+  final Map<String, Future<bool>> dateAttempts = {};
 }
 
 /// The Quark could not be reached, so the file is left for the next run.

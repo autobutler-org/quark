@@ -854,6 +854,9 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
   device. The files are the originals: HEIC stays HEIC, nothing is re-encoded, and the dates and GPS in the EXIF
   are intact.
 - A Live Photo arrives as its still and its video under the same base name.
+- Each file's modified date on the Quark is the day the photo was taken, not the day it was backed up, so Files
+  and the **Added** sort show it in its place. Files backed up before this was added get their dates on the next
+  run.
 - A photo the Quark already holds anywhere the account can read is not uploaded again; it is only recorded as
   backed up.
 - Step 3 uploads nothing: the phone remembers what it backed up.

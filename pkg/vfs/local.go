@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
@@ -199,6 +200,16 @@ func (v *LocalVFS) MoveFileIn(ctx context.Context, srcAbs string, path string, o
 	return moveFileIn(srcAbs, absPath, opts, func(r io.Reader) error {
 		return v.Write(ctx, path, r, opts)
 	})
+}
+
+// SetModTime sets the modification time of the file at path. See
+// [TimeSetter].
+func (v *LocalVFS) SetModTime(_ context.Context, path string, modTime time.Time) error {
+	absPath, err := v.abs(path)
+	if err != nil {
+		return err
+	}
+	return hostSetModTime(absPath, modTime)
 }
 
 // StagingDir returns tmp/<name> beside the root. See [FileMover].

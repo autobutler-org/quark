@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
@@ -258,6 +259,16 @@ func (v *StorageServiceVFS) MoveFileIn(ctx context.Context, srcAbs string, path 
 	return moveFileIn(srcAbs, absPath, opts, func(r io.Reader) error {
 		return v.Write(ctx, path, r, opts)
 	})
+}
+
+// SetModTime sets the modification time of the file at path. A ".trash/..."
+// path is [ErrPermissionDenied], as for every change. See [TimeSetter].
+func (v *StorageServiceVFS) SetModTime(_ context.Context, path string, modTime time.Time) error {
+	absPath, err := v.resolve(path)
+	if err != nil {
+		return err
+	}
+	return hostSetModTime(absPath, modTime)
 }
 
 // StagingDir returns tmp/<name> beside this namespace's files directory, on
