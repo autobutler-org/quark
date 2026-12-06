@@ -13,6 +13,7 @@ void main() {
     ({String label, VoidCallback onSelected})? otherFormatDownload,
     VoidCallback? onExportClip,
     VoidCallback? onSaveToPhone,
+    VoidCallback? onFixGeometry,
   }) => ImageViewerMoreMenu(
     includeBarActions: false,
     relPath: relPath,
@@ -29,6 +30,7 @@ void main() {
     otherFormatDownload: otherFormatDownload,
     onExportClip: onExportClip,
     onSaveToPhone: onSaveToPhone,
+    onFixGeometry: onFixGeometry,
   );
 
   QuarkMenuEntry entryOf(ImageViewerMoreMenu m, String id) =>
@@ -154,6 +156,21 @@ void main() {
       m.entries.where(
         (e) => e.key == const ValueKey('image_viewer_more_export_clip'),
       ),
+      isEmpty,
+    );
+  });
+
+  test('offers the perspective and lens editor when given one (#4206)', () {
+    final events = <String>[];
+    final m = menu(events: events, onFixGeometry: () => events.add('fix'));
+    final fix = entryOf(m, 'geometry');
+    expect(fix.label, 'Fix perspective and lens');
+    fix.onSelected!();
+    expect(events, ['fix']);
+
+    expect(
+      menu(events: events).entries
+          .where((e) => e.key == const ValueKey('image_viewer_more_geometry')),
       isEmpty,
     );
   });

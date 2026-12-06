@@ -7404,6 +7404,72 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
+    path: '/api/v0/photos/edit/geometry',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Correct a photo\'s perspective and lens, and save it over the photo or as a copy',
+    description: 'The Quark renders the correction from the photo itself: a keystone or four-corner perspective correction, lens distortion and vignetting, and optionally a crop to the largest clean rectangle. A JPEG keeps its EXIF and color profile. With mode=replace the result takes the photo\'s place, as POST /photos/edit does, and the original is kept for POST /photos/edit/revert; only a JPEG or PNG can be saved over, and any other format is 422, which a client answers by offering the copy. With mode=copy it is written as a new file beside the photo or in destDir. A photo the Quark cannot decode, such as a HEIC, is 415.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The photo, how to finish, and the correction',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["mode","relPath"],"properties":{"destDir":{"description":"DestDir is, with mode copy, the folder the copy goes to.","type":"string"},"geometry":{"type":"object","properties":{"corners":{"description":"Corners, when set, are four points in the lens-corrected photo, in the\\norder top-left, top-right, bottom-right, bottom-left, that become the\\nphoto\'s corners: lines a person lined them up with come out straight.\\nThey take the place of Vertical and Horizontal.","type":"array","items":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"}}}},"cropToClean":{"description":"CropToClean crops the result to the largest rectangle, in the photo\'s\\nown proportions and centered, that has no empty area in it.","type":"boolean"},"distortion":{"description":"Distortion corrects the lens: above 0 it removes barrel distortion\\n(straight lines bowing out), below 0 pincushion (bowing in).","type":"number"},"horizontal":{"description":"Horizontal is the horizontal keystone. Above 0 it heightens the right\\nside of the photo; below 0 the left.","type":"number"},"vertical":{"description":"Vertical is the vertical keystone. Above 0 it widens the top of the\\nphoto, which straightens a building leaning back; below 0 it widens\\nthe bottom.","type":"number"},"vignette":{"description":"Vignette corrects the lens\'s falloff: above 0 it brightens the corners,\\nbelow 0 it darkens them.","type":"number"}}},"mode":{"description":"Mode is replace or copy, as for POST /photos/edit.","allOf":[{"type":"string","enum":["replace","copy"],"x-enum-varnames":["editModeReplace","editModeCopy"]}]},"relPath":{"type":"string"},"serial":{"type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"relPath":{"description":"RelPath is the file that holds the edit: the photo itself after a save\\nover it, or the new copy.","type":"string"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'No free name for the copy',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'The photo is too large to decode',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '415',
+        description: 'The Quark cannot decode the photo',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'The photo\'s format cannot be saved over; save it as a copy',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.savePhotoGeometry'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
     path: '/api/v0/photos/edit/revert',
     inSwagger: true,
     tags: ['photos'],
