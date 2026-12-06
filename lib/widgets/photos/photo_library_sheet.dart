@@ -33,6 +33,9 @@ class PhotoLibrarySheet extends StatefulWidget {
     required this.onShowAlbum,
     required this.onCreateAlbum,
     required this.onAlbumMenu,
+    this.onShowSmartAlbum,
+    this.showsRecentlyDeleted = false,
+    this.recentlyDeletedCount,
     super.key,
   });
 
@@ -43,6 +46,9 @@ class PhotoLibrarySheet extends StatefulWidget {
     required ValueChanged<int?> onShowAlbum,
     required VoidCallback onCreateAlbum,
     required void Function(AlbumItem album, Offset position) onAlbumMenu,
+    ValueChanged<SmartAlbum>? onShowSmartAlbum,
+    bool showsRecentlyDeleted = false,
+    int? recentlyDeletedCount,
   }) => showQuarkSheet<void>(
     context,
     title: 'Library',
@@ -53,6 +59,9 @@ class PhotoLibrarySheet extends StatefulWidget {
       onShowAlbum: onShowAlbum,
       onCreateAlbum: onCreateAlbum,
       onAlbumMenu: onAlbumMenu,
+      onShowSmartAlbum: onShowSmartAlbum,
+      showsRecentlyDeleted: showsRecentlyDeleted,
+      recentlyDeletedCount: recentlyDeletedCount,
     ),
   );
 
@@ -67,6 +76,15 @@ class PhotoLibrarySheet extends StatefulWidget {
 
   /// Opens an album's menu at a global position.
   final void Function(AlbumItem album, Offset position) onAlbumMenu;
+
+  /// Passed through to [PhotoLibraryNav.onShowSmartAlbum].
+  final ValueChanged<SmartAlbum>? onShowSmartAlbum;
+
+  /// Passed through to [PhotoLibraryNav.showsRecentlyDeleted].
+  final bool showsRecentlyDeleted;
+
+  /// Passed through to [PhotoLibraryNav.recentlyDeletedCount].
+  final int? recentlyDeletedCount;
 
   @override
   State<PhotoLibrarySheet> createState() => _PhotoLibrarySheetState();
@@ -112,6 +130,9 @@ class _PhotoLibrarySheetState extends State<PhotoLibrarySheet> {
         onShowAlbum: widget.onShowAlbum,
         onCreateAlbum: widget.onCreateAlbum,
         onAlbumMenu: widget.onAlbumMenu,
+        onShowSmartAlbum: widget.onShowSmartAlbum,
+        showsRecentlyDeleted: widget.showsRecentlyDeleted,
+        recentlyDeletedCount: widget.recentlyDeletedCount,
         onPicked: () => Navigator.of(context).pop(),
       ),
     );

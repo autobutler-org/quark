@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -78,6 +80,65 @@ func List(params ListParams) (ListResult, error) {
 	}
 	items, err := trasher.ListTrash(ctxOf(params.Device))
 	return ListResult{Items: items}, err
+}
+
+// ListPhotosParams names the trashed items to look for photos in, on one
+// device.
+type ListPhotosParams struct {
+	Device
+	// Items are the trashed items the caller may see, from [List] filtered by
+	// access; a folder among them is searched all the way down.
+	Items []vfs.TrashItem
+	// Visibility hides photos the caller may not see right now, such as private
+	// photos while the private collection is locked. The zero View hides
+	// nothing.
+	Visibility visibilityutil.View
+}
+
+// TrashPhoto is one image in the trash: a trashed image, or an image inside
+// a trashed folder.
+type TrashPhoto struct {
+	// TrashName and Path address it in a restore or delete, and as
+	// .trash/<TrashName>/<Path> in a thumbnail request. Path is empty for a
+	// trashed image itself.
+	TrashName string `json:"trashName"`
+	Path      string `json:"path"`
+	Name      string `json:"name"`
+	// OriginalPath is where a restore puts it back, relative to the device's
+	// files directory. Empty when the trashed item's metadata is missing.
+	OriginalPath string    `json:"originalPath"`
+	Size         int64     `json:"size"`
+	TrashedAt    time.Time `json:"trashedAt"`
+	// ExpiresAt is when the hourly purge deletes it for good.
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// ListPhotosResult is every image in Items, most recently trashed first, and
+// by path within one trashed folder.
+type ListPhotosResult struct {
+	Photos []TrashPhoto
+}
+
+// ListPhotos finds the images among a device's trashed items and inside its
+// trashed folders, for the Photos page's Recently deleted view (#4180).
+func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
+	trasher, err := trasherFor(params.Device)
+	if err != nil {
+		return ListPhotosResult{}, err
+	}
+	photos := []TrashPhoto{}
+	for _, item := range params.Items {
+		found, err := trashedPhotos(ctxOf(params.Device), trasher, item)
+		if err != nil {
+			return ListPhotosResult{}, err
+		}
+		for _, photo := range found {
+			if params.Visibility.Servable(params.Serial, storageutil.TrashPath(photo.TrashName, photo.Path)) {
+				photos = append(photos, photo)
+			}
+		}
+	}
+	return ListPhotosResult{Photos: photos}, nil
 }
 
 // ReadEntryParams names one trashed item.

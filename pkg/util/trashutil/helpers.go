@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
@@ -100,4 +102,56 @@ func purgeExpired(params PurgeExpiredParams) (PurgeExpiredResult, error) {
 		}
 	}
 	return result, errors.Join(errs...)
+}
+
+// trashedPhotos is item itself when it is an image, and every image inside it
+// when it is a folder, walked one folder listing at a time.
+func trashedPhotos(ctx context.Context, trasher vfs.Trasher, item vfs.TrashItem) ([]TrashPhoto, error) {
+	photo := TrashPhoto{
+		TrashName: item.TrashName, Name: item.Name, OriginalPath: item.OriginalPath,
+		Size: item.Size, TrashedAt: item.TrashedAt, ExpiresAt: item.ExpiresAt,
+	}
+	if !item.IsDir {
+		if !isImage(item.Name) {
+			return nil, nil
+		}
+		return []TrashPhoto{photo}, nil
+	}
+	var photos []TrashPhoto
+	folders := []string{""}
+	for len(folders) > 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		folder := folders[0]
+		folders = folders[1:]
+		contents, err := trasher.ListTrashContents(ctx, vfs.TrashRef{TrashName: item.TrashName, Path: folder})
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range contents.Items {
+			if entry.IsDir {
+				folders = append(folders, entry.Path)
+				continue
+			}
+			if !isImage(entry.Name) {
+				continue
+			}
+			inside := photo
+			inside.Path = entry.Path
+			inside.Name = entry.Name
+			inside.Size = entry.Size
+			if item.OriginalPath != "" {
+				inside.OriginalPath = path.Join(item.OriginalPath, entry.Path)
+			}
+			photos = append(photos, inside)
+		}
+	}
+	return photos, nil
+}
+
+// isImage reports whether name is an image by its extension, the way the
+// photo library decides what it lists.
+func isImage(name string) bool {
+	return strings.HasPrefix(vfs.MimeTypeForName(name), "image/")
 }

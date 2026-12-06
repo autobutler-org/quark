@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
+import 'package:quark/controllers/recently_deleted_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
 import 'package:quark/models/photo_album.dart';
@@ -56,11 +57,14 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Photos page: the photo library as a grid, filtered by album and by a
-/// search for a file name, with upload.
+/// search for a file name, with upload. Recently added and Recently deleted
+/// sit in the sidebar under the system albums (#4180); the second is the
+/// trash's photos, each to restore or delete for good.
 class PhotosPage extends StatefulWidget {
   const PhotosPage({
     this.album,
     this.controller,
+    this.recentlyDeleted,
     this.playVideo = ImageViewerPage.pushVideoPlayer,
     super.key,
   });
@@ -74,6 +78,11 @@ class PhotosPage extends StatefulWidget {
   /// refreshes it asks for. The page disposes it either way.
   @visibleForTesting
   final PhotosController? controller;
+
+  /// A Recently deleted controller to show instead of the page's own, for a
+  /// test. The page disposes it either way.
+  @visibleForTesting
+  final RecentlyDeletedController? recentlyDeleted;
 
   /// The `?album=` query naming the album the grid shows — a name path or an
   /// id, see `resolveAlbumLink` — or null for All photos. Albums open in
@@ -95,6 +104,14 @@ class PhotosPageState extends State<PhotosPage>
       widget.controller ??
       (_demo ? PhotosController.demo() : PhotosController());
 
+  /// The trash's photos for Recently deleted. Demo mode never asks a Quark,
+  /// so it has no row and is never refreshed.
+  late final RecentlyDeletedController _deleted =
+      widget.recentlyDeleted ?? RecentlyDeletedController();
+
+  /// Both controllers, which the page rebuilds for.
+  late final Listenable _listenable = Listenable.merge([_controller, _deleted]);
+
   /// Guards [_openPhoto], so a second tap while the bytes are still
   /// downloading cannot push a second viewer.
   bool _isOpeningPhoto = false;
@@ -115,6 +132,7 @@ class PhotosPageState extends State<PhotosPage>
   bool _fabVisible = true;
   double _lastScrollOffset = 0;
   StreamSubscription<void>? _eventSub;
+  StreamSubscription<FileEvent>? _trashSub;
 
   @override
   void initState() {
@@ -133,6 +151,13 @@ class PhotosPageState extends State<PhotosPage>
         manualRefresh();
       }
     });
+    if (!_demo) {
+      _trashSub = EventsService.instance.events.listen((evt) {
+        if (evt.kind == 'trash_changed' && !_controller.isActingOnSelection) {
+          unawaited(_deleted.refresh());
+        }
+      });
+    }
     _scrollController.addListener(_onScroll);
     _libraryPane.addListener(_onLibraryPaneChanged);
     _controller.addListener(_scheduleAlbumUrlSync);
@@ -174,11 +199,13 @@ class PhotosPageState extends State<PhotosPage>
   @override
   void dispose() {
     _eventSub?.cancel();
+    _trashSub?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _libraryPane.dispose();
     _controller.removeListener(_scheduleAlbumUrlSync);
     _controller.dispose();
+    _deleted.dispose();
     super.dispose();
   }
 
@@ -207,7 +234,9 @@ class PhotosPageState extends State<PhotosPage>
   }
 
   @override
-  Future<void> refresh() => _controller.refresh();
+  Future<void> refresh() async {
+    await Future.wait([_controller.refresh(), if (!_demo) _deleted.refresh()]);
+  }
 
   void _toggleSearch() {
     setState(() => _searchOpen = !_searchOpen);
@@ -557,10 +586,10 @@ class PhotosPageState extends State<PhotosPage>
       destructive: true,
     );
     if (confirmed != true || !mounted) return;
-    _reportSelection(
-      await _controller.deleteSelected(),
-      (photos) => 'move $photos to the trash',
-    );
+    final outcome = await _controller.deleteSelected();
+    if (!mounted) return;
+    _reportSelection(outcome, (photos) => 'move $photos to the trash');
+    if (!_demo && outcome.done > 0) await _deleted.refresh();
   }
 
   Future<void> _removeSelectionFromAlbum() async {
@@ -601,9 +630,53 @@ class PhotosPageState extends State<PhotosPage>
   /// Shows the album [id] in place, or All photos for null, at its canonical
   /// link. [didUpdateWidget] hands the new URL to the controller.
   void _showAlbum(int? id) {
+    // All photos is already the URL a smart album shows at.
+    if (id == null) _controller.showSmartAlbum(null);
     context.go(
       AppRoutes.photosAlbum(id == null ? null : _controller.albumLinkFor(id)),
     );
+  }
+
+  /// Shows a smart album in place of the grid (#4180), from its top. The URL
+  /// moves to the library once the controller has it.
+  void _showSmartAlbum(SmartAlbum smart) {
+    if (smart == SmartAlbum.recentlyDeleted && _searchOpen) {
+      setState(() => _searchOpen = false);
+      _controller.setSearchQuery('');
+    }
+    _controller.showSmartAlbum(smart);
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+  }
+
+  /// Puts a photo from Recently deleted back where it was deleted from. The
+  /// Quark announces it like an upload, so the library reloads on its own.
+  Future<void> _restoreDeleted(String id) async {
+    try {
+      await _deleted.restore(id);
+      if (mounted) showMessage(context, 'Photo restored');
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.restore(e, 'restore the photo'));
+    }
+  }
+
+  /// Deletes a photo from Recently deleted for good, once the user agrees.
+  Future<void> _deleteForever(String id) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Delete this photo forever?',
+      message: 'It will be gone for good and cannot be restored.',
+      confirmLabel: 'Delete forever',
+      keyPrefix: 'recently_deleted_delete',
+      destructive: true,
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _deleted.deleteForever(id);
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'delete the photo'));
+      }
+    }
   }
 
   /// The library picker a phone shows in place of the sidebar (#4149). A
@@ -619,6 +692,9 @@ class PhotosPageState extends State<PhotosPage>
       },
       onCreateAlbum: _createAlbum,
       onAlbumMenu: _showAlbumActions,
+      onShowSmartAlbum: _showSmartAlbum,
+      showsRecentlyDeleted: !_demo,
+      recentlyDeletedCount: _deleted.count,
     );
   }
 
@@ -776,6 +852,7 @@ class PhotosPageState extends State<PhotosPage>
     if (confirmed != true || !mounted) return;
     try {
       await _controller.deletePhoto(photo.id);
+      if (!_demo) await _deleted.refresh();
     } catch (e) {
       if (mounted) showMessage(context, Errors.message(e, 'delete the photo'));
     }
@@ -943,16 +1020,22 @@ class PhotosPageState extends State<PhotosPage>
       child: Focus(
         autofocus: true,
         child: ListenableBuilder(
-          listenable: _controller,
+          listenable: _listenable,
           builder: (context, _) {
             final c = _controller;
             final photos = c.photos;
+            final smart = c.smartAlbum;
+            // Recently deleted is the trash: nothing to upload, select, sort
+            // or play there, only each photo's own two buttons.
+            final showingDeleted = smart == SmartAlbum.recentlyDeleted;
+            final recentError = c.recentError;
+            final deletedError = _deleted.error;
             final selectedIds = c.selectedIds;
             final album = c.selectedAlbum;
             final albumError = c.albumError;
             final searchError = c.searchError;
             final showingFavorites = album == null
-                ? c.selectedCategory == PhotoCategory.favorites
+                ? smart == null && c.selectedCategory == PhotoCategory.favorites
                 : album.isFavorites;
 
             // Upload and Search live in the second row, beside Tools, so a
@@ -1025,7 +1108,9 @@ class PhotosPageState extends State<PhotosPage>
             // A phone's bar holds two: Search and Select. Upload is the
             // + button and Sort joins the second row (#4150), with an album's
             // Select beside it.
-            final actions = phone
+            final actions = showingDeleted
+                ? const <Widget>[]
+                : phone
                 ? [search, ?selectOrAdd]
                 : [
                     if (!secondRow) ...[upload, search],
@@ -1076,11 +1161,14 @@ class PhotosPageState extends State<PhotosPage>
                       onRefresh: manualRefresh,
                       isRefreshing: isRefreshing,
                       bottom: PhotosBarBottom(
-                        title: album?.name ?? 'Library',
-                        pinnedActions: phone
+                        title: album?.name ?? smart?.label ?? 'Library',
+                        pinnedActions: showingDeleted
+                            ? const []
+                            : phone
                             ? [sort, ?albumSelect]
                             : [upload, search],
-                        onUploadToDevice: phone && c.canChooseUploadDevice
+                        onUploadToDevice:
+                            !showingDeleted && phone && c.canChooseUploadDevice
                             ? _uploadToDevice
                             : null,
                         onDuplicates: _demo
@@ -1093,7 +1181,7 @@ class PhotosPageState extends State<PhotosPage>
                             ? null
                             : () => context.go(AppRoutes.photoStorage),
                         onExport: _demo ? null : _exportPhotos,
-                        onSlideshow: phone && canSlideshow
+                        onSlideshow: !showingDeleted && phone && canSlideshow
                             ? _playSlideshow
                             : null,
                         onPickLibrary: compact ? _openLibraryPicker : null,
@@ -1104,7 +1192,7 @@ class PhotosPageState extends State<PhotosPage>
               drawer: const AppDrawer(activeSection: QuarkDrawerSection.photos),
               // A phone uploads from the same corner button as Files'
               // Create, into the album showing when there is one (#4150).
-              floatingActionButton: phone && !c.selectionMode
+              floatingActionButton: phone && !c.selectionMode && !showingDeleted
                   ? QuarkCreateFab(
                       key: const ValueKey('photos_upload_fab'),
                       tooltip: 'Upload',
@@ -1147,7 +1235,7 @@ class PhotosPageState extends State<PhotosPage>
                   : null,
               body: Column(
                 children: [
-                  if (_searchOpen)
+                  if (_searchOpen && !showingDeleted)
                     PhotosSearchBar(
                       onChanged: c.setSearchQuery,
                       onClose: _toggleSearch,
@@ -1161,7 +1249,7 @@ class PhotosPageState extends State<PhotosPage>
                     ),
                   Expanded(
                     child: UploadDropZone(
-                      enabled: !c.isUploading,
+                      enabled: !c.isUploading && !showingDeleted,
                       onDrop: _uploadDroppedFiles,
                       child: RefreshIndicator(
                         onRefresh: manualRefresh,
@@ -1181,6 +1269,9 @@ class PhotosPageState extends State<PhotosPage>
                             onShowAlbum: _showAlbum,
                             onCreateAlbum: _createAlbum,
                             onAlbumMenu: _showAlbumActions,
+                            onShowSmartAlbum: _showSmartAlbum,
+                            showsRecentlyDeleted: !_demo,
+                            recentlyDeletedCount: _deleted.count,
                             sizeControl: PhotoColumnsSlider(
                               columns: c.columns,
                               minColumns: columnBounds.min,
@@ -1188,114 +1279,174 @@ class PhotosPageState extends State<PhotosPage>
                               onColumnsChanged: c.setColumns,
                             ),
                           ),
-                          slivers: [
-                            SubAlbumStrip(
-                              albums: c.subAlbums,
-                              onSelected: (item) => _showAlbum(item.id),
-                            ),
-                            PhotoGrid(
-                              photos: photos,
-                              sections: c.photoSections,
-                              crossAxisCount: PhotoGridConfig.columnsFor(
-                                contentWidth,
-                                c.columns,
-                              ),
-                              // The album being added to's own photos
-                              // show checked, and cannot be picked
-                              // (#3361).
-                              selectedIds: {
-                                ...selectedIds,
-                                ...c.albumMemberIds,
-                              },
-                              selectionMode: c.selectionMode,
-                              isLoading:
-                                  isInitialLoad ||
-                                  c.albumLoading ||
-                                  c.isSearching,
-                              // Unreachable has its own view in the empty state.
-                              error: searchError != null
-                                  ? Errors.message(
-                                      searchError,
-                                      'search your photos',
-                                    )
-                                  : albumError == null || c.quarkUnreachable
-                                  ? null
-                                  : Errors.message(
-                                      albumError,
-                                      'load the album',
+                          slivers: showingDeleted
+                              ? [
+                                  TrashedPhotoGrid(
+                                    photos: _deleted.photos,
+                                    crossAxisCount: PhotoGridConfig.columnsFor(
+                                      contentWidth,
+                                      c.columns,
                                     ),
-                              hasMore: c.hasMore,
-                              isLoadingMore: c.isLoadingMore,
-                              emptyState: c.searchQuery.isNotEmpty
-                                  ? EmptyStateWidget(
-                                      icon: QuarkIcons.search,
-                                      headline:
-                                          'No photos match "${c.searchQuery}"',
-                                      subtext: 'Search looks at file names.',
-                                    )
-                                  : PhotosEmptyState(
-                                      unreachable: c.quarkUnreachable,
-                                      showingFavorites: showingFavorites,
-                                      albumName: album?.name,
-                                      hostAddress: c.activeHost,
-                                      onRetry: manualRefresh,
-                                      onManageHosts: () => context.go(
-                                        AppRoutes.settingsTab(
-                                          SettingsTab.general,
+                                    isLoading: _deleted.isLoading,
+                                    error: deletedError == null
+                                        ? null
+                                        : Errors.message(
+                                            deletedError,
+                                            'load the photos in the trash',
+                                          ),
+                                    busyIds: _deleted.busyIds,
+                                    thumbnailBuilder: (context, photo) =>
+                                        PhotoThumbnail(
+                                          url: _deleted.thumbnailUrl(photo.id),
                                         ),
-                                      ),
-                                      onUploadPhotos: c.isUploading
-                                          ? null
-                                          : _uploadPhotos,
-                                      // Same action as the app bar's Add Photos, and
-                                      // absent for the same albums (#992).
-                                      onAddPhotosToAlbum:
-                                          album != null && !album.isSystemAlbum
-                                          ? () => _addPhotosTo(
-                                              album.toAlbumItem(),
-                                            )
-                                          : null,
+                                    onRestore: _restoreDeleted,
+                                    onDeleteForever: _deleteForever,
+                                    emptyState: const EmptyStateWidget(
+                                      icon: QuarkIcons.delete_outline,
+                                      headline: 'No recently deleted photos',
+                                      subtext:
+                                          'Photos you delete stay here for '
+                                          '${TrashConfig.retentionDays} days '
+                                          'before they are gone for good.',
                                     ),
-                              thumbnailBuilder: (context, photo) =>
-                                  PhotoThumbnail(
-                                    url: c.thumbnailUrl(photo.id),
-                                    asset: c.assetFor(photo.id),
-                                    path: c.thumbnailSource(photo.id)?.path,
-                                    serial: c.thumbnailSource(photo.id)?.serial,
                                   ),
-                              onTap: (i) => _onPhotoTap(photos, i),
-                              // In an album the menu takes the long press; in
-                              // the library it stays selection (#2276).
-                              onLongPress: (i) =>
-                                  c.selectFromLongPress(photos[i].id),
-                              // Many photos in one gesture (#4171): the
-                              // grid reports it, the controller picks.
-                              onRangeSelect: (i) =>
-                                  c.selectRangeTo(photos[i].id),
-                              onDragSelectStart: c.beginDragSelection,
-                              onDragSelectUpdate: (indices) =>
-                                  c.updateDragSelection([
-                                    for (final i in indices) photos[i].id,
-                                  ]),
-                              onDragSelectEnd: c.endDragSelection,
-                              longPressOpensMenu:
-                                  album != null && !c.selectionMode,
-                              onMenu: _demo
-                                  ? null
-                                  : album == null
-                                  ? (i, position) => _showLibraryPhotoActions(
-                                      photos[i],
-                                      position,
-                                    )
-                                  : (i, position) => _showAlbumItemActions(
-                                      album,
-                                      photos[i].id,
-                                      position,
+                                ]
+                              : [
+                                  SubAlbumStrip(
+                                    albums: c.subAlbums,
+                                    onSelected: (item) => _showAlbum(item.id),
+                                  ),
+                                  PhotoGrid(
+                                    photos: photos,
+                                    sections: c.photoSections,
+                                    crossAxisCount: PhotoGridConfig.columnsFor(
+                                      contentWidth,
+                                      c.columns,
                                     ),
-                              onDoubleTap: (i) => _toggleFavorite(photos[i].id),
-                              onStackTap: (i) => c.toggleStack(photos[i].id),
-                            ),
-                          ],
+                                    // The album being added to's own photos
+                                    // show checked, and cannot be picked
+                                    // (#3361).
+                                    selectedIds: {
+                                      ...selectedIds,
+                                      ...c.albumMemberIds,
+                                    },
+                                    selectionMode: c.selectionMode,
+                                    isLoading:
+                                        isInitialLoad ||
+                                        c.albumLoading ||
+                                        c.isSearching,
+                                    // Unreachable has its own view in the empty state.
+                                    error: searchError != null
+                                        ? Errors.message(
+                                            searchError,
+                                            'search your photos',
+                                          )
+                                        : recentError != null
+                                        ? Errors.message(
+                                            recentError,
+                                            'load recently added photos',
+                                          )
+                                        : albumError == null ||
+                                              c.quarkUnreachable
+                                        ? null
+                                        : Errors.message(
+                                            albumError,
+                                            'load the album',
+                                          ),
+                                    hasMore: c.hasMore,
+                                    isLoadingMore: c.isLoadingMore,
+                                    emptyState: c.searchQuery.isNotEmpty
+                                        ? EmptyStateWidget(
+                                            icon: QuarkIcons.search,
+                                            headline:
+                                                'No photos match "${c.searchQuery}"',
+                                            subtext:
+                                                'Search looks at file names.',
+                                          )
+                                        : smart == SmartAlbum.recentlyAdded &&
+                                              !c.quarkUnreachable
+                                        ? const EmptyStateWidget(
+                                            icon: QuarkIcons.schedule_rounded,
+                                            headline:
+                                                'No photos added in the last '
+                                                '${PhotosController.recentlyAddedDays} '
+                                                'days',
+                                            subtext:
+                                                'Photos you upload or back up from '
+                                                'your phone show here.',
+                                          )
+                                        : PhotosEmptyState(
+                                            unreachable: c.quarkUnreachable,
+                                            showingFavorites: showingFavorites,
+                                            albumName: album?.name,
+                                            hostAddress: c.activeHost,
+                                            onRetry: manualRefresh,
+                                            onManageHosts: () => context.go(
+                                              AppRoutes.settingsTab(
+                                                SettingsTab.general,
+                                              ),
+                                            ),
+                                            onUploadPhotos: c.isUploading
+                                                ? null
+                                                : _uploadPhotos,
+                                            // Same action as the app bar's Add Photos, and
+                                            // absent for the same albums (#992).
+                                            onAddPhotosToAlbum:
+                                                album != null &&
+                                                    !album.isSystemAlbum
+                                                ? () => _addPhotosTo(
+                                                    album.toAlbumItem(),
+                                                  )
+                                                : null,
+                                          ),
+                                    thumbnailBuilder: (context, photo) =>
+                                        PhotoThumbnail(
+                                          url: c.thumbnailUrl(photo.id),
+                                          asset: c.assetFor(photo.id),
+                                          path: c
+                                              .thumbnailSource(photo.id)
+                                              ?.path,
+                                          serial: c
+                                              .thumbnailSource(photo.id)
+                                              ?.serial,
+                                        ),
+                                    onTap: (i) => _onPhotoTap(photos, i),
+                                    // In an album the menu takes the long press; in
+                                    // the library it stays selection (#2276).
+                                    onLongPress: (i) =>
+                                        c.selectFromLongPress(photos[i].id),
+                                    // Many photos in one gesture (#4171): the
+                                    // grid reports it, the controller picks.
+                                    onRangeSelect: (i) =>
+                                        c.selectRangeTo(photos[i].id),
+                                    onDragSelectStart: c.beginDragSelection,
+                                    onDragSelectUpdate: (indices) =>
+                                        c.updateDragSelection([
+                                          for (final i in indices) photos[i].id,
+                                        ]),
+                                    onDragSelectEnd: c.endDragSelection,
+                                    longPressOpensMenu:
+                                        album != null && !c.selectionMode,
+                                    onMenu: _demo
+                                        ? null
+                                        : album == null
+                                        ? (i, position) =>
+                                              _showLibraryPhotoActions(
+                                                photos[i],
+                                                position,
+                                              )
+                                        : (i, position) =>
+                                              _showAlbumItemActions(
+                                                album,
+                                                photos[i].id,
+                                                position,
+                                              ),
+                                    onDoubleTap: (i) =>
+                                        _toggleFavorite(photos[i].id),
+                                    onStackTap: (i) =>
+                                        c.toggleStack(photos[i].id),
+                                  ),
+                                ],
                         ),
                       ),
                     ),

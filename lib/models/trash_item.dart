@@ -157,6 +157,72 @@ class TrashContents {
   );
 }
 
+/// One photo in a device's trash, as `GET /api/v0/trash/photos` describes
+/// it: a trashed image, or an image inside a trashed folder (#4180).
+class TrashPhoto {
+  const TrashPhoto({
+    required this.trashName,
+    required this.path,
+    required this.name,
+    required this.originalPath,
+    required this.trashedAt,
+    required this.expiresAt,
+    this.deviceSerial = '',
+  });
+
+  /// With [path], addresses the photo in restore and delete requests.
+  final String trashName;
+
+  /// Relative to the trashed item; empty for a trashed photo itself.
+  final String path;
+  final String name;
+
+  /// Where a restore puts the photo back, relative to the device's files
+  /// directory. Empty when the Quark no longer knows.
+  final String originalPath;
+  final DateTime trashedAt;
+
+  /// When the Quark's hourly purge deletes it for good; the epoch when the
+  /// Quark sent none.
+  final DateTime expiresAt;
+
+  /// The device whose trash holds it; empty for the internal disk. Not in the
+  /// JSON — the listing is per device, so the caller stamps it.
+  final String deviceSerial;
+
+  /// What a restore or delete of this photo sends.
+  TrashRef get ref => TrashRef(trashName, path);
+
+  /// Where the Quark serves the photo's thumbnail from:
+  /// `.trash/<trashName>/<path>`.
+  String get trashPath =>
+      path.isEmpty ? '.trash/$trashName' : '.trash/$trashName/$path';
+
+  /// Whole days since it was trashed, zero for today. Never negative.
+  int daysSinceTrashed(DateTime now) {
+    final days = now.difference(trashedAt).inDays;
+    return days < 0 ? 0 : days;
+  }
+
+  /// Whole days until the purge, rounded up, or null when the Quark sent no
+  /// expiry.
+  int? daysLeft(DateTime now) =>
+      expiresAt.millisecondsSinceEpoch == 0 ? null : _daysLeft(expiresAt, now);
+
+  factory TrashPhoto.fromJson(
+    Map<String, dynamic> json, {
+    String deviceSerial = '',
+  }) => TrashPhoto(
+    trashName: json['trashName'] as String? ?? '',
+    path: json['path'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    originalPath: json['originalPath'] as String? ?? '',
+    trashedAt: _parseTime(json['trashedAt']),
+    expiresAt: _parseTime(json['expiresAt']),
+    deviceSerial: deviceSerial,
+  );
+}
+
 DateTime _parseTime(Object? value) =>
     DateTime.tryParse(value?.toString() ?? '') ??
     DateTime.fromMillisecondsSinceEpoch(0);

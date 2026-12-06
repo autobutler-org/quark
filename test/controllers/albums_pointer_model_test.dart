@@ -49,6 +49,19 @@ class _PointerQuark {
     searchDelay: Duration.zero,
     pendingDatesDelay: Duration.zero,
     bytesCache: PhotoBytesCache.instance,
+    getRecentPhotos:
+        ({
+          int offset = 0,
+          int limit = 50,
+          PhotoSortField sort = PhotoSortField.added,
+          PhotoSortOrder order = PhotoSortOrder.desc,
+          String? q,
+        }) async => wire.PaginatedPhotosResponse(
+          photos: const [],
+          total: 0,
+          offset: offset,
+          limit: limit,
+        ),
     getPhotos:
         ({
           int offset = 0,

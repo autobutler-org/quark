@@ -119,6 +119,11 @@ class SelectionOutcome {
 /// a time, and the total is the match count (#3523). An album's items and the
 /// device's photos are all on hand and are filtered here.
 ///
+/// Recently added ([showSmartAlbum], #4180) is the library narrowed to the
+/// photos added in the last [recentlyAddedDays] days, in the grid's own sort,
+/// paged like the library; its count shows in the sidebar. Recently deleted
+/// is the trash's, so it only marks the sidebar row here.
+///
 /// Service calls arrive as function parameters defaulting to the real static
 /// methods, so a test passes fakes without a mocking library.
 class PhotosController extends ChangeNotifier with SafeNotifier {
@@ -134,6 +139,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         })
         getPhotos =
         FilesService.getPhotos,
+    Future<wire.PaginatedPhotosResponse> Function({
+          int offset,
+          int limit,
+          PhotoSortField sort,
+          PhotoSortOrder order,
+          String? q,
+        })
+        getRecentPhotos =
+        PhotosController.recentPhotos,
     Future<List<AssetEntity>> Function() loadDeviceAssets =
         PhotosController.deviceAssets,
     String? Function() activeHost = PhotosController._appActiveHost,
@@ -239,6 +253,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     AlbumsCache? albumsCache,
     bool isWeb = kIsWeb,
   }) : _getPhotos = getPhotos,
+       _getRecentPhotos = getRecentPhotos,
        _loadDeviceAssets = loadDeviceAssets,
        _activeHost = activeHost,
        _listFavoriteKeys = listFavoriteKeys,
@@ -299,6 +314,21 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     listCache: PhotosListCache(),
     albumsCache: AlbumsCache(),
     getPhotos: DemoPhotosService.getPhotos,
+    // Every sample counts as recent; none of it asks a Quark.
+    getRecentPhotos:
+        ({
+          offset = 0,
+          limit = 50,
+          sort = PhotoSortField.added,
+          order = PhotoSortOrder.desc,
+          q,
+        }) => DemoPhotosService.getPhotos(
+          offset: offset,
+          limit: limit,
+          sort: sort,
+          order: order,
+          q: q,
+        ),
     activeHost: DemoPhotosService.activeHost,
     listFavoriteKeys: DemoPhotosService.listFavoriteKeys,
     toggleFavorite: DemoPhotosService.toggleFavorite,
@@ -331,6 +361,26 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// keeps more than this many on screen asks in steps of it.
   static const int maxListing = 200;
 
+  /// How far back Recently added reaches (#4180).
+  static const int recentlyAddedDays = 30;
+
+  /// One page of the photos added in the last [recentlyAddedDays] days, from
+  /// the photos list.
+  static Future<wire.PaginatedPhotosResponse> recentPhotos({
+    int offset = 0,
+    int limit = pageSize,
+    PhotoSortField sort = PhotoSortField.added,
+    PhotoSortOrder order = PhotoSortOrder.desc,
+    String? q,
+  }) => FilesService.getPhotos(
+    offset: offset,
+    limit: limit,
+    sort: sort,
+    order: order,
+    q: q,
+    addedWithinDays: recentlyAddedDays,
+  );
+
   /// How many device photos the first (and only) page fetches.
   static const int deviceAssetPageSize = 200;
 
@@ -351,6 +401,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     String? q,
   })
   _getPhotos;
+  final Future<wire.PaginatedPhotosResponse> Function({
+    int offset,
+    int limit,
+    PhotoSortField sort,
+    PhotoSortOrder order,
+    String? q,
+  })
+  _getRecentPhotos;
   final Future<List<AssetEntity>> Function() _loadDeviceAssets;
   final String? Function() _activeHost;
   final Future<Set<String>> Function() _listFavoriteKeys;
@@ -514,6 +572,19 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// as long as the page does, so a reload leaves it alone.
   bool _albumsSectionExpanded = true;
 
+  /// The smart album the sidebar has selected, or null for All photos or an
+  /// album (#4180).
+  SmartAlbum? _smartAlbum;
+
+  /// The Recently added pages loaded so far, in [_recentSort], and how many
+  /// the Quark counts in all. Loaded on every refresh, for the sidebar's
+  /// count, whatever the grid shows.
+  List<_Photo> _recent = const [];
+  (PhotoSortField, PhotoSortOrder)? _recentSort;
+  int _recentTotal = 0;
+  bool _recentLoaded = false;
+  Object? _recentError;
+
   /// The album the grid was asked to show, or null for the library.
   int? _albumId;
 
@@ -539,11 +610,25 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// The Quark's matches for a query: the pages loaded so far, in the order
   /// the photos list sent. They outlive a change of query until the new
   /// answer lands, narrowed here meanwhile, so typing never blanks the grid.
-  /// [total] is the match count. Null when no search has answered.
-  ({String query, List<_Photo> photos, int total})? _searchResults;
+  /// [recent] records whether the matches came from Recently added or the
+  /// whole library. [total] is the match count. Null when no search has
+  /// answered.
+  ({String query, bool recent, List<_Photo> photos, int total})? _searchResults;
   Object? _searchError;
   bool _searchPending = false;
   Timer? _searchTimer;
+
+  ({String query, bool recent, List<_Photo> photos, int total})?
+  get _matchedSearch {
+    final results = _searchResults;
+    if (_query.isEmpty ||
+        results == null ||
+        results.query != _query ||
+        results.recent != _showsRecent) {
+      return null;
+    }
+    return results;
+  }
 
   /// Bumped by every search and every change of query, so an answer for
   /// text the user has typed past cannot land.
@@ -592,12 +677,16 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// Whether the library grid is waiting on the Quark to read capture dates
   /// before it can head photos by when they were taken (#3356).
   bool get isOrganizingDates =>
-      _sortField == PhotoSortField.taken && _pendingDates > 0 && !_showsAlbum;
+      _sortField == PhotoSortField.taken &&
+      _pendingDates > 0 &&
+      !_showsAlbum &&
+      !_showsRecent &&
+      !_showsDeleted;
 
   /// Whether the account's photo folders setting leaves some folders out of
-  /// the library on screen (#4172). An album shows what it holds whatever
-  /// the setting, so it never says so.
-  bool get isFolderFiltered => _folderFilter && !_showsAlbum;
+  /// the library on screen (#4172). An album and Recently deleted show their
+  /// own items whatever the setting, so neither says so.
+  bool get isFolderFiltered => _folderFilter && !_showsAlbum && !_showsDeleted;
 
   /// How many tiles the grid shows, which the image viewer steps through: a
   /// folded stack is one (#4184). The category counts and [photoTotal]'s
@@ -611,11 +700,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// organizing dates the total is still the library's own.
   int get photoTotal {
     if (!hasMore) return photoCount;
-    final results = _searchResults;
-    final quarkTotal =
-        _query.isNotEmpty && results != null && results.query == _query
-        ? results.total
-        : _quarkTotal;
+    final matched = _matchedSearch;
+    if (_showsRecent) return matched?.total ?? _recentTotal;
+    final quarkTotal = matched?.total ?? _quarkTotal;
     // The web shows Quark photos whatever the category.
     return _category == PhotoCategory.all && !_isWeb
         ? quarkTotal + _matching(_mobile).length
@@ -627,9 +714,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
 
   /// Whether the category picker has anything to pick between. The web
   /// cannot see device photos, so it shows Quark photos only. The categories
-  /// filter the library, so they hide while an album shows and come back,
+  /// filter the library, so they hide while an album or a smart album shows
+  /// and come back,
   /// still on the category that was picked, with All photos.
-  bool get showsCategories => !_isWeb && !_showsAlbum;
+  bool get showsCategories => !_isWeb && !_showsAlbum && _smartAlbum == null;
 
   /// Every category with its count, for the category picker.
   List<PhotoCategoryEntry> get categories {
@@ -686,25 +774,29 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// word, or null.
   Object? get searchError => _showsQuarkMatches ? _searchError : null;
 
-  /// Whether the grid shows the Quark's answer to a search. An album and the
-  /// device's photos are filtered here, so neither waits on it nor fails
-  /// with it.
+  /// Whether the grid shows the Quark's answer to a search. An album,
+  /// Recently deleted and the device's photos do not wait on it or fail with
+  /// it; the library and Recently added both ask the Quark.
   bool get _showsQuarkMatches =>
-      !_showsAlbum && (_isWeb || _category != PhotoCategory.mobile);
+      !_showsAlbum &&
+      !_showsDeleted &&
+      (_showsRecent || _isWeb || _category != PhotoCategory.mobile);
 
   /// Whether another page of Quark photos exists and the grid shows them.
   /// A search has one while the pages loaded so far are fewer than its
   /// match count (#3523).
   bool get hasMore {
-    if (_showsAlbum) return false;
-    if (_category != PhotoCategory.quark && _category != PhotoCategory.all) {
+    if (_showsAlbum || _showsDeleted) return false;
+    if (!_showsRecent &&
+        _category != PhotoCategory.quark &&
+        _category != PhotoCategory.all) {
       return false;
     }
     if (_query.isNotEmpty) {
-      final results = _searchResults;
-      if (results == null || results.query != _query) return false;
-      return results.photos.length < results.total;
+      final results = _matchedSearch;
+      return results != null && results.photos.length < results.total;
     }
+    if (_showsRecent) return _recentLoaded && _recent.length < _recentTotal;
     return _quarkLoaded && _quark.length < _quarkTotal;
   }
 
@@ -718,6 +810,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// While an album is showing, it is whether its items never reached the
   /// Quark.
   bool get quarkUnreachable {
+    if (_showsRecent) {
+      final error = _recentError;
+      return error != null && isQuarkUnreachableError(error);
+    }
     if (!_showsAlbum) return _quarkUnreachable;
     final error = _albumError;
     return error != null && isQuarkUnreachableError(error);
@@ -821,6 +917,24 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// The id of the album the grid shows, or null for All photos.
   int? get selectedAlbumId => _showsAlbum ? _albumId : null;
 
+  /// The smart album selected, or null for All photos or an album (#4180).
+  SmartAlbum? get smartAlbum => _smartAlbum;
+
+  /// How many photos Recently added holds, for its sidebar row, or null
+  /// before the Quark has said.
+  int? get recentlyAddedCount => _recentLoaded ? _recentTotal : null;
+
+  /// Why Recently added could not be listed, for the page to word, while it
+  /// shows and has nothing to keep on screen; null otherwise. Unreachable is
+  /// [quarkUnreachable]'s.
+  Object? get recentError =>
+      _showsRecent && _recent.isEmpty && !quarkUnreachable
+      ? _recentError
+      : null;
+
+  bool get _showsRecent => _smartAlbum == SmartAlbum.recentlyAdded;
+  bool get _showsDeleted => _smartAlbum == SmartAlbum.recentlyDeleted;
+
   /// The album the grid shows, or null for All photos, or while the tree has
   /// yet to load.
   PhotoAlbum? get selectedAlbum {
@@ -892,6 +1006,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     final Future<_QuarkPage?> quark = noHost
         ? Future.value()
         : _loadedQuarkPhotos(sort, order);
+    final Future<_QuarkPage?> recent = noHost
+        ? Future.value()
+        : _loadedRecentPhotos(sort, order);
     final mobile = _isWeb ? Future.value(const <_Photo>[]) : _devicePhotos();
     final favorites = noHost
         ? Future<Set<String>?>.value()
@@ -916,6 +1033,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     }
 
     final quarkPage = await quark;
+    final recentPage = await recent;
     final mobilePhotos = await mobile;
     final favoriteKeys = await favorites;
     await albums;
@@ -945,6 +1063,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     } else if (error == null || _quark.isEmpty || _quarkSort != (sort, order)) {
       _putQuark(quarkPage, sort, order, cache: sameScope);
     }
+    _putRecent(recentPage, sort, order);
     // While the Quark is still reading capture dates, ask again so the grid
     // re-sections once they land (#3356). A Quark that did not answer is left
     // to the next refresh rather than asked on a timer.
@@ -1011,6 +1130,29 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     }
   }
 
+  /// Shows [page] as Recently added in [sort] and [order]. Photos already
+  /// showing in that order stay when the Quark could not be asked, the way
+  /// the library's do; null, for no host, clears it.
+  void _putRecent(_QuarkPage? page, PhotoSortField sort, PhotoSortOrder order) {
+    if (page == null) {
+      _recent = const [];
+      _recentSort = null;
+      _recentTotal = 0;
+      _recentLoaded = false;
+      _recentError = null;
+      return;
+    }
+    final error = page.error;
+    _recentError = error;
+    if (error != null && _recent.isNotEmpty && _recentSort == (sort, order)) {
+      return;
+    }
+    _recent = page.photos.map(_Photo.fromWire).toList(growable: false);
+    _recentSort = (sort, order);
+    _recentTotal = page.total;
+    _recentLoaded = error == null;
+  }
+
   /// Fetches the next page of Quark photos, if there is one and none is
   /// already in flight.
   ///
@@ -1018,14 +1160,16 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// loaded matches reach the match count (#3523). Album items are already
   /// on hand, so an open album does not page.
   Future<void> loadMoreQuarkPhotos() async {
-    if (_showsAlbum || _isLoadingMore || _noHostSelected) return;
-    final results = _searchResults;
-    final matched =
-        _query.isNotEmpty && results != null && results.query == _query
-        ? results
-        : null;
+    if (_showsAlbum || _showsDeleted || _isLoadingMore || _noHostSelected) {
+      return;
+    }
+    final recent = _showsRecent;
+    final matched = _matchedSearch;
     if (_query.isNotEmpty && matched == null) return;
-    if (matched == null && !_quarkLoaded) return;
+    if (matched == null) {
+      if (recent) return _loadMoreRecent();
+      if (!_quarkLoaded) return;
+    }
     final loaded = matched?.photos.length ?? _quark.length;
     final total = matched?.total ?? _quarkTotal;
     if (loaded >= total) return;
@@ -1036,21 +1180,38 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _isLoadingMore = true;
     notifyListeners();
     try {
-      final response = await _getPhotos(
-        offset: loaded,
-        limit: pageSize,
-        sort: _sortField,
-        order: _sortOrder,
-        q: matched != null ? query : null,
-      );
+      final response = matched != null && recent
+          ? await _getRecentPhotos(
+              offset: loaded,
+              limit: pageSize,
+              sort: _sortField,
+              order: _sortOrder,
+              q: query,
+            )
+          : await _getPhotos(
+              offset: loaded,
+              limit: pageSize,
+              sort: _sortField,
+              order: _sortOrder,
+              q: matched != null ? query : null,
+            );
       if (generation != _generation || isDisposed) return;
       final page = response.photos.map(_Photo.fromWire);
       if (matched != null) {
-        if (request != _searchRequest || _query != query) return;
+        if (request != _searchRequest ||
+            _query != query ||
+            _showsRecent != recent) {
+          return;
+        }
         final current = _searchResults;
-        if (current == null || current.query != query) return;
+        if (current == null ||
+            current.query != query ||
+            current.recent != recent) {
+          return;
+        }
         _searchResults = (
           query: query,
+          recent: recent,
           photos: [...current.photos, ...page],
           total: response.total,
         );
@@ -1067,25 +1228,83 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     }
   }
 
+  /// Fetches the next page of Recently added, the way [loadMoreQuarkPhotos]
+  /// does the library's.
+  Future<void> _loadMoreRecent() async {
+    if (!_recentLoaded || _recent.length >= _recentTotal) return;
+    final generation = _generation;
+    final sort = _sortField;
+    final order = _sortOrder;
+    _isLoadingMore = true;
+    notifyListeners();
+    try {
+      final response = await _getRecentPhotos(
+        offset: _recent.length,
+        limit: pageSize,
+        sort: sort,
+        order: order,
+      );
+      if (generation != _generation || isDisposed) return;
+      if (_recentSort != (sort, order)) return;
+      _recent = [..._recent, ...response.photos.map(_Photo.fromWire)];
+      _recentTotal = response.total;
+    } catch (e) {
+      debugPrint('[photos_controller.dart] Error loading more recent: $e');
+    } finally {
+      _isLoadingMore = false;
+      notifyListeners();
+    }
+  }
+
   /// Lists as many Quark photos in [sort] and [order] as the grid holds in
   /// them now, the first page when it holds none, at most [maxListing] per
   /// request.
   Future<_QuarkPage> _loadedQuarkPhotos(
     PhotoSortField sort,
     PhotoSortOrder order,
-  ) async {
-    final want = _quarkSort == (sort, order)
+  ) => _listPages(
+    want: _quarkSort == (sort, order)
         ? math.max(pageSize, _quark.length)
-        : pageSize;
+        : pageSize,
+    fetch: (offset, limit) =>
+        _getPhotos(offset: offset, limit: limit, sort: sort, order: order),
+  );
+
+  /// Lists Recently added the way [_loadedQuarkPhotos] lists the library: as
+  /// many as it holds in [sort] and [order] now, the first page otherwise.
+  Future<_QuarkPage> _loadedRecentPhotos(
+    PhotoSortField sort,
+    PhotoSortOrder order,
+  ) => _listPages(
+    want: _recentSort == (sort, order)
+        ? math.max(pageSize, _recent.length)
+        : pageSize,
+    fetch: (offset, limit) => _getRecentPhotos(
+      offset: offset,
+      limit: limit,
+      sort: sort,
+      order: order,
+    ),
+  );
+
+  /// Asks [fetch] for pages until it has [want] photos or the Quark has no
+  /// more, at most [maxListing] per request. A failure comes back as the
+  /// page's error rather than thrown.
+  Future<_QuarkPage> _listPages({
+    required int want,
+    required Future<wire.PaginatedPhotosResponse> Function(
+      int offset,
+      int limit,
+    )
+    fetch,
+  }) async {
     final photos = <wire.PhotoItem>[];
     try {
       wire.PaginatedPhotosResponse response;
       do {
-        response = await _getPhotos(
-          offset: photos.length,
-          limit: math.min(maxListing, want - photos.length),
-          sort: sort,
-          order: order,
+        response = await fetch(
+          photos.length,
+          math.min(maxListing, want - photos.length),
         );
         photos.addAll(response.photos);
       } while (response.photos.isNotEmpty &&
@@ -1164,7 +1383,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
 
   List<_Photo> _visible() {
     if (_showsAlbum) return _matching(_albumItems ?? const []);
-    final quark = _quarkMatches();
+    if (_showsRecent) return _quarkMatches(_recent);
+    final quark = _quarkMatches(_quark);
     if (_isWeb) return quark;
     final mobile = _matching(_mobile);
     return switch (_category) {
@@ -1241,11 +1461,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   }
 
   /// The Quark photos matching [_query]: the Quark's own answer once it has
-  /// one, and until then the matches among the last answer or, with none,
-  /// the pages loaded so far.
-  List<_Photo> _quarkMatches() {
+  /// one for the active scope (library or Recently added), and until then the
+  /// matches among the last answer for that scope or, with none, the pages
+  /// loaded so far.
+  List<_Photo> _quarkMatches(List<_Photo> fallback) {
     final results = _searchResults;
-    if (results == null) return _matching(_quark);
+    if (results == null || results.recent != _showsRecent) {
+      return _matching(fallback);
+    }
     return results.query == _query ? results.photos : _matching(results.photos);
   }
 
@@ -1255,6 +1478,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       ..._mobile,
       ...?_albumItems,
       ...?_searchResults?.photos,
+      ..._recent,
     ]) {
       if (photo.id == id) return photo;
     }
@@ -1282,9 +1506,22 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _searchRequest++;
     _searchTimer?.cancel();
     if (query.isEmpty) _searchResults = null;
-    _searchPending = query.isNotEmpty && _activeHost() != null;
+    _searchPending =
+        query.isNotEmpty && _activeHost() != null && !_showsDeleted;
     if (_searchPending) _searchTimer = Timer(_searchDelay, _search);
     notifyListeners();
+  }
+
+  /// Drops search results belonging to another scope (library vs Recently
+  /// added) and re-runs the search for the current scope when needed.
+  void _restartSearch() {
+    if (_query.isEmpty) return;
+    _searchError = null;
+    _searchRequest++;
+    _searchTimer?.cancel();
+    _searchResults = null;
+    _searchPending = _showsQuarkMatches && _activeHost() != null;
+    if (_searchPending) unawaited(_search());
   }
 
   /// Asks the photos list for the first page of photos matching [_query].
@@ -1295,19 +1532,29 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// [refresh]; with none to keep, [searchError] says why.
   Future<void> _search() async {
     final query = _query;
-    if (query.isEmpty || _activeHost() == null) return;
+    final recent = _showsRecent;
+    if (query.isEmpty || _activeHost() == null || _showsDeleted) return;
     final request = ++_searchRequest;
     try {
-      final response = await _getPhotos(
-        q: query,
-        offset: 0,
-        limit: pageSize,
-        sort: _sortField,
-        order: _sortOrder,
-      );
+      final response = recent
+          ? await _getRecentPhotos(
+              q: query,
+              offset: 0,
+              limit: pageSize,
+              sort: _sortField,
+              order: _sortOrder,
+            )
+          : await _getPhotos(
+              q: query,
+              offset: 0,
+              limit: pageSize,
+              sort: _sortField,
+              order: _sortOrder,
+            );
       if (request != _searchRequest || isDisposed) return;
       _searchResults = (
         query: query,
+        recent: recent,
         photos: response.photos.map(_Photo.fromWire).toList(growable: false),
         total: response.total,
       );
@@ -1315,7 +1562,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     } catch (e) {
       debugPrint('[photos_controller.dart] Error searching photos: $e');
       if (request != _searchRequest || isDisposed) return;
-      if (_searchResults?.query != query) {
+      if (_searchResults?.query != query || _searchResults?.recent != recent) {
         _searchResults = null;
         _searchError = e;
       }
@@ -1466,7 +1713,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     final showing = addingTo != null && addingTo.id == _albumId
         ? _albumItems
         : null;
-    if (addingTo != null) _albumId = null;
+    // Photos are picked for an album from All photos.
+    if (addingTo != null) {
+      _albumId = null;
+      _smartAlbum = null;
+    }
     _selectionMode = true;
     _addingToAlbum = addingTo;
     _albumMemberIds = {...?showing?.map((photo) => photo.id)};
@@ -1732,7 +1983,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// the last time the album was open show until the load answers. Selection
   /// is a library feature, so showing an album ends it.
   Future<void> showAlbum(int? id) async {
+    final wasRecent = _showsRecent;
     _pendingLink = null;
+    if (id != null) _smartAlbum = null;
     if (id == _albumId) return;
     _albumId = id;
     _albumItems = null;
@@ -1746,6 +1999,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       _addingToAlbum = null;
       _albumMemberIds = const {};
       _selectedIds.clear();
+    }
+    if (wasRecent != _showsRecent ||
+        (id == null && _query.isNotEmpty && _matchedSearch == null)) {
+      _restartSearch();
     }
     notifyListeners();
     await _loadAlbumItems();
@@ -1769,10 +2026,33 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       }
     }
     if (wanted == _pendingLink && _albumId == null) return;
+    if (wanted != null) _smartAlbum = null;
     _pendingLink = wanted;
     _albumId = null;
     _albumItems = null;
     _albumError = null;
+    notifyListeners();
+  }
+
+  /// Shows the smart album [smart] in place of the library or an album, or
+  /// leaves it for whatever the URL names for null (#4180). Like opening an
+  /// album, opening one ends a selection. It is not in the URL: the page
+  /// moves the URL to the library, and that leaves it showing.
+  void showSmartAlbum(SmartAlbum? smart) {
+    if (smart == _smartAlbum) return;
+    final wasRecent = _showsRecent;
+    _smartAlbum = smart;
+    if (smart != null) {
+      _albumId = null;
+      _pendingLink = null;
+      _albumItems = null;
+      _albumError = null;
+      _selectionMode = false;
+      _addingToAlbum = null;
+      _albumMemberIds = const {};
+      _selectedIds.clear();
+    }
+    if (wasRecent != _showsRecent) _restartSearch();
     notifyListeners();
   }
 
@@ -2085,6 +2365,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       ..._mobile,
       ...?_albumItems,
       ...?_searchResults?.photos,
+      ..._recent,
     ]) {
       if (_selectedIds.contains(photo.id)) {
         found.putIfAbsent(photo.id, () => photo);

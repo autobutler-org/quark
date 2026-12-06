@@ -2608,6 +2608,36 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'TrashedPhotoGrid',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      height: 420,
+      child: CustomScrollView(
+        slivers: [
+          TrashedPhotoGrid(
+            photos: [
+              for (var i = 0; i < 7; i++)
+                TrashedPhotoItem(
+                  id: 't$i',
+                  name: 'photo_$i.jpg',
+                  deletedDaysAgo: i * 3,
+                  daysLeft: i == 6 ? null : 30 - i * 3,
+                ),
+            ],
+            crossAxisCount: 4,
+            busyIds: const {'t2'},
+            emptyState: const Center(child: Text('Nothing deleted')),
+            thumbnailBuilder: (context, photo) =>
+                const ColoredBox(color: Color(0xFF7C8AA0)),
+            onRestore: (id) => log('TrashedPhotoGrid.onRestore($id)'),
+            onDeleteForever: (id) =>
+                log('TrashedPhotoGrid.onDeleteForever($id)'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoGrid',
     group: 'Photos',
     build: (context, log) => SizedBox(

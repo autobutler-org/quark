@@ -122,6 +122,10 @@ type ListPhotosParams struct {
 	// lists every folder; the backfill and the library export pass nil, so
 	// duplicates and exports still cover the whole drive.
 	Folders *FolderFilter
+	// AddedSince keeps only the photos added at or after it, by the same
+	// date the SortAdded order uses, for the Recently added view (#4180).
+	// Zero keeps every photo.
+	AddedSince time.Time
 }
 
 // ListPhotosResult is a page of photos plus the pagination metadata.
@@ -160,6 +164,17 @@ func ParseSort(raw string) string {
 		return raw
 	}
 	return SortAdded
+}
+
+// ParseAddedWithinDays reads the addedWithinDays query parameter into the
+// AddedSince that many days before now. Missing, unparseable or not positive
+// is the zero time, which keeps every photo.
+func ParseAddedWithinDays(raw string, now time.Time) time.Time {
+	days, err := strconv.Atoi(raw)
+	if err != nil || days <= 0 {
+		return time.Time{}
+	}
+	return now.AddDate(0, 0, -days)
 }
 
 // TakenDatesParams names where capture dates are stored.
@@ -296,7 +311,7 @@ func sortPhotos(photos []PhotoSummary, sortBy, order string) {
 // The library is every image and every video but a Live Photo's companion,
 // when IncludeVideos asks for them (#3428). The pictures a PowerPoint import copied into the folder beside its .qslide
 // are the presentation's, and are left out, and so is whatever Folders keeps out. Query narrows the page to photos whose file name contains that text, and
-// Total counts those matches.
+// Total counts those matches. AddedSince narrows it the same way to the photos added since then.
 //
 // With an Index the library is read from memory, so paging through the grid
 // no longer walks every device on every request (#2759); without one it is
@@ -372,7 +387,8 @@ func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary,
 			!params.Folders.Keeps(serial, fi.Path) ||
 			!params.Access.Check(serial, fi.Path, accessutil.Read).Readable ||
 			!params.Visibility.InCollection(params.Collection, serial, fi.Path) ||
-			!nameMatches(fi.Name, params.Query) {
+			!nameMatches(fi.Name, params.Query) ||
+			(!params.AddedSince.IsZero() && fi.ModTime.Before(params.AddedSince)) {
 			return
 		}
 		candidates = append(candidates, PhotoSummary{

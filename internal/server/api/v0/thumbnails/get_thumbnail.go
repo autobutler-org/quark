@@ -71,7 +71,11 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	if !access.Check(serial, relPath, accessutil.Read).Readable {
+	if storageutil.IsTrashPath(relPath) {
+		if resp := checkTrashThumbnailAccess(c, deps, access, serial, relPath, filePath); resp != nil {
+			return resp
+		}
+	} else if !access.Check(serial, relPath, accessutil.Read).Readable {
 		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
 	}
 	// The caller's own private photo is not there for them while their

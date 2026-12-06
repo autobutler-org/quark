@@ -7,16 +7,20 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/thumbnailutil"
 	"github.com/autobutler-org/quark/pkg/util/thumbversionutil"
+	"github.com/autobutler-org/quark/pkg/util/trashutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -261,4 +265,43 @@ func currentVersion(c *gin.Context, deps deputil.Dependencies, serial, relPath s
 		return "", err
 	}
 	return thumbversionutil.Version(srcModTime, rotation.Quarters), nil
+}
+
+// checkTrashThumbnailAccess authorizes a thumbnail under .trash/<trashName>
+// the same way the trash endpoints do: via CanSeeTrash on the trashed item's
+// sidecar, since a non-admin who trashed from their own or a shared folder has
+// no per-file path_access row on .trash/<trashName>.
+func checkTrashThumbnailAccess(
+	c *gin.Context,
+	deps deputil.Dependencies,
+	access accessutil.Access,
+	serial, relPath, filePath string,
+) *serverutil.Response {
+	clean := filepath.ToSlash(filepath.Clean(relPath))
+	after, ok := strings.CutPrefix(clean, storageutil.TrashPathPrefix+"/")
+	if !ok || after == "" {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
+	trashName, _, _ := strings.Cut(after, "/")
+	recorded, err := trashutil.ReadEntry(trashutil.ReadEntryParams{
+		Device: trashutil.Device{
+			Ctx:      c.Request.Context(),
+			Registry: deps.VFSRegistry(),
+			Serial:   serial,
+		},
+		TrashName: trashName,
+	})
+	if errors.Is(err, storageutil.ErrDeviceNotFound) ||
+		errors.Is(err, storageutil.ErrTrashItemNotFound) ||
+		errors.Is(err, storageutil.ErrInvalidTrashName) ||
+		errors.Is(err, trashutil.ErrNoTrash) {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if !access.CanSeeTrash(serial, trashName, recorded.Entry.OriginalPath, recorded.Entry.TrashedBy) {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
+	return nil
 }

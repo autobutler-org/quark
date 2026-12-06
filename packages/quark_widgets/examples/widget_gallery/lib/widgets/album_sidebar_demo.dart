@@ -3,7 +3,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// Holds the selection, expansion, sort and whether the whole section is
 /// folded, all of which [AlbumSidebar] refuses to hold, so
-/// tapping "All photos" or an album moves the highlight the way a page would.
+/// tapping "All photos", a smart album or an album moves the highlight the
+/// way a page would.
 /// The sort only moves the check: reordering is the caller's job.
 class AlbumSidebarDemo extends StatefulWidget {
   /// Creates the demo over [albums], reporting every callback through [log].
@@ -30,6 +31,7 @@ class AlbumSidebarDemo extends StatefulWidget {
 class _AlbumSidebarDemoState extends State<AlbumSidebarDemo> {
   final Set<int> _expanded = {3};
   int? _selected;
+  SmartAlbum? _smart;
   AlbumSort _sort = AlbumSort.nameAsc;
   bool _sectionExpanded = true;
 
@@ -42,11 +44,30 @@ class _AlbumSidebarDemoState extends State<AlbumSidebarDemo> {
       shrinkWrap: widget.shrinkWrap,
       onAllPhotosSelected: () {
         widget.log('AlbumSidebar.onAllPhotosSelected');
-        setState(() => _selected = null);
+        setState(() {
+          _selected = null;
+          _smart = null;
+        });
+      },
+      smartAlbums: SmartAlbum.values,
+      smartAlbumCounts: const {
+        SmartAlbum.recentlyAdded: 42,
+        SmartAlbum.recentlyDeleted: 3,
+      },
+      selectedSmartAlbum: _smart,
+      onSmartAlbumSelected: (smart) {
+        widget.log('AlbumSidebar.onSmartAlbumSelected(${smart.id})');
+        setState(() {
+          _selected = null;
+          _smart = smart;
+        });
       },
       onAlbumSelected: (a) {
         widget.log('AlbumSidebar.onAlbumSelected(${a.name})');
-        setState(() => _selected = a.id);
+        setState(() {
+          _selected = a.id;
+          _smart = null;
+        });
       },
       onToggleExpanded: (id) {
         widget.log('AlbumSidebar.onToggleExpanded($id)');
