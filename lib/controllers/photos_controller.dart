@@ -448,6 +448,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// [_datesTimer] to relist the photos, and each relist that sees it drop
   /// sets it again (#3365).
   int _pendingDates = 0;
+  bool _folderFilter = false;
   Timer? _datesTimer;
   bool _quarkLoaded = false;
   bool _isLoadingMore = false;
@@ -592,6 +593,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// before it can head photos by when they were taken (#3356).
   bool get isOrganizingDates =>
       _sortField == PhotoSortField.taken && _pendingDates > 0 && !_showsAlbum;
+
+  /// Whether the account's photo folders setting leaves some folders out of
+  /// the library on screen (#4172). An album shows what it holds whatever
+  /// the setting, so it never says so.
+  bool get isFolderFiltered => _folderFilter && !_showsAlbum;
 
   /// How many tiles the grid shows, which the image viewer steps through: a
   /// folded stack is one (#4184). The category counts and [photoTotal]'s
@@ -933,6 +939,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       _quark = const [];
       _quarkTotal = 0;
       _pendingDates = 0;
+      _folderFilter = false;
       _quarkLoaded = false;
       _quarkUnreachable = false;
     } else if (error == null || _quark.isEmpty || _quarkSort != (sort, order)) {
@@ -990,6 +997,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _quarkSort = (sort, order);
     _quarkTotal = page.total;
     _pendingDates = page.pendingDates;
+    _folderFilter = page.folderFilter;
     _quarkLoaded = true;
     _quarkUnreachable = error != null && isQuarkUnreachableError(error);
     if (error == null && cache) {
@@ -1086,6 +1094,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         photos: photos,
         total: response.total,
         pendingDates: response.pendingDates,
+        folderFilter: response.folderFilter,
         error: null,
       );
     } catch (e) {
@@ -1094,6 +1103,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         photos: const <wire.PhotoItem>[],
         total: 0,
         pendingDates: 0,
+        folderFilter: false,
         error: e,
       );
     }
@@ -2474,6 +2484,7 @@ typedef _QuarkPage = ({
   List<wire.PhotoItem> photos,
   int total,
   int pendingDates,
+  bool folderFilter,
   Object? error,
 });
 

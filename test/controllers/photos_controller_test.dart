@@ -141,6 +141,7 @@ class _FakeQuark {
 
   /// How many photos the Quark says it has still to date (#3356).
   int pendingDates = 0;
+  bool folderFilter = false;
 
   /// The storage device the Quark reports photo i on.
   String Function(int i) serialOf = (_) => 'sd1';
@@ -264,6 +265,7 @@ class _FakeQuark {
             offset: start,
             limit: limit,
             pendingDates: pendingDates,
+            folderFilter: folderFilter,
           );
         },
     loadDeviceAssets: () async => [
@@ -1514,6 +1516,22 @@ void main() {
         'July 2022',
       ]);
     });
+
+    test(
+      'says when the photo folders setting leaves folders out (#4172)',
+      () async {
+        final quark = _FakeQuark(total: 1);
+        final controller = quark.controller();
+        addTearDown(controller.dispose);
+
+        await controller.refresh();
+        expect(controller.isFolderFiltered, isFalse);
+
+        quark.folderFilter = true;
+        await controller.refresh();
+        expect(controller.isFolderFiltered, isTrue);
+      },
+    );
 
     test('pending dates do not hold back the added sort', () async {
       final quark = _FakeQuark(total: 1)
