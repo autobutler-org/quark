@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/phone_backup.dart';
@@ -12,9 +13,10 @@ import 'package:quark/widgets/settings/phone_free_up_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Phone backup section of Settings (#4162): the switch, the storage
-/// device, the phone's name and Wi-Fi only, on iOS Only while charging with
-/// a note on when iPhone runs backup in the background (#4164), and the row
-/// that frees up space on the phone (#4168).
+/// device, the phone's name and Wi-Fi only, where backup runs in the
+/// background (iOS #4164, Android #4165) Only while charging with a note on
+/// when the phone runs it, and the row that frees up space on the phone
+/// (#4168).
 ///
 /// App-coupled: it reads and drives [PhoneBackupController], opens the
 /// **Upload to device** sheet, and words a failure with [Errors]. Shown on
@@ -212,7 +214,11 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                     flush: true,
                     onChanged: _controller.setChargingOnly,
                   ),
-                  const Text(PhoneBackupText.backgroundNote),
+                  Text(
+                    defaultTargetPlatform == TargetPlatform.android
+                        ? PhoneBackupText.backgroundNoteAndroid
+                        : PhoneBackupText.backgroundNote,
+                  ),
                 ],
                 SettingsRow(
                   key: const ValueKey('settings_phone_backup_free_up'),

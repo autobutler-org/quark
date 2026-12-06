@@ -7,10 +7,11 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/utils/emulator_loopback.dart';
 
-/// What woke the app to back up in the background (#4164).
+/// What woke the app to back up in the background (#4164, #4165).
 enum PhoneBackupWake {
-  /// A long background task, which iOS starts when the phone is idle, and
-  /// only on power when Only while charging is on.
+  /// A long background task: on iOS one the phone starts when it is idle,
+  /// and only on power when Only while charging is on; on Android every
+  /// WorkManager wake, hourly or after a new photo.
   processing,
 
   /// A short app refresh, about 30 seconds, for the newest photos.
@@ -41,14 +42,19 @@ class PhoneBackupHandOffResult {
   final String body;
 }
 
-/// The phone's background work, as phone backup uses it (#4164): the
-/// triggers that wake a run while the app is closed, and the uploader that
-/// keeps sending a large file after the app is suspended.
+/// The phone's background work, as phone backup uses it: the triggers that
+/// wake a run while the app is closed (iOS #4164, Android #4165), the
+/// notification a long Android run shows, and on iOS the uploader that keeps
+/// sending a large file after the app is suspended.
 ///
-/// iOS only. Everywhere else [isAvailable] is false and nothing wakes.
+/// Everywhere but iOS and Android [isAvailable] is false and nothing wakes.
 abstract class PhoneBackupBackground {
   /// Whether this phone runs backup in the background at all.
   bool get isAvailable;
+
+  /// Whether this phone has a background uploader to [handOff] to. Only iOS
+  /// does; Android keeps a long run alive as a foreground service instead.
+  bool get canHandOff;
 
   /// Answers each wake with [onWake], which completes with whether the run
   /// got through, and asks the run to wrap up with [onStop] when the phone
@@ -59,8 +65,27 @@ abstract class PhoneBackupBackground {
   });
 
   /// Asks the phone for the next wakes, or cancels them when [enabled] is
-  /// false. [chargingOnly] makes the long task wait for power.
-  Future<void> schedule({required bool enabled, required bool chargingOnly});
+  /// false. [chargingOnly] makes the long task wait for power. [wifiOnly]
+  /// makes Android's wakes wait for an unmetered network; iOS leaves that to
+  /// the run.
+  Future<void> schedule({
+    required bool enabled,
+    required bool chargingOnly,
+    required bool wifiOnly,
+  });
+
+  /// Tells the phone how a background run is going: the notification's
+  /// [title] and [text], and whether the run is long enough to need a
+  /// foreground service, as Android wants of long work. Nothing on iOS.
+  Future<void> progress({
+    required String title,
+    required String text,
+    required bool foreground,
+  });
+
+  /// Asks to post notifications, which Android 13 and later want before a
+  /// long background run can show its progress. Nothing on iOS.
+  Future<void> requestNotifications();
 
   /// Gives the background uploader the bytes of the file at [path] from
   /// [offset] to [total], for upload session [sessionId]. Answers false when
@@ -85,7 +110,8 @@ abstract class PhoneBackupBackground {
 }
 
 /// [PhoneBackupBackground] over the `org.autobutler.quark/phone_backup`
-/// channel, which `PhoneBackupBackground.swift` answers.
+/// channel, which `PhoneBackupBackground.swift` and `PhoneBackupBackground.kt`
+/// answer.
 class PhoneBackupBackgroundChannel implements PhoneBackupBackground {
   /// Creates the bridge over [channel].
   const PhoneBackupBackgroundChannel([
@@ -94,9 +120,14 @@ class PhoneBackupBackgroundChannel implements PhoneBackupBackground {
 
   final MethodChannel _channel;
 
+  static bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
   @override
-  bool get isAvailable =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  bool get isAvailable => canHandOff || _isAndroid;
+
+  @override
+  bool get canHandOff => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   void listen({
@@ -124,12 +155,34 @@ class PhoneBackupBackgroundChannel implements PhoneBackupBackground {
   Future<void> schedule({
     required bool enabled,
     required bool chargingOnly,
+    required bool wifiOnly,
   }) async {
     if (!isAvailable) return;
     await _invoke<void>('schedule', {
       'enabled': enabled,
       'chargingOnly': chargingOnly,
+      'wifiOnly': wifiOnly,
     });
+  }
+
+  @override
+  Future<void> progress({
+    required String title,
+    required String text,
+    required bool foreground,
+  }) async {
+    if (!_isAndroid) return;
+    await _invoke<void>('progress', {
+      'title': title,
+      'text': text,
+      'foreground': foreground,
+    });
+  }
+
+  @override
+  Future<void> requestNotifications() async {
+    if (!_isAndroid) return;
+    await _invoke<void>('requestNotifications');
   }
 
   @override
@@ -142,7 +195,7 @@ class PhoneBackupBackgroundChannel implements PhoneBackupBackground {
     required bool wifiOnly,
     required Map<String, dynamic> tag,
   }) async {
-    if (!isAvailable) return false;
+    if (!canHandOff) return false;
     final request = ResumableUploadService.instance.chunkRequest(
       sessionId: sessionId,
       start: offset,
@@ -172,7 +225,7 @@ class PhoneBackupBackgroundChannel implements PhoneBackupBackground {
   @override
   Future<({Set<String> inFlight, List<PhoneBackupHandOffResult> finished})>
   takeHandOffs() async {
-    final answer = isAvailable
+    final answer = canHandOff
         ? await _invoke<Map<Object?, Object?>>('takeHandOffs')
         : null;
     final inFlight = answer?['inFlight'];

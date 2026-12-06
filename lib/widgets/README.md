@@ -239,7 +239,8 @@ lib/widgets/
                                 listens to KeptAlbumsController
     phone_backup_section.dart   the General tab's Phone backup section
                                 (#4162): the switch, storage device, phone
-                                name and Wi-Fi only; drives
+                                name, Wi-Fi only, and Only while charging
+                                where it runs closed (#4164, #4165); drives
                                 PhoneBackupController, opens the Upload to
                                 device sheet and PhoneFreeUpDialog, words
                                 errors with Errors

@@ -867,7 +867,7 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
 
 - At most two files upload at a time. Each is sent with its SHA-256 and counts as backed up only once the Quark
   has verified it; a file that fails that check is sent once more and then counted as not backed up.
-- On Android, backup runs only while the app is open. On iOS it also runs while Quark is closed (JN-PH-036).
+- Backup also runs while Quark is closed: on iOS (JN-PH-036) and on Android (JN-PH-037).
 - The uploads are listed under **Jobs** (System) like any other, and canceling one there leaves that file not
   backed up until the next run.
 - With the chosen drive unplugged or not enabled, nothing is uploaded and the line says "Phone backup is waiting
@@ -1146,3 +1146,38 @@ uploaded as it came off the camera.
 - A RAW with no preview the Quark can find still goes to `dcraw`, then `exiftool`, when one is installed. Without
   either it has no thumbnail, and the library index lists it as a RAW photo this Quark can't convert (JN-PH-022).
 - A RAW inside an archive still has no thumbnail and downloads as it is (#1851).
+
+### JN-PH-037: Back up this Android phone while Quark is closed
+
+**Preconditions:** JN-PH-032 on an Android phone, with notifications allowed when the phone asked on turning backup
+on.
+
+**Steps:**
+
+1. Close Quark, or switch to another app.
+2. Take a photo with the phone's camera app and wait a few minutes on Wi-Fi.
+3. Open Quark and navigate to `/photos`.
+4. With Quark closed again, add a few hundred photos to the phone, for example by copying them from a computer.
+5. In Settings > Phone backup, turn on **Only while charging**, unplug the phone, and repeat step 2.
+
+**Expected result:**
+
+- After step 2 the new photo is on the Quark in the backup folder (JN-PH-032) without Quark being opened. It is
+  the same backup: the same folders, the same check of each file's SHA-256, and nothing deleted. Android also wakes
+  a run about every hour.
+- Step 3 shows "Backed up just now", or carries on from where the background run stopped. Nothing is sent twice.
+- During step 4 a notification says "Backing up 120 of 3,400 to your Quark" and counts up. Tapping it opens Quark.
+  It goes away when the run ends.
+- Step 5: nothing runs in the background until the phone is plugged in again. Opening Quark still backs up right
+  away.
+- **Wi-Fi only** holds in the background too: Android waits for an unmetered network, and on mobile data nothing is
+  sent.
+
+**Notes:**
+
+- Android decides when a run actually starts and may delay it to save battery. A run Android stops early is picked
+  up by the next one.
+- A wake while Quark is open but in the background runs in the app itself. Opening Quark during a background run
+  ends the background one before its next file.
+- A background run reaches the Quark only at its saved home address. Away from home it waits for the next run.
+- Turning backup off, or signing out, cancels the background runs.

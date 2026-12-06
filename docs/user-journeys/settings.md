@@ -857,9 +857,13 @@ installed service (`sudo quark install`), or in a container with a restart polic
 - **Phone name** starts as the phone's model and names the folder under `Phone backup`. A name loses `/` and `\`,
   and an empty one is put back as it was.
 - **Wi-Fi only** is on by default. Turning it off starts a run if one was waiting for Wi-Fi.
-- On an iPhone only, **Only while charging** sits under **Wi-Fi only** and is off by default. Below it the section
-  says "iPhone decides when background backup runs, usually while charging on Wi-Fi. Opening Quark always backs up
-  right away." Turned on, step 6 keeps background runs to when the phone is plugged in (JN-PH-036).
+- On an iPhone or an Android phone, **Only while charging** sits under **Wi-Fi only** and is off by default. Below
+  it an iPhone says "iPhone decides when background backup runs, usually while charging on Wi-Fi. Opening Quark
+  always backs up right away." and an Android phone says "With Quark closed, backup runs about every hour and soon
+  after you take a photo, when Android allows. Opening Quark always backs up right away." Turned on, step 6 keeps
+  background runs to when the phone is plugged in (JN-PH-036, JN-PH-037).
+- On Android 13 and later, turning backup on also asks to allow notifications, which a long run with Quark closed
+  uses to show its progress (JN-PH-037).
 - **Free up space on this phone** opens the dialog of JN-PH-040.
 - If the storage devices cannot be listed, nothing changes and a message says so.
 
