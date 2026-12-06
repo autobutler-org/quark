@@ -3,14 +3,16 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The menu a user album opens from its `more_vert` button, a long press, or
-/// a right-click: rename, new sub-album, export, keep on this phone, delete.
+/// a right-click: rename, new sub-album, export, restore to this phone, keep
+/// on this phone, delete.
 /// It opens at the pointer, the way every item's menu does (#2267).
 ///
 /// The menu closes before an entry fires, so the next dialog opens over the
 /// page rather than over the menu.
 ///
 /// Key prefixes: `album_action_rename`, `album_action_new_sub_album`,
-/// `album_action_export`, `album_action_keep_on_phone` and
+/// `album_action_export`, `album_action_restore_to_phone`,
+/// `album_action_keep_on_phone` and
 /// `album_action_delete` on the entries.
 @immutable
 class AlbumActionsMenu {
@@ -20,6 +22,7 @@ class AlbumActionsMenu {
     required this.onCreateSubAlbum,
     required this.onDelete,
     this.onExport,
+    this.onRestoreToPhone,
     this.onKeepOnPhone,
     this.isKeptOnPhone = false,
   });
@@ -36,6 +39,10 @@ class AlbumActionsMenu {
   /// Exports the album as copied files (#3501). Null leaves Export out.
   final VoidCallback? onExport;
 
+  /// Saves every photo in the album into the phone's photo library (#4167).
+  /// Null leaves the entry out, as on the web.
+  final VoidCallback? onRestoreToPhone;
+
   /// Keeps the album on this phone for offline viewing, or stops keeping it
   /// when [isKeptOnPhone] (#4222). Null leaves the entry out, as on the web.
   final VoidCallback? onKeepOnPhone;
@@ -47,6 +54,7 @@ class AlbumActionsMenu {
   /// Opens the menu at [globalPosition].
   Future<void> showAt(BuildContext context, Offset globalPosition) {
     final onExport = this.onExport;
+    final onRestoreToPhone = this.onRestoreToPhone;
     final onKeepOnPhone = this.onKeepOnPhone;
     return showQuarkMenu(
       context,
@@ -70,6 +78,13 @@ class AlbumActionsMenu {
             label: 'Export…',
             icon: QuarkIcons.download_outlined,
             onSelected: onExport,
+          ),
+        if (onRestoreToPhone != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_action_restore_to_phone'),
+            label: 'Restore to this phone',
+            icon: QuarkIcons.smartphone,
+            onSelected: onRestoreToPhone,
           ),
         if (onKeepOnPhone != null)
           QuarkMenuEntry(

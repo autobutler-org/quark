@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
+import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/pages/image_viewer_page.dart';
@@ -48,6 +49,7 @@ import 'package:quark/widgets/photos/photos_bar_bottom.dart';
 import 'package:quark/widgets/photos/photos_empty_state.dart';
 import 'package:quark/widgets/photos/photos_search_bar.dart';
 import 'package:quark/widgets/photos/remove_from_album_dialog.dart';
+import 'package:quark/widgets/photos/save_to_phone/save_to_phone_dialog.dart';
 import 'package:quark/widgets/upload_drop_zone.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -507,6 +509,25 @@ class PhotosPageState extends State<PhotosPage>
     (photos) => 'download $photos',
   );
 
+  /// Puts the selected Quark photos into the phone's photo library
+  /// (#4167), then leaves selection.
+  Future<void> _saveSelectionToPhone() async {
+    final items = _controller.selectedSaveToPhoneItems();
+    await SaveToPhoneDialog.show(
+      context,
+      title: 'Save to phone',
+      items: () async => items,
+    );
+    if (mounted) _controller.exitSelectionMode();
+  }
+
+  /// Puts every photo in [album] into the phone's photo library (#4167).
+  Future<void> _restoreAlbumToPhone(AlbumItem album) => SaveToPhoneDialog.show(
+    context,
+    title: 'Restore to this phone',
+    items: () => SaveToPhoneController.albumItems(album.id),
+  );
+
   Future<void> _copySelection() async {
     final outcome = await _controller.copySelected();
     if (!mounted) return;
@@ -851,6 +872,9 @@ class PhotosPageState extends State<PhotosPage>
       onRename: () => _renameAlbum(album),
       onCreateSubAlbum: () => _createAlbum(parentId: album.id),
       onExport: () => _exportPhotos(albumId: album.id),
+      onRestoreToPhone: _demo || !SaveToPhoneController.isAvailable
+          ? null
+          : () => _restoreAlbumToPhone(album),
       onDelete: () => _deleteAlbum(album),
       // The web leaves caching to the browser, and Demo mode's albums are
       // not on a Quark.
@@ -1097,6 +1121,9 @@ class PhotosPageState extends State<PhotosPage>
                       allFavorites: c.selectionAllFavorites,
                       onFavorite: showingFavorites ? null : _favoriteSelection,
                       onDownload: _demo ? null : _downloadSelection,
+                      onSaveToPhone: _demo || !SaveToPhoneController.isAvailable
+                          ? null
+                          : _saveSelectionToPhone,
                       // The share sheet takes one path.
                       onShare: _demo || selectedIds.length != 1
                           ? null

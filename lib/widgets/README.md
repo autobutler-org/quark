@@ -459,7 +459,9 @@ the package `UploadTargetPicker`. Selecting wears the package
 `photos/export/` is the export dialog (#3501): `ExportPhotosController` in
 `lib/controllers/` makes the calls, and the dialog's views are app-side because
 they read that controller and `Errors`; its folder step wraps the package
-`QuarkFolderPicker`.
+`QuarkFolderPicker`. `photos/save_to_phone/` is the Save to phone and Restore
+to this phone dialog (#4167), over `SaveToPhoneController`; it is app-side for
+the same reason, and its progress row is the package `QuarkProgressRow`.
 
 Settings is split into tabs (#2350), one widget each under `settings/`:
 `settings_general_tab.dart` (which also carries the left-handed switch, #1812), `settings_account_tab.dart`,

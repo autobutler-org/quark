@@ -5,6 +5,16 @@ abstract final class PhoneBackupConfig {
   /// The folder in the account's home that every phone's backup sits under.
   static const String folderName = 'Phone backup';
 
+  /// Whether [path] is a home's phone backup folder or a folder inside it,
+  /// `users/<name>/Phone backup/...` on any drive: where Files offers
+  /// Restore to this phone (#4167).
+  static bool isBackupFolder(String path) {
+    final segments = path.split('/').where((s) => s.isNotEmpty).toList();
+    return segments.length >= 3 &&
+        segments[0] == 'users' &&
+        segments[2] == folderName;
+  }
+
   /// The folder a phone with no name and no known model backs up to.
   static const String fallbackPhoneName = 'Phone';
 
