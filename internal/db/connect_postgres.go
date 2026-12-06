@@ -182,17 +182,34 @@ func migratePostgres(config pgx.ConnConfig) (err error) {
 
 	upErr := m.Up()
 	var dirty migrate.ErrDirty
+	var unresolved error
+	if errors.As(upErr, &dirty) && dirty.Version >= 0 {
+		repaired, repairErr := repairDirtySchema(sqlDB, source, uint(dirty.Version))
+		unresolved = repairErr
+		switch {
+		case repairErr != nil && !errors.Is(repairErr, errDirtyLeft):
+			return repairErr
+		case repaired:
+			upErr = m.Up()
+		}
+	}
 	switch {
 	case upErr == nil, errors.Is(upErr, migrate.ErrNoChange):
 		return nil
 	case errors.As(upErr, &dirty):
-		return fmt.Errorf(
+		refusal := fmt.Errorf(
 			"the PostgreSQL database %q at %s is marked dirty at migration %d: an earlier start failed partway "+
 				"through it. Nothing was changed, and Quark never resets a PostgreSQL database on its own. "+
 				"Restore the database from a backup, or compare its schema with "+
 				"internal/db/migrations_postgres, finish or undo migration %d by hand, and set "+
 				"schema_migrations to the version that is fully applied with dirty = false",
 			config.Database, target, dirty.Version, dirty.Version)
+		var left *errDirtyUnresolved
+		if errors.As(unresolved, &left) && left.Probe != nil {
+			return fmt.Errorf("%w\n\nReplaying migration %d to see whether it had already been applied failed with:\n\n    %v",
+				refusal, dirty.Version, left.Probe)
+		}
+		return refusal
 	case errors.Is(upErr, fs.ErrNotExist):
 		version, _, _ := m.Version()
 		return fmt.Errorf(
