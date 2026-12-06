@@ -4,12 +4,14 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/markdown_viewer/markdown_viewer_diagram.dart';
 import 'package:quark/widgets/markdown_viewer/markdown_viewer_image.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Markdown viewer's rendered surface: the disconnected state when the
 /// Quark cannot be reached, otherwise a [QuarkMarkdownView] fed from
-/// [controller], with images drawn by [MarkdownViewerImage].
+/// [controller], with images drawn by [MarkdownViewerImage] and
+/// ```` ```mermaid ```` blocks by [MarkdownViewerDiagram].
 class MarkdownViewerBody extends StatelessWidget {
   /// The rendered view's state; the caller rebuilds this widget when it
   /// changes.
@@ -48,6 +50,10 @@ class MarkdownViewerBody extends StatelessWidget {
         remoteAllowed: controller.allowedRemoteImages.contains(src),
         onAllowRemote: () => controller.allowRemoteImage(src),
       ),
+      codeBlockBuilder: (context, language, code, fallback) =>
+          language == 'mermaid'
+          ? MarkdownViewerDiagram(source: code, fallback: fallback)
+          : fallback,
       statusLabel: controller.isTruncated && total != null
           ? 'Showing the first '
                 '${StorageDevice.formatBytes(controller.loadedBytes)} of '

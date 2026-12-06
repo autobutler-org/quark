@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<!--
+  The Markdown viewer's diagram page (#4523): draws one Mermaid diagram with
+  the mermaid.min.js beside it, which `make generate/frontend/mermaid` pins.
+
+  The app asks with one JSON request, {source, dark, fontFamily,
+  themeVariables}: on web in the URL's fragment, to an iframe sandboxed to
+  scripts alone; in the iOS and Android apps by calling quarkRender() once the
+  page has loaded. The page answers {"height": <px>} once the diagram is drawn
+  and whenever its height changes, or {"error": true} when it cannot be drawn:
+  through the QuarkMermaid channel in the apps, to the parent window on web.
+
+  Mermaid runs with securityLevel "strict": no click handlers, no HTML labels,
+  and the SVG is sanitized before it is shown. The policy below keeps the page
+  from reaching anything: no fetch, no remote image, no frame, no form.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="connect-src 'none'; img-src data:; media-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        overflow: hidden;
+      }
+      #diagram {
+        display: flex;
+        justify-content: center;
+      }
+      #diagram svg {
+        max-width: 100%;
+        height: auto;
+      }
+    </style>
+    <script src="mermaid.min.js"></script>
+  </head>
+  <body>
+    <div id="diagram"></div>
+    <script>
+      (function () {
+        var out = document.getElementById("diagram");
+        var lastHeight = -1;
+
+        function post(message) {
+          var text = JSON.stringify(message);
+          if (window.QuarkMermaid) {
+            window.QuarkMermaid.postMessage(text);
+          } else if (window.parent !== window) {
+            window.parent.postMessage(text, "*");
+          }
+        }
+
+        function report() {
+          var height = Math.ceil(out.getBoundingClientRect().height);
+          if (height !== lastHeight) {
+            lastHeight = height;
+            post({ height: height });
+          }
+        }
+
+        window.quarkRender = async function (request) {
+          try {
+            mermaid.initialize({
+              startOnLoad: false,
+              securityLevel: "strict",
+              suppressErrorRendering: true,
+              theme: "base",
+              darkMode: request.dark,
+              fontFamily: request.fontFamily,
+              themeVariables: request.themeVariables,
+            });
+            var result = await mermaid.render("quark-diagram", request.source);
+            out.innerHTML = result.svg;
+            new ResizeObserver(report).observe(out);
+            report();
+          } catch (e) {
+            post({ error: true });
+          }
+        };
+
+        if (location.hash.length > 1) {
+          try {
+            window.quarkRender(
+              JSON.parse(decodeURIComponent(location.hash.slice(1))),
+            );
+          } catch (e) {
+            post({ error: true });
+          }
+        }
+      })();
+    </script>
+  </body>
+</html>

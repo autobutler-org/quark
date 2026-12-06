@@ -212,6 +212,44 @@ void main() {
     expect(_runs(tester, 'final y = 2;'), hasLength(1));
   });
 
+  testWidgets('hands every code block to codeBlockBuilder', (tester) async {
+    final built = <(String, String)>[];
+    await pumpAt(
+      tester,
+      QuarkMarkdownView(
+        document: QuarkMarkdownDocument.parse(
+          '```Mermaid\ngraph TD\n  A --> B\n```\n\n'
+          '```dart\nfinal x = 1;\n```\n\n'
+          '    indented\n\n'
+          '- Item\n\n'
+          '  ```mermaid\n  pie\n  ```\n\n'
+          '> [!NOTE]\n> ```mermaid\n> flowchart LR\n> ```',
+        ),
+        codeBlockBuilder: (context, language, code, fallback) {
+          built.add((language, code));
+          return language == 'mermaid' ? Text('diagram:$code') : fallback;
+        },
+      ),
+      size: const Size(800, 2000),
+    );
+    expect(tester.takeException(), isNull);
+    expect(built, [
+      ('mermaid', 'graph TD\n  A --> B'),
+      ('dart', 'final x = 1;'),
+      ('', 'indented'),
+      ('mermaid', 'pie'),
+      ('mermaid', 'flowchart LR'),
+    ]);
+    // The builder's own widget replaces the block; the fallback is the
+    // view's highlighted code.
+    expect(find.text('diagram:graph TD\n  A --> B'), findsOneWidget);
+    expect(find.text('diagram:pie'), findsOneWidget);
+    expect(find.text('diagram:flowchart LR'), findsOneWidget);
+    expect(_runs(tester, 'final x = 1;').first.text, 'final');
+    expect(find.text('graph TD\n  A --> B', findRichText: true), findsNothing);
+    expect(_allText(tester), contains('indented'));
+  });
+
   testWidgets('shows raw HTML as text', (tester) async {
     await pumpAt(
       tester,

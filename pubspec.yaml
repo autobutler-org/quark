@@ -108,6 +108,8 @@ dependencies:
   media_kit_libs_linux: ^1.2.1
   # Reads a video's frame for its upload thumbnail on Linux (#3421).
   media_kit: ^1.2.6
+  # Draws Mermaid diagrams in the Markdown viewer on iOS and Android (#4523).
+  webview_flutter: ^4.14.1
 
 # desktop_drop pinned to upstream's merge commit of MixinNetwork/flutter-plugins#503
 # (the #1831 fix): upstream's web handler called webkitGetAsEntry()! on every
@@ -147,4 +149,6 @@ flutter:
 
   assets:
     - assets/sbom_flutter.json
+    # mermaid.min.js and the page that draws with it (#4523).
+    - assets/mermaid/
     - assets/demo/

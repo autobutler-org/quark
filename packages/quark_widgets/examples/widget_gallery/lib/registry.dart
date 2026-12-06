@@ -1689,6 +1689,28 @@ final List<GalleryEntry> registry = [
             },
           ),
         ),
+        const Text('Code blocks from the caller: a mermaid diagram'),
+        SizedBox(
+          height: 260,
+          child: QuarkMarkdownView(
+            document: _galleryMarkdownDiagram,
+            codeBlockBuilder: (context, language, code, fallback) {
+              log('QuarkMarkdownView.codeBlockBuilder($language)');
+              if (language != 'mermaid') return fallback;
+              final quark = QuarkTokens.of(context);
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: quark.border),
+                  borderRadius: BorderRadius.circular(quark.radiusMd),
+                ),
+                child: const SizedBox(
+                  height: 120,
+                  child: Center(child: Icon(QuarkIcons.insert_chart, size: 48)),
+                ),
+              );
+            },
+          ),
+        ),
         const Text('Loading'),
         const SizedBox(
           height: 160,
@@ -5344,6 +5366,16 @@ const List<JobItem> _galleryJobs = [
 ];
 
 /// Parsed once, the way a page's controller would, not in a build.
+final QuarkMarkdownDocument _galleryMarkdownDiagram =
+    QuarkMarkdownDocument.parse('''
+The route, drawn:
+
+```mermaid
+flowchart LR
+  Home --> Lake --> Ridge
+```
+''');
+
 final QuarkMarkdownDocument _galleryMarkdown = QuarkMarkdownDocument.parse('''
 # Trip notes
 

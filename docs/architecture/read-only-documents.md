@@ -76,6 +76,15 @@ package. #3175 settled it, and the shipped code is the record:
   `data:` and every other scheme do nothing.
 - **Memory as shipped:** the rendered view reads at most 1 MB (`MarkdownViewerConfig.maxBytes`) and says when it
   stopped. The source view pages through the rest.
+- **Mermaid diagrams (#4523):** a ```` ```mermaid ```` block draws as a diagram. `QuarkMarkdownView` hands every
+  code block to a `codeBlockBuilder` slot along with its own rendering as the fallback, and the app's
+  `MarkdownViewerDiagram` draws the mermaid ones with mermaid.js in a web view (`webview_flutter`) on iOS and
+  Android and a sandboxed iframe on web. The mermaid build is pinned in the Makefile (`MERMAID_VERSION`) and
+  committed under `assets/mermaid/` by `make generate/frontend/mermaid`, so diagrams draw offline and nothing is
+  fetched from a CDN. The page runs Mermaid with `securityLevel: "strict"` behind a policy that blocks every
+  fetch, image and frame. A diagram that does not parse, runs past `MarkdownViewerConfig.maxDiagramLength`, or
+  does not draw within `MarkdownViewerConfig.diagramTimeout` shows its source with a sentence saying so. The
+  desktop builds have no web view and show the source.
 
 Two known gaps remain, and both are small follow-ups that need no new dependency:
 
