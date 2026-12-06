@@ -104,7 +104,7 @@ flutter {
 dependencies {
     // Background phone backup (#4165): the periodic and new-photo wakes, and
     // the foreground service a long run becomes.
-    implementation("androidx.work:work-runtime:2.11.2")
+    implementation("androidx.work:work-runtime:2.12.0")
 }
 
 // Pins every Maven dependency the app resolves to android/app/gradle.lockfile; a module
