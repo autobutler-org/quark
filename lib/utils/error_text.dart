@@ -404,6 +404,25 @@ abstract final class Errors {
   /// An album name with a `/` in it, which the Quark refuses with a 400.
   static const String albumNameHasSlash = "Album names can't contain a slash.";
 
+  /// A new collection saved without a name.
+  static const String collectionNeedsName = 'Give the collection a name.';
+
+  /// A collection saved with no rule, which the Quark refuses (#3570).
+  static const String collectionNeedsRule =
+      'Add at least one rule, so the collection knows which photos to show.';
+
+  /// Rules the Quark could not read, such as a range that ends before it
+  /// starts or a broken file-name pattern (400, #3570).
+  static const String collectionRulesInvalid =
+      "Those rules can't be used. Check the dates and the file names.";
+
+  /// A collection that didn't save. [collectionRulesInvalid] for a 400, and
+  /// [albumNameTaken] for a 409.
+  static String collection(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 400) => collectionRulesInvalid,
+    _ => album(error, action),
+  };
+
   /// A calendar event whose end is not after its start (#1144).
   static const String calendarEndBeforeStart =
       'The event has to end after it starts.';

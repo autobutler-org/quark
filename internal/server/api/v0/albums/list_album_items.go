@@ -2,11 +2,9 @@ package v0_albums
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strconv"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
@@ -19,7 +17,7 @@ import (
 
 // listAlbumItems godoc
 // @Summary List photos in an album
-// @Description Returns the photo items (pointers) the caller can read in one of the caller's albums.
+// @Description Returns the photo items (pointers) the caller can read in one of the caller's albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file's modification time as addedAt.
 // @Tags albums
 // @Produce json
 // @Param id path int true "Album ID"
@@ -47,12 +45,12 @@ func listAlbumItems(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	_, err = deps.Database().Queries.GetAlbum(context.Background(), db.GetAlbumParams{ID: id, UserID: access.Principal().UserID})
-	if errors.Is(err, sql.ErrNoRows) {
-		return serverutil.NotFound(errAlbumNotFound)
+	album, resp := loadAlbum(c.Request.Context(), deps.Database().Queries, access.Principal().UserID, id)
+	if resp != nil {
+		return resp
 	}
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	if album.Rules.Valid {
+		return listCollectionItems(c, deps, access, view, album)
 	}
 	listResult, err := albumutil.ListItems(context.Background(), albumutil.ListItemsParams{
 		Queries: deps.Database().Queries,

@@ -606,3 +606,105 @@ func TestDeleteFilesForgetsBackupRecords(t *testing.T) {
 		t.Errorf("records after deleting gone.jpg and trip = %d, want 2 (keep.jpg, trips/d.jpg)", got)
 	}
 }
+
+// exclusionKeys lists a collection's exclusions as "serial|path", sorted.
+func exclusionKeys(t *testing.T, q db.Querier, albumID int64) []string {
+	t.Helper()
+	rows, err := q.ListAlbumExclusions(context.Background(), albumID)
+	if err != nil {
+		t.Fatalf("ListAlbumExclusions: %v", err)
+	}
+	keys := []string{}
+	for _, r := range rows {
+		keys = append(keys, r.DeviceSerial+"|"+r.RelPath)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// newCollection makes a rule-based collection owned by userID, holding the
+// exclusions given (#3570).
+func newCollection(t *testing.T, q db.Querier, userID int64, serial string, excluded ...string) int64 {
+	t.Helper()
+	ctx := context.Background()
+	album, err := q.CreateCollection(ctx, db.CreateCollectionParams{
+		Name: "Screens", UserID: userID, Rules: sql.NullString{String: `{"fileTypes":["jpg"]}`, Valid: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range excluded {
+		if err := q.AddAlbumExclusion(ctx, db.AddAlbumExclusionParams{AlbumID: album.ID, DeviceSerial: serial, RelPath: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return album.ID
+}
+
+// TestMoveFileCarriesCollectionExclusions: a photo taken out of a collection
+// stays out when it, or its folder, is moved or renamed (#3570).
+func TestMoveFileCarriesCollectionExclusions(t *testing.T) {
+	ctx := context.Background()
+	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	for _, p := range []string{"a.jpg", "trip/b.jpg", "trips/d.jpg"} {
+		if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	registry := vfs.NewRegistry()
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
+		t.Fatal(err)
+	}
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	collection := newCollection(t, q, photoOwner(t, q, "founder"), "", "a.jpg", "trip/b.jpg", "trips/d.jpg")
+
+	for _, move := range [][2]string{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
+		if _, err := MoveFile(MoveFileParams{
+			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+			OldFilePath: move[0], NewFilePath: move[1],
+		}); err != nil {
+			t.Fatalf("MoveFile(%q, %q): %v", move[0], move[1], err)
+		}
+	}
+
+	want := []string{"|2024/trip/b.jpg", "|renamed.jpg", "|trips/d.jpg"}
+	if got := exclusionKeys(t, q, collection); !reflect.DeepEqual(got, want) {
+		t.Errorf("exclusions = %v, want %v", got, want)
+	}
+}
+
+// TestDeleteFilesForgetsCollectionExclusions: deleting a file or folder drops
+// its exclusions, and leaves a prefix-sharing sibling's alone.
+func TestDeleteFilesForgetsCollectionExclusions(t *testing.T) {
+	const serial = "USB-3570"
+	mountPoint := t.TempDir()
+	for _, p := range []string{"gone.jpg", "trip/b.jpg", "trips/d.jpg"} {
+		full := filepath.Join(mountPoint, "quark", "data", "files", p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	collection := newCollection(t, q, photoOwner(t, q, "founder"), serial, "gone.jpg", "trip/b.jpg", "trips/d.jpg")
+
+	if _, err := DeleteFiles(DeleteFilesParams{
+		Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
+		RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: serial,
+	}); err != nil {
+		t.Fatalf("DeleteFiles: %v", err)
+	}
+
+	want := []string{serial + "|trips/d.jpg"}
+	deadline := time.Now().Add(5 * time.Second)
+	for !reflect.DeepEqual(exclusionKeys(t, q, collection), want) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := exclusionKeys(t, q, collection); !reflect.DeepEqual(got, want) {
+		t.Errorf("exclusions = %v, want %v", got, want)
+	}
+}

@@ -25,7 +25,7 @@ import (
 // @Param body body moveAlbumRequest true "New parent ID (null for root)"
 // @Success 200 {object} AlbumJSON
 // @Failure 400 {object} serverutil.Response "Bad Request: invalid id or body, or parent not found among the caller's albums"
-// @Failure 403 {object} serverutil.Response "Forbidden: system album, or a system album as the parent"
+// @Failure 403 {object} serverutil.Response "Forbidden: system album, or a system album or a collection as the parent"
 // @Failure 404 {object} serverutil.Response "Not Found: no album of the caller's has that id"
 // @Failure 409 {object} serverutil.Response "Conflict: an album with that name already exists here"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
@@ -62,7 +62,7 @@ func moveAlbum(c *gin.Context) *serverutil.Response {
 		if err != nil {
 			return serverutil.BadRequest(errors.New("parent album not found"))
 		}
-		if resp := forbidSystemAlbum(parent); resp != nil {
+		if resp := forbidPicking(parent); resp != nil {
 			return resp
 		}
 		parentID = sql.NullInt64{Int64: *req.ParentID, Valid: true}
@@ -82,7 +82,7 @@ func moveAlbum(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	count := countItems(deps.Database().Queries, access, view, result.Album.ID)
+	count := countItems(c, deps, access, view, result.Album)
 
 	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(toAlbumJSON(result.Album, count))
 }

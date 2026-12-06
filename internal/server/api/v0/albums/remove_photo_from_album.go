@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/collectionutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -15,7 +16,7 @@ import (
 
 // removePhotoFromAlbum godoc
 // @Summary Remove a photo from an album
-// @Description Removes the album membership pointer. Does not delete the photo from disk.
+// @Description Removes the album membership pointer. Does not delete the photo from disk. In a rule-based collection (#3570) it takes the photo out of the collection whatever its rules say, until DELETE /albums/{id}/exclusions puts it back.
 // @Tags albums
 // @Accept json
 // @Produce json
@@ -47,15 +48,30 @@ func removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(nil)
 	}
 
-	if resp := rejectSystemAlbum(c.Request.Context(), deps.Database().Queries, callerID(c), id); resp != nil {
+	album, resp := loadAlbum(c.Request.Context(), deps.Database().Queries, callerID(c), id)
+	if resp == nil {
+		resp = forbidSystemAlbum(album)
+	}
+	if resp != nil {
 		return resp
 	}
 
-	if err := deps.Database().Queries.RemovePhotoFromAlbum(context.Background(), db.RemovePhotoFromAlbumParams{
-		AlbumID:      id,
-		DeviceSerial: req.DeviceSerial,
-		RelPath:      req.RelPath,
-	}); err != nil {
+	if album.Rules.Valid {
+		err = collectionutil.Exclude(collectionutil.ExclusionParams{
+			Ctx:          c.Request.Context(),
+			Queries:      deps.Database().Queries,
+			AlbumID:      id,
+			DeviceSerial: req.DeviceSerial,
+			RelPath:      req.RelPath,
+		})
+	} else {
+		err = deps.Database().Queries.RemovePhotoFromAlbum(context.Background(), db.RemovePhotoFromAlbumParams{
+			AlbumID:      id,
+			DeviceSerial: req.DeviceSerial,
+			RelPath:      req.RelPath,
+		})
+	}
+	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 

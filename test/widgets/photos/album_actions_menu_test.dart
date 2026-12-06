@@ -157,6 +157,41 @@ void main() {
     expect(export, findsNothing);
   });
 
+  testWidgets('a collection trades sub-album and export for its rules '
+      '(#3570)', (tester) async {
+    final events = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => AlbumActionsMenu(
+                onRename: () {},
+                onDelete: () {},
+                onEditRules: () => events.add('rules'),
+                onConvert: () => events.add('convert'),
+              ).showAt(context, Offset.zero),
+              child: const Text('menu'),
+            ),
+          ),
+        ),
+      ),
+    );
+    final rules = find.byKey(const ValueKey('album_action_edit_rules'));
+    final convert = find.byKey(const ValueKey('album_action_convert'));
+    await tester.tap(find.text('menu'));
+    await tester.pumpAndSettle();
+    expect(subAlbum, findsNothing);
+    expect(export, findsNothing);
+    await tester.tap(rules);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(convert);
+    await tester.pumpAndSettle();
+    expect(events, ['rules', 'convert']);
+  });
+
   group('keep on this phone (#4222)', () {
     testWidgets('the entry is left out where there is no keeping', (
       tester,

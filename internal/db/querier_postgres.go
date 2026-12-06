@@ -19,6 +19,10 @@ func (a *postgresQueries) AddAccountRequestDecision(ctx context.Context, arg Add
 	return a.q.AddAccountRequestDecision(ctx, pgdb.AddAccountRequestDecisionParams(arg))
 }
 
+func (a *postgresQueries) AddAlbumExclusion(ctx context.Context, arg AddAlbumExclusionParams) error {
+	return a.q.AddAlbumExclusion(ctx, pgdb.AddAlbumExclusionParams(arg))
+}
+
 func (a *postgresQueries) AddFavorite(ctx context.Context, arg AddFavoriteParams) error {
 	return a.q.AddFavorite(ctx, pgdb.AddFavoriteParams(arg))
 }
@@ -76,6 +80,11 @@ func (a *postgresQueries) ClearDefaultStorageRole(ctx context.Context) error {
 
 func (a *postgresQueries) CloseChatPoll(ctx context.Context, messageID int64) (int64, error) {
 	return a.q.CloseChatPoll(ctx, messageID)
+}
+
+func (a *postgresQueries) ConvertCollectionToAlbum(ctx context.Context, arg ConvertCollectionToAlbumParams) (PhotoAlbum, error) {
+	row, err := a.q.ConvertCollectionToAlbum(ctx, pgdb.ConvertCollectionToAlbumParams(arg))
+	return PhotoAlbum(row), err
 }
 
 func (a *postgresQueries) CopyAlbumItem(ctx context.Context, arg CopyAlbumItemParams) error {
@@ -209,6 +218,11 @@ func (a *postgresQueries) CreateChatReaction(ctx context.Context, arg CreateChat
 	return ChatReaction(row), err
 }
 
+func (a *postgresQueries) CreateCollection(ctx context.Context, arg CreateCollectionParams) (PhotoAlbum, error) {
+	row, err := a.q.CreateCollection(ctx, pgdb.CreateCollectionParams(arg))
+	return PhotoAlbum(row), err
+}
+
 func (a *postgresQueries) CreateFavoritesAlbum(ctx context.Context, userID int64) (PhotoAlbum, error) {
 	row, err := a.q.CreateFavoritesAlbum(ctx, userID)
 	return PhotoAlbum(row), err
@@ -256,6 +270,14 @@ func (a *postgresQueries) CreateVaultKey(ctx context.Context, arg CreateVaultKey
 
 func (a *postgresQueries) DeleteAlbum(ctx context.Context, arg DeleteAlbumParams) error {
 	return a.q.DeleteAlbum(ctx, pgdb.DeleteAlbumParams(arg))
+}
+
+func (a *postgresQueries) DeleteAlbumExclusions(ctx context.Context, albumID int64) error {
+	return a.q.DeleteAlbumExclusions(ctx, albumID)
+}
+
+func (a *postgresQueries) DeleteAlbumExclusionsUnder(ctx context.Context, arg DeleteAlbumExclusionsUnderParams) error {
+	return a.q.DeleteAlbumExclusionsUnder(ctx, pgdb.DeleteAlbumExclusionsUnderParams(arg))
 }
 
 func (a *postgresQueries) DeleteCalendarEvent(ctx context.Context, id int64) (int64, error) {
@@ -505,6 +527,11 @@ func (a *postgresQueries) GetActiveRestoreJob(ctx context.Context, backupSerial 
 
 func (a *postgresQueries) GetAlbum(ctx context.Context, arg GetAlbumParams) (PhotoAlbum, error) {
 	row, err := a.q.GetAlbum(ctx, pgdb.GetAlbumParams(arg))
+	return PhotoAlbum(row), err
+}
+
+func (a *postgresQueries) GetAlbumBySmartType(ctx context.Context, arg GetAlbumBySmartTypeParams) (PhotoAlbum, error) {
+	row, err := a.q.GetAlbumBySmartType(ctx, pgdb.GetAlbumBySmartTypeParams(arg))
 	return PhotoAlbum(row), err
 }
 
@@ -783,6 +810,18 @@ func (a *postgresQueries) ListActiveUsers(ctx context.Context) ([]ListActiveUser
 	items := make([]ListActiveUsersRow, len(rows))
 	for i, row := range rows {
 		items[i] = ListActiveUsersRow(row)
+	}
+	return items, nil
+}
+
+func (a *postgresQueries) ListAlbumExclusions(ctx context.Context, albumID int64) ([]PhotoAlbumExclusion, error) {
+	rows, err := a.q.ListAlbumExclusions(ctx, albumID)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]PhotoAlbumExclusion, len(rows))
+	for i, row := range rows {
+		items[i] = PhotoAlbumExclusion(row)
 	}
 	return items, nil
 }
@@ -1640,6 +1679,10 @@ func (a *postgresQueries) MoveAlbum(ctx context.Context, arg MoveAlbumParams) (P
 	return PhotoAlbum(row), err
 }
 
+func (a *postgresQueries) MoveAlbumExclusions(ctx context.Context, arg MoveAlbumExclusionsParams) error {
+	return a.q.MoveAlbumExclusions(ctx, pgdb.MoveAlbumExclusionsParams(arg))
+}
+
 func (a *postgresQueries) MoveAlbumItems(ctx context.Context, arg MoveAlbumItemsParams) error {
 	return a.q.MoveAlbumItems(ctx, pgdb.MoveAlbumItemsParams(arg))
 }
@@ -1707,6 +1750,10 @@ func (a *postgresQueries) ReleaseJob(ctx context.Context, arg ReleaseJobParams) 
 	return Job(row), err
 }
 
+func (a *postgresQueries) RemoveAlbumExclusion(ctx context.Context, arg RemoveAlbumExclusionParams) error {
+	return a.q.RemoveAlbumExclusion(ctx, pgdb.RemoveAlbumExclusionParams(arg))
+}
+
 func (a *postgresQueries) RemoveFavorite(ctx context.Context, arg RemoveFavoriteParams) error {
 	return a.q.RemoveFavorite(ctx, pgdb.RemoveFavoriteParams(arg))
 }
@@ -1756,6 +1803,11 @@ func (a *postgresQueries) RetryJob(ctx context.Context, arg RetryJobParams) (Job
 
 func (a *postgresQueries) RotateInstallID(ctx context.Context, installID string) error {
 	return a.q.RotateInstallID(ctx, installID)
+}
+
+func (a *postgresQueries) SetAlbumRules(ctx context.Context, arg SetAlbumRulesParams) (PhotoAlbum, error) {
+	row, err := a.q.SetAlbumRules(ctx, pgdb.SetAlbumRulesParams(arg))
+	return PhotoAlbum(row), err
 }
 
 func (a *postgresQueries) SetChatBranchReadMarker(ctx context.Context, arg SetChatBranchReadMarkerParams) (int64, error) {

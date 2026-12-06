@@ -12,6 +12,7 @@ import (
 
 type Querier interface {
 	AddAccountRequestDecision(ctx context.Context, arg AddAccountRequestDecisionParams) error
+	AddAlbumExclusion(ctx context.Context, arg AddAlbumExclusionParams) error
 	AddFavorite(ctx context.Context, arg AddFavoriteParams) error
 	// AddGroupMember puts an account in a group. Adding a member again changes
 	// nothing and reports no rows.
@@ -53,6 +54,9 @@ type Querier interface {
 	// CloseChatPoll closes a poll by hand, once: a poll already closed keeps its
 	// first closed_at and the count is 0.
 	CloseChatPoll(ctx context.Context, messageID int64) (int64, error)
+	// ConvertCollectionToAlbum makes a collection an ordinary album: no rules and
+	// no preset, so the account can start the preset again.
+	ConvertCollectionToAlbum(ctx context.Context, arg ConvertCollectionToAlbumParams) (PhotoAlbum, error)
 	// CopyAlbumItem puts a photo in an album with the time an earlier copy was
 	// added, so a duplicate merge keeps the album's order. An album that already
 	// holds the photo holds it once.
@@ -138,6 +142,11 @@ type Querier interface {
 	// CreateChatReaction stores a reaction on a message that isn't deleted, and
 	// returns no row when it is, so a reaction can't slip in after the tombstone.
 	CreateChatReaction(ctx context.Context, arg CreateChatReactionParams) (ChatReaction, error)
+	// CreateCollection makes a rule-based collection (#3570): an album whose
+	// photos its rules choose. smart_type names the preset it started from
+	// ('screenshots', 'documents'), NULL for one the account wrote itself; the
+	// (user_id, smart_type) index keeps one of each preset per account.
+	CreateCollection(ctx context.Context, arg CreateCollectionParams) (PhotoAlbum, error)
 	// photo_albums.user_id is nullable only because SQLite cannot add a NOT NULL
 	// foreign key column (014); the CAST keeps the parameter a plain id.
 	CreateFavoritesAlbum(ctx context.Context, userID int64) (PhotoAlbum, error)
@@ -157,6 +166,11 @@ type Querier interface {
 	// key its items are encrypted under by setting the vault up again.
 	CreateVaultKey(ctx context.Context, arg CreateVaultKeyParams) (VaultKey, error)
 	DeleteAlbum(ctx context.Context, arg DeleteAlbumParams) error
+	DeleteAlbumExclusions(ctx context.Context, albumID int64) error
+	// DeleteAlbumExclusionsUnder drops the exclusions of a deleted path, and of
+	// everything under it when the path is a folder. substr rather than LIKE, as
+	// DeletePhotoFromAllAlbums does.
+	DeleteAlbumExclusionsUnder(ctx context.Context, arg DeleteAlbumExclusionsUnderParams) error
 	DeleteCalendarEvent(ctx context.Context, id int64) (int64, error)
 	DeleteChatAttachment(ctx context.Context, id string) error
 	// DeleteChatAttachmentsByMessage drops the rows a deleted message bound.
@@ -298,6 +312,8 @@ type Querier interface {
 	// account's album id reads as missing. The CAST keeps the nullable user_id
 	// column (014) a plain id parameter.
 	GetAlbum(ctx context.Context, arg GetAlbumParams) (PhotoAlbum, error)
+	// GetAlbumBySmartType finds the account's album started from one preset.
+	GetAlbumBySmartType(ctx context.Context, arg GetAlbumBySmartTypeParams) (PhotoAlbum, error)
 	GetAllDeviceNames(ctx context.Context) ([]GetAllDeviceNamesRow, error)
 	GetAllDeviceRoles(ctx context.Context) ([]GetAllDeviceRolesRow, error)
 	// Reads carry the owner's username, empty for an event with no owner (#2544).
@@ -393,6 +409,7 @@ type Querier interface {
 	// ListActiveUsers lists the accounts a file or folder can be shared with
 	// (#1911): active ones only, and nothing about them beyond their names.
 	ListActiveUsers(ctx context.Context) ([]ListActiveUsersRow, error)
+	ListAlbumExclusions(ctx context.Context, albumID int64) ([]PhotoAlbumExclusion, error)
 	ListAlbumItems(ctx context.Context, albumID int64) ([]PhotoAlbumItem, error)
 	// ListAlbumItemsAt lists every album row on one path with the account that
 	// owns the album, for a duplicate merge to carry each onto the copy that is
@@ -671,6 +688,10 @@ type Querier interface {
 	// changes the view of the account that wrote it.
 	MarkPhotoVisibility(ctx context.Context, arg MarkPhotoVisibilityParams) error
 	MoveAlbum(ctx context.Context, arg MoveAlbumParams) (PhotoAlbum, error)
+	// MoveAlbumExclusions points exclusions at a moved file or folder, so a photo
+	// taken out of a collection stays out when it moves. The count guard and the
+	// leftovers are handled as in MoveAlbumItems.
+	MoveAlbumExclusions(ctx context.Context, arg MoveAlbumExclusionsParams) error
 	// MoveAlbumItems points album rows at a moved file, or at everything under a
 	// moved folder. The count guard skips a row whose destination the album already
 	// holds; DeletePhotoFromAllAlbums on the old path clears those leftovers.
@@ -744,6 +765,7 @@ type Querier interface {
 	// Puts a job its owner was running back in the queue, for an instance that
 	// is shutting down: another one, or this one's next start, runs it again.
 	ReleaseJob(ctx context.Context, arg ReleaseJobParams) (Job, error)
+	RemoveAlbumExclusion(ctx context.Context, arg RemoveAlbumExclusionParams) error
 	RemoveFavorite(ctx context.Context, arg RemoveFavoriteParams) error
 	RemoveGroupMember(ctx context.Context, arg RemoveGroupMemberParams) (int64, error)
 	RemovePhotoFromAlbum(ctx context.Context, arg RemovePhotoFromAlbumParams) error
@@ -765,6 +787,10 @@ type Querier interface {
 	// The id is made in Go (db.NewInstallID), so no engine needs a random-bytes
 	// function.
 	RotateInstallID(ctx context.Context, installID string) error
+	// SetAlbumRules replaces a collection's rules. An album without rules is an
+	// ordinary one and is left alone, so no hand-picked album turns into a
+	// collection here.
+	SetAlbumRules(ctx context.Context, arg SetAlbumRulesParams) (PhotoAlbum, error)
 	// SetChatBranchReadMarker moves an account's marker in a side conversation
 	// (#4349), named by its root, forward, never backward, as SetChatReadMarker
 	// does for a channel.

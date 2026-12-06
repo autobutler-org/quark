@@ -35,6 +35,7 @@ class PhotoLibraryNav extends StatelessWidget {
     required this.onShowAlbum,
     required this.onCreateAlbum,
     required this.onAlbumMenu,
+    this.onCreateCollection,
     this.onPicked,
     this.sizeControl,
     this.onShowSmartAlbum,
@@ -54,6 +55,10 @@ class PhotoLibraryNav extends StatelessWidget {
 
   /// Opens an album's menu at a global position.
   final void Function(AlbumItem album, Offset position) onAlbumMenu;
+
+  /// Starts making a rule-based collection (#3570). Null leaves the button
+  /// out.
+  final VoidCallback? onCreateCollection;
 
   /// Fires after All photos, a category or an album is picked, after the
   /// pick itself. The sheet closes here.
@@ -120,6 +125,7 @@ class PhotoLibraryNav extends StatelessWidget {
         onAlbumSelected: (item) => _show(item.id),
         onToggleExpanded: c.toggleAlbumExpanded,
         onCreateAlbum: onCreateAlbum,
+        onCreateCollection: onCreateCollection,
         onAlbumMenu: onAlbumMenu,
         sort: c.albumSort,
         onSortChanged: c.setAlbumSort,

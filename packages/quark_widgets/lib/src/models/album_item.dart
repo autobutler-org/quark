@@ -15,6 +15,7 @@ class AlbumItem {
     this.itemCount = 0,
     this.isSystem = false,
     this.isFavorites = false,
+    this.isCollection = false,
     this.children = const [],
   });
 
@@ -36,6 +37,10 @@ class AlbumItem {
 
   /// Whether this is the favorites album, which gets its own glyph.
   final bool isFavorites;
+
+  /// Whether this is a rule-based collection, whose rules choose its photos:
+  /// it gets its own glyph, keeps its menu, and takes no photos by hand.
+  final bool isCollection;
 
   /// Sub-albums, rendered under this one when it is expanded.
   final List<AlbumItem> children;
@@ -73,6 +78,7 @@ class AlbumItem {
           other.itemCount == itemCount &&
           other.isSystem == isSystem &&
           other.isFavorites == isFavorites &&
+          other.isCollection == isCollection &&
           listEquals(other.children, children);
 
   @override
@@ -83,6 +89,7 @@ class AlbumItem {
     itemCount,
     isSystem,
     isFavorites,
+    isCollection,
     Object.hashAll(children),
   );
 }

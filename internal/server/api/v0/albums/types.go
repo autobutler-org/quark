@@ -2,19 +2,24 @@ package v0_albums
 
 import (
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
+	"github.com/autobutler-org/quark/pkg/util/collectionutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
 // AlbumJSON is the JSON representation of a photo album.
 type AlbumJSON struct {
-	ID        int64       `json:"id"`
-	Name      string      `json:"name"`
-	ParentID  *int64      `json:"parentId"`
-	SmartType *string     `json:"smartType,omitempty"`
-	CreatedAt string      `json:"createdAt"`
-	UpdatedAt string      `json:"updatedAt"`
-	ItemCount int64       `json:"itemCount"`
-	Children  []AlbumJSON `json:"children,omitempty"`
+	ID        int64   `json:"id"`
+	Name      string  `json:"name"`
+	ParentID  *int64  `json:"parentId"`
+	SmartType *string `json:"smartType,omitempty"`
+	// Rules are a rule-based collection's (#3570), absent for an ordinary
+	// album. A collection's photos are the library's photos its rules keep,
+	// less the ones the account took out of it.
+	Rules     *collectionutil.Rules `json:"rules,omitempty"`
+	CreatedAt string                `json:"createdAt"`
+	UpdatedAt string                `json:"updatedAt"`
+	ItemCount int64                 `json:"itemCount"`
+	Children  []AlbumJSON           `json:"children,omitempty"`
 }
 
 // AlbumItemJSON is the JSON representation of a photo inside an album.
@@ -54,12 +59,28 @@ func (r *router) Routes() []*serverutil.Route {
 		removePhotoFromAlbumRoute,
 		exportAlbumsRoute,
 		getAlbumExportRoute,
+		setAlbumRulesRoute,
+		listAlbumExclusionsRoute,
+		restoreAlbumExclusionRoute,
+		convertAlbumRoute,
 	}
 }
 
 type createAlbumRequest struct {
-	Name     string `json:"name" binding:"required"`
+	// Name is required but for a preset.
+	Name     string `json:"name"`
 	ParentID *int64 `json:"parentId"`
+	// Rules make the album a rule-based collection (#3570).
+	Rules *collectionutil.Rules `json:"rules"`
+	// Preset starts a collection from a preset, screenshots or documents.
+	Preset string `json:"preset" enums:"screenshots,documents"`
+}
+
+// AlbumExclusionJSON is a photo taken out of a collection by hand.
+type AlbumExclusionJSON struct {
+	DeviceSerial string `json:"deviceSerial"`
+	RelPath      string `json:"relPath"`
+	ExcludedAt   string `json:"excludedAt"`
 }
 
 type moveAlbumRequest struct {

@@ -11,6 +11,7 @@ import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
+import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
@@ -331,6 +332,33 @@ class _FakeQuark {
     },
     renameAlbum: (id, name) async => throw const ApiException(409),
     deleteAlbum: (id) async => calls.add('delete($id)'),
+    createCollection: ({String? preset, String name = '', rules}) async {
+      calls.add('collection(${preset ?? name})');
+      final album = PhotoAlbum(
+        id: 20,
+        name: preset == null ? name : 'Screenshots',
+        smartType: preset,
+        rules: rules ?? const CollectionRules(namePatterns: ['Screenshot*']),
+        createdAt: DateTime(2024),
+        updatedAt: DateTime(2024),
+        itemCount: 0,
+      );
+      albums = [...albums, album];
+      return album;
+    },
+    setCollectionRules: (id, rules) async {
+      calls.add('rules($id, ${rules.toJson()})');
+      return albums.firstWhere((a) => a.id == id);
+    },
+    convertCollection: (id) async {
+      calls.add('convert($id)');
+      return albums.firstWhere((a) => a.id == id);
+    },
+    listCollectionExclusions: (id) async => [
+      const CollectionExclusion(deviceSerial: 'sd1', relPath: 'x.png'),
+    ],
+    restoreCollectionExclusion: (id, photo) async =>
+        calls.add('restore($id, ${photo.id})'),
     addPhotoToAlbum:
         (albumId, {required deviceSerial, required relPath}) async {
           if (failingAdds.contains(relPath)) throw const ApiException(500);
@@ -2105,6 +2133,47 @@ void main() {
 
       expect(quark.calls, ['create(Iceland, 1)', 'listAlbums']);
       expect(controller.albums.map((a) => a.name), contains('Iceland'));
+    });
+
+    group('collections (#3570)', () {
+      test('making one reloads the tree, which lists it as a collection, '
+          'kept out of the add-to-album picker', () async {
+        final quark = _FakeQuark();
+        final controller = quark.controller();
+
+        final id = await controller.createCollection(preset: 'screenshots');
+
+        expect(id, 20);
+        expect(quark.calls, ['collection(screenshots)', 'listAlbums']);
+        expect(controller.albumById(20)!.isCollection, isTrue);
+        final picked = await controller.fetchAlbums();
+        expect(picked.map((a) => a.name), isNot(contains('Screenshots')));
+      });
+
+      test('rules, converting and putting back each reload the tree', () async {
+        final quark = _FakeQuark();
+        final controller = quark.controller();
+        await controller.createCollection(preset: 'screenshots');
+        quark.calls.clear();
+
+        await controller.setCollectionRules(
+          20,
+          const CollectionRules(fileTypes: ['png']),
+        );
+        expect(await controller.collectionExclusions(20), hasLength(1));
+        await controller.restoreCollectionExclusion(
+          20,
+          const CollectionExclusion(deviceSerial: 'sd1', relPath: 'x.png'),
+        );
+        await controller.convertCollection(20);
+
+        expect(quark.calls.where((c) => !c.startsWith('listAlbums')), [
+          'rules(20, {fileTypes: [png]})',
+          'restore(20, sd1:x.png)',
+          'convert(20)',
+        ]);
+        expect(quark.calls.where((c) => c == 'listAlbums'), hasLength(3));
+      });
     });
 
     test('a failed rename propagates', () async {

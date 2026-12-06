@@ -1,4 +1,6 @@
+import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_folders.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -9,30 +11,90 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// nowhere else.
 extension PhotoAlbumToItem on PhotoAlbum {
   /// The package's view of this album. With [childOrder], every level of
-  /// sub-albums is sorted by it.
-  AlbumItem toAlbumItem({Comparator<PhotoAlbum>? childOrder}) => AlbumItem(
+  /// sub-albums is sorted by it. With [includeChild], only matching
+  /// descendants are kept.
+  AlbumItem toAlbumItem({
+    Comparator<PhotoAlbum>? childOrder,
+    bool Function(PhotoAlbum)? includeChild,
+  }) => AlbumItem(
     id: id,
     name: name,
     parentId: parentId,
     itemCount: itemCount,
     isSystem: isSystemAlbum,
     isFavorites: isFavorites,
+    isCollection: isCollection,
     children: [
       for (final child
           in childOrder == null ? children : ([...children]..sort(childOrder)))
-        child.toAlbumItem(childOrder: childOrder),
+        if (includeChild == null || includeChild(child))
+          child.toAlbumItem(childOrder: childOrder, includeChild: includeChild),
     ],
   );
 }
 
 /// The albums a photo can be put into, for an add-to-album picker.
 extension PhotoAlbumsToPickerItems on Iterable<PhotoAlbum> {
-  /// Every user album as the package's [AlbumItem]. System albums are left
-  /// out: the Quark fills them itself and refuses edits to them (#992).
+  /// Every user album as the package's [AlbumItem]. System albums and
+  /// collections are left out at every level: the Quark picks their photos
+  /// itself (#992, #3570).
   List<AlbumItem> toUserAlbumItems() => [
     for (final album in this)
-      if (!album.isSystemAlbum) album.toAlbumItem(),
+      if (!album.fillsItself)
+        album.toAlbumItem(includeChild: (child) => !child.fillsItself),
   ];
+}
+
+/// Maps a collection's [CollectionRules] onto the package's
+/// [CollectionRulesValue], for the rules form.
+extension CollectionRulesToValue on CollectionRules {
+  /// The form's view of these rules.
+  CollectionRulesValue toValue() => CollectionRulesValue(
+    matchAny: matchAny,
+    dateField: dates?.added ?? false
+        ? CollectionDateField.added
+        : CollectionDateField.taken,
+    from: dates?.from,
+    to: dates?.to,
+    folders: [for (final f in folders) f.toCollectionFolder()],
+    folderNames: folderNames,
+    favoritesOnly: favorites,
+    fileTypes: fileTypes,
+    namePatterns: namePatterns,
+  );
+}
+
+/// Maps the form's [CollectionRulesValue] back onto [CollectionRules].
+extension CollectionValueToRules on CollectionRulesValue {
+  /// The rules the form holds, as the Quark takes them.
+  CollectionRules toRules() => CollectionRules(
+    matchAny: matchAny,
+    dates: from == null && to == null
+        ? null
+        : CollectionDateRange(
+            added: dateField == CollectionDateField.added,
+            from: from,
+            to: to,
+          ),
+    folders: [
+      for (final f in folders) PhotoFolderRule(serial: f.serial, path: f.path),
+    ],
+    folderNames: folderNames,
+    favorites: favoritesOnly,
+    fileTypes: fileTypes,
+    namePatterns: namePatterns,
+  );
+}
+
+/// Maps a folder rule onto the form's [CollectionFolder].
+extension PhotoFolderRuleToCollectionFolder on PhotoFolderRule {
+  /// The form's view of this folder, named by its path and its drive.
+  CollectionFolder toCollectionFolder() => CollectionFolder(
+    serial: serial,
+    path: path,
+    label: path.isEmpty ? 'The whole drive' : path,
+    driveName: serial.isEmpty ? 'Internal storage' : 'Another drive',
+  );
 }
 
 /// Maps an app [StorageDevice] onto the package's [UploadTarget].

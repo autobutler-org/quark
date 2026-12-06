@@ -156,6 +156,12 @@ func finishDelete(params DeleteFilesParams, trashed trashutil.TrashResult, trash
 			}); err != nil {
 				log.Printf("quark: delete cleanup: remove album items for %q (serial=%q): %v", p, serial, err)
 			}
+			if err := database.Queries.DeleteAlbumExclusionsUnder(ctx, db.DeleteAlbumExclusionsUnderParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove collection exclusions for %q (serial=%q): %v", p, serial, err)
+			}
 			if err := database.Queries.DeleteFavoritesUnder(ctx, db.DeleteFavoritesUnderParams{
 				DeviceSerial: serial,
 				RelPath:      key,

@@ -14,12 +14,15 @@ import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_folders.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/pages/slideshow_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/clipboard_utils.dart';
+import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_viewer_actions.dart'
@@ -40,6 +43,9 @@ import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/photos/library_photo_menu.dart';
 import 'package:quark/widgets/photos/album_item_menu.dart';
 import 'package:quark/widgets/photos/album_name_dialog.dart';
+import 'package:quark/widgets/photos/collection_dialog.dart';
+import 'package:quark/widgets/photos/convert_collection_dialog.dart';
+import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
 import 'package:quark/widgets/photos/delete_album_dialog.dart';
 import 'package:quark/widgets/photos/keep_album_dialog.dart';
@@ -342,11 +348,11 @@ class PhotosPageState extends State<PhotosPage>
       final picked = await FilePicker.pickFiles(type: FileType.media);
       if (picked.isEmpty || !mounted) return;
 
-      // A user album showing takes the upload too (#2240). System albums and
-      // Favorites are filled by the Quark or by starring, so those stay a
-      // plain library upload.
+      // A user album showing takes the upload too (#2240). System albums,
+      // collections and Favorites are filled by the Quark or by starring, so
+      // those stay a plain library upload.
       final showing = _controller.selectedAlbum;
-      final album = showing == null || showing.isSystemAlbum ? null : showing;
+      final album = showing == null || showing.fillsItself ? null : showing;
 
       try {
         final serial = await _uploadSerial(chooseDevice: chooseDevice);
@@ -693,6 +699,7 @@ class PhotosPageState extends State<PhotosPage>
         if (_scrollController.hasClients) _scrollController.jumpTo(0);
       },
       onCreateAlbum: _createAlbum,
+      onCreateCollection: _demo ? null : _createCollection,
       onAlbumMenu: _showAlbumActions,
       onShowSmartAlbum: _showSmartAlbum,
       showsRecentlyDeleted: !_demo,
@@ -907,6 +914,100 @@ class PhotosPageState extends State<PhotosPage>
     }
   }
 
+  /// Makes a rule-based collection (#3570), from a preset or from rules,
+  /// and shows it.
+  Future<void> _createCollection() async {
+    final result = await CollectionDialog.show(
+      context,
+      pickFolder: _pickCollectionFolder,
+      isNameTaken: (name) => _controller.albumNameTaken(name),
+    );
+    if (result == null || !mounted) return;
+    try {
+      final id = await _controller.createCollection(
+        preset: result.preset,
+        name: result.name,
+        rules: result.preset == null ? result.rules : null,
+      );
+      if (mounted) _showAlbum(id);
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.collection(e, 'create the collection'));
+      }
+    }
+  }
+
+  /// Edits the rules of the collection [album], and lists the photos taken
+  /// out of it to put back.
+  Future<void> _editCollection(AlbumItem album) async {
+    final rules = _controller.albumById(album.id)?.rules;
+    if (rules == null) return;
+    final result = await CollectionDialog.show(
+      context,
+      initial: rules,
+      pickFolder: _pickCollectionFolder,
+      loadExclusions: () => _controller.collectionExclusions(album.id),
+      onRestore: (photo) =>
+          _controller.restoreCollectionExclusion(album.id, photo),
+    );
+    if (result == null || !mounted) return;
+    try {
+      await _controller.setCollectionRules(album.id, result.rules);
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.collection(e, 'save the rules'));
+      }
+    }
+  }
+
+  /// Pins the photos the collection [album] holds now as a normal album,
+  /// after asking.
+  Future<void> _convertCollection(AlbumItem album) async {
+    if (!await ConvertCollectionDialog.show(context, name: album.name) ||
+        !mounted) {
+      return;
+    }
+    try {
+      await _controller.convertCollection(album.id);
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.album(e, 'convert the collection'));
+      }
+    }
+  }
+
+  /// Asks for a drive, then a folder on it, for a collection's folder rule.
+  Future<CollectionFolder?> _pickCollectionFolder() async {
+    final String? serial;
+    try {
+      serial = await _uploadSerial(chooseDevice: true);
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'list your drives'));
+      return null;
+    }
+    if (serial == null || !mounted) return null;
+    final rule = PhotoFolderRule(serial: serial, path: '').toCollectionFolder();
+    final settings = AppSettings.instance;
+    final folder = await ExportFolderDialog.show(
+      context,
+      driveName: rule.driveName,
+      rootPath: serial.isEmpty
+          ? landingPath(
+              isAdmin: settings.isAdmin.value,
+              username: settings.username,
+            )
+          : '',
+      listFiles: (path) =>
+          const FileBrowserController().fetchDeviceFiles(path, serial!),
+      selectLabel: 'Choose this folder',
+    );
+    if (folder == null) return null;
+    return PhotoFolderRule(
+      serial: serial,
+      path: folder.split('/').where((part) => part.isNotEmpty).join('/'),
+    ).toCollectionFolder();
+  }
+
   Future<void> _renameAlbum(AlbumItem album) async {
     final name = await AlbumNameDialog.show(
       context,
@@ -962,10 +1063,19 @@ class PhotosPageState extends State<PhotosPage>
   }
 
   void _showAlbumActions(AlbumItem album, Offset position) {
+    // A collection holds no albums and picks its own photos, so it trades
+    // the sub-album and export entries for its rules and converting (#3570).
+    final collection = album.isCollection && !_demo;
     AlbumActionsMenu(
       onRename: () => _renameAlbum(album),
-      onCreateSubAlbum: () => _createAlbum(parentId: album.id),
-      onExport: () => _exportPhotos(albumId: album.id),
+      onCreateSubAlbum: album.isCollection
+          ? null
+          : () => _createAlbum(parentId: album.id),
+      onEditRules: collection ? () => _editCollection(album) : null,
+      onConvert: collection ? () => _convertCollection(album) : null,
+      onExport: album.isCollection
+          ? null
+          : () => _exportPhotos(albumId: album.id),
       onRestoreToPhone: _demo || !SaveToPhoneController.isAvailable
           ? null
           : () => _restoreAlbumToPhone(album),
@@ -983,8 +1093,7 @@ class PhotosPageState extends State<PhotosPage>
   Future<void> _exportPhotos({int? albumId}) {
     final showing = _controller.selectedAlbum;
     final start =
-        albumId ??
-        (showing == null || showing.isSystemAlbum ? null : showing.id);
+        albumId ?? (showing == null || showing.fillsItself ? null : showing.id);
     return ExportPhotosDialog.show(
       context,
       albums: _controller.albums,
@@ -1093,7 +1202,7 @@ class PhotosPageState extends State<PhotosPage>
             // page never shows two.
             final selectOrAdd = album == null
                 ? select
-                : !album.isSystemAlbum && photos.isNotEmpty
+                : !album.fillsItself && photos.isNotEmpty
                 ? QuarkBarChip(
                     key: const ValueKey('photos_add_to_album'),
                     icon: QuarkIcons.add,
@@ -1284,6 +1393,9 @@ class PhotosPageState extends State<PhotosPage>
                             controller: c,
                             onShowAlbum: _showAlbum,
                             onCreateAlbum: _createAlbum,
+                            onCreateCollection: _demo
+                                ? null
+                                : _createCollection,
                             onAlbumMenu: _showAlbumActions,
                             onShowSmartAlbum: _showSmartAlbum,
                             showsRecentlyDeleted: !_demo,
@@ -1409,7 +1521,7 @@ class PhotosPageState extends State<PhotosPage>
                                             // absent for the same albums (#992).
                                             onAddPhotosToAlbum:
                                                 album != null &&
-                                                    !album.isSystemAlbum
+                                                    !album.fillsItself
                                                 ? () => _addPhotosTo(
                                                     album.toAlbumItem(),
                                                   )

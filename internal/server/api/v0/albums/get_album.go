@@ -10,7 +10,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -50,42 +49,13 @@ func getAlbum(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
-	count := countItems(deps.Database().Queries, access, view, id)
-
 	children, _ := deps.Database().Queries.ListChildAlbums(context.Background(), sql.NullInt64{Int64: album.ID, Valid: true})
-	childJSON := make([]AlbumJSON, 0, len(children))
+	result := toAlbumJSON(album, countItems(c, deps, access, view, album))
+	result.Children = make([]AlbumJSON, 0, len(children))
 	for _, ch := range children {
-		chCount := countItems(deps.Database().Queries, access, view, ch.ID)
-		var chParentID *int64
-		if ch.ParentID.Valid {
-			chParentID = &ch.ParentID.Int64
-		}
-		childJSON = append(childJSON, AlbumJSON{
-			ID:        ch.ID,
-			Name:      ch.Name,
-			ParentID:  chParentID,
-			SmartType: sqlutil.NullStringPtr(ch.SmartType),
-			CreatedAt: sqlutil.FormatTime(ch.CreatedAt),
-			UpdatedAt: sqlutil.FormatTime(ch.UpdatedAt),
-			ItemCount: chCount,
-		})
+		result.Children = append(result.Children, toAlbumJSON(ch, countItems(c, deps, access, view, ch)))
 	}
-
-	var parentID *int64
-	if album.ParentID.Valid {
-		parentID = &album.ParentID.Int64
-	}
-
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(AlbumJSON{
-		ID:        album.ID,
-		Name:      album.Name,
-		ParentID:  parentID,
-		SmartType: sqlutil.NullStringPtr(album.SmartType),
-		CreatedAt: sqlutil.FormatTime(album.CreatedAt),
-		UpdatedAt: sqlutil.FormatTime(album.UpdatedAt),
-		ItemCount: count,
-		Children:  childJSON,
-	})
+	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(result)
 }
 
 var getAlbumRoute = serverutil.ApiRoute(

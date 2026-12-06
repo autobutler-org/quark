@@ -5,14 +5,15 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The menu a user album opens from its `more_vert` button, a long press, or
 /// a right-click: rename, new sub-album, export, restore to this phone, keep
-/// on this device, delete.
+/// on this device, delete. A rule-based collection (#3570) trades the sub-album
+/// and export entries for edit rules and convert to album.
 /// It opens at the pointer, the way every item's menu does (#2267).
 ///
 /// The menu closes before an entry fires, so the next dialog opens over the
 /// page rather than over the menu.
 ///
 /// Key prefixes: `album_action_rename`, `album_action_new_sub_album`,
-/// `album_action_export`, `album_action_restore_to_phone`,
+/// `album_action_edit_rules`, `album_action_convert`, `album_action_export`, `album_action_restore_to_phone`,
 /// `album_action_keep_on_phone` and
 /// `album_action_delete` on the entries.
 @immutable
@@ -20,8 +21,10 @@ class AlbumActionsMenu {
   /// Creates the menu.
   const AlbumActionsMenu({
     required this.onRename,
-    required this.onCreateSubAlbum,
     required this.onDelete,
+    this.onCreateSubAlbum,
+    this.onEditRules,
+    this.onConvert,
     this.onExport,
     this.onRestoreToPhone,
     this.onKeepOnPhone,
@@ -31,8 +34,15 @@ class AlbumActionsMenu {
   /// Renames the album.
   final VoidCallback onRename;
 
-  /// Creates an album under this one.
-  final VoidCallback onCreateSubAlbum;
+  /// Creates an album under this one. Null leaves the entry out, as for a
+  /// collection, which holds no albums.
+  final VoidCallback? onCreateSubAlbum;
+
+  /// Edits a collection's rules. Null leaves the entry out.
+  final VoidCallback? onEditRules;
+
+  /// Pins a collection's photos as a normal album. Null leaves the entry out.
+  final VoidCallback? onConvert;
 
   /// Deletes the album.
   final VoidCallback onDelete;
@@ -54,6 +64,9 @@ class AlbumActionsMenu {
 
   /// Opens the menu at [globalPosition].
   Future<void> showAt(BuildContext context, Offset globalPosition) {
+    final onCreateSubAlbum = this.onCreateSubAlbum;
+    final onEditRules = this.onEditRules;
+    final onConvert = this.onConvert;
     final onExport = this.onExport;
     final onRestoreToPhone = this.onRestoreToPhone;
     final onKeepOnPhone = this.onKeepOnPhone;
@@ -67,12 +80,27 @@ class AlbumActionsMenu {
           icon: QuarkIcons.edit_outlined,
           onSelected: onRename,
         ),
-        QuarkMenuEntry(
-          key: const ValueKey('album_action_new_sub_album'),
-          label: 'New sub-album',
-          icon: QuarkIcons.create_new_folder_outlined,
-          onSelected: onCreateSubAlbum,
-        ),
+        if (onCreateSubAlbum != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_action_new_sub_album'),
+            label: 'New sub-album',
+            icon: QuarkIcons.create_new_folder_outlined,
+            onSelected: onCreateSubAlbum,
+          ),
+        if (onEditRules != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_action_edit_rules'),
+            label: 'Edit rules',
+            icon: QuarkIcons.filter_active,
+            onSelected: onEditRules,
+          ),
+        if (onConvert != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_action_convert'),
+            label: 'Convert to album',
+            icon: QuarkIcons.photo_album_outlined,
+            onSelected: onConvert,
+          ),
         if (onExport != null)
           QuarkMenuEntry(
             key: const ValueKey('album_action_export'),

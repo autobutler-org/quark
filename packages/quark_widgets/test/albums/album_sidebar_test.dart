@@ -98,6 +98,58 @@ void main() {
     expect(events, ['create', 'select:2', 'toggle:2', 'menu:3']);
   });
 
+  testWidgets('a collection keeps its menu, gets its glyph, and has a create '
+      'button of its own when asked (#3570)', (tester) async {
+    final events = <String>[];
+    await pumpAt(
+      tester,
+      bounded(
+        AlbumSidebar(
+          albums: const [
+            AlbumItem(id: 7, name: 'Screenshots', isCollection: true),
+          ],
+          expandedIds: const {},
+          onAlbumSelected: (_) {},
+          onToggleExpanded: (_) {},
+          onCreateAlbum: () => events.add('create'),
+          onCreateCollection: () => events.add('collection'),
+          onAlbumMenu: (a, _) => events.add('menu:${a.id}'),
+        ),
+      ),
+    );
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('album_tile_7')),
+        matching: find.byIcon(QuarkIcons.filter_active),
+      ),
+      findsOneWidget,
+    );
+    // The + offers both, from a menu.
+    await tester.tap(find.byKey(const ValueKey('album_create')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('album_create_collection')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('album_create')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('album_create_album')));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byKey(const ValueKey('album_tile_7')));
+    await tester.pump();
+    expect(events, ['collection', 'create', 'menu:7']);
+  });
+
+  testWidgets('without onCreateCollection the + makes an album at once', (
+    tester,
+  ) async {
+    final events = <String>[];
+    await pumpAt(tester, bounded(sidebar(events: events)));
+    await tester.tap(find.byKey(const ValueKey('album_create')));
+    await tester.pumpAndSettle();
+    expect(events, ['create']);
+    expect(find.byKey(const ValueKey('album_create_collection')), findsNothing);
+  });
+
   testBothViewports('shrink-wraps under unbounded height (#1599)', (
     tester,
     size,

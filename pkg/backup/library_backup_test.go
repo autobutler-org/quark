@@ -73,6 +73,15 @@ func seedLibrary(t *testing.T, d *sql.DB) {
 	favorite("alice", "USB-OLD", "camera/fuji.jpg")
 	mark("alice", "", "photos/receipt.jpg", "archived")
 	mark("alice", "USB-OLD", "camera/fuji.jpg", "private")
+	// A collection started from a preset, with a photo taken out of it
+	// (#3570).
+	chatExec(t, d, `
+		INSERT INTO photo_albums (name, smart_type, rules, created_at, updated_at, user_id)
+		SELECT 'Screenshots', 'screenshots', '{"match":"any","folderNames":["Screenshots"]}', ?, ?, id FROM users WHERE username = 'alice'`,
+		at, at)
+	chatExec(t, d, `
+		INSERT INTO photo_album_exclusions (album_id, device_serial, rel_path, created_at)
+		SELECT id, 'USB-OLD', 'Screenshots/bank.png', ? FROM photo_albums WHERE name = 'Screenshots'`, at)
 	chatExec(t, d, `INSERT INTO user_settings (user_id, settings) SELECT id, '{"themeColor":"#112233"}' FROM users WHERE username = 'alice'`)
 
 	album("bob", "Garden", nil)
@@ -115,12 +124,16 @@ func dumpLibrary(t *testing.T, d *sql.DB) map[string][]string {
 	t.Helper()
 	return map[string][]string{
 		"photo_albums": queryRows(t, d, `
-			SELECT u.username, a.name, p.name, a.smart_type, a.created_at
+			SELECT u.username, a.name, p.name, a.smart_type, a.rules, a.created_at
 			FROM photo_albums AS a JOIN users AS u ON u.id = a.user_id
 			LEFT JOIN photo_albums AS p ON p.id = a.parent_id ORDER BY 1, 2`),
 		"photo_album_items": queryRows(t, d, `
 			SELECT u.username, a.name, i.device_serial, i.rel_path, i.added_at
 			FROM photo_album_items AS i JOIN photo_albums AS a ON a.id = i.album_id
+			JOIN users AS u ON u.id = a.user_id ORDER BY 1, 2, 3, 4`),
+		"photo_album_exclusions": queryRows(t, d, `
+			SELECT u.username, a.name, e.device_serial, e.rel_path, e.created_at
+			FROM photo_album_exclusions AS e JOIN photo_albums AS a ON a.id = e.album_id
 			JOIN users AS u ON u.id = a.user_id ORDER BY 1, 2, 3, 4`),
 		"photo_favorites": queryRows(t, d, `
 			SELECT u.username, f.device_serial, f.rel_path, f.created_at
@@ -174,7 +187,7 @@ func TestLibraryBackup_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportLibrary: %v", err)
 	}
-	if want := (LibraryImportResult{Albums: 3, AlbumItems: 7, Favorites: 3, Settings: 2}); !reflect.DeepEqual(result, want) {
+	if want := (LibraryImportResult{Albums: 4, AlbumItems: 7, Favorites: 3, Settings: 2}); !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 
@@ -213,7 +226,7 @@ func TestImportLibrary_FollowsAccountsByName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportLibrary: %v", err)
 	}
-	if want := (LibraryImportResult{Albums: 2, AlbumItems: 5, Favorites: 2, Settings: 1,
+	if want := (LibraryImportResult{Albums: 3, AlbumItems: 5, Favorites: 2, Settings: 1,
 		UnmatchedUsers: []string{"bob", "carol"}}); !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
@@ -230,9 +243,10 @@ func TestImportLibrary_RefusesALibraryWithData(t *testing.T) {
 	dir := exportLibrary(t, source)
 
 	cases := map[string]string{
-		"an album of its own": `INSERT INTO photo_albums (name, user_id) VALUES ('Mine', 1)`,
-		"a favorite":          `INSERT INTO photo_favorites (user_id, rel_path) VALUES (1, 'photos/mine.jpg')`,
-		"a private photo":     `INSERT INTO photo_visibility (user_id, rel_path, state) VALUES (1, 'photos/mine.jpg', 'private')`,
+		"an album of its own":        `INSERT INTO photo_albums (name, user_id) VALUES ('Mine', 1)`,
+		"a collection from a preset": `INSERT INTO photo_albums (name, smart_type, rules, user_id) VALUES ('Screenshots', 'screenshots', '{}', 1)`,
+		"a favorite":                 `INSERT INTO photo_favorites (user_id, rel_path) VALUES (1, 'photos/mine.jpg')`,
+		"a private photo":            `INSERT INTO photo_visibility (user_id, rel_path, state) VALUES (1, 'photos/mine.jpg', 'private')`,
 	}
 	for name, occupy := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -341,8 +355,8 @@ func TestSnapshotBackup_ExportsLibraryWithItsMAC(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportLibrary: %v", err)
 	}
-	if result.Albums != 3 || result.Favorites != 3 {
-		t.Errorf("restored %+v from the snapshot, want 3 albums and 3 favorites", result)
+	if result.Albums != 4 || result.Favorites != 3 {
+		t.Errorf("restored %+v from the snapshot, want 4 albums and 3 favorites", result)
 	}
 }
 
@@ -463,7 +477,7 @@ func TestRestoreLibrary_ReadsTheBackupDrive(t *testing.T) {
 	}
 	// USB-OLD is not attached: alice's four rows on it, her private mark
 	// among them, are kept and counted.
-	if want := (LibraryImportResult{Albums: 3, AlbumItems: 7, Favorites: 3, Settings: 2, UnattachedDriveItems: 4,
+	if want := (LibraryImportResult{Albums: 4, AlbumItems: 7, Favorites: 3, Settings: 2, UnattachedDriveItems: 4,
 		Run: onlyRun(t, target.VFS).Folder}); !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}

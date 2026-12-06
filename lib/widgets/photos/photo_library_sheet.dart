@@ -33,6 +33,7 @@ class PhotoLibrarySheet extends StatefulWidget {
     required this.onShowAlbum,
     required this.onCreateAlbum,
     required this.onAlbumMenu,
+    this.onCreateCollection,
     this.onShowSmartAlbum,
     this.showsRecentlyDeleted = false,
     this.recentlyDeletedCount,
@@ -46,6 +47,7 @@ class PhotoLibrarySheet extends StatefulWidget {
     required ValueChanged<int?> onShowAlbum,
     required VoidCallback onCreateAlbum,
     required void Function(AlbumItem album, Offset position) onAlbumMenu,
+    VoidCallback? onCreateCollection,
     ValueChanged<SmartAlbum>? onShowSmartAlbum,
     bool showsRecentlyDeleted = false,
     int? recentlyDeletedCount,
@@ -59,6 +61,7 @@ class PhotoLibrarySheet extends StatefulWidget {
       onShowAlbum: onShowAlbum,
       onCreateAlbum: onCreateAlbum,
       onAlbumMenu: onAlbumMenu,
+      onCreateCollection: onCreateCollection,
       onShowSmartAlbum: onShowSmartAlbum,
       showsRecentlyDeleted: showsRecentlyDeleted,
       recentlyDeletedCount: recentlyDeletedCount,
@@ -76,6 +79,10 @@ class PhotoLibrarySheet extends StatefulWidget {
 
   /// Opens an album's menu at a global position.
   final void Function(AlbumItem album, Offset position) onAlbumMenu;
+
+  /// Starts making a rule-based collection (#3570). Null leaves the button
+  /// out.
+  final VoidCallback? onCreateCollection;
 
   /// Passed through to [PhotoLibraryNav.onShowSmartAlbum].
   final ValueChanged<SmartAlbum>? onShowSmartAlbum;
@@ -130,6 +137,7 @@ class _PhotoLibrarySheetState extends State<PhotoLibrarySheet> {
         onShowAlbum: widget.onShowAlbum,
         onCreateAlbum: widget.onCreateAlbum,
         onAlbumMenu: widget.onAlbumMenu,
+        onCreateCollection: widget.onCreateCollection,
         onShowSmartAlbum: widget.onShowSmartAlbum,
         showsRecentlyDeleted: widget.showsRecentlyDeleted,
         recentlyDeletedCount: widget.recentlyDeletedCount,

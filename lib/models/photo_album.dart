@@ -1,10 +1,15 @@
+import 'package:quark/models/collection_rules.dart';
+
 /// A photo album as the Quark returns it, including the system albums (Favorites and the inbox) that users cannot
-/// rename or delete.
+/// rename or delete, and rule-based collections (#3570), whose [rules] choose their photos.
 class PhotoAlbum {
   final int id;
   final String name;
   final int? parentId;
   final String? smartType;
+
+  /// A collection's rules, null for an ordinary album.
+  final CollectionRules? rules;
   final DateTime createdAt;
   final DateTime updatedAt;
   final int itemCount;
@@ -15,6 +20,7 @@ class PhotoAlbum {
     required this.name,
     this.parentId,
     this.smartType,
+    this.rules,
     required this.createdAt,
     required this.updatedAt,
     required this.itemCount,
@@ -22,7 +28,19 @@ class PhotoAlbum {
   });
 
   bool get isFavorites => smartType == 'favorites';
-  bool get isSystemAlbum => smartType != null;
+
+  /// Whether rules choose this album's photos (#3570). A collection is the
+  /// account's to rename, edit and delete, but takes no photo by hand.
+  bool get isCollection => rules != null;
+
+  /// Whether the Quark keeps this album and refuses every edit, as for
+  /// Favorites. A collection started from a preset has a smart type but is
+  /// not one.
+  bool get isSystemAlbum => smartType != null && !isCollection;
+
+  /// Whether the Quark picks this album's photos, so none can be added by
+  /// hand: a system album or a collection.
+  bool get fillsItself => isSystemAlbum || isCollection;
 
   factory PhotoAlbum.fromJson(Map<String, dynamic> json) {
     return PhotoAlbum(
@@ -30,6 +48,9 @@ class PhotoAlbum {
       name: json['name'] as String,
       parentId: json['parentId'] as int?,
       smartType: json['smartType'] as String?,
+      rules: json['rules'] is Map<String, dynamic>
+          ? CollectionRules.fromJson(json['rules'] as Map<String, dynamic>)
+          : null,
       createdAt: DateTime.parse(json['createdAt'] as String),
       updatedAt: DateTime.parse(json['updatedAt'] as String),
       itemCount: json['itemCount'] as int? ?? 0,
