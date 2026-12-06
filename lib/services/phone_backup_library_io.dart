@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:quark/models/phone_backup.dart';
@@ -69,6 +70,7 @@ Future<List<PhoneBackupAsset>> listPhoneBackupAssets() async {
           modified: entity.modifiedDateTime,
           created: entity.createDateTime,
           isLivePhoto: entity.isLivePhoto,
+          isFavorite: entity.isFavorite,
         ),
       );
     }
@@ -185,4 +187,29 @@ Future<void> _deleteTemporaryCopies(List<String> paths) async {
 String _withSeparator(String path) {
   final separator = Platform.pathSeparator;
   return path.endsWith(separator) ? path : '$path$separator';
+}
+
+/// Removes [ids] from the library through the phone's own prompt (#4168).
+///
+/// iOS asks the person and moves the photos to Recently Deleted. Android 11
+/// and later asks and moves them to the system trash. Android 10 and
+/// earlier has no trash and would delete outright, so it is refused.
+Future<PhoneFreeUpDeletion> deletePhoneBackupAssets(List<String> ids) async {
+  if (!_isPhone) return const PhoneFreeUpUnsupported();
+  if (ids.isEmpty) return const PhoneFreeUpDeleted([]);
+  if (Platform.isIOS) {
+    return PhoneFreeUpDeleted(await PhotoManager.editor.deleteWithIds(ids));
+  }
+  final entities = [
+    for (final id in ids) ?(_listed[id] ?? await AssetEntity.fromId(id)),
+  ];
+  try {
+    return PhoneFreeUpDeleted(
+      await PhotoManager.editor.android.moveToTrash(entities),
+    );
+  } on PlatformException catch (e) {
+    // The plugin's answer on Android 10 and earlier, which have no trash.
+    debugPrint('[phone_backup_library_io.dart] No trash: $e');
+    return const PhoneFreeUpUnsupported();
+  }
 }

@@ -26,4 +26,10 @@ abstract final class PhoneBackupLibrary {
   /// with no re-encoding and their EXIF intact.
   static Future<PhoneBackupOpened> open(PhoneBackupAsset asset) =>
       platform.openPhoneBackupAsset(asset);
+
+  /// Removes [ids] from the library through the phone's own prompt, into
+  /// its recently deleted items or trash so they can still be recovered.
+  /// The only call that deletes anything from the phone (#4168).
+  static Future<PhoneFreeUpDeletion> delete(List<String> ids) =>
+      platform.deletePhoneBackupAssets(ids);
 }

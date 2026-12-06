@@ -6,12 +6,15 @@ import 'package:quark/models/phone_backup.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/phone_backup_config.dart';
+import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
+import 'package:quark/widgets/settings/phone_free_up_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Phone backup section of Settings (#4162): the switch, the storage
-/// device, the phone's name and Wi-Fi only, and on iOS Only while charging
-/// with a note on when iPhone runs backup in the background (#4164).
+/// device, the phone's name and Wi-Fi only, on iOS Only while charging with
+/// a note on when iPhone runs backup in the background (#4164), and the row
+/// that frees up space on the phone (#4168).
 ///
 /// App-coupled: it reads and drives [PhoneBackupController], opens the
 /// **Upload to device** sheet, and words a failure with [Errors]. Shown on
@@ -20,9 +23,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Keys: `settings_phone_backup_enabled` on the switch,
 /// `settings_phone_backup_change_access` on the button that opens the
 /// phone's photo picker, `settings_phone_backup_device` on the storage
-/// device row, `settings_phone_backup_name` on the name field and
-/// `settings_phone_backup_wifi_only` on the Wi-Fi switch and
-/// `settings_phone_backup_charging_only` on the charging switch.
+/// device row, `settings_phone_backup_name` on the name field,
+/// `settings_phone_backup_wifi_only` on the Wi-Fi switch,
+/// `settings_phone_backup_charging_only` on the charging switch and
+/// `settings_phone_backup_free_up` on the row that opens
+/// [PhoneFreeUpDialog].
 ///
 /// ```dart
 /// if (PhoneBackupController.instance.isSupported) const PhoneBackupSection()
@@ -30,7 +35,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 class PhoneBackupSection extends StatefulWidget {
   /// Creates the section over [controller],
   /// [PhoneBackupController.instance] unless a test passes its own.
-  const PhoneBackupSection({super.key, this.controller, this.pickDevice});
+  const PhoneBackupSection({
+    super.key,
+    this.controller,
+    this.pickDevice,
+    this.freeUpDialog,
+  });
 
   /// The controller the section reads and drives.
   final PhoneBackupController? controller;
@@ -38,6 +48,10 @@ class PhoneBackupSection extends StatefulWidget {
   /// Asks which storage device to use. A test passes its own; null opens
   /// the **Upload to device** sheet.
   final PhoneBackupDevicePicker? pickDevice;
+
+  /// Builds the Free up space dialog. A test passes one over fakes; null
+  /// opens [PhoneFreeUpDialog] over the real phone and Quark.
+  final PhoneFreeUpDialog Function()? freeUpDialog;
 
   @override
   State<PhoneBackupSection> createState() => PhoneBackupSectionState();
@@ -200,6 +214,18 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                   ),
                   const Text(PhoneBackupText.backgroundNote),
                 ],
+                SettingsRow(
+                  key: const ValueKey('settings_phone_backup_free_up'),
+                  title: const Text(PhoneBackupText.freeUp),
+                  subtitle: const Text(PhoneBackupText.freeUpDetail),
+                  chevron: true,
+                  onTap: () => QuarkWidget.showDialog<void>(
+                    context,
+                    builder: (_) =>
+                        widget.freeUpDialog?.call() ??
+                        const PhoneFreeUpDialog(),
+                  ),
+                ),
               ],
             ],
           ),

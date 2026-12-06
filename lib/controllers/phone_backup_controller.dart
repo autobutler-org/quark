@@ -52,7 +52,8 @@ typedef PhoneBackupDevicePicker =
 /// Quark holds, hashes the rest, asks the Quark which hashes it already
 /// knows, and uploads the others with their hash so the Quark verifies each
 /// one. A file enters the ledger only once the Quark has accepted it.
-/// Nothing is ever deleted, on the phone or the Quark.
+/// Nothing is deleted here, on the phone or the Quark; freeing up space on
+/// the phone is PhoneFreeUpController's (#4168).
 ///
 /// [start] runs it when the app opens and each time it returns to the
 /// foreground. On iOS the phone also wakes the app for it while it is closed

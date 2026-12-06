@@ -13,3 +13,7 @@ Future<List<PhoneBackupAsset>> listPhoneBackupAssets() async => const [];
 /// The web has no photo library to open.
 Future<PhoneBackupOpened> openPhoneBackupAsset(PhoneBackupAsset asset) async =>
     const PhoneBackupUnreadable();
+
+/// The web has no photo library to remove anything from.
+Future<PhoneFreeUpDeletion> deletePhoneBackupAssets(List<String> ids) async =>
+    const PhoneFreeUpUnsupported();
