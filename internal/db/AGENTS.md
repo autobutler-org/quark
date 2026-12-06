@@ -25,6 +25,7 @@ columns, nullability, defaults and uniqueness.
 
 The PostgreSQL set is a sibling directory, not `migrations/postgres/`: the embed and
 `scripts/check-migration-numbers.bash` both read `migrations/` whole.
+`scripts/check-migration-transactions.bash` reads both sets.
 
 - **A schema change is a migration in each set, with the same number, in the same pull request.** The
   PostgreSQL set starts at `032_baseline`, the whole schema as it stood after SQLite's migration 032, so that
@@ -133,11 +134,13 @@ environment names PostgreSQL, hands over to `db.ConnectToPostgres(url)` (`connec
 - **The server is checked before anything is migrated.** PostgreSQL older than 14, `fsync = off` or
   `synchronous_commit = off` stops startup and changes nothing (`checkPostgresDurability`, and
   [`docs/architecture/durability.md`](../../docs/architecture/durability.md#postgresql) for why).
-- **There is no reset on PostgreSQL, and there must never be one.** A database that does not answer, a dirty
-  flag, a version this build does not have, or tables Quark did not make each stop startup with an error
-  saying what was found and what to do, and change nothing. SQLite's startup (`initSchema`) refuses the same
-  way, and sets a database from the pre-#1758 numbering aside; none of that code is reached from this path,
-  and PostgreSQL has no such legacy to set aside.
+- **There is no reset on PostgreSQL, and there must never be one.** A version this build does not have, or
+  tables Quark did not make, stop startup with an error saying what was found and what to do, and change
+  nothing. A dirty flag is replayed inside a transaction that is rolled back (`repairDirtySchema`). When the
+  replay says the migration already landed, the flag is cleared. When the replay runs clean and the migration
+  does not change existing rows, the stamp moves back one version and the migration is applied. Any other
+  replay stops startup and changes nothing. SQLite (`initSchema`) does the same, and sets a database from the
+  pre-#1758 numbering aside. PostgreSQL has no such legacy.
 
 `db.ResetDatabase` is a different thing: the factory reset an admin asks for by name. It works on both
 engines. On PostgreSQL (`reset_postgres.go`) it runs the migrations' own down files and then the up files in

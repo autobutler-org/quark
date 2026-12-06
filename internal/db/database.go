@@ -129,9 +129,15 @@ func newMigrationSource() (source.Driver, error) {
 //     on a fresh one. database then holds the new handle, and the Quark comes
 //     up at first-run setup.
 //
-//   - Dirty, newer than this build, or anything unexplained: the data is
-//     probably intact, so nothing is touched and the error, which stops the
-//     server, carries the repair.
+//   - Dirty, at a version this build has: the migration is replayed in a
+//     transaction that is rolled back. A replay that finds the migration
+//     already applied clears the flag; a clean replay of a migration that
+//     does not write rows moves the stamp back one version so the run below
+//     applies it. Either way the accounts stay. Anything else is refused.
+//
+//   - Newer than this build, or anything unexplained: the data is probably
+//     intact, so nothing is touched and the error, which stops the server,
+//     carries the repair.
 func initSchema(database *DatabaseSqlc) error {
 	migrationSource, err := newMigrationSource()
 	if err != nil {
@@ -145,7 +151,15 @@ func initSchema(database *DatabaseSqlc) error {
 	if err != nil {
 		return err
 	}
-	if state.Kind != migrationStateCurrent {
+	if state.Kind == migrationStateDirty && state.Version >= state.First && state.Version <= state.Highest {
+		repaired, repairErr := repairDirtySchema(database.Db, migrationSource, state.Version)
+		if repairErr != nil && !errors.Is(repairErr, errDirtyLeft) {
+			return repairErr
+		}
+		if !repaired {
+			return refuseDirty(database, state, migrationSource, repairErr)
+		}
+	} else if state.Kind != migrationStateCurrent {
 		path, err := databaseFilePath(database.Db)
 		if err != nil {
 			return err

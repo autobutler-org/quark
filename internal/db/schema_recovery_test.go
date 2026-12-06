@@ -300,26 +300,34 @@ func TestInitSchemaRefusesAVersionAboveThisBuild(t *testing.T) {
 	)
 }
 
-// A migration that died half-applied leaves nothing on disk saying which of
-// its statements ran, but everything the earlier migrations built is still
-// there. Quark refuses to start and prints the repair (#3127).
-func TestInitSchemaRefusesADirtyDatabase(t *testing.T) {
-	conn, path := openSchemaTestDBAt(t)
+// The migration at the stamp committed, and the process died before
+// golang-migrate cleared the dirty flag. That is version 59 on the public
+// instance: the tables exist, the flag is set, and startup used to refuse.
+// Replaying the migration reports that it is already there, so the flag is
+// cleared and the accounts stay.
+func TestInitSchemaClearsADirtyFlagWhenTheMigrationLanded(t *testing.T) {
+	conn, _ := openSchemaTestDBAt(t)
 	if err := initSchema(&DatabaseSqlc{Db: conn}); err != nil {
 		t.Fatalf("initial migrate: %v", err)
 	}
 	seedUser(t, conn)
 	latest := latestSchemaVersion(t)
 	stampSchemaVersion(t, conn, latest, true)
-	before := readFile(t, path)
 
-	err := initSchema(&DatabaseSqlc{Db: conn})
-
-	assertRefused(t, err, path, before,
-		fmt.Sprintf("schema version %d", latest),
-		"dirty",
-		fmt.Sprintf(`sqlite3 '%s' "UPDATE schema_migrations SET version = %d, dirty = 0"`, path, latest-1),
-	)
+	if err := initSchema(&DatabaseSqlc{Db: conn}); err != nil {
+		t.Fatalf("initSchema: %v", err)
+	}
+	version, dirty := readSchemaVersion(t, conn)
+	if version != latest || dirty {
+		t.Errorf("schema version = %d dirty %v, want %d clean", version, dirty, latest)
+	}
+	var users int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users); err != nil {
+		t.Fatal(err)
+	}
+	if users != 1 {
+		t.Errorf("users = %d, want the account that was there before the repair", users)
+	}
 }
 
 // A stamp this build's set can serve, on a schema without the column that

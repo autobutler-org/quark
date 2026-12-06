@@ -112,8 +112,9 @@ jobs:
           # checkout of the merge commit does not carry.
           fetch-depth: 0
       # Fails when a migration is numbered at or below the base branch's
-      # highest, which golang-migrate would silently skip on upgraded devices.
-      - name: Check migration numbering
+      # highest, which golang-migrate would silently skip on upgraded devices,
+      # or when a migration commits on its own.
+      - name: Check migrations
         run: |
           make check/migrations MIGRATION_BASE_REF=origin/${{ github.base_ref || 'main' }}
 

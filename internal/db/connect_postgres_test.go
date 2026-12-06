@@ -157,6 +157,39 @@ func TestConnectToPostgresTwiceAtOnce(t *testing.T) {
 	}
 }
 
+// A dirty flag on a migration this build already applied is the bookkeeping
+// gap, not a database to refuse. Startup clears the flag and the rows stay.
+func TestConnectToPostgresClearsADirtyFlagWhenTheMigrationLanded(t *testing.T) {
+	ctx := context.Background()
+	databaseURL := dbtest.PostgresURL(t)
+	database := connectToPostgres(t, databaseURL)
+	user, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	conn := rawPostgres(t, databaseURL)
+	if _, err := conn.Exec(`UPDATE schema_migrations SET dirty = true`); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	again := connectToPostgres(t, databaseURL)
+	t.Cleanup(func() { again.Db.Close() })
+	var version int
+	var dirty bool
+	if err := again.Db.QueryRow(`SELECT version, dirty FROM schema_migrations`).Scan(&version, &dirty); err != nil || dirty {
+		t.Fatalf("schema_migrations = %d, dirty %v, %v", version, dirty, err)
+	}
+	if _, err := again.Queries.GetUserByID(ctx, user.ID); err != nil {
+		t.Fatalf("the account did not survive the repair: %v", err)
+	}
+}
+
 // What startup cannot carry forward it refuses, saying what it found, and
 // leaves exactly as it was. There is no reset on PostgreSQL.
 func TestConnectToPostgresRefusesWhatItCannotCarryForward(t *testing.T) {
@@ -189,12 +222,6 @@ func TestConnectToPostgresRefusesWhatItCannotCarryForward(t *testing.T) {
 		wantDirtyVersion bool
 		wantErr          []string
 	}{
-		{
-			name: "a dirty flag", migrated: true,
-			arrange:          `UPDATE schema_migrations SET dirty = true`,
-			wantDirtyVersion: true,
-			wantErr:          []string{"Nothing was changed", "never resets"},
-		},
 		{
 			name: "a version this build does not have", migrated: true,
 			arrange: `UPDATE schema_migrations SET version = 9999`,

@@ -571,12 +571,16 @@ changes the file tree — upload, move, delete, new folder, conversion, restore 
   exception goes on that list with its reason, never behind a `//nolint`. `scripts/check-go-structure-test.bash`
   (`make test/structure/go`, run first by `check/structure/go`) plants one violation of each rule in a fixture
   module and fails unless the check catches it.
-- **`scripts/check-migration-numbers.bash`** (`make check/migrations`, its own CI job) fails when a migration
-  under `internal/db/migrations/` is numbered at or below the base branch's highest, when two migrations share
-  a number, when the numbers have a gap in them, or when an `.up.sql` has no `.down.sql` or vice
-  versa. golang-migrate records one integer per database and applies only what sits above it, so a migration
-  merged below `main`'s highest is silently skipped on every device that has already upgraded (#1537). Number
-  a new migration above `main`'s highest, and renumber it again if `main` moves past it before the PR merges.
+- **`scripts/check-migration-numbers.bash`** and **`scripts/check-migration-transactions.bash`**
+  (`make check/migrations`, its own CI job). The first fails when a migration under `internal/db/migrations/`
+  is numbered at or below the base branch's highest, when two migrations share a number, when the numbers have
+  a gap in them, or when an `.up.sql` has no `.down.sql` or vice versa. golang-migrate records one integer per
+  database and applies only what sits above it, so a migration merged below `main`'s highest is silently
+  skipped on every device that has already upgraded (#1537). Number a new migration above `main`'s highest,
+  and renumber it again if `main` moves past it before the PR merges. The second fails when a migration
+  commits on its own (`BEGIN`, `COMMIT`, `ROLLBACK`, `VACUUM`, `ATTACH`, or `PRAGMA writable_schema`).
+  Startup decides a dirty flag by replaying that one transaction, so a file that commits in the middle makes
+  the replay a lie. `044_millisecond_timestamps` is the shipped exception.
 - **The interface file is public in `pkg/` too, not just under `internal/server/api/`.** A package under
   `pkg/` puts its exported types and functions in `<pkg>.go` and keeps every private one out: private types
   go to that package's `types.go`, private functions to its `helpers.go`. Unlike a handler package, `pkg/`
