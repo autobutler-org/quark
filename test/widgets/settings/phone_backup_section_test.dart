@@ -137,6 +137,11 @@ void main() {
     expect(settings.enabled, isTrue);
     expect(isOn(tester, enabled), isTrue);
     expect(
+      find.byKey(const ValueKey('settings_phone_backup_status')),
+      findsOneWidget,
+      reason: 'the row that opens the Phone backup screen (#4166)',
+    );
+    expect(
       find.descendant(
         of: device,
         matching: find.text(PhoneBackupText.builtInStorage),
