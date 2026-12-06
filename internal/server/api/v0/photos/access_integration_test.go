@@ -20,6 +20,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -64,7 +65,8 @@ func newPhotoHarness(t *testing.T) photoHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry).WithDatabase(database)
+	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry).WithDatabase(database).
+		WithEventBus(eventbus.New())
 	system := accessutil.System
 	principal := &system
 
@@ -220,5 +222,56 @@ func TestPhotoAccess_NonAdmin(t *testing.T) {
 	}
 	if got := h.level(t, "shared/a.jpg"); got != "" {
 		t.Errorf("source photo gained a %q row, want none", got)
+	}
+}
+
+// TestPhotoAccess_MergeDuplicate: deleting a copy into the one kept needs read
+// on the kept copy and write on the deleted one, and carries each account's
+// favorite only when that account can read the kept copy (#4185).
+func TestPhotoAccess_MergeDuplicate(t *testing.T) {
+	h := newPhotoHarness(t)
+	ctx := context.Background()
+	q := h.database.Queries
+	carol, err := q.CreateUser(ctx, db.CreateUserParams{Username: "carol", PasswordHash: "h", RecoveryPhraseHash: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{h.userID, carol.ID} {
+		if err := q.AddFavorite(ctx, db.AddFavoriteParams{UserID: id, RelPath: "shared/sub/b.jpg"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	*h.principal = accessutil.Principal{UserID: h.userID}
+	h.grant(t, "shared", accessutil.Read)
+	merge := func(keep, del string) int {
+		return h.do(http.MethodPost, "/api/v0/photos/duplicates/merge",
+			`{"keep":{"relPath":"`+keep+`"},"delete":{"relPath":"`+del+`"}}`).Code
+	}
+
+	if code := merge("private/c.jpg", "shared/sub/b.jpg"); code != http.StatusNotFound {
+		t.Errorf("merge into an unreadable copy = %d, want 404", code)
+	}
+	if code := merge("shared/a.jpg", "shared/sub/b.jpg"); code != http.StatusForbidden {
+		t.Errorf("merge out of a read-only copy = %d, want 403", code)
+	}
+	if code := merge("shared/a.jpg", "shared/a.jpg"); code != http.StatusForbidden {
+		t.Errorf("merge of a read-only copy into itself = %d, want 403", code)
+	}
+
+	h.grant(t, "shared", accessutil.Write)
+	if code := merge("shared/a.jpg", "shared/a.jpg"); code != http.StatusBadRequest {
+		t.Errorf("merge of a copy into itself = %d, want 400", code)
+	}
+	if code := merge("shared/a.jpg", "shared/sub/b.jpg"); code != http.StatusOK {
+		t.Fatalf("merge = %d, want 200", code)
+	}
+	if _, err := os.Stat(filepath.Join(h.filesDir, "shared", "sub", "b.jpg")); !os.IsNotExist(err) {
+		t.Errorf("b.jpg still in place (stat err %v), want it in the trash", err)
+	}
+	if fav, err := q.IsFavorite(ctx, db.IsFavoriteParams{UserID: h.userID, RelPath: "shared/a.jpg"}); err != nil || !fav {
+		t.Errorf("bob's favorite on a.jpg = %v (%v), want carried from b.jpg", fav, err)
+	}
+	if fav, err := q.IsFavorite(ctx, db.IsFavoriteParams{UserID: carol.ID, RelPath: "shared/a.jpg"}); err != nil || fav {
+		t.Errorf("carol's favorite on a.jpg = %v (%v), want none: she cannot read it", fav, err)
 	}
 }

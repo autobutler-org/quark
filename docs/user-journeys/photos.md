@@ -514,6 +514,12 @@ added outside Quark shows up once its thumbnail loads or after the next restart.
   groups that appear later, and a copy tapped afterwards stays as tapped until the choice changes.
 - Confirming moves the marked copies to the trash and reloads the groups. A copy that could not be deleted is named
   in a snack bar by count.
+- Deleting a copy does not lose what was done with it (#4185). Its favorites, album memberships and rotation move to
+  the copy its group keeps, the first copy marked **Keep** when several are. The confirmation says what moves where
+  (**2 album memberships and a favorite move to IMG_1.jpg.**). An album that held both copies holds the kept one
+  once, and the kept copy's own rotation wins. Another account's favorite or album membership moves too when that
+  account can read the kept copy, and is dropped otherwise; the confirmation counts only your own. A copy that could
+  not be deleted keeps its favorites and albums. Deleting from Files or the trash is unchanged.
 - A photo appears in one group at most, and a photo that was deleted, moved or trashed stops appearing.
 - An admin sees the library index above the groups (#3556). While the background pass is running, paused, or has
   not reached every photo, it reads **Still indexing, so results may be incomplete** (or **Indexing paused, ...**),

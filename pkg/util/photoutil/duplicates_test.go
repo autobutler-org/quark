@@ -11,6 +11,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 )
 
@@ -214,5 +215,69 @@ func TestListDuplicates_LeavesOutWhatIsGone(t *testing.T) {
 		if p == ".trash/c.jpg" {
 			t.Error("a trashed photo was checked on disk instead of skipped")
 		}
+	}
+}
+
+// TestListDuplicates_MarksTheCallersRows: each copy says whether the caller
+// favorited it and which of the caller's own albums hold it, so the delete
+// confirmation can say what moves to the copy kept (#4185). The Favorites
+// album is the favorite, not an album, and another account's rows are not the
+// caller's to see.
+func TestListDuplicates_MarksTheCallersRows(t *testing.T) {
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	access := userAccess(t, database, "shared")
+	caller := access.Principal().UserID
+	other, err := q.CreateUser(ctx, db.CreateUserParams{Username: "carol", PasswordHash: "h", RecoveryPhraseHash: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedHashes(t, q, []hashRow{
+		{"", "shared/a.jpg", "00000000000000ff", "h1"},
+		{"", "shared/b.jpg", "00000000000000ff", "h1"},
+	})
+	if _, err := favoritesutil.ToggleFavorite(ctx, q, caller, "", "shared/b.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := favoritesutil.ToggleFavorite(ctx, q, other.ID, "", "shared/a.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	trips, err := q.CreateAlbum(ctx, db.CreateAlbumParams{Name: "Trips", UserID: caller})
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := q.CreateAlbum(ctx, db.CreateAlbumParams{Name: "Theirs", UserID: other.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []db.AddPhotoToAlbumParams{
+		{AlbumID: trips.ID, RelPath: "shared/b.jpg"},
+		{AlbumID: theirs.ID, RelPath: "shared/a.jpg"},
+	} {
+		if _, err := q.AddPhotoToAlbum(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, err := photoutil.ListDuplicates(photoutil.ListDuplicatesParams{
+		Ctx: ctx, Queries: q, Threshold: 4, Access: access,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Groups) != 1 {
+		t.Fatalf("groups = %+v, want one", result.Groups)
+	}
+	var got []string
+	for _, p := range result.Groups[0].Photos {
+		got = append(got, fmt.Sprintf("%s favorite=%v albums=%v", p.RelPath, p.Favorite, p.AlbumIDs))
+	}
+	want := []string{
+		"shared/a.jpg favorite=false albums=[]",
+		fmt.Sprintf("shared/b.jpg favorite=true albums=[%d]", trips.ID),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("photos = %q, want %q", got, want)
 	}
 }
