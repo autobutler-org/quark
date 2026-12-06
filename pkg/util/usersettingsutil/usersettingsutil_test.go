@@ -347,15 +347,15 @@ func TestSave_TwoInstancesShareSettings(t *testing.T) {
 
 func ptr[T any](v T) *T { return &v }
 
-// TestAppSettings_RoundTrip checks theme mode, refresh interval and the two
-// document choices are stored and read back, including the zero values, and
+// TestAppSettings_RoundTrip checks theme mode, refresh interval, the two
+// document choices and the photo download format are stored and read back, including the zero values, and
 // that an account that never chose them stores none of the fields.
 func TestAppSettings_RoundTrip(t *testing.T) {
 	queries := dbtest.NewDB(t).Queries
 	id := addUser(t, queries, "first")
 	for _, settings := range []usersettingsutil.Settings{
-		{ThemeMode: ptr("dark"), RefreshIntervalSeconds: ptr(30), DocumentAutoSave: ptr(true), DocumentDarkPage: ptr(true)},
-		{ThemeMode: ptr("system"), RefreshIntervalSeconds: ptr(0), DocumentAutoSave: ptr(false), DocumentDarkPage: ptr(false)},
+		{ThemeMode: ptr("dark"), RefreshIntervalSeconds: ptr(30), DocumentAutoSave: ptr(true), DocumentDarkPage: ptr(true), PhotoDownloadFormat: ptr("compatible")},
+		{ThemeMode: ptr("system"), RefreshIntervalSeconds: ptr(0), DocumentAutoSave: ptr(false), DocumentDarkPage: ptr(false), PhotoDownloadFormat: ptr("original")},
 		{ThemeMode: ptr("light"), RefreshIntervalSeconds: ptr(usersettingsutil.MaxRefreshIntervalSeconds)},
 	} {
 		save(t, queries, id, settings)
@@ -365,15 +365,15 @@ func TestAppSettings_RoundTrip(t *testing.T) {
 	}
 	save(t, queries, id, usersettingsutil.Settings{ThemeColor: "teal"})
 	row, _ := stored(t, queries, id)
-	for _, field := range []string{"themeMode", "refreshIntervalSeconds", "documentAutoSave", "documentDarkPage"} {
+	for _, field := range []string{"themeMode", "refreshIntervalSeconds", "documentAutoSave", "documentDarkPage", "photoDownloadFormat"} {
 		if strings.Contains(row, field) {
 			t.Errorf("settings that never chose %s store it: %s", field, row)
 		}
 	}
 }
 
-// TestAppSettings_RefusesOutOfRange checks an unknown theme mode and a refresh
-// interval outside 0 through 3600 are ErrInvalid from Decode and from Save,
+// TestAppSettings_RefusesOutOfRange checks an unknown theme mode, an unknown
+// photo download format and a refresh interval outside 0 through 3600 are ErrInvalid from Decode and from Save,
 // and that Save stores nothing.
 func TestAppSettings_RefusesOutOfRange(t *testing.T) {
 	queries := dbtest.NewDB(t).Queries
@@ -385,6 +385,8 @@ func TestAppSettings_RefusesOutOfRange(t *testing.T) {
 		{`{"themeMode":"dim"}`, usersettingsutil.Settings{ThemeMode: ptr("dim")}},
 		{`{"themeMode":""}`, usersettingsutil.Settings{ThemeMode: ptr("")}},
 		{`{"themeMode":"Dark"}`, usersettingsutil.Settings{ThemeMode: ptr("Dark")}},
+		{`{"photoDownloadFormat":"jpeg"}`, usersettingsutil.Settings{PhotoDownloadFormat: ptr("jpeg")}},
+		{`{"photoDownloadFormat":""}`, usersettingsutil.Settings{PhotoDownloadFormat: ptr("")}},
 		{`{"refreshIntervalSeconds":-1}`, usersettingsutil.Settings{RefreshIntervalSeconds: ptr(-1)}},
 		{`{"refreshIntervalSeconds":3601}`, usersettingsutil.Settings{RefreshIntervalSeconds: ptr(3601)}},
 	} {

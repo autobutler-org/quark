@@ -459,12 +459,20 @@ by date (JN-PH-018).
   disabled, and Ctrl+C says why.
 - A long press on the photo still starts selecting, as before. A device photo has no menu, since there is nothing on
   the Quark to act on.
-- A HEIC or HEIF photo also offers **Download as JPEG** (#4188), here and in the image viewer's More options. It saves
-  `IMG_0001.jpg` beside **Download**'s byte-for-byte `IMG_0001.HEIC`: full size, upright, and keeping the photo's EXIF
-  (capture date, camera). The phone or browser doing the download converts it, because the Quark has no HEIC decoder
-  (#2382). The entry shows on iOS, Android and the web app, and not in the desktop apps, which cannot decode HEIC. A
-  browser that cannot decode HEIC either (most besides Safari) saves the original and says that it could not convert
-  it. Downloading a selection or a folder zip always gives the files as stored.
+- A HEIC or HEIF photo downloads in the format chosen under Settings > General > **Photo downloads** (#4188):
+  **Original** (the default) saves `IMG_0001.HEIC` byte for byte, and **Most compatible (JPEG)** saves `IMG_0001.jpg`
+  at full size, upright, and keeping the photo's EXIF (capture date, camera). Each option carries a short note saying
+  what it means. The choice follows the account, so every phone and browser it signs in on downloads the same way.
+  This applies to **Download** here, in the image viewer, and in Files (Drive); other formats always download as
+  stored.
+- Beside **Download**, a HEIC photo's menu, here and in the image viewer's More options, offers the other format for
+  that one photo: **Download as JPEG** under Original, **Download as HEIC** (or HEIF) under Most compatible. Settings
+  stays as it is.
+- The phone or browser doing the download converts it, because the Quark has no HEIC decoder yet (#2382, #4202). The
+  choice and the entry show on iOS, Android and the web app, and not in the desktop apps, which cannot decode HEIC.
+  A browser that cannot decode HEIC either (most besides Safari) saves the original and says that it could not
+  convert it. Downloading a selection or a folder zip always gives the files as stored until the Quark can convert
+  them itself (#4202).
 
 ---
 

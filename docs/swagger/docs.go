@@ -10757,7 +10757,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the settings the caller chose for their own account. themeColor overrides the Quark's theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave and documentDarkPage are each left out when the account never chose one, and the app then keeps its own. A new account starts with a copy of the settings of the admin who created or approved it.",
+                "description": "Returns the settings the caller chose for their own account. themeColor overrides the Quark's theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat (original or compatible, what downloading a HEIC photo saves) are each left out when the account never chose one, and the app then keeps its own. A new account starts with a copy of the settings of the admin who created or approved it.",
                 "produces": [
                     "application/json"
                 ],
@@ -10792,7 +10792,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Replaces the settings of the caller's own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans. Leaving any of those four out stores it as never chosen. A field the settings do not have, an unknown notification type, a repeated one, an unknown theme mode and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.",
+                "description": "Replaces the settings of the caller's own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. A field the settings do not have, an unknown notification type, a repeated one, an unknown theme mode, an unknown photo download format and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16565,6 +16565,10 @@ const docTemplate = `{
                 "documentDarkPage": {
                     "description": "DocumentDarkPage is whether the document editor draws its page dark in\na dark theme. Nil means this account never chose.",
                     "type": "boolean"
+                },
+                "photoDownloadFormat": {
+                    "description": "PhotoDownloadFormat is what downloading a HEIC photo saves (#4188):\n\"original\", the file as stored, or \"compatible\", a JPEG the other side\ncan open. Nil means this account never chose, and the app saves the\noriginal.",
+                    "type": "string"
                 },
                 "refreshIntervalSeconds": {
                     "description": "RefreshIntervalSeconds is how often the app refreshes the page on\nscreen, 0 (auto-refresh off) through MaxRefreshIntervalSeconds. Nil\nmeans this account never chose.",

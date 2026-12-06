@@ -11,8 +11,11 @@ import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/remote_access_controller.dart';
 import 'package:quark/router.dart';
+import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
+import 'package:quark/services/client_thumbnails.dart'
+    show canConvertImageToJpeg;
 import 'package:quark/services/connected_devices_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/sbom_service.dart';
@@ -278,12 +281,14 @@ class _SettingsPageState extends State<SettingsPage> {
   /// Everything the theme controls show: the mode the app bar toggle also
   /// changes (#2053), and the theme color pickers' state (#2740). The
   /// left-handed switch (#1812), the view Calendar opens on (#2521) and the
-  /// auto-refresh interval, which follows the account (#1914), ride along.
+  /// auto-refresh interval and what a HEIC photo downloads as (#4188), which
+  /// follow the account (#1914), ride along.
   final Listenable _themeColors = Listenable.merge([
     AppSettings.instance.themeMode,
     AppSettings.instance.leftHanded,
     AppSettings.instance.defaultCalendarView,
     AppSettings.instance.refreshInterval,
+    AppSettings.instance.photoDownloadFormat,
     AppSettings.instance.themeColor,
     AppSettings.instance.quarkThemeColor,
     AppSettings.instance.userThemeColor,
@@ -678,6 +683,11 @@ class _SettingsPageState extends State<SettingsPage> {
                         KeptAlbumsSetting(),
                       ],
                     ),
+              photoDownloadFormat: settings.photoDownloadFormat.value,
+              // Only a device that can convert HEIC acts on the choice.
+              onPhotoDownloadFormatChanged: canConvertImageToJpeg
+                  ? _setPhotoDownloadFormat
+                  : null,
               // Settings are kept per Quark and account, so there is
               // nothing to show signed out (#4162).
               phoneBackup:
@@ -835,6 +845,9 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _setRefreshInterval(int seconds) => _savePersonalSetting(
     SettingsService.setMyRefreshIntervalSeconds(seconds),
   );
+
+  Future<void> _setPhotoDownloadFormat(PhotoDownloadFormat format) =>
+      _savePersonalSetting(SettingsService.setMyPhotoDownloadFormat(format));
 
   /// Awaits [save], a preference that follows the account (#1914). A failed
   /// save to the account is shown; the change stays on this device.
