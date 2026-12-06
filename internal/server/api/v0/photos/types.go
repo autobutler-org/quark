@@ -32,6 +32,8 @@ func (r *router) Routes() []*serverutil.Route {
 		unlockPrivateRoute,
 		lockPrivateRoute,
 		getStorageUsageRoute,
+		createCollageRoute,
+		createAnimationRoute,
 	}
 }
 
@@ -195,4 +197,63 @@ type storageUsageResponse struct {
 	Accounts []photoutil.AccountMediaUsage `json:"accounts,omitempty"`
 	// Trash is what the caller can see in each drive's trash.
 	Trash []photoutil.TrashUsage `json:"trash"`
+}
+
+// normRect is a rectangle in fractions, 0 to 1, of what it lies in.
+type normRect struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
+// montagePhoto names one library photo.
+type montagePhoto struct {
+	Serial  string `json:"serial"`
+	RelPath string `json:"relPath" binding:"required"`
+}
+
+// collageTileRequest is one photo's place in a collage.
+type collageTileRequest struct {
+	Serial  string `json:"serial"`
+	RelPath string `json:"relPath" binding:"required"`
+	// Rect is where the tile sits, in fractions of the collage.
+	Rect normRect `json:"rect"`
+	// Crop is the part of the photo the tile shows, in fractions of the photo
+	// as the library shows it. Null is the centered part with the tile's shape.
+	Crop *normRect `json:"crop"`
+}
+
+type createCollageRequest struct {
+	Tiles  []collageTileRequest `json:"tiles"  binding:"required,dive"`
+	Width  int                  `json:"width"  binding:"required"`
+	Height int                  `json:"height" binding:"required"`
+	// Border is the gap around and between the tiles, in pixels.
+	Border int `json:"border"`
+	// BorderColor is "#rrggbb"; empty is white.
+	BorderColor string `json:"borderColor"`
+	// DestDir is the folder on the first photo's device the collage goes in;
+	// empty is that photo's own folder.
+	DestDir string `json:"destDir"`
+}
+
+type createAnimationRequest struct {
+	// Photos play in this order.
+	Photos       []montagePhoto `json:"photos"       binding:"required,dive"`
+	FrameDelayMs int            `json:"frameDelayMs" binding:"required"`
+	// Bounce plays forward and then back; otherwise the animation starts over.
+	Bounce bool `json:"bounce"`
+	// LongSide is the frame's long side in pixels; 0 is the largest, 1080.
+	LongSide int `json:"longSide"`
+	// DestDir is the folder on the first photo's device the animation goes
+	// in; empty is that photo's own folder.
+	DestDir string `json:"destDir"`
+}
+
+// montageResponse is a saved collage or animation.
+type montageResponse struct {
+	Serial  string `json:"serial"`
+	RelPath string `json:"relPath"`
+	// Skipped are the photos the Quark could not decode, left out.
+	Skipped []montagePhoto `json:"skipped"`
 }

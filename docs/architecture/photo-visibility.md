@@ -39,9 +39,9 @@ lying around cannot reveal one.
   private photo's thumbnail is never sent `immutable`: it gets `no-cache`, so a browser or proxy cache asks again,
   and the lock answers, every time it is shown. Clearing the app's own image caches when it marks a photo
   private is the client's job (#4487).
-- **Copies** a locked account cannot make: copy, save-as-copy, clip export, trim and transcode all need the photo
-  served first.
-  An unlocked account's copy, edited copy or exported clip carries the source photo's marks.
+- **Copies** a locked account cannot make: copy, save-as-copy, clip export, trim, transcode, collage and
+  animation all need the photo served first.
+  An unlocked account's copy, edited copy, exported clip, collage or animation carries the source photo's marks.
 - **Moves, the trash and permanent deletes** carry or drop the marks with the access rows, in the same transaction
   (`accessutil.MoveRows`, `accessutil.DeleteRows`), so a private photo stays private in the trash and after a
   restore.
