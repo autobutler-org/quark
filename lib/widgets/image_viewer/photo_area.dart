@@ -26,6 +26,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// finger and closes the viewer through [onSwipeDown] once it has gone far or
 /// fast enough (#3358). Zoomed in, the caller passes no [onSwipeDown] and
 /// [zoomedIn], and every drag pans the photo instead (#1707).
+///
+/// A panorama or a 360 photo carries a [PanoramaBadge] in the top right
+/// corner, under the HDR badge when the photo has both, with the View flat
+/// toggle that switches between looking around and the plain image (#4192).
+/// While it is looked around in, the caller passes [zoomedIn] too, so the
+/// drags go to the panorama or the sphere.
 class PhotoArea extends StatefulWidget {
   /// The photo for [currentIndex]; every other page shows a spinner.
   final Widget currentPhoto;
@@ -86,6 +92,16 @@ class PhotoArea extends StatefulWidget {
   /// something the pointer pulls around.
   final VoidCallback? onSwipeDown;
 
+  /// Whether the photo is a panorama or a 360 photo, which draws the badge;
+  /// null for a flat photo.
+  final PanoramaKind? panoramaKind;
+
+  /// Whether a panorama or a 360 photo is being shown flat.
+  final bool viewFlat;
+
+  /// Called with the flat state the badge's toggle asks for.
+  final ValueChanged<bool>? onViewFlatChanged;
+
   const PhotoArea({
     super.key,
     required this.currentPhoto,
@@ -109,6 +125,9 @@ class PhotoArea extends StatefulWidget {
     this.onToggleHdr,
     this.onTapDismissSidebar,
     this.onSwipeDown,
+    this.panoramaKind,
+    this.viewFlat = false,
+    this.onViewFlatChanged,
   });
 
   @override
@@ -135,6 +154,7 @@ class _PhotoAreaState extends State<PhotoArea> {
   Widget build(BuildContext context) {
     final onSwipeDown = widget.onSwipeDown;
     final canPlayLive = widget.isLive && widget.liveVideoReady;
+    final panoramaKind = widget.panoramaKind;
     return RawGestureDetector(
       gestures: {
         if (onSwipeDown != null)
@@ -223,14 +243,29 @@ class _PhotoAreaState extends State<PhotoArea> {
                   ),
                 ),
               ],
-              if (widget.isHdr && !widget.loading)
+              if ((widget.isHdr || panoramaKind != null) && !widget.loading)
                 Positioned(
                   top: 12,
                   right: 12,
-                  child: HdrBadge(
-                    on: widget.hdrOn,
-                    onToggle: widget.onToggleHdr,
-                    unavailableMessage: hdrUnavailableMessage,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (widget.isHdr)
+                        HdrBadge(
+                          on: widget.hdrOn,
+                          onToggle: widget.onToggleHdr,
+                          unavailableMessage: hdrUnavailableMessage,
+                        ),
+                      if (widget.isHdr && panoramaKind != null)
+                        const SizedBox(height: 8),
+                      if (panoramaKind != null)
+                        PanoramaBadge(
+                          kind: panoramaKind,
+                          viewFlat: widget.viewFlat,
+                          onViewFlatChanged: widget.onViewFlatChanged,
+                        ),
+                    ],
                   ),
                 ),
             ],

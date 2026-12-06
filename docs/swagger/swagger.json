@@ -10056,7 +10056,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns EXIF, file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set.",
+                "description": "Returns EXIF, file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.",
                 "produces": [
                     "application/json"
                 ],
@@ -16658,6 +16658,26 @@
                 }
             }
         },
+        "photoutil.ProjectionInfo": {
+            "type": "object",
+            "properties": {
+                "coverBottom": {
+                    "type": "number"
+                },
+                "coverTop": {
+                    "description": "CoverTop and CoverBottom are, for a sphere, how far down the full\nsphere's height the image starts and ends, from 0 at the zenith to 1 at\nthe nadir: a phone's photo sphere often leaves out the sky and the\nground. 0 and 1 for a sphere the image covers top to bottom, and for a\npanorama.",
+                    "type": "number"
+                },
+                "kind": {
+                    "description": "Kind is [ProjectionPanorama] or [ProjectionSphere].",
+                    "type": "string",
+                    "enum": [
+                        "panorama",
+                        "sphere"
+                    ]
+                }
+            }
+        },
         "photoutil.TrashUsage": {
             "type": "object",
             "properties": {
@@ -18765,6 +18785,14 @@
                 },
                 "private": {
                     "type": "boolean"
+                },
+                "projection": {
+                    "description": "Projection marks a panorama or a 360 photo, read from its Photo Sphere\nXMP tags or, without them, its shape. Absent for a flat photo.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/photoutil.ProjectionInfo"
+                        }
+                    ]
                 },
                 "rotationQuarters": {
                     "type": "integer"

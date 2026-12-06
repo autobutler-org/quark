@@ -36,6 +36,7 @@ import 'package:quark/widgets/image_viewer/image_viewer_app_bar.dart';
 import 'package:quark/widgets/image_viewer/image_viewer_more_menu.dart';
 import 'package:quark/widgets/image_viewer/mobile_body.dart';
 import 'package:quark/widgets/image_viewer/photo_area.dart';
+import 'package:quark/widgets/image_viewer/projected_photo.dart';
 import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/image_viewer/video_page_card.dart';
 import 'package:quark/pages/video_viewer_page.dart';
@@ -256,6 +257,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   PhotoMetadata? _metadata;
   bool _metadataLoading = false;
+
+  // Whether a panorama or a 360 photo is shown as its plain image rather
+  // than looked around in (#4192). Every photo opens looking around.
+  bool _viewFlat = false;
 
   // The motion of the Live Photo on screen.
   late final LivePhotoController _live;
@@ -626,6 +631,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         _liveImageCount = updatedCount;
         _loading = false;
         _metadata = null;
+        _viewFlat = false;
         _isFavorite = false;
         _rotationQuarters = 0;
         _rotationValue = Tween<double>(begin: 0, end: 0).animate(_rotationAnim);
@@ -658,6 +664,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       _currentSerial = null;
       _loading = false;
       _metadata = null;
+      _viewFlat = false;
       _isFavorite = false;
       _rotationQuarters = 0;
       _rotationValue = Tween<double>(begin: 0, end: 0).animate(_rotationAnim);
@@ -1222,6 +1229,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     final bytes = _currentBytes;
     final loadError = _loadError;
     final canShowHdr = _canShowHdr;
+    // A photo turned on its side is not the panorama its file describes, so
+    // it opens flat.
+    final projection = _rotationQuarters == 0 ? metadata?.projection : null;
+    final lookingAround = projection != null && !_viewFlat;
     // One menu for the bar's `more_vert` and a right-click on the photo.
     final moreMenu = ImageViewerMoreMenu(
       includeBarActions: !isDesktop,
@@ -1257,6 +1268,12 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               name: video.name,
               onPlay: () => widget.playVideo(context, video.url, video.name),
             )
+          : bytes != null && lookingAround
+          ? ProjectedPhoto(
+              bytes: bytes,
+              projection: projection,
+              name: _currentName,
+            )
           : bytes != null
           ? CurrentPhoto(
               bytes: bytes,
@@ -1287,7 +1304,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       currentIndex: _currentIndex,
       imageCount: _pageCount,
       onPageChanged: _onPageChanged,
-      zoomedIn: _zoomedIn,
+      // Looking around takes every drag, as zooming in does.
+      zoomedIn: _zoomedIn || lookingAround,
       loading: _loading,
       isLive: isLive,
       liveVideoReady: _live.status == LiveMotionStatus.ready,
@@ -1308,7 +1326,14 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onTapDismissSidebar: !isDesktop && _infoOpen
           ? () => setState(() => _infoOpen = false)
           : null,
-      onSwipeDown: _zoomedIn ? null : _close,
+      onSwipeDown: _zoomedIn || lookingAround ? null : _close,
+      panoramaKind: projection == null
+          ? null
+          : projection.isSphere
+          ? PanoramaKind.sphere
+          : PanoramaKind.panorama,
+      viewFlat: _viewFlat,
+      onViewFlatChanged: (flat) => setState(() => _viewFlat = flat),
     );
     // The photo is the one item on screen, so a right-click anywhere on it
     // opens its menu, at the pointer (#2276).

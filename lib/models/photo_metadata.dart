@@ -94,9 +94,43 @@ class MotionVideo {
   );
 }
 
+/// How a panorama or a 360 photo is projected, as the Quark read it from its
+/// Photo Sphere XMP tags or, without them, its shape (#4192).
+class PhotoProjection {
+  /// Whether the photo is a 360 photo, a whole sphere to look around in,
+  /// rather than a panorama to pan along.
+  final bool isSphere;
+
+  /// How far down the full sphere a 360 photo's image starts, from 0 at the
+  /// zenith to 1 at the nadir.
+  final double coverTop;
+
+  /// How far down the full sphere a 360 photo's image ends.
+  final double coverBottom;
+
+  const PhotoProjection({
+    required this.isSphere,
+    this.coverTop = 0,
+    this.coverBottom = 1,
+  });
+
+  /// Reads the Quark's `projection`, or null for a kind this app does not
+  /// know how to show, which then opens flat.
+  static PhotoProjection? fromJson(Map<String, dynamic> json) {
+    final kind = json['kind'];
+    if (kind != 'sphere' && kind != 'panorama') return null;
+    return PhotoProjection(
+      isSphere: kind == 'sphere',
+      coverTop: (json['coverTop'] as num?)?.toDouble() ?? 0,
+      coverBottom: (json['coverBottom'] as num?)?.toDouble() ?? 1,
+    );
+  }
+}
+
 /// What the Quark knows about one photo: its EXIF data, the albums it is in,
 /// its saved rotation, whether it is a Live Photo or a motion photo, whether
-/// it is HDR, and whether an edit was saved over it.
+/// it is HDR, whether it is a panorama or a 360 photo, and whether an edit
+/// was saved over it.
 class PhotoMetadata {
   final String fileName;
   final int fileSize;
@@ -129,6 +163,10 @@ class PhotoMetadata {
   /// map, ISO 21496-1), which an HDR screen shows brighter highlights with.
   final bool hdr;
 
+  /// How the photo is projected when it is a panorama or a 360 photo. Null
+  /// for a flat photo.
+  final PhotoProjection? projection;
+
   const PhotoMetadata({
     required this.fileName,
     required this.fileSize,
@@ -143,6 +181,7 @@ class PhotoMetadata {
     this.originalPath,
     this.motionVideo,
     this.hdr = false,
+    this.projection,
   });
 
   /// Whether an edit was saved over this photo, so it can be reverted.
@@ -172,5 +211,8 @@ class PhotoMetadata {
         ? MotionVideo.fromJson(json['motionVideo'] as Map<String, dynamic>)
         : null,
     hdr: (json['hdr'] as bool?) ?? false,
+    projection: json['projection'] != null
+        ? PhotoProjection.fromJson(json['projection'] as Map<String, dynamic>)
+        : null,
   );
 }

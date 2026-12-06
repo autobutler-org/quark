@@ -66,6 +66,7 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
   browser, and in the iOS and Android apps for now, the badge only marks the photo, its tooltip says it shows in
   SDR, and the photo looks as it always has. Thumbnails stay SDR. See
   [HDR photos](../architecture/frontend.md#hdr-photos).
+- A panorama or a 360 photo opens to look around in instead of as a flat image (JN-PH-045).
 
 ---
 
@@ -1262,3 +1263,39 @@ on.
   ends the background one before its next file.
 - A background run reaches the Quark only at its saved home address. Away from home it waits for the next run.
 - Turning backup off, or signing out, cancels the background runs.
+
+### JN-PH-045: Look around in a panorama or a 360 photo
+
+**Preconditions:** JN-PH-001, with a phone panorama (a photo more than two and a half times as wide as it is tall)
+and a 360 photo (a Photo Sphere from an Android phone, or a photo from an Insta360 or Ricoh Theta camera) on the
+Quark.
+
+**Steps:**
+
+1. Open the panorama, and drag or swipe left and right.
+2. Tap **View flat**, then **Look around**.
+3. Open the 360 photo, and drag in every direction, all the way round.
+4. Pinch, or scroll the mouse wheel, to zoom in and out.
+
+**Expected result:**
+
+- The panorama opens filling the screen's height, on the middle of the picture, with a **PANO** badge at the top
+  right. Dragging pans along it; a quick swipe keeps it sliding for a moment.
+- **View flat** shows the whole picture as an ordinary photo, which pans and zooms as any photo does (JN-PH-003),
+  and the button becomes **Look around**, which brings the panorama back.
+- The 360 photo opens with a **360°** badge, seen from inside: straight ahead is the middle of the picture,
+  dragging turns the view the way the finger moves and goes all the way round without an edge, and looking up or
+  down stops at straight up and straight down. A photo sphere that left out the sky or the ground shows black
+  there.
+- Pinching or the mouse wheel zooms between a close view and a wide one. **View flat** shows the plain image, as
+  for the panorama.
+- An ordinary photo opens as before, with no badge.
+- With reduced motion on, a drag stops where the finger lifts, in both views.
+
+**Notes:**
+
+- The Quark tells the two apart from the photo's own metadata (its Photo Sphere tags), or for a panorama without
+  them from its shape. A photo cropped to 2:1 without the tags opens as an ordinary photo.
+- A photo rotated in the viewer opens flat.
+- While looking around, a swipe does not move to the next photo: the arrows, the keyboard, or **View flat** do.
+- The grid does not mark panoramas or 360 photos yet, and moving the phone to look around is not offered yet.
