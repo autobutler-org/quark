@@ -1262,3 +1262,44 @@ on.
   ends the background one before its next file.
 - A background run reaches the Quark only at its saved home address. Away from home it waits for the next run.
 - Turning backup off, or signing out, cancels the background runs.
+
+---
+
+### JN-PH-049: Hide part of a photo before sharing it
+
+**Preconditions:** JN-PH-001, with a JPEG or PNG photo on the Quark that shows something to hide, such as a house
+number or a face. The person can change the folder it is in.
+
+**Steps:**
+
+1. Open the photo in the viewer.
+2. Open **More** and choose **Blur or pixelate**.
+3. Pick **Pixelate** and **Rectangle**, and drag across the house number.
+4. Pick **Blur** and **Ellipse**, and drag around the face. Drag **Strength** right first for a stronger blur.
+5. Tap **Undo**, then **Redo**.
+6. Tap the rectangle, then **Remove area**, then **Undo**.
+7. Tap **Save**.
+8. Download the photo, and share it.
+
+**Expected result:**
+
+- Each area shows hidden as soon as it is drawn: in blocks of one flat color for **Pixelate**, smeared for **Blur**.
+  Nothing outside the drawn shapes changes.
+- Even at the lowest strength the number and the face cannot be read: the blocks and the blur grow with the size of
+  the area drawn.
+- Undo takes back the last area or removal and Redo puts it back. A tapped area is outlined in the theme color and
+  **Remove area** takes it out.
+- A note under the tools says that Save keeps the unedited photo so it can be reverted, and that the photo is shared
+  as it looks there, never through **Download original**.
+- After **Save** the viewer shows the photo with the areas hidden. The grid, albums, the download and a share link
+  all give the hidden version. The photo keeps its albums and favorite.
+- **More › Revert to original** puts back the photo exactly as it was.
+
+**Notes:**
+
+- **Save as copy** writes `<name> (edited).<ext>` beside the photo instead and leaves the photo alone.
+- A photo in another format (WebP, GIF, BMP) offers only **Save as copy**, which is a JPEG. A HEIC or camera RAW
+  photo cannot be edited, and the editor says so.
+- The saved JPEG keeps its date, camera details and orientation, but not the small preview picture cameras put
+  inside the file, which would still show what was hidden.
+- Leaving with areas drawn asks "Discard your changes?" first.

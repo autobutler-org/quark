@@ -1432,6 +1432,43 @@ class FilesService with AuthenticatedService {
     return json['relPath'] as String;
   }
 
+  /// Blurs regions of the photo at [relPath], or breaks them into blocks
+  /// (#4207), and finishes the edit the way [savePhotoEdit] does, returning
+  /// the path of the file that now holds it. The Quark renders the edit from the photo
+  /// itself, at full size, from [regions]: the JSON of each
+  /// `PhotoRetouchRegion`, applied in order.
+  ///
+  /// The Quark can save over a JPEG or a PNG only; any other format answers
+  /// 422, and [asCopy] is the way to keep the edit.
+  ///
+  /// api: POST /api/v0/photos/edit/retouch
+  static Future<String> savePhotoRetouch(
+    String relPath,
+    List<Map<String, Object?>> regions, {
+    String? serial,
+    bool asCopy = false,
+    String? destDir,
+  }) async {
+    final uri = apiBaseUri.resolve('/api/v0/photos/edit/retouch');
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'relPath': relPath,
+        'serial': serial?.trim() ?? '',
+        'mode': asCopy ? 'copy' : 'replace',
+        if (asCopy && destDir != null) 'destDir': destDir,
+        'retouch': {'regions': regions},
+      }),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to save the photo edit');
+    }
+    if (!asCopy) await PhotoDiskCache.evict(relPath, serial: serial);
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return json['relPath'] as String;
+  }
+
   /// Puts the photo at [relPath] back to its original, the file it held
   /// before the first edit saved over it (#4163).
   ///

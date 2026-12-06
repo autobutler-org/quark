@@ -13,6 +13,7 @@ void main() {
     ({String label, VoidCallback onSelected})? otherFormatDownload,
     VoidCallback? onExportClip,
     VoidCallback? onSaveToPhone,
+    VoidCallback? onRetouch,
   }) => ImageViewerMoreMenu(
     includeBarActions: false,
     relPath: relPath,
@@ -29,6 +30,7 @@ void main() {
     otherFormatDownload: otherFormatDownload,
     onExportClip: onExportClip,
     onSaveToPhone: onSaveToPhone,
+    onRetouch: onRetouch,
   );
 
   QuarkMenuEntry entryOf(ImageViewerMoreMenu m, String id) =>
@@ -154,6 +156,22 @@ void main() {
       m.entries.where(
         (e) => e.key == const ValueKey('image_viewer_more_export_clip'),
       ),
+      isEmpty,
+    );
+  });
+
+  test('a photo on the Quark offers Blur or pixelate (#4207)', () {
+    final events = <String>[];
+    final entry = entryOf(
+      menu(events: events, onRetouch: () => events.add('retouch')),
+      'retouch',
+    );
+    expect(entry.label, 'Blur or pixelate');
+    entry.onSelected!();
+    expect(events, ['retouch']);
+    expect(
+      menu(events: events).entries
+          .where((e) => e.key == const ValueKey('image_viewer_more_retouch')),
       isEmpty,
     );
   });
