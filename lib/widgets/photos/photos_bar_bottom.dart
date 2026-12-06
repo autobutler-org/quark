@@ -22,6 +22,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// the page passes [onUploadToDevice] there and "Upload to a device" joins
 /// the tools: the chip's second half, which picks the drive.
 ///
+/// [onStorage] adds "Storage", which shows where the photo and video space
+/// went and the biggest items (#4189).
+///
 /// [onExport] adds "Export", which copies albums or the whole library out of
 /// Quark as plain files (#3501).
 ///
@@ -30,9 +33,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// with the tools.
 ///
 /// Key prefixes: `photos_library_picker` on the title chip,
-/// `photos_duplicates`, `photos_backup`, `photos_export`, `photos_slideshow` and
-/// `photos_grid_size` on the tool chips, `app_bar_bottom_menu` on the menu,
-/// and `photos_menu_duplicates`, `photos_menu_backup`, `photos_menu_export`,
+/// `photos_duplicates`, `photos_backup`, `photos_storage`, `photos_export`,
+/// `photos_slideshow` and `photos_grid_size` on the tool chips,
+/// `app_bar_bottom_menu` on the menu, and `photos_menu_duplicates`,
+/// `photos_menu_backup`, `photos_menu_storage`, `photos_menu_export`,
 /// `photos_menu_slideshow`, `photos_menu_grid_size` and
 /// `photos_menu_upload_to_device` on its items.
 class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
@@ -41,6 +45,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     required this.title,
     this.onDuplicates,
     this.onBackup,
+    this.onStorage,
     this.onExport,
     this.onSlideshow,
     this.onPickLibrary,
@@ -60,6 +65,10 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// Opens the backup check: which devices' photos are safely on the Quark.
   /// Null leaves Backup out, for a library the Quark does not hold.
   final VoidCallback? onBackup;
+
+  /// Opens the storage view. Null leaves Storage out, for a library the
+  /// Quark does not hold, such as Demo mode's.
+  final VoidCallback? onStorage;
 
   /// Opens the export dialog. Null leaves Export out, for a library the
   /// Quark does not hold, such as Demo mode's.
@@ -86,6 +95,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   static const _duplicatesTooltip = 'Find photos saved more than once';
   static const _backupTooltip =
       "Check which devices' photos are safely on the Quark";
+  static const _storageTooltip = 'See what takes the most space';
   static const _exportTooltip = 'Copy albums or the library out as files';
 
   @override
@@ -96,6 +106,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     final tokens = QuarkTokens.of(context);
     final onDuplicates = this.onDuplicates;
     final onBackup = this.onBackup;
+    final onStorage = this.onStorage;
     final onExport = this.onExport;
     final onSlideshow = this.onSlideshow;
     final onPickLibrary = this.onPickLibrary;
@@ -157,6 +168,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             keepLabel: true,
             onPressed: onBackup,
           ),
+        if (onStorage != null)
+          QuarkBarChip(
+            key: const ValueKey('photos_storage'),
+            icon: QuarkIcons.storage,
+            label: 'Storage',
+            tooltip: _storageTooltip,
+            keepLabel: true,
+            onPressed: onStorage,
+          ),
         if (onExport != null)
           QuarkBarChip(
             key: const ValueKey('photos_export'),
@@ -212,6 +232,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             child: quarkMenuLabel(
               leading: const Icon(QuarkIcons.verified_outlined),
               label: const Text('Backup check'),
+            ),
+          ),
+        if (onStorage != null)
+          MenuItemButton(
+            key: const ValueKey('photos_menu_storage'),
+            onPressed: onStorage,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.storage),
+              label: const Text('Storage'),
             ),
           ),
         if (onExport != null)

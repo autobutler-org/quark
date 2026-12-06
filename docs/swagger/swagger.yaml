@@ -1483,6 +1483,18 @@ definitions:
     x-enum-varnames:
     - TypeBackupDue
     - TypeBackupStale
+  photoutil.AccountMediaUsage:
+    properties:
+      drives:
+        items:
+          $ref: '#/definitions/photoutil.MediaUsage'
+        type: array
+      name:
+        description: |-
+          Name is the account or group that owns the folders, empty for folders
+          nobody owns, which only an admin can reach.
+        type: string
+    type: object
   photoutil.AlbumRef:
     properties:
       id:
@@ -1583,6 +1595,20 @@ definitions:
           it.
         type: integer
     type: object
+  photoutil.MediaUsage:
+    properties:
+      photoBytes:
+        type: integer
+      photoCount:
+        type: integer
+      serial:
+        description: Serial names the drive, empty for the internal one.
+        type: string
+      videoBytes:
+        type: integer
+      videoCount:
+        type: integer
+    type: object
   photoutil.MotionVideoInfo:
     properties:
       durationMs:
@@ -1607,6 +1633,15 @@ definitions:
         description: |-
           VideoCodec is the video's codec under ffprobe's name, such as "h264" or
           "hevc", for a client to say what its player could not play.
+        type: string
+    type: object
+  photoutil.TrashUsage:
+    properties:
+      bytes:
+        type: integer
+      count:
+        type: integer
+      serial:
         type: string
     type: object
   playbackutil.State:
@@ -3403,6 +3438,26 @@ definitions:
           RelPath is the file that holds the edit: the photo itself after a save
           over it, or the new copy.
         type: string
+    type: object
+  v0_photos.storageUsageResponse:
+    properties:
+      accounts:
+        description: Accounts splits the totals by folder owner, for an admin only.
+        items:
+          $ref: '#/definitions/photoutil.AccountMediaUsage'
+        type: array
+      drives:
+        description: |-
+          Drives totals what the caller can read, one entry per drive holding
+          any.
+        items:
+          $ref: '#/definitions/photoutil.MediaUsage'
+        type: array
+      trash:
+        description: Trash is what the caller can see in each drive's trash.
+        items:
+          $ref: '#/definitions/photoutil.TrashUsage'
+        type: array
     type: object
   v0_photos.unlockPrivateRequest:
     properties:
@@ -10867,8 +10922,8 @@ paths:
         in: query
         name: serial
         type: string
-      - description: 'Sort field: added (date added), taken (date taken) or name (default
-          added)'
+      - description: 'Sort field: added (date added), taken (date taken), name, or
+          size (file size, for the storage view''s biggest items) (default added)'
         in: query
         name: sort
         type: string
@@ -11737,6 +11792,31 @@ paths:
       security:
       - BearerAuth: []
       summary: Save the rotation for a photo
+      tags:
+      - photos
+  /photos/storage:
+    get:
+      description: Totals the space photos and videos the caller can read take on
+        each drive, for the Photos storage view. Photos are what GET /photos lists;
+        videos are every video in the same folders, a Live Photo's companion included.
+        For an admin, accounts splits the same files by the account or group owning
+        the folder each sits in, with an empty name for folders nobody owns; a non-admin
+        gets no accounts. trash is what the caller can see in each drive's trash,
+        counted apart. The biggest items are GET /photos with sort=size.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_photos.storageUsageResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Space used by photos and videos
       tags:
       - photos
   /photos/visibility:

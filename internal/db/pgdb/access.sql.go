@@ -326,6 +326,57 @@ func (q *Queries) ListPathAccessOnAncestors(ctx context.Context, arg ListPathAcc
 	return items, nil
 }
 
+const listPathOwners = `-- name: ListPathOwners :many
+SELECT
+    path_access.device_serial,
+    path_access.rel_path,
+    CAST(COALESCE(users.username, groups.name) AS TEXT) AS name
+FROM
+    path_access
+    LEFT JOIN users ON users.id = path_access.user_id
+    LEFT JOIN groups ON groups.id = path_access.group_id
+WHERE
+    path_access.level = 'owner'
+ORDER BY
+    path_access.device_serial,
+    path_access.rel_path,
+    path_access.id
+`
+
+type ListPathOwnersRow struct {
+	DeviceSerial string
+	RelPath      string
+	Name         string
+}
+
+// ListPathOwners lists every owner row, with the name of the account or group
+// it was granted to, for the per-account totals of the photos storage view
+// (#4189). Ordered so that when a path has two owners the earlier grant comes
+// first, as ListPathAccessOnAncestors orders them. The CAST gives sqlc a type
+// for the COALESCE.
+func (q *Queries) ListPathOwners(ctx context.Context) ([]ListPathOwnersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPathOwners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPathOwnersRow
+	for rows.Next() {
+		var i ListPathOwnersRow
+		if err := rows.Scan(&i.DeviceSerial, &i.RelPath, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const movePathAccessTree = `-- name: MovePathAccessTree :execrows
 UPDATE path_access
 SET
