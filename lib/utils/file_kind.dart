@@ -90,9 +90,10 @@ const proseExtensions = {'.txt', '.md', '.markdown', '.rst'};
 bool isProseFile(String name) => proseExtensions.contains(fileExtension(name));
 
 /// Image extensions the server's thumbnail endpoint can decode. Narrower than
-/// [FileKind.image] on purpose: raw camera formats are images the server
-/// cannot resize, so their rows keep the plain icon. TIFF and BMP are
-/// decoded on the server, an oversized TIFF at a reduced size (#4199).
+/// [FileKind.image] on purpose: AVIF and JPEG XL have no decoder anywhere, so
+/// their rows keep the plain icon. TIFF and BMP are decoded on the server, an
+/// oversized TIFF at a reduced size (#4199), and every camera RAW from the JPEG
+/// preview it carries (#4198).
 const thumbnailImageExtensions = {
   '.jpg',
   '.jpeg',
@@ -104,6 +105,7 @@ const thumbnailImageExtensions = {
   '.tif',
   '.tiff',
   '.bmp',
+  ...rawImageExtensions,
 };
 
 /// Image extensions `Image.memory` decodes on every platform without a server

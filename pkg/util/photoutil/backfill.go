@@ -187,12 +187,14 @@ func backfillPhotos(
 	return nil
 }
 
-// indexFailureReason names why relPath would not decode.
+// indexFailureReason names why relPath would not decode. A camera RAW is
+// missing a converter only when it has no embedded preview to decode instead.
 func indexFailureReason(relPath string, decodeErr error) string {
 	switch {
 	case errors.Is(decodeErr, ErrImageTooLarge):
 		return IndexFailureTooLarge
-	case IsRawFile(relPath) && !IsRawConverterAvailable():
+	case IsRawFile(relPath) && (errors.Is(decodeErr, ErrNoRawPreview) || errors.Is(decodeErr, errNoRawConverter)) &&
+		!IsRawConverterAvailable():
 		return IndexFailureMissingConverter
 	default:
 		return IndexFailureUndecodable

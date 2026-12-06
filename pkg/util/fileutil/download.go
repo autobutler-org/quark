@@ -32,7 +32,12 @@ type DownloadKind string
 const (
 	// DownloadFolder zips a directory and streams the archive.
 	DownloadFolder DownloadKind = "folder"
-	// DownloadRawJPEG converts a camera RAW file to JPEG in memory.
+	// DownloadRawPreview streams the JPEG preview a camera RAW carries as it
+	// is: it is already upright, so there is nothing to decode.
+	DownloadRawPreview DownloadKind = "raw-preview"
+	// DownloadRawJPEG decodes a camera RAW's preview, turns it upright and
+	// re-encodes it, or converts a RAW with no preview through dcraw or
+	// exiftool ([DecodeRaw]).
 	DownloadRawJPEG DownloadKind = "raw-jpeg"
 	// DownloadJPEG decodes the source image and re-encodes it as JPEG. HEIC is
 	// never converted: the device has no decoder for it (#2382).
@@ -57,7 +62,8 @@ type OpenVFSDownloadParams struct {
 
 // OpenVFSDownloadResult is a resolved VFS download. The stream itself is
 // opened by the caller, which for a conversion happens after the IO semaphore
-// is in hand.
+// is in hand. The one exception is a RAW preview served as it is, which only
+// reads the file's headers to find it.
 type OpenVFSDownloadResult struct {
 	// Kind says how the response is produced.
 	Kind DownloadKind
@@ -67,9 +73,11 @@ type OpenVFSDownloadResult struct {
 	FileName string
 	// ContentType is the type to serve, empty for a folder.
 	ContentType string
-	// HostPath is the file on the host, set for DownloadRawJPEG only: the
-	// tool that extracts a RAW file's preview reads a path, not a stream.
-	HostPath string
+	// Preview reads a RAW's embedded JPEG, set for DownloadRawPreview only.
+	// The caller closes it, which closes the file it reads from.
+	Preview io.ReadCloser
+	// PreviewLength is the length of Preview in bytes.
+	PreviewLength int64
 }
 
 // OpenVFSDownload resolves a download through the VFS layer.
@@ -93,21 +101,30 @@ func OpenVFSDownload(params OpenVFSDownloadParams) (OpenVFSDownloadResult, error
 	}
 
 	if params.WantsJPEG && photoutil.IsRawFile(params.FilePath) {
-		hp, ok := params.FS.(vfs.HostPather)
-		if !ok {
-			return OpenVFSDownloadResult{}, &UnsupportedError{Err: fmt.Errorf("cannot convert %s to JPEG here", fi.Name)}
-		}
-		hostPath, err := hp.HostPath(params.Ctx, params.FilePath)
-		if err != nil {
-			return OpenVFSDownloadResult{}, err
-		}
-		return OpenVFSDownloadResult{
+		result := OpenVFSDownloadResult{
 			Kind:        DownloadRawJPEG,
 			Info:        fi,
 			FileName:    JPEGFileName(params.FilePath),
 			ContentType: "image/jpeg",
-			HostPath:    hostPath,
-		}, nil
+		}
+		f, err := params.FS.Open(params.Ctx, params.FilePath)
+		if err != nil {
+			return OpenVFSDownloadResult{}, notFound(err)
+		}
+		preview, err := photoutil.RawPreview(photoutil.RawPreviewParams{Source: f, Size: fi.Size})
+		if err != nil || preview.Orientation > 1 {
+			// No preview to serve as it is: DecodeRaw turns it upright, or
+			// falls back to a converter.
+			f.Close()
+			return result, nil
+		}
+		result.Kind = DownloadRawPreview
+		result.Preview = struct {
+			io.Reader
+			io.Closer
+		}{preview.Preview, f}
+		result.PreviewLength = preview.Length
+		return result, nil
 	}
 
 	if params.WantsJPEG && strings.HasPrefix(mimeType, "image/") && !photoutil.IsHEICFile(params.FilePath) {
@@ -196,13 +213,16 @@ func ZipVFSDir(ctx context.Context, fsys vfs.VFS, basePath string, root string, 
 	return nil
 }
 
-// WriteRawJPEG converts a camera RAW file to JPEG straight onto w by extracting its
-// embedded preview.
-func WriteRawJPEG(w io.Writer, fullPath string) error {
-	if err := photoutil.WriteRawAsJPEG(w, fullPath, jpegQuality); err != nil {
-		return fmt.Errorf("failed to convert RAW to JPEG: %w", err)
+// DecodeRaw decodes the camera RAW at filePath on fsys for re-encoding: its
+// embedded preview turned upright, or, for one with no preview, what dcraw
+// or exiftool makes of it. A preview over photoutil's decode budget is
+// photoutil.ErrImageTooLarge.
+func DecodeRaw(ctx context.Context, fsys vfs.VFS, filePath string) (image.Image, error) {
+	raw, err := photoutil.DecodeRaw(photoutil.DecodeRawParams{Ctx: ctx, FS: fsys, RelPath: filePath})
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert RAW to JPEG: %w", err)
 	}
-	return nil
+	return raw.Upright(), nil
 }
 
 // DecodeImage decodes an image stream for re-encoding, refusing one over

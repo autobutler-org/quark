@@ -99,12 +99,10 @@ HOST_PATH_ALLOWED=(
     "pkg/vfs/"
     # photoutil.HostPath: the one wrapper the RAW converter and exiftool go through.
     "pkg/util/photoutil/device.go"
-    # A RAW photo's hash comes from the converter, which takes a host path.
-    "pkg/util/photoutil/hashes.go"
-    # A RAW photo's thumbnail comes from dcraw, and a video's keyframe decoder opens a path.
+    # A RAW with no embedded preview falls back to dcraw or exiftool, which take a host path.
+    "pkg/util/photoutil/raw_convert.go"
+    # A video's keyframe decoder opens a path.
     "pkg/util/thumbnailutil/generate.go"
-    # A RAW download converted to JPEG goes through dcraw.
-    "pkg/util/fileutil/download.go"
     # The chat and vault exports are written by SQLite, which takes a host directory.
     "pkg/backup/snapshot.go"
 )

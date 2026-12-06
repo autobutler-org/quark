@@ -17,8 +17,8 @@ import (
 // Generate renders the thumbnail of a file in a namespace and commits it to
 // the cache. It is the one generation path for a library file: an image is
 // decoded from the namespace through [GenerateFromReader], which stores its
-// hashes; a camera RAW is converted by an external tool from its host path
-// and hashed from the namespace; a video's representative keyframe is decoded
+// hashes; a camera RAW gets its thumbnail from the JPEG preview it carries, read
+// from the namespace, and hashed there too; a video's representative keyframe is decoded
 // in-process from its host path, capped to the tier's longer side, and then
 // cropped the same way a photo is.
 func Generate(params GenerateParams) (GenerateResult, error) {
@@ -46,11 +46,16 @@ func Generate(params GenerateParams) (GenerateResult, error) {
 		})
 	}
 
-	hostPath, err := photoutil.HostPath(params.Ctx, params.FS, params.RelPath)
-	if err != nil {
-		return GenerateResult{}, err
+	var result *photoutil.GenerateThumbnailResult
+	var err error
+	if params.IsVideo {
+		result, err = videoThumbnail(params)
+	} else {
+		result, err = photoutil.GenerateRawThumbnail(photoutil.GenerateRawThumbnailParams{
+			Ctx: params.Ctx, FS: params.FS, RelPath: params.RelPath,
+			Width: params.Width, Height: params.Height,
+		})
 	}
-	result, err := render(params, hostPath)
 	if err != nil {
 		return GenerateResult{}, err
 	}
@@ -129,15 +134,12 @@ func storeHashes(queries db.Querier, serial, relPath, dhash string, source io.Re
 	}
 }
 
-// render produces the cropped thumbnail image for the RAW or video at
-// hostPath: from a video's keyframe, or from the converted RAW.
-func render(params GenerateParams, hostPath string) (*photoutil.GenerateThumbnailResult, error) {
-	if !params.IsVideo {
-		return photoutil.GenerateThumbnail(photoutil.GenerateThumbnailParams{
-			FilePath: hostPath,
-			Width:    params.Width,
-			Height:   params.Height,
-		})
+// videoThumbnail produces the cropped thumbnail image of a video from its
+// keyframe, which the decoder reads by host path.
+func videoThumbnail(params GenerateParams) (*photoutil.GenerateThumbnailResult, error) {
+	hostPath, err := photoutil.HostPath(params.Ctx, params.FS, params.RelPath)
+	if err != nil {
+		return nil, err
 	}
 	frame, err := videoFrame(params.Ctx, hostPath, params.Width, params.Height)
 	if err != nil {
