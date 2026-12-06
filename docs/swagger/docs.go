@@ -6863,6 +6863,18 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "true removes the GPS tags from a photo, false keeps them. Left out, a download through downloadToken and a folder zip follow the caller's removeDownloadLocation setting (on unless turned off), and any other request gets the stored bytes. JPEG, PNG and WebP are stripped in place at the same length, so Range requests still work; the stored file is never changed",
+                        "name": "stripLocation",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "true also removes the camera details: make, model, lens, serial numbers and the maker note. Left out, it follows removeDownloadCamera (off unless turned on) the way stripLocation does",
+                        "name": "stripCamera",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Token from POST /files/download-token, for a browser link that cannot send an Authorization header. It is good for one download: the first request, then retries that resume it with a Range header or start it over without one, until the file is delivered or 10 minutes pass with no request. The response is then always an attachment.",
                         "name": "downloadToken",
@@ -6874,6 +6886,18 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "type": "file"
+                        },
+                        "headers": {
+                            "X-Quark-Metadata-Removed": {
+                                "type": "string",
+                                "description": "Sent when a photo or video was asked to lose metadata: true when it did, false when its type cannot be stripped yet (HEIC, TIFF, RAW, video) and it went out unchanged. A folder zip ends with location-not-removed.txt instead"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "stripLocation or stripCamera is not true or false",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
                         }
                     },
                     "404": {
@@ -6883,7 +6907,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "Image too large to convert",
+                        "description": "Image too large to convert, or a JPEG, PNG or WebP whose location could not be removed",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -7032,6 +7056,18 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "true removes the GPS tags from every photo in the zip, false keeps them. Left out, it follows the caller's removeDownloadLocation setting (on unless turned off). A photo whose type cannot be stripped yet goes in unchanged, one whose location could not be removed is left out, and the zip ends with location-not-removed.txt naming both",
+                        "name": "stripLocation",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "true also removes the camera details from every photo. Left out, it follows removeDownloadCamera (off unless turned on)",
+                        "name": "stripCamera",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Token from POST /files/download-selection-token, for a browser form that cannot send an Authorization header",
                         "name": "downloadToken",
@@ -7046,7 +7082,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "No paths, more than 2000, or not a JSON array",
+                        "description": "No paths, more than 2000, not a JSON array, or stripLocation or stripCamera not true or false",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -11000,7 +11036,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the settings the caller chose for their own account. themeColor overrides the Quark's theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat (original or compatible, what downloading a HEIC photo saves) are each left out when the account never chose one, and the app then keeps its own. A new account starts with a copy of the settings of the admin who created or approved it.",
+                "description": "Returns the settings the caller chose for their own account. themeColor overrides the Quark's theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat (original or compatible, what downloading a HEIC photo saves) are each left out when the account never chose one, and the app then keeps its own. removeDownloadLocation (on when left out) and removeDownloadCamera (off when left out) say what a photo the caller downloads loses. A new account starts with a copy of the settings of the admin who created or approved it.",
                 "produces": [
                     "application/json"
                 ],
@@ -11035,7 +11071,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Replaces the settings of the caller's own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. A field the settings do not have, an unknown notification type, a repeated one, an unknown theme mode, an unknown photo download format and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.",
+                "description": "Replaces the settings of the caller's own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. A field the settings do not have, an unknown notification type, a repeated one, an unknown theme mode, an unknown photo download format and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16866,6 +16902,14 @@ const docTemplate = `{
                 "refreshIntervalSeconds": {
                     "description": "RefreshIntervalSeconds is how often the app refreshes the page on\nscreen, 0 (auto-refresh off) through MaxRefreshIntervalSeconds. Nil\nmeans this account never chose.",
                     "type": "integer"
+                },
+                "removeDownloadCamera": {
+                    "description": "RemoveDownloadCamera is whether a photo this account downloads also\nloses its camera details: make, model, lens and serial numbers. Nil\nmeans this account never chose, which is off.",
+                    "type": "boolean"
+                },
+                "removeDownloadLocation": {
+                    "description": "RemoveDownloadLocation is whether a photo this account downloads loses\nits GPS tags (#4177). Nil means this account never chose, which is on:\nsee RemovesDownloadLocation.",
+                    "type": "boolean"
                 },
                 "themeColor": {
                     "description": "ThemeColor overrides the Quark's theme color for this account. Empty means\nfollow the Quark. See settingsutil.ValidateThemeColor for what it may hold.",

@@ -1899,6 +1899,18 @@ definitions:
           screen, 0 (auto-refresh off) through MaxRefreshIntervalSeconds. Nil
           means this account never chose.
         type: integer
+      removeDownloadCamera:
+        description: |-
+          RemoveDownloadCamera is whether a photo this account downloads also
+          loses its camera details: make, model, lens and serial numbers. Nil
+          means this account never chose, which is off.
+        type: boolean
+      removeDownloadLocation:
+        description: |-
+          RemoveDownloadLocation is whether a photo this account downloads loses
+          its GPS tags (#4177). Nil means this account never chose, which is on:
+          see RemovesDownloadLocation.
+        type: boolean
       themeColor:
         description: |-
           ThemeColor overrides the Quark's theme color for this account. Empty means
@@ -9330,6 +9342,20 @@ paths:
         in: query
         name: format
         type: string
+      - description: true removes the GPS tags from a photo, false keeps them. Left
+          out, a download through downloadToken and a folder zip follow the caller's
+          removeDownloadLocation setting (on unless turned off), and any other request
+          gets the stored bytes. JPEG, PNG and WebP are stripped in place at the same
+          length, so Range requests still work; the stored file is never changed
+        in: query
+        name: stripLocation
+        type: boolean
+      - description: 'true also removes the camera details: make, model, lens, serial
+          numbers and the maker note. Left out, it follows removeDownloadCamera (off
+          unless turned on) the way stripLocation does'
+        in: query
+        name: stripCamera
+        type: boolean
       - description: 'Token from POST /files/download-token, for a browser link that
           cannot send an Authorization header. It is good for one download: the first
           request, then retries that resume it with a Range header or start it over
@@ -9343,14 +9369,26 @@ paths:
       responses:
         "200":
           description: OK
+          headers:
+            X-Quark-Metadata-Removed:
+              description: 'Sent when a photo or video was asked to lose metadata:
+                true when it did, false when its type cannot be stripped yet (HEIC,
+                TIFF, RAW, video) and it went out unchanged. A folder zip ends with
+                location-not-removed.txt instead'
+              type: string
           schema:
             type: file
+        "400":
+          description: stripLocation or stripCamera is not true or false
+          schema:
+            $ref: '#/definitions/serverutil.Response'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/serverutil.Response'
         "422":
-          description: Image too large to convert
+          description: Image too large to convert, or a JPEG, PNG or WebP whose location
+            could not be removed
           schema:
             $ref: '#/definitions/serverutil.Response'
         "500":
@@ -9463,6 +9501,19 @@ paths:
         in: query
         name: filePath
         type: string
+      - description: true removes the GPS tags from every photo in the zip, false
+          keeps them. Left out, it follows the caller's removeDownloadLocation setting
+          (on unless turned off). A photo whose type cannot be stripped yet goes in
+          unchanged, one whose location could not be removed is left out, and the
+          zip ends with location-not-removed.txt naming both
+        in: query
+        name: stripLocation
+        type: boolean
+      - description: true also removes the camera details from every photo. Left out,
+          it follows removeDownloadCamera (off unless turned on)
+        in: query
+        name: stripCamera
+        type: boolean
       - description: Token from POST /files/download-selection-token, for a browser
           form that cannot send an Authorization header
         in: query
@@ -9476,7 +9527,8 @@ paths:
           schema:
             type: file
         "400":
-          description: No paths, more than 2000, or not a JSON array
+          description: No paths, more than 2000, not a JSON array, or stripLocation
+            or stripCamera not true or false
           schema:
             $ref: '#/definitions/serverutil.Response'
         "401":
@@ -12329,9 +12381,10 @@ paths:
         type is on. themeMode (system, light or dark), refreshIntervalSeconds (0,
         auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat
         (original or compatible, what downloading a HEIC photo saves) are each left
-        out when the account never chose one, and the app then keeps its own. A new
-        account starts with a copy of the settings of the admin who created or approved
-        it.
+        out when the account never chose one, and the app then keeps its own. removeDownloadLocation
+        (on when left out) and removeDownloadCamera (off when left out) say what a
+        photo the caller downloads loses. A new account starts with a copy of the
+        settings of the admin who created or approved it.
       produces:
       - application/json
       responses:
@@ -12364,10 +12417,12 @@ paths:
         turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds
         is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage
         are booleans; photoDownloadFormat is original or compatible. Leaving any of
-        those five out stores it as never chosen. A field the settings do not have,
-        an unknown notification type, a repeated one, an unknown theme mode, an unknown
-        photo download format and a refresh interval out of range are refused. Publishes
-        no event: the change concerns only the caller.'
+        those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera
+        are booleans; leaving either out stores it as never chosen, and a download
+        then removes location and keeps camera details. A field the settings do not
+        have, an unknown notification type, a repeated one, an unknown theme mode,
+        an unknown photo download format and a refresh interval out of range are refused.
+        Publishes no event: the change concerns only the caller.'
       parameters:
       - description: The settings
         in: body

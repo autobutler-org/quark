@@ -20,9 +20,11 @@ import (
 // @Produce application/zip
 // @Param paths formData string true "JSON array of the selected files, each {\"serial\": \"\", \"filePath\": \"...\"}; 1 to 2000 entries"
 // @Param filePath query string false "With downloadToken: the selection the token was issued for"
+// @Param stripLocation query bool false "true removes the GPS tags from every photo in the zip, false keeps them. Left out, it follows the caller's removeDownloadLocation setting (on unless turned off). A photo whose type cannot be stripped yet goes in unchanged, one whose location could not be removed is left out, and the zip ends with location-not-removed.txt naming both"
+// @Param stripCamera query bool false "true also removes the camera details from every photo. Left out, it follows removeDownloadCamera (off unless turned on)"
 // @Param downloadToken query string false "Token from POST /files/download-selection-token, for a browser form that cannot send an Authorization header"
 // @Success 200 {file} file
-// @Failure 400 {object} serverutil.Response "No paths, more than 2000, or not a JSON array"
+// @Failure 400 {object} serverutil.Response "No paths, more than 2000, not a JSON array, or stripLocation or stripCamera not true or false"
 // @Failure 401 {object} serverutil.Response "Unauthorized, or the paths are not the ones the token was issued for"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Failure 503 {object} serverutil.Response "Every zip slot is busy; retry after the Retry-After header"
@@ -51,6 +53,10 @@ func downloadSelection(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
+	strip, resp := resolveStrip(c, deps, access, true)
+	if resp != nil {
+		return resp
+	}
 
 	const name = "selection.zip"
 	release, ok := acquireZipSlot(c, deps, name)
@@ -69,6 +75,7 @@ func downloadSelection(c *gin.Context) *serverutil.Response {
 		Visibility: view,
 		Paths:      paths,
 		Writer:     c.Writer,
+		Strip:      strip,
 	}); err != nil {
 		return zipError(c, name, err)
 	}
