@@ -1,0 +1,284 @@
+{
+  "description": "Light and color adjustment test vectors (#4204). Each input is a uniform photo of one color; expect is the adjusted color, within tolerance per channel, on both the preview and the save. Generated from the formula in docs/architecture/photo-edits.md by an implementation independent of the Go one.",
+  "tolerance": 1,
+  "vectors": [
+    {
+      "name": "highlights up",
+      "input": [
+        200,
+        190,
+        180
+      ],
+      "adjustments": {
+        "highlights": 1
+      },
+      "expect": [
+        235,
+        224,
+        212
+      ]
+    },
+    {
+      "name": "highlights down",
+      "input": [
+        200,
+        190,
+        180
+      ],
+      "adjustments": {
+        "highlights": -1
+      },
+      "expect": [
+        165,
+        156,
+        148
+      ]
+    },
+    {
+      "name": "shadows up",
+      "input": [
+        60,
+        50,
+        40
+      ],
+      "adjustments": {
+        "shadows": 1
+      },
+      "expect": [
+        96,
+        80,
+        64
+      ]
+    },
+    {
+      "name": "shadows down",
+      "input": [
+        60,
+        50,
+        40
+      ],
+      "adjustments": {
+        "shadows": -0.5
+      },
+      "expect": [
+        42,
+        35,
+        28
+      ]
+    },
+    {
+      "name": "whites up",
+      "input": [
+        220,
+        220,
+        220
+      ],
+      "adjustments": {
+        "whites": 1
+      },
+      "expect": [
+        245,
+        245,
+        245
+      ]
+    },
+    {
+      "name": "whites down",
+      "input": [
+        250,
+        250,
+        250
+      ],
+      "adjustments": {
+        "whites": -1
+      },
+      "expect": [
+        214,
+        214,
+        214
+      ]
+    },
+    {
+      "name": "blacks up",
+      "input": [
+        0,
+        0,
+        0
+      ],
+      "adjustments": {
+        "blacks": 1
+      },
+      "expect": [
+        38,
+        38,
+        38
+      ]
+    },
+    {
+      "name": "blacks down",
+      "input": [
+        30,
+        30,
+        30
+      ],
+      "adjustments": {
+        "blacks": -1
+      },
+      "expect": [
+        4,
+        4,
+        4
+      ]
+    },
+    {
+      "name": "local contrast lifts a dark photo",
+      "input": [
+        50,
+        50,
+        50
+      ],
+      "adjustments": {
+        "localContrast": 1
+      },
+      "expect": [
+        70,
+        70,
+        70
+      ]
+    },
+    {
+      "name": "local contrast holds back a bright photo",
+      "input": [
+        210,
+        210,
+        210
+      ],
+      "adjustments": {
+        "localContrast": 1
+      },
+      "expect": [
+        191,
+        191,
+        191
+      ]
+    },
+    {
+      "name": "local contrast reversed",
+      "input": [
+        50,
+        50,
+        50
+      ],
+      "adjustments": {
+        "localContrast": -1
+      },
+      "expect": [
+        30,
+        30,
+        30
+      ]
+    },
+    {
+      "name": "vibrance up on a muted color",
+      "input": [
+        140,
+        120,
+        110
+      ],
+      "adjustments": {
+        "vibrance": 1
+      },
+      "expect": [
+        155,
+        117,
+        98
+      ]
+    },
+    {
+      "name": "vibrance up on a saturated color",
+      "input": [
+        230,
+        30,
+        20
+      ],
+      "adjustments": {
+        "vibrance": 1
+      },
+      "expect": [
+        255,
+        23,
+        11
+      ]
+    },
+    {
+      "name": "vibrance down",
+      "input": [
+        140,
+        120,
+        110
+      ],
+      "adjustments": {
+        "vibrance": -1
+      },
+      "expect": [
+        125,
+        123,
+        122
+      ]
+    },
+    {
+      "name": "tint toward magenta",
+      "input": [
+        128,
+        128,
+        128
+      ],
+      "adjustments": {
+        "tint": 1
+      },
+      "expect": [
+        141,
+        115,
+        141
+      ]
+    },
+    {
+      "name": "tint toward green",
+      "input": [
+        128,
+        128,
+        128
+      ],
+      "adjustments": {
+        "tint": -1
+      },
+      "expect": [
+        115,
+        141,
+        115
+      ]
+    },
+    {
+      "name": "everything together",
+      "input": [
+        150,
+        110,
+        90
+      ],
+      "adjustments": {
+        "highlights": -0.4,
+        "shadows": 0.6,
+        "whites": 0.2,
+        "blacks": -0.3,
+        "localContrast": 0.5,
+        "vibrance": 0.4,
+        "tint": 0.2
+      },
+      "expect": [
+        177,
+        114,
+        92
+      ]
+    }
+  ]
+}

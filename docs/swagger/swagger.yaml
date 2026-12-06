@@ -1483,6 +1483,41 @@ definitions:
     x-enum-varnames:
     - TypeBackupDue
     - TypeBackupStale
+  photoadjustutil.Adjustments:
+    properties:
+      blacks:
+        description: Blacks moves the black end of the tones, lifting black above
+          0.
+        type: number
+      highlights:
+        description: |-
+          Highlights brightens (above 0) or recovers (below 0) the bright tones,
+          most strongly at two-thirds luminance.
+        type: number
+      localContrast:
+        description: |-
+          LocalContrast brightens the parts of the photo whose surroundings are
+          dark and holds back those whose surroundings are bright, above 0, and
+          the reverse below 0.
+        type: number
+      shadows:
+        description: |-
+          Shadows lifts (above 0) or deepens (below 0) the dark tones, most
+          strongly at one-third luminance.
+        type: number
+      tint:
+        description: Tint shifts colors toward magenta above 0 and green below 0.
+        type: number
+      vibrance:
+        description: |-
+          Vibrance raises the saturation of muted colors more than of saturated
+          ones, above 0, and lowers it below 0.
+        type: number
+      whites:
+        description: Whites moves the white end of the tones, toward clipping above
+          0.
+        type: number
+    type: object
   photoutil.AccountMediaUsage:
     properties:
       drives:
@@ -3414,6 +3449,14 @@ definitions:
     required:
     - relPath
     type: object
+  v0_photos.editMode:
+    enum:
+    - replace
+    - copy
+    type: string
+    x-enum-varnames:
+    - editModeReplace
+    - editModeCopy
   v0_photos.exportClipRequest:
     properties:
       destDir:
@@ -3486,6 +3529,24 @@ definitions:
     - delete
     - keep
     type: object
+  v0_photos.previewPhotoAdjustmentsRequest:
+    properties:
+      adjustments:
+        $ref: '#/definitions/photoadjustutil.Adjustments'
+      maxSide:
+        description: |-
+          MaxSide is the preview's long side at most, in pixels. 0 is 1280; it
+          is held to 2048.
+        maximum: 2048
+        minimum: 0
+        type: integer
+      relPath:
+        type: string
+      serial:
+        type: string
+    required:
+    - relPath
+    type: object
   v0_photos.privateStatusResponse:
     properties:
       expiresAt:
@@ -3548,6 +3609,28 @@ definitions:
       serial:
         type: string
     required:
+    - relPath
+    type: object
+  v0_photos.savePhotoAdjustmentsRequest:
+    properties:
+      adjustments:
+        $ref: '#/definitions/photoadjustutil.Adjustments'
+      destDir:
+        description: DestDir is, with mode copy, the folder the copy goes to.
+        type: string
+      mode:
+        allOf:
+        - $ref: '#/definitions/v0_photos.editMode'
+        description: Mode is replace or copy, as for POST /photos/edit.
+        enum:
+        - replace
+        - copy
+      relPath:
+        type: string
+      serial:
+        type: string
+    required:
+    - mode
     - relPath
     type: object
   v0_photos.savePhotoEditResponse:
@@ -11486,6 +11569,126 @@ paths:
       security:
       - BearerAuth: []
       summary: 'Finish a photo edit: save over the photo, or save as a copy'
+      tags:
+      - photos
+  /photos/edit/adjust:
+    post:
+      consumes:
+      - application/json
+      description: 'The Quark renders highlights, shadows, whites, blacks, local contrast,
+        vibrance and tint, each from -1 to 1, from the photo itself at full size,
+        a band of rows at a time, by the formula POST /photos/edit/adjust/preview
+        draws with. The result finishes as POST /photos/edit does, with the same access
+        rules: mode=replace saves it over the photo and keeps the original for revert,
+        mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded
+        thumbnail and maker note, and its color profile. The Quark saves over a JPEG
+        or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.
+        Adjustments that are all 0 are 400.'
+      parameters:
+      - description: The photo, how to save, and the adjustments
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_photos.savePhotoAdjustmentsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_photos.savePhotoEditResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "409":
+          description: No free name for the copy
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "413":
+          description: The photo is too large to edit
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "415":
+          description: The Quark cannot edit photos in this format
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "422":
+          description: The Quark cannot save over this format; save it as a copy
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "503":
+          description: Server busy, retry
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Adjust a photo's light and color, and save it over the photo or as
+        a copy
+      tags:
+      - photos
+  /photos/edit/adjust/preview:
+    post:
+      consumes:
+      - application/json
+      description: 'The editor''s preview: the photo, upright, no larger than maxSide
+        on its long side, with the adjustments applied by the formula POST /photos/edit/adjust
+        saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the
+        photo as it is. Needs read access on the photo.'
+      parameters:
+      - description: The photo, the preview's size, and the adjustments
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_photos.previewPhotoAdjustmentsRequest'
+      produces:
+      - image/jpeg
+      responses:
+        "200":
+          description: The preview
+          schema:
+            type: file
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "413":
+          description: The photo is too large to edit
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "415":
+          description: The Quark cannot edit photos in this format
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "503":
+          description: Server busy, retry
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Draw a small copy of a photo with light and color adjustments
       tags:
       - photos
   /photos/edit/revert:

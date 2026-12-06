@@ -13,6 +13,7 @@ void main() {
     ({String label, VoidCallback onSelected})? otherFormatDownload,
     VoidCallback? onExportClip,
     VoidCallback? onSaveToPhone,
+    VoidCallback? onAdjust,
   }) => ImageViewerMoreMenu(
     includeBarActions: false,
     relPath: relPath,
@@ -29,6 +30,7 @@ void main() {
     otherFormatDownload: otherFormatDownload,
     onExportClip: onExportClip,
     onSaveToPhone: onSaveToPhone,
+    onAdjust: onAdjust,
   );
 
   QuarkMenuEntry entryOf(ImageViewerMoreMenu m, String id) =>
@@ -74,6 +76,21 @@ void main() {
     expect(
       menu(events: events, relPath: null, onSaveToPhone: () {}).entries,
       isEmpty,
+    );
+  });
+
+  test('offers Adjust light and color where the viewer passes it (#4204)', () {
+    final events = <String>[];
+    final m = menu(events: events, onAdjust: () => events.add('adjust'));
+
+    final adjust = entryOf(m, 'adjust');
+    expect(adjust.label, 'Adjust light and color');
+    adjust.onSelected!();
+    expect(events, ['adjust']);
+
+    expect(
+      menu(events: events).entries.map((e) => e.key),
+      isNot(contains(const ValueKey('image_viewer_more_adjust'))),
     );
   });
 

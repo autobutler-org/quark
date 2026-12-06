@@ -12,6 +12,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// photo there also offers the format Download does not save,
 /// [otherFormatDownload] (#4188), and one an edit was
 /// saved over offers "Download original" and "Revert to original" (#4163).
+/// A photo on the Quark offers "Adjust light and color" through [onAdjust]
+/// (#4204).
 ///
 /// A photo paired with a short clip also offers "Export clip…" through
 /// [onExportClip] (#3571).
@@ -41,6 +43,7 @@ class ImageViewerMoreMenu {
     this.onDownloadOriginal,
     this.onRevertToOriginal,
     this.onExportClip,
+    this.onAdjust,
     this.onSlideshow,
     this.onSaveToPhone,
   });
@@ -88,6 +91,10 @@ class ImageViewerMoreMenu {
   /// (#3571), or null to leave the entry out, as for a photo with no clip.
   final VoidCallback? onExportClip;
 
+  /// Opens the light and color editor on the photo (#4204). Null leaves the
+  /// entry out, as for a video.
+  final VoidCallback? onAdjust;
+
   /// Plays the list this viewer was opened from, starting at the photo on
   /// screen. Null leaves Slideshow out.
   final VoidCallback? onSlideshow;
@@ -126,6 +133,8 @@ class ImageViewerMoreMenu {
         if (includeBarActions) const QuarkMenuEntry.divider(),
         if (onSaveToPhone != null)
           entry('save_to_phone', 'Save to phone', onSaveToPhone),
+        if (onAdjust != null)
+          entry('adjust', 'Adjust light and color', onAdjust),
         if (otherFormatDownload != null)
           entry(
             'download_other_format',

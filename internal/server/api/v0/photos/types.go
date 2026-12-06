@@ -3,6 +3,7 @@ package v0_photos
 import (
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/photoadjustutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
@@ -18,6 +19,8 @@ func (r *router) Routes() []*serverutil.Route {
 		rotatePhotoRoute,
 		copyPhotoRoute,
 		savePhotoEditRoute,
+		savePhotoAdjustmentsRoute,
+		previewPhotoAdjustmentsRoute,
 		revertPhotoEditRoute,
 		exportClipRoute,
 		listDuplicatesRoute,
@@ -82,6 +85,28 @@ type savePhotoEditResponse struct {
 	// RelPath is the file that holds the edit: the photo itself after a save
 	// over it, or the new copy.
 	RelPath string `json:"relPath"`
+}
+
+// savePhotoAdjustmentsRequest is light and color adjustments to render on
+// the Quark and finish as mode says.
+type savePhotoAdjustmentsRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
+	// Mode is replace or copy, as for POST /photos/edit.
+	Mode editMode `json:"mode" binding:"required" enums:"replace,copy"`
+	// DestDir is, with mode copy, the folder the copy goes to.
+	DestDir     string                      `json:"destDir"`
+	Adjustments photoadjustutil.Adjustments `json:"adjustments"`
+}
+
+// previewPhotoAdjustmentsRequest asks for a small adjusted copy of a photo.
+type previewPhotoAdjustmentsRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
+	// MaxSide is the preview's long side at most, in pixels. 0 is 1280; it
+	// is held to 2048.
+	MaxSide     int                         `json:"maxSide" minimum:"0" maximum:"2048"`
+	Adjustments photoadjustutil.Adjustments `json:"adjustments"`
 }
 
 type revertPhotoEditRequest struct {

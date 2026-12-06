@@ -1,0 +1,131 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/photo_adjust_controller.dart';
+import 'package:quark/pages/photo_adjust_page.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+/// A 1 × 1 PNG standing in for the Quark's preview.
+final _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+);
+
+void main() {
+  late List<({Map<String, double> adjustments, bool asCopy})> saves;
+
+  PhotoAdjustController controller({String relPath = 'Trip/a.jpg'}) =>
+      PhotoAdjustController(
+        relPath: relPath,
+        loadPreview:
+            (relPath, adjustments, {String? serial, int maxSide = 0}) async =>
+                Uint8List.fromList(_png),
+        saveAdjustments:
+            (
+              relPath,
+              adjustments, {
+              String? serial,
+              bool asCopy = false,
+            }) async {
+              saves.add((adjustments: adjustments, asCopy: asCopy));
+              return asCopy ? 'Trip/a (edited).jpg' : relPath;
+            },
+        debounce: Duration.zero,
+      );
+
+  setUp(() => saves = []);
+
+  /// Pushes the page over a home screen and returns what it pops with.
+  Future<List<String?>> open(
+    WidgetTester tester,
+    PhotoAdjustController controller,
+    Size size,
+  ) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final popped = <String?>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => popped.add(
+              await Navigator.of(context).push<String>(
+                MaterialPageRoute(
+                  builder: (_) => PhotoAdjustPage(
+                    relPath: controller.relPath,
+                    controller: controller,
+                  ),
+                ),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    return popped;
+  }
+
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    final label = size.width < 600 ? 'narrow' : 'wide';
+
+    testWidgets('previews, then saves over the photo ($label)', (tester) async {
+      final c = controller();
+      final popped = await open(tester, c, size);
+      expect(
+        find.byKey(const ValueKey('photo_adjust_preview')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      c.setAdjustments(
+        const PhotoAdjustments().withValue(PhotoAdjustment.blacks, -0.2),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('photo_edit_save')));
+      await tester.pumpAndSettle();
+
+      expect(saves.single.asCopy, isFalse);
+      expect(saves.single.adjustments['blacks'], -0.2);
+      expect(popped, ['Trip/a.jpg']);
+    });
+  }
+
+  testWidgets('a HEIC offers only Save as copy', (tester) async {
+    final c = controller(relPath: 'Trip/a.heic');
+    final popped = await open(tester, c, const Size(1280, 800));
+    expect(find.byKey(const ValueKey('photo_edit_save')), findsNothing);
+
+    c.setAdjustments(
+      const PhotoAdjustments().withValue(PhotoAdjustment.vibrance, 0.4),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('photo_edit_save_copy')));
+    await tester.pumpAndSettle();
+    expect(saves.single.asCopy, isTrue);
+    expect(popped, ['Trip/a (edited).jpg']);
+  });
+
+  testWidgets('Cancel with changes asks before discarding them', (
+    tester,
+  ) async {
+    final c = controller();
+    final popped = await open(tester, c, const Size(1280, 800));
+    c.setAdjustments(
+      const PhotoAdjustments().withValue(PhotoAdjustment.tint, 0.1),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('photo_edit_cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard your changes?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('photo_edit_discard_confirm')));
+    await tester.pumpAndSettle();
+    expect(popped, [null]);
+    expect(saves, isEmpty);
+  });
+}

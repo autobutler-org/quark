@@ -2254,6 +2254,49 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoAdjustControls',
+    group: 'Photos',
+    build: (context, log) {
+      var adjustments = const PhotoAdjustments().withValue(
+        PhotoAdjustment.shadows,
+        0.3,
+      );
+      return StatefulBuilder(
+        builder: (context, setState) => PhotoAdjustControls(
+          adjustments: adjustments,
+          onChanged: (value) {
+            log('PhotoAdjustControls.onChanged(${value.toJson()})');
+            setState(() => adjustments = value);
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'PhotoAdjustPreview',
+    group: 'Photos',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // A preview showing while a newer one is drawn.
+        SizedBox(
+          height: 160,
+          child: PhotoAdjustPreview(image: _gallerySlide, isUpdating: true),
+        ),
+        // The first preview still on its way.
+        const SizedBox(height: 80, child: PhotoAdjustPreview(image: null)),
+        // A preview that could not be drawn.
+        const SizedBox(
+          height: 80,
+          child: PhotoAdjustPreview(
+            image: null,
+            error: "Couldn't show the photo. Try again.",
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'HdrBadge',
     group: 'Photos',
     build: (context, log) => Container(
