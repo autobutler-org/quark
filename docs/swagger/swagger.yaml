@@ -1,5 +1,54 @@
 basePath: /api/v0
 definitions:
+  PhotoExportFolder:
+    properties:
+      relPath:
+        type: string
+      serial:
+        type: string
+    type: object
+  PhotoExportFormat:
+    enum:
+    - jpeg
+    - png
+    - webp
+    - avif
+    - heic
+    type: string
+    x-enum-varnames:
+    - FormatJPEG
+    - FormatPNG
+    - FormatWebP
+    - FormatAVIF
+    - FormatHEIC
+  PhotoExportOptions:
+    properties:
+      format:
+        $ref: '#/definitions/PhotoExportFormat'
+      longEdge:
+        description: |-
+          LongEdge caps the long edge in pixels. Zero keeps the photo's size, and
+          so does a value over it: an export never upscales.
+        type: integer
+      metadata:
+        allOf:
+        - $ref: '#/definitions/photoutil.MetadataPolicy'
+        description: |-
+          Metadata is how much EXIF the export carries; empty is
+          [photoutil.MetadataRemoveLocation].
+      quality:
+        description: |-
+          Quality is the JPEG quality, 1 to 100; zero is
+          [photoutil.DefaultRenderQuality]. PNG ignores it.
+        type: integer
+    type: object
+  PhotoExportPhoto:
+    properties:
+      relPath:
+        type: string
+      serial:
+        type: string
+    type: object
   accessutil.Grant:
     properties:
       builtin:
@@ -1619,6 +1668,16 @@ definitions:
       videoCount:
         type: integer
     type: object
+  photoutil.MetadataPolicy:
+    enum:
+    - keep
+    - remove-location
+    - remove-location-camera
+    type: string
+    x-enum-varnames:
+    - MetadataKeepAll
+    - MetadataRemoveLocation
+    - MetadataRemoveLocationAndCamera
   photoutil.MotionVideoInfo:
     properties:
       durationMs:
@@ -3370,6 +3429,32 @@ definitions:
   v0_photos.exportClipResponse:
     properties:
       relPath:
+        type: string
+    type: object
+  v0_photos.exportPhotosRequest:
+    properties:
+      folder:
+        allOf:
+        - $ref: '#/definitions/PhotoExportFolder'
+        description: Folder is where the exports go. Absent puts each beside its photo.
+      options:
+        $ref: '#/definitions/PhotoExportOptions'
+      photos:
+        items:
+          $ref: '#/definitions/PhotoExportPhoto'
+        type: array
+    required:
+    - photos
+    type: object
+  v0_photos.exportPhotosResponse:
+    properties:
+      jobId:
+        description: JobID is the photo-file-export job, for an export of several.
+        type: integer
+      relPath:
+        type: string
+      serial:
+        description: Serial and RelPath are the new file, for an export of one photo.
         type: string
     type: object
   v0_photos.knownHashesRequest:
@@ -11469,6 +11554,146 @@ paths:
       security:
       - BearerAuth: []
       summary: Revert a photo to its original
+      tags:
+      - photos
+  /photos/export:
+    get:
+      description: Streams the photo rendered as POST /photos/export would write it,
+        as an attachment named after the photo followed by " (export)", and writes
+        nothing on the Quark (#4209). Needs read access on the photo.
+      parameters:
+      - description: Device serial
+        in: query
+        name: serial
+        type: string
+      - description: Relative path to the photo
+        in: query
+        name: relPath
+        required: true
+        type: string
+      - description: jpeg or png; webp, avif and heic are 422
+        enum:
+        - jpeg
+        - png
+        - webp
+        - avif
+        - heic
+        in: query
+        name: format
+        required: true
+        type: string
+      - description: Long edge in pixels; 0 or absent keeps the photo's size, which
+          is never upscaled
+        in: query
+        name: longEdge
+        type: integer
+      - description: JPEG quality, 1-100; default 90
+        in: query
+        name: quality
+        type: integer
+      - description: keep, remove-location (default) or remove-location-camera
+        enum:
+        - keep
+        - remove-location
+        - remove-location-camera
+        in: query
+        name: metadata
+        type: string
+      produces:
+      - image/jpeg
+      - image/png
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: No such photo
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "415":
+          description: The Quark cannot read the photo
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "422":
+          description: The Quark cannot encode that format
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Download a photo exported with a size, format, quality and metadata
+      tags:
+      - photos
+    post:
+      consumes:
+      - application/json
+      description: 'Writes each photo anew as a new file, beside the photo under its
+        name followed by " (export)" (numbered " (1)", " (2)", ... when taken) or
+        in the folder given; the photos are never touched (#4209). The export is upright,
+        scaled down to longEdge and never up, in JPEG (quality 1-100, default 90)
+        or PNG, with the EXIF metadata allows: keep, remove-location (the default)
+        or remove-location-camera. An edit saved over a photo is exported as edited.
+        One photo is exported in the request and answered with the new file; several
+        are a photo-file-export job, answered 202 with its id. webp, avif and heic
+        are 422: the Quark cannot encode them. Needs read access on each photo and
+        write access on where its export goes.'
+      parameters:
+      - description: Photos, options and destination
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_photos.exportPhotosRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: One photo, exported
+          schema:
+            $ref: '#/definitions/v0_photos.exportPhotosResponse'
+        "202":
+          description: Several photos, queued
+          schema:
+            $ref: '#/definitions/v0_photos.exportPhotosResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: 'Forbidden: the caller cannot add files there'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: No such photo, or no such folder
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "409":
+          description: No free name for the export
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "415":
+          description: The Quark cannot read the photo
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "422":
+          description: The Quark cannot encode that format
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: 'Export photos as new files: size, format, quality and metadata'
       tags:
       - photos
   /photos/export-clip:

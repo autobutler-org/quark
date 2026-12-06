@@ -7454,6 +7454,153 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.revertPhotoEdit'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/photos/export',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Download a photo exported with a size, format, quality and metadata',
+    description: 'Streams the photo rendered as POST /photos/export would write it, as an attachment named after the photo followed by " (export)", and writes nothing on the Quark (#4209). Needs read access on the photo.',
+    parameters: [
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial',
+      ),
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Relative path to the photo',
+      ),
+      ApiParameter(
+        name: 'format',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'jpeg or png; webp, avif and heic are 422',
+      ),
+      ApiParameter(
+        name: 'longEdge',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Long edge in pixels; 0 or absent keeps the photo\'s size, which is never upscaled',
+      ),
+      ApiParameter(
+        name: 'quality',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'JPEG quality, 1-100; default 90',
+      ),
+      ApiParameter(
+        name: 'metadata',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'keep, remove-location (default) or remove-location-camera',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"file"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'No such photo',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '415',
+        description: 'The Quark cannot read the photo',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'The Quark cannot encode that format',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.savePhotoExport'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/export',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Export photos as new files: size, format, quality and metadata',
+    description: 'Writes each photo anew as a new file, beside the photo under its name followed by " (export)" (numbered " (1)", " (2)", ... when taken) or in the folder given; the photos are never touched (#4209). The export is upright, scaled down to longEdge and never up, in JPEG (quality 1-100, default 90) or PNG, with the EXIF metadata allows: keep, remove-location (the default) or remove-location-camera. An edit saved over a photo is exported as edited. One photo is exported in the request and answered with the new file; several are a photo-file-export job, answered 202 with its id. webp, avif and heic are 422: the Quark cannot encode them. Needs read access on each photo and write access on where its export goes.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Photos, options and destination',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["photos"],"properties":{"folder":{"description":"Folder is where the exports go. Absent puts each beside its photo.","allOf":[{"type":"object","properties":{"relPath":{"type":"string"},"serial":{"type":"string"}}}]},"options":{"type":"object","properties":{"format":{"type":"string","enum":["jpeg","png","webp","avif","heic"],"x-enum-varnames":["FormatJPEG","FormatPNG","FormatWebP","FormatAVIF","FormatHEIC"]},"longEdge":{"description":"LongEdge caps the long edge in pixels. Zero keeps the photo\'s size, and\\nso does a value over it: an export never upscales.","type":"integer"},"metadata":{"description":"Metadata is how much EXIF the export carries; empty is\\n[photoutil.MetadataRemoveLocation].","allOf":[{"type":"string","enum":["keep","remove-location","remove-location-camera"],"x-enum-varnames":["MetadataKeepAll","MetadataRemoveLocation","MetadataRemoveLocationAndCamera"]}]},"quality":{"description":"Quality is the JPEG quality, 1 to 100; zero is\\n[photoutil.DefaultRenderQuality]. PNG ignores it.","type":"integer"}}},"photos":{"type":"array","items":{"type":"object","properties":{"relPath":{"type":"string"},"serial":{"type":"string"}}}}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'One photo, exported',
+        schema: '{"type":"object","properties":{"jobId":{"description":"JobID is the photo-file-export job, for an export of several.","type":"integer"},"relPath":{"type":"string"},"serial":{"description":"Serial and RelPath are the new file, for an export of one photo.","type":"string"}}}',
+      ),
+      ApiResponse(
+        status: '202',
+        description: 'Several photos, queued',
+        schema: '{"type":"object","properties":{"jobId":{"description":"JobID is the photo-file-export job, for an export of several.","type":"integer"},"relPath":{"type":"string"},"serial":{"description":"Serial and RelPath are the new file, for an export of one photo.","type":"string"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden: the caller cannot add files there',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'No such photo, or no such folder',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'No free name for the export',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '415',
+        description: 'The Quark cannot read the photo',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'The Quark cannot encode that format',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.exportPhotos'],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v0/photos/export-clip',
     inSwagger: true,

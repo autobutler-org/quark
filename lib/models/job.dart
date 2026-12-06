@@ -15,12 +15,17 @@ abstract final class JobKinds {
   /// files with a manifest (#3501).
   static const String photoExport = 'photo-export';
 
+  /// Exporting several photos as new files of a chosen size, format and
+  /// metadata (#4209).
+  static const String photoFileExport = 'photo-file-export';
+
   /// Every kind above, for a listing that shows them all.
   static const List<String> all = [
     videoTranscode,
     snapshotBackup,
     snapshotRestore,
     photoExport,
+    photoFileExport,
   ];
 }
 
