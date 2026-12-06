@@ -408,6 +408,15 @@ type PhotoRotation struct {
 	UpdatedAt        time.Time
 }
 
+type PhotoVisibility struct {
+	ID           int64
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	State        string
+	CreatedAt    time.Time
+}
+
 type Session struct {
 	Token      string
 	UserID     int64

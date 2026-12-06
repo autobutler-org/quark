@@ -230,6 +230,9 @@ type Querier interface {
 	// DeletePhotoRotationsUnder drops the rotation of a deleted path, and of
 	// every photo under it when the path is a folder.
 	DeletePhotoRotationsUnder(ctx context.Context, arg DeletePhotoRotationsUnderParams) error
+	// DeletePhotoVisibilityUnder drops the marks on a path that is gone for good,
+	// and every mark under it when the path is a folder, for every account.
+	DeletePhotoVisibilityUnder(ctx context.Context, arg DeletePhotoVisibilityUnderParams) error
 	DeleteSession(ctx context.Context, token string) error
 	// DeleteStaleIndexedSerial drops what a reconcile of the device did not write.
 	DeleteStaleIndexedSerial(ctx context.Context, arg DeleteStaleIndexedSerialParams) error
@@ -579,6 +582,7 @@ type Querier interface {
 	ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error)
 	// ListPhotoTakenAt returns every capture date known, for the date-taken sort.
 	ListPhotoTakenAt(ctx context.Context) ([]ListPhotoTakenAtRow, error)
+	ListPhotoVisibility(ctx context.Context, userID int64) ([]ListPhotoVisibilityRow, error)
 	// ListPhotosByContentHash returns every place one content hash is stored, for
 	// a client asking which photos the Quark already holds (#4161). It takes one
 	// hash, not a list: an IN-list over a parameter has no form both engines
@@ -637,6 +641,9 @@ type Querier interface {
 	// user. On SQLite the transaction already holds the write lock (BEGIN
 	// IMMEDIATE), and this changes nothing.
 	LockInstall(ctx context.Context) error
+	// Each account's archive and private collection (#3499). A row only ever
+	// changes the view of the account that wrote it.
+	MarkPhotoVisibility(ctx context.Context, arg MarkPhotoVisibilityParams) error
 	MoveAlbum(ctx context.Context, arg MoveAlbumParams) (PhotoAlbum, error)
 	// MoveAlbumItems points album rows at a moved file, or at everything under a
 	// moved folder. The count guard skips a row whose destination the album already
@@ -676,6 +683,11 @@ type Querier interface {
 	// new path. The caller clears the destination with DeletePhotoRotationsUnder
 	// first, so no moved row collides with one already there.
 	MovePhotoRotations(ctx context.Context, arg MovePhotoRotationsParams) error
+	// MovePhotoVisibility points the marks on a moved file or folder at its new
+	// path, for every account, as MoveFavorites does. The count guard skips a
+	// mark the account already holds at the destination; DeletePhotoVisibilityUnder
+	// on the old path clears those leftovers.
+	MovePhotoVisibility(ctx context.Context, arg MovePhotoVisibilityParams) error
 	// NewestPhotoBackupTakenAt is the latest capture date among the photos a
 	// device copied, from the dates the library index read out of each photo. No
 	// row when none of them has a date yet.
@@ -803,6 +815,7 @@ type Querier interface {
 	// keeping the first deletion time when it is deleted twice.
 	TombstoneChatMessage(ctx context.Context, id int64) (ChatMessage, error)
 	TrimAccountRequestHistory(ctx context.Context, limit int64) error
+	UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error
 	UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEventParams) (CalendarEvent, error)
 	// UpdateChatChannel sets a channel's name, topic and slow mode, which is the
 	// seconds each member waits between two posts, 0 for off (#4434).

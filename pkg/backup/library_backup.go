@@ -16,8 +16,8 @@ const backupLibraryFilename = "library_backup.db"
 // to whoever asked for it. Anything else it returns is a fault.
 var (
 	// ErrLibraryNotEmpty reports a live Quark where some account already has
-	// an album of its own or a favorite. A restore replaces the library; it
-	// never merges. The empty system Favorites album each account starts with
+	// an album of its own, a favorite, or an archived or private photo. A
+	// restore replaces the library; it never merges. The empty system Favorites album each account starts with
 	// does not count.
 	ErrLibraryNotEmpty = errors.New("an account already has albums or favorites")
 	// ErrLibraryBackupVersion reports a backup file in a format this build
@@ -37,14 +37,15 @@ var libraryBackupTables = []string{
 	"photo_albums",
 	"photo_album_items",
 	"photo_favorites",
+	"photo_visibility",
 	"user_settings",
 	"photo_backup_devices",
 	"photo_backup_uploads",
 }
 
 // libraryBackup is the library's table backup, library_backup.db: each
-// account's albums, favorites, settings, and which of its devices have copied
-// photos (#4214).
+// account's albums, favorites, archive and private marks (#3499), settings,
+// and which of its devices have copied photos (#4214).
 var libraryBackup = tableBackup{
 	filename:   backupLibraryFilename,
 	feature:    "Albums and favorites backup",
@@ -58,7 +59,8 @@ var libraryBackup = tableBackup{
 	tables: libraryBackupTables,
 	occupied: `
 		SELECT EXISTS (SELECT 1 FROM main.photo_albums WHERE smart_type IS NULL)
-		    OR EXISTS (SELECT 1 FROM main.photo_favorites)`,
+		    OR EXISTS (SELECT 1 FROM main.photo_favorites)
+		    OR EXISTS (SELECT 1 FROM main.photo_visibility)`,
 	errOccupied: ErrLibraryNotEmpty,
 	steps:       libraryRestoreSteps,
 }
@@ -99,6 +101,14 @@ var libraryRestoreSteps = []restoreStep{
 		FROM library_backup.photo_favorites AS f
 		JOIN temp.restore_users AS u ON u.backup_id = f.user_id
 		LEFT JOIN temp.restore_serials AS s ON s.backup_serial = f.device_serial`},
+	// A private photo has to come back private, or a restore would put it
+	// back in its owner's library (#3499).
+	{"photo_visibility", `
+		INSERT OR IGNORE INTO main.photo_visibility (id, user_id, device_serial, rel_path, state, created_at)
+		SELECT v.id, u.live_id, COALESCE(s.live_serial, v.device_serial), v.rel_path, v.state, v.created_at
+		FROM library_backup.photo_visibility AS v
+		JOIN temp.restore_users AS u ON u.backup_id = v.user_id
+		LEFT JOIN temp.restore_serials AS s ON s.backup_serial = v.device_serial`},
 	// OR REPLACE: an account on the new install may have chosen a theme
 	// already, and the backup's settings are the ones being restored. An
 	// account the backup does not know keeps what it chose.
@@ -173,6 +183,8 @@ func (d libraryDrives) count(ctx context.Context, conn *sql.Conn) (albums, unatt
 		SELECT (SELECT COUNT(*) FROM main.photo_favorites
 		        WHERE device_serial NOT IN (SELECT serial FROM temp.restore_attached))
 		     + (SELECT COUNT(*) FROM main.photo_album_items
+		        WHERE device_serial NOT IN (SELECT serial FROM temp.restore_attached))
+		     + (SELECT COUNT(*) FROM main.photo_visibility
 		        WHERE device_serial NOT IN (SELECT serial FROM temp.restore_attached))`).Scan(&unattached); err != nil {
 		return 0, 0, fmt.Errorf("restore %s (count drives): %w", backupLibraryFilename, err)
 	}
@@ -216,7 +228,7 @@ func movedSerials(drives []ManifestDrive, attached map[string]string) map[string
 	return moved
 }
 
-// ExportLibrary writes each account's albums, favorites and settings in
+// ExportLibrary writes each account's albums, favorites, archive and private marks and settings in
 // liveDB to library_backup.db in targetDir and returns its path (#4214). It
 // asks for no password: the rows name albums and photos, which the files
 // beside them on the drive already show.

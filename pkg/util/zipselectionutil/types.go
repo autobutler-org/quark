@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -16,6 +17,7 @@ type selectionZip struct {
 	ctx      context.Context
 	registry vfs.Registry
 	access   accessutil.Access
+	view     visibilityutil.View
 	zw       *zip.Writer
 	buf      []byte
 	names    entryNames

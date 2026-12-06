@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/thumbnailutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 
 	"github.com/gin-gonic/gin"
@@ -73,6 +74,16 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 	if !access.Check(serial, relPath, accessutil.Read).Readable {
 		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
 	}
+	// The caller's own private photo is not there for them while their
+	// private collection is locked (#3499), and reads the same as a missing
+	// one. Another account's marks change nothing here.
+	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if !view.Servable(serial, relPath) {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
 
 	// The file browser inside an archive asks for /thumbnails/<archive>/<entry>.
 	archive, err := fileutil.FindArchive(fileutil.FindArchiveParams{
@@ -119,6 +130,12 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 	version, err := currentVersion(c, deps, serial, relPath, srcInfo.ModTime)
 	if err != nil {
 		return serverutil.InternalServerError(err)
+	}
+	// A private photo's thumbnail is never marked immutable: without a
+	// version every response is no-cache, so a cache asks again, and the lock
+	// above answers it, each time it is shown.
+	if view.Private(serial, relPath) {
+		version = ""
 	}
 
 	size := thumbnailutil.ParseSize(c.Query("size"))

@@ -3,11 +3,14 @@ package db
 // LibraryBackupVersion is the format of the library backup file, stored in
 // its user_version. It moves when LibraryBackupSchemaDDL does, and a restore
 // refuses a version it does not know rather than guess at its columns.
-const LibraryBackupVersion = 2
+// Version 3 added photo_visibility, each account's archive and private marks
+// (#3499).
+const LibraryBackupVersion = 3
 
 // LibraryBackupSchemaDDL is the schema of the library backup file pkg/backup
 // writes beside a snapshot (#4214), library_backup.db: each account's albums,
-// favorites, settings, and which of its devices have copied photos. Like
+// favorites, archive and private marks, settings, and which of its devices
+// have copied photos. Like
 // ChatBackupSchemaDDL it is a transport format:
 // each table has the live table's columns in the live table's order and none
 // of its constraints, which the live schema enforces again when a restore
@@ -24,7 +27,7 @@ const LibraryBackupVersion = 2
 // version bump, the table list and a restore step in pkg/backup.
 // TestEveryTableIsClassified there fails until the table is placed.
 const LibraryBackupSchemaDDL = `
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 
 CREATE TABLE users (
     id       INTEGER PRIMARY KEY,
@@ -54,6 +57,15 @@ CREATE TABLE photo_favorites (
     user_id       INTEGER NOT NULL,
     device_serial TEXT NOT NULL,
     rel_path      TEXT NOT NULL,
+    created_at    DATETIME NOT NULL
+);
+
+CREATE TABLE photo_visibility (
+    id            INTEGER PRIMARY KEY,
+    user_id       INTEGER NOT NULL,
+    device_serial TEXT NOT NULL,
+    rel_path      TEXT NOT NULL,
+    state         TEXT NOT NULL,
     created_at    DATETIME NOT NULL
 );
 

@@ -3,6 +3,8 @@
 package v0_photos
 
 import (
+	"errors"
+
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
@@ -10,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/thumbversionutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -38,7 +41,7 @@ type PhotoListing struct {
 
 // listPhotos godoc
 // @Summary List photos
-// @Description Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches.
+// @Description Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing.
 // @Tags photos
 // @Produce json
 // @Param offset query int false "Pagination offset (default 0)"
@@ -48,7 +51,10 @@ type PhotoListing struct {
 // @Param order query string false "Sort order: asc or desc (default desc)"
 // @Param includeVideos query bool false "List videos beside the photos (default false, for clients that only open images)"
 // @Param q query string false "File name substring to keep, ignoring case. Blank lists the whole library"
+// @Param collection query string false "Which photos to list: blank for the library, archived for the caller's archive, private for their private collection"
 // @Success 200 {object} PaginatedPhotosResponse
+// @Failure 400 {object} serverutil.Response "Unknown collection"
+// @Failure 403 {object} serverutil.Response "collection=private while the caller's private collection is locked"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos [get]
@@ -60,6 +66,15 @@ func listPhotos(c *gin.Context) *serverutil.Response {
 
 	offset, limit := photoutil.ParsePagination(c.Query("offset"), c.Query("limit"))
 	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+
+	collection, err := visibilityutil.ParseCollection(c.Query("collection"))
+	if err != nil {
+		return serverutil.BadRequest(err)
+	}
+	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -86,7 +101,12 @@ func listPhotos(c *gin.Context) *serverutil.Response {
 		Offset:        offset,
 		Limit:         limit,
 		Index:         deps.FileIndex(),
+		Visibility:    view,
+		Collection:    collection,
 	})
+	if errors.Is(err, visibilityutil.ErrLocked) {
+		return serverutil.Forbidden(err)
+	}
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}

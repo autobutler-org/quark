@@ -2,11 +2,18 @@ package v0_photos
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
+	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/gin-gonic/gin"
 )
 
 // errNoAccess is what a caller hears about a photo they may not see. It reads
@@ -37,4 +44,51 @@ func photoEditError(err error) *serverutil.Response {
 	default:
 		return serverutil.InternalServerError(err)
 	}
+}
+
+// servableView reads the caller's archive and private marks (#3499) and
+// answers 404, as for a photo they cannot read, when the photo is their own
+// private one and their private collection is locked. Another account's marks
+// never come into it, so an admin who did not mark a photo is served it.
+func servableView(c *gin.Context, deps deputil.Dependencies, serial, relPath string) (visibilityutil.View, *serverutil.Response) {
+	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
+	if err != nil {
+		return view, serverutil.InternalServerError(err)
+	}
+	if !view.Servable(serial, relPath) {
+		return view, serverutil.NotFound(errNoAccess)
+	}
+	return view, nil
+}
+
+// carryMarks gives a new copy of a photo the caller's own marks on the photo
+// it was made from, so a copy of a private photo is private too. A failure is
+// logged: the copy is made, and the caller can still mark it.
+func carryMarks(c *gin.Context, deps deputil.Dependencies, view visibilityutil.View, serial, from, to string) {
+	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
+	userID := principal.UserID
+	for state, marked := range map[string]bool{
+		visibilityutil.StateArchived: view.Archived(serial, from),
+		visibilityutil.StatePrivate:  view.Private(serial, from),
+	} {
+		if !marked {
+			continue
+		}
+		if _, err := visibilityutil.MarkPhotos(visibilityutil.MarkPhotosParams{
+			Ctx: c.Request.Context(), Queries: deps.Database().Queries, UserID: userID, View: view,
+			State: state, Marked: true, Photos: []visibilityutil.Photo{{Serial: serial, RelPath: to}},
+		}); err != nil {
+			slog.Error("photos: could not carry a mark to a copy", "state", state, "path", to, "err", err)
+		}
+	}
+}
+
+// privateStatus is the status a session whose unlock ends at until reports;
+// the zero time is locked.
+func privateStatus(until time.Time) privateStatusResponse {
+	if until.IsZero() {
+		return privateStatusResponse{}
+	}
+	until = until.UTC()
+	return privateStatusResponse{Unlocked: true, ExpiresAt: &until}
 }

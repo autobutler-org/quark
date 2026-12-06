@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -34,8 +35,11 @@ var errReadOnly = errors.New("you do not have permission to change this")
 
 // checkEdit applies the access an edit that writes a new file beside a video
 // needs: read on the video (404 without it) and write on its folder (403).
-func checkEdit(access accessutil.Access, serial, relPath string) *serverutil.Response {
-	if !access.Check(serial, relPath, accessutil.Read).Readable {
+// The caller's own private video is missing while their private collection
+// is locked (#3499), so a locked session cannot copy it out from under the
+// lock.
+func checkEdit(access accessutil.Access, view visibilityutil.View, serial, relPath string) *serverutil.Response {
+	if !access.Check(serial, relPath, accessutil.Read).Readable || !view.Servable(serial, relPath) {
 		return serverutil.NotFound(errNoAccess)
 	}
 	if !access.Check(serial, path.Dir(accessutil.Canonical(relPath)), accessutil.Write).Allowed {
@@ -49,6 +53,15 @@ func checkEdit(access accessutil.Access, serial, relPath string) *serverutil.Res
 // cannot: 404 for a device that is not attached, a missing file or a folder,
 // 400 for the device root or a path escaping it. The caller closes the video.
 func openVideo(c *gin.Context, deps deputil.Dependencies, serial, relPath string) (videoutil.Source, *serverutil.Response) {
+	// The caller's own private video reads as missing while their private
+	// collection is locked (#3499).
+	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
+	if err != nil {
+		return videoutil.Source{}, serverutil.InternalServerError(err)
+	}
+	if !view.Servable(serial, relPath) {
+		return videoutil.Source{}, serverutil.NotFound(errNoAccess)
+	}
 	fsys := filesVFS(deps, serial)
 	if fsys == nil {
 		return videoutil.Source{}, serverutil.NotFound(fmt.Errorf("video not found: %s", relPath))

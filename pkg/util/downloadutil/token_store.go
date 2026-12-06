@@ -17,6 +17,7 @@ type token struct {
 	userID    int64
 	filePath  string
 	serial    string
+	unlocked  bool
 	createdAt time.Time
 	lastSeen  time.Time
 	started   bool
@@ -39,6 +40,7 @@ func (s *TokenStore) IssueToken(params IssueTokenParams) (IssueTokenResult, erro
 		userID:    params.UserID,
 		filePath:  params.FilePath,
 		serial:    params.Serial,
+		unlocked:  params.PrivateUnlocked,
 		createdAt: now,
 		lastSeen:  now,
 	}
@@ -66,7 +68,7 @@ func (s *TokenStore) ConsumeToken(params ConsumeTokenParams) (ConsumeTokenResult
 	t.inFlight++
 	t.lastSeen = now
 	s.tokens[params.Token] = t
-	return ConsumeTokenResult{Username: t.username, UserID: t.userID}, nil
+	return ConsumeTokenResult{Username: t.username, UserID: t.userID, PrivateUnlocked: t.unlocked}, nil
 }
 
 // ReleaseToken reports the response a consumed request was served. The token

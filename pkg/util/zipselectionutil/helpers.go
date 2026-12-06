@@ -29,7 +29,7 @@ func (z *selectionZip) add(p Path) error {
 	}
 	z.seen[key] = true
 
-	if !z.access.Check(p.Serial, p.FilePath, accessutil.Read).Readable {
+	if !z.access.Check(p.Serial, p.FilePath, accessutil.Read).Readable || !z.view.Servable(p.Serial, p.FilePath) {
 		z.skip(p)
 		return nil
 	}

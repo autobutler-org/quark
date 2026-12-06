@@ -20,6 +20,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/sshutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/util/workerutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -35,6 +36,7 @@ type dependencies struct {
 
 	database       *db.DatabaseSqlc
 	downloadTokens *downloadutil.TokenStore
+	photoUnlocks   *visibilityutil.UnlockStore
 	zipSlots       *downloadutil.ZipSlots
 	eventBus       *eventbus.Bus
 	fileIndex      *indexutil.FileIndex
@@ -221,6 +223,15 @@ func (d *dependencies) StorageService() *storageutil.StorageService {
 
 func (d *dependencies) DownloadTokens() *downloadutil.TokenStore {
 	return d.downloadTokens
+}
+
+func (d *dependencies) PhotoUnlocks() *visibilityutil.UnlockStore {
+	return d.photoUnlocks
+}
+
+func (d *dependencies) WithPhotoUnlocks(store *visibilityutil.UnlockStore) Dependencies {
+	d.photoUnlocks = store
+	return d
 }
 
 func (d *dependencies) WithDownloadTokens(store *downloadutil.TokenStore) Dependencies {

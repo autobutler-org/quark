@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
@@ -43,7 +42,7 @@ func listAlbumItems(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(nil)
 	}
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
+	access, view, err := callerAccess(c, deps)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -60,6 +59,8 @@ func listAlbumItems(c *gin.Context) *serverutil.Response {
 		AlbumID: id,
 		Sort:    photoutil.ParseSort(c.Query("sort")),
 		Order:   photoutil.ParseOrder(c.Query("order")),
+		// An archived photo stays in its albums; a private one is out of them.
+		Visibility: view,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
