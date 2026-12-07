@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/local_trust.dart';
+import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/quark_widget.dart';
@@ -9,7 +10,8 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The list of configured Quarks, with switch / add / edit / remove, and
-/// Forget certificate for one whose certificate is pinned (#2721).
+/// Forget certificate for one whose certificate is pinned (#2721), and
+/// Support info for one whose support ID is cached on the device (#4543).
 ///
 /// A Quark that presented a certificate other than its pin says so under its
 /// address, since the app refuses to connect to it until the pin is
@@ -20,6 +22,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Keys: `host_row_<index>`, `host_menu_<index>`, `host_action_edit_<index>`,
 /// `host_action_remove_<index>`, `host_action_forget_certificate_<index>`,
 /// `host_action_review_certificate_<index>`,
+/// `host_action_support_info_<index>` (keys of `SupportInfoDialog` inside),
 /// `host_certificate_changed_<index>` (the mismatch notice),
 /// `host_certificate_unconfirmed_<index>` (the waiting-certificate notice),
 /// and the dialog buttons `forget_certificate_cancel`,
@@ -130,6 +133,13 @@ class _HostManagerState extends State<HostManager> {
         label: 'Review certificate',
         onSelected: () => _reviewCertificate(index),
       ),
+    // Read from the device, so it opens with the Quark unreachable.
+    if (AppSettings.instance.hosts[index].hasSupportInfo)
+      QuarkMenuEntry(
+        key: ValueKey('host_action_support_info_$index'),
+        label: 'Support info',
+        onSelected: () => _showSupportInfo(index),
+      ),
     QuarkMenuEntry(
       key: ValueKey('host_action_remove_$index'),
       label: 'Remove',
@@ -137,6 +147,24 @@ class _HostManagerState extends State<HostManager> {
       onSelected: () => _remove(index),
     ),
   ];
+
+  /// Shows what this device cached about the Quark at [index] for support.
+  Future<void> _showSupportInfo(int index) {
+    final host = AppSettings.instance.hosts[index];
+    return QuarkWidget.showDialog<void>(
+      context,
+      builder: (context) => SupportInfoDialog(
+        name: host.name,
+        address: host.hostAddress,
+        remoteAddress: host.remoteAddress,
+        household: host.household,
+        nodeName: host.nodeName,
+        onCopy: (text) => copyToClipboard(context, text),
+        copyUnavailableReason: clipboardUnavailableReason,
+        onClose: () => Navigator.of(context).pop(),
+      ),
+    );
+  }
 
   String _address(int index) => AppSettings.instance.hosts[index].hostAddress;
 

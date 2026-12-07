@@ -24,6 +24,7 @@ void main() {
   late List<String> probed;
   late RemoteAccessStatus? status;
   late List<(String, String?)> saved;
+  late List<(String, String, String)> supportSaved;
   late Map<String, StoredPairing> pairings;
   late Map<String, StoredPause> pauses;
   late int pairCalls;
@@ -76,8 +77,21 @@ void main() {
             name: current.name,
             hostAddress: h,
             remoteAddress: r,
+            household: current.household,
+            nodeName: current.nodeName,
           );
         }
+      },
+      saveSupportInfo: (h, household, nodeName) async {
+        supportSaved.add((h, household, nodeName));
+        final current = host!;
+        host = HostEntry(
+          name: current.name,
+          hostAddress: h,
+          remoteAddress: current.remoteAddress,
+          household: household.isEmpty ? current.household : household,
+          nodeName: nodeName.isEmpty ? current.nodeName : nodeName,
+        );
       },
       // The real tunnel is the phone. These tests inject the answer.
       // The test VM reports no on-device node, so the phone's fallback to
@@ -130,6 +144,7 @@ void main() {
     probed = [];
     status = null;
     saved = [];
+    supportSaved = [];
     pairings = {};
     pauses = {};
     pairCalls = 0;
@@ -369,6 +384,82 @@ void main() {
       final c = build();
       await c.check();
       expect(saved, isEmpty);
+    });
+  });
+
+  group('support ID (#4543)', () {
+    test('learns the household and node name while home', () async {
+      answering = {_lan};
+      status = const RemoteAccessStatus(
+        enabled: true,
+        connected: true,
+        remoteUrl: _remote,
+        household: 'household-0123',
+        nodeName: 'quark-abcd1234',
+      );
+      await build().check();
+      expect(supportSaved, [(_lan, 'household-0123', 'quark-abcd1234')]);
+      expect(host?.household, 'household-0123');
+      expect(host?.nodeName, 'quark-abcd1234');
+    });
+
+    test('keeps it once remote access is off', () async {
+      host = HostEntry(
+        name: 'Home',
+        hostAddress: _lan,
+        remoteAddress: _remote,
+        household: 'household-0123',
+        nodeName: 'quark-abcd1234',
+      );
+      answering = {_lan};
+      status = const RemoteAccessStatus(enabled: false);
+      await build().check();
+      expect(saved, [(_lan, null)]);
+      expect(supportSaved, isEmpty);
+      expect(host?.household, 'household-0123');
+      expect(host?.nodeName, 'quark-abcd1234');
+    });
+
+    test('keeps it while the Quark is unreachable', () async {
+      host = HostEntry(
+        name: 'Home',
+        hostAddress: _lan,
+        remoteAddress: _remote,
+        household: 'household-0123',
+        nodeName: 'quark-abcd1234',
+      );
+      final c = build();
+      await c.check();
+      expect(c.mode, ConnectionMode.offline);
+      expect(supportSaved, isEmpty);
+      expect(host?.household, 'household-0123');
+      expect(host?.nodeName, 'quark-abcd1234');
+    });
+
+    test('is replaced only by a new value', () async {
+      host = HostEntry(
+        name: 'Home',
+        hostAddress: _lan,
+        household: 'household-0123',
+        nodeName: 'quark-abcd1234',
+      );
+      answering = {_lan};
+      status = const RemoteAccessStatus(
+        enabled: false,
+        household: 'household-0123',
+        nodeName: 'quark-abcd1234',
+      );
+      await build().check();
+      expect(supportSaved, isEmpty);
+
+      status = const RemoteAccessStatus(
+        enabled: false,
+        household: 'household-4567',
+        nodeName: 'quark-abcd1234',
+      );
+      await build().check();
+      expect(supportSaved, [(_lan, 'household-4567', 'quark-abcd1234')]);
+      expect(host?.household, 'household-4567');
     });
   });
 

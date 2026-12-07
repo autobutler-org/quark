@@ -27,12 +27,21 @@ class RemoteAccessStatus {
   /// Go error's text, so the UI shows [Errors.remoteAccessFailing] instead.
   final String? error;
 
+  /// The Headscale user this Quark enrolled into, set once it has enrolled,
+  /// whether or not remote access is on. Support asks for it (#4543).
+  final String? household;
+
+  /// The Quark's node on the tailnet, set alongside [household].
+  final String? nodeName;
+
   const RemoteAccessStatus({
     required this.enabled,
     this.needsSetup = false,
     this.connected = false,
     this.remoteUrl,
     this.error,
+    this.household,
+    this.nodeName,
   });
 
   factory RemoteAccessStatus.fromJson(Map<String, dynamic> json) =>
@@ -42,6 +51,8 @@ class RemoteAccessStatus {
         connected: json['connected'] as bool? ?? false,
         remoteUrl: json['remoteUrl'] as String?,
         error: json['error'] as String?,
+        household: json['household'] as String?,
+        nodeName: json['nodeName'] as String?,
       );
 }
 

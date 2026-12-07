@@ -48,6 +48,42 @@ void main() {
       expect(restored.remoteAddress, 'http://100.64.0.7:80');
     });
 
+    // #4543: the support ID is optional too, and survives a save and load.
+    test('roundtrip preserves household and nodeName', () {
+      final original = HostEntry(
+        name: 'Pi',
+        hostAddress: 'https://quark.local',
+        household: 'household-0123',
+        nodeName: 'quark-abcd1234',
+      );
+      final json = original.toJson();
+      final restored = HostEntry.fromJson(json);
+
+      expect(json.containsKey('remoteAddress'), isFalse);
+      expect(restored.household, 'household-0123');
+      expect(restored.nodeName, 'quark-abcd1234');
+      expect(restored.hasSupportInfo, isTrue);
+    });
+
+    test('a host saved before the support ID existed loads without one', () {
+      final json = HostEntry(
+        name: 'Pi',
+        hostAddress: 'https://quark.local',
+      ).toJson();
+      final entry = HostEntry.fromJson({
+        'name': 'Pi',
+        'hostAddress': 'https://quark.local',
+        'remoteAddress': 'http://100.64.0.7:80',
+      });
+
+      expect(json.containsKey('household'), isFalse);
+      expect(json.containsKey('nodeName'), isFalse);
+      expect(entry.remoteAddress, 'http://100.64.0.7:80');
+      expect(entry.household, isNull);
+      expect(entry.nodeName, isNull);
+      expect(entry.hasSupportInfo, isFalse);
+    });
+
     test('fromJson reads an empty or mistyped remoteAddress as none', () {
       for (final value in ['', 42, null]) {
         final entry = HostEntry.fromJson({
@@ -90,6 +126,47 @@ void main() {
 
       await settings.setRemoteAddress('https://one.local', null);
       expect(settings.hosts[0].remoteAddress, isNull);
+    });
+  });
+
+  group('AppSettings.setSupportInfo', () {
+    final settings = AppSettings.instance;
+
+    Future<void> clearHosts() async {
+      while (settings.hosts.isNotEmpty) {
+        await settings.removeHost(settings.hosts.length - 1);
+      }
+    }
+
+    setUp(clearHosts);
+    tearDown(clearHosts);
+
+    test('keeps the support ID through remote access going off', () async {
+      await settings.addHost(
+        HostEntry(name: 'One', hostAddress: 'https://one.local'),
+      );
+
+      await settings.setSupportInfo(
+        'https://one.local',
+        household: 'household-0123',
+        nodeName: 'quark-abcd1234',
+      );
+      await settings.setRemoteAddress('https://one.local', null);
+      await settings.setSupportInfo(
+        'https://one.local',
+        household: '',
+        nodeName: null,
+      );
+
+      expect(settings.hosts[0].household, 'household-0123');
+      expect(settings.hosts[0].nodeName, 'quark-abcd1234');
+
+      await settings.setSupportInfo(
+        'https://one.local',
+        household: 'household-4567',
+      );
+      expect(settings.hosts[0].household, 'household-4567');
+      expect(settings.hosts[0].nodeName, 'quark-abcd1234');
     });
   });
 
