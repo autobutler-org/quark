@@ -215,4 +215,46 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  // #4543: the support ID shows on or off, and copies the household.
+  for (final state in [RemoteAccessState.off, RemoteAccessState.on]) {
+    testBothViewports('shows the support ID while ${state.name}', (
+      tester,
+      size,
+    ) async {
+      final copied = <String>[];
+      await pump(
+        tester,
+        RemoteAccessPanel(
+          state: state,
+          isAdmin: false,
+          household: 'household-0123456789abcdef',
+          nodeName: 'quark-abcd1234',
+          onCopySupportId: (text) async => copied.add(text),
+        ),
+        size: size,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Support ID'), findsOneWidget);
+      expect(find.text('household-0123456789abcdef'), findsOneWidget);
+      expect(find.text('quark-abcd1234'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('copy_button')));
+      expect(copied, ['household-0123456789abcdef']);
+    });
+  }
+
+  testWidgets('leaves the support ID out before enrollment', (tester) async {
+    await pump(
+      tester,
+      RemoteAccessPanel(
+        state: RemoteAccessState.off,
+        isAdmin: true,
+        onCopySupportId: (_) async {},
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey('remote_access_support_id')),
+      findsNothing,
+    );
+  });
 }

@@ -69,6 +69,9 @@ class ConnectionController extends ChangeNotifier {
     Future<void> Function(String hostAddress, String? remoteAddress)
         saveRemoteAddress =
         _appSaveRemoteAddress,
+    Future<void> Function(String hostAddress, String household, String nodeName)
+        saveSupportInfo =
+        _appSaveSupportInfo,
     Listenable? activeHostChanges,
     Future<String?> Function(String upstream) embeddedProxy =
         EmbeddedTunnel.proxyUrl,
@@ -105,6 +108,7 @@ class ConnectionController extends ChangeNotifier {
        _readRemoteAccess = readRemoteAccess,
        _activeHost = activeHost,
        _saveRemoteAddress = saveRemoteAddress,
+       _saveSupportInfo = saveSupportInfo,
        _embeddedProxy = embeddedProxy,
        _hasOnDeviceNode = hasOnDeviceNode ?? EmbeddedTunnel.isSupported,
        _warmEmbeddedTunnel = warmEmbeddedTunnel,
@@ -131,6 +135,15 @@ class ConnectionController extends ChangeNotifier {
   final HostEntry? Function() _activeHost;
   final Future<void> Function(String hostAddress, String? remoteAddress)
   _saveRemoteAddress;
+
+  /// Caches the Quark's support ID on its saved entry (#4543). Empty means
+  /// the Quark did not report that half, and the saved one is kept.
+  final Future<void> Function(
+    String hostAddress,
+    String household,
+    String nodeName,
+  )
+  _saveSupportInfo;
 
   /// Replaces a tailnet URL with the on-device proxy in front of it.
   final Future<String?> Function(String upstream) _embeddedProxy;
@@ -453,7 +466,8 @@ class ConnectionController extends ChangeNotifier {
     }
   }
 
-  /// Records the Quark's current remote-access address on [host].
+  /// Records the Quark's current remote-access address on [host], and its
+  /// support ID whenever the Quark reports one.
   ///
   /// Runs only right after a home check succeeds, so the request goes to the
   /// home address and the answer is about this Quark. A Quark that is enabled
@@ -471,6 +485,15 @@ class ConnectionController extends ChangeNotifier {
       return;
     }
     if (status == null || !isCurrent()) return;
+    // The support ID is only ever replaced by a new value, never cleared:
+    // it is what a user reads to support when remote access is broken.
+    final household = status.household ?? '';
+    final nodeName = status.nodeName ?? '';
+    if ((household.isNotEmpty && household != host.household) ||
+        (nodeName.isNotEmpty && nodeName != host.nodeName)) {
+      await _saveSupportInfo(host.hostAddress, household, nodeName);
+      if (!isCurrent()) return;
+    }
     final url = status.remoteUrl;
     final remote = !status.enabled
         ? null
@@ -801,6 +824,16 @@ class ConnectionController extends ChangeNotifier {
     String hostAddress,
     String? remoteAddress,
   ) => AppSettings.instance.setRemoteAddress(hostAddress, remoteAddress);
+
+  static Future<void> _appSaveSupportInfo(
+    String hostAddress,
+    String household,
+    String nodeName,
+  ) => AppSettings.instance.setSupportInfo(
+    hostAddress,
+    household: household,
+    nodeName: nodeName,
+  );
 
   /// The embedded node's status, or null where the app does not embed one,
   /// so a desktop build never drops its pairing over a node it has not got.

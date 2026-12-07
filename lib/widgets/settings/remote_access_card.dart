@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/remote_access_controller.dart';
 import 'package:quark/services/remote_access_service.dart';
+import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/settings/help_support_card.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -10,7 +11,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// The Remote access card on the Network tab of Settings: the Quark's
 /// remote access [status] as the package [RemoteAccessPanel] shows it, with
-/// the app's own error copy from [Errors].
+/// the app's own error copy from [Errors], and the Quark's support ID
+/// (#4543) copied through the app's clipboard.
 ///
 /// Keys: those of [RemoteAccessPanel].
 class RemoteAccessCard extends StatelessWidget {
@@ -91,6 +93,10 @@ class RemoteAccessCard extends StatelessWidget {
       onTurnOff: onTurnOff,
       onTryAgain: onTryAgain,
       onGetHelp: onGetHelp,
+      household: status?.household,
+      nodeName: status?.nodeName,
+      onCopySupportId: (text) => copyToClipboard(context, text),
+      copyUnavailableReason: clipboardUnavailableReason,
     );
   }
 }

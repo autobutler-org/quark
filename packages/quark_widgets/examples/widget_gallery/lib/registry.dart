@@ -4042,6 +4042,10 @@ final List<GalleryEntry> registry = [
           state: RemoteAccessState.on,
           isAdmin: true,
           onTurnOff: () => log('RemoteAccessPanel.onTurnOff'),
+          household: 'household-0123456789abcdef',
+          nodeName: 'quark-abcd1234',
+          onCopySupportId: (text) async =>
+              log('RemoteAccessPanel.onCopySupportId($text)'),
         ),
         RemoteAccessPanel(
           state: RemoteAccessState.failing,
@@ -4084,6 +4088,19 @@ final List<GalleryEntry> registry = [
     build: (context, log) => RemoteAccessTurnOffDialog(
       onCancel: () => log('RemoteAccessTurnOffDialog.onCancel'),
       onConfirm: () => log('RemoteAccessTurnOffDialog.onConfirm'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'SupportInfoDialog',
+    group: 'Settings',
+    build: (context, log) => SupportInfoDialog(
+      name: 'Home',
+      address: 'https://quark.local',
+      remoteAddress: 'http://100.64.0.7:80',
+      household: 'household-0123456789abcdef',
+      nodeName: 'quark-abcd1234',
+      onCopy: (text) async => log('SupportInfoDialog.onCopy'),
+      onClose: () => log('SupportInfoDialog.onClose'),
     ),
   ),
   GalleryEntry(
