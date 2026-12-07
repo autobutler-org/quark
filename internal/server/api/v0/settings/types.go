@@ -28,6 +28,11 @@ type RemoteAccessResponse struct {
 	// Error is the last start failure, a diagnostic for the log reader rather
 	// than copy for a user.
 	Error string `json:"error,omitempty"`
+	// Household is the Headscale user this Quark enrolled into, set whenever
+	// it has enrolled, on or off. The household token is never returned (#4543).
+	Household string `json:"household,omitempty"`
+	// NodeName is this Quark's node on the tailnet, set alongside Household.
+	NodeName string `json:"nodeName,omitempty"`
 }
 
 // PairDeviceResponse is what a device needs to join the Quark's household

@@ -142,6 +142,54 @@ func TestGetRemoteAccess_EnabledButNotConnected(t *testing.T) {
 	}
 }
 
+// TestGetRemoteAccess_SupportIdentity verifies an enrolled Quark reports its
+// household and node name, with remote access on or off, and never the
+// household token, which is the credential for pairing (#4543).
+func TestGetRemoteAccess_SupportIdentity(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		engine := newSettingsEngine(t)
+		if err := settingsutil.SetRemoteAccess(enabled); err != nil {
+			t.Fatalf("SetRemoteAccess: %v", err)
+		}
+		if err := settingsutil.SetHousehold("household-0123456789abcdef", "secret-household-token"); err != nil {
+			t.Fatalf("SetHousehold: %v", err)
+		}
+
+		w := doSettingsReq(engine, http.MethodGet, "/api/v0/settings/remote-access", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET /settings/remote-access returned %d: %s", w.Code, w.Body.String())
+		}
+		var raw map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("unmarshal: %v\nbody: %s", err, w.Body.String())
+		}
+		if raw["household"] != "household-0123456789abcdef" {
+			t.Errorf("enabled=%v: household = %v; want the enrolled household", enabled, raw["household"])
+		}
+		if nodeName, _ := raw["nodeName"].(string); !strings.HasPrefix(nodeName, "quark-") {
+			t.Errorf("enabled=%v: nodeName = %v; want the quark-<id> node name", enabled, raw["nodeName"])
+		}
+		if strings.Contains(w.Body.String(), "secret-household-token") {
+			t.Errorf("enabled=%v: response carries the household token: %s", enabled, w.Body.String())
+		}
+	}
+}
+
+// TestGetRemoteAccess_NoIdentityBeforeEnrollment verifies a Quark that never
+// enrolled reports no household or node name.
+func TestGetRemoteAccess_NoIdentityBeforeEnrollment(t *testing.T) {
+	w := doSettingsReq(newSettingsEngine(t), http.MethodGet, "/api/v0/settings/remote-access", nil)
+	var raw map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("unmarshal: %v\nbody: %s", err, w.Body.String())
+	}
+	for _, key := range []string{"household", "nodeName"} {
+		if _, ok := raw[key]; ok {
+			t.Errorf("%s = %v; want it omitted before enrollment", key, raw[key])
+		}
+	}
+}
+
 // TestRemoteAccessToggle_NotOnPublicRouter verifies enabling and disabling
 // remote access are absent from the router every signed-in user reaches; they
 // live on NewAdminRouter, which routes.go mounts behind RequireAdmin.

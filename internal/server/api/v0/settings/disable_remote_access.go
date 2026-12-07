@@ -24,9 +24,7 @@ func disableRemoteAccess(c *gin.Context) *serverutil.Response {
 	if err := settingsutil.SetRemoteAccess(false); err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithData(RemoteAccessResponse{
-		Enabled: false,
-	})
+	return serverutil.Ok().WithData(remoteAccessResponse(false))
 }
 
 var disableRemoteAccessRoute = serverutil.ApiRoute("DELETE", "/settings/remote-access", disableRemoteAccess)
