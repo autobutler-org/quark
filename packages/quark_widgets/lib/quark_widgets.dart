@@ -253,6 +253,7 @@ export 'src/settings/remote_access_turn_off_dialog.dart';
 export 'src/settings/settings_callout.dart';
 export 'src/settings/settings_row.dart';
 export 'src/settings/ssh_access_panel.dart';
+export 'src/settings/support_info_dialog.dart';
 export 'src/sharing/share_sheet.dart';
 export 'src/sheets/sheet_tab_strip.dart';
 export 'src/slideshow/slideshow_music_picker.dart';

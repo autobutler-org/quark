@@ -7,6 +7,7 @@ import '../theme/quark_tokens.dart';
 import 'remote_access_panel/remote_access_failure.dart';
 import 'remote_access_panel/remote_access_intro.dart';
 import 'remote_access_panel/remote_access_status_line.dart';
+import 'remote_access_panel/remote_access_support_id.dart';
 
 /// Remote access on the Settings Network tab: what it is and a way to set
 /// it up while it is off, and, once it is on, its state and the switch that
@@ -19,11 +20,15 @@ import 'remote_access_panel/remote_access_status_line.dart';
 /// the caller confirms before turning it off, and writes [error] and
 /// [failure].
 ///
+/// Once the Quark has enrolled, on or off, a Support ID row shows its
+/// [household] with a copy button and its [nodeName] below (#4543).
+///
 /// Key prefixes: `remote_access_retry`, `remote_access_set_up`,
 /// `remote_access_member_note`,
 /// `remote_access_switch`, `remote_access_turn_off`,
 /// `remote_access_try_again`, `remote_access_get_help`, and
-/// `remote_access_status_<state>` on the status line.
+/// `remote_access_status_<state>` on the status line,
+/// `remote_access_support_id` and `remote_access_support_id_copy`.
 ///
 /// ```dart
 /// RemoteAccessPanel(
@@ -51,6 +56,10 @@ class RemoteAccessPanel extends StatelessWidget {
     this.onTurnOff,
     this.onTryAgain,
     this.onGetHelp,
+    this.household,
+    this.nodeName,
+    this.onCopySupportId,
+    this.copyUnavailableReason,
     super.key,
   });
 
@@ -91,6 +100,19 @@ class RemoteAccessPanel extends StatelessWidget {
   /// Opens help while [state] is failing. Null hides the button.
   final VoidCallback? onGetHelp;
 
+  /// The household the Quark enrolled into, or null before it has. Null, or
+  /// a null [onCopySupportId], hides the Support ID row.
+  final String? household;
+
+  /// The Quark's node on the tailnet, shown under [household].
+  final String? nodeName;
+
+  /// Copies the household, however the app copies things.
+  final Future<void> Function(String text)? onCopySupportId;
+
+  /// Why copying is impossible right now, which disables the copy button.
+  final String? copyUnavailableReason;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -98,6 +120,8 @@ class RemoteAccessPanel extends StatelessWidget {
     final error = this.error;
     final failure = this.failure;
     final busy = isWorking ? const QuarkLoader(size: 20) : null;
+    final household = this.household;
+    final onCopySupportId = this.onCopySupportId;
 
     final List<Widget> children;
     if (isLoading) {
@@ -200,7 +224,19 @@ class RemoteAccessPanel extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           spacing: tokens.spacingMd,
-          children: children,
+          children: [
+            ...children,
+            if (!isLoading &&
+                error == null &&
+                household != null &&
+                onCopySupportId != null)
+              RemoteAccessSupportId(
+                household: household,
+                nodeName: nodeName,
+                onCopy: onCopySupportId,
+                copyUnavailableReason: copyUnavailableReason,
+              ),
+          ],
         ),
       ),
     );

@@ -119,26 +119,45 @@ class HostEntry {
   /// entries did before the field existed, and those load with it null.
   final String? remoteAddress;
 
+  /// The Headscale household the Quark enrolled into, learned like
+  /// [remoteAddress] (#4543). Unlike it, it is kept when remote access is
+  /// turned off or the Quark is unreachable, since that is when support needs
+  /// it, and only a new non-empty value replaces it. Left out of [toJson]
+  /// while null.
+  final String? household;
+
+  /// The Quark's node name on the tailnet, kept like [household].
+  final String? nodeName;
+
   HostEntry({
     required this.name,
     required this.hostAddress,
     this.remoteAddress,
+    this.household,
+    this.nodeName,
   });
+
+  /// Whether a support ID has been learned for this Quark.
+  bool get hasSupportInfo => household != null || nodeName != null;
 
   Map<String, String> toJson() => {
     'name': name,
     'hostAddress': hostAddress,
     'remoteAddress': ?remoteAddress,
+    'household': ?household,
+    'nodeName': ?nodeName,
   };
 
-  static HostEntry fromJson(Map<String, dynamic> m) {
-    final remote = m['remoteAddress'];
-    return HostEntry(
-      name: m['name'] ?? '',
-      hostAddress: m['hostAddress'] ?? '',
-      remoteAddress: remote is String && remote.isNotEmpty ? remote : null,
-    );
-  }
+  static HostEntry fromJson(Map<String, dynamic> m) => HostEntry(
+    name: m['name'] ?? '',
+    hostAddress: m['hostAddress'] ?? '',
+    remoteAddress: _nonEmpty(m['remoteAddress']),
+    household: _nonEmpty(m['household']),
+    nodeName: _nonEmpty(m['nodeName']),
+  );
+
+  static String? _nonEmpty(Object? value) =>
+      value is String && value.isNotEmpty ? value : null;
 }
 
 /// The app's saved state: the known Quarks and which one is active, each one's session token and username, the
@@ -964,22 +983,52 @@ class AppSettings {
 
   /// Records [remoteAddress] on every saved entry for [hostAddress], or
   /// clears it when null. Saves only when something changed.
-  Future<void> setRemoteAddress(
+  Future<void> setRemoteAddress(String hostAddress, String? remoteAddress) =>
+      _updateHosts(
+        hostAddress,
+        (h) => HostEntry(
+          name: h.name,
+          hostAddress: h.hostAddress,
+          remoteAddress: remoteAddress,
+          household: h.household,
+          nodeName: h.nodeName,
+        ),
+      );
+
+  /// Records the support ID (#4543) on every saved entry for [hostAddress].
+  /// A null or empty value keeps what is already saved, so the ID outlives
+  /// remote access being turned off. Saves only when something changed.
+  Future<void> setSupportInfo(
+    String hostAddress, {
+    String? household,
+    String? nodeName,
+  }) => _updateHosts(
+    hostAddress,
+    (h) => HostEntry(
+      name: h.name,
+      hostAddress: h.hostAddress,
+      remoteAddress: h.remoteAddress,
+      household: household == null || household.isEmpty
+          ? h.household
+          : household,
+      nodeName: nodeName == null || nodeName.isEmpty ? h.nodeName : nodeName,
+    ),
+  );
+
+  /// Replaces every saved entry for [hostAddress] with [update]'s result, and
+  /// saves when any entry changed.
+  Future<void> _updateHosts(
     String hostAddress,
-    String? remoteAddress,
+    HostEntry Function(HostEntry) update,
   ) async {
     final key = _hostKey(hostAddress);
     var changed = false;
     for (var i = 0; i < _hosts.length; i++) {
       final h = _hosts[i];
-      if (_hostKey(h.hostAddress) != key || h.remoteAddress == remoteAddress) {
-        continue;
-      }
-      _hosts[i] = HostEntry(
-        name: h.name,
-        hostAddress: h.hostAddress,
-        remoteAddress: remoteAddress,
-      );
+      if (_hostKey(h.hostAddress) != key) continue;
+      final next = update(h);
+      if (mapEquals(next.toJson(), h.toJson())) continue;
+      _hosts[i] = next;
       changed = true;
     }
     if (changed) await _saveHosts();

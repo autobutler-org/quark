@@ -109,6 +109,26 @@ func Enrolled() bool {
 	return household != "" && token != ""
 }
 
+// SupportIdentity names this Quark on the tailnet, so a user asking for help
+// can tell support which registration is theirs (#4543). It never carries the
+// household token, which is the credential for pairing into the household.
+type SupportIdentity struct {
+	// Household is the Headscale user the Quark enrolled into.
+	Household string
+	// NodeName is the Quark's tsnet hostname.
+	NodeName string
+}
+
+// Identity returns this Quark's household and node name, or an empty
+// SupportIdentity when it has not enrolled.
+func Identity() SupportIdentity {
+	if !Enrolled() {
+		return SupportIdentity{}
+	}
+	household, _ := settingsutil.GetHousehold()
+	return SupportIdentity{Household: household, NodeName: nodeHostname(provisionutil.DeviceID())}
+}
+
 // PairDeviceParams is who is asking for a key, and the limiter they spend
 // it from.
 type PairDeviceParams struct {

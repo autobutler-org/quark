@@ -108,16 +108,19 @@ class _HostDialogState extends State<HostDialog> {
       address = reachable;
     }
 
-    // A rename keeps the learned remote address; a new address may be a
-    // different Quark, so it starts without one and learns its own (#1880).
-    final initial = widget.initial;
+    // A rename keeps the learned remote address and support ID; a new address
+    // may be a different Quark, so it starts without them and learns its own
+    // (#1880, #4543).
+    final initial = address == widget.initial?.hostAddress
+        ? widget.initial
+        : null;
     Navigator.of(context).pop(
       HostEntry(
         name: name,
         hostAddress: address,
-        remoteAddress: address == initial?.hostAddress
-            ? initial?.remoteAddress
-            : null,
+        remoteAddress: initial?.remoteAddress,
+        household: initial?.household,
+        nodeName: initial?.nodeName,
       ),
     );
   }
