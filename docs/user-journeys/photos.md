@@ -876,6 +876,7 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
   backed up until the next run.
 - With the chosen drive unplugged or not enabled, nothing is uploaded and the line says "Phone backup is waiting
   for its storage device".
+- Tapping the line opens the Phone backup screen (JN-PH-038).
 
 ### JN-PH-033: Play the moving part of a photo
 
@@ -1010,6 +1011,44 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
   its next file.
 - A large video goes on uploading only over the Quark's home address. Over remote access it waits for Quark to be
   open.
+
+### JN-PH-038: See what this phone has backed up and retry what failed
+
+**Preconditions:** Running on iOS or Android, logged in (JN-AUTH-002), Demo mode off, and **Back up this phone**
+turned on in Settings (JN-ST-040). At least one run has gone through the library (JN-PH-032).
+
+**Steps:**
+
+1. Navigate to `/photos` and tap the phone backup line under the bar. Or navigate to `/settings/general` and tap
+   **Backup status** in the Phone backup section.
+2. Read the screen.
+3. Tap **Retry** beside one item that couldn't be backed up.
+4. Tap **Retry all**.
+
+**Expected result:**
+
+- Step 1 opens **Phone backup** at `/photos/phone-backup`, with a back button rather than the drawer.
+- The screen shows when the last backup finished ("2 hours ago", or "Not yet" before one has), how many photos
+  and videos are backed up and how many are left, the capture date of the newest photo that is safely on the
+  Quark, and on iOS how many are waiting on iCloud, when any are.
+- While a run is going the screen counts it the way the Photos line does, and the numbers move as it goes.
+- Each item that couldn't be backed up is listed with the phone's thumbnail, its file name and a plain reason,
+  such as "This phone couldn't open it" or "Your Quark didn't accept it". An item since deleted from the phone is
+  not listed.
+- Step 3 backs up that one item and nothing else; it leaves the list when it lands. Step 4 does the same for every
+  listed item. The buttons are disabled while a run is going, since a run tries every failed item anyway.
+- With backup on and no run finished in 7 days (counted from when backup was turned on, until the first run
+  finishes), a warning above the summary says "This phone hasn't backed up in 7 days. Open Quark on Wi-Fi to
+  catch up." It goes away once a run gets through the whole library.
+- With backup off the screen says so and points to Settings.
+
+**Notes:**
+
+- Everything on the screen comes from the phone's own record of its backup, so it works with the Quark out of
+  reach and asks the Quark nothing. That record is kept separately for each Quark and account, like the backup.
+- A retry is not a run through the whole library, so it does not change "Last backup".
+- Photos recorded as backed up before this screen existed count toward the numbers but not toward the newest
+  capture date.
 
 ### JN-PH-039: Put photos from the Quark back on this phone
 

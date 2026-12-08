@@ -864,6 +864,7 @@ installed service (`sudo quark install`), or in a container with a restart polic
   background runs to when the phone is plugged in (JN-PH-036, JN-PH-037).
 - On Android 13 and later, turning backup on also asks to allow notifications, which a long run with Quark closed
   uses to show its progress (JN-PH-037).
+- **Backup status** opens the Phone backup screen (JN-PH-038).
 - **Free up space on this phone** opens the dialog of JN-PH-040.
 - If the storage devices cannot be listed, nothing changes and a message says so.
 

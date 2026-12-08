@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/router.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/widgets/photos/phone_backup_status_line.dart';
 
@@ -148,6 +150,33 @@ void main() {
       enabled: false,
     );
     expect(line, findsNothing);
+  });
+
+  testWidgets('a tap opens the Phone backup screen (#4166)', (tester) async {
+    final controller = _FixedController(
+      const PhoneBackupStatus(phase: PhoneBackupPhase.finished),
+    );
+    addTearDown(controller.dispose);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) =>
+              Scaffold(body: PhoneBackupStatusLine(controller: controller)),
+        ),
+        GoRoute(
+          path: AppRoutes.phoneBackup,
+          builder: (_, _) => const Text('status screen'),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+
+    await tester.tap(line);
+    await tester.pumpAndSettle();
+
+    expect(find.text('status screen'), findsOneWidget);
   });
 
   test('words every phase', () {

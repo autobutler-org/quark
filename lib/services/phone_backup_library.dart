@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/services/phone_backup_library_stub.dart'
     if (dart.library.io) 'package:quark/services/phone_backup_library_io.dart'
@@ -32,4 +33,9 @@ abstract final class PhoneBackupLibrary {
   /// The only call that deletes anything from the phone (#4168).
   static Future<PhoneFreeUpDeletion> delete(List<String> ids) =>
       platform.deletePhoneBackupAssets(ids);
+
+  /// A small square thumbnail of the asset [assetId], for the Phone backup
+  /// screen's list of failures (#4166). Null when the phone cannot make one.
+  static Future<Uint8List?> thumbnail(String assetId) =>
+      platform.phoneBackupThumbnail(assetId);
 }

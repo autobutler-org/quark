@@ -209,7 +209,11 @@ lib/widgets/
     phone_backup_status_line.dart
                                 the line under the Photos bar saying where
                                 phone backup stands (#4162); reads
-                                PhoneBackupController
+                                PhoneBackupController, and a tap pushes the
+                                Phone backup screen (#4166)
+    phone_backup_thumbnail.dart the phone's own thumbnail of a failed item
+                                on the Phone backup screen (#4166); asks
+                                PhoneBackupController for it
     photo_folders_note.dart     the line under the Photos bar saying the
                                 photo folders setting leaves folders out
                                 (#4172); data in, callback out
@@ -246,7 +250,8 @@ lib/widgets/
                                 where it runs closed (#4164, #4165); drives
                                 PhoneBackupController, opens the Upload to
                                 device sheet and PhoneFreeUpDialog, words
-                                errors with Errors
+                                errors with Errors, and pushes the Phone
+                                backup screen (#4166)
     phone_free_up_dialog.dart   Free up space on this phone (#4168): the
                                 scope, the favorites switch, the one
                                 confirmation and what was removed; drives

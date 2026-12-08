@@ -3,10 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:quark/models/phone_backup.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
 
-/// A ledger kept as one JSON object per line in [file].
+/// A ledger kept as one JSON object per line in [file]: entries, failures
+/// and runs, told apart by `kind`.
 ///
 /// Append-only: recording a file costs one short write however large the
 /// library is, and a line cut short by the app being killed is skipped on
@@ -26,8 +26,8 @@ class FilePhoneBackupLedger extends InMemoryPhoneBackupLedger {
         .transform(const LineSplitter());
     await for (final line in lines) {
       try {
-        final entry = PhoneBackupLedgerEntry.fromJson(jsonDecode(line));
-        if (entry != null) ledger.entries[(entry.assetId, entry.part)] = entry;
+        final decoded = jsonDecode(line);
+        if (decoded is Map<String, dynamic>) ledger.apply(decoded);
       } on FormatException {
         // A line the app was killed halfway through writing.
         continue;
@@ -43,15 +43,14 @@ class FilePhoneBackupLedger extends InMemoryPhoneBackupLedger {
   Future<void> _writes = Future<void>.value();
 
   @override
-  Future<void> record(PhoneBackupLedgerEntry entry) {
-    final write = _writes.then((_) async {
-      await file.writeAsString(
-        '${jsonEncode(entry.toJson())}\n',
+  Future<void> persist(Map<String, dynamic> line) {
+    final write = _writes.then(
+      (_) => file.writeAsString(
+        '${jsonEncode(line)}\n',
         mode: FileMode.append,
         flush: true,
-      );
-      await super.record(entry);
-    });
+      ),
+    );
     // A write that failed must not fail every write after it.
     _writes = write.then<void>((_) {}, onError: (Object _) {});
     return write;
