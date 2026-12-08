@@ -601,6 +601,9 @@ type Querier interface {
 	// ListPhotoHashStates reports what is stored for every photo, for the
 	// backfill to find what is missing.
 	ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error)
+	// ListPhotoLocations returns every GPS position known, for the Locations
+	// view (#3557). Callers drop the photos the account cannot read.
+	ListPhotoLocations(ctx context.Context) ([]ListPhotoLocationsRow, error)
 	// ListPhotoTakenAt returns every capture date known, for the date-taken sort.
 	ListPhotoTakenAt(ctx context.Context) ([]ListPhotoTakenAtRow, error)
 	ListPhotoVisibility(ctx context.Context, userID int64) ([]ListPhotoVisibilityRow, error)
@@ -805,8 +808,8 @@ type Querier interface {
 	// SetPhotoMotionVideo records the size of the video embedded in a photo whose
 	// hashes are already stored, 0 for a photo holding none (#3502).
 	SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error
-	// SetPhotoTakenAt records the capture date of a photo whose hashes are
-	// already stored (#2592).
+	// SetPhotoTakenAt records the capture date (#2592) and GPS position (#3557)
+	// of a photo whose hashes are already stored.
 	SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams) error
 	// SetRecoveryKey gives an account the recovery key its client derived from a
 	// phrase it generated (#2430), and clears the phrase hash so the old phrase,
@@ -885,10 +888,11 @@ type Querier interface {
 	// UpsertMusicTrack inserts a track or replaces the row already stored for
 	// that file. The id is stable across a replacement.
 	UpsertMusicTrack(ctx context.Context, arg UpsertMusicTrackParams) (MusicTrack, error)
-	// UpsertPhotoHash stores a photo's hashes, and its capture date when
-	// taken_checked says the EXIF was read. A write that did not read it keeps
-	// the date already stored. motion_video_bytes is kept the same way: NULL
-	// says the file was not looked at for an embedded video (#3502).
+	// UpsertPhotoHash stores a photo's hashes, and its capture date and GPS
+	// position when taken_checked says the EXIF was read. A write that did not
+	// read it keeps the date and position already stored. motion_video_bytes is
+	// kept the same way: NULL says the file was not looked at for an embedded
+	// video (#3502).
 	UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error
 	UpsertPhotoRotation(ctx context.Context, arg UpsertPhotoRotationParams) error
 	// UpsertUserChatKeys creates or replaces an account's chat identity row.
