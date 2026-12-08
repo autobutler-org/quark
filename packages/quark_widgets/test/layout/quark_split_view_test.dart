@@ -435,4 +435,63 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports('contentBuilder wraps the content and never the sidebar '
+      '(#4494)', (tester, size) async {
+    await pumpAt(
+      tester,
+      QuarkSplitView(
+        isSidebarOpen: true,
+        sidebar: const Text('Albums'),
+        contentBuilder: (context, content) => Stack(
+          children: [
+            content,
+            const Positioned(
+              top: 0,
+              right: 0,
+              child: SizedBox(key: ValueKey('overlay'), width: 20, height: 20),
+            ),
+          ],
+        ),
+        slivers: [
+          SliverList.builder(
+            itemCount: 30,
+            itemBuilder: (context, index) =>
+                SizedBox(height: 48, child: Text('row $index')),
+          ),
+        ],
+      ),
+      size: size,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('row 0'), findsOne);
+    final overlay = find.byKey(const ValueKey('overlay'));
+    expect(
+      find.ancestor(of: overlay, matching: find.byType(CustomScrollView)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.ancestor(of: overlay, matching: find.byType(Stack)).first,
+        matching: find.text('row 0'),
+      ),
+      findsOne,
+    );
+    // Beside the wide pane, not over it.
+    final sidebar = tester.getRect(
+      find.byKey(const ValueKey('split_view_sidebar')),
+    );
+    expect(tester.getTopRight(overlay).dx, size.width);
+    if (size == wideViewport) {
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('split_view_sidebar')),
+          matching: find.byType(Stack),
+        ),
+        findsNothing,
+      );
+      expect(tester.getTopLeft(overlay).dx, greaterThan(sidebar.right));
+    }
+  });
 }

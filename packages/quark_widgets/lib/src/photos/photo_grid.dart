@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +8,8 @@ import '../models/photo_item.dart';
 import '../theme/quark_tokens.dart';
 import 'photo_grid/photo_grid_drag_selection.dart';
 import 'photo_grid/photo_grid_drag_target.dart';
+import 'photo_grid/photo_grid_geometry.dart';
+import 'photo_grid/photo_grid_placeholder.dart';
 import 'photo_grid/photo_grid_section_header.dart';
 import 'photo_grid_tile.dart';
 
@@ -59,9 +62,19 @@ import 'photo_grid_tile.dart';
 /// the top or bottom of the scroll view, it scrolls. It only covers loaded
 /// tiles. Without [onDragSelectUpdate] a drag selects nothing.
 ///
+/// A library too big to load at once can be laid out whole (#4494): an item
+/// made by [PhotoItem.placeholder] is drawn as a plain card, with nothing to
+/// tap, select or drag over, and once a frame has built it the grid calls
+/// [onPlaceholderShown] with its index, for the caller to fetch the page
+/// holding it. The grid's [PhotoGridState] can then [PhotoGridState.jumpToIndex]
+/// anywhere in it and report [PhotoGridState.indexAtTop], working out where
+/// every tile sits from the counts alone, so a timeline scrubber can follow
+/// and steer it.
+///
 /// Key prefixes: `photo_grid` on the grid, `photo_grid_section_<id>` on each
 /// section header, `photo_grid_loading_more` on the trailing spinner cell,
-/// and every tile's own `photo_tile_<id>`,
+/// `photo_grid_placeholder_<id>` on a placeholder, and every tile's own
+/// `photo_tile_<id>`,
 /// `photo_tile_check_<id>` and `photo_tile_menu_<id>`.
 ///
 /// ```dart
@@ -100,6 +113,7 @@ class PhotoGrid extends StatefulWidget {
     this.onDragSelectStart,
     this.onDragSelectUpdate,
     this.onDragSelectEnd,
+    this.onPlaceholderShown,
     this.sections,
     this.longPressOpensMenu = true,
     this.selectedIds = const {},
@@ -160,6 +174,11 @@ class PhotoGrid extends StatefulWidget {
   /// Called when the pointer of a selecting drag lifts.
   final VoidCallback? onDragSelectEnd;
 
+  /// Called after a frame with the index of each [PhotoItem.placeholder] it
+  /// built: the slots scrolled into view, or near it. Called again each time
+  /// one is built anew, so the caller keeps track of what it has asked for.
+  final ValueChanged<int>? onPlaceholderShown;
+
   /// Whether a long press opens a tile's menu rather than calling
   /// [onLongPress]. See [PhotoGridTile.longPressOpensMenu].
   final bool longPressOpensMenu;
@@ -194,9 +213,72 @@ class PhotoGrid extends StatefulWidget {
 }
 
 /// The state of a [PhotoGrid]: the drag selection that follows a pointer
-/// across its tiles, which outlives a rebuild mid-drag.
+/// across its tiles, which outlives a rebuild mid-drag, and where its tiles
+/// sit, for [jumpToIndex] and [indexAtTop].
 class PhotoGridState extends State<PhotoGrid> {
   final PhotoGridDragSelection _drag = PhotoGridDragSelection();
+
+  /// The placeholders built since the last frame, reported after it.
+  final Set<int> _shown = {};
+
+  /// The grid as last laid out, or null before its first layout and while
+  /// it shows a state rather than photos.
+  ({double top, PhotoGridGeometry geometry})? get _layout {
+    final sliver = context.findRenderObject();
+    if (sliver is! RenderSliver || sliver.geometry == null) return null;
+    final viewport = RenderAbstractViewport.maybeOf(sliver);
+    final PhotoGrid(:photos, :crossAxisCount, :sections) = widget;
+    final RenderObject? box = viewport;
+    if (viewport == null || box is! RenderBox || photos.isEmpty) return null;
+    return (
+      // The scroll offset that brings the grid's top to the viewport's.
+      top: viewport.getOffsetToReveal(sliver, 0).offset,
+      geometry: PhotoGridGeometry(
+        crossAxisExtent: box.size.width,
+        crossAxisCount: crossAxisCount,
+        gap: QuarkTokens.of(context).spacingXs / 2,
+        headerExtent: PhotoGridSectionHeader.extentOf(context),
+        photoCount: photos.length,
+        sectionCounts: [...?sections?.map((section) => section.count)],
+      ),
+    );
+  }
+
+  /// Scrolls the scroll view holding the grid so the row of the photo at
+  /// [index] is the first in view, under its section's header. Does nothing
+  /// before the grid has been laid out with photos.
+  void jumpToIndex(int index) {
+    final layout = _layout;
+    final position = Scrollable.maybeOf(context)?.position;
+    if (layout == null || position == null) return;
+    final offset = layout.top + layout.geometry.scrollOffsetOf(index);
+    position.jumpTo(
+      offset.clamp(position.minScrollExtent, position.maxScrollExtent),
+    );
+  }
+
+  /// The index of the first photo in the row at the top of the view, or
+  /// null before the grid has been laid out with photos. Above the grid it
+  /// is the first photo.
+  int? get indexAtTop {
+    final layout = _layout;
+    final position = Scrollable.maybeOf(context)?.position;
+    if (layout == null || position == null) return null;
+    return layout.geometry.indexAtScrollOffset(position.pixels - layout.top);
+  }
+
+  void _placeholderBuilt(int index) {
+    if (widget.onPlaceholderShown == null) return;
+    if (_shown.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final shown = [..._shown];
+        _shown.clear();
+        if (!mounted) return;
+        shown.forEach(widget.onPlaceholderShown!);
+      });
+    }
+    _shown.add(index);
+  }
 
   @override
   void dispose() {
@@ -272,6 +354,12 @@ class PhotoGridState extends State<PhotoGrid> {
 
     Widget tile(int index) {
       final photo = photos[index];
+      if (photo.isPlaceholder) {
+        _placeholderBuilt(index);
+        return PhotoGridPlaceholder(
+          key: ValueKey('photo_grid_placeholder_${photo.id}'),
+        );
+      }
       return PhotoGridDragTarget(
         key: ValueKey(photo.id),
         selection: _drag,

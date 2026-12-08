@@ -44,4 +44,18 @@ class PhotoGridConfig {
     final bounds = columnBounds(availableWidth);
     return preferredColumns.clamp(bounds.min, bounds.max);
   }
+
+  /// How wide a year's cover is at least in the Years zoom level (#4173).
+  static const double minYearTileWidth = 160;
+
+  /// How wide a tile is at least in a month's row of the Months zoom level.
+  static const double minMonthTileWidth = 56;
+
+  /// How many year covers fit across [availableWidth]: two at least.
+  static int yearColumnsFor(double availableWidth) =>
+      (availableWidth / minYearTileWidth).floor().clamp(2, maxColumns);
+
+  /// How many small tiles fit across a month's row in [availableWidth].
+  static int monthSlotsFor(double availableWidth) =>
+      (availableWidth / minMonthTileWidth).floor().clamp(3, 16);
 }

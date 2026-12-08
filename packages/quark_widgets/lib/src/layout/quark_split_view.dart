@@ -35,6 +35,10 @@ import 'quark_resizable_pane.dart';
 /// back. [contentWidthOf] takes both values, so a caller sizing its content
 /// follows the drag.
 ///
+/// [contentBuilder] wraps the content's scroll view, in both layouts, for
+/// what belongs over the content alone: an overlay along its edge, or a
+/// gesture such as a pinch.
+///
 /// Key prefixes:
 /// - `split_view_sidebar` for the sidebar pane, in either layout
 /// - `split_view_toggle` for the show/hide button, rendered in the collapsed
@@ -64,6 +68,7 @@ class QuarkSplitView extends StatelessWidget {
     this.isSidebarCollapsed = false,
     this.onSidebarWidthChanged,
     this.onSidebarCollapsedChanged,
+    this.contentBuilder,
     super.key,
   });
 
@@ -157,9 +162,25 @@ class QuarkSplitView extends StatelessWidget {
   /// keeps the sidebar open.
   final ValueChanged<bool>? onSidebarCollapsedChanged;
 
+  /// Wraps the scroll view holding [slivers], at every width, for what has
+  /// to cover the content and never the sidebar beside it: an overlay along
+  /// the content's edge, or a gesture over it, such as Photos' timeline
+  /// scrubber and pinch between zoom levels (#4494). Null shows the scroll
+  /// view as it is.
+  final Widget Function(BuildContext context, Widget content)? contentBuilder;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    Widget content(List<Widget> slivers) {
+      final view = CustomScrollView(
+        controller: controller,
+        physics: physics,
+        slivers: slivers,
+      );
+      return contentBuilder?.call(context, view) ?? view;
+    }
+
     final wide = !isCollapsed(context);
     final onSidebarCollapsedChanged = this.onSidebarCollapsedChanged;
     final showing = wide ? !isSidebarCollapsed : isSidebarOpen;
@@ -198,42 +219,32 @@ class QuarkSplitView extends StatelessWidget {
               child: sidebar,
             ),
           ),
-          Expanded(
-            child: CustomScrollView(
-              controller: controller,
-              physics: physics,
-              slivers: [?toggle, ...slivers],
-            ),
-          ),
+          Expanded(child: content([?toggle, ...slivers])),
         ],
       );
     }
 
-    return CustomScrollView(
-      controller: controller,
-      physics: physics,
-      slivers: [
-        ?toggle,
-        if (isSidebarOpen)
-          SliverToBoxAdapter(
-            child: Column(
-              key: collapsedSidebarKey,
-              mainAxisSize: MainAxisSize.min,
-              // Stretched so the collapsed sidebar spans the viewport the way
-              // the pane fills its width, rather than shrinking to its widest
-              // child.
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                KeyedSubtree(
-                  key: const ValueKey('split_view_sidebar'),
-                  child: sidebar,
-                ),
-                Divider(height: dividerWidth, color: tokens.border),
-              ],
-            ),
+    return content([
+      ?toggle,
+      if (isSidebarOpen)
+        SliverToBoxAdapter(
+          child: Column(
+            key: collapsedSidebarKey,
+            mainAxisSize: MainAxisSize.min,
+            // Stretched so the collapsed sidebar spans the viewport the way
+            // the pane fills its width, rather than shrinking to its widest
+            // child.
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              KeyedSubtree(
+                key: const ValueKey('split_view_sidebar'),
+                child: sidebar,
+              ),
+              Divider(height: dividerWidth, color: tokens.border),
+            ],
           ),
-        ...slivers,
-      ],
-    );
+        ),
+      ...slivers,
+    ]);
   }
 }

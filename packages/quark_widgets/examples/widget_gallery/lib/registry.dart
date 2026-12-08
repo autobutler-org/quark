@@ -3116,6 +3116,39 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoGrid (not loaded yet)',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      height: 420,
+      child: CustomScrollView(
+        slivers: [
+          PhotoGrid(
+            photos: [
+              for (var i = 0; i < 6; i++)
+                PhotoItem(id: 'l$i', name: 'photo_$i.jpg'),
+              for (var i = 6; i < 60; i++) PhotoItem.placeholder(id: 'slot$i'),
+            ],
+            sections: const [
+              PhotoGridSection(
+                id: '2025-03-15',
+                label: 'Saturday, March 15, 2025',
+                count: 6,
+              ),
+              PhotoGridSection(id: '2025-03', label: 'March 2025', count: 54),
+            ],
+            crossAxisCount: 4,
+            emptyState: const Center(child: Text('No photos yet')),
+            thumbnailBuilder: (context, photo) =>
+                const ColoredBox(color: Color(0xFF7C8AA0)),
+            onTap: (i) => log('PhotoGrid.onTap($i)'),
+            onLongPress: (i) => log('PhotoGrid.onLongPress($i)'),
+            onPlaceholderShown: (i) => log('PhotoGrid.onPlaceholderShown($i)'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoZoomView',
     group: 'Photos',
     build: (context, log) => Column(
@@ -3147,7 +3180,9 @@ final List<GalleryEntry> registry = [
             crossAxisCount: 3,
             emptyState: const Center(child: Text('No photos yet')),
             thumbnailBuilder: demoThumbnail,
-            onYearTap: (year) => log('PhotoYearsView.onYearTap($year)'),
+            onYearTap: (year, startIndex) =>
+                log('PhotoYearsView.onYearTap($year, $startIndex)'),
+            onYearShown: (year) => log('PhotoYearsView.onYearShown($year)'),
           ),
         ],
       ),
@@ -3167,6 +3202,8 @@ final List<GalleryEntry> registry = [
             thumbnailBuilder: demoThumbnail,
             onMonthTap: (month) =>
                 log('PhotoMonthsView.onMonthTap(${month.id})'),
+            onMonthShown: (month) =>
+                log('PhotoMonthsView.onMonthShown(${month.id})'),
           ),
         ],
       ),

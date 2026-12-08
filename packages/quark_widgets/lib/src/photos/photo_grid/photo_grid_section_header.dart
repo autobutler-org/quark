@@ -21,25 +21,51 @@ class PhotoGridSectionHeader extends StatelessWidget {
   /// The header text.
   final String label;
 
+  static const TextStyle _style = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.8,
+  );
+
+  /// How tall every header is in [context]: one line of its text at the
+  /// reader's text size, and its padding. Every header is exactly this tall,
+  /// so a grid can say where any photo is without building the sections
+  /// before it.
+  static double extentOf(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final painter = TextPainter(
+      text: TextSpan(
+        text: 'M',
+        style: DefaultTextStyle.of(context).style.merge(_style),
+      ),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final extent = painter.height + 2 * tokens.spacingSm;
+    painter.dispose();
+    return extent;
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     return ColoredBox(
       color: tokens.background,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: tokens.spacingSm + tokens.spacingXs,
-          vertical: tokens.spacingSm,
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.8,
-            color: tokens.mutedForeground,
+      child: SizedBox(
+        height: extentOf(context),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.spacingSm + tokens.spacingXs,
+          ),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _style.copyWith(color: tokens.mutedForeground),
+            ),
           ),
         ),
       ),

@@ -417,7 +417,7 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 
 ---
 
-### JN-PH-020: Browse photos by month
+### JN-PH-020: Browse photos by year, month and day
 
 **Preconditions:** Photos are visible in the grid (JN-PH-001), an album (JN-PH-012), or a category tab, sorted
 by date (JN-PH-018).
@@ -425,18 +425,36 @@ by date (JN-PH-018).
 **Steps:**
 
 1. Scroll through the grid.
+2. Drag the thumb of the timeline down the grid's right edge, and let go.
+3. Pinch the grid closed, twice, then tap a year, then a month. On a wider window, the **Years**, **Months**
+   and **Days** toggle in the top bar does the same from the keyboard.
 
 **Expected result:**
 
-- Photos sit under month headers such as **March 2025**, in the grid's sort order, headed by the date that sort
-  goes by: a photo taken in 2019 and uploaded today is under its 2019 month when sorted by date taken, and under
-  this month when sorted by date added. The header of the month in
-  view stays pinned to the top of the grid until the next month's header pushes it out.
-- Nothing floats over the photos while the grid scrolls: the pinned header is the only month indicator.
-- In an album sorted by date added, a photo is filed under the month it was added to the album. A photo with no
+- **Days**, the level Photos opens at, puts photos under day headers such as **Saturday, March 15, 2025**, in
+  the grid's sort order, headed by the date that sort goes by: a photo taken in 2019 and uploaded today is under
+  its 2019 day when sorted by date taken, and under today when sorted by date added. The header of the day in
+  view stays pinned to the top of the grid until the next one pushes it out.
+- The whole library is laid out at once, however large: a stretch whose photos have not arrived yet shows plain
+  squares under its month's header (**March 2025**), and fills in as it comes into view. Only what comes into
+  view is fetched.
+- The timeline down the right edge marks each year, with a busy year taking more of it. Dragging its thumb jumps
+  straight to that point of the library; a card beside the thumb names the month under it, and shows only while
+  the thumb is held, never while the grid scrolls on its own. Letting go fetches the photos where it landed, and
+  nothing between there and where it started: with 20,000 photos over ten years, 2017's photos show within a
+  second. Focused from the keyboard, the arrow, Page Up/Down, Home and End keys move it a month at a time or to
+  either end, and a screen reader hears it as a slider naming the month.
+- A pinch closed goes from **Days** to **Months**, one row of small photos per month with its count, and then to
+  **Years**, one cover per year with its count. Spreading the fingers goes back. Tapping a year opens **Months**
+  at that year, and tapping a month opens **Days** at that month. Zooming out from **Days** opens **Months** at
+  the month that was on screen. With reduced motion the levels swap without the zoom animation.
+- Nothing floats over the photos while the grid scrolls: the pinned header is the only date indicator.
+- In an album sorted by date added, a photo is filed under the day it was added to the album. A photo with no
   date sits under **Unknown date**.
-- Under a name sort there are no headers.
-- The **All** tab lists Quark photos before device photos, so a month can appear once for each.
+- Under a name sort there are no headers, no timeline and no zoom levels. A search, and the library while the Quark
+  is still organizing dates (**Organizing dates…**), show **Days** alone, without the timeline.
+- The **All** tab lists Quark photos before device photos, so a day, and a month on the timeline, can appear once
+  for each.
 
 ---
 

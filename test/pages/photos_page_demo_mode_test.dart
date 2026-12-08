@@ -102,6 +102,12 @@ void main() {
     }
   }
 
+  /// How many photos the grid lays out. Under day headers (#4494) a sample
+  /// library spread over a dozen days is taller than the screen, so not
+  /// every tile is built at once.
+  int gridPhotos(WidgetTester tester) =>
+      tester.widget<PhotoGrid>(find.byType(PhotoGrid)).photos.length;
+
   Finder assetImages() => find.byWidgetPredicate(
     (w) => w is Image && w.image is AssetImage,
     description: 'an Image backed by a bundled asset',
@@ -116,8 +122,8 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(
-      assetImages(),
-      findsNWidgets(DemoPhotosService.photos.length),
+      gridPhotos(tester),
+      DemoPhotosService.photos.length,
       reason: 'every sample photo gets a tile',
     );
     expect(find.text('Quark: ${DemoPhotosService.photos.length}'), findsOne);
@@ -189,7 +195,7 @@ void main() {
       await settle(tester);
 
       expect(router.state.uri.toString(), AppRoutes.photos);
-      expect(assetImages(), findsNWidgets(DemoPhotosService.photos.length));
+      expect(gridPhotos(tester), DemoPhotosService.photos.length);
       expect(find.byType(PhotoCategoryList), findsOneWidget);
     });
 
@@ -246,7 +252,7 @@ void main() {
         location: AppRoutes.photosAlbum('999'),
       );
 
-      expect(assetImages(), findsNWidgets(DemoPhotosService.photos.length));
+      expect(gridPhotos(tester), DemoPhotosService.photos.length);
       expect(router.state.uri.toString(), AppRoutes.photos);
     });
 

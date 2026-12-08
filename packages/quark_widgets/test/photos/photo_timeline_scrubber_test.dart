@@ -204,4 +204,23 @@ void main() {
     expect(thumb, findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('disambiguates year label keys when a year repeats (#4564)', (
+    tester,
+  ) async {
+    final repeated = const [
+      PhotoTimelineMonth(year: 2025, month: 6, count: 100),
+      PhotoTimelineMonth(year: 2024, month: 6, count: 100),
+      PhotoTimelineMonth(year: 2025, month: 3, count: 100),
+    ];
+    await pumpAt(tester, scrubber(months: repeated));
+
+    expect(tester.takeException(), isNull);
+    expect(year(2025), findsOne);
+    expect(year(2024), findsOne);
+    expect(
+      find.byKey(const ValueKey('photo_timeline_scrubber_year_2025_1')),
+      findsOne,
+    );
+  });
 }

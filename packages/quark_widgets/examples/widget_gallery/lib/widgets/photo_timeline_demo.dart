@@ -75,8 +75,8 @@ class _PhotoTimelineDemoState extends State<PhotoTimelineDemo> {
         crossAxisCount: 3,
         emptyState: const Center(child: Text('No photos yet')),
         thumbnailBuilder: demoThumbnail,
-        onYearTap: (year) {
-          log('PhotoYearsView.onYearTap($year)');
+        onYearTap: (year, startIndex) {
+          log('PhotoYearsView.onYearTap($year, $startIndex)');
           _setLevel(PhotoZoomLevel.months);
         },
       ),

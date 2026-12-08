@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +17,7 @@ import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/montage_photo.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_folders.dart';
+import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/pages/animation_editor_page.dart';
 import 'package:quark/pages/collage_editor_page.dart';
@@ -135,7 +137,39 @@ class PhotosPageState extends State<PhotosPage>
   /// Whether the search strip is showing (#2059). Closing it ends the search.
   bool _searchOpen = false;
 
+  /// The Days grid's scroll view. The Months and Years levels each scroll
+  /// their own, since a zoom swaps one view for another (#4173).
   final ScrollController _scrollController = ScrollController();
+  final ScrollController _monthsScrollController = ScrollController();
+  final ScrollController _yearsScrollController = ScrollController();
+
+  /// The Days grid and the Months list, to jump through. A new key each time
+  /// the level changes, so a view still fading out never shares one with the
+  /// view replacing it.
+  GlobalKey<PhotoGridState> _gridKey = GlobalKey();
+  GlobalKey<PhotoMonthsViewState> _monthsKey = GlobalKey();
+
+  /// Which photo of the timeline is at the top of the Days grid, where the
+  /// scrubber's thumb sits. Only the scrubber listens, so a scroll never
+  /// rebuilds the page (#4494).
+  final ValueNotifier<int> _topPhoto = ValueNotifier(0);
+
+  /// The timeline photo index anchored by a scrubber or month jump, kept
+  /// across sparse page loads so expanding placeholders above it into day
+  /// headers does not push the target off-screen. Cleared on manual scroll or
+  /// view changes.
+  int? _anchoredPhoto;
+
+  /// True while [_jumpGridTo] moves [_scrollController] programmatically, so
+  /// [_onScroll] does not clear [_anchoredPhoto] or overwrite [_topPhoto].
+  bool _isProgrammaticJump = false;
+  bool _realignScheduled = false;
+  int _seenSparseLoadVersion = 0;
+
+  /// Bumped on every zoom transition or view change so a superseded [_zoomTo]
+  /// post-frame callback is ignored.
+  int _zoomGeneration = 0;
+  (int?, SmartAlbum?, PhotoCategory, PhotoSortField, PhotoSortOrder)? _viewKey;
 
   /// The wide layout's library sidebar, kept per device (#4294).
   final _libraryPane = SidebarController(
@@ -176,7 +210,15 @@ class PhotosPageState extends State<PhotosPage>
     }
     _scrollController.addListener(_onScroll);
     _libraryPane.addListener(_onLibraryPaneChanged);
-    _controller.addListener(_scheduleAlbumUrlSync);
+    _viewKey = (
+      _controller.selectedAlbumId,
+      _controller.smartAlbum,
+      _controller.selectedCategory,
+      _controller.sortField,
+      _controller.sortOrder,
+    );
+    _seenSparseLoadVersion = _controller.sparseLoadVersion;
+    _controller.addListener(_onControllerChanged);
     _controller.showAlbumLink(widget.album);
   }
 
@@ -212,14 +254,61 @@ class PhotosPageState extends State<PhotosPage>
     });
   }
 
+  void _onControllerChanged() {
+    _scheduleAlbumUrlSync();
+    final c = _controller;
+    final nextView = (
+      c.selectedAlbumId,
+      c.smartAlbum,
+      c.selectedCategory,
+      c.sortField,
+      c.sortOrder,
+    );
+    if (nextView != _viewKey) {
+      _viewKey = nextView;
+      _topPhoto.value = 0;
+      _anchoredPhoto = null;
+      _zoomGeneration++;
+    }
+    if (c.sparseLoadVersion != _seenSparseLoadVersion) {
+      _seenSparseLoadVersion = c.sparseLoadVersion;
+      final anchor = _anchoredPhoto;
+      final filledOffset = c.lastSparseLoadOffset;
+      if (anchor != null &&
+          filledOffset != null &&
+          filledOffset <= anchor &&
+          c.zoomLevel == PhotoZoomLevel.days) {
+        _scheduleAnchorRealign();
+      }
+    }
+  }
+
+  void _scheduleAnchorRealign() {
+    if (_realignScheduled) return;
+    _realignScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _realignScheduled = false;
+      if (!mounted) return;
+      final anchor = _anchoredPhoto;
+      if (anchor == null || _controller.zoomLevel != PhotoZoomLevel.days) {
+        return;
+      }
+      _topPhoto.value = anchor;
+      _jumpGridTo(anchor);
+    });
+  }
+
   @override
   void dispose() {
     _eventSub?.cancel();
     _trashSub?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _monthsScrollController.dispose();
+    _yearsScrollController.dispose();
+    _topPhoto.dispose();
     _libraryPane.dispose();
-    _controller.removeListener(_scheduleAlbumUrlSync);
+    _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     _deleted.dispose();
     super.dispose();
@@ -230,10 +319,22 @@ class PhotosPageState extends State<PhotosPage>
   void _onLibraryPaneChanged() => setState(() {});
 
   void _onScroll() {
-    if (!_scrollController.hasClients) return;
+    // Two Days views share the controller only for the moment one fades
+    // into the other.
+    if (_scrollController.positions.length != 1) return;
 
     final currentScroll = _scrollController.position.pixels;
     final maxScroll = _scrollController.position.maxScrollExtent;
+
+    if (_isProgrammaticJump) {
+      _lastScrollOffset = currentScroll;
+      return;
+    }
+
+    if (SchedulerBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      _anchoredPhoto = null;
+    }
 
     final fabVisible = QuarkCreateFab.visibleAfterScroll(
       offset: currentScroll,
@@ -246,6 +347,72 @@ class PhotosPageState extends State<PhotosPage>
     // Trigger fetch when scrolled past 80%
     if (currentScroll >= maxScroll * 0.8) {
       _controller.loadMoreQuarkPhotos();
+    }
+    final top = _gridKey.currentState?.indexAtTop;
+    if (top != null) _topPhoto.value = _controller.photoOfTile(top);
+  }
+
+  /// Zooms to [level] (#4173), and lands where the zoom was aimed: a year
+  /// tapped opens Months at [year], a month tapped opens Days at [month],
+  /// and zooming out from Days opens Months at the month on top.
+  void _zoomTo(
+    PhotoZoomLevel level, {
+    int? year,
+    PhotoTimelineMonth? month,
+    int? startIndex,
+  }) {
+    final c = _controller;
+    final from = c.zoomLevel;
+    if (c.selectionMode || level == from) return;
+    final onTop = from == PhotoZoomLevel.days
+        ? c.monthOfPhoto(_topPhoto.value)
+        : null;
+    final onTopIndex = from == PhotoZoomLevel.days ? _topPhoto.value : null;
+    _anchoredPhoto = null;
+    final generation = ++_zoomGeneration;
+    _gridKey = GlobalKey();
+    _monthsKey = GlobalKey();
+    c.setZoomLevel(level);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _zoomGeneration) return;
+      if (c.zoomLevel != level) return;
+      switch (level) {
+        case PhotoZoomLevel.months:
+          final target = year ?? onTop?.year;
+          if (target != null) {
+            _monthsKey.currentState?.jumpToMonth(
+              year: target,
+              month: year == null ? onTop?.month : null,
+              startIndex: startIndex ?? onTopIndex,
+            );
+          }
+        case PhotoZoomLevel.days:
+          final first = month == null
+              ? null
+              : (month.startIndex ??
+                    c.firstPhotoOf(year: month.year, month: month.month));
+          if (first != null) _scrubTo(first);
+        case PhotoZoomLevel.years:
+          break;
+      }
+    });
+  }
+
+  /// Scrolls the Days grid to the photo at [index] of the timeline: the
+  /// scrubber's thumb, or a month tapped in Months. The slots it lands on
+  /// ask for their pages; nothing in between is loaded (#4494).
+  void _scrubTo(int index) {
+    _anchoredPhoto = index;
+    _topPhoto.value = index;
+    _jumpGridTo(index);
+  }
+
+  void _jumpGridTo(int photoIndex) {
+    _isProgrammaticJump = true;
+    try {
+      _gridKey.currentState?.jumpToIndex(_controller.tileOfPhoto(photoIndex));
+    } finally {
+      _isProgrammaticJump = false;
     }
   }
 
@@ -311,7 +478,9 @@ class PhotosPageState extends State<PhotosPage>
             // Videos sit in the grid too, so a swipe reaches them (#3428).
             videoAt: _controller.videoAt,
             playVideo: widget.playVideo,
-            onSlideshow: (index) => _playSlideshow(startIndex: index),
+            onSlideshow: (index) => _playSlideshow(
+              startIndex: _controller.slideshowIndexOfTile(index),
+            ),
             // Only a user album offers "remove from this album" in the viewer;
             // the Quark fills system albums itself (#992).
             sourceAlbum: _demo || (album?.isSystemAlbum ?? true) ? null : album,
@@ -1343,6 +1512,35 @@ class PhotosPageState extends State<PhotosPage>
               stacking: c.stacking,
               onStackingChanged: c.setStacking,
             );
+            // Years, Months and Days under a date sort (#4173): a pinch moves
+            // between them, and this is the way for a keyboard. A phone has
+            // the pinch, and no room in its bar.
+            final level = c.zoomLevel;
+            final zoom = c.showsTimeline && !phone && !c.selectionMode
+                ? QuarkBarSegmentedToggle(
+                    key: const ValueKey('photos_zoom'),
+                    segments: const [
+                      QuarkBarSegment(
+                        id: 'years',
+                        icon: QuarkIcons.calendar_today_outlined,
+                        label: 'Years',
+                      ),
+                      QuarkBarSegment(
+                        id: 'months',
+                        icon: QuarkIcons.calendar_month_outlined,
+                        label: 'Months',
+                      ),
+                      QuarkBarSegment(
+                        id: 'days',
+                        icon: QuarkIcons.grid_view,
+                        label: 'Days',
+                      ),
+                    ],
+                    selectedId: level.name,
+                    onSelected: (id) =>
+                        _zoomTo(PhotoZoomLevel.values.byName(id)),
+                  )
+                : null;
             // A phone's bar holds two: Search and Select. Upload is the
             // + button and Sort joins the second row (#4150), with an album's
             // Select beside it.
@@ -1352,11 +1550,61 @@ class PhotosPageState extends State<PhotosPage>
                 ? [search, ?selectOrAdd]
                 : [
                     if (!secondRow) ...[upload, search],
+                    ?zoom,
                     ?slideshow,
                     ?albumSelect,
                     ?selectOrAdd,
                     sort,
                   ];
+            final timeline = c.timeline;
+            Widget thumbnail(BuildContext context, PhotoItem photo) =>
+                PhotoThumbnail(
+                  url: c.thumbnailUrl(photo.id),
+                  asset: c.assetFor(photo.id),
+                  path: c.thumbnailSource(photo.id)?.path,
+                  serial: c.thumbnailSource(photo.id)?.serial,
+                );
+            final emptyState = c.searchQuery.isNotEmpty
+                ? EmptyStateWidget(
+                    icon: QuarkIcons.search,
+                    headline: 'No photos match "${c.searchQuery}"',
+                    subtext: 'Search looks at file names.',
+                  )
+                : smart == SmartAlbum.recentlyAdded && !c.quarkUnreachable
+                ? const EmptyStateWidget(
+                    icon: QuarkIcons.schedule_rounded,
+                    headline:
+                        'No photos added in the last '
+                        '${PhotosController.recentlyAddedDays} '
+                        'days',
+                    subtext:
+                        'Photos you upload or back up from '
+                        'your phone show here.',
+                  )
+                : PhotosEmptyState(
+                    unreachable: c.quarkUnreachable,
+                    showingFavorites: showingFavorites,
+                    albumName: album?.name,
+                    hostAddress: c.activeHost,
+                    onRetry: manualRefresh,
+                    onManageHosts: () =>
+                        context.go(AppRoutes.settingsTab(SettingsTab.general)),
+                    onUploadPhotos: c.isUploading ? null : _uploadPhotos,
+                    // Same action as the app bar's Add Photos, and
+                    // absent for the same albums (#992).
+                    onAddPhotosToAlbum: album != null && !album.fillsItself
+                        ? () => _addPhotosTo(album.toAlbumItem())
+                        : null,
+                  );
+            final isLoading = isInitialLoad || c.albumLoading || c.isSearching;
+            // Unreachable has its own view in the empty state.
+            final error = searchError != null
+                ? Errors.message(searchError, 'search your photos')
+                : recentError != null
+                ? Errors.message(recentError, 'load recently added photos')
+                : albumError == null || c.quarkUnreachable
+                ? null
+                : Errors.message(albumError, 'load the album');
             return QuarkPageScaffold(
               title: 'Photos',
               icon: QuarkIcons.photo_library,
@@ -1370,7 +1618,7 @@ class PhotosPageState extends State<PhotosPage>
               appBar: c.selectionMode
                   ? FileSelectionBar(
                       selectedCount: selectedIds.length,
-                      totalCount: photos.length,
+                      totalCount: c.selectablePhotoCount,
                       onSelectAll: c.selectAll,
                       onDeselectAll: c.deselectAll,
                       onCancel: c.exitSelectionMode,
@@ -1520,7 +1768,45 @@ class PhotosPageState extends State<PhotosPage>
                       child: RefreshIndicator(
                         onRefresh: manualRefresh,
                         child: QuarkSplitView(
-                          controller: _scrollController,
+                          controller: switch (level) {
+                            PhotoZoomLevel.days => _scrollController,
+                            PhotoZoomLevel.months => _monthsScrollController,
+                            PhotoZoomLevel.years => _yearsScrollController,
+                          },
+                          // A pinch moves between the zoom levels, and the
+                          // scrubber rides the grid's right edge, under a
+                          // date sort only (#4173, JN-PH-018).
+                          contentBuilder: c.showsTimeline
+                              ? (context, content) => Stack(
+                                  children: [
+                                    PhotoZoomView(
+                                      level: level,
+                                      onLevelChanged: c.selectionMode
+                                          ? (_) {}
+                                          : _zoomTo,
+                                      child: content,
+                                    ),
+                                    if (level == PhotoZoomLevel.days &&
+                                        timeline.isNotEmpty)
+                                      Positioned(
+                                        top: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        child: ValueListenableBuilder<int>(
+                                          valueListenable: _topPhoto,
+                                          builder: (context, top, _) =>
+                                              PhotoTimelineScrubber(
+                                                months: timeline,
+                                                value: top,
+                                                onChangeStart: c.beginScrub,
+                                                onChanged: _scrubTo,
+                                                onChangeEnd: c.endScrub,
+                                              ),
+                                        ),
+                                      ),
+                                  ],
+                                )
+                              : null,
                           physics: const AlwaysScrollableScrollPhysics(),
                           // A phone gets the library from the bar's
                           // picker chip, so the grid is the first thing
@@ -1586,136 +1872,106 @@ class PhotosPageState extends State<PhotosPage>
                                     albums: c.subAlbums,
                                     onSelected: (item) => _showAlbum(item.id),
                                   ),
-                                  PhotoGrid(
-                                    photos: photos,
-                                    sections: c.photoSections,
-                                    crossAxisCount: PhotoGridConfig.columnsFor(
-                                      contentWidth,
-                                      c.columns,
+                                  if (level == PhotoZoomLevel.years)
+                                    PhotoYearsView(
+                                      months: timeline,
+                                      crossAxisCount:
+                                          PhotoGridConfig.yearColumnsFor(
+                                            contentWidth,
+                                          ),
+                                      isLoading: isLoading,
+                                      error: error,
+                                      emptyState: emptyState,
+                                      thumbnailBuilder: thumbnail,
+                                      onYearTap: (year, startIndex) => _zoomTo(
+                                        PhotoZoomLevel.months,
+                                        year: year,
+                                        startIndex: startIndex,
+                                      ),
+                                      onYearShown: c.loadYear,
+                                    )
+                                  else if (level == PhotoZoomLevel.months)
+                                    PhotoMonthsView(
+                                      key: _monthsKey,
+                                      months: timeline,
+                                      crossAxisCount:
+                                          PhotoGridConfig.monthSlotsFor(
+                                            contentWidth,
+                                          ),
+                                      isLoading: isLoading,
+                                      error: error,
+                                      emptyState: emptyState,
+                                      thumbnailBuilder: thumbnail,
+                                      onMonthTap: (month) => _zoomTo(
+                                        PhotoZoomLevel.days,
+                                        month: month,
+                                      ),
+                                      onMonthShown: c.loadMonth,
+                                    )
+                                  else
+                                    PhotoGrid(
+                                      key: _gridKey,
+                                      photos: photos,
+                                      sections: c.photoSections,
+                                      crossAxisCount:
+                                          PhotoGridConfig.columnsFor(
+                                            contentWidth,
+                                            c.columns,
+                                          ),
+                                      // The album being added to's own photos
+                                      // show checked, and cannot be picked
+                                      // (#3361).
+                                      selectedIds: {
+                                        ...selectedIds,
+                                        ...c.albumMemberIds,
+                                      },
+                                      selectionMode: c.selectionMode,
+                                      isLoading: isLoading,
+                                      error: error,
+                                      hasMore: c.hasMore,
+                                      isLoadingMore: c.isLoadingMore,
+                                      emptyState: emptyState,
+                                      thumbnailBuilder: thumbnail,
+                                      // Each slot not loaded yet asks for its page
+                                      // as it comes into view (#4494).
+                                      onPlaceholderShown: c.loadTile,
+                                      onTap: (i) => _onPhotoTap(photos, i),
+                                      // In an album the menu takes the long press; in
+                                      // the library it stays selection (#2276).
+                                      onLongPress: (i) =>
+                                          c.selectFromLongPress(photos[i].id),
+                                      // Many photos in one gesture (#4171): the
+                                      // grid reports it, the controller picks.
+                                      onRangeSelect: (i) =>
+                                          c.selectRangeTo(photos[i].id),
+                                      onDragSelectStart: c.beginDragSelection,
+                                      onDragSelectUpdate: (indices) =>
+                                          c.updateDragSelection([
+                                            for (final i in indices)
+                                              photos[i].id,
+                                          ]),
+                                      onDragSelectEnd: c.endDragSelection,
+                                      longPressOpensMenu:
+                                          album != null && !c.selectionMode,
+                                      onMenu: _demo
+                                          ? null
+                                          : album == null
+                                          ? (i, position) =>
+                                                _showLibraryPhotoActions(
+                                                  photos[i],
+                                                  position,
+                                                )
+                                          : (i, position) =>
+                                                _showAlbumItemActions(
+                                                  album,
+                                                  photos[i].id,
+                                                  position,
+                                                ),
+                                      onDoubleTap: (i) =>
+                                          _toggleFavorite(photos[i].id),
+                                      onStackTap: (i) =>
+                                          c.toggleStack(photos[i].id),
                                     ),
-                                    // The album being added to's own photos
-                                    // show checked, and cannot be picked
-                                    // (#3361).
-                                    selectedIds: {
-                                      ...selectedIds,
-                                      ...c.albumMemberIds,
-                                    },
-                                    selectionMode: c.selectionMode,
-                                    isLoading:
-                                        isInitialLoad ||
-                                        c.albumLoading ||
-                                        c.isSearching,
-                                    // Unreachable has its own view in the empty state.
-                                    error: searchError != null
-                                        ? Errors.message(
-                                            searchError,
-                                            'search your photos',
-                                          )
-                                        : recentError != null
-                                        ? Errors.message(
-                                            recentError,
-                                            'load recently added photos',
-                                          )
-                                        : albumError == null ||
-                                              c.quarkUnreachable
-                                        ? null
-                                        : Errors.message(
-                                            albumError,
-                                            'load the album',
-                                          ),
-                                    hasMore: c.hasMore,
-                                    isLoadingMore: c.isLoadingMore,
-                                    emptyState: c.searchQuery.isNotEmpty
-                                        ? EmptyStateWidget(
-                                            icon: QuarkIcons.search,
-                                            headline:
-                                                'No photos match "${c.searchQuery}"',
-                                            subtext:
-                                                'Search looks at file names.',
-                                          )
-                                        : smart == SmartAlbum.recentlyAdded &&
-                                              !c.quarkUnreachable
-                                        ? const EmptyStateWidget(
-                                            icon: QuarkIcons.schedule_rounded,
-                                            headline:
-                                                'No photos added in the last '
-                                                '${PhotosController.recentlyAddedDays} '
-                                                'days',
-                                            subtext:
-                                                'Photos you upload or back up from '
-                                                'your phone show here.',
-                                          )
-                                        : PhotosEmptyState(
-                                            unreachable: c.quarkUnreachable,
-                                            showingFavorites: showingFavorites,
-                                            albumName: album?.name,
-                                            hostAddress: c.activeHost,
-                                            onRetry: manualRefresh,
-                                            onManageHosts: () => context.go(
-                                              AppRoutes.settingsTab(
-                                                SettingsTab.general,
-                                              ),
-                                            ),
-                                            onUploadPhotos: c.isUploading
-                                                ? null
-                                                : _uploadPhotos,
-                                            // Same action as the app bar's Add Photos, and
-                                            // absent for the same albums (#992).
-                                            onAddPhotosToAlbum:
-                                                album != null &&
-                                                    !album.fillsItself
-                                                ? () => _addPhotosTo(
-                                                    album.toAlbumItem(),
-                                                  )
-                                                : null,
-                                          ),
-                                    thumbnailBuilder: (context, photo) =>
-                                        PhotoThumbnail(
-                                          url: c.thumbnailUrl(photo.id),
-                                          asset: c.assetFor(photo.id),
-                                          path: c
-                                              .thumbnailSource(photo.id)
-                                              ?.path,
-                                          serial: c
-                                              .thumbnailSource(photo.id)
-                                              ?.serial,
-                                        ),
-                                    onTap: (i) => _onPhotoTap(photos, i),
-                                    // In an album the menu takes the long press; in
-                                    // the library it stays selection (#2276).
-                                    onLongPress: (i) =>
-                                        c.selectFromLongPress(photos[i].id),
-                                    // Many photos in one gesture (#4171): the
-                                    // grid reports it, the controller picks.
-                                    onRangeSelect: (i) =>
-                                        c.selectRangeTo(photos[i].id),
-                                    onDragSelectStart: c.beginDragSelection,
-                                    onDragSelectUpdate: (indices) =>
-                                        c.updateDragSelection([
-                                          for (final i in indices) photos[i].id,
-                                        ]),
-                                    onDragSelectEnd: c.endDragSelection,
-                                    longPressOpensMenu:
-                                        album != null && !c.selectionMode,
-                                    onMenu: _demo
-                                        ? null
-                                        : album == null
-                                        ? (i, position) =>
-                                              _showLibraryPhotoActions(
-                                                photos[i],
-                                                position,
-                                              )
-                                        : (i, position) =>
-                                              _showAlbumItemActions(
-                                                album,
-                                                photos[i].id,
-                                                position,
-                                              ),
-                                    onDoubleTap: (i) =>
-                                        _toggleFavorite(photos[i].id),
-                                    onStackTap: (i) =>
-                                        c.toggleStack(photos[i].id),
-                                  ),
                                 ],
                         ),
                       ),

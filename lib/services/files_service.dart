@@ -11,6 +11,7 @@ import 'package:quark/models/photo_export.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_storage_usage.dart';
+import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/models/thumbnail_probe.dart';
 import 'package:quark/models/transcode_format.dart';
@@ -230,6 +231,38 @@ class FilesService with AuthenticatedService {
       throw Exception('Unexpected photo storage response format');
     }
     return PhotoStorageUsage.fromJson(decoded);
+  }
+
+  /// How many photos each month of the library holds, in the order
+  /// [getPhotos] pages it in [sort] and [order] (#4494), with months cut in
+  /// this device's time zone. [sort] has to be a date sort.
+  ///
+  /// api: GET /api/v0/photos/timeline
+  static Future<PhotoTimelineResponse> getPhotoTimeline({
+    PhotoSortField sort = PhotoSortField.added,
+    PhotoSortOrder order = PhotoSortOrder.desc,
+  }) async {
+    final uri = apiBaseUri
+        .resolve('/api/v0/photos/timeline')
+        .replace(
+          queryParameters: {
+            'sort': sort.apiValue,
+            'order': order.apiValue,
+            'utcOffset': '${DateTime.now().timeZoneOffset.inMinutes}',
+            // As getPhotos lists them, so the counts line up with its pages.
+            'includeVideos': 'true',
+            'stacks': 'true',
+          },
+        );
+    final response = await instance.authenticatedGet(uri);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load photo timeline');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Unexpected photo timeline response format');
+    }
+    return PhotoTimelineResponse.fromJson(decoded);
   }
 
   /// One page of `GET /api/v0/photos`, for [getPhotos] and

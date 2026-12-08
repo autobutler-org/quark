@@ -21,6 +21,8 @@ void main() {
     bool isLoading = false,
     String? error,
     List<int>? taps,
+    List<(int, int)>? sectionTaps,
+    List<int>? shown,
   }) => CustomScrollView(
     slivers: [
       PhotoYearsView(
@@ -33,7 +35,11 @@ void main() {
           key: ValueKey('thumb_${item.id}'),
           color: const Color(0xFF7C8AA0),
         ),
-        onYearTap: (year) => taps?.add(year),
+        onYearTap: (year, startIndex) {
+          taps?.add(year);
+          sectionTaps?.add((year, startIndex));
+        },
+        onYearShown: shown?.add,
       ),
     ],
   );
@@ -107,5 +113,78 @@ void main() {
     await pumpAt(tester, view(timeline: const []), size: size);
     expect(find.text('No photos yet'), findsOne);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('asks for each year it builds, after the frame (#4494)', (
+    tester,
+  ) async {
+    final shown = <int>[];
+    await pumpAt(tester, view(shown: shown));
+    // 2023 holds no photos, so it has no tile to build.
+    expect(shown.toSet(), {2025, 2024, 2022});
+  });
+
+  testWidgets(
+    'disambiguates keys and reports section start when a year repeats (#4564)',
+    (tester) async {
+      final repeated = [
+        PhotoTimelineMonth(
+          year: 2025,
+          month: 3,
+          count: 10,
+          photos: [photo('q0')],
+        ),
+        PhotoTimelineMonth(
+          year: 2024,
+          month: 7,
+          count: 5,
+          photos: [photo('q1')],
+        ),
+        PhotoTimelineMonth(
+          year: 2025,
+          month: 3,
+          count: 4,
+          photos: [photo('m0')],
+        ),
+      ];
+      final taps = <(int, int)>[];
+      await pumpAt(tester, view(timeline: repeated, sectionTaps: taps));
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('photo_year_2025')), findsOne);
+      expect(find.byKey(const ValueKey('photo_year_2024')), findsOne);
+      expect(find.byKey(const ValueKey('photo_year_2025_1')), findsOne);
+
+      await tester.tap(find.byKey(const ValueKey('photo_year_2025')));
+      await tester.tap(find.byKey(const ValueKey('photo_year_2025_1')));
+      expect(taps, [(2025, 0), (2025, 15)]);
+    },
+  );
+
+  testWidgets('does not call onYearShown after unmount (#4564)', (
+    tester,
+  ) async {
+    final shown = <int>[];
+    final mountedNotifier = ValueNotifier<bool>(true);
+    addTearDown(mountedNotifier.dispose);
+    // Schedule an earlier post-frame callback that synchronously unmounts
+    // PhotoYearsView before its own post-frame callback runs.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      mountedNotifier.value = false;
+      tester.binding.buildOwner!.buildScope(tester.binding.rootElement!);
+      tester.binding.buildOwner!.finalizeTree();
+    });
+    await pumpAt(
+      tester,
+      ValueListenableBuilder<bool>(
+        valueListenable: mountedNotifier,
+        builder: (context, show, _) {
+          if (!show) return const SizedBox();
+          return view(shown: shown);
+        },
+      ),
+    );
+    await tester.pump();
+    expect(shown, isEmpty);
   });
 }
