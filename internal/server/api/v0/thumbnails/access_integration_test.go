@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -35,11 +36,12 @@ func (systemDevice) DetectDevices() ([]storageutil.Device, error) {
 // thumbnailHarness serves thumbnails over a real files directory and a
 // migrated database, acting as whoever principal names (#1904).
 type thumbnailHarness struct {
-	engine    *gin.Engine
-	filesDir  string
-	database  *db.DatabaseSqlc
-	userID    int64
-	principal *accessutil.Principal
+	engine          *gin.Engine
+	filesDir        string
+	database        *db.DatabaseSqlc
+	userID          int64
+	principal       *accessutil.Principal
+	privateUnlocked *bool
 }
 
 // newThumbnailHarness builds the engine over the internal drive's namespace,
@@ -66,29 +68,52 @@ func newThumbnailHarness(t *testing.T) thumbnailHarness {
 	deps := deputil.NewDependencies().WithStorageService(svc).WithDatabase(database).WithVFSRegistry(registry)
 	system := accessutil.System
 	principal := &system
+	privateUnlocked := new(bool)
 
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) {
 		c = ctxutil.With(c, "deps", deps)
 		c = ctxutil.With(c, "principal", *principal)
+		c = ctxutil.With(c, "privateUnlocked", *privateUnlocked)
 		c.Next()
 	})
 	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_thumbnails.NewRouter())
-	return thumbnailHarness{engine: engine, filesDir: filesDir, database: database, userID: user.ID, principal: principal}
+	return thumbnailHarness{
+		engine: engine, filesDir: filesDir, database: database,
+		userID: user.ID, principal: principal, privateUnlocked: privateUnlocked,
+	}
 }
 
 // trash moves rel into the internal drive's trash through its namespace and
 // returns the trash name it took.
 func (h thumbnailHarness) trash(t *testing.T, rel string) string {
 	t.Helper()
+	return h.trashWith(t, rel, vfs.TrashOptions{})
+}
+
+func (h thumbnailHarness) trashWith(t *testing.T, rel string, opts vfs.TrashOptions) string {
+	t.Helper()
 	files := vfs.NewStorageServiceVFS(storageutil.NewStorageService(systemDevice{}), vfs.FilesNamespace(""))
-	trashed, err := files.Trash(context.Background(), []string{rel}, vfs.TrashOptions{})
+	trashed, err := files.Trash(context.Background(), []string{rel}, opts)
 	if err != nil || len(trashed) != 1 {
 		t.Fatalf("trashing %s: %v, %+v", rel, err, trashed)
 	}
 	return trashed[0].TrashName
 }
+
+func (h thumbnailHarness) createUser(t *testing.T, name string) int64 {
+	t.Helper()
+	user, err := h.database.Queries.CreateUser(context.Background(), db.CreateUserParams{
+		Username: name, PasswordHash: "h", RecoveryPhraseHash: "r",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return user.ID
+}
+
+func (h thumbnailHarness) asUserID(id int64) { *h.principal = accessutil.Principal{UserID: id} }
 
 func (h thumbnailHarness) asUser()  { *h.principal = accessutil.Principal{UserID: h.userID} }
 func (h thumbnailHarness) asAdmin() { *h.principal = accessutil.System }
@@ -200,5 +225,78 @@ func TestThumbnail_TrashedImage(t *testing.T) {
 	p := "/api/v0/thumbnails/" + storageutil.TrashPath(h.trash(t, "a.jpg"), "")
 	if code := h.get(p); code != http.StatusOK {
 		t.Errorf("GET %s = %d, want 200", p, code)
+	}
+}
+
+// TestThumbnailAccess_TrashedImage checks non-admin trash thumbnails follow
+// CanSeeTrash (with no per-file path_access row on .trash/<name>), hide
+// other accounts' trashed photos, and keep locked private trashed photos 404.
+func TestThumbnailAccess_TrashedImage(t *testing.T) {
+	h := newThumbnailHarness(t)
+	eveID := h.createUser(t, "eve")
+	carolID := h.createUser(t, "carol")
+
+	writeJPEG(t, h.filesDir, "bob/mine.jpg")
+	writeJPEG(t, h.filesDir, "bob/album/nested.jpg")
+	writeJPEG(t, h.filesDir, "bob/secret.jpg")
+	writeJPEG(t, h.filesDir, "shared/pic.jpg")
+
+	if err := h.database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
+		RelPath: "shared",
+		UserID:  sql.NullInt64{Int64: carolID, Valid: true},
+		Level:   accessutil.Read.String(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mineTrash := h.trashWith(t, "bob/mine.jpg", vfs.TrashOptions{TrashedBy: h.userID})
+	albumTrash := h.trashWith(t, "bob/album", vfs.TrashOptions{TrashedBy: h.userID})
+	secretTrash := h.trashWith(t, "bob/secret.jpg", vfs.TrashOptions{TrashedBy: h.userID})
+	sharedTrash := h.trashWith(t, "shared/pic.jpg", vfs.TrashOptions{TrashedBy: h.userID})
+
+	if err := h.database.Queries.MarkPhotoVisibility(context.Background(), db.MarkPhotoVisibilityParams{
+		UserID:  h.userID,
+		RelPath: storageutil.TrashPath(secretTrash, ""),
+		State:   visibilityutil.StatePrivate,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mineURL := "/api/v0/thumbnails/" + storageutil.TrashPath(mineTrash, "")
+	nestedURL := "/api/v0/thumbnails/" + storageutil.TrashPath(albumTrash, "nested.jpg")
+	secretURL := "/api/v0/thumbnails/" + storageutil.TrashPath(secretTrash, "")
+	sharedURL := "/api/v0/thumbnails/" + storageutil.TrashPath(sharedTrash, "")
+
+	h.asUser()
+	for path, want := range map[string]int{
+		mineURL:   http.StatusOK,
+		nestedURL: http.StatusOK,
+		sharedURL: http.StatusOK,
+		secretURL: http.StatusNotFound,
+	} {
+		if code := h.get(path); code != want {
+			t.Errorf("bob locked GET %s = %d, want %d", path, code, want)
+		}
+	}
+
+	*h.privateUnlocked = true
+	if code := h.get(secretURL); code != http.StatusOK {
+		t.Errorf("bob unlocked GET %s = %d, want 200", secretURL, code)
+	}
+	*h.privateUnlocked = false
+
+	h.asUserID(carolID)
+	if code := h.get(sharedURL); code != http.StatusOK {
+		t.Errorf("carol GET shared trash %s = %d, want 200", sharedURL, code)
+	}
+	if code := h.get(mineURL); code != http.StatusNotFound {
+		t.Errorf("carol GET bob trash %s = %d, want 404", mineURL, code)
+	}
+
+	h.asUserID(eveID)
+	for _, path := range []string{mineURL, nestedURL, sharedURL, secretURL} {
+		if code := h.get(path); code != http.StatusNotFound {
+			t.Errorf("eve GET %s = %d, want 404", path, code)
+		}
 	}
 }

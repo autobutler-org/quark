@@ -5,6 +5,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/trashutil"
 )
 
 type router struct{}
@@ -13,6 +14,7 @@ func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
 		listTrashRoute,
 		listTrashContentsRoute,
+		listTrashPhotosRoute,
 		restoreTrashRoute,
 		deleteTrashRoute,
 		emptyTrashRoute,
@@ -23,6 +25,13 @@ func (r *router) Routes() []*serverutil.Route {
 type listTrashResponse struct {
 	RetentionDays int                     `json:"retentionDays"`
 	Items         []storageutil.TrashItem `json:"items"`
+}
+
+// listTrashPhotosResponse is the images in a device's trash and how long
+// anything stays in it.
+type listTrashPhotosResponse struct {
+	RetentionDays int                    `json:"retentionDays"`
+	Photos        []trashutil.TrashPhoto `json:"photos"`
 }
 
 // listTrashContentsResponse is what a folder in the trash holds, where it

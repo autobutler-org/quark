@@ -163,7 +163,9 @@ class FilesService with AuthenticatedService {
   ///
   /// Returns a [PaginatedPhotosResponse] with photos, total count, offset, and
   /// limit. [q] is a file-name substring; a blank one lists the library. The
-  /// total is the match count either way (#3523).
+  /// total is the match count either way (#3523). [addedWithinDays] keeps the
+  /// photos added in that many days, for Recently added (#4180), and the
+  /// total counts those.
   ///
   /// Videos come back beside the photos, flagged `isVideo` (#3428): the Photos
   /// library is the only caller, and it shows them.
@@ -176,6 +178,7 @@ class FilesService with AuthenticatedService {
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
     String? q,
+    int? addedWithinDays,
   }) => _getPhotoPage(
     offset: offset,
     limit: limit,
@@ -183,6 +186,7 @@ class FilesService with AuthenticatedService {
     order: order.apiValue,
     serial: serial,
     q: q,
+    addedWithinDays: addedWithinDays,
   );
 
   /// The biggest photos and videos the caller can read, largest first, a
@@ -229,6 +233,7 @@ class FilesService with AuthenticatedService {
     required String order,
     String? serial,
     String? q,
+    int? addedWithinDays,
   }) async {
     final querySegments = <String>[
       'offset=$offset',
@@ -247,6 +252,9 @@ class FilesService with AuthenticatedService {
     final query = q?.trim() ?? '';
     if (query.isNotEmpty) {
       querySegments.add('q=${Uri.encodeQueryComponent(query)}');
+    }
+    if (addedWithinDays != null) {
+      querySegments.add('addedWithinDays=$addedWithinDays');
     }
 
     final endpointUri = apiBaseUri.resolve('/api/v0/photos');

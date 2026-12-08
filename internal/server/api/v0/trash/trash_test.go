@@ -24,6 +24,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -62,7 +63,8 @@ type harness struct {
 	database *db.DatabaseSqlc
 	// principal is who requests act as; it starts as an admin and as()
 	// switches it.
-	principal *accessutil.Principal
+	principal       *accessutil.Principal
+	privateUnlocked *bool
 }
 
 // newHarness mounts the trash and files routers over an internal device in a
@@ -95,9 +97,11 @@ func newHarness(t *testing.T) harness {
 	engine := gin.New()
 	system := accessutil.System
 	principal := &system
+	privateUnlocked := new(bool)
 	engine.Use(func(c *gin.Context) {
 		c = ctxutil.With(c, "deps", deps)
 		c = ctxutil.With(c, "principal", *principal)
+		c = ctxutil.With(c, "privateUnlocked", *privateUnlocked)
 		c.Next()
 	})
 	group := engine.Group("/api/v0")
@@ -106,6 +110,7 @@ func newHarness(t *testing.T) harness {
 	return harness{
 		engine: engine, filesDir: filesDir, files: files,
 		events: events, database: database, principal: principal,
+		privateUnlocked: privateUnlocked,
 	}
 }
 
@@ -786,5 +791,122 @@ func TestDeletePermanently_NestedItem(t *testing.T) {
 	}
 	if root := h.contents(t, name, ""); len(root.Items) != 2 {
 		t.Errorf("the rest of the folder should stay: %+v", root.Items)
+	}
+}
+
+// Recently deleted lists the trash's photos, a trashed folder's included, and
+// only the ones whose trashed item the caller sees (#4180).
+func TestListTrashPhotos(t *testing.T) {
+	h := newHarness(t)
+	admin := *h.principal
+	bob := h.user(t, "bob", map[string]accessutil.Level{"bob": accessutil.Write})
+	h.write(t, "bob/beach.jpg", "b")
+	h.write(t, "bob/notes.txt", "n")
+	h.as(bob)
+	h.deleteFile(t, "bob", "beach.jpg")
+	h.deleteFile(t, "bob", "notes.txt")
+	h.as(admin)
+	album := h.trashAlbum(t)
+
+	photos := func() []string {
+		t.Helper()
+		w := h.do(http.MethodGet, "/api/v0/trash/photos", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("photos returned %d: %s", w.Code, w.Body.String())
+		}
+		var resp struct {
+			RetentionDays int `json:"retentionDays"`
+			Photos        []struct {
+				TrashName    string `json:"trashName"`
+				Path         string `json:"path"`
+				OriginalPath string `json:"originalPath"`
+			} `json:"photos"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode %s: %v", w.Body.String(), err)
+		}
+		if resp.RetentionDays <= 0 {
+			t.Errorf("retentionDays = %d", resp.RetentionDays)
+		}
+		var got []string
+		for _, p := range resp.Photos {
+			if p.Path != "" && p.TrashName != album {
+				t.Errorf("%s is inside %q, want the album's trash name", p.OriginalPath, p.TrashName)
+			}
+			got = append(got, p.OriginalPath)
+		}
+		slices.Sort(got)
+		return got
+	}
+
+	if got, want := photos(), []string{"bob/beach.jpg", "pics/album/2024/one.jpg", "pics/album/cover.jpg"}; !slices.Equal(got, want) {
+		t.Errorf("the admin sees %v, want %v", got, want)
+	}
+	h.as(bob)
+	if got, want := photos(), []string{"bob/beach.jpg"}; !slices.Equal(got, want) {
+		t.Errorf("bob sees %v, want %v", got, want)
+	}
+}
+
+// A trashed private photo stays out of Recently deleted while the account's
+// private collection is locked, and appears once unlocked.
+func TestListTrashPhotos_PrivateVisibility(t *testing.T) {
+	h := newHarness(t)
+	admin := *h.principal
+	bob := h.user(t, "bob", map[string]accessutil.Level{"bob": accessutil.Write})
+	h.write(t, "bob/public.jpg", "p")
+	h.write(t, "bob/secret.jpg", "s")
+	h.write(t, "bob/dir/hidden.jpg", "h")
+	ctx := context.Background()
+	for _, rel := range []string{"bob/secret.jpg", "bob/dir/hidden.jpg"} {
+		if err := h.database.Queries.MarkPhotoVisibility(ctx, db.MarkPhotoVisibilityParams{
+			UserID:  bob.UserID,
+			RelPath: rel,
+			State:   visibilityutil.StatePrivate,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h.as(bob)
+	h.deleteFile(t, "bob", "public.jpg")
+	h.deleteFile(t, "bob", "secret.jpg")
+	h.deleteFile(t, "bob", "dir")
+
+	listed := func() []string {
+		t.Helper()
+		w := h.do(http.MethodGet, "/api/v0/trash/photos", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("photos returned %d: %s", w.Code, w.Body.String())
+		}
+		var resp struct {
+			Photos []struct {
+				OriginalPath string `json:"originalPath"`
+			} `json:"photos"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode %s: %v", w.Body.String(), err)
+		}
+		got := make([]string, 0, len(resp.Photos))
+		for _, p := range resp.Photos {
+			got = append(got, p.OriginalPath)
+		}
+		slices.Sort(got)
+		return got
+	}
+
+	if got, want := listed(), []string{"bob/public.jpg"}; !slices.Equal(got, want) {
+		t.Errorf("bob locked sees %v, want %v", got, want)
+	}
+
+	*h.privateUnlocked = true
+	if got, want := listed(), []string{"bob/dir/hidden.jpg", "bob/public.jpg", "bob/secret.jpg"}; !slices.Equal(got, want) {
+		t.Errorf("bob unlocked sees %v, want %v", got, want)
+	}
+
+	*h.privateUnlocked = false
+	h.as(admin)
+	if got, want := listed(), []string{"bob/dir/hidden.jpg", "bob/public.jpg", "bob/secret.jpg"}; !slices.Equal(got, want) {
+		t.Errorf("admin sees %v, want %v", got, want)
 	}
 }

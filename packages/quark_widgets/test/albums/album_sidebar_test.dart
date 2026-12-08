@@ -30,6 +30,8 @@ void main() {
     AlbumSort sort = AlbumSort.nameAsc,
     bool isSectionExpanded = true,
     bool withSectionToggle = false,
+    bool withSmartAlbums = false,
+    SmartAlbum? selectedSmartAlbum,
     List<String>? events,
   }) {
     void record(String e) => events?.add(e);
@@ -49,6 +51,12 @@ void main() {
       onSortChanged: withSort ? (s) => record('sort:${s.id}') : null,
       isSectionExpanded: isSectionExpanded,
       onToggleSection: withSectionToggle ? () => record('section') : null,
+      smartAlbums: SmartAlbum.values,
+      smartAlbumCounts: const {SmartAlbum.recentlyAdded: 12},
+      selectedSmartAlbum: selectedSmartAlbum,
+      onSmartAlbumSelected: withSmartAlbums
+          ? (smart) => record('smart:${smart.id}')
+          : null,
     );
   }
 
@@ -517,6 +525,123 @@ void main() {
         expect(node.rect.height, lessThanOrEqualTo(toggleSize.height));
       }
       handle.dispose();
+    });
+  });
+
+  group('smart albums (#4180)', () {
+    const recentlyAdded = ValueKey('album_sidebar_recently_added');
+    const recentlyDeleted = ValueKey('album_sidebar_recently_deleted');
+
+    testBothViewports('sit under the system albums with a count, and report', (
+      tester,
+      size,
+    ) async {
+      final events = <String>[];
+      await pumpAt(
+        tester,
+        bounded(
+          sidebar(withAllPhotos: true, withSmartAlbums: true, events: events),
+        ),
+        size: size,
+      );
+
+      expect(tester.takeException(), isNull);
+      final favorites = tester.getTopLeft(find.text('Favorites')).dy;
+      final added = tester.getTopLeft(find.byKey(recentlyAdded)).dy;
+      final deleted = tester.getTopLeft(find.byKey(recentlyDeleted)).dy;
+      final trips = tester.getTopLeft(find.text('Trips')).dy;
+      expect(favorites, lessThan(added));
+      expect(added, lessThan(deleted));
+      expect(deleted, lessThan(trips));
+      expect(
+        find.descendant(
+          of: find.byKey(recentlyAdded),
+          matching: find.text('12'),
+        ),
+        findsOneWidget,
+      );
+      // System rows: no menu of their own.
+      expect(
+        find.descendant(
+          of: find.byKey(recentlyDeleted),
+          matching: find.byType(IconButton),
+        ),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(recentlyAdded));
+      await tester.tap(find.byKey(recentlyDeleted));
+      await tester.pump();
+      expect(events, ['smart:recently_added', 'smart:recently_deleted']);
+    });
+
+    testBothViewports('shrink-wrap under unbounded height', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: sidebar(
+                shrinkWrap: true,
+                withAllPhotos: true,
+                withSmartAlbums: true,
+              ),
+            ),
+          ],
+        ),
+        size: size,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Recently added'), findsOneWidget);
+      expect(find.text('Recently deleted'), findsOneWidget);
+    });
+
+    testWidgets('highlight the selected one instead of All photos', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        bounded(
+          sidebar(
+            withAllPhotos: true,
+            withSmartAlbums: true,
+            selectedSmartAlbum: SmartAlbum.recentlyDeleted,
+          ),
+        ),
+      );
+
+      expect(rowTint(tester, find.byKey(recentlyDeleted)), isNotNull);
+      expect(rowTint(tester, find.byKey(recentlyAdded)), isNull);
+      expect(rowTint(tester, find.byKey(_allPhotos)), isNull);
+      expect(labelWeight(tester, 'Recently deleted'), FontWeight.w600);
+    });
+
+    testWidgets('stay under All photos while the albums load', (tester) async {
+      await pumpAt(
+        tester,
+        bounded(
+          sidebar(
+            albums: const [],
+            isLoading: true,
+            withAllPhotos: true,
+            withSmartAlbums: true,
+          ),
+        ),
+      );
+
+      expect(find.byKey(recentlyAdded), findsOneWidget);
+      expect(find.byKey(recentlyDeleted), findsOneWidget);
+    });
+
+    testWidgets('are left out without their callback', (tester) async {
+      await pumpAt(tester, bounded(sidebar(withAllPhotos: true)));
+
+      expect(find.byKey(recentlyAdded), findsNothing);
+      expect(find.text('Trips'), findsOneWidget);
     });
   });
 }

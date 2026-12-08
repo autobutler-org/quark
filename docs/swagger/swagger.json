@@ -9040,7 +9040,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller's photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does.",
+                "description": "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller's photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those.",
                 "produces": [
                     "application/json"
                 ],
@@ -9101,6 +9101,12 @@
                         "type": "boolean",
                         "description": "Mark RAW+JPEG pairs and bursts and list each one's members together (default false)",
                         "name": "stacks",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Keep the photos added in this many days; missing or not positive keeps every photo",
+                        "name": "addedWithinDays",
                         "in": "query"
                     }
                 ],
@@ -13504,6 +13510,51 @@
                 }
             }
         },
+        "/trash/photos": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lists the images in a device's trash, for the Photos page's Recently deleted view: each trashed image, and each image inside a trashed folder, most recently trashed first. Each carries the trash name and the path inside the trashed item that restore and delete take, and that a thumbnail request names under .trash/, the trash name, then the path. A non-admin sees the photos of the trashed items listing the trash shows them.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "trash"
+                ],
+                "summary": "List the photos in the trash",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Device serial; empty for internal storage",
+                        "name": "serial",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_trash.listTrashPhotosResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Unknown device",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/trash/restore": {
             "post": {
                 "security": [
@@ -17324,6 +17375,35 @@
                 }
             }
         },
+        "trashutil.TrashPhoto": {
+            "type": "object",
+            "properties": {
+                "expiresAt": {
+                    "description": "ExpiresAt is when the hourly purge deletes it for good.",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "originalPath": {
+                    "description": "OriginalPath is where a restore puts it back, relative to the device's\nfiles directory. Empty when the trashed item's metadata is missing.",
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "trashName": {
+                    "description": "TrashName and Path address it in a restore or delete, and as\n.trash/\u003cTrashName\u003e/\u003cPath\u003e in a thumbnail request. Path is empty for a\ntrashed image itself.",
+                    "type": "string"
+                },
+                "trashedAt": {
+                    "type": "string"
+                }
+            }
+        },
         "updateutil.UpdateSource": {
             "type": "object",
             "properties": {
@@ -20059,6 +20139,20 @@
                 },
                 "originalPath": {
                     "type": "string"
+                }
+            }
+        },
+        "v0_trash.listTrashPhotosResponse": {
+            "type": "object",
+            "properties": {
+                "photos": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/trashutil.TrashPhoto"
+                    }
+                },
+                "retentionDays": {
+                    "type": "integer"
                 }
             }
         },

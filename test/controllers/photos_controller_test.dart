@@ -212,6 +212,19 @@ class _FakeQuark {
       if (error != null) throw error;
       return const <FileNode>[];
     },
+    getRecentPhotos:
+        ({
+          int offset = 0,
+          int limit = 50,
+          PhotoSortField sort = PhotoSortField.added,
+          PhotoSortOrder order = PhotoSortOrder.desc,
+          String? q,
+        }) async => wire.PaginatedPhotosResponse(
+          photos: const [],
+          total: 0,
+          offset: offset,
+          limit: limit,
+        ),
     getPhotos:
         ({
           int offset = 0,
@@ -2798,6 +2811,19 @@ void main() {
         activeHost: () => 'h',
         listAlbums: ({bool tree = false}) async => [],
         listFavoriteKeys: () async => {},
+        getRecentPhotos:
+            ({
+              int offset = 0,
+              int limit = 50,
+              PhotoSortField sort = PhotoSortField.added,
+              PhotoSortOrder order = PhotoSortOrder.desc,
+              String? q,
+            }) async => wire.PaginatedPhotosResponse(
+              photos: const [],
+              total: 0,
+              offset: offset,
+              limit: limit,
+            ),
         getPhotos:
             ({
               int offset = 0,
@@ -3097,6 +3123,19 @@ void main() {
           albumsCache: quark.albumsCache,
           activeHost: () => quark.host,
           searchDelay: Duration.zero,
+          getRecentPhotos:
+              ({
+                int offset = 0,
+                int limit = 50,
+                PhotoSortField sort = PhotoSortField.added,
+                PhotoSortOrder order = PhotoSortOrder.desc,
+                String? q,
+              }) async => wire.PaginatedPhotosResponse(
+                photos: const [],
+                total: 0,
+                offset: offset,
+                limit: limit,
+              ),
           getPhotos:
               ({
                 int offset = 0,
@@ -3136,6 +3175,205 @@ void main() {
         expect(controller.isSearching, isFalse);
         expect(names(controller), ['2.jpg']);
         expect(calls, contains('q=2'));
+      },
+    );
+
+    test(
+      'searches Recently added server-side with pagination when > 50 recent photos match',
+      () async {
+        final quark = _FakeQuark(total: 200);
+        final recentPhotos = [
+          for (var i = 0; i < 120; i++)
+            i.isEven ? 'recent_beach_$i.jpg' : 'recent_other_$i.jpg',
+        ];
+        final recentCalls = <String>[];
+        final librarySearchCalls = <String>[];
+        final controller = PhotosController(
+          isWeb: true,
+          listCache: quark.listCache,
+          albumsCache: quark.albumsCache,
+          activeHost: () => quark.host,
+          searchDelay: Duration.zero,
+          listAlbums: ({bool tree = false}) async => const [],
+          listFavoriteKeys: () async => <String>{},
+          getPhotos:
+              ({
+                int offset = 0,
+                int limit = 50,
+                String? serial,
+                PhotoSortField sort = PhotoSortField.added,
+                PhotoSortOrder order = PhotoSortOrder.desc,
+                String? q,
+              }) async {
+                final query = q?.trim() ?? '';
+                if (query.isNotEmpty) {
+                  librarySearchCalls.add('getPhotos($offset, q: $query)');
+                }
+                final library = [
+                  for (var i = 0; i < 10; i++) 'old_beach_$i.jpg',
+                ];
+                final filtered = query.isEmpty
+                    ? library
+                    : [
+                        for (final name in library)
+                          if (name.contains(query)) name,
+                      ];
+                final start = offset.clamp(0, filtered.length);
+                final end = (start + limit).clamp(start, filtered.length);
+                return wire.PaginatedPhotosResponse(
+                  photos: [
+                    for (final name in filtered.sublist(start, end))
+                      wire.PhotoItem(
+                        relPath: 'camera/$name',
+                        fileName: name,
+                        size: 1,
+                        mtime: 0,
+                        serial: 'sd1',
+                      ),
+                  ],
+                  total: filtered.length,
+                  offset: start,
+                  limit: limit,
+                );
+              },
+          getRecentPhotos:
+              ({
+                int offset = 0,
+                int limit = 50,
+                PhotoSortField sort = PhotoSortField.added,
+                PhotoSortOrder order = PhotoSortOrder.desc,
+                String? q,
+              }) async {
+                final query = q?.trim() ?? '';
+                recentCalls.add(
+                  query.isEmpty
+                      ? 'recent($offset)'
+                      : 'recent($offset, q: $query)',
+                );
+                final filtered = query.isEmpty
+                    ? recentPhotos
+                    : [
+                        for (final name in recentPhotos)
+                          if (name.contains(query)) name,
+                      ];
+                final start = offset.clamp(0, filtered.length);
+                final end = (start + limit).clamp(start, filtered.length);
+                return wire.PaginatedPhotosResponse(
+                  photos: [
+                    for (final name in filtered.sublist(start, end))
+                      wire.PhotoItem(
+                        relPath: 'recent/$name',
+                        fileName: name,
+                        size: 1,
+                        mtime: 0,
+                        serial: 'sd1',
+                      ),
+                  ],
+                  total: filtered.length,
+                  offset: start,
+                  limit: limit,
+                );
+              },
+        );
+        await controller.refresh();
+        controller.showSmartAlbum(SmartAlbum.recentlyAdded);
+        recentCalls.clear();
+        librarySearchCalls.clear();
+
+        // 60 recent photos match 'beach' (even indices 0..118), so page 1 has
+        // 50 and page 2 has 10.
+        controller.setSearchQuery('beach');
+        await pumpEventQueue();
+
+        expect(librarySearchCalls, isEmpty);
+        expect(recentCalls, ['recent(0, q: beach)']);
+        expect(controller.photoCount, PhotosController.pageSize);
+        expect(controller.photoTotal, 60);
+        expect(controller.hasMore, isTrue);
+        expect(
+          names(controller).every((name) => name.startsWith('recent_beach_')),
+          isTrue,
+        );
+
+        await controller.loadMoreQuarkPhotos();
+
+        expect(librarySearchCalls, isEmpty);
+        expect(recentCalls, ['recent(0, q: beach)', 'recent(50, q: beach)']);
+        expect(controller.photoCount, 60);
+        expect(controller.photoTotal, 60);
+        expect(controller.hasMore, isFalse);
+
+        // Switching back to All photos searches the library instead of keeping
+        // the Recently added search results.
+        controller.showSmartAlbum(null);
+        await pumpEventQueue();
+        expect(librarySearchCalls, ['getPhotos(0, q: beach)']);
+        expect(controller.photoCount, 10);
+        expect(
+          names(controller).every((name) => name.startsWith('old_beach_')),
+          isTrue,
+        );
+      },
+    );
+  });
+
+  group('recently deleted smart album', () {
+    test(
+      'excludes Recently deleted from isFolderFiltered and loadMoreQuarkPhotos',
+      () async {
+        final quark = _FakeQuark(total: 120);
+        final controller = PhotosController(
+          isWeb: true,
+          listCache: quark.listCache,
+          albumsCache: quark.albumsCache,
+          activeHost: () => quark.host,
+          listAlbums: ({bool tree = false}) async => const [],
+          listFavoriteKeys: () async => <String>{},
+          getPhotos:
+              ({
+                int offset = 0,
+                int limit = 50,
+                String? serial,
+                PhotoSortField sort = PhotoSortField.added,
+                PhotoSortOrder order = PhotoSortOrder.desc,
+                String? q,
+              }) async {
+                quark.calls.add('getPhotos($offset)');
+                return wire.PaginatedPhotosResponse(
+                  photos: [
+                    for (var i = offset; i < offset + 50; i++) _wirePhoto(i),
+                  ],
+                  total: 120,
+                  offset: offset,
+                  limit: limit,
+                  folderFilter: true,
+                );
+              },
+          getRecentPhotos:
+              ({
+                int offset = 0,
+                int limit = 50,
+                PhotoSortField sort = PhotoSortField.added,
+                PhotoSortOrder order = PhotoSortOrder.desc,
+                String? q,
+              }) async => wire.PaginatedPhotosResponse(
+                photos: const [],
+                total: 0,
+                offset: offset,
+                limit: limit,
+              ),
+        );
+        await controller.refresh();
+        expect(controller.isFolderFiltered, isTrue);
+        expect(controller.hasMore, isTrue);
+
+        controller.showSmartAlbum(SmartAlbum.recentlyDeleted);
+        expect(controller.isFolderFiltered, isFalse);
+        expect(controller.hasMore, isFalse);
+
+        quark.calls.clear();
+        await controller.loadMoreQuarkPhotos();
+        expect(quark.calls, isEmpty);
       },
     );
   });

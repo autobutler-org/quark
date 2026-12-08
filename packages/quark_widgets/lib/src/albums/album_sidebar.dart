@@ -4,10 +4,11 @@ import 'package:quark_icons/quark_icons.dart';
 import '../core/quark_loader.dart';
 import '../models/album_item.dart';
 import '../models/album_sort.dart';
+import '../models/smart_album.dart';
 import '../theme/quark_tokens.dart';
-import 'album_sidebar/album_sidebar_all_photos_tile.dart';
 import 'album_sidebar/album_sidebar_section_toggle.dart';
 import 'album_sidebar/album_sidebar_sort_button.dart';
+import 'album_sidebar/album_sidebar_view_tile.dart';
 import 'album_tree_tile.dart';
 
 /// The album section of a sidebar: an "Albums" header with a create button,
@@ -24,9 +25,17 @@ import 'album_tree_tile.dart';
 /// sliver, where filling is a hard layout error (#1599).
 ///
 /// Give it [onAllPhotosSelected] and an "All photos" row leads the list, above
-/// every album, highlighted whenever [selectedAlbumId] is null. It stays
-/// visible while the albums load, fail, or turn out to be empty, since the
-/// library is still there to go back to.
+/// every album, highlighted whenever [selectedAlbumId] and
+/// [selectedSmartAlbum] are both null. It stays visible while the albums
+/// load, fail, or turn out to be empty, since the library is still there to
+/// go back to.
+///
+/// Give it [smartAlbums] and [onSmartAlbumSelected] and a row for each sits
+/// under the system albums (Favorites and the inbox), above the user's own:
+/// "Recently added", "Recently deleted" (#4180). They are views, not albums,
+/// so they have no menu, and they stay visible while the albums load, fail
+/// or turn out to be empty, under "All photos". [smartAlbumCounts] puts a
+/// count beside each.
 ///
 /// Give it [onSortChanged] and a sort button sits beside the create button,
 /// offering every [AlbumSort] with [sort] checked. The widget never reorders
@@ -42,7 +51,9 @@ import 'album_tree_tile.dart';
 /// Key prefixes: `album_section_toggle` on the "Albums" label when it is a
 /// button, `album_create` on the create button, `album_sort` and
 /// `album_sort_option_<id>` on the sort button and its menu rows,
-/// `album_sidebar_all_photos` on the "All photos" row, and every album row's
+/// `album_sidebar_all_photos` on the "All photos" row,
+/// `album_sidebar_<SmartAlbum.id>` on each smart album's row
+/// (`album_sidebar_recently_added`), and every album row's
 /// own `album_tile_<id>`, `album_expand_<id>`, and `album_menu_<id>` from
 /// [AlbumTreeTile].
 ///
@@ -53,6 +64,10 @@ import 'album_tree_tile.dart';
 ///   expandedIds: controller.expandedAlbumIds,
 ///   selectedAlbumId: controller.selectedAlbumId,
 ///   onAllPhotosSelected: controller.showAllPhotos,
+///   smartAlbums: SmartAlbum.values,
+///   smartAlbumCounts: {SmartAlbum.recentlyAdded: controller.recentCount},
+///   selectedSmartAlbum: controller.smartAlbum,
+///   onSmartAlbumSelected: controller.showSmartAlbum,
 ///   onAlbumSelected: openAlbum,
 ///   onToggleExpanded: controller.toggleAlbumExpanded,
 ///   onCreateAlbum: promptForNewAlbum,
@@ -73,6 +88,10 @@ class AlbumSidebar extends StatelessWidget {
     required this.onCreateAlbum,
     this.onAlbumMenu,
     this.onAllPhotosSelected,
+    this.smartAlbums = const [],
+    this.smartAlbumCounts = const {},
+    this.selectedSmartAlbum,
+    this.onSmartAlbumSelected,
     this.selectedAlbumId,
     this.sort = AlbumSort.nameAsc,
     this.onSortChanged,
@@ -108,8 +127,24 @@ class AlbumSidebar extends StatelessWidget {
   /// tapped. Null leaves the row out entirely.
   final VoidCallback? onAllPhotosSelected;
 
+  /// The smart albums to show a row for, in order. Empty, or a null
+  /// [onSmartAlbumSelected], shows none.
+  final List<SmartAlbum> smartAlbums;
+
+  /// How many photos each smart album holds, shown beside its row. One
+  /// missing shows no count.
+  final Map<SmartAlbum, int> smartAlbumCounts;
+
+  /// The smart album highlighted as selected, or null for none.
+  final SmartAlbum? selectedSmartAlbum;
+
+  /// Called with the smart album whose row (key
+  /// `album_sidebar_<SmartAlbum.id>`) was tapped. Null leaves the rows out.
+  final ValueChanged<SmartAlbum>? onSmartAlbumSelected;
+
   /// The id highlighted as selected, or null for none. With
-  /// [onAllPhotosSelected] set, null highlights the "All photos" row.
+  /// [onAllPhotosSelected] set, null highlights the "All photos" row unless
+  /// [selectedSmartAlbum] is set.
   final int? selectedAlbumId;
 
   /// The order [albums] arrive in, checked in the sort menu.
@@ -146,6 +181,21 @@ class AlbumSidebar extends StatelessWidget {
     final error = this.error;
     final onAllPhotosSelected = this.onAllPhotosSelected;
     final onSortChanged = this.onSortChanged;
+    final onSmartAlbumSelected = this.onSmartAlbumSelected;
+    final smartRows = [
+      if (onSmartAlbumSelected != null)
+        for (final smart in smartAlbums)
+          AlbumSidebarViewTile(
+            rowKey: ValueKey('album_sidebar_${smart.id}'),
+            icon: smart.icon,
+            label: smart.label,
+            count: smartAlbumCounts[smart],
+            isSelected: selectedSmartAlbum == smart,
+            onTap: () => onSmartAlbumSelected(smart),
+          ),
+    ];
+    // The smart rows sit right under the system albums, which lead the list.
+    final systemCount = albums.takeWhile((a) => a.isSystem).length;
     final hint = TextStyle(
       fontSize: 13,
       color: colorScheme.onSurface.withValues(alpha: 0.4),
@@ -161,9 +211,13 @@ class AlbumSidebar extends StatelessWidget {
       // Already inside an outer scroll view when shrink-wrapped; a nested
       // scrollable on the same axis would fight it for drag gestures.
       physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
-      itemCount: albums.length,
+      itemCount: albums.length + smartRows.length,
       itemBuilder: (context, index) {
-        final album = albums[index];
+        if (index >= systemCount && index < systemCount + smartRows.length) {
+          return smartRows[index - systemCount];
+        }
+        final album =
+            albums[index < systemCount ? index : index - smartRows.length];
         return AlbumTreeTile(
           album: album,
           selectedAlbumId: selectedAlbumId,
@@ -211,10 +265,15 @@ class AlbumSidebar extends StatelessWidget {
         ),
         if (isSectionExpanded) ...[
           if (onAllPhotosSelected != null)
-            AlbumSidebarAllPhotosTile(
-              isSelected: selectedAlbumId == null,
+            AlbumSidebarViewTile(
+              rowKey: const ValueKey('album_sidebar_all_photos'),
+              icon: QuarkIcons.photo_library,
+              label: 'All photos',
+              isSelected: selectedAlbumId == null && selectedSmartAlbum == null,
               onTap: onAllPhotosSelected,
             ),
+          // With no album list to sit in, the smart rows follow All photos.
+          if (isLoading || error != null || albums.isEmpty) ...smartRows,
           if (isLoading)
             Padding(
               padding: EdgeInsets.symmetric(

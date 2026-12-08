@@ -6971,7 +6971,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'List photos',
-    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does.',
+    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those.',
     parameters: [
       ApiParameter(
         name: 'offset',
@@ -7026,6 +7026,12 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.query,
         type: 'boolean',
         description: 'Mark RAW+JPEG pairs and bursts and list each one\'s members together (default false)',
+      ),
+      ApiParameter(
+        name: 'addedWithinDays',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Keep the photos added in this many days; missing or not positive keeps every photo',
       ),
     ],
     responses: [
@@ -10323,6 +10329,40 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['TrashService.empty'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/trash/photos',
+    inSwagger: true,
+    tags: ['trash'],
+    summary: 'List the photos in the trash',
+    description: 'Lists the images in a device\'s trash, for the Photos page\'s Recently deleted view: each trashed image, and each image inside a trashed folder, most recently trashed first. Each carries the trash name and the path inside the trashed item that restore and delete take, and that a thumbnail request names under .trash/, the trash name, then the path. A non-admin sees the photos of the trashed items listing the trash shows them.',
+    parameters: [
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial; empty for internal storage',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"photos":{"type":"array","items":{"type":"object","properties":{"expiresAt":{"description":"ExpiresAt is when the hourly purge deletes it for good.","type":"string"},"name":{"type":"string"},"originalPath":{"description":"OriginalPath is where a restore puts it back, relative to the device\'s\\nfiles directory. Empty when the trashed item\'s metadata is missing.","type":"string"},"path":{"type":"string"},"size":{"type":"integer"},"trashName":{"description":"TrashName and Path address it in a restore or delete, and as\\n.trash/<TrashName>/<Path> in a thumbnail request. Path is empty for a\\ntrashed image itself.","type":"string"},"trashedAt":{"type":"string"}}}},"retentionDays":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Unknown device',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['TrashService.listPhotos'],
   ),
   ApiEndpoint(
     method: 'POST',

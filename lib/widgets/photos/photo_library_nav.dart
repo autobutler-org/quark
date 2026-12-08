@@ -4,7 +4,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Photos page's library navigation: the package's
 /// [PhotoLibrarySidebar] fed from a [PhotosController], with All photos, the
-/// categories and the album tree.
+/// categories, the album tree, and Recently added and Recently deleted under
+/// the system albums (#4180).
 ///
 /// A wide window shows it as the split view's pane, with the grid-size
 /// [sizeControl] at the top. A phone shows it in a `PhotoLibrarySheet`
@@ -22,6 +23,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///   onShowAlbum: showAlbum,
 ///   onCreateAlbum: createAlbum,
 ///   onAlbumMenu: showAlbumActions,
+///   onShowSmartAlbum: showSmartAlbum,
+///   showsRecentlyDeleted: true,
+///   recentlyDeletedCount: recentlyDeleted.count,
 /// );
 /// ```
 class PhotoLibraryNav extends StatelessWidget {
@@ -33,6 +37,9 @@ class PhotoLibraryNav extends StatelessWidget {
     required this.onAlbumMenu,
     this.onPicked,
     this.sizeControl,
+    this.onShowSmartAlbum,
+    this.showsRecentlyDeleted = false,
+    this.recentlyDeletedCount,
     super.key,
   });
 
@@ -54,6 +61,17 @@ class PhotoLibraryNav extends StatelessWidget {
 
   /// The grid-size control at the top, or null for none.
   final Widget? sizeControl;
+
+  /// Shows a smart album. Null leaves their rows out.
+  final ValueChanged<SmartAlbum>? onShowSmartAlbum;
+
+  /// Whether Recently deleted has a row; Recently added always does, given
+  /// [onShowSmartAlbum].
+  final bool showsRecentlyDeleted;
+
+  /// How many photos the trash holds, beside Recently deleted, or null for
+  /// no count.
+  final int? recentlyDeletedCount;
 
   void _show(int? albumId) {
     onShowAlbum(albumId);
@@ -84,6 +102,21 @@ class PhotoLibraryNav extends StatelessWidget {
         shrinkWrap: QuarkSplitView.isCollapsed(context),
         selectedAlbumId: c.selectedAlbumId,
         onAllPhotosSelected: () => _show(null),
+        smartAlbums: [
+          SmartAlbum.recentlyAdded,
+          if (showsRecentlyDeleted) SmartAlbum.recentlyDeleted,
+        ],
+        smartAlbumCounts: {
+          SmartAlbum.recentlyAdded: ?c.recentlyAddedCount,
+          SmartAlbum.recentlyDeleted: ?recentlyDeletedCount,
+        },
+        selectedSmartAlbum: c.smartAlbum,
+        onSmartAlbumSelected: onShowSmartAlbum == null
+            ? null
+            : (smart) {
+                onShowSmartAlbum!(smart);
+                onPicked?.call();
+              },
         onAlbumSelected: (item) => _show(item.id),
         onToggleExpanded: c.toggleAlbumExpanded,
         onCreateAlbum: onCreateAlbum,

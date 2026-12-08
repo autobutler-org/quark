@@ -1387,3 +1387,37 @@ Quark.
   be shown instead of a blank editor.
 - Levels, curves, per-color hue, saturation and luminance, sharpening, noise reduction, vignette and grain are
   not offered yet.
+
+---
+
+### JN-PH-053: See what arrived recently, and get back what was deleted
+
+**Preconditions:** JN-PH-001, with some photos uploaded or backed up from a phone (JN-PH-032) in the last 30 days,
+and some photos deleted from Photos or Files.
+
+**Steps:**
+
+1. Open Photos and pick **Recently added** in the library sidebar (on a phone, from the library picker in the bar).
+2. Pick **Recently deleted**.
+3. Tap **Restore** on a photo.
+4. Tap **Delete forever** on another, and confirm.
+
+**Expected result:**
+
+- Both rows sit under Favorites and the inbox, above the user's own albums. Like Favorites, neither can be renamed,
+  deleted, or given photos.
+- **Recently added** shows a count beside it and lists the photos that arrived on the Quark in the last 30 days, by
+  the same date as the **Added** sort (JN-PH-018). It is the same grid as All photos: the sort button, selection,
+  favorites, search and the photo menu all work there. A photo added 31 days ago is not in it.
+- **Recently deleted** is the photos in the trash (the Trash page, JN-TR-001), with thumbnails: each one deleted on its
+  own, and each one inside a deleted folder. Under each photo it says when it was deleted ("Deleted yesterday") and
+  how many days are left before the trash empties it.
+- **Restore** puts the photo back where it was, the same as restoring it from the Trash page, and it shows in All
+  photos again. Something already at that spot stops the restore and says so; nothing is overwritten.
+- **Delete forever** asks first, then removes the photo from the trash for good.
+- An account sees only the trashed photos the Trash page would show it.
+
+**Notes:**
+
+- A restored photo comes back without its albums, favorite or rotation: deleting a photo drops those.
+- Neither view is in the URL: reloading the page shows All photos.

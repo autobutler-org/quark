@@ -1,29 +1,46 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:quark_icons/quark_icons.dart';
 
 import '../../theme/quark_tokens.dart';
 
-/// The "All photos" row that leads an `AlbumSidebar`'s album list.
+/// A row of an `AlbumSidebar` that shows a view of the library rather than an
+/// album: "All photos", "Recently added", "Recently deleted".
 ///
 /// Drawn like a root `AlbumTreeTile`, with a blank where the chevron would be
-/// so the glyphs line up, but it is not an album: no count, no long press, no
-/// children.
+/// so the glyphs line up, but it is not an album: no long press, no menu, no
+/// children. A [count] shows at the end the way an album's does.
 ///
-/// Key prefix: `album_sidebar_all_photos` on the row.
+/// Key prefix: [rowKey] on the row; `AlbumSidebar` passes
+/// `album_sidebar_all_photos` and `album_sidebar_<SmartAlbum.id>`.
 ///
 /// ```dart
-/// AlbumSidebarAllPhotosTile(
+/// AlbumSidebarViewTile(
+///   rowKey: const ValueKey('album_sidebar_all_photos'),
+///   icon: QuarkIcons.photo_library,
+///   label: 'All photos',
 ///   isSelected: controller.selectedAlbumId == null,
 ///   onTap: controller.showAllPhotos,
 /// );
 /// ```
-class AlbumSidebarAllPhotosTile extends StatelessWidget {
+class AlbumSidebarViewTile extends StatelessWidget {
   /// Creates the row.
-  const AlbumSidebarAllPhotosTile({
+  const AlbumSidebarViewTile({
+    required this.rowKey,
+    required this.icon,
+    required this.label,
     required this.isSelected,
     required this.onTap,
+    this.count,
     super.key,
   });
+
+  /// The key on the tappable row, for tests and `.probe` scripts.
+  final Key rowKey;
+
+  /// The row's glyph.
+  final IconData icon;
+
+  /// The row's name.
+  final String label;
 
   /// Whether to draw the row as selected.
   final bool isSelected;
@@ -31,14 +48,19 @@ class AlbumSidebarAllPhotosTile extends StatelessWidget {
   /// Called when the row is tapped.
   final VoidCallback onTap;
 
+  /// How many photos the view holds, or null to show none. Zero shows none
+  /// either, the way an empty album's row does.
+  final int? count;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final tokens = QuarkTokens.of(context);
     final radius = BorderRadius.circular(tokens.radiusMd);
+    final count = this.count;
 
     return InkWell(
-      key: const ValueKey('album_sidebar_all_photos'),
+      key: rowKey,
       onTap: onTap,
       borderRadius: radius,
       child: Container(
@@ -56,7 +78,7 @@ class AlbumSidebarAllPhotosTile extends StatelessWidget {
           children: [
             const SizedBox(width: kMinInteractiveDimension),
             Icon(
-              QuarkIcons.photo_library,
+              icon,
               size: 16,
               color: isSelected
                   ? colorScheme.primary
@@ -65,7 +87,7 @@ class AlbumSidebarAllPhotosTile extends StatelessWidget {
             SizedBox(width: tokens.spacingSm),
             Expanded(
               child: Text(
-                'All photos',
+                label,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
@@ -76,6 +98,11 @@ class AlbumSidebarAllPhotosTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (count != null && count > 0)
+              Text(
+                '$count',
+                style: TextStyle(fontSize: 11, color: tokens.mutedForeground),
+              ),
           ],
         ),
       ),

@@ -16,6 +16,19 @@ void main() {
     albumsCache: AlbumsCache(scope: () => 'test'),
     listAlbums: ({bool tree = false}) async => [],
     listFavoriteKeys: () async => <String>{},
+    getRecentPhotos:
+        ({
+          int offset = 0,
+          int limit = 50,
+          PhotoSortField sort = PhotoSortField.added,
+          PhotoSortOrder order = PhotoSortOrder.desc,
+          String? q,
+        }) async => wire.PaginatedPhotosResponse(
+          photos: const [],
+          total: 0,
+          offset: offset,
+          limit: limit,
+        ),
     getPhotos:
         ({
           int offset = 0,

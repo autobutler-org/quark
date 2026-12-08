@@ -46,6 +46,24 @@ class TrashService with AuthenticatedService {
     );
   }
 
+  /// Lists the photos in [serial]'s trash, trashed folders' included, most
+  /// recently trashed first, stamping each with the device (#4180).
+  ///
+  /// api: GET /api/v0/trash/photos
+  static Future<List<TrashPhoto>> listPhotos(String serial) async {
+    final uri = apiBaseUri.replace(
+      path: '/api/v0/trash/photos',
+      queryParameters: {'serial': serial},
+    );
+    final response = await instance.authenticatedGet(uri);
+    _check(response, 'list the photos in the trash');
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return (body['photos'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map((json) => TrashPhoto.fromJson(json, deviceSerial: serial))
+        .toList(growable: false);
+  }
+
   /// Lists a folder in [serial]'s trash: the trashed item [trashName] when
   /// [path] is empty, or the folder at [path] inside it.
   ///
