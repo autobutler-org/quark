@@ -130,6 +130,12 @@ func hostErr(err error) error {
 	return err
 }
 
+// hostSetModTime is the body of every [TimeSetter]. The zero access time
+// tells os.Chtimes to leave it as it was.
+func hostSetModTime(absPath string, modTime time.Time) error {
+	return hostErr(os.Chtimes(absPath, time.Time{}, modTime))
+}
+
 // hostOpen opens the host file at absPath for [VFS.Open]. A directory is
 // [ErrIsDirectory].
 func hostOpen(absPath string) (File, error) {

@@ -5902,6 +5902,57 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.listArchiveEntries'],
   ),
   ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/files/modified-time',
+    inSwagger: true,
+    tags: ['files'],
+    summary: 'Set a file\'s modification time',
+    description: 'Sets one file\'s modification time, so a client that uploads a file can keep its real date: phone backup sets a photo\'s capture date (#4170). Needs write access on the file. A folder, a trashed item, or a time before 1970 or more than a day ahead is 400, and a device that cannot keep a modification time is 501.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The file and its new modification time',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["filePath","modifiedAt"],"properties":{"filePath":{"type":"string"},"modifiedAt":{"description":"ModifiedAt is the new modification time, RFC 3339.","type":"string"},"serial":{"description":"Serial is the file\'s device, empty for the internal one.","type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"modifiedAt":{"type":"string"},"name":{"type":"string"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '501',
+        description: 'Not Implemented',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.setModifiedTime'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/files/recent',
     inSwagger: true,

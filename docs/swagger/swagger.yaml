@@ -3027,6 +3027,13 @@ definitions:
       slide:
         type: integer
     type: object
+  v0_files.ModifiedTimeJSON:
+    properties:
+      modifiedAt:
+        type: string
+      name:
+        type: string
+    type: object
   v0_files.StatFileJSON:
     properties:
       fileType:
@@ -3110,6 +3117,20 @@ definitions:
         items:
           $ref: '#/definitions/zipselectionutil.Path'
         type: array
+    type: object
+  v0_files.setModifiedTimeRequest:
+    properties:
+      filePath:
+        type: string
+      modifiedAt:
+        description: ModifiedAt is the new modification time, RFC 3339.
+        type: string
+      serial:
+        description: Serial is the file's device, empty for the internal one.
+        type: string
+    required:
+    - filePath
+    - modifiedAt
     type: object
   v0_files.uploadChunkResponse:
     properties:
@@ -10204,6 +10225,54 @@ paths:
       security:
       - BearerAuth: []
       summary: List contents of an archive file at a given virtual path
+      tags:
+      - files
+  /files/modified-time:
+    put:
+      consumes:
+      - application/json
+      description: 'Sets one file''s modification time, so a client that uploads a
+        file can keep its real date: phone backup sets a photo''s capture date (#4170).
+        Needs write access on the file. A folder, a trashed item, or a time before
+        1970 or more than a day ahead is 400, and a device that cannot keep a modification
+        time is 501.'
+      parameters:
+      - description: The file and its new modification time
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_files.setModifiedTimeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_files.ModifiedTimeJSON'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "501":
+          description: Not Implemented
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Set a file's modification time
       tags:
       - files
   /files/recent:

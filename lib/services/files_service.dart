@@ -659,6 +659,49 @@ class FilesService with AuthenticatedService {
     );
   }
 
+  /// Sets the modification time of the file at [filePath] on the device
+  /// [serial] names to [modifiedAt] (#3973), so a backed-up photo keeps the
+  /// date it was taken rather than the date it was uploaded.
+  ///
+  /// Throws an [ApiException] when the Quark refuses: 400 for a folder or a
+  /// time out of range, 403 without write access, 404 for a file that is not
+  /// there, 501 for a device that cannot keep the time. Throws a plain
+  /// [Exception] when the answer is not the endpoint's, as from a Quark too
+  /// old to have it, which answers with its web app.
+  ///
+  /// api: PUT /api/v0/files/modified-time
+  static Future<void> setModifiedTime(
+    String filePath, {
+    String? serial,
+    required DateTime modifiedAt,
+  }) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve('/api/v0/files/modified-time'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'filePath': filePath,
+        'serial': serial?.trim() ?? '',
+        'modifiedAt': modifiedAt.toUtc().toIso8601String(),
+      }),
+    );
+    if (response.statusCode != 200) {
+      throwFileApiError(
+        response.statusCode,
+        response.body,
+        'set a modification time',
+      );
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw Exception('Unexpected modified-time response');
+    }
+    if (decoded is! Map<String, dynamic> || decoded['modifiedAt'] is! String) {
+      throw Exception('Unexpected modified-time response');
+    }
+  }
+
   /// api: DELETE /api/v0/files
   static Future<void> deleteFile(
     String rootDir,

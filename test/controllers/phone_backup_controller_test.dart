@@ -10,6 +10,7 @@ import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/upload_session_record.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -44,6 +45,7 @@ void main() {
             ..canHandOff = false),
       client: quark,
       knownHashes: quark.knownHashes,
+      setModifiedTime: quark.setModifiedTime,
       access: ({bool request = false}) async {
         if (request) phone.accessRequests++;
         return phone.access;
@@ -757,6 +759,307 @@ void main() {
       'Pixel 8',
     );
   });
+
+  group('dating (#4170)', () {
+    const still = 'users/ada/Phone backup/Pixel 8/2024/03/IMG_0001.HEIC';
+    const video = 'users/ada/Phone backup/Pixel 8/2024/03/IMG_0001.MOV';
+
+    test('a confirmed upload takes the photo\'s capture date', () async {
+      phone.add(
+        'a',
+        name: 'IMG_0001.HEIC',
+        created: DateTime(2024, 3, 9, 14, 30),
+      );
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.dated, {still: DateTime(2024, 3, 9, 14, 30)});
+      expect(quark.datedSerials, [null]);
+      expect(ledger.entry('a', PhoneBackupFile.mainPart)!.dated, isTrue);
+    });
+
+    test('a Live Photo dates its still and its video', () async {
+      phone.add(
+        'a',
+        name: 'IMG_0001.HEIC',
+        liveName: 'IMG_0001.MOV',
+        created: DateTime(2024, 3, 9),
+      );
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.dated, {
+        still: DateTime(2024, 3, 9),
+        video: DateTime(2024, 3, 9),
+      });
+      expect(ledger.entry('a', PhoneBackupFile.livePart)!.dated, isTrue);
+    });
+
+    test('a file the Quark already knew is not dated', () async {
+      phone.add('a');
+      quark.known.add('sha-a');
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.dateRequests, isEmpty);
+      expect(ledger.entry('a', PhoneBackupFile.mainPart)!.dated, isFalse);
+    });
+
+    test('a failed date leaves the upload backed up and is retried', () async {
+      phone.add('a', name: 'IMG_0001.HEIC', created: DateTime(2024, 3, 9));
+      phone.add('b', created: DateTime(2024, 3, 10));
+      quark.dateError = Exception('the Quark went away');
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.landed, hasLength(2));
+      expect(controller.status.backedUp, 2);
+      expect(controller.status.failed, 0);
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+      expect(
+        quark.dateRequests,
+        hasLength(1),
+        reason: 'a Quark that cannot date is not asked again this run',
+      );
+      expect(ledger.all.where((e) => e.dated), isEmpty);
+
+      quark.dateError = null;
+      await controller.run();
+
+      expect(quark.created, hasLength(2), reason: 'nothing uploads again');
+      expect(quark.dated, hasLength(2));
+      expect(quark.dated[still], DateTime(2024, 3, 9));
+      expect(ledger.all.every((e) => e.dated), isTrue);
+    });
+
+    test('one file refused does not stop the others being dated', () async {
+      phone.add('a', name: 'IMG_0001.HEIC', created: DateTime(2024, 3, 9));
+      phone.add('b', created: DateTime(2024, 3, 10));
+      quark.refuseDating.add(still);
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.dated.keys, [
+        'users/ada/Phone backup/Pixel 8/2024/03/b.jpg',
+      ]);
+      expect(ledger.entry('a', PhoneBackupFile.mainPart)!.dated, isFalse);
+      expect(
+        quark.dateRequests.where((p) => p == still),
+        hasLength(1),
+        reason: 'asked about once a run',
+      );
+
+      quark.refuseDating.clear();
+      await controller.run();
+
+      expect(quark.dated[still], DateTime(2024, 3, 9));
+    });
+
+    test('files backed up before dating are dated by the next run', () async {
+      phone.add(
+        'a',
+        name: 'IMG_0001.HEIC',
+        liveName: 'IMG_0001.MOV',
+        created: DateTime(2024, 3, 9),
+      );
+      phone.add('known', created: DateTime(2024, 4, 1));
+      PhoneBackupLedgerEntry older(String id, String part, String path) =>
+          PhoneBackupLedgerEntry.fromJson({
+            'id': id,
+            'part': part,
+            'modified': DateTime(2024, 1, 1).millisecondsSinceEpoch,
+            'size': 10,
+            'sha256': 'sha-$id',
+            'path': path,
+          })!;
+      // Written before entries carried "dated".
+      await ledger.record(older('a', PhoneBackupFile.mainPart, still));
+      await ledger.record(older('a', PhoneBackupFile.livePart, video));
+      await ledger.record(older('known', PhoneBackupFile.mainPart, ''));
+      await ledger.record(older('gone', PhoneBackupFile.mainPart, 'x.jpg'));
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.created, isEmpty, reason: 'everything is backed up');
+      expect(quark.dated, {
+        still: DateTime(2024, 3, 9),
+        video: DateTime(2024, 3, 9),
+      });
+      expect(ledger.entry('a', PhoneBackupFile.mainPart)!.dated, isTrue);
+      expect(ledger.entry('a', PhoneBackupFile.livePart)!.dated, isTrue);
+
+      await controller.run();
+
+      expect(quark.dateRequests, hasLength(2), reason: 'dated once only');
+    });
+
+    test('a disconnected drive stops dating for the rest of the run', () async {
+      phone.add('a', name: 'IMG_0001.HEIC', created: DateTime(2024, 3, 9));
+      phone.add('b', created: DateTime(2024, 3, 10));
+      quark.dateError = const DriveNotConnected('set a modification time');
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.landed, hasLength(2));
+      expect(controller.status.backedUp, 2);
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+      expect(
+        quark.dateRequests,
+        hasLength(1),
+        reason: 'a disconnected drive stops dating for the rest of the run',
+      );
+      expect(ledger.all.where((e) => e.dated), isEmpty);
+    });
+
+    test(
+      'duplicate photos in one run date once and are not overwritten next run',
+      () async {
+        phone.add(
+          'a',
+          name: 'IMG_0001.HEIC',
+          sha: 'sha-dup',
+          created: DateTime(2024, 3, 9),
+        );
+        phone.add(
+          'b',
+          name: 'IMG_0002.HEIC',
+          sha: 'sha-dup',
+          created: DateTime(2025, 7, 1),
+        );
+        final controller = build();
+
+        await controller.run();
+
+        expect(quark.created, hasLength(1), reason: 'uploaded once');
+        expect(quark.dateRequests, [still]);
+        expect(quark.dated, {still: DateTime(2024, 3, 9)});
+        expect(ledger.entry('a', PhoneBackupFile.mainPart)!.dated, isTrue);
+        expect(ledger.entry('b', PhoneBackupFile.mainPart)!.dated, isTrue);
+
+        await controller.run();
+
+        expect(
+          quark.dateRequests,
+          hasLength(1),
+          reason: 'next run does not overwrite the first copy\'s date',
+        );
+        expect(quark.dated[still], DateTime(2024, 3, 9));
+      },
+    );
+
+    test(
+      'duplicate photos stay undated when dating fails for the first copy',
+      () async {
+        phone.add(
+          'a',
+          name: 'IMG_0001.HEIC',
+          sha: 'sha-dup',
+          created: DateTime(2024, 3, 9),
+        );
+        phone.add(
+          'b',
+          name: 'IMG_0002.HEIC',
+          sha: 'sha-dup',
+          created: DateTime(2025, 7, 1),
+        );
+        quark.refuseDating.add(still);
+        final controller = build();
+
+        await controller.run();
+
+        expect(quark.dateRequests, [still]);
+        expect(ledger.entry('a', PhoneBackupFile.mainPart)!.dated, isFalse);
+        expect(ledger.entry('b', PhoneBackupFile.mainPart)!.dated, isFalse);
+      },
+    );
+
+    test('backfill skips entries from another storage device', () async {
+      quark.devices = [
+        _device(serial: 'USB1', name: 'Drive 1'),
+        _device(serial: 'USB2', name: 'Drive 2'),
+      ];
+      settings = settings.copyWith(serial: 'USB1');
+      phone.add('a', name: 'IMG_0001.HEIC', created: DateTime(2024, 3, 9));
+      quark.dateError = Exception('temporarily down');
+      final controller = build();
+
+      await controller.run();
+
+      expect(ledger.entry('a', PhoneBackupFile.mainPart)!.dated, isFalse);
+      quark.dateError = null;
+      quark.dateRequests.clear();
+
+      settings = settings.copyWith(serial: 'USB2');
+      phone.add('b', created: DateTime(2024, 3, 10));
+      await controller.run();
+
+      expect(quark.dateRequests, [
+        'users/ada/Phone backup/Pixel 8/2024/03/b.jpg',
+      ], reason: 'USB1 entry is not dated against USB2');
+      expect(quark.datedSerials, ['USB2']);
+      expect(ledger.entry('a', PhoneBackupFile.mainPart)!.dated, isFalse);
+      expect(ledger.entry('a', PhoneBackupFile.mainPart)!.serial, 'USB1');
+      expect(ledger.entry('b', PhoneBackupFile.mainPart)!.dated, isTrue);
+      expect(ledger.entry('b', PhoneBackupFile.mainPart)!.serial, 'USB2');
+
+      settings = settings.copyWith(serial: 'USB1');
+      await controller.run();
+
+      expect(quark.dated[still], DateTime(2024, 3, 9));
+      expect(quark.datedSerials.last, 'USB1');
+      expect(ledger.entry('a', PhoneBackupFile.mainPart)!.dated, isTrue);
+      expect(ledger.entry('a', PhoneBackupFile.mainPart)!.serial, 'USB1');
+    });
+
+    test('the ledger keeps whether a file is dated and its device serial', () {
+      final legacy = PhoneBackupLedgerEntry(
+        assetId: 'a',
+        part: PhoneBackupFile.mainPart,
+        modified: DateTime(2024),
+        size: 1,
+        sha256: 'sha',
+        path: 'p.jpg',
+      );
+      final onDrive = PhoneBackupLedgerEntry(
+        assetId: 'b',
+        part: PhoneBackupFile.mainPart,
+        modified: DateTime(2024),
+        size: 1,
+        sha256: 'sha',
+        path: 'p.jpg',
+        serial: 'USB1',
+      );
+      final builtIn = PhoneBackupLedgerEntry(
+        assetId: 'c',
+        part: PhoneBackupFile.mainPart,
+        modified: DateTime(2024),
+        size: 1,
+        sha256: 'sha',
+        path: 'p.jpg',
+        serial: '',
+      );
+
+      expect(legacy.toJson().containsKey('serial'), isFalse);
+      expect(PhoneBackupLedgerEntry.fromJson(legacy.toJson())!.serial, isNull);
+      expect(PhoneBackupLedgerEntry.fromJson(legacy.toJson())!.dated, isFalse);
+      expect(
+        PhoneBackupLedgerEntry.fromJson(legacy.asDated().toJson())!.dated,
+        isTrue,
+      );
+      expect(
+        PhoneBackupLedgerEntry.fromJson(onDrive.asDated().toJson())!.serial,
+        'USB1',
+      );
+      expect(PhoneBackupLedgerEntry.fromJson(builtIn.toJson())!.serial, '');
+    });
+  });
 }
 
 const _target = UploadTarget(
@@ -947,6 +1250,34 @@ class _Quark implements ResumableUploadClient {
   List<StorageDevice> devices = [];
   int _inFlight = 0;
   int mostAtOnce = 0;
+
+  /// Every file dated: path to the modification time it was given.
+  final Map<String, DateTime> dated = {};
+
+  /// The serial each date was set on, in order.
+  final List<String?> datedSerials = [];
+
+  /// Every path a date was asked for, in order.
+  final List<String> dateRequests = [];
+
+  /// Thrown for every date while set: a Quark that cannot date files.
+  Object? dateError;
+
+  /// Paths a date is refused for with 404.
+  final Set<String> refuseDating = {};
+
+  Future<void> setModifiedTime(
+    String filePath, {
+    String? serial,
+    required DateTime modifiedAt,
+  }) async {
+    dateRequests.add(filePath);
+    final error = dateError;
+    if (error != null) throw error;
+    if (refuseDating.contains(filePath)) throw const ApiException(404);
+    dated[filePath] = modifiedAt;
+    datedSerials.add(serial);
+  }
 
   Future<Set<String>> knownHashes(List<String> hashes) async {
     asked.add(hashes);

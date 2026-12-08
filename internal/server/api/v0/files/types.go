@@ -26,6 +26,7 @@ func (r *router) Routes() []*serverutil.Route {
 		listFilesRoute,
 		listRecentFilesRoute,
 		moveFileRoute,
+		setModifiedTimeRoute,
 		newFolderRoute,
 		searchFilesRoute,
 		searchContentRoute,
@@ -139,6 +140,21 @@ type moveFileRequest struct {
 	NewFilePath     string `json:"newFilePath"`
 	OldDeviceSerial string `json:"oldDeviceSerial"`
 	NewDeviceSerial string `json:"newDeviceSerial"`
+}
+
+// setModifiedTimeRequest names a file and the modification time to give it.
+type setModifiedTimeRequest struct {
+	FilePath string `json:"filePath" binding:"required"`
+	// Serial is the file's device, empty for the internal one.
+	Serial string `json:"serial"`
+	// ModifiedAt is the new modification time, RFC 3339.
+	ModifiedAt time.Time `json:"modifiedAt" binding:"required"`
+}
+
+// ModifiedTimeJSON is a file after its modification time was set.
+type ModifiedTimeJSON struct {
+	Name       string    `json:"name"`
+	ModifiedAt time.Time `json:"modifiedAt"`
 }
 
 type uploadChunkResponse struct {

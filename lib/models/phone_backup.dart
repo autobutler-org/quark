@@ -217,6 +217,8 @@ class PhoneBackupLedgerEntry {
     required this.size,
     required this.sha256,
     required this.path,
+    this.serial,
+    this.dated = false,
   });
 
   /// Reads what [toJson] wrote, or null when [json] is not an entry.
@@ -228,6 +230,8 @@ class PhoneBackupLedgerEntry {
     final size = json['size'];
     final sha256 = json['sha256'];
     final path = json['path'];
+    final serial = json['serial'];
+    final dated = json['dated'];
     if (assetId is! String ||
         assetId.isEmpty ||
         modified is! int ||
@@ -242,6 +246,8 @@ class PhoneBackupLedgerEntry {
       size: size,
       sha256: sha256,
       path: path is String ? path : '',
+      serial: serial is String ? serial : null,
+      dated: dated is bool && dated,
     );
   }
 
@@ -264,6 +270,28 @@ class PhoneBackupLedgerEntry {
   /// the hash and nothing was uploaded.
   final String path;
 
+  /// The storage device [path] landed on: `''` for built-in storage, a
+  /// drive's serial, or null when nothing was uploaded or the entry was
+  /// written before devices were recorded.
+  final String? serial;
+
+  /// Whether the file at [path] has been given the photo's capture date as
+  /// its modification time (#4170). False for an entry written before that,
+  /// which a later run dates.
+  final bool dated;
+
+  /// This entry with [dated] set.
+  PhoneBackupLedgerEntry asDated() => PhoneBackupLedgerEntry(
+    assetId: assetId,
+    part: part,
+    modified: modified,
+    size: size,
+    sha256: sha256,
+    path: path,
+    serial: serial,
+    dated: true,
+  );
+
   /// The stored form.
   Map<String, dynamic> toJson() => {
     'id': assetId,
@@ -272,6 +300,8 @@ class PhoneBackupLedgerEntry {
     'size': size,
     'sha256': sha256,
     'path': path,
+    'serial': ?serial,
+    if (dated) 'dated': true,
   };
 }
 
