@@ -47,6 +47,8 @@ class LivePhotoController extends ChangeNotifier {
   bool _playing = false;
   bool _hintPending = false;
   bool _muted = false;
+  // Whether the run in progress is the audible one ([play]) and not the hint.
+  bool _audible = false;
   bool _disposed = false;
 
   // Bumped by every play and stop, so a play that was still seeking when the
@@ -94,14 +96,13 @@ class LivePhotoController extends ChangeNotifier {
   bool get muted => _muted;
 
   /// Plays the whole motion once. Sound is on unless [setMuted] said otherwise.
-  Future<void> play() =>
-      _playFrom((_) => Duration.zero, volume: _muted ? 0 : 1);
+  Future<void> play() => _playFrom((_) => Duration.zero, audible: true);
 
-  /// Turns the motion's sound off or on. A motion that is playing changes
-  /// immediately.
+  /// Turns the motion's sound off or on. A motion started by [play] changes
+  /// immediately; the hint stays silent.
   void setMuted(bool muted) {
     _muted = muted;
-    if (_playing) unawaited(_player?.setVolume(muted ? 0 : 1));
+    if (_playing && _audible) unawaited(_player?.setVolume(muted ? 0 : 1));
     notifyListeners();
   }
 
@@ -110,7 +111,7 @@ class LivePhotoController extends ChangeNotifier {
   Future<void> playHint() => _playFrom((duration) {
     final start = duration - ImageViewerConfig.liveHintLength;
     return start.isNegative ? Duration.zero : start;
-  }, volume: 0);
+  }, audible: false);
 
   /// Gives up the arrival hint without playing it.
   void skipHint() => _hintPending = false;
@@ -133,17 +134,19 @@ class LivePhotoController extends ChangeNotifier {
 
   Future<void> _playFrom(
     Duration Function(Duration duration) start, {
-    required double volume,
+    required bool audible,
   }) async {
     final player = _player;
     if (player == null || _status != LiveMotionStatus.ready) return;
     _hintPending = false;
     final run = ++_run;
-    await player.setVolume(volume);
     // Seek before the motion shows, so it never fades in on a stale frame.
     await player.seekTo(start(player.value.duration));
     if (_disposed || run != _run || _player != player) return;
+    _audible = audible;
     _playing = true;
+    await player.setVolume(audible && !_muted ? 1 : 0);
+    if (_disposed || run != _run || _player != player) return;
     notifyListeners();
     await player.play();
   }
