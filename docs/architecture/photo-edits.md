@@ -189,6 +189,44 @@ photo, with an effect and a strength, applied in order. `pkg/util/photoretouchut
 - **Redaction and the original.** Save keeps the unedited photo in `.quark-originals`, which anyone who can read the
   folder can download. The editor says so under the tools: share the photo as it shows, never **Download original**.
 
+## Presets, history and applying to many photos (#4205)
+
+The editor keeps a session's history in `PhotoAdjustController` on the client. Each change is a step named after
+what it did ("Shadows +30", "Preset Warm", "Reset"), and a slider drag is one step from touch to release. Undo and
+redo walk the steps, and a change made after an undo drops the steps that were ahead. **Show original** shows the
+preview of the photo as the session opened, which the editor draws first anyway. History is not stored: a Save
+renders the edit into the file, so the next session starts from the saved photo, and **Revert to original** still
+brings back the kept original.
+
+**A preset** is a name and a set of the light and color values above, nothing else: no crop, geometry, retouch or
+markup. An account's presets are one JSON file, `users/<username>/.quark-photo-presets.json`, in its home on the
+internal drive, rather than rows in a table (`AGENTS.md`, "Minimizing Database Usage"). The per-account settings
+row was not used because a new account starts from a copy of an admin's settings (#1914), which would hand it the
+admin's presets. `storageutil.IsInternalName` hides the file from every listing, the way it hides
+`.quark-originals`. The handlers name the file from the signed-in caller's username, so no request reaches
+another account's. `photopresetutil.Store` writes it under one lock, through `vfs.Write`, so two clients saving at
+once keep both presets. An account keeps at most 200 presets, each named in 1 to 64 characters, unique without
+regard to case.
+
+**Apply preset** on a selection queues one job of kind `photo_apply_preset`. It stores the adjustments themselves,
+not the preset's id, so renaming or deleting the preset while it runs changes nothing. For each photo in turn, the
+job checks the account's access as it stands then, takes an IO semaphore decode slot, and calls
+`photoadjustutil.Save`, so each photo finishes exactly as a save in the editor does: over the photo with its own
+original kept, so it reverts on its own, or as a copy with **Save as copies**. A photo the Quark cannot save over
+(anything but JPEG or PNG) gets a copy, which is all the editor offers for one. A photo that fails is recorded and
+the job goes on, ending failed with "n of m photos could not be edited". Its progress shows in the jobs list.
+
+| Method   | Route                        | Needs                                                                 |
+| -------- | ---------------------------- | --------------------------------------------------------------------- |
+| `GET`    | `/photos/presets`            | a signed-in account; lists its own                                     |
+| `POST`   | `/photos/presets`            | a signed-in account; 409 for a taken name, 422 past 200               |
+| `PATCH`  | `/photos/presets/{id}`       | a signed-in account; 404 for an id it does not have                   |
+| `DELETE` | `/photos/presets/{id}`       | a signed-in account; 404 for an id it does not have                   |
+| `POST`   | `/photos/edit/adjust/batch`  | what `/photos/edit/adjust` needs, for every photo, before it queues   |
+
+The app forgets a photo's cached bytes on any `upload` event for it, so a photo the job saved over shows its edit
+on every client.
+
 ## Order of writes
 
 | Step           | What happens                                                                    | A crash here leaves                               |
@@ -252,3 +290,6 @@ original, and nobody else can.
 | An edited photo is renamed while live sync mirrors the drive        | The mirror keeps the original under the old name until its next full pass copies it under the new one |
 | Revert                                                              | The stored rotation, which is an instruction and not part of the file, is kept |
 | A redacted photo saved over                                         | Its kept original still shows what was hidden, to anyone who can read the folder, until **Revert** or the photo is deleted |
+| An account's home is renamed or missing                             | Its presets go with the home, or saving one is refused until the home is repaired |
+| Two Quark instances save presets for one account at the same moment | One of the two presets can be lost: the lock is per process |
+| A backup                                                            | Does not carry the presets file, which sits beside the person's files but is hidden like the version store |

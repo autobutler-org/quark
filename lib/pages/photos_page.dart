@@ -30,6 +30,7 @@ import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/photo_edit_dialogs.dart';
 import 'package:quark/utils/file_viewer_actions.dart'
     show downloadViewedPhotoAsJpeg, flippedLocationDownload;
 import 'package:quark/services/photo_jpeg_download.dart'
@@ -620,6 +621,39 @@ class PhotosPageState extends State<PhotosPage>
         if (result.skipped.isNotEmpty) Errors.montageLeftOut(result.skipped),
       ].join(' '),
     );
+  }
+
+  Future<void> _applyPresetToSelection() async {
+    if (_controller.selectedPhotoCount == 0) return;
+    final List<PhotoPreset> presets;
+    try {
+      presets = await _controller.loadPresets();
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'load your presets'));
+      return;
+    }
+    if (!mounted) return;
+    final photoCount = _controller.selectedPhotoCount;
+    if (photoCount == 0) return;
+    final choice = await pickPresetToApply(
+      context,
+      photoCount: photoCount,
+      presets: presets,
+    );
+    if (choice == null || !mounted) return;
+    final outcome = await _controller.applyPresetToSelected(
+      choice.preset,
+      asCopies: choice.asCopies,
+    );
+    if (!mounted) return;
+    if (outcome.failed == 0 && outcome.done > 0) {
+      final photos = outcome.done == 1 ? '1 photo' : '${outcome.done} photos';
+      showMessage(
+        context,
+        'Applying "${choice.preset.name}" to $photos. Follow it in Jobs.',
+      );
+    }
+    _reportSelection(outcome, (photos) => 'apply the preset to $photos');
   }
 
   Future<void> _deleteSelection() async {
@@ -1436,6 +1470,12 @@ class PhotosPageState extends State<PhotosPage>
                               montageCount >= MontageConfig.minPhotos
                           ? _makeAnimation
                           : null,
+                      onApplyPreset:
+                          _demo ||
+                              (selectedIds.isNotEmpty &&
+                                  c.selectedPhotoCount == 0)
+                          ? null
+                          : _applyPresetToSelection,
                       // The marks are the account's own, on the Quark
                       // (#4487); Demo mode's samples are not there.
                       onArchive: _demo

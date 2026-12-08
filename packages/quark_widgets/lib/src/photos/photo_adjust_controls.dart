@@ -29,6 +29,7 @@ class PhotoAdjustControls extends StatelessWidget {
   const PhotoAdjustControls({
     required this.adjustments,
     required this.onChanged,
+    this.onChangeEnd,
     super.key,
   });
 
@@ -37,6 +38,10 @@ class PhotoAdjustControls extends StatelessWidget {
 
   /// Called with the adjustments after a slider moves or Reset.
   final ValueChanged<PhotoAdjustments> onChanged;
+
+  /// Called as a slider is let go, which closes one drag into one step of
+  /// the editor's history. Null when the caller does not care.
+  final VoidCallback? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +81,7 @@ class PhotoAdjustControls extends StatelessWidget {
                   value: adjustments[adjustment],
                   onChanged: (value) =>
                       onChanged(adjustments.withValue(adjustment, value)),
+                  onChangeEnd: onChangeEnd,
                 ),
           ],
         ],

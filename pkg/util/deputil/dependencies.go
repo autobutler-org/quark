@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
+	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/repairutil"
@@ -42,6 +43,7 @@ type dependencies struct {
 	fileIndex      *indexutil.FileIndex
 	fileVersions   *fileversionutil.Store
 	photoEdits     *photoeditutil.Store
+	photoPresets   *photopresetutil.Store
 	sshSystem      sshutil.System
 	hostnameSystem hostnameutil.System
 	repairSystem   repairutil.System
@@ -125,6 +127,15 @@ func (d *dependencies) PhotoEdits() *photoeditutil.Store {
 
 func (d *dependencies) WithPhotoEdits(store *photoeditutil.Store) Dependencies {
 	d.photoEdits = store
+	return d
+}
+
+func (d *dependencies) PhotoPresets() *photopresetutil.Store {
+	return d.photoPresets
+}
+
+func (d *dependencies) WithPhotoPresets(store *photopresetutil.Store) Dependencies {
+	d.photoPresets = store
 	return d
 }
 

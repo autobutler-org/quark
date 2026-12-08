@@ -36,6 +36,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
+	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/provisionutil"
 	"github.com/autobutler-org/quark/pkg/util/remoteutil"
 	"github.com/autobutler-org/quark/pkg/util/requestlogutil"
@@ -119,6 +120,17 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 			Storage:     deps.StorageService(),
 			Registry:    deps.VFSRegistry(),
 			EventBus:    deps.EventBus(),
+			IOSemaphore: deps.IOSemaphore().For(iosemutil.Decode),
+		}),
+	})
+	jobs.Register(jobutil.RegisterParams{
+		Kind: photopresetutil.ApplyKind,
+		Handler: photopresetutil.NewApplyHandler(photopresetutil.NewApplyHandlerParams{
+			Database:    deps.Database(),
+			Storage:     deps.StorageService(),
+			Registry:    deps.VFSRegistry(),
+			EventBus:    deps.EventBus(),
+			Edits:       deps.PhotoEdits(),
 			IOSemaphore: deps.IOSemaphore().For(iosemutil.Decode),
 		}),
 	})

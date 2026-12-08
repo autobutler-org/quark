@@ -12,6 +12,7 @@ class PhotoAdjustSlider extends StatelessWidget {
     required this.adjustment,
     required this.value,
     required this.onChanged,
+    this.onChangeEnd,
     super.key,
   });
 
@@ -23,6 +24,9 @@ class PhotoAdjustSlider extends StatelessWidget {
 
   /// Called with the new value as the slider moves.
   final ValueChanged<double> onChanged;
+
+  /// Called as the slider is let go. Null when the caller does not care.
+  final VoidCallback? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +48,7 @@ class PhotoAdjustSlider extends StatelessWidget {
           value: value.clamp(-1.0, 1.0),
           label: adjustment.label,
           onChanged: onChanged,
+          onChangeEnd: onChangeEnd == null ? null : (_) => onChangeEnd!(),
         ),
       ],
     );

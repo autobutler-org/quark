@@ -45,10 +45,15 @@ func retryBusy(ctx context.Context, op func() error) error {
 	return err
 }
 
-func jobFromRow(row db.Job) Job {
+func jobFromRow(row db.Job, redact func(json.RawMessage) json.RawMessage) Job {
 	params := json.RawMessage(row.Params)
 	if s := strings.TrimSpace(row.Params); s == "" || s == "null" {
 		params = json.RawMessage("{}")
+	}
+	if redact != nil {
+		if redacted := redact(params); len(redacted) > 0 {
+			params = redacted
+		}
 	}
 	return Job{
 		ID:         row.ID,
@@ -67,11 +72,36 @@ func jobFromRow(row db.Job) Job {
 	}
 }
 
+func (q *Queue) jobFromRow(row db.Job) Job {
+	handler, _ := q.handler(row.Kind)
+	return jobFromRow(row, handler.RedactParams)
+}
+
+func (q *Queue) jobFromRowLocked(row db.Job) Job {
+	return jobFromRow(row, q.handlers[row.Kind].RedactParams)
+}
+
 func timePtr(t sql.NullTime) *time.Time {
 	if !t.Valid {
 		return nil
 	}
 	return &t.Time
+}
+
+func (q *Queue) getRow(ctx context.Context, id int64) (db.Job, error) {
+	var row db.Job
+	err := retryBusy(ctx, func() error {
+		var err error
+		row, err = q.database.Queries.GetJob(ctx, id)
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.Job{}, ErrJobNotFound
+	}
+	if err != nil {
+		return db.Job{}, fmt.Errorf("get job: %w", err)
+	}
+	return row, nil
 }
 
 func (q *Queue) handler(kind string) (Handler, bool) {
@@ -182,14 +212,14 @@ func (q *Queue) beat(ctx context.Context) {
 		log.Printf("[jobs] fail jobs interrupted too often: %v", err)
 	}
 	for _, row := range failed {
-		q.publish(eventbus.EventJobFailed, jobFromRow(row))
+		q.publish(eventbus.EventJobFailed, q.jobFromRowLocked(row))
 	}
 	requeued, err := q.database.Queries.RequeueStaleJobs(ctx, lease)
 	if err != nil && ctx.Err() == nil {
 		log.Printf("[jobs] requeue interrupted jobs: %v", err)
 	}
 	for _, row := range requeued {
-		q.publish(eventbus.EventJobQueued, jobFromRow(row))
+		q.publish(eventbus.EventJobQueued, q.jobFromRowLocked(row))
 	}
 }
 
@@ -244,7 +274,7 @@ func (q *Queue) startNext(ctx context.Context, jobs *sync.WaitGroup) bool {
 		}
 		jobCtx, cancel := context.WithCancel(ctx)
 		q.running[row.ID] = runningJob{lane: lane, cancel: cancel}
-		q.publish(eventbus.EventJobStarted, jobFromRow(row))
+		q.publish(eventbus.EventJobStarted, q.jobFromRowLocked(row))
 		jobs.Add(1)
 		go func() {
 			defer jobs.Done()
@@ -259,7 +289,7 @@ func (q *Queue) startNext(ctx context.Context, jobs *sync.WaitGroup) bool {
 // runJob runs one claimed job to its end, records how it ended, and wakes the
 // dispatcher, since the job's lane now has a free slot.
 func (q *Queue) runJob(ctx, jobCtx context.Context, row db.Job) {
-	job := jobFromRow(row)
+	job := q.jobFromRow(row)
 	report, latest := q.reporter(ctx, job)
 	err := q.execute(jobCtx, row, report)
 	q.finish(ctx, job.ID, err, latest())
@@ -338,5 +368,5 @@ func (q *Queue) finish(ctx context.Context, id int64, runErr error, progress flo
 		log.Printf("[jobs] finish job %d: %v", id, err)
 		return
 	}
-	q.publish(kind, jobFromRow(row))
+	q.publish(kind, q.jobFromRowLocked(row))
 }

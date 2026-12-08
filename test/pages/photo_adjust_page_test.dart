@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photo_adjust_controller.dart';
@@ -14,6 +14,11 @@ final _png = base64Decode(
 
 void main() {
   late List<({Map<String, double> adjustments, bool asCopy})> saves;
+  final warm = PhotoPreset(
+    id: 'warm',
+    name: 'Warm',
+    adjustments: const PhotoAdjustments().withValue(PhotoAdjustment.tint, 0.2),
+  );
 
   PhotoAdjustController controller({String relPath = 'Trip/a.jpg'}) =>
       PhotoAdjustController(
@@ -32,6 +37,7 @@ void main() {
               return asCopy ? 'Trip/a (edited).jpg' : relPath;
             },
         debounce: Duration.zero,
+        listPresets: () async => [warm],
       );
 
   setUp(() => saves = []);
@@ -127,5 +133,59 @@ void main() {
     await tester.pumpAndSettle();
     expect(popped, [null]);
     expect(saves, isEmpty);
+  });
+
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    final label = size.width < 600 ? 'narrow' : 'wide';
+    testWidgets('undo, redo, history and presets fit and work ($label)', (
+      tester,
+    ) async {
+      final c = controller();
+      await open(tester, c, size);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('photo_preset_warm')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('photo_preset_warm')));
+      await tester.pumpAndSettle();
+      expect(c.adjustments, warm.adjustments);
+      expect(c.historyLabels, ['Start', 'Preset Warm']);
+
+      await tester.tap(find.byKey(const ValueKey('photo_edit_undo')));
+      await tester.pumpAndSettle();
+      expect(c.hasChanges, isFalse);
+      await tester.tap(find.byKey(const ValueKey('photo_edit_redo')));
+      await tester.pumpAndSettle();
+      expect(c.adjustments, warm.adjustments);
+
+      await tester.tap(find.byKey(const ValueKey('photo_edit_show_original')));
+      await tester.pumpAndSettle();
+      expect(c.showingOriginal, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Ctrl+Z, Ctrl+Shift+Z and backslash', (tester) async {
+    final c = controller();
+    await open(tester, c, const Size(1280, 800));
+    c.applyPreset(warm);
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(c.hasChanges, isFalse);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(c.adjustments, warm.adjustments);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
+    await tester.pumpAndSettle();
+    expect(c.showingOriginal, isTrue);
   });
 }

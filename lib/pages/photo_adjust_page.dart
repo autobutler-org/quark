@@ -9,6 +9,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// local contrast, vibrance and tint, previewed as the Quark will render
 /// them, then **Save** over the photo or **Save as copy**.
 ///
+/// Around the sliders sit the workflow tools (#4205): the account's presets,
+/// undo and redo with the session's history, and Show original to compare.
+/// The keyboard has Ctrl or Cmd+Z, Ctrl or Cmd+Shift+Z, and `\`.
+///
 /// It is a drill-down from the photo viewer, pushed over it. It pops with
 /// the path of the file that holds the edit, or null when nothing was saved.
 /// Leaving with changes asks first.
@@ -42,6 +46,7 @@ class _PhotoAdjustPageState extends State<PhotoAdjustPage> {
   void initState() {
     super.initState();
     _controller.load();
+    _controller.loadPresets();
   }
 
   @override
@@ -66,6 +71,38 @@ class _PhotoAdjustPageState extends State<PhotoAdjustPage> {
     }
   }
 
+  Future<void> _savePreset() async {
+    final name = await promptForPresetName(context);
+    if (name == null || !mounted) return;
+    try {
+      await _controller.savePreset(name);
+      if (mounted) showMessage(context, 'Saved the preset "$name"');
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.preset(e, 'save the preset'));
+    }
+  }
+
+  Future<void> _renamePreset(PhotoPreset preset) async {
+    final name = await promptForPresetName(context, initialName: preset.name);
+    if (name == null || name == preset.name || !mounted) return;
+    try {
+      await _controller.renamePreset(preset, name);
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.preset(e, 'rename the preset'));
+    }
+  }
+
+  Future<void> _deletePreset(PhotoPreset preset) async {
+    if (!await confirmDeletePreset(context, preset) || !mounted) return;
+    try {
+      await _controller.deletePreset(preset);
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'delete the preset'));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -73,45 +110,87 @@ class _PhotoAdjustPageState extends State<PhotoAdjustPage> {
       builder: (context, _) {
         final controller = _controller;
         final previewError = controller.previewError;
+        final presetsError = controller.presetsError;
         return PopScope(
           canPop: !controller.hasChanges && !controller.isSaving,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop && !controller.isSaving) _cancel();
           },
-          child: Scaffold(
-            body: SafeArea(
-              child: Column(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: PhotoAdjustPreview(
-                      image: controller.preview,
-                      isUpdating: controller.isPreviewing,
-                      error: previewError == null
-                          ? null
-                          : Errors.message(previewError, 'show the photo'),
-                    ),
-                  ),
-                  Flexible(
-                    flex: 2,
-                    child: SingleChildScrollView(
-                      child: PhotoAdjustControls(
-                        adjustments: controller.adjustments,
-                        onChanged: controller.setAdjustments,
+          child: PhotoEditShortcuts(
+            onUndo: controller.undo,
+            onRedo: controller.redo,
+            onToggleOriginal: controller.toggleOriginal,
+            child: Scaffold(
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: PhotoEditHistoryBar(
+                        onUndo: controller.canUndo ? controller.undo : null,
+                        onRedo: controller.canRedo ? controller.redo : null,
+                        showingOriginal: controller.showingOriginal,
+                        onShowOriginalChanged: controller.setShowingOriginal,
                       ),
                     ),
-                  ),
-                  PhotoEditFinishBar(
-                    hasChanges:
-                        controller.hasChanges && controller.preview != null,
-                    isSaving: controller.isSaving,
-                    onCancel: _cancel,
-                    onSaveCopy: () => _save(asCopy: true),
-                    onSave: controller.canSaveOver
-                        ? () => _save(asCopy: false)
-                        : null,
-                  ),
-                ],
+                    Expanded(
+                      flex: 3,
+                      child: PhotoAdjustPreview(
+                        image: controller.shownPreview,
+                        isUpdating: controller.isPreviewing,
+                        error: previewError == null
+                            ? null
+                            : Errors.message(previewError, 'show the photo'),
+                      ),
+                    ),
+                    Flexible(
+                      flex: 2,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            PhotoPresetList(
+                              presets: controller.presets,
+                              isLoading: controller.presetsLoading,
+                              error: presetsError == null
+                                  ? null
+                                  : Errors.message(
+                                      presetsError,
+                                      'load your presets',
+                                    ),
+                              onSave: controller.hasChanges
+                                  ? _savePreset
+                                  : null,
+                              onApply: controller.applyPreset,
+                              onRename: _renamePreset,
+                              onDelete: _deletePreset,
+                            ),
+                            PhotoAdjustControls(
+                              adjustments: controller.adjustments,
+                              onChanged: controller.setAdjustments,
+                              onChangeEnd: controller.endAdjusting,
+                            ),
+                            PhotoEditHistoryList(
+                              steps: controller.historyLabels,
+                              currentIndex: controller.historyIndex,
+                              onSelect: controller.goToStep,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    PhotoEditFinishBar(
+                      hasChanges:
+                          controller.hasChanges && controller.preview != null,
+                      isSaving: controller.isSaving,
+                      onCancel: _cancel,
+                      onSaveCopy: () => _save(asCopy: true),
+                      onSave: controller.canSaveOver
+                          ? () => _save(asCopy: false)
+                          : null,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

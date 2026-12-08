@@ -1813,3 +1813,76 @@ location on.
 - After step 2 the sheet closes and says the photos are exporting and can be followed in Jobs; the selection ends.
 - Jobs lists one export job with its progress. When it finishes, each photo has its export beside it. A photo that
   could not be exported is counted, the rest are exported, and the job ends as failed rather than finished.
+
+---
+
+### JN-PH-061: Save a preset, compare, and undo and redo an edit
+
+**Preconditions:** JN-PH-052, signed in on two clients (a phone and a browser) with the same account, and a second
+account.
+
+**Steps:**
+
+1. On the phone, open a JPEG and choose **Adjust light and color**.
+2. Drag **Shadows** to the right, then **Tint** a little, and apply nothing else.
+3. Tap **Save as preset**, name it "Warm", and save.
+4. Press and hold the eye button, then let go. Tap it once, then tap it again.
+5. Tap **Undo** twice, then **Redo** twice.
+6. In **History**, tap **Start**, then tap the last step.
+7. In the browser, open another photo's editor and tap **Warm**, then move **Blacks**. Press Ctrl+Z (Cmd+Z on a
+   Mac), Ctrl+Shift+Z, and `\`.
+8. From the preset's menu, rename it "Golden", then delete it.
+9. Sign in as the second account and open the editor.
+
+**Expected result:**
+
+- **Save as preset** is off until a slider moves. "Warm" appears under **Presets** at once, and in the browser's
+  editor without saving it again there.
+- Holding the eye button shows the photo as it opened until you let go; a tap shows it until the next tap.
+- History lists **Start**, **Shadows +…** and **Tint +…** (one step per drag, however far it went). Undoing twice
+  returns the photo and every slider to how the session opened, and **Save** turns off; two redos bring both
+  steps back. Tapping a step in **History** goes straight to it.
+- Tapping **Warm** sets its sliders and adds **Preset Warm** to the history; the sliders can be moved on from
+  there. The keys undo, redo, and switch to the original and back.
+- Rename and delete change the list on both clients the next time each opens the editor. Photos that used the
+  preset keep their edit.
+- The second account sees no presets.
+
+**Notes:**
+
+- A preset holds the light and color sliders only. Levels, curves, per-color HSL, detail, crop, geometry,
+  retouch and markup are not part of one.
+- History lasts for the editing session. After **Save** the saved photo is where the next session starts, and
+  **Revert to original** still works.
+
+---
+
+### JN-PH-062: Apply a preset to a selection of photos
+
+**Preconditions:** JN-PH-061 with a preset saved, and a folder you can write to holding several JPEGs and one HEIC.
+
+**Steps:**
+
+1. In Photos, tap **Select** and pick the photos in that folder.
+2. Choose **Apply preset** (under **More** on a phone).
+3. Pick the preset, keep **Save over photos**, and tap **Apply**.
+4. Open the jobs list and watch the job.
+5. Open one of the photos and choose **Revert to original**.
+6. Select a few photos again, choose **Apply preset**, pick **Save as copies**, and apply.
+
+**Expected result:**
+
+- The dialog lists your presets and says each original is kept, so every photo can be reverted on its own.
+- Selection ends and a message says the preset is being applied and to follow it in Jobs. The jobs list shows
+  "Apply "<preset>" to N photos" with its progress, and it completes.
+- Every selected JPEG shows the edit, in the grid and the viewer, on every client. The HEIC gets an
+  `(edited).jpg` copy beside it instead, as the editor would offer.
+- Reverting one photo brings back its original byte for byte and leaves the others edited.
+- With **Save as copies**, each photo gets `<name> (edited).<ext>` beside it and the photos themselves are
+  unchanged.
+
+**Notes:**
+
+- A selection holding a photo only the phone has cannot apply a preset, as with the other Quark actions.
+- A photo you can see but not change makes the Quark refuse the whole request before anything is edited; choose
+  **Save as copies** into a folder you can write to instead.

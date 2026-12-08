@@ -170,6 +170,9 @@ class _FakeQuark {
   /// Whether the Quark refuses a selection zip (#4195).
   bool failZips = false;
 
+  /// Answers Apply preset with a refusal.
+  bool failApply = false;
+
   /// The capture date the Quark reports for an album item's path.
   DateTime? Function(String relPath) albumTakenOf = (_) => null;
 
@@ -431,6 +434,15 @@ class _FakeQuark {
       calls.add('copy($relPath, $serial)');
       if (failing.contains(relPath)) throw const ApiException(500);
       return 'camera/1 (copy).jpg';
+    },
+    applyPreset: (preset, photos, {asCopies = false}) async {
+      calls.add(
+        'apply(${preset.name}, '
+        '${[for (final p in photos) '${p.serial}:${p.relPath}'].join(' ')}, '
+        '$asCopies)',
+      );
+      if (failApply) throw const ApiException(403);
+      return 7;
     },
     deleteFile: (rootDir, fileName, {deviceSerial}) async {
       calls.add('delete($rootDir, $fileName, $deviceSerial)');
@@ -1448,6 +1460,107 @@ void main() {
       expect(controller.photos.map((p) => p.id), ['sd1:camera/2.jpg']);
       expect(count(quark, 'listAlbums'), 1);
       expect(controller.selectionMode, isFalse);
+    });
+
+    test('applies a preset to the whole selection as one job', () async {
+      final (quark, controller) = await selecting(total: 50);
+      selectQuarkPhotos(controller);
+      quark.calls.clear();
+      const preset = PhotoPreset(
+        id: 'warm',
+        name: 'Warm',
+        adjustments: PhotoAdjustments(),
+      );
+
+      final outcome = await controller.applyPresetToSelected(
+        preset,
+        asCopies: true,
+      );
+
+      expect((outcome.done, outcome.failed), (50, 0));
+      final applies = quark.calls.where((c) => c.startsWith('apply('));
+      expect(applies, hasLength(1));
+      expect(
+        applies.single,
+        allOf(contains('sd1:camera/49.jpg'), endsWith('true)')),
+      );
+      expect(controller.selectionMode, isFalse);
+    });
+
+    test('a refused Apply preset keeps the selection', () async {
+      final (quark, controller) = await selecting();
+      quark.failApply = true;
+      selectQuarkPhotos(controller);
+      const preset = PhotoPreset(
+        id: 'warm',
+        name: 'Warm',
+        adjustments: PhotoAdjustments(),
+      );
+
+      final outcome = await controller.applyPresetToSelected(
+        preset,
+        asCopies: false,
+      );
+
+      expect((outcome.done, outcome.failed), (0, 3));
+      expect(controller.selectedIds, hasLength(3));
+    });
+
+    test('Apply preset skips videos in a mixed selection', () async {
+      final quark = _FakeQuark(total: 3)..videoOf = (i) => i == 1;
+      final controller = quark.controller();
+      await controller.refresh();
+      controller.enterSelectionMode();
+      selectQuarkPhotos(controller);
+      quark.calls.clear();
+      expect(controller.selectedPhotoCount, 2);
+      const preset = PhotoPreset(
+        id: 'warm',
+        name: 'Warm',
+        adjustments: PhotoAdjustments(),
+      );
+
+      final outcome = await controller.applyPresetToSelected(
+        preset,
+        asCopies: false,
+      );
+
+      expect((outcome.done, outcome.failed), (2, 0));
+      final applies = quark.calls.where((c) => c.startsWith('apply('));
+      expect(applies, hasLength(1));
+      expect(
+        applies.single,
+        allOf(
+          contains('sd1:camera/0.jpg'),
+          contains('sd1:camera/2.jpg'),
+          isNot(contains('camera/1.mp4')),
+        ),
+      );
+      expect(controller.selectionMode, isFalse);
+    });
+
+    test('Apply preset does nothing when only videos are selected', () async {
+      final quark = _FakeQuark(total: 2)..videoOf = (_) => true;
+      final controller = quark.controller();
+      await controller.refresh();
+      controller.enterSelectionMode();
+      selectQuarkPhotos(controller);
+      quark.calls.clear();
+      expect(controller.selectedPhotoCount, 0);
+      const preset = PhotoPreset(
+        id: 'warm',
+        name: 'Warm',
+        adjustments: PhotoAdjustments(),
+      );
+
+      final outcome = await controller.applyPresetToSelected(
+        preset,
+        asCopies: false,
+      );
+
+      expect(outcome.total, 0);
+      expect(quark.calls, isEmpty);
+      expect(controller.selectionMode, isTrue);
     });
 
     test('a device photo in the selection starts no Quark action', () async {

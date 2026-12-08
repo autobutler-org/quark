@@ -1667,6 +1667,27 @@ definitions:
       "y":
         type: number
     type: object
+  photopresetutil.ApplyPhoto:
+    properties:
+      relPath:
+        type: string
+      serial:
+        description: Serial is the photo's drive, empty for the internal one.
+        type: string
+    type: object
+  photopresetutil.Preset:
+    properties:
+      adjustments:
+        allOf:
+        - $ref: '#/definitions/photoadjustutil.Adjustments'
+        description: Adjustments are the slider values it applies.
+      id:
+        description: ID names the preset in the API. It never changes.
+        type: string
+      name:
+        description: Name is what the person called it.
+        type: string
+    type: object
   photoutil.AccountMediaUsage:
     properties:
       drives:
@@ -3659,6 +3680,33 @@ definitions:
       width:
         type: integer
     type: object
+  v0_photos.applyPhotoAdjustmentsRequest:
+    properties:
+      adjustments:
+        $ref: '#/definitions/photoadjustutil.Adjustments'
+      mode:
+        allOf:
+        - $ref: '#/definitions/v0_photos.editMode'
+        description: Mode is replace, over each photo with its original kept, or copy.
+        enum:
+        - replace
+        - copy
+      photos:
+        items:
+          $ref: '#/definitions/photopresetutil.ApplyPhoto'
+        type: array
+      presetName:
+        description: PresetName names the job in the jobs list.
+        type: string
+    required:
+    - mode
+    - photos
+    type: object
+  v0_photos.applyPhotoAdjustmentsResponse:
+    properties:
+      jobId:
+        type: integer
+    type: object
   v0_photos.backupDevice:
     properties:
       id:
@@ -3786,6 +3834,15 @@ definitions:
     - tiles
     - width
     type: object
+  v0_photos.createPhotoPresetRequest:
+    properties:
+      adjustments:
+        $ref: '#/definitions/photoadjustutil.Adjustments'
+      name:
+        type: string
+    required:
+    - name
+    type: object
   v0_photos.duplicateRef:
     properties:
       deviceSerial:
@@ -3872,6 +3929,13 @@ definitions:
       devices:
         items:
           $ref: '#/definitions/v0_photos.backupDevice'
+        type: array
+    type: object
+  v0_photos.listPhotoPresetsResponse:
+    properties:
+      presets:
+        items:
+          $ref: '#/definitions/photopresetutil.Preset'
         type: array
     type: object
   v0_photos.markPhotoVisibilityRequest:
@@ -3999,6 +4063,13 @@ definitions:
         description: Recorded is how many of the paths hold a photo the account can
           read.
         type: integer
+    type: object
+  v0_photos.renamePhotoPresetRequest:
+    properties:
+      name:
+        type: string
+    required:
+    - name
     type: object
   v0_photos.reportBackupLibraryRequest:
     properties:
@@ -12509,6 +12580,53 @@ paths:
         a copy
       tags:
       - photos
+  /photos/edit/adjust/batch:
+    post:
+      consumes:
+      - application/json
+      description: Queues one job that renders the light and color adjustments onto
+        each photo, as POST /photos/edit/adjust does for one (#4205). With mode=replace
+        each edit is saved over its photo, whose original is kept for revert; a photo
+        in a format the Quark cannot save over (anything but JPEG or PNG) gets a copy
+        instead. With mode=copy every edit is a new photo beside its own. Each photo
+        is checked as POST /photos/edit/adjust checks it before anything is queued,
+        and again when the job reaches it. Its progress and outcome are on GET /jobs.
+        1 to 5000 photos.
+      parameters:
+      - description: The photos, how to save, and the adjustments
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_photos.applyPhotoAdjustmentsRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/v0_photos.applyPhotoAdjustmentsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: 'Forbidden: a photo the caller may not change'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: 'Not Found: a photo the caller cannot see'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Apply one set of adjustments, a preset's, to many photos as one job
+      tags:
+      - photos
   /photos/edit/adjust/preview:
     post:
       consumes:
@@ -13370,6 +13488,162 @@ paths:
       security:
       - BearerAuth: []
       summary: Play the video embedded in a motion photo
+      tags:
+      - photos
+  /photos/presets:
+    get:
+      description: A preset is a name and a set of light and color adjustments the
+        caller saved from the editor (#4205). They are kept in a hidden file in the
+        caller's home, so every client of the account sees the same ones and no other
+        account sees them. Oldest first.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_photos.listPhotoPresetsResponse'
+        "403":
+          description: 'Forbidden: no signed-in account'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: List the caller's photo edit presets
+      tags:
+      - photos
+    post:
+      consumes:
+      - application/json
+      description: Saves light and color adjustments, each from -1 to 1, under a name
+        of 1 to 64 characters that none of the caller's other presets has, ignoring
+        case (#4205). Adjustments that are all 0 are 400. An account keeps at most
+        200 presets.
+      parameters:
+      - description: The name and the adjustments
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_photos.createPhotoPresetRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/photopresetutil.Preset'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: 'Forbidden: no signed-in account'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "409":
+          description: Another of the caller's presets has the name
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "422":
+          description: The account already has 200 presets
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Save the editor's adjustments as a named preset
+      tags:
+      - photos
+  /photos/presets/{id}:
+    delete:
+      description: 'Removes the preset (#4205). Photos it was applied to keep their
+        edit: a saved edit is a rendered file, not a reference to the preset.'
+      parameters:
+      - description: Preset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: 'Forbidden: no signed-in account'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: The caller has no preset with that id
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete one of the caller's photo edit presets
+      tags:
+      - photos
+    patch:
+      consumes:
+      - application/json
+      description: Gives the preset a name of 1 to 64 characters that none of the
+        caller's other presets has, ignoring case (#4205). Its adjustments stay as
+        they are.
+      parameters:
+      - description: Preset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The new name
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_photos.renamePhotoPresetRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/photopresetutil.Preset'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: 'Forbidden: no signed-in account'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: The caller has no preset with that id
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "409":
+          description: Another preset has the name
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Rename one of the caller's photo edit presets
       tags:
       - photos
   /photos/private:

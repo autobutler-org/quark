@@ -602,6 +602,10 @@ class AuthService {
     _accountWatchSubscriptions.add(
       EventsService.instance.events.listen(_onAccountEvent),
     );
+    // A photo written over on the Quark drops its cached bytes here.
+    _accountWatchSubscriptions.add(
+      EventsService.instance.events.listen(PhotoDiskCache.evictChanged),
+    );
     // Subscribed before [EventsService.start], so the first open is not missed.
     _accountWatchSubscriptions.add(
       EventsService.instance.connections.listen(

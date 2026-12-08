@@ -16,6 +16,10 @@ class FileEvent {
   final String path;
   final String? newPath;
 
+  /// The serial of the drive the event happened on, empty for the internal
+  /// one.
+  final String deviceSerial;
+
   /// The event's payload, as decoded JSON: the Job for a `job_*` event.
   final Object? data;
 
@@ -23,6 +27,7 @@ class FileEvent {
     required this.kind,
     required this.path,
     this.newPath,
+    this.deviceSerial = '',
     this.data,
   });
 
@@ -30,6 +35,7 @@ class FileEvent {
     kind: json['kind'] as String? ?? '',
     path: json['path'] as String? ?? '',
     newPath: json['newPath'] as String?,
+    deviceSerial: json['deviceSerial'] as String? ?? '',
     data: json['data'],
   );
 

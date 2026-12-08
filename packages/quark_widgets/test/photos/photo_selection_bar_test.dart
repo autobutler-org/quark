@@ -82,6 +82,7 @@ void main() {
       'photo_selection_animation',
       'photo_selection_archive',
       'photo_selection_private',
+      'photo_selection_apply_preset',
       'photo_selection_remove_from_album',
       'photo_selection_delete',
     ];
@@ -106,6 +107,7 @@ void main() {
       onAnimation: () => events.add('animation'),
       onArchive: () => events.add('archive'),
       onPrivate: () => events.add('private'),
+      onApplyPreset: () => events.add('apply preset'),
       onRemoveFromAlbum: () => events.add('remove'),
       onDelete: () => events.add('delete'),
       quarkOnlyDisabledReason: reason,
@@ -116,6 +118,8 @@ void main() {
       final more = find.byKey(const ValueKey('photo_selection_more'));
       if (more.evaluate().isNotEmpty) {
         await tester.tap(more);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(ValueKey(key)));
         await tester.pumpAndSettle();
       }
       await tester.tap(find.byKey(ValueKey(key)));
@@ -145,6 +149,7 @@ void main() {
         'animation',
         'archive',
         'private',
+        'apply preset',
         'remove',
         'delete',
       ]);

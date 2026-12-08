@@ -29,6 +29,7 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/services/client_thumbnails.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/photo_backup_reporter.dart';
+import 'package:quark/services/photo_preset_service.dart';
 import 'package:quark/services/photo_visibility_service.dart';
 import 'package:quark/services/private_photo_purge.dart';
 import 'package:quark/services/upload_batch.dart';
@@ -254,6 +255,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         FilesService.saveSelectionZip,
     Future<String> Function(String relPath, {String? serial}) copyPhoto =
         FilesService.copyPhoto,
+    Future<List<PhotoPreset>> Function() listPresets =
+        PhotoPresetService.listPresets,
+    Future<int> Function(
+          PhotoPreset preset,
+          List<PresetPhoto> photos, {
+          bool asCopies,
+        })
+        applyPreset =
+        PhotoPresetService.applyPreset,
     Future<void> Function(
           String rootDir,
           String fileName, {
@@ -318,6 +328,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _saveFile = saveFile,
        _saveSelectionZip = saveSelectionZip,
        _copyPhoto = copyPhoto,
+       _listPresets = listPresets,
+       _applyPreset = applyPreset,
        _deleteFile = deleteFile,
        _deleteFiles = deleteFiles,
        _markPhotos = markPhotos,
@@ -529,6 +541,13 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   final Future<String?> Function(List<({String serial, String filePath})> paths)
   _saveSelectionZip;
   final Future<String> Function(String relPath, {String? serial}) _copyPhoto;
+  final Future<List<PhotoPreset>> Function() _listPresets;
+  final Future<int> Function(
+    PhotoPreset preset,
+    List<PresetPhoto> photos, {
+    bool asCopies,
+  })
+  _applyPreset;
   final Future<void> Function(
     String rootDir,
     String fileName, {
@@ -931,6 +950,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// actions that need a Quark cannot take (#4154).
   bool get selectionHasDevicePhoto =>
       _selectedPhotos().any((photo) => photo.relPath == null);
+
+  /// How many selected items are photos (not videos), for actions like
+  /// Apply preset that only edit still photos (#4205).
+  int get selectedPhotoCount =>
+      _selectedPhotos().where((photo) => !photo.isVideo).length;
 
   /// Whether every selected photo is a favorite, so the selection's favorite
   /// action takes them out of Favorites instead. False with nothing selected.
@@ -2299,6 +2323,28 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     reload: refresh,
   );
 
+  /// The account's photo edit presets, for Apply preset (#4205).
+  Future<List<PhotoPreset>> loadPresets() => _listPresets();
+
+  /// Queues one job that applies [preset] to every selected photo (skipping
+  /// videos), over each with its original kept or [asCopies] (#4205). The
+  /// Quark edits them in the background, so the selection ends once the job
+  /// is queued and the grid updates as each photo's change arrives.
+  Future<SelectionOutcome> applyPresetToSelected(
+    PhotoPreset preset, {
+    required bool asCopies,
+  }) => _actOnSelection((photos) async {
+    try {
+      await _applyPreset(preset, [
+        for (final photo in photos)
+          (serial: photo.serial ?? '', relPath: photo.relPath!),
+      ], asCopies: asCopies);
+      return (failed: <String>{}, error: null);
+    } catch (e) {
+      return (failed: {for (final photo in photos) photo.id}, error: e);
+    }
+  }, skipVideos: true);
+
   /// Moves every selected photo to the trash in one request per storage
   /// device, then reloads the library once (#4154).
   Future<SelectionOutcome> deleteSelected() => _actOnSelection(
@@ -2481,13 +2527,21 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     Future<({Set<String> failed, Object? error})> Function(List<_Photo> photos)
     act, {
     Future<void> Function()? reload,
+    bool skipVideos = false,
   }) async {
-    final photos = _selectedPhotos();
+    final selected = _selectedPhotos();
     if (_actingOnSelection ||
-        photos.isEmpty ||
-        photos.any((photo) => photo.relPath == null)) {
+        selected.isEmpty ||
+        selected.any((photo) => photo.relPath == null)) {
       return const SelectionOutcome();
     }
+    final photos = skipVideos
+        ? [
+            for (final photo in selected)
+              if (!photo.isVideo) photo,
+          ]
+        : selected;
+    if (photos.isEmpty) return const SelectionOutcome();
     _actingOnSelection = true;
     notifyListeners();
     try {

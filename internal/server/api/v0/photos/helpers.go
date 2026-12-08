@@ -13,6 +13,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
@@ -20,6 +21,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/photogeometryutil"
+	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
 	"github.com/autobutler-org/quark/pkg/util/photoretouchutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
@@ -43,10 +45,18 @@ var errBodyTooLarge = errors.New("request body is too large")
 
 // checkEditAccess checks that the caller may finish an edit of the photo at
 // relPath in mode, and returns their access and their view of the library,
-// or the response that refuses them. A save over the photo changes the file,
-// so it needs write on it. A copy reads the photo and writes beside it or
-// into destDir (#1904). A private photo behind a locked collection is 404.
+// or the response that refuses them. See checkEditOf for the rules.
 func checkEditAccess(c *gin.Context, deps deputil.Dependencies, serial, relPath string, mode editMode, destDir string) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
+	access, view, refused := loadEditAccess(c, deps, mode)
+	if refused != nil {
+		return access, view, refused
+	}
+	return access, view, checkEditOf(access, view, serial, relPath, mode, destDir)
+}
+
+// loadEditAccess reads the caller's access and their view of the library
+// once, for checkEditOf to check one photo or many against.
+func loadEditAccess(c *gin.Context, deps deputil.Dependencies, mode editMode) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
 	if mode != editModeReplace && mode != editModeCopy {
 		return accessutil.Access{}, visibilityutil.View{}, serverutil.BadRequest(fmt.Errorf("mode must be %s or %s", editModeReplace, editModeCopy))
 	}
@@ -54,6 +64,18 @@ func checkEditAccess(c *gin.Context, deps deputil.Dependencies, serial, relPath 
 	if err != nil {
 		return accessutil.Access{}, visibilityutil.View{}, serverutil.InternalServerError(err)
 	}
+	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
+	if err != nil {
+		return accessutil.Access{}, visibilityutil.View{}, serverutil.InternalServerError(err)
+	}
+	return access, view, nil
+}
+
+// checkEditOf answers the response that refuses an edit of the photo at
+// relPath in mode, or nil. A save over the photo changes the file, so it
+// needs write on it. A copy reads the photo and writes beside it or into
+// destDir (#1904). A private photo behind a locked collection is 404.
+func checkEditOf(access accessutil.Access, view visibilityutil.View, serial, relPath string, mode editMode, destDir string) *serverutil.Response {
 	required, writes := accessutil.Write, relPath
 	if mode == editModeCopy {
 		required = accessutil.Read
@@ -62,14 +84,13 @@ func checkEditAccess(c *gin.Context, deps deputil.Dependencies, serial, relPath 
 		}
 	}
 	check := access.Check(serial, relPath, required)
-	if !check.Readable {
-		return accessutil.Access{}, visibilityutil.View{}, serverutil.NotFound(errNoAccess)
+	if !check.Readable || !view.Servable(serial, relPath) {
+		return serverutil.NotFound(errNoAccess)
 	}
 	if !check.Allowed || !access.Check(serial, writes, accessutil.Write).Allowed {
-		return accessutil.Access{}, visibilityutil.View{}, serverutil.Forbidden(errReadOnly)
+		return serverutil.Forbidden(errReadOnly)
 	}
-	view, resp := servableView(c, deps, serial, relPath)
-	return access, view, resp
+	return nil
 }
 
 // recordCopy makes the caller the owner of a copy saved from the photo at
@@ -125,6 +146,41 @@ func photoEditError(err error) *serverutil.Response {
 	}
 }
 
+// presetOwner is the signed-in caller's username and the internal drive their
+// home is on, or the response that refuses the request. Presets belong to an
+// account, so a request without one has none.
+func presetOwner(c *gin.Context, deps deputil.Dependencies) (vfs.VFS, string, *serverutil.Response) {
+	username, ok := ctxutil.Get[string](c, "username")
+	if !ok || username == "" {
+		return nil, "", serverutil.Forbidden(errors.New("presets belong to an account"))
+	}
+	files, err := authutil.InternalFiles(deps.VFSRegistry())
+	if err != nil {
+		return nil, "", serverutil.InternalServerError(err)
+	}
+	return files, username, nil
+}
+
+// presetError maps a preset failure to its response: 400 for a bad name or
+// adjustments, 404 for a preset the caller does not have, 409 for a name
+// taken, 422 for a preset past the account's limit, and 500 otherwise, an
+// account without a home among them.
+func presetError(err error) *serverutil.Response {
+	switch {
+	case errors.Is(err, photopresetutil.ErrInvalidName), errors.Is(err, photoadjustutil.ErrInvalidAdjustments),
+		errors.Is(err, photopresetutil.ErrNoPhotos):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, photopresetutil.ErrNotFound):
+		return serverutil.NotFound(err)
+	case errors.Is(err, photopresetutil.ErrNameTaken):
+		return serverutil.Conflict(err)
+	case errors.Is(err, photopresetutil.ErrTooMany):
+		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(err)
+	default:
+		return serverutil.InternalServerError(err)
+	}
+}
+
 // servableView reads the caller's archive and private marks (#3499) and
 // answers 404, as for a photo they cannot read, when the photo is their own
 // private one and their private collection is locked. Another account's marks
@@ -145,6 +201,9 @@ func servableView(c *gin.Context, deps deputil.Dependencies, serial, relPath str
 // destination serials may differ when exporting to another drive. A failure is
 // logged: the copy is made, and the caller can still mark it.
 func carryMarks(c *gin.Context, deps deputil.Dependencies, view visibilityutil.View, fromSerial, from, toSerial, to string) {
+	if deps.Database() == nil {
+		return
+	}
 	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
 	userID := principal.UserID
 	for state, marked := range map[string]bool{

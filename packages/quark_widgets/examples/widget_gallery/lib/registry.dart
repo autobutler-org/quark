@@ -2165,6 +2165,7 @@ final List<GalleryEntry> registry = [
           onAnimation: () => log('PhotoSelectionBar.onAnimation'),
           onArchive: () => log('PhotoSelectionBar.onArchive'),
           onPrivate: () => log('PhotoSelectionBar.onPrivate'),
+          onApplyPreset: () => log('PhotoSelectionBar.onApplyPreset'),
           onDelete: () => log('PhotoSelectionBar.onDelete'),
         ),
         const SizedBox(height: 16),
@@ -2284,6 +2285,127 @@ final List<GalleryEntry> registry = [
             log('PhotoAdjustControls.onChanged(${value.toJson()})');
             setState(() => adjustments = value);
           },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'PhotoEditHistoryBar',
+    group: 'Photos',
+    build: (context, log) {
+      var showing = false;
+      return StatefulBuilder(
+        builder: (context, setState) => PhotoEditHistoryBar(
+          onUndo: () => log('PhotoEditHistoryBar.onUndo'),
+          // Nothing undone yet: Redo is off.
+          onRedo: null,
+          showingOriginal: showing,
+          onShowOriginalChanged: (value) {
+            log('PhotoEditHistoryBar.onShowOriginalChanged($value)');
+            setState(() => showing = value);
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'PhotoEditHistoryList',
+    group: 'Photos',
+    build: (context, log) {
+      var current = 2;
+      return StatefulBuilder(
+        builder: (context, setState) => PhotoEditHistoryList(
+          steps: const ['Start', 'Shadows +30', 'Preset Warm', 'Tint -5'],
+          currentIndex: current,
+          onSelect: (index) {
+            log('PhotoEditHistoryList.onSelect($index)');
+            setState(() => current = index);
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'PhotoPresetList',
+    group: 'Photos',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PhotoPresetList(
+          presets: _galleryPresets,
+          onSave: () => log('PhotoPresetList.onSave'),
+          onApply: (p) => log('PhotoPresetList.onApply(${p.name})'),
+          onRename: (p) => log('PhotoPresetList.onRename(${p.name})'),
+          onDelete: (p) => log('PhotoPresetList.onDelete(${p.name})'),
+        ),
+        // None saved yet, and nothing set to save.
+        PhotoPresetList(
+          presets: const [],
+          onSave: null,
+          onApply: (_) {},
+          onRename: (_) {},
+          onDelete: (_) {},
+        ),
+        // Still loading.
+        PhotoPresetList(
+          presets: const [],
+          isLoading: true,
+          onSave: null,
+          onApply: (_) {},
+          onRename: (_) {},
+          onDelete: (_) {},
+        ),
+        // Failed to load.
+        PhotoPresetList(
+          presets: const [],
+          error: "Couldn't load your presets.",
+          onSave: null,
+          onApply: (_) {},
+          onRename: (_) {},
+          onDelete: (_) {},
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoEditShortcuts',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      height: 120,
+      child: PhotoEditShortcuts(
+        onUndo: () => log('PhotoEditShortcuts.onUndo'),
+        onRedo: () => log('PhotoEditShortcuts.onRedo'),
+        onToggleOriginal: () => log('PhotoEditShortcuts.onToggleOriginal'),
+        child: const Center(
+          child: Text(r'Press Ctrl+Z, Ctrl+Shift+Z or \ here'),
+        ),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoApplyPresetPicker',
+    group: 'Photos',
+    build: (context, log) {
+      String? chosen;
+      var asCopies = false;
+      return StatefulBuilder(
+        builder: (context, setState) => PhotoApplyPresetPicker(
+          photoCount: 12,
+          presets: _galleryPresets,
+          selectedId: chosen,
+          asCopies: asCopies,
+          onSelected: (id) {
+            log('PhotoApplyPresetPicker.onSelected($id)');
+            setState(() => chosen = id);
+          },
+          onAsCopiesChanged: (value) {
+            log('PhotoApplyPresetPicker.onAsCopiesChanged($value)');
+            setState(() => asCopies = value);
+          },
+          onCancel: () => log('PhotoApplyPresetPicker.onCancel'),
+          onApply: chosen == null
+              ? null
+              : () => log('PhotoApplyPresetPicker.onApply($chosen, $asCopies)'),
         ),
       );
     },
@@ -6302,3 +6424,20 @@ final Uint8List _gallerySlide = Uint8List.fromList(const [
   0x55, 0x4D, 0x65, 0x42, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
   0xAE, 0x42, 0x60, 0x82,
 ]);
+
+/// Two presets for the editor's preset gallery entries.
+final _galleryPresets = [
+  PhotoPreset(
+    id: 'warm',
+    name: 'Warm',
+    adjustments: const PhotoAdjustments().withValue(PhotoAdjustment.tint, 0.2),
+  ),
+  PhotoPreset(
+    id: 'lift',
+    name: 'Lift the shadows',
+    adjustments: const PhotoAdjustments().withValue(
+      PhotoAdjustment.shadows,
+      0.4,
+    ),
+  ),
+];

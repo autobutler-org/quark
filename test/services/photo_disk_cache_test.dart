@@ -4,7 +4,9 @@ import 'dart:typed_data';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/photo_disk_store.dart';
@@ -95,6 +97,7 @@ void main() {
   });
 
   tearDown(() async {
+    PhotoBytesCache.instance.clear();
     await quit();
     await index.delete(recursive: true);
   });
@@ -167,6 +170,91 @@ void main() {
     await FilesService.rotatePhoto('photos/beach.jpg', rotationQuarters: 1);
 
     expect(await PhotoDiskCache.sizeInBytes(), 0);
+  });
+
+  test('evict drops both in-memory bytes and disk stores', () async {
+    answerWith((_) => http.Response.bytes(photo, 200));
+    await FilesService.downloadFileBytes('photos/beach.jpg', serial: 'sd1');
+    await PhotoPreviewService.downloadPreviewBytes(
+      'photos/beach.jpg',
+      serial: 'sd1',
+    );
+    await PhotoDiskCache.keep(
+      'photos/beach.jpg',
+      serial: 'sd1',
+      rendition: KeptRendition.original,
+      download: () async => photo,
+    );
+    final origKey = PhotoBytesCache.key('photos/beach.jpg', 'sd1');
+    final previewKey = PhotoBytesCache.previewKey('photos/beach.jpg', 'sd1');
+    PhotoBytesCache.instance
+      ..put(origKey, photo)
+      ..put(previewKey, photo);
+
+    await PhotoDiskCache.evict('photos/beach.jpg', serial: 'sd1');
+
+    expect(PhotoBytesCache.instance.get(origKey), isNull);
+    expect(PhotoBytesCache.instance.get(previewKey), isNull);
+    expect(await PhotoDiskCache.sizeInBytes(), 0);
+    expect(
+      await PhotoDiskCache.keptLength(
+        'photos/beach.jpg',
+        serial: 'sd1',
+        rendition: KeptRendition.original,
+      ),
+      isNull,
+    );
+  });
+
+  test('evictChanged drops in-memory bytes and disk stores on upload, even '
+      'when disk stores are null', () async {
+    answerWith((_) => http.Response.bytes(photo, 200));
+    await FilesService.downloadFileBytes('photos/beach.jpg', serial: 'sd1');
+    final origKey = PhotoBytesCache.key('photos/beach.jpg', 'sd1');
+    final previewKey = PhotoBytesCache.previewKey('photos/beach.jpg', 'sd1');
+    PhotoBytesCache.instance
+      ..put(origKey, photo)
+      ..put(previewKey, photo);
+
+    // Non-upload events leave caches untouched.
+    await PhotoDiskCache.evictChanged(
+      const FileEvent(
+        kind: 'delete',
+        path: 'photos/beach.jpg',
+        deviceSerial: 'sd1',
+      ),
+    );
+    expect(PhotoBytesCache.instance.get(origKey), photo);
+    expect(await PhotoDiskCache.sizeInBytes(), photo.length);
+
+    // Upload event evicts both memory and disk.
+    await PhotoDiskCache.evictChanged(
+      const FileEvent(
+        kind: 'upload',
+        path: 'photos/beach.jpg',
+        deviceSerial: 'sd1',
+      ),
+    );
+    expect(PhotoBytesCache.instance.get(origKey), isNull);
+    expect(PhotoBytesCache.instance.get(previewKey), isNull);
+    expect(await PhotoDiskCache.sizeInBytes(), 0);
+
+    // Web mode (null disk stores): evictChanged still evicts PhotoBytesCache.
+    PhotoDiskCache.previews = Future.value(null);
+    PhotoDiskCache.originals = Future.value(null);
+    PhotoDiskCache.keptPreviews = Future.value(null);
+    PhotoDiskCache.keptOriginals = Future.value(null);
+    final webOrigKey = PhotoBytesCache.key('photos/web.jpg', null);
+    final webPreviewKey = PhotoBytesCache.previewKey('photos/web.jpg', null);
+    PhotoBytesCache.instance
+      ..put(webOrigKey, photo)
+      ..put(webPreviewKey, photo);
+
+    await PhotoDiskCache.evictChanged(
+      const FileEvent(kind: 'upload', path: 'photos/web.jpg'),
+    );
+    expect(PhotoBytesCache.instance.get(webOrigKey), isNull);
+    expect(PhotoBytesCache.instance.get(webPreviewKey), isNull);
   });
 
   test('clear empties both stores', () async {

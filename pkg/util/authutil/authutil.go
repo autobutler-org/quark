@@ -26,6 +26,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"strings"
 	"time"
 
@@ -257,6 +258,13 @@ type DenyRequestParams struct {
 
 // DenyRequestResult is empty; a denial has nothing to report.
 type DenyRequestResult struct{}
+
+// HomeRelPath is where an account's home sits: users/<username>, the path its
+// owner grant is written on. ListAccountsMissingHome spells the same path in
+// SQL, so the two have to agree.
+func HomeRelPath(username string) string {
+	return path.Join(UsersDirName, username)
+}
 
 // InternalFiles returns the internal drive's files namespace from registry,
 // where every home and group folder lives (accessutil.IsHomeRoot,
@@ -1047,7 +1055,7 @@ func RepairHomes(ctx context.Context, params RepairHomesParams) (RepairHomesResu
 		}
 		// The repair ends with the directory there, so one that already exists
 		// is adopted rather than refused.
-		if _, err := MakeFolder(ctx, params.Files, homeRelPath(account.Username)); err != nil {
+		if _, err := MakeFolder(ctx, params.Files, HomeRelPath(account.Username)); err != nil {
 			return result, fmt.Errorf("create the home of %q: %w", account.Username, err)
 		}
 		if err := grantHome(ctx, params.Database.Queries, account.Username, account.ID); err != nil {

@@ -7835,6 +7835,52 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
+    path: '/api/v0/photos/edit/adjust/batch',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Apply one set of adjustments, a preset\'s, to many photos as one job',
+    description: 'Queues one job that renders the light and color adjustments onto each photo, as POST /photos/edit/adjust does for one (#4205). With mode=replace each edit is saved over its photo, whose original is kept for revert; a photo in a format the Quark cannot save over (anything but JPEG or PNG) gets a copy instead. With mode=copy every edit is a new photo beside its own. Each photo is checked as POST /photos/edit/adjust checks it before anything is queued, and again when the job reaches it. Its progress and outcome are on GET /jobs. 1 to 5000 photos.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The photos, how to save, and the adjustments',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["mode","photos"],"properties":{"adjustments":{"type":"object","properties":{"blacks":{"description":"Blacks moves the black end of the tones, lifting black above 0.","type":"number"},"highlights":{"description":"Highlights brightens (above 0) or recovers (below 0) the bright tones,\\nmost strongly at two-thirds luminance.","type":"number"},"localContrast":{"description":"LocalContrast brightens the parts of the photo whose surroundings are\\ndark and holds back those whose surroundings are bright, above 0, and\\nthe reverse below 0.","type":"number"},"shadows":{"description":"Shadows lifts (above 0) or deepens (below 0) the dark tones, most\\nstrongly at one-third luminance.","type":"number"},"tint":{"description":"Tint shifts colors toward magenta above 0 and green below 0.","type":"number"},"vibrance":{"description":"Vibrance raises the saturation of muted colors more than of saturated\\nones, above 0, and lowers it below 0.","type":"number"},"whites":{"description":"Whites moves the white end of the tones, toward clipping above 0.","type":"number"}}},"mode":{"description":"Mode is replace, over each photo with its original kept, or copy.","enum":["replace","copy"],"allOf":[{"type":"string","enum":["replace","copy"],"x-enum-varnames":["editModeReplace","editModeCopy"]}]},"photos":{"type":"array","items":{"type":"object","properties":{"relPath":{"type":"string"},"serial":{"description":"Serial is the photo\'s drive, empty for the internal one.","type":"string"}}}},"presetName":{"description":"PresetName names the job in the jobs list.","type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'Accepted',
+        schema: '{"type":"object","properties":{"jobId":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden: a photo the caller may not change',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found: a photo the caller cannot see',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoPresetService.applyPreset'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
     path: '/api/v0/photos/edit/adjust/preview',
     inSwagger: true,
     tags: ['photos'],
@@ -8734,6 +8780,181 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['FilesService.constructMotionVideoUrl'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/photos/presets',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'List the caller\'s photo edit presets',
+    description: 'A preset is a name and a set of light and color adjustments the caller saved from the editor (#4205). They are kept in a hidden file in the caller\'s home, so every client of the account sees the same ones and no other account sees them. Oldest first.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"presets":{"type":"array","items":{"type":"object","properties":{"adjustments":{"description":"Adjustments are the slider values it applies.","allOf":[{"type":"object","properties":{"blacks":{"description":"Blacks moves the black end of the tones, lifting black above 0.","type":"number"},"highlights":{"description":"Highlights brightens (above 0) or recovers (below 0) the bright tones,\\nmost strongly at two-thirds luminance.","type":"number"},"localContrast":{"description":"LocalContrast brightens the parts of the photo whose surroundings are\\ndark and holds back those whose surroundings are bright, above 0, and\\nthe reverse below 0.","type":"number"},"shadows":{"description":"Shadows lifts (above 0) or deepens (below 0) the dark tones, most\\nstrongly at one-third luminance.","type":"number"},"tint":{"description":"Tint shifts colors toward magenta above 0 and green below 0.","type":"number"},"vibrance":{"description":"Vibrance raises the saturation of muted colors more than of saturated\\nones, above 0, and lowers it below 0.","type":"number"},"whites":{"description":"Whites moves the white end of the tones, toward clipping above 0.","type":"number"}}}]},"id":{"description":"ID names the preset in the API. It never changes.","type":"string"},"name":{"description":"Name is what the person called it.","type":"string"}}}}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden: no signed-in account',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoPresetService.listPresets'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/presets',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Save the editor\'s adjustments as a named preset',
+    description: 'Saves light and color adjustments, each from -1 to 1, under a name of 1 to 64 characters that none of the caller\'s other presets has, ignoring case (#4205). Adjustments that are all 0 are 400. An account keeps at most 200 presets.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The name and the adjustments',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["name"],"properties":{"adjustments":{"type":"object","properties":{"blacks":{"description":"Blacks moves the black end of the tones, lifting black above 0.","type":"number"},"highlights":{"description":"Highlights brightens (above 0) or recovers (below 0) the bright tones,\\nmost strongly at two-thirds luminance.","type":"number"},"localContrast":{"description":"LocalContrast brightens the parts of the photo whose surroundings are\\ndark and holds back those whose surroundings are bright, above 0, and\\nthe reverse below 0.","type":"number"},"shadows":{"description":"Shadows lifts (above 0) or deepens (below 0) the dark tones, most\\nstrongly at one-third luminance.","type":"number"},"tint":{"description":"Tint shifts colors toward magenta above 0 and green below 0.","type":"number"},"vibrance":{"description":"Vibrance raises the saturation of muted colors more than of saturated\\nones, above 0, and lowers it below 0.","type":"number"},"whites":{"description":"Whites moves the white end of the tones, toward clipping above 0.","type":"number"}}},"name":{"type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"type":"object","properties":{"adjustments":{"description":"Adjustments are the slider values it applies.","allOf":[{"type":"object","properties":{"blacks":{"description":"Blacks moves the black end of the tones, lifting black above 0.","type":"number"},"highlights":{"description":"Highlights brightens (above 0) or recovers (below 0) the bright tones,\\nmost strongly at two-thirds luminance.","type":"number"},"localContrast":{"description":"LocalContrast brightens the parts of the photo whose surroundings are\\ndark and holds back those whose surroundings are bright, above 0, and\\nthe reverse below 0.","type":"number"},"shadows":{"description":"Shadows lifts (above 0) or deepens (below 0) the dark tones, most\\nstrongly at one-third luminance.","type":"number"},"tint":{"description":"Tint shifts colors toward magenta above 0 and green below 0.","type":"number"},"vibrance":{"description":"Vibrance raises the saturation of muted colors more than of saturated\\nones, above 0, and lowers it below 0.","type":"number"},"whites":{"description":"Whites moves the white end of the tones, toward clipping above 0.","type":"number"}}}]},"id":{"description":"ID names the preset in the API. It never changes.","type":"string"},"name":{"description":"Name is what the person called it.","type":"string"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden: no signed-in account',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Another of the caller\'s presets has the name',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'The account already has 200 presets',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoPresetService.createPreset'],
+  ),
+  ApiEndpoint(
+    method: 'PATCH',
+    path: '/api/v0/photos/presets/{id}',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Rename one of the caller\'s photo edit presets',
+    description: 'Gives the preset a name of 1 to 64 characters that none of the caller\'s other presets has, ignoring case (#4205). Its adjustments stay as they are.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Preset ID',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The new name',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"adjustments":{"description":"Adjustments are the slider values it applies.","allOf":[{"type":"object","properties":{"blacks":{"description":"Blacks moves the black end of the tones, lifting black above 0.","type":"number"},"highlights":{"description":"Highlights brightens (above 0) or recovers (below 0) the bright tones,\\nmost strongly at two-thirds luminance.","type":"number"},"localContrast":{"description":"LocalContrast brightens the parts of the photo whose surroundings are\\ndark and holds back those whose surroundings are bright, above 0, and\\nthe reverse below 0.","type":"number"},"shadows":{"description":"Shadows lifts (above 0) or deepens (below 0) the dark tones, most\\nstrongly at one-third luminance.","type":"number"},"tint":{"description":"Tint shifts colors toward magenta above 0 and green below 0.","type":"number"},"vibrance":{"description":"Vibrance raises the saturation of muted colors more than of saturated\\nones, above 0, and lowers it below 0.","type":"number"},"whites":{"description":"Whites moves the white end of the tones, toward clipping above 0.","type":"number"}}}]},"id":{"description":"ID names the preset in the API. It never changes.","type":"string"},"name":{"description":"Name is what the person called it.","type":"string"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden: no signed-in account',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'The caller has no preset with that id',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Another preset has the name',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoPresetService.renamePreset'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/photos/presets/{id}',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Delete one of the caller\'s photo edit presets',
+    description: 'Removes the preset (#4205). Photos it was applied to keep their edit: a saved edit is a rendered file, not a reference to the preset.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Preset ID',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden: no signed-in account',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'The caller has no preset with that id',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['PhotoPresetService.deletePreset'],
   ),
   ApiEndpoint(
     method: 'GET',

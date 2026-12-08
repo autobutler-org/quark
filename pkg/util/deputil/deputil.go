@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
+	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/remoteutil"
@@ -70,6 +71,8 @@ type Dependencies interface {
 	FileVersions() *fileversionutil.Store
 	// PhotoEdits keeps each edited photo's original beside it (#4163).
 	PhotoEdits() *photoeditutil.Store
+	// PhotoPresets keeps each account's photo edit presets (#4205).
+	PhotoPresets() *photopresetutil.Store
 	HostnameSystem() hostnameutil.System
 	IOSemaphore() *iosemutil.Semaphore
 	JobQueue() *jobutil.Queue
@@ -101,6 +104,7 @@ type Dependencies interface {
 	WithFileIndex(idx *indexutil.FileIndex) Dependencies
 	WithFileVersions(store *fileversionutil.Store) Dependencies
 	WithPhotoEdits(store *photoeditutil.Store) Dependencies
+	WithPhotoPresets(store *photopresetutil.Store) Dependencies
 	WithHostnameSystem(system hostnameutil.System) Dependencies
 	WithIOSemaphore(sem *iosemutil.Semaphore) Dependencies
 	WithJobQueue(q *jobutil.Queue) Dependencies
@@ -145,6 +149,7 @@ func NewDependencies() Dependencies {
 		// startup calls its Watch (#1173).
 		fileVersions: fileversionutil.NewStore(fileversionutil.NewStoreParams{}),
 		photoEdits:   photoeditutil.NewStore(),
+		photoPresets: photopresetutil.NewStore(),
 		// authRateLimiter protects auth endpoints (login, setup, recover) from
 		// brute-force attacks. Shared across all requests — 5 req/s per IP, burst 10.
 		authRateLimiter: ratelimitutil.New(),

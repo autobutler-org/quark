@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -117,13 +116,6 @@ func statusError(status string) error {
 // devices are mounted.
 const mountsDirName = "mounts"
 
-// homeRelPath is where an account's home sits: users/<username>, the path its
-// owner grant is written on. ListAccountsMissingHome spells the same path in
-// SQL, so the two have to agree.
-func homeRelPath(username string) string {
-	return path.Join(UsersDirName, username)
-}
-
 // grantHome makes an account the owner of its home.
 //
 // Written straight to the table rather than through accessutil: that grants on
@@ -131,7 +123,7 @@ func homeRelPath(username string) string {
 // neither of which needs a row.
 func grantHome(ctx context.Context, queries db.Querier, username string, userID int64) error {
 	if err := queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-		RelPath: homeRelPath(username),
+		RelPath: HomeRelPath(username),
 		UserID:  sql.NullInt64{Int64: userID, Valid: true},
 		Level:   "owner",
 	}); err != nil {
@@ -156,7 +148,7 @@ func grantHome(ctx context.Context, queries db.Querier, username string, userID 
 func createHome(ctx context.Context, queries db.Querier, files vfs.VFS, username string, userID int64) (relPath, madeDir string, err error) {
 	// The username is validated, so it is one path segment and cannot climb
 	// out of the files root.
-	home := homeRelPath(username)
+	home := HomeRelPath(username)
 	made, err := MakeFolder(ctx, files, home)
 	if err != nil {
 		return "", "", fmt.Errorf("create the home of %q: %w", username, err)
