@@ -6,8 +6,9 @@ does not keep an edit as instructions to apply at view time, so every client, `/
 edit without knowing one was made. `pkg/util/photoeditutil` holds the logic, and `internal/server/api/v0/photos/`
 serves it.
 
-No editing tool ships yet. This page describes what each one calls when the person is done, and the viewer's
-**Revert to original** and **Download original**, which work on any photo an edit was saved over.
+This page describes what each editing tool calls when the person is done, the viewer's **Revert to original** and
+**Download original**, which work on any photo an edit was saved over, and the light and color adjustments
+(#4204), the first tool, which the Quark renders.
 
 ## What is stored, and where
 
@@ -42,6 +43,51 @@ tool renders on the client or on the Quark is that tool's choice: a renderer on 
   `IMG_1.heic`. A mismatch is `422`, which a client answers by offering Save as copy.
 - **Save as copy** keeps the photo's extension when the content is in that format and takes the content's own
   otherwise, so a JPEG rendered from a HEIC lands as `IMG_1 (edited).jpg`.
+
+## Rendering on the Quark
+
+`pkg/util/photorenderutil` is the pipeline a tool that renders on the Quark finishes through. It decodes the photo
+once, through `photoutil.DecodeImage` and its decode budget, and shows it to the tool upright by its EXIF
+orientation. The tool draws its output a band of rows at a time, and the pipeline encodes each band as it comes and
+streams the result into `photoeditutil`'s Save or Save as copy, so the result is never held whole beside the
+decoded photo. A JPEG stays a JPEG in its stored frame and keeps its EXIF (without the embedded thumbnail and maker
+note, which would show the photo before the edit), its color profile, JFIF and comments; a PNG stays a PNG;
+anything else is written as a JPEG, so it can only be saved as a copy.
+
+## Light and color (#4204)
+
+`pkg/util/photoadjustutil` applies seven sliders, each a number from -1 to 1 that the person sets, 0 leaving the
+photo alone: highlights, shadows, whites, blacks, local contrast, vibrance and tint. There are no automatic values.
+`POST /photos/edit/adjust/preview` draws the editor's preview, a JPEG no larger than 1280 pixels on its long side
+by default; `POST /photos/edit/adjust` renders the photo at full size and saves it. Both run the code below, so the
+preview is what Save writes. Each takes an IO semaphore decode slot, since each decodes the whole photo.
+
+Each channel is sRGB-encoded, from 0 to 1, and transparent pixels pass through. The luminance L is
+0.2126 R + 0.7152 G + 0.0722 B. For each pixel, in this order:
+
+1. **Tint** scales red and blue by 1 + 0.1 × tint and green by 1 − 0.1 × tint.
+2. **Tone curve.** L moves to T(L), the clamp to 0 to 1 of
+   L + blacks × 0.15 (1 − L)³ + shadows × 0.945 L (1 − L)² + highlights × 0.945 L² (1 − L) + whites × 0.15 L³,
+   made to never fall as L rises. Shadows and highlights move the tone by at most 0.14, at one-third and
+   two-thirds luminance; blacks and whites move the ends by 0.15. The curve is tabulated at 1025 points and read
+   with linear interpolation.
+3. **Local contrast** adds 0.4 × localContrast × (0.5 − M) × 4 T (1 − T), clamped to 0 to 1. M is the
+   luminance of the pixel's surroundings: the photo's upright luminance averaged onto a grid 128 cells on its long
+   side, blurred by three box blurs of radius 5 cells each way (about 5% of the photo's long side), and read
+   bilinearly at the pixel's center. The mask is built from the full photo for the preview too.
+4. The color is scaled by the new luminance over L, which keeps its hue, and each channel is clamped to 0 to 1. A
+   black pixel becomes the gray of its new luminance.
+5. **Vibrance** moves each channel away from the luminance Y of the result by a factor of
+   1 + vibrance × (1 − S), S being its largest channel minus its smallest, and clamps it.
+
+A preview pixel is the average of the photo pixels it covers, adjusted, so it differs from the full render
+averaged down only where the adjustment bends sharply inside one preview pixel.
+`pkg/util/photoadjustutil/testdata/vectors.json` holds test vectors: a uniform photo, its settings and the color
+it must become within 1 of 255, worked out from the formula above by a separate implementation. The tests run each
+through the save and the preview, and compare a scaled-down preview of a varied photo with its full render.
+
+A 50 MP JPEG save peaked at 143 MiB of heap above what the process held before it (the decoded photo is most of
+it), measured by `TestSaveHeapAt50MP` with `QUARK_HEAP_TEST=1`.
 
 ## Order of writes
 

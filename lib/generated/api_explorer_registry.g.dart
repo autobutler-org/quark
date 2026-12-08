@@ -7404,6 +7404,133 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
+    path: '/api/v0/photos/edit/adjust',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Adjust a photo\'s light and color, and save it over the photo or as a copy',
+    description: 'The Quark renders highlights, shadows, whites, blacks, local contrast, vibrance and tint, each from -1 to 1, from the photo itself at full size, a band of rows at a time, by the formula POST /photos/edit/adjust/preview draws with. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG. Adjustments that are all 0 are 400.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The photo, how to save, and the adjustments',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["mode","relPath"],"properties":{"adjustments":{"type":"object","properties":{"blacks":{"description":"Blacks moves the black end of the tones, lifting black above 0.","type":"number"},"highlights":{"description":"Highlights brightens (above 0) or recovers (below 0) the bright tones,\\nmost strongly at two-thirds luminance.","type":"number"},"localContrast":{"description":"LocalContrast brightens the parts of the photo whose surroundings are\\ndark and holds back those whose surroundings are bright, above 0, and\\nthe reverse below 0.","type":"number"},"shadows":{"description":"Shadows lifts (above 0) or deepens (below 0) the dark tones, most\\nstrongly at one-third luminance.","type":"number"},"tint":{"description":"Tint shifts colors toward magenta above 0 and green below 0.","type":"number"},"vibrance":{"description":"Vibrance raises the saturation of muted colors more than of saturated\\nones, above 0, and lowers it below 0.","type":"number"},"whites":{"description":"Whites moves the white end of the tones, toward clipping above 0.","type":"number"}}},"destDir":{"description":"DestDir is, with mode copy, the folder the copy goes to.","type":"string"},"mode":{"description":"Mode is replace or copy, as for POST /photos/edit.","enum":["replace","copy"],"allOf":[{"type":"string","enum":["replace","copy"],"x-enum-varnames":["editModeReplace","editModeCopy"]}]},"relPath":{"type":"string"},"serial":{"type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"relPath":{"description":"RelPath is the file that holds the edit: the photo itself after a save\\nover it, or the new copy.","type":"string"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'No free name for the copy',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'The photo is too large to edit',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '415',
+        description: 'The Quark cannot edit photos in this format',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'The Quark cannot save over this format; save it as a copy',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Server busy, retry',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.savePhotoAdjustments'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/edit/adjust/preview',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Draw a small copy of a photo with light and color adjustments',
+    description: 'The editor\'s preview: the photo, upright, no larger than maxSide on its long side, with the adjustments applied by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the photo as it is. Needs read access on the photo.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The photo, the preview\'s size, and the adjustments',
+      ),
+    ],
+    requestSchema: '{"type":"object","required":["relPath"],"properties":{"adjustments":{"type":"object","properties":{"blacks":{"description":"Blacks moves the black end of the tones, lifting black above 0.","type":"number"},"highlights":{"description":"Highlights brightens (above 0) or recovers (below 0) the bright tones,\\nmost strongly at two-thirds luminance.","type":"number"},"localContrast":{"description":"LocalContrast brightens the parts of the photo whose surroundings are\\ndark and holds back those whose surroundings are bright, above 0, and\\nthe reverse below 0.","type":"number"},"shadows":{"description":"Shadows lifts (above 0) or deepens (below 0) the dark tones, most\\nstrongly at one-third luminance.","type":"number"},"tint":{"description":"Tint shifts colors toward magenta above 0 and green below 0.","type":"number"},"vibrance":{"description":"Vibrance raises the saturation of muted colors more than of saturated\\nones, above 0, and lowers it below 0.","type":"number"},"whites":{"description":"Whites moves the white end of the tones, toward clipping above 0.","type":"number"}}},"maxSide":{"description":"MaxSide is the preview\'s long side at most, in pixels. 0 is 1280; it\\nis held to 2048.","type":"integer","maximum":2048,"minimum":0},"relPath":{"type":"string"},"serial":{"type":"string"}}}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'The preview',
+        schema: '{"type":"file"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'The photo is too large to edit',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '415',
+        description: 'The Quark cannot edit photos in this format',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Server busy, retry',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.previewPhotoAdjustments'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
     path: '/api/v0/photos/edit/revert',
     inSwagger: true,
     tags: ['photos'],

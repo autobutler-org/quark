@@ -1,0 +1,396 @@
+package photoadjustutil
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"math"
+	"os"
+	"runtime"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
+	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+)
+
+// vectorFile is testdata/vectors.json: uniform photos, their adjustments,
+// and the color each must come out as, worked out from the written formula
+// by an implementation that is not this one.
+type vectorFile struct {
+	Tolerance int `json:"tolerance"`
+	Vectors   []struct {
+		Name        string      `json:"name"`
+		Input       [3]uint8    `json:"input"`
+		Adjustments Adjustments `json:"adjustments"`
+		Expect      [3]uint8    `json:"expect"`
+	} `json:"vectors"`
+}
+
+func loadVectors(t *testing.T) vectorFile {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vf vectorFile
+	if err := json.Unmarshal(raw, &vf); err != nil {
+		t.Fatal(err)
+	}
+	return vf
+}
+
+func uniform(w, h int, c [3]uint8) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = c[0], c[1], c[2], 255
+	}
+	return img
+}
+
+func encodePNG(t *testing.T, img image.Image) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func decodePhoto(t *testing.T, data []byte, name string) *photorenderutil.Photo {
+	t.Helper()
+	p, err := photorenderutil.Decode(bytes.NewReader(data), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func render(out photorenderutil.Output) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, out.Width, out.Height))
+	out.Renderer.Render(img)
+	return img
+}
+
+func near(a, b uint8, tol int) bool {
+	d := int(a) - int(b)
+	return d >= -tol && d <= tol
+}
+
+func checkUniform(t *testing.T, path string, img image.Image, want [3]uint8, tol int) {
+	t.Helper()
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA)
+			if !near(c.R, want[0], tol) || !near(c.G, want[1], tol) || !near(c.B, want[2], tol) {
+				t.Fatalf("%s: pixel (%d, %d) = %d,%d,%d, want %v ±%d", path, x, y, c.R, c.G, c.B, want, tol)
+			}
+		}
+	}
+}
+
+func newFS(t *testing.T) *vfs.LocalVFS {
+	t.Helper()
+	fsys, err := vfs.NewLocalVFS(t.TempDir(), "files")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fsys
+}
+
+func readAll(t *testing.T, fsys vfs.VFS, p string) []byte {
+	t.Helper()
+	f, err := fsys.Open(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// TestVectorsOnPreviewAndSave runs every vector through both paths: the
+// save, written to disk and read back, and the preview, at full size and
+// scaled down.
+func TestVectorsOnPreviewAndSave(t *testing.T) {
+	vf := loadVectors(t)
+	if len(vf.Vectors) == 0 {
+		t.Fatal("no vectors")
+	}
+	ctx := context.Background()
+	for _, v := range vf.Vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			src := encodePNG(t, uniform(12, 8, v.Input))
+			fsys := newFS(t)
+			if err := fsys.Write(ctx, "a.png", bytes.NewReader(src), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			res, err := Save(SaveParams{
+				Ctx: ctx, FS: fsys, Store: photoeditutil.NewStore(), Path: "a.png",
+				AsCopy: true, Adjustments: v.Adjustments,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := png.Decode(bytes.NewReader(readAll(t, fsys, res.Path)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkUniform(t, "save", saved, v.Expect, vf.Tolerance)
+
+			p := decodePhoto(t, src, "a.png")
+			for _, side := range []int{12, 3} {
+				checkUniform(t, "preview", render(preparePreview(p, v.Adjustments, side)), v.Expect, vf.Tolerance)
+			}
+		})
+	}
+}
+
+// scene is a photo with dark and bright regions and color, for comparing
+// the preview with the save away from uniform color.
+func scene(w, h int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			base := 40.0
+			if x > w/2 {
+				base = 200
+			}
+			wave := 30 * math.Sin(float64(x)/7) * math.Cos(float64(y)/5)
+			img.SetRGBA(x, y, color.RGBA{
+				R: uint8(min(max(base+wave, 0), 255)),
+				G: uint8(min(max(base*0.8+float64(y*60/h), 0), 255)),
+				B: uint8(min(max(base*0.6+float64(x*50/w), 0), 255)),
+				A: 255,
+			})
+		}
+	}
+	return img
+}
+
+// TestPreviewShowsWhatTheSaveWrites compares a scaled-down preview with the
+// full render scaled down the same way. The preview adjusts averaged
+// pixels, and the save averages adjusted ones, so they differ only where
+// the adjustment bends sharply inside one preview pixel.
+func TestPreviewShowsWhatTheSaveWrites(t *testing.T) {
+	adj := Adjustments{Highlights: -0.5, Shadows: 0.7, Whites: 0.3, Blacks: -0.4, LocalContrast: 0.8, Vibrance: 0.5, Tint: -0.2}
+	const w, h, side = 400, 300, 100
+	p := decodePhoto(t, encodePNG(t, scene(w, h)), "a.png")
+	full := render(prepareFull(p, adj))
+	preview := render(preparePreview(p, adj, side))
+	if preview.Bounds().Dx() != side || preview.Bounds().Dy() != 75 {
+		t.Fatalf("preview is %v, want 100 × 75", preview.Bounds())
+	}
+	var sum, worst float64
+	n := 0
+	for y := range 75 {
+		for x := range side {
+			var acc [3]float64
+			for yy := y * 4; yy < y*4+4; yy++ {
+				for xx := x * 4; xx < x*4+4; xx++ {
+					c := full.RGBAAt(xx, yy)
+					acc[0], acc[1], acc[2] = acc[0]+float64(c.R), acc[1]+float64(c.G), acc[2]+float64(c.B)
+				}
+			}
+			c := preview.RGBAAt(x, y)
+			for i, got := range []uint8{c.R, c.G, c.B} {
+				d := math.Abs(float64(got) - acc[i]/16)
+				sum += d
+				worst = max(worst, d)
+				n++
+			}
+		}
+	}
+	if mean := sum / float64(n); mean > 1.5 || worst > 12 {
+		t.Fatalf("preview differs from the save by %.2f on average, %.0f at worst", mean, worst)
+	}
+}
+
+// TestLocalContrastFollowsTheSurroundings: the same gray brightens on the
+// dark side of a photo and darkens on the bright side.
+func TestLocalContrastFollowsTheSurroundings(t *testing.T) {
+	const w, h = 512, 128
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			v := uint8(20)
+			if x >= w/2 {
+				v = 235
+			}
+			if x%64 == 32 {
+				v = 128
+			}
+			img.SetRGBA(x, y, color.RGBA{R: v, G: v, B: v, A: 255})
+		}
+	}
+	p := decodePhoto(t, encodePNG(t, img), "a.png")
+	out := render(prepareFull(p, Adjustments{LocalContrast: 1}))
+	dark, bright := out.RGBAAt(96, 64).R, out.RGBAAt(w-96, 64).R
+	if dark <= 128 || bright >= 128 {
+		t.Fatalf("mid gray became %d on the dark side and %d on the bright side", dark, bright)
+	}
+}
+
+func TestToneCurveNeverFalls(t *testing.T) {
+	for _, adj := range []Adjustments{
+		{Shadows: -1, Blacks: 1},
+		{Highlights: 1, Whites: -1},
+		{Shadows: 1, Highlights: -1, Blacks: -1, Whites: 1},
+		{Shadows: -1, Highlights: -1, Blacks: -1, Whites: -1},
+	} {
+		curve := toneCurve(adj)
+		for i := 1; i < len(curve); i++ {
+			if curve[i] < curve[i-1] {
+				t.Fatalf("%+v: the curve falls at %d", adj, i)
+			}
+		}
+	}
+}
+
+func TestPreviewDrawsAnUnadjustedPhotoAndKeepsItsSize(t *testing.T) {
+	src := encodePNG(t, uniform(40, 20, [3]uint8{120, 80, 40}))
+	var out bytes.Buffer
+	res, err := Preview(PreviewParams{Source: bytes.NewReader(src), Name: "a.png", MaxSide: 10, Dest: &out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Width != 10 || res.Height != 5 {
+		t.Fatalf("preview is %d × %d, want 10 × 5", res.Width, res.Height)
+	}
+	img, err := jpeg.Decode(&out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkUniform(t, "preview", img, [3]uint8{120, 80, 40}, 3)
+
+	out.Reset()
+	if res, err = Preview(PreviewParams{Source: bytes.NewReader(src), Name: "a.png", Dest: &out}); err != nil || res.Width != 40 {
+		t.Fatalf("a small photo's preview = %+v, %v, want its own size", res, err)
+	}
+}
+
+func TestInvalidAdjustmentsAreRefused(t *testing.T) {
+	for _, adj := range []Adjustments{{Shadows: 1.5}, {Tint: -2}, {Vibrance: math.NaN()}} {
+		if err := adj.Validate(); !errors.Is(err, ErrInvalidAdjustments) {
+			t.Fatalf("%+v: Validate = %v", adj, err)
+		}
+		if _, err := Preview(PreviewParams{Adjustments: adj}); !errors.Is(err, ErrInvalidAdjustments) {
+			t.Fatalf("%+v: Preview = %v", adj, err)
+		}
+	}
+	if _, err := Save(SaveParams{}); !errors.Is(err, ErrInvalidAdjustments) {
+		t.Fatalf("Save with nothing to apply = %v", err)
+	}
+}
+
+// TestSaveRevertsAndCopiesByteForByte: Save keeps the original for Revert,
+// whose bytes hash the same as before; Save as copy leaves the photo alone.
+func TestSaveRevertsAndCopiesByteForByte(t *testing.T) {
+	ctx := context.Background()
+	fsys := newFS(t)
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, scene(64, 48), nil); err != nil {
+		t.Fatal(err)
+	}
+	original := b.Bytes()
+	sum := sha256.Sum256(original)
+	if err := fsys.Write(ctx, "Trip/a.jpg", bytes.NewReader(original), vfs.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	store := photoeditutil.NewStore()
+	adj := Adjustments{Shadows: 0.5}
+
+	copied, err := Save(SaveParams{Ctx: ctx, FS: fsys, Store: store, Path: "Trip/a.jpg", AsCopy: true, Adjustments: adj})
+	if err != nil || copied.Path != "Trip/a (edited).jpg" {
+		t.Fatalf("Save as copy = %+v, %v", copied, err)
+	}
+	if sha256.Sum256(readAll(t, fsys, "Trip/a.jpg")) != sum {
+		t.Fatal("Save as copy changed the photo")
+	}
+
+	if _, err := Save(SaveParams{Ctx: ctx, FS: fsys, Store: store, Path: "Trip/a.jpg", Adjustments: adj}); err != nil {
+		t.Fatal(err)
+	}
+	if sha256.Sum256(readAll(t, fsys, "Trip/a.jpg")) == sum {
+		t.Fatal("Save did not change the photo")
+	}
+	if _, err := store.Revert(photoeditutil.RevertParams{Ctx: ctx, FS: fsys, Path: "Trip/a.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if sha256.Sum256(readAll(t, fsys, "Trip/a.jpg")) != sum {
+		t.Fatal("Revert did not restore the original's bytes")
+	}
+}
+
+// fiftyMP is a 50 MP photo whose pixels are worked out as the encoder reads
+// them, so making it costs no memory.
+type fiftyMP struct{}
+
+func (fiftyMP) ColorModel() color.Model { return color.RGBAModel }
+func (fiftyMP) Bounds() image.Rectangle { return image.Rect(0, 0, 8660, 5774) }
+func (fiftyMP) At(x, y int) color.Color {
+	return color.RGBA{R: uint8(x), G: uint8(y), B: uint8(x ^ y), A: 255}
+}
+
+// TestSaveHeapAt50MP measures the heap a 50 MP save peaks at. It is slow,
+// so it runs only with QUARK_HEAP_TEST=1; the PR that changes the pipeline
+// writes down what it printed.
+func TestSaveHeapAt50MP(t *testing.T) {
+	if os.Getenv("QUARK_HEAP_TEST") != "1" {
+		t.Skip("set QUARK_HEAP_TEST=1 to measure the heap of a 50 MP save")
+	}
+	ctx := context.Background()
+	fsys := newFS(t)
+	pr, pw := io.Pipe()
+	go func() { pw.CloseWithError(jpeg.Encode(pw, fiftyMP{}, &jpeg.Options{Quality: 90})) }()
+	if err := fsys.Write(ctx, "big.jpg", pr, vfs.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	var base runtime.MemStats
+	runtime.ReadMemStats(&base)
+
+	var peak atomic.Uint64
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var m runtime.MemStats
+		for {
+			runtime.ReadMemStats(&m)
+			if m.HeapInuse > peak.Load() {
+				peak.Store(m.HeapInuse)
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}()
+	start := time.Now()
+	_, err := Save(SaveParams{
+		Ctx: ctx, FS: fsys, Store: photoeditutil.NewStore(), Path: "big.jpg",
+		Adjustments: Adjustments{Shadows: 0.4, Highlights: -0.3, LocalContrast: 0.5, Vibrance: 0.3, Tint: 0.1},
+	})
+	close(stop)
+	<-done
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("50 MP save: %.1fs, heap in use peaked %d MiB above the %d MiB before it",
+		time.Since(start).Seconds(), (peak.Load()-base.HeapInuse)>>20, base.HeapInuse>>20)
+}

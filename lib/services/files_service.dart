@@ -1432,6 +1432,72 @@ class FilesService with AuthenticatedService {
     return json['relPath'] as String;
   }
 
+  /// Draws a small copy of the photo at [relPath] with the light and color
+  /// [adjustments] (#4204), the JSON of a `PhotoAdjustments`, no larger than
+  /// [maxSide] on its long side, and returns it as JPEG bytes. The Quark
+  /// draws it with the formula [savePhotoAdjustments] saves with.
+  ///
+  /// api: POST /api/v0/photos/edit/adjust/preview
+  static Future<Uint8List> previewPhotoAdjustments(
+    String relPath,
+    Map<String, double> adjustments, {
+    String? serial,
+    int maxSide = 1280,
+  }) async {
+    final uri = apiBaseUri.resolve('/api/v0/photos/edit/adjust/preview');
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'relPath': relPath,
+        'serial': serial?.trim() ?? '',
+        'maxSide': maxSide,
+        'adjustments': adjustments,
+      }),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to preview the edit');
+    }
+    return response.bodyBytes;
+  }
+
+  /// Applies the light and color [adjustments] (#4204) to the photo at
+  /// [relPath] and finishes the edit the way [savePhotoEdit] does, returning
+  /// the path of the file that now holds it. The Quark renders the edit from
+  /// the photo itself, at full size.
+  ///
+  /// The Quark can save over a JPEG or a PNG only; any other format answers
+  /// 422, and [asCopy] is the way to keep the edit.
+  ///
+  /// api: POST /api/v0/photos/edit/adjust
+  static Future<String> savePhotoAdjustments(
+    String relPath,
+    Map<String, double> adjustments, {
+    String? serial,
+    bool asCopy = false,
+    String? destDir,
+  }) async {
+    final uri = apiBaseUri.resolve('/api/v0/photos/edit/adjust');
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'relPath': relPath,
+        'serial': serial?.trim() ?? '',
+        'mode': asCopy ? 'copy' : 'replace',
+        if (asCopy && destDir != null) 'destDir': destDir,
+        'adjustments': adjustments,
+      }),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to save the photo edit');
+    }
+    // A save over the photo changed its content under the same path.
+    if (!asCopy) await PhotoDiskCache.evict(relPath, serial: serial);
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return json['relPath'] as String;
+  }
+
   /// Puts the photo at [relPath] back to its original, the file it held
   /// before the first edit saved over it (#4163).
   ///

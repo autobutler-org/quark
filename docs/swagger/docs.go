@@ -9615,6 +9615,174 @@ const docTemplate = `{
                 }
             }
         },
+        "/photos/edit/adjust": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The Quark renders highlights, shadows, whites, blacks, local contrast, vibrance and tint, each from -1 to 1, from the photo itself at full size, a band of rows at a time, by the formula POST /photos/edit/adjust/preview draws with. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG. Adjustments that are all 0 are 400.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Adjust a photo's light and color, and save it over the photo or as a copy",
+                "parameters": [
+                    {
+                        "description": "The photo, how to save, and the adjustments",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.savePhotoAdjustmentsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.savePhotoEditResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "No free name for the copy",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "413": {
+                        "description": "The photo is too large to edit",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "415": {
+                        "description": "The Quark cannot edit photos in this format",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "422": {
+                        "description": "The Quark cannot save over this format; save it as a copy",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "503": {
+                        "description": "Server busy, retry",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/photos/edit/adjust/preview": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The editor's preview: the photo, upright, no larger than maxSide on its long side, with the adjustments applied by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the photo as it is. Needs read access on the photo.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "image/jpeg"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Draw a small copy of a photo with light and color adjustments",
+                "parameters": [
+                    {
+                        "description": "The photo, the preview's size, and the adjustments",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.previewPhotoAdjustmentsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The preview",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "413": {
+                        "description": "The photo is too large to edit",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "415": {
+                        "description": "The Quark cannot edit photos in this format",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "503": {
+                        "description": "Server busy, retry",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/photos/edit/revert": {
             "post": {
                 "security": [
@@ -16460,6 +16628,39 @@ const docTemplate = `{
                 "TypeBackupStale"
             ]
         },
+        "photoadjustutil.Adjustments": {
+            "type": "object",
+            "properties": {
+                "blacks": {
+                    "description": "Blacks moves the black end of the tones, lifting black above 0.",
+                    "type": "number"
+                },
+                "highlights": {
+                    "description": "Highlights brightens (above 0) or recovers (below 0) the bright tones,\nmost strongly at two-thirds luminance.",
+                    "type": "number"
+                },
+                "localContrast": {
+                    "description": "LocalContrast brightens the parts of the photo whose surroundings are\ndark and holds back those whose surroundings are bright, above 0, and\nthe reverse below 0.",
+                    "type": "number"
+                },
+                "shadows": {
+                    "description": "Shadows lifts (above 0) or deepens (below 0) the dark tones, most\nstrongly at one-third luminance.",
+                    "type": "number"
+                },
+                "tint": {
+                    "description": "Tint shifts colors toward magenta above 0 and green below 0.",
+                    "type": "number"
+                },
+                "vibrance": {
+                    "description": "Vibrance raises the saturation of muted colors more than of saturated\nones, above 0, and lowers it below 0.",
+                    "type": "number"
+                },
+                "whites": {
+                    "description": "Whites moves the white end of the tones, toward clipping above 0.",
+                    "type": "number"
+                }
+            }
+        },
         "photoutil.AccountMediaUsage": {
             "type": "object",
             "properties": {
@@ -18936,6 +19137,17 @@ const docTemplate = `{
                 }
             }
         },
+        "v0_photos.editMode": {
+            "type": "string",
+            "enum": [
+                "replace",
+                "copy"
+            ],
+            "x-enum-varnames": [
+                "editModeReplace",
+                "editModeCopy"
+            ]
+        },
         "v0_photos.exportClipRequest": {
             "type": "object",
             "required": [
@@ -19039,6 +19251,29 @@ const docTemplate = `{
                 }
             }
         },
+        "v0_photos.previewPhotoAdjustmentsRequest": {
+            "type": "object",
+            "required": [
+                "relPath"
+            ],
+            "properties": {
+                "adjustments": {
+                    "$ref": "#/definitions/photoadjustutil.Adjustments"
+                },
+                "maxSide": {
+                    "description": "MaxSide is the preview's long side at most, in pixels. 0 is 1280; it\nis held to 2048.",
+                    "type": "integer",
+                    "maximum": 2048,
+                    "minimum": 0
+                },
+                "relPath": {
+                    "type": "string"
+                },
+                "serial": {
+                    "type": "string"
+                }
+            }
+        },
         "v0_photos.privateStatusResponse": {
             "type": "object",
             "properties": {
@@ -19127,6 +19362,40 @@ const docTemplate = `{
                 "rotationQuarters": {
                     "description": "0–3; 0 deletes the record",
                     "type": "integer"
+                },
+                "serial": {
+                    "type": "string"
+                }
+            }
+        },
+        "v0_photos.savePhotoAdjustmentsRequest": {
+            "type": "object",
+            "required": [
+                "mode",
+                "relPath"
+            ],
+            "properties": {
+                "adjustments": {
+                    "$ref": "#/definitions/photoadjustutil.Adjustments"
+                },
+                "destDir": {
+                    "description": "DestDir is, with mode copy, the folder the copy goes to.",
+                    "type": "string"
+                },
+                "mode": {
+                    "description": "Mode is replace or copy, as for POST /photos/edit.",
+                    "enum": [
+                        "replace",
+                        "copy"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v0_photos.editMode"
+                        }
+                    ]
+                },
+                "relPath": {
+                    "type": "string"
                 },
                 "serial": {
                     "type": "string"

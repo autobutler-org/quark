@@ -1336,3 +1336,42 @@ Quark.
 - A photo rotated in the viewer opens flat.
 - While looking around, a swipe does not move to the next photo: the arrows, the keyboard, or **View flat** do.
 - The grid does not mark panoramas or 360 photos yet, and moving the phone to look around is not offered yet.
+
+### JN-PH-052: Adjust a photo's light and color
+
+**Preconditions:** JN-PH-001, with a JPEG or PNG photo on the Quark in a folder you can write to, and a HEIC photo.
+
+**Steps:**
+
+1. Open the JPEG, open **More options**, and choose **Adjust light and color**.
+2. Drag **Shadows** to the right, **Highlights** to the left, and **Local contrast** to the right.
+3. Drag **Vibrance** and **Tint** a little either way, then tap **Reset**.
+4. Set **Shadows** again and tap **Save**.
+5. Open **More options** and choose **Revert to original**.
+6. Adjust the photo again and tap **Save as copy**.
+7. Open the HEIC photo and choose **Adjust light and color**.
+
+**Expected result:**
+
+- The editor shows the photo with **Light** (highlights, shadows, whites, blacks, local contrast) and **Color**
+  (vibrance, tint) sliders, each from -100 to 100 at 0. **Save** and **Save as copy** stay off until a slider
+  moves.
+- While a slider moves the photo stays on screen; a moment after it rests the picture updates, with a small
+  loader in its corner while the Quark draws it. Lifting the shadows brightens the dark parts; local contrast
+  brightens parts whose surroundings are dark and holds back bright ones.
+- **Reset** puts every slider back to 0 and the photo back as it was.
+- **Save** replaces the photo with the adjusted one in the viewer, the grid, its albums and `/frame`, and the
+  viewer shows "Saved". The saved photo looks like the editor's preview.
+- **Revert to original** brings back the camera's photo byte for byte.
+- **Save as copy** writes `<name> (edited).jpg` beside the photo and says so; the photo itself is unchanged.
+- The HEIC photo offers only **Save as copy**, which saves the adjusted photo as a JPEG.
+- **Cancel**, or the back gesture, with a slider moved asks "Discard your changes?" first.
+
+**Notes:**
+
+- The Quark draws the preview and the saved photo with the same formula (`docs/architecture/photo-edits.md`), so
+  they match. Each preview decodes the whole photo on the Quark, so a large photo can take a second or two to update.
+- A photo the Quark cannot decode (a camera RAW file, or a HEIC on a Quark without a HEIC decoder) says it cannot
+  be shown instead of a blank editor.
+- Levels, curves, per-color hue, saturation and luminance, sharpening, noise reduction, vignette and grain are
+  not offered yet.
