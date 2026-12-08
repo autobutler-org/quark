@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/photoadjustutil"
+	"github.com/autobutler-org/quark/pkg/util/photogeometryutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
@@ -21,6 +22,8 @@ func (r *router) Routes() []*serverutil.Route {
 		savePhotoEditRoute,
 		savePhotoAdjustmentsRoute,
 		previewPhotoAdjustmentsRoute,
+		savePhotoGeometryRoute,
+		previewPhotoGeometryRoute,
 		revertPhotoEditRoute,
 		exportClipRoute,
 		listDuplicatesRoute,
@@ -109,6 +112,28 @@ type previewPhotoAdjustmentsRequest struct {
 	// is held to 2048.
 	MaxSide     int                         `json:"maxSide" minimum:"0" maximum:"2048"`
 	Adjustments photoadjustutil.Adjustments `json:"adjustments"`
+}
+
+// savePhotoGeometryRequest is a perspective and lens correction to render on
+// the Quark and finish as mode says.
+type savePhotoGeometryRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
+	// Mode is replace or copy, as for POST /photos/edit.
+	Mode editMode `json:"mode" binding:"required" enums:"replace,copy"`
+	// DestDir is, with mode copy, the folder the copy goes to.
+	DestDir  string                     `json:"destDir"`
+	Geometry photogeometryutil.Geometry `json:"geometry"`
+}
+
+// previewPhotoGeometryRequest asks for a small corrected copy of a photo.
+type previewPhotoGeometryRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
+	// MaxSide is the preview's long side at most, in pixels. 0 is 1280; it
+	// is held to 2048.
+	MaxSide  int                        `json:"maxSide" minimum:"0" maximum:"2048"`
+	Geometry photogeometryutil.Geometry `json:"geometry"`
 }
 
 type revertPhotoEditRequest struct {

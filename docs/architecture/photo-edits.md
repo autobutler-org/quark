@@ -7,8 +7,8 @@ edit without knowing one was made. `pkg/util/photoeditutil` holds the logic, and
 serves it.
 
 This page describes what each editing tool calls when the person is done, the viewer's **Revert to original** and
-**Download original**, which work on any photo an edit was saved over, and the light and color adjustments
-(#4204), the first tool, which the Quark renders.
+**Download original**, which work on any photo an edit was saved over, and the two tools the Quark renders: the
+light and color adjustments (#4204) and the perspective and lens correction (#4206).
 
 ## What is stored, and where
 
@@ -89,6 +89,70 @@ through the save and the preview, and compare a scaled-down preview of a varied 
 A 50 MP JPEG save peaked at 143 MiB of heap above what the process held before it (the decoded photo is most of
 it), measured by `TestSaveHeapAt50MP` with `QUARK_HEAP_TEST=1`.
 
+## Geometry: perspective and lens (#4206)
+
+**More** › **Fix perspective and lens** in the photo viewer straightens a photo's perspective and corrects its lens,
+and the Quark renders the result. `POST /photos/edit/geometry/preview` draws the editor's preview, a JPEG no larger
+than 1280 pixels on its long side by default; `POST /photos/edit/geometry` renders the photo at full size and saves
+it. Both take the settings as JSON, not an image, and both run `pkg/util/photogeometryutil`, so the preview is what
+Save writes. Each takes an IO semaphore decode slot, since each decodes the whole photo.
+
+### The settings
+
+Every slider runs from -1 to 1. Points are fractions of the photo's upright width and height, and inside the math a
+point is measured from the center in units of half the diagonal, so a corner is at radius 1 whatever the photo's
+shape and size. That is why a preview 2048 px wide and a 50 MP original give the same result.
+
+| Setting       | What it does                                                                                       |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| `vertical`    | Above 0 the top edge of the photo is drawn in by up to 35% each side and stretched to fill the frame; below 0 the bottom |
+| `horizontal`  | The same for the right edge, above 0, or the left                                                  |
+| `corners`     | Four points, top-left clockwise, that become the photo's corners; they take the place of the sliders |
+| `distortion`  | The lens model `r_d = r_u (1 - k + k r_u²)` with `k = -0.2 × distortion`: above 0 removes barrel distortion |
+| `vignette`    | A gain of `1 / (1 + k r²)` with `k = -0.5 × vignette`: at 1 a corner is brightened twice over       |
+| `cropToClean` | Crops to the largest centered rectangle, in the photo's proportions, with nothing empty in it     |
+
+The keystone sliders and the corners are one mechanism: each describes the quadrilateral of the photo that a
+projective transform (a homography, solved from the four point pairs) stretches onto the frame. A slider only ever
+draws an edge in, so it never reaches outside the photo. The corners editor starts from the quadrilateral the sliders
+describe, and moving a slider afterwards goes back to the sliders.
+
+### Order
+
+The corrections apply in a fixed order, from the camera's side out:
+
+1. The EXIF orientation, so every setting is in the photo as it is shown.
+2. Lens distortion and vignetting, which belong to the lens that took the photo.
+3. Perspective, so the corners are placed on the lens-corrected photo.
+4. The crop to the clean rectangle.
+
+The editors that come later in the epic (#4157) slot in after this: straighten, the crop a person draws, and the
+quarter turn come after the crop to the clean rectangle. The stored rotation (#1014) still applies on top when the
+photo is shown, as it does to any photo; the editor works on the photo as the file shows it.
+
+### Rendering and the preview
+
+Each output pixel is mapped back to the point of the source it comes from and sampled bilinearly. The save goes
+through `photorenderutil` (see [Rendering on the Quark](#rendering-on-the-quark) above), which decodes the photo
+once, asks for the output 16 rows at a time, and handles the EXIF orientation and the metadata a JPEG keeps. A point
+that maps outside the photo is empty, which a JPEG writes as black; **Crop empty edges** is how to leave none.
+
+The preview runs the same mapping on the full photo's coordinates, at a smaller output size. Each preview pixel
+averages up to 4 × 4 samples of the mapping, one per photo pixel it covers, so a shrunk preview does not alias.
+The editor asks for one a moment after a slider or a corner rests. On **Corners** it asks for the photo with only
+the lens corrections, the one the corners are placed on, and draws the corners over it.
+
+`pkg/util/photogeometryutil/testdata/vectors.json` holds mapping vectors that pin the formulas above. The tests
+photograph a grid of straight lines through a lens model and a tilted view, correct it through the whole save path,
+and require every line to come out straight within 1 px on a 600 × 400 photo; they also compare a preview with the
+full render shrunk.
+
+### Not yet
+
+- **Automatic lens profiles.** The lensfun database (CC-BY-SA, as files beside the binary, credited on the About
+  page) is the decided source; it is #4510.
+- A JPEG's EXIF pixel dimensions are copied as they were, so after a crop they describe the photo before it.
+
 ## Order of writes
 
 | Step           | What happens                                                                    | A crash here leaves                               |
@@ -132,6 +196,8 @@ reverted. `.quark-versions` is not backed up: it is history that retention prune
 | ------ | --------------------- | ------------------------------------------------------------------ |
 | `POST` | `/photos/edit` with `mode=replace` | write on the photo                                    |
 | `POST` | `/photos/edit` with `mode=copy`    | read on the photo, write on the folder the copy goes to |
+| `POST` | `/photos/edit/geometry` | as `/photos/edit` for the same `mode`                            |
+| `POST` | `/photos/edit/geometry/preview` | read on the photo                                        |
 | `POST` | `/photos/edit/revert` | write on the photo                                                 |
 | `GET`  | `/photos/metadata`    | read on the photo; `originalPath` is set once an edit was saved over it |
 | `GET`  | `/files/download`     | read on the folder; this is how **Download original** fetches `originalPath` |

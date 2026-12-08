@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/services/files_service.dart';
-import 'package:quark/utils/photo_adjust_config.dart';
+import 'package:quark/utils/photo_edit_config.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -35,7 +35,7 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
     this.serial,
     this.loadPreview = FilesService.previewPhotoAdjustments,
     this.saveAdjustments = FilesService.savePhotoAdjustments,
-    this.debounce = PhotoAdjustConfig.previewDebounce,
+    this.debounce = PhotoEditConfig.previewDebounce,
   });
 
   /// The photo's path on its drive.
@@ -117,7 +117,7 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
             relPath,
             wanted.toJson(),
             serial: serial,
-            maxSide: PhotoAdjustConfig.previewMaxSide,
+            maxSide: PhotoEditConfig.previewMaxSide,
           );
           if (isDisposed) return;
           _preview = bytes;
