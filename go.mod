@@ -12,7 +12,7 @@ require (
 	github.com/andybalholm/brotli v1.3.0
 	github.com/autobutler-org/sprocket v0.2.1
 	github.com/bep/imagemeta v1.2.1
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
 	github.com/gin-contrib/cors v1.7.11
 	github.com/gin-gonic/gin v1.12.0
