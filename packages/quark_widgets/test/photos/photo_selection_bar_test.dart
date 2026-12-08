@@ -77,6 +77,8 @@ void main() {
       'photo_selection_save_to_phone',
       'photo_selection_share',
       'photo_selection_copy',
+      'photo_selection_collage',
+      'photo_selection_animation',
       'photo_selection_remove_from_album',
       'photo_selection_delete',
     ];
@@ -96,6 +98,8 @@ void main() {
       onSaveToPhone: () => events.add('save to phone'),
       onShare: () => events.add('share'),
       onCopy: () => events.add('copy'),
+      onCollage: () => events.add('collage'),
+      onAnimation: () => events.add('animation'),
       onRemoveFromAlbum: () => events.add('remove'),
       onDelete: () => events.add('delete'),
       quarkOnlyDisabledReason: reason,
@@ -130,6 +134,8 @@ void main() {
         'save to phone',
         'share',
         'copy',
+        'collage',
+        'animation',
         'remove',
         'delete',
       ]);

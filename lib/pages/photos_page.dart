@@ -13,13 +13,17 @@ import 'package:quark/controllers/recently_deleted_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
 import 'package:quark/models/download_strip.dart';
+import 'package:quark/models/montage_photo.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_folders.dart';
+import 'package:quark/pages/animation_editor_page.dart';
+import 'package:quark/pages/collage_editor_page.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/pages/slideshow_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/utils/montage_config.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
@@ -576,6 +580,33 @@ class PhotosPageState extends State<PhotosPage>
       );
     }
     _reportSelection(outcome, (photos) => 'copy $photos');
+  }
+
+  /// Opens the collage editor on the selection, and when it saves, leaves
+  /// selection and says where the collage went (#4190).
+  Future<void> _makeCollage() => _afterMontage(
+    CollageEditorPage.open(context, photos: _controller.selectedMontagePhotos),
+  );
+
+  /// Opens the animated GIF editor on the selection, as [_makeCollage].
+  Future<void> _makeAnimation() => _afterMontage(
+    AnimationEditorPage.open(
+      context,
+      photos: _controller.selectedMontagePhotos,
+    ),
+  );
+
+  Future<void> _afterMontage(Future<MontageResult?> editing) async {
+    final result = await editing;
+    if (result == null || !mounted) return;
+    _controller.exitSelectionMode();
+    showMessage(
+      context,
+      [
+        'Saved ${result.name}.',
+        if (result.skipped.isNotEmpty) Errors.montageLeftOut(result.skipped),
+      ].join(' '),
+    );
   }
 
   Future<void> _deleteSelection() async {
@@ -1156,6 +1187,10 @@ class PhotosPageState extends State<PhotosPage>
             final recentError = c.recentError;
             final deletedError = _deleted.error;
             final selectedIds = c.selectedIds;
+            // The photos a collage or an animated GIF can take (#4190).
+            final montageCount = c.selectionMode
+                ? c.selectedMontagePhotos.length
+                : 0;
             final album = c.selectedAlbum;
             final albumError = c.albumError;
             final searchError = c.searchError;
@@ -1343,6 +1378,19 @@ class PhotosPageState extends State<PhotosPage>
                           ? null
                           : _shareSelection,
                       onCopy: _demo ? null : _copySelection,
+                      onCollage:
+                          !_demo &&
+                              montageCount <= MontageConfig.maxCollagePhotos &&
+                              montageCount >= MontageConfig.minPhotos
+                          ? _makeCollage
+                          : null,
+                      onAnimation:
+                          !_demo &&
+                              montageCount <=
+                                  MontageConfig.maxAnimationPhotos &&
+                              montageCount >= MontageConfig.minPhotos
+                          ? _makeAnimation
+                          : null,
                       onSlideshow: _playSlideshow,
                       onRemoveFromAlbum: showingFavorites
                           ? () => _favoriteSelection(favorite: false)

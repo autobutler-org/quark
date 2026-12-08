@@ -12,6 +12,7 @@ import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/file_node.dart';
+import 'package:quark/models/montage_photo.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
@@ -896,6 +897,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     if (asset == null) return Future<Uint8List?>.value();
     return asset.originBytes;
   }
+
+  /// The selected photos a collage or an animated GIF is made from (#4190):
+  /// the Quark's, leaving out videos, in the order the grid shows them.
+  List<MontagePhoto> get selectedMontagePhotos => [
+    for (final photo in _selectedPhotos())
+      if (photo.relPath case final relPath? when !photo.isVideo)
+        MontagePhoto(relPath: relPath, serial: photo.serial, name: photo.name),
+  ];
 
   /// Whether the selection holds a photo only the phone has, which the
   /// actions that need a Quark cannot take (#4154).

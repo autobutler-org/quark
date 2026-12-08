@@ -3,6 +3,7 @@ package v0_photos
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"log/slog"
 	"net/http"
 	"path"
@@ -72,8 +73,8 @@ func recordCopy(c *gin.Context, deps deputil.Dependencies, access accessutil.Acc
 	carryMarks(c, deps, view, serial, from, to)
 }
 
-// acquireDecode takes an IO semaphore Decode slot for rendering an edit, which
-// decodes the whole photo, so a burst of previews queues rather than holding
+// acquireDecode takes an IO semaphore Decode slot for rendering an edit, a
+// collage or an animation, each of which decodes whole photos, so a burst of previews queues rather than holding
 // many decoded photos at once. It answers 503 when no slot frees up in time;
 // otherwise the caller calls release when done.
 func acquireDecode(c *gin.Context, deps deputil.Dependencies) (release func(), busy *serverutil.Response) {
@@ -176,4 +177,116 @@ func callerPhotoFolders(c *gin.Context, queries db.Querier) (*photoutil.FolderFi
 		return nil, err
 	}
 	return result.Settings.PhotoFolders, nil
+}
+
+// checkMontageAccess loads the caller's access and checks it for a collage
+// or an animation of sources saved in destDir: read on every photo, and
+// write on the folder it goes in, on the first photo's device. A photo the
+// caller may not see, including their own private photo while the private
+// collection is locked, is 404, the same as one that does not exist. The
+// returned view is what carryMontageMarks applies to the saved file.
+func checkMontageAccess(c *gin.Context, deps deputil.Dependencies, sources []photoutil.MontageSource, destDir string) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
+	var view visibilityutil.View
+	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
+	if err != nil {
+		return access, view, serverutil.InternalServerError(err)
+	}
+	if len(sources) == 0 {
+		return access, view, serverutil.BadRequest(errors.New("no photos"))
+	}
+	view, err = visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
+	if err != nil {
+		return access, view, serverutil.InternalServerError(err)
+	}
+	for _, src := range sources {
+		if !access.Check(src.Serial, src.RelPath, accessutil.Read).Readable ||
+			!view.Servable(src.Serial, src.RelPath) {
+			return access, view, serverutil.NotFound(errNoAccess)
+		}
+	}
+	if destDir == "" {
+		destDir = path.Dir(accessutil.Canonical(sources[0].RelPath))
+	}
+	if !access.Check(sources[0].Serial, destDir, accessutil.Write).Allowed {
+		return access, view, serverutil.Forbidden(errReadOnly)
+	}
+	return access, view, nil
+}
+
+// carryMontageMarks gives a saved collage or animation the caller's marks on
+// its sources, so a private or archived photo does not come out unmarked.
+// Sources may sit on another device from the result. A failure is logged:
+// the file is saved, and the caller can still mark it.
+func carryMontageMarks(c *gin.Context, deps deputil.Dependencies, view visibilityutil.View, sources []photoutil.MontageSource, toSerial, toPath string) {
+	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
+	userID := principal.UserID
+	if userID == 0 || deps.Database() == nil {
+		return
+	}
+	archived, private := false, false
+	for _, src := range sources {
+		archived = archived || view.Archived(src.Serial, src.RelPath)
+		private = private || view.Private(src.Serial, src.RelPath)
+	}
+	for state, marked := range map[string]bool{
+		visibilityutil.StateArchived: archived,
+		visibilityutil.StatePrivate:  private,
+	} {
+		if !marked {
+			continue
+		}
+		if _, err := visibilityutil.MarkPhotos(visibilityutil.MarkPhotosParams{
+			Ctx: c.Request.Context(), Queries: deps.Database().Queries, UserID: userID, View: view,
+			State: state, Marked: true, Photos: []visibilityutil.Photo{{Serial: toSerial, RelPath: toPath}},
+		}); err != nil {
+			slog.Error("photos: could not carry a mark to a montage", "state", state, "path", toPath, "err", err)
+		}
+	}
+}
+
+// montageError maps a collage or animation failure to its response: 400 for
+// a request out of range, 404 for a missing photo or device, 409 for no free
+// name, and 422 when too few photos could be decoded.
+func montageError(err error) *serverutil.Response {
+	switch {
+	case errors.Is(err, photoutil.ErrInvalidMontage):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, vfs.ErrNotFound):
+		return serverutil.NotFound(err)
+	case errors.Is(err, photoutil.ErrNoFreeMontageName):
+		return serverutil.Conflict(err)
+	case errors.Is(err, photoutil.ErrUndecodable):
+		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(err)
+	default:
+		return serverutil.InternalServerError(err)
+	}
+}
+
+// montageOk is the response for a saved collage or animation.
+func montageOk(serial, relPath string, skipped []photoutil.MontageSource) *serverutil.Response {
+	resp := montageResponse{Serial: serial, RelPath: relPath, Skipped: make([]montagePhoto, len(skipped))}
+	for i, s := range skipped {
+		resp.Skipped[i] = montagePhoto{Serial: s.Serial, RelPath: s.RelPath}
+	}
+	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(resp)
+}
+
+// parseHexColor reads "#rrggbb" as an opaque color; empty is white.
+func parseHexColor(s string) (color.RGBA, error) {
+	if s == "" {
+		return color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}, nil
+	}
+	var r, g, b uint8
+	if len(s) != 7 || s[0] != '#' {
+		return color.RGBA{}, fmt.Errorf("borderColor %q is not #rrggbb", s)
+	}
+	if _, err := fmt.Sscanf(s[1:], "%02x%02x%02x", &r, &g, &b); err != nil {
+		return color.RGBA{}, fmt.Errorf("borderColor %q is not #rrggbb", s)
+	}
+	return color.RGBA{R: r, G: g, B: b, A: 0xff}, nil
+}
+
+// norm is the rectangle as photoutil takes it.
+func (r normRect) norm() photoutil.NormRect {
+	return photoutil.NormRect{X: r.X, Y: r.Y, W: r.W, H: r.H}
 }
