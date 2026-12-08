@@ -964,8 +964,9 @@ same folder under the same name, such as `IMG_0001.HEIC` with `IMG_0001.MOV`.
 
 **Expected result:**
 
-- The clip plays in place of the still and repeats until it is stopped, when the still comes back. **Play clip** is
-  dimmed until the clip has loaded.
+- The clip plays once over the still, in the same place and orientation, and settles back on the still when it ends or
+  is stopped (JN-PH-003). **Play clip** is dimmed until the clip has loaded, and stays dimmed for a clip that cannot
+  be played.
 - **Mute** turns the clip's sound off at once and stays as it was set for the next photos, until the viewer closes.
 - After step 5 a copy of the clip is in the chosen folder under the clip's own name, numbered when that name is
   taken (`IMG_0001_(1).MOV`), and the viewer says "Clip saved as" with the name. The photo and its clip are as they
