@@ -188,6 +188,20 @@ class SettingsService with AuthenticatedService {
     await _saveMyPersonalSettings({_photoDownloadFormatKey: format.name});
   }
 
+  /// Sets whether a photo this account downloads loses its location
+  /// (#4177), see [setMyThemeMode].
+  static Future<void> setMyRemoveDownloadLocation(bool enabled) async {
+    await AppSettings.instance.setRemoveDownloadLocation(enabled);
+    await _saveMyPersonalSettings({_removeDownloadLocationKey: enabled});
+  }
+
+  /// Sets whether a downloaded photo also loses its camera details (#4177),
+  /// see [setMyThemeMode].
+  static Future<void> setMyRemoveDownloadCamera(bool enabled) async {
+    await AppSettings.instance.setRemoveDownloadCamera(enabled);
+    await _saveMyPersonalSettings({_removeDownloadCameraKey: enabled});
+  }
+
   /// Awaits [save], one of the `setMy…` calls, for a caller with nowhere to
   /// show a failed save to the account: it is logged, and the change stays
   /// on this device.
@@ -240,6 +254,14 @@ class SettingsService with AuthenticatedService {
       if (downloadFormat != null) {
         await settings.setPhotoDownloadFormat(downloadFormat);
       }
+      final stripLocation = mine[_removeDownloadLocationKey];
+      if (stripLocation is bool) {
+        await settings.setRemoveDownloadLocation(stripLocation);
+      }
+      final stripCamera = mine[_removeDownloadCameraKey];
+      if (stripCamera is bool) {
+        await settings.setRemoveDownloadCamera(stripCamera);
+      }
       if (missing.isEmpty || !current()) return;
       // What another device saved in the meantime wins over this one's.
       await updateMySettings((latest) => {...missing, ...latest});
@@ -253,6 +275,8 @@ class SettingsService with AuthenticatedService {
   static const _documentAutoSaveKey = 'documentAutoSave';
   static const _documentDarkPageKey = 'documentDarkPage';
   static const _photoDownloadFormatKey = 'photoDownloadFormat';
+  static const _removeDownloadLocationKey = 'removeDownloadLocation';
+  static const _removeDownloadCameraKey = 'removeDownloadCamera';
 
   static Map<String, Object> _localPersonalSettings(AppSettings settings) => {
     _themeModeKey: settings.themeMode.value.name,
@@ -260,6 +284,8 @@ class SettingsService with AuthenticatedService {
     _documentAutoSaveKey: settings.documentAutoSave.value,
     _documentDarkPageKey: settings.documentDarkPage.value,
     _photoDownloadFormatKey: settings.photoDownloadFormat.value.name,
+    _removeDownloadLocationKey: settings.removeDownloadLocation.value,
+    _removeDownloadCameraKey: settings.removeDownloadCamera.value,
   };
 
   /// Merges [fields] into the signed-in account's settings. Signed out it

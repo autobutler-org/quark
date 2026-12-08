@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/client_thumbnails.dart';
@@ -16,6 +17,12 @@ import 'package:quark/utils/jpeg_exif.dart';
 /// `<name>.jpg`. A device that cannot decode it saves the original instead,
 /// and [PhotoJpegDownload.converted] says so for the caller to explain.
 ///
+/// The JPEG is a copy leaving the Quark, so the EXIF it carries loses what
+/// [strip] names (#4496), by default the account's choice
+/// ([AppSettings.downloadStrip]); an EXIF block that cannot be walked is
+/// left out whole. The original saved in its place goes out as stored: the
+/// Quark cannot remove anything from a HEIC.
+///
 /// The fetch, conversion and save are parameters so a test runs without a
 /// Quark, a decoder or a save dialog.
 ///
@@ -24,6 +31,7 @@ Future<PhotoJpegDownload> downloadPhotoAsJpeg({
   required String path,
   required String? serial,
   required String name,
+  DownloadStrip? strip,
   Future<Uint8List> Function(String path, {String? serial}) fetch =
       FilesService.downloadOriginalBytes,
   Future<Uint8List?> Function(String name, Uint8List bytes) convert =
@@ -40,7 +48,11 @@ Future<PhotoJpegDownload> downloadPhotoAsJpeg({
       converted: false,
     );
   }
-  final exif = heicExif(original);
+  final choice = strip ?? AppSettings.instance.downloadStrip;
+  final carried = heicExif(original);
+  final exif = carried == null
+      ? null
+      : exifWithout(carried, location: choice.location, camera: choice.camera);
   final fileName = jpegFileName(name);
   return (
     savedAt: await save(

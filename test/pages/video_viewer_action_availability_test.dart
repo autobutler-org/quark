@@ -339,9 +339,9 @@ void main() {
   // #3728: Download says it downloaded, as the other viewers do (#3160).
   testWidgets('Download reports the saved video', (tester) async {
     final saves = <(String, String?, String?)>[];
-    saveViewedFile = (path, {serial, fileName}) async {
+    saveViewedFile = (path, {serial, fileName, strip}) async {
       saves.add((path, serial, fileName));
-      return '/home/me/$fileName';
+      return (savedAt: '/home/me/$fileName', locationKept: false);
     };
     addTearDown(() => saveViewedFile = FilesService.saveFile);
     await pumpClip(

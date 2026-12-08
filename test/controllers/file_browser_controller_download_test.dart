@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
@@ -31,7 +32,8 @@ void main() {
     );
     Future<FileMenuActionOutcome?> run(String? saved) =>
         FileBrowserController(
-          saveNode: ({required node}) async => saved,
+          saveNode: ({required node}) async =>
+              saved == null ? null : (savedAt: saved, locationKept: false),
         ).handleFileAction(
           node: _node,
           action: FileMenuAction.download,
@@ -40,6 +42,18 @@ void main() {
 
     expect(await run(null), isNull);
     expect((await run('/saved/a.txt'))?.message, 'Downloaded a.txt');
+
+    // #4496: a file the Quark could not take the location out of says so.
+    final kept =
+        await FileBrowserController(
+          saveNode: ({required node}) async =>
+              (savedAt: '/saved/a.txt', locationKept: true),
+        ).handleFileAction(
+          node: _node,
+          action: FileMenuAction.download,
+          context: context,
+        );
+    expect(kept?.message, Errors.locationNotRemoved(_node.name));
   });
 
   testWidgets('a HEIC under Most compatible saves the JPEG copy (#4188)', (
@@ -74,11 +88,11 @@ void main() {
         FileBrowserController(
           saveNode: ({required node}) async {
             asked.add('original');
-            return '/saved/${node.name}';
+            return (savedAt: '/saved/${node.name}', locationKept: false);
           },
           convertsDownload: (name) => converts,
           savePhotoAsJpeg:
-              ({required path, required serial, required name}) async {
+              ({required path, required serial, required name, strip}) async {
                 asked.add('jpeg $path $serial $name');
                 return (
                   savedAt: savedAt,

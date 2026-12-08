@@ -200,9 +200,23 @@ abstract final class Errors {
 
   /// "Download as JPEG" saved the original [name] because this device has
   /// no decoder for it (#4188): desktop, or a browser without HEIC.
-  static String jpegConversionUnavailable(String name) =>
+  /// With [locationKept], the original still carries the location the
+  /// account asked to remove (#4177), and the sentence says so.
+  static String jpegConversionUnavailable(
+    String name, {
+    bool locationKept = false,
+  }) =>
       "This device can't convert $name to JPEG, so the original was "
-      'downloaded.';
+      'downloaded.${locationKept ? ' $_locationNotRemoved' : ''}';
+
+  /// [name] downloaded, but with its location: the account asked for it to
+  /// be removed, and the Quark cannot remove it from that type (HEIC, TIFF,
+  /// RAW, video) yet (#4177).
+  static String locationNotRemoved(String name) =>
+      'Downloaded $name. $_locationNotRemoved';
+
+  static const String _locationNotRemoved =
+      'Location could not be removed from this file type.';
 
   static String unsupportedVideoFormat(String extension) =>
       "This video format ($extension) isn't supported for in-browser "

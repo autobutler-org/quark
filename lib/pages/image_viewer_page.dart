@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/live_photo_controller.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
+import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/models/save_to_phone.dart';
@@ -1007,8 +1008,12 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   }
 
   /// Saves the photo showing in the format chosen in Settings, or with
-  /// [otherFormat] the other one (#4188).
-  Future<void> _download({bool otherFormat = false}) async {
+  /// [otherFormat] the other one (#4188), losing what [strip] names, by
+  /// default what Settings removes (#4496).
+  Future<void> _download({
+    bool otherFormat = false,
+    DownloadStrip? strip,
+  }) async {
     final relPath = _currentRelPath;
     if (relPath == null) return;
     await downloadViewedPhoto(
@@ -1017,6 +1022,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       serial: _currentSerial,
       name: _currentName,
       otherFormat: otherFormat,
+      strip: strip,
     );
   }
 
@@ -1270,6 +1276,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     final projection = _rotationQuarters == 0 ? metadata?.projection : null;
     final lookingAround = projection != null && !_viewFlat;
     // One menu for the bar's `more_vert` and a right-click on the photo.
+    final locationDownload = flippedLocationDownload(_currentName);
     final moreMenu = ImageViewerMoreMenu(
       includeBarActions: !isDesktop,
       relPath: _currentRelPath,
@@ -1289,6 +1296,12 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               onSelected: () => _download(otherFormat: true),
             )
           : null,
+      locationDownload: locationDownload == null
+          ? null
+          : (
+              label: locationDownload.label,
+              onSelected: () => _download(strip: locationDownload.strip),
+            ),
       onDownloadOriginal: isEdited ? _downloadOriginal : null,
       onRevertToOriginal: isEdited ? _revertToOriginal : null,
       onExportClip: isLive ? _exportClip : null,

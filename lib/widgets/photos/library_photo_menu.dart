@@ -13,6 +13,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// **Download as JPEG**, a copy the other side can open, or the original
 /// when Settings makes Download convert.
 ///
+/// A photo whose Download can lose its location also offers the other choice
+/// for that one download (#4496): **Download with location** while Settings
+/// removes it, **Download without location** while it keeps it.
+///
 /// **Copy** puts the image on the system clipboard; **Duplicate** makes a
 /// second file on the Quark (#3436).
 ///
@@ -38,6 +42,7 @@ class LibraryPhotoMenu {
     this.onDuplicate,
     required this.onDelete,
     this.otherFormatDownload,
+    this.locationDownload,
     this.stackCount = 0,
     this.stackExpanded = false,
     this.onToggleStack,
@@ -57,6 +62,12 @@ class LibraryPhotoMenu {
   /// does not (#4188): "Download as JPEG", or the original when Download
   /// already converts. Null leaves it out, as for every other format.
   final ({String label, VoidCallback onSelected})? otherFormatDownload;
+
+  /// The entry beside Download that saves this one photo with the other
+  /// location choice (#4496): "Download with location" or "Download without
+  /// location". Null leaves it out, as for a file whose location cannot be
+  /// removed.
+  final ({String label, VoidCallback onSelected})? locationDownload;
   final VoidCallback onShare;
 
   /// Copies the photo to the system clipboard (#3436), or null to leave the
@@ -99,6 +110,7 @@ class LibraryPhotoMenu {
   /// Opens the menu at [globalPosition].
   Future<void> showAt(BuildContext context, Offset globalPosition) {
     final otherFormatDownload = this.otherFormatDownload;
+    final locationDownload = this.locationDownload;
     return showQuarkMenu(
       context,
       position: globalPosition,
@@ -140,6 +152,13 @@ class LibraryPhotoMenu {
             label: otherFormatDownload.label,
             icon: QuarkIcons.download_outlined,
             onSelected: otherFormatDownload.onSelected,
+          ),
+        if (locationDownload != null)
+          QuarkMenuEntry(
+            key: const ValueKey('library_photo_action_download_location'),
+            label: locationDownload.label,
+            icon: QuarkIcons.download_outlined,
+            onSelected: locationDownload.onSelected,
           ),
         QuarkMenuEntry(
           key: const ValueKey('library_photo_action_share'),

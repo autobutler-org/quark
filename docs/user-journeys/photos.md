@@ -1137,9 +1137,14 @@ photo with location services on).
 
 **Steps:**
 
-1. In the web app, open the photo's menu or the image viewer's More options and choose **Download**.
+1. In the web, phone or desktop app, open the photo's menu or the image viewer's More options and choose
+   **Download**.
 2. Select a few photos and download them as a zip (JN-PH-027), or download their folder from Files.
 3. Open a downloaded photo in an app that shows location (a phone's photo info, `exiftool`).
+4. Choose **Download with location** from the same menu, and open that copy too.
+5. In Settings > General, under **Photo details in downloads**, turn on **Also remove camera details** and download
+   the photo again.
+6. Download a HEIC photo, or a video.
 
 **Expected result:**
 
@@ -1147,18 +1152,25 @@ photo with location services on).
   way up, and still carries its capture date and camera.
 - The photo stored on the Quark is never changed. The Quark itself, its map and its search still know where it
   was taken.
-- **Remove location from photos I download** is an account setting, on by default. **Also remove camera details**,
-  off by default, also takes the make, model, lens and serial numbers off.
-- A HEIC, TIFF, camera RAW or video goes out unchanged, since its location cannot be removed yet. A zip holding one
-  ends with `location-not-removed.txt` naming it. A photo whose metadata the Quark cannot read is left out of a zip
-  rather than sent with its location, and the same file says so.
+- **Remove location from photos I download** is an account setting, on by default, and follows the account to
+  every device it signs in on. Turned off, a download is the stored file byte for byte.
+- **Download with location** (or **Download without location**, while the setting is off) does the other thing for
+  that one download and leaves the setting as it is. It is offered for JPEG, PNG and WebP photos, and for a HEIC
+  that Download saves as a JPEG (JN-PH-021).
+- **Also remove camera details**, off by default, also takes the make, model, lens and serial numbers off.
+- **Download as JPEG** of a HEIC, which this device converts, writes the JPEG's EXIF without the location (and
+  without the camera details when that is on).
+- **Open with** in a viewer hands the other app a copy without the location too.
+- A HEIC, TIFF, camera RAW or video goes out unchanged, since its location cannot be removed yet. The download then
+  says "Location could not be removed from this file type". A zip holding one ends with `location-not-removed.txt`
+  naming it. A photo whose metadata the Quark cannot read is left out of a zip rather than sent with its location,
+  and the same file says so.
 
 **Notes:**
 
-- Until the app passes the choice itself (#4496), only the web app's single-file **Download** and every zip
-  (web, phone and desktop) remove location. **Download** in the phone and desktop apps, **Download as JPEG**,
-  and the phone's share sheet still give the file as stored. The settings toggles and a per-download switch come
-  with #4496.
+- The phone and desktop apps learn whether the location went from the Quark's answer. On the web the browser saves
+  the file and the app never sees that answer, so it goes by the extension: JPEG, PNG and WebP can lose it.
+- **Save to phone** (JN-PH-039) puts the photo in this phone's own library as stored, location included.
 - Removal works in place: GPS tags and camera details are blanked inside the file rather than cut out, so the copy
   is the same length, and a download that stops partway can resume.
 - **Share…** (JN-PH-016) gives another account access to the same file and copies nothing, so nothing is removed

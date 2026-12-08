@@ -11,6 +11,7 @@ import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
+import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
@@ -112,6 +113,11 @@ class _FakeQuark {
 
   int total;
   String? host = 'https://quark.local';
+
+  /// The location choice each download was given (#4496), and whether the
+  /// Quark answers that the location stayed.
+  final strips = <DownloadStrip?>[];
+  bool keepsLocation = false;
 
   /// The storage devices the Quark lists.
   List<StorageDevice> devices = [_device('a'), _device('b', enabled: false)];
@@ -367,10 +373,11 @@ class _FakeQuark {
           calls.add('upload(${files.length}, $serial, keepBoth: $keepBoth)');
           return landedPaths;
         },
-    saveFile: (filePath, {serial, fileName}) async {
+    saveFile: (filePath, {serial, fileName, strip}) async {
       calls.add('save($filePath, $serial, $fileName)');
+      strips.add(strip);
       if (failing.contains(filePath)) throw const ApiException(500);
-      return null;
+      return (savedAt: '/saved/$fileName', locationKept: keepsLocation);
     },
     saveSelectionZip: (paths) async {
       calls.add(
@@ -1129,6 +1136,23 @@ void main() {
       await controller.downloadPhoto('sd1:camera/1.jpg');
 
       expect(quark.calls, ['save(camera/1.jpg, sd1, 1.jpg)']);
+    });
+
+    test('passes one download its location choice, and reports a kept '
+        'location (#4496)', () async {
+      final (quark, controller) = await loaded();
+      const keep = DownloadStrip(location: false, camera: false);
+
+      final plain = await controller.downloadPhoto('sd1:camera/1.jpg');
+      quark.keepsLocation = true;
+      final flipped = await controller.downloadPhoto(
+        'sd1:camera/1.jpg',
+        strip: keep,
+      );
+
+      expect(quark.strips, [null, keep]);
+      expect(plain, (name: '1.jpg', locationKept: false));
+      expect(flipped, (name: '1.jpg', locationKept: true));
     });
 
     test('copies it, reloads, and names the copy', () async {

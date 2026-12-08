@@ -5,10 +5,11 @@
 /// browser canvas) write pixels only. [heicExif] reads the TIFF block of the
 /// HEIC's `Exif` item, and [jpegWithExif] writes it back into the JPEG as an
 /// APP1 segment with the orientation reset, because the encoder has already
-/// turned the pixels upright.
+/// turned the pixels upright. [exifWithout] takes the location and camera
+/// details out of that block first when the account removes them (#4496).
 ///
-/// Both work on bytes already in memory: a HEIC is a few megabytes, and the
-/// conversion needs it whole anyway. Neither throws on a malformed file.
+/// All work on bytes already in memory: a HEIC is a few megabytes, and the
+/// conversion needs it whole anyway. None throws on a malformed file.
 library;
 
 import 'dart:convert';
@@ -53,6 +54,170 @@ Uint8List jpegWithExif(Uint8List jpeg, Uint8List tiff) {
 }
 
 final _exifHeader = [...ascii.encode('Exif'), 0, 0];
+
+/// A copy of [tiff], a TIFF-format EXIF block, without the metadata a photo
+/// leaving the Quark should lose (#4496), as `photoutil.StripMetadata` does
+/// on the Quark for the files it serves: with [location] the GPS IFD and its
+/// pointer, and with [camera] the make, model, maker note, lens, serial
+/// numbers and owner name, from IFD0, any chained IFD and the EXIF IFD.
+///
+/// The removed entries' values are zeroed and the kept ones moved up in
+/// place, so the block keeps its length and every other offset in it holds.
+/// Returns null when [tiff] cannot be walked: a block that cannot be vouched
+/// for is dropped rather than written with the location still in it.
+Uint8List? exifWithout(
+  Uint8List tiff, {
+  required bool location,
+  required bool camera,
+}) {
+  final copy = Uint8List.fromList(tiff);
+  if (!location && !camera) return copy;
+  try {
+    _stripTiff(copy, location: location, camera: camera);
+    return copy;
+  } on RangeError {
+    return null;
+  } on FormatException {
+    return null;
+  }
+}
+
+const _tagExifIfd = 0x8769;
+const _tagGpsIfd = 0x8825;
+
+/// The camera tags [exifWithout] removes, the Quark's `cameraTags`.
+const _cameraTags = {
+  0x010F, // Make
+  0x0110, // Model
+  0x927C, // MakerNote
+  0xA430, // CameraOwnerName
+  0xA431, // BodySerialNumber
+  0xA432, // LensSpecification
+  0xA433, // LensMake
+  0xA434, // LensModel
+  0xA435, // LensSerialNumber
+  0xC62F, // CameraSerialNumber (DNG)
+};
+
+/// The size in bytes of one value of each TIFF field type.
+const _typeSizes = {
+  1: 1,
+  2: 1,
+  3: 2,
+  4: 4,
+  5: 8,
+  6: 1,
+  7: 1,
+  8: 2,
+  9: 4,
+  10: 8,
+  11: 4,
+  12: 8,
+  13: 4,
+};
+
+void _stripTiff(
+  Uint8List tiff, {
+  required bool location,
+  required bool camera,
+}) {
+  if (tiff.length < 8) throw const FormatException('short TIFF header');
+  final data = ByteData.sublistView(tiff);
+  final endian = switch ((tiff[0], tiff[1])) {
+    (0x49, 0x49) => Endian.little,
+    (0x4d, 0x4d) => Endian.big,
+    _ => throw const FormatException('not a TIFF block'),
+  };
+  if (data.getUint16(2, endian) != 42) {
+    throw const FormatException('not a TIFF block');
+  }
+  bool removes(int tag) =>
+      (location && tag == _tagGpsIfd) || (camera && _cameraTags.contains(tag));
+  final seen = <int>{};
+  for (var ifd = data.getUint32(4, endian); ifd != 0;) {
+    if (!seen.add(ifd) || seen.length > 8) {
+      throw const FormatException('invalid IFD chain');
+    }
+    final entries = _entries(data, ifd, endian);
+    final next = data.getUint32(ifd + 2 + entries.length * 12, endian);
+    final pointers = [
+      for (final entry in entries)
+        (data.getUint16(entry, endian), data.getUint32(entry + 8, endian)),
+    ];
+    for (final (tag, target) in pointers) {
+      if (location && tag == _tagGpsIfd) {
+        _zeroIfd(tiff, data, target, endian);
+      } else if (camera && tag == _tagExifIfd) {
+        _removeEntries(tiff, data, target, endian, _cameraTags.contains);
+      }
+    }
+    _removeEntries(tiff, data, ifd, endian, removes);
+    ifd = next;
+  }
+}
+
+/// The offsets of the entries of the IFD at [ifd]. Throws a [RangeError]
+/// when the table runs past the block.
+List<int> _entries(ByteData data, int ifd, Endian endian) {
+  final count = data.getUint16(ifd, endian);
+  RangeError.checkValueInInterval(
+    ifd + 2 + count * 12 + 4,
+    0,
+    data.lengthInBytes,
+  );
+  return [for (var i = 0; i < count; i++) ifd + 2 + i * 12];
+}
+
+/// Zeroes the value the entry at [entry] keeps outside itself, if any.
+void _zeroValue(Uint8List tiff, ByteData data, int entry, Endian endian) {
+  final typeSize = _typeSizes[data.getUint16(entry + 2, endian)];
+  if (typeSize == null) throw const FormatException('unknown TIFF type');
+  final size = typeSize * data.getUint32(entry + 4, endian);
+  if (size <= 4) return;
+  final offset = data.getUint32(entry + 8, endian);
+  RangeError.checkValueInInterval(offset + size, 0, tiff.length);
+  tiff.fillRange(offset, offset + size, 0);
+}
+
+/// Zeroes the IFD at [ifd] whole: its values and its table.
+void _zeroIfd(Uint8List tiff, ByteData data, int ifd, Endian endian) {
+  final entries = _entries(data, ifd, endian);
+  for (final entry in entries) {
+    _zeroValue(tiff, data, entry, endian);
+  }
+  tiff.fillRange(ifd, ifd + 2 + entries.length * 12 + 4, 0);
+}
+
+/// Removes from the IFD at [ifd] each entry whose tag [removes] says goes:
+/// its value is zeroed, the kept entries move up, the count and the next-IFD
+/// pointer follow them, and the freed slots are zeroed.
+void _removeEntries(
+  Uint8List tiff,
+  ByteData data,
+  int ifd,
+  Endian endian,
+  bool Function(int tag) removes,
+) {
+  final entries = _entries(data, ifd, endian);
+  final next = data.getUint32(ifd + 2 + entries.length * 12, endian);
+  final kept = <Uint8List>[];
+  for (final entry in entries) {
+    if (removes(data.getUint16(entry, endian))) {
+      _zeroValue(tiff, data, entry, endian);
+    } else {
+      kept.add(Uint8List.fromList(tiff.sublist(entry, entry + 12)));
+    }
+  }
+  if (kept.length == entries.length) return;
+  final end = ifd + 2 + entries.length * 12 + 4;
+  data.setUint16(ifd, kept.length, endian);
+  for (var i = 0; i < kept.length; i++) {
+    tiff.setRange(ifd + 2 + i * 12, ifd + 14 + i * 12, kept[i]);
+  }
+  final pointer = ifd + 2 + kept.length * 12;
+  data.setUint32(pointer, next, endian);
+  tiff.fillRange(pointer + 4, end, 0);
+}
 
 Uint8List? _heicExif(ByteData data, Uint8List bytes) {
   final meta = _child(data, 0, data.lengthInBytes, 'meta');

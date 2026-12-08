@@ -142,9 +142,9 @@ void main() {
     tester,
   ) async {
     final saves = <(String, String?, String?)>[];
-    saveViewedFile = (path, {serial, fileName}) async {
+    saveViewedFile = (path, {serial, fileName, strip}) async {
       saves.add((path, serial, fileName));
-      return '/home/me/$fileName';
+      return (savedAt: '/home/me/$fileName', locationKept: false);
     };
     fakeQuark(edited: true);
     await openMenu(tester);

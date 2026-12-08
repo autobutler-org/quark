@@ -10,6 +10,7 @@ import 'package:quark/controllers/kept_albums_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
+import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/pages/slideshow_page.dart';
@@ -20,7 +21,7 @@ import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_viewer_actions.dart'
-    show downloadViewedPhotoAsJpeg;
+    show downloadViewedPhotoAsJpeg, flippedLocationDownload;
 import 'package:quark/services/photo_jpeg_download.dart'
     show downloadsAsJpeg, offersJpegDownload, otherFormatDownloadLabel;
 import 'package:quark/utils/overlay_history.dart';
@@ -676,14 +677,19 @@ class PhotosPageState extends State<PhotosPage>
     if (path == null) return;
     // A HEIC downloads in the format chosen in Settings, and the menu offers
     // the other one beside it (#4188).
-    void original() => _downloadPhoto(photo.id);
-    void jpeg() => downloadViewedPhotoAsJpeg(
+    // A photo whose Download can lose its location also offers the other
+    // choice for this one download (#4496).
+    void original({DownloadStrip? strip}) =>
+        _downloadPhoto(photo.id, strip: strip);
+    void jpeg({DownloadStrip? strip}) => downloadViewedPhotoAsJpeg(
       context,
       path: path.relPath,
       serial: path.serial.isEmpty ? null : path.serial,
       name: photo.name,
+      strip: strip,
     );
     final asJpeg = downloadsAsJpeg(photo.name);
+    final locationDownload = flippedLocationDownload(photo.name);
     final stack = _controller.stackOf(photo.id);
     LibraryPhotoMenu(
       // A stack's tile acts on the photo it shows, and says so; its own
@@ -721,6 +727,14 @@ class PhotosPageState extends State<PhotosPage>
               onSelected: asJpeg ? original : jpeg,
             )
           : null,
+      locationDownload: locationDownload == null
+          ? null
+          : (
+              label: locationDownload.label,
+              onSelected: () => asJpeg
+                  ? jpeg(strip: locationDownload.strip)
+                  : original(strip: locationDownload.strip),
+            ),
     ).showAt(context, position);
   }
 
@@ -738,9 +752,14 @@ class PhotosPageState extends State<PhotosPage>
     if (changed && mounted) await _controller.albumsChanged();
   }
 
-  Future<void> _downloadPhoto(String id) async {
+  /// Downloads the Quark photo [id], losing what [strip] names (by default
+  /// what Settings removes), and says so when its location stayed (#4496).
+  Future<void> _downloadPhoto(String id, {DownloadStrip? strip}) async {
     try {
-      await _controller.downloadPhoto(id);
+      final saved = await _controller.downloadPhoto(id, strip: strip);
+      if (mounted && saved != null && saved.locationKept) {
+        showMessage(context, Errors.locationNotRemoved(saved.name));
+      }
     } catch (e) {
       if (mounted) {
         showMessage(context, Errors.message(e, 'download the photo'));

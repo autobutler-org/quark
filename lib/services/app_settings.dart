@@ -12,6 +12,7 @@ import 'package:quark/controllers/file_browser_cache.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark/models/file_list_column.dart';
+import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/services/local_trust.dart';
@@ -199,6 +200,27 @@ class AppSettings {
   /// [setPhotoDownloadFormat].
   final ValueNotifier<PhotoDownloadFormat> photoDownloadFormat = ValueNotifier(
     PhotoDownloadFormat.original,
+  );
+
+  /// Whether a photo downloaded from this account loses its location
+  /// (#4177): on by default. Follows the account like [themeMode]. Change it
+  /// with [setRemoveDownloadLocation].
+  final ValueNotifier<bool> removeDownloadLocation = ValueNotifier(
+    DownloadStrip.defaults.location,
+  );
+
+  /// Whether a downloaded photo also loses its camera details (#4177): off by
+  /// default. Follows the account like [themeMode]. Change it with
+  /// [setRemoveDownloadCamera].
+  final ValueNotifier<bool> removeDownloadCamera = ValueNotifier(
+    DownloadStrip.defaults.camera,
+  );
+
+  /// What a download removes, as [removeDownloadLocation] and
+  /// [removeDownloadCamera] stand now.
+  DownloadStrip get downloadStrip => DownloadStrip(
+    location: removeDownloadLocation.value,
+    camera: removeDownloadCamera.value,
   );
 
   /// The personal preferences last used on each Quark by each account, keyed
@@ -408,6 +430,8 @@ class AppSettings {
   static const _documentAutoSaveKey = 'document_editor_auto_save';
   static const _documentDarkPageKey = 'document_editor_dark_page';
   static const _photoDownloadFormatKey = 'photoDownloadFormat';
+  static const _removeDownloadLocationKey = 'removeDownloadLocation';
+  static const _removeDownloadCameraKey = 'removeDownloadCamera';
   static const _highContrastKey = 'highContrast';
   static const _leftHandedKey = 'leftHanded';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
@@ -735,9 +759,10 @@ class AppSettings {
   }
 
   /// Puts the current Quark and account's personal preferences into
-  /// [themeMode], [refreshInterval], [documentAutoSave], [documentDarkPage]
-  /// and [photoDownloadFormat], before anything is fetched, so the sign-in page and
-  /// an unreachable Quark show them too (#1914).
+  /// [themeMode], [refreshInterval], [documentAutoSave], [documentDarkPage],
+  /// [photoDownloadFormat], [removeDownloadLocation] and
+  /// [removeDownloadCamera], before anything is fetched, so the sign-in page
+  /// and an unreachable Quark show them too (#1914).
   ///
   /// An account with no slot yet takes this device's own values, which is
   /// what it had before #1914, and they become its slot: that is what
@@ -752,6 +777,8 @@ class AppSettings {
     final interval = read(_refreshIntervalKey);
     final autoSave = read(_documentAutoSaveKey);
     final darkPage = read(_documentDarkPageKey);
+    final stripLocation = read(_removeDownloadLocationKey);
+    final stripCamera = read(_removeDownloadCameraKey);
     themeMode.value =
         ThemeMode.values.asNameMap()[read(_themeModeKey)] ?? ThemeMode.system;
     refreshInterval.value = interval is int ? interval : 15;
@@ -760,6 +787,12 @@ class AppSettings {
     photoDownloadFormat.value =
         PhotoDownloadFormat.parse(read(_photoDownloadFormatKey)) ??
         PhotoDownloadFormat.original;
+    removeDownloadLocation.value = stripLocation is bool
+        ? stripLocation
+        : DownloadStrip.defaults.location;
+    removeDownloadCamera.value = stripCamera is bool
+        ? stripCamera
+        : DownloadStrip.defaults.camera;
     if (slot != null || host == null || user == null) return;
     (_personalSettings[_hostKey(host)] ??= {})[user] = {
       _themeModeKey: themeMode.value.name,
@@ -767,6 +800,8 @@ class AppSettings {
       _documentAutoSaveKey: documentAutoSave.value,
       _documentDarkPageKey: documentDarkPage.value,
       _photoDownloadFormatKey: photoDownloadFormat.value.name,
+      _removeDownloadLocationKey: removeDownloadLocation.value,
+      _removeDownloadCameraKey: removeDownloadCamera.value,
     };
     unawaited(_persistPersonalSettings());
   }
@@ -1426,6 +1461,18 @@ class AppSettings {
     photoDownloadFormat.value = format;
     await _prefs?.setString(_photoDownloadFormatKey, format.name);
     await _savePersonalSetting(_photoDownloadFormatKey, format.name);
+  }
+
+  Future<void> setRemoveDownloadLocation(bool enabled) async {
+    removeDownloadLocation.value = enabled;
+    await _prefs?.setBool(_removeDownloadLocationKey, enabled);
+    await _savePersonalSetting(_removeDownloadLocationKey, enabled);
+  }
+
+  Future<void> setRemoveDownloadCamera(bool enabled) async {
+    removeDownloadCamera.value = enabled;
+    await _prefs?.setBool(_removeDownloadCameraKey, enabled);
+    await _savePersonalSetting(_removeDownloadCameraKey, enabled);
   }
 
   Future<void> setHighContrast(bool enabled) async {

@@ -12,6 +12,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// photo there also offers the format Download does not save,
 /// [otherFormatDownload] (#4188), and one an edit was
 /// saved over offers "Download original" and "Revert to original" (#4163).
+/// A photo whose Download can lose its location offers the other location
+/// choice for one download, [locationDownload] (#4496).
 /// A photo on the Quark offers "Adjust light and color" through [onAdjust]
 /// (#4204).
 ///
@@ -40,6 +42,7 @@ class ImageViewerMoreMenu {
     required this.onShare,
     required this.onDelete,
     this.otherFormatDownload,
+    this.locationDownload,
     this.onDownloadOriginal,
     this.onRevertToOriginal,
     this.onExportClip,
@@ -79,6 +82,11 @@ class ImageViewerMoreMenu {
   /// already converts. Null leaves it out, as for every other format.
   final ({String label, VoidCallback onSelected})? otherFormatDownload;
 
+  /// The entry that saves this one photo with the other location choice
+  /// (#4496): "Download with location" or "Download without location". Null
+  /// leaves it out, as for a file whose location cannot be removed.
+  final ({String label, VoidCallback onSelected})? locationDownload;
+
   /// Saves the file the photo held before an edit was saved over it (#4163).
   /// Null leaves the entry out, as for a photo that was never edited.
   final VoidCallback? onDownloadOriginal;
@@ -111,6 +119,7 @@ class ImageViewerMoreMenu {
   List<QuarkMenuEntry> get entries {
     final sourceAlbum = this.sourceAlbum;
     final otherFormatDownload = this.otherFormatDownload;
+    final locationDownload = this.locationDownload;
     QuarkMenuEntry entry(
       String id,
       String label,
@@ -140,6 +149,12 @@ class ImageViewerMoreMenu {
             'download_other_format',
             otherFormatDownload.label,
             otherFormatDownload.onSelected,
+          ),
+        if (locationDownload != null)
+          entry(
+            'download_location',
+            locationDownload.label,
+            locationDownload.onSelected,
           ),
         if (onDownloadOriginal != null)
           entry('download_original', 'Download original', onDownloadOriginal),

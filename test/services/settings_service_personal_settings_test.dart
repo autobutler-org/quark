@@ -70,6 +70,8 @@ void main() {
         'documentAutoSave': false,
         'documentDarkPage': true,
         'photoDownloadFormat': 'compatible',
+        'removeDownloadLocation': true,
+        'removeDownloadCamera': false,
       });
       expect(settings.themeMode.value, ThemeMode.dark);
     });
@@ -88,6 +90,8 @@ void main() {
         'documentAutoSave': false,
         'documentDarkPage': true,
         'photoDownloadFormat': 'compatible',
+        'removeDownloadLocation': true,
+        'removeDownloadCamera': false,
       });
       expect(settings.themeMode.value, ThemeMode.light);
     });
@@ -100,11 +104,15 @@ void main() {
         'documentAutoSave': true,
         'documentDarkPage': false,
         'photoDownloadFormat': 'original',
+        'removeDownloadLocation': false,
+        'removeDownloadCamera': true,
       });
 
       await SettingsService.refreshPersonalSettings();
 
       expect(requests.map((r) => r.method), ['GET']);
+      expect(settings.removeDownloadLocation.value, false);
+      expect(settings.removeDownloadCamera.value, true);
       expect(settings.themeMode.value, ThemeMode.light);
       expect(settings.refreshIntervalSeconds, 0);
       expect(settings.documentAutoSave.value, true);
@@ -163,6 +171,8 @@ void main() {
     'document_editor_auto_save': true,
     'document_editor_dark_page': false,
     'photoDownloadFormat': 'original',
+    'removeDownloadLocation': true,
+    'removeDownloadCamera': false,
   };
 
   group('per Quark and account', () {
@@ -220,6 +230,8 @@ void main() {
         'document_editor_auto_save': false,
         'document_editor_dark_page': true,
         'photoDownloadFormat': 'compatible',
+        'removeDownloadLocation': true,
+        'removeDownloadCamera': false,
       });
     });
 
@@ -287,6 +299,32 @@ void main() {
         'themeColor': 'violet',
         'photoDownloadFormat': 'original',
       });
+    });
+
+    test('the download toggles follow the account (#4496)', () async {
+      await load();
+      final stored = <String, dynamic>{'themeColor': 'violet'};
+      serve(stored);
+
+      await SettingsService.setMyRemoveDownloadLocation(false);
+      await SettingsService.setMyRemoveDownloadCamera(true);
+
+      expect(settings.removeDownloadLocation.value, false);
+      expect(settings.removeDownloadCamera.value, true);
+      expect(settings.downloadStrip.query, {
+        'stripLocation': 'false',
+        'stripCamera': 'true',
+      });
+      expect(stored, {
+        'themeColor': 'violet',
+        'removeDownloadLocation': false,
+        'removeDownloadCamera': true,
+      });
+
+      // PUT replaces the settings whole: another save keeps them.
+      await SettingsService.setMyThemeMode(ThemeMode.light);
+      expect(stored['removeDownloadLocation'], false);
+      expect(stored['removeDownloadCamera'], true);
     });
 
     test('signed out, save only locally', () async {

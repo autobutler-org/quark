@@ -282,14 +282,17 @@ class _SettingsPageState extends State<SettingsPage> {
   /// Everything the theme controls show: the mode the app bar toggle also
   /// changes (#2053), and the theme color pickers' state (#2740). The
   /// left-handed switch (#1812), the view Calendar opens on (#2521) and the
-  /// auto-refresh interval and what a HEIC photo downloads as (#4188), which
-  /// follow the account (#1914), ride along.
+  /// auto-refresh interval, what a HEIC photo downloads as (#4188) and what a
+  /// downloaded photo loses (#4496), which follow the account (#1914), ride
+  /// along.
   final Listenable _themeColors = Listenable.merge([
     AppSettings.instance.themeMode,
     AppSettings.instance.leftHanded,
     AppSettings.instance.defaultCalendarView,
     AppSettings.instance.refreshInterval,
     AppSettings.instance.photoDownloadFormat,
+    AppSettings.instance.removeDownloadLocation,
+    AppSettings.instance.removeDownloadCamera,
     AppSettings.instance.themeColor,
     AppSettings.instance.quarkThemeColor,
     AppSettings.instance.userThemeColor,
@@ -689,6 +692,16 @@ class _SettingsPageState extends State<SettingsPage> {
               onPhotoDownloadFormatChanged: canConvertImageToJpeg
                   ? _setPhotoDownloadFormat
                   : null,
+              downloadPrivacy: DownloadPrivacySetting(
+                removeLocation: settings.removeDownloadLocation.value,
+                removeCamera: settings.removeDownloadCamera.value,
+                onRemoveLocationChanged: (on) => _savePersonalSetting(
+                  SettingsService.setMyRemoveDownloadLocation(on),
+                ),
+                onRemoveCameraChanged: (on) => _savePersonalSetting(
+                  SettingsService.setMyRemoveDownloadCamera(on),
+                ),
+              ),
               // Photo folders belong to the account (#4172).
               photoFolders: hasHost && settings.sessionToken != null
                   ? const PhotoFoldersSetting()
