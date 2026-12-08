@@ -1425,3 +1425,45 @@ and some photos deleted from Photos or Files.
 
 - A restored photo comes back without its albums, favorite or rotation: deleting a photo drops those.
 - Neither view is in the URL: reloading the page shows All photos.
+
+---
+
+### JN-PH-048: Gather photos into a collection by rules
+
+**Preconditions:** JN-PH-001, logged in (JN-AUTH-002), with a few screenshots named `Screenshot_…png` in
+`Pictures/Screenshots` and a scan in a folder named `Scans` on the internal drive.
+
+**Steps:**
+
+1. In Photos, open the **+** beside **Albums**, choose **New collection**, and choose **Screenshots**.
+2. Open the new **Screenshots** collection, then open one photo's menu and remove it from the collection.
+3. Open the collection's menu, choose **Edit rules**, read the rules, find the photo under the photos taken out,
+   and choose **Put back**. Then add `png` under **File types** and save.
+4. Choose **New collection** again, name it `Summer 2024`, set the **From** and **To** dates to cover the summer,
+   and choose **Create**. Then try **Create** on another with no rule set.
+5. Upload a new screenshot named `Screenshot_new.png` into `Pictures/Screenshots`, then open **Screenshots** again.
+6. Open the **Screenshots** menu and choose **Convert to album**, then **Convert**.
+
+**Expected result:**
+
+- After step 1 **Screenshots** sits among the albums with a filter glyph, and shows the screenshots by their names
+  and their folder. No file moved: Files shows every one where it was. Choosing **Screenshots** again opens the
+  same collection rather than a second one.
+- In step 2 the photo leaves the collection and stays in All photos and in Files.
+- In step 3 the rules read the file names `Screenshot*`, `Screen Shot*` and `Screen_Shot*` and the folder name
+  `Screenshots`, matching any one. The photo put back is shown again.
+- In step 4 the dated collection holds the photos taken in that range, or added then when **Date added** is
+  chosen. A collection without a rule is refused with "Add at least one rule, so the collection knows which photos
+  to show."
+- In step 5 the new screenshot is already in the collection: a collection follows its rules every time it opens.
+- After step 6 **Screenshots** is an ordinary album holding the photos it showed. A screenshot added later is not
+  added to it, and photos can now be added and removed by hand.
+
+**Notes:**
+
+- A collection only shows photos the account can already open, and leaves archived and private photos out. Another
+  account sees none of it.
+- The rules read only what Quark already knows about a file: its name, type, folder, drive, dates and whether it
+  is a favorite. Nothing reads what the picture shows. **Documents** gathers files named `Scan_…`, `Scan …` or
+  `CamScanner…` and folders named `Documents`, `Scans` or `Receipts`.
+- A collection takes no photos by hand and no sub-albums, and Export leaves it out; convert it to do either.

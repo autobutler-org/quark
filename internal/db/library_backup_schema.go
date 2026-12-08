@@ -4,11 +4,13 @@ package db
 // its user_version. It moves when LibraryBackupSchemaDDL does, and a restore
 // refuses a version it does not know rather than guess at its columns.
 // Version 3 added photo_visibility, each account's archive and private marks
-// (#3499).
-const LibraryBackupVersion = 3
+// (#3499). Version 4 added photo_albums.rules and photo_album_exclusions,
+// rule-based collections (#3570).
+const LibraryBackupVersion = 4
 
 // LibraryBackupSchemaDDL is the schema of the library backup file pkg/backup
-// writes beside a snapshot (#4214), library_backup.db: each account's albums,
+// writes beside a snapshot (#4214), library_backup.db: each account's albums
+// and collections,
 // favorites, archive and private marks, settings, and which of its devices
 // have copied photos. Like
 // ChatBackupSchemaDDL it is a transport format:
@@ -27,7 +29,7 @@ const LibraryBackupVersion = 3
 // version bump, the table list and a restore step in pkg/backup.
 // TestEveryTableIsClassified there fails until the table is placed.
 const LibraryBackupSchemaDDL = `
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;
 
 CREATE TABLE users (
     id       INTEGER PRIMARY KEY,
@@ -41,7 +43,8 @@ CREATE TABLE photo_albums (
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL,
     smart_type TEXT,
-    user_id    INTEGER
+    user_id    INTEGER,
+    rules      TEXT
 );
 
 CREATE TABLE photo_album_items (
@@ -50,6 +53,14 @@ CREATE TABLE photo_album_items (
     device_serial TEXT NOT NULL,
     rel_path      TEXT NOT NULL,
     added_at      DATETIME NOT NULL
+);
+
+CREATE TABLE photo_album_exclusions (
+    id            INTEGER PRIMARY KEY,
+    album_id      INTEGER NOT NULL,
+    device_serial TEXT NOT NULL,
+    rel_path      TEXT NOT NULL,
+    created_at    DATETIME NOT NULL
 );
 
 CREATE TABLE photo_favorites (

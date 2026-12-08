@@ -1141,6 +1141,61 @@ definitions:
           $ref: '#/definitions/chatutil.KeyGrant'
         type: array
     type: object
+  collectionutil.DateRule:
+    properties:
+      field:
+        description: Field is DateTaken or DateAdded.
+        type: string
+      from:
+        description: From and To are days in DateLayout; an empty one leaves that
+          end open.
+        type: string
+      to:
+        type: string
+    type: object
+  collectionutil.Rules:
+    properties:
+      dates:
+        allOf:
+        - $ref: '#/definitions/collectionutil.DateRule'
+        description: Dates keeps the photos taken, or added, in a range of days.
+      favorites:
+        description: Favorites keeps only the account's favorites.
+        type: boolean
+      fileTypes:
+        description: |-
+          FileTypes keeps the files with one of these extensions, lowercase and
+          without the dot: "png", "heic".
+        items:
+          type: string
+        type: array
+      folderNames:
+        description: |-
+          FolderNames keeps what sits in a folder with one of these names, at any
+          depth on any device, ignoring case: "Screenshots" matches
+          DCIM/Screenshots and Pictures/screenshots/2024.
+        items:
+          type: string
+        type: array
+      folders:
+        description: |-
+          Folders keeps what is in one of these folders, or beneath it. A rule
+          with an empty path is the whole device.
+        items:
+          $ref: '#/definitions/photoutil.FolderRule'
+        type: array
+      match:
+        description: Match is MatchAll (also empty) or MatchAny.
+        type: string
+      namePatterns:
+        description: |-
+          NamePatterns keeps the files whose name matches one of these, ignoring
+          case. A pattern with *, ? or [ is a glob over the whole name
+          ("Screenshot*"); any other matches a name that contains it.
+        items:
+          type: string
+        type: array
+    type: object
   docpropsutil.Properties:
     properties:
       application:
@@ -2181,6 +2236,15 @@ definitions:
       username:
         type: string
     type: object
+  v0_albums.AlbumExclusionJSON:
+    properties:
+      deviceSerial:
+        type: string
+      excludedAt:
+        type: string
+      relPath:
+        type: string
+    type: object
   v0_albums.AlbumExportJSON:
     properties:
       deviceSerial:
@@ -2264,6 +2328,13 @@ definitions:
         type: string
       parentId:
         type: integer
+      rules:
+        allOf:
+        - $ref: '#/definitions/collectionutil.Rules'
+        description: |-
+          Rules are a rule-based collection's (#3570), absent for an ordinary
+          album. A collection's photos are the library's photos its rules keep,
+          less the ones the account took out of it.
       smartType:
         type: string
       updatedAt:
@@ -2279,11 +2350,20 @@ definitions:
   v0_albums.createAlbumRequest:
     properties:
       name:
+        description: Name is required but for a preset.
         type: string
       parentId:
         type: integer
-    required:
-    - name
+      preset:
+        description: Preset starts a collection from a preset, screenshots or documents.
+        enum:
+        - screenshots
+        - documents
+        type: string
+      rules:
+        allOf:
+        - $ref: '#/definitions/collectionutil.Rules'
+        description: Rules make the album a rule-based collection (#3570).
     type: object
   v0_albums.exportAlbumsRequest:
     properties:
@@ -5579,12 +5659,11 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates a photo album owned by the caller, optionally nested under
-        one of the caller's albums. The name cannot contain / and must be unique among
-        its siblings ignoring case; the caller's root albums, their Favorites album
-        included, are siblings of each other.
+      description: |-
+        Creates a photo album owned by the caller, optionally nested under one of the caller's albums. The name cannot contain / and must be unique among its siblings ignoring case; the caller's root albums, their Favorites album included, are siblings of each other.
+        With rules, the album is a rule-based collection (#3570): its photos are the library's photos the rules keep, worked out each time it is listed, and no file is copied or moved. With preset (screenshots or documents) it is a collection started from that preset's name and rules, and name and rules are ignored; starting a preset the caller already has answers 200 with that collection.
       parameters:
-      - description: Album name and optional parent ID
+      - description: Album name and optional parent ID, rules or preset
         in: body
         name: body
         required: true
@@ -5593,17 +5672,21 @@ paths:
       produces:
       - application/json
       responses:
+        "200":
+          description: The preset the caller had already started
+          schema:
+            $ref: '#/definitions/v0_albums.AlbumJSON'
         "201":
           description: Created
           schema:
             $ref: '#/definitions/v0_albums.AlbumJSON'
         "400":
-          description: 'Bad Request: missing name, a / in the name, or parent not
-            found among the caller''s albums'
+          description: 'Bad Request: missing name, a / in the name, rules that cannot
+            be read, an unknown preset, or parent not found among the caller''s albums'
           schema:
             $ref: '#/definitions/serverutil.Response'
         "403":
-          description: 'Forbidden: system album as the parent'
+          description: 'Forbidden: a system album or a collection as the parent'
           schema:
             $ref: '#/definitions/serverutil.Response'
         "409":
@@ -5616,7 +5699,7 @@ paths:
             $ref: '#/definitions/serverutil.Response'
       security:
       - BearerAuth: []
-      summary: Create a photo album
+      summary: Create a photo album or a rule-based collection
       tags:
       - albums
   /albums/{id}:
@@ -5690,12 +5773,126 @@ paths:
       summary: Get a photo album by ID
       tags:
       - albums
+  /albums/{id}/convert:
+    post:
+      description: Makes one of the caller's rule-based collections (#3570) an ordinary
+        album holding, as album items, the photos it holds now that the caller can
+        open. Its rules and the photos taken out of it are dropped, and photos added
+        later that the rules would have kept stay out. No file is copied or moved.
+      parameters:
+      - description: Album ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_albums.AlbumJSON'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: 'Not Found: no collection of the caller''s has that id'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Convert a collection into an ordinary album
+      tags:
+      - albums
+  /albums/{id}/exclusions:
+    delete:
+      consumes:
+      - application/json
+      description: 'Undoes taking a photo out of one of the caller''s rule-based collections
+        (#3570): the photo is in it again while its rules keep it. A photo that was
+        not taken out changes nothing.'
+      parameters:
+      - description: Album ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Photo reference
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_albums.addPhotoRequest'
+      responses:
+        "204":
+          description: No Content
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: 'Not Found: no collection of the caller''s has that id'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Put a photo back in a collection
+      tags:
+      - albums
+    get:
+      description: Returns the photos the caller took out of one of their rule-based
+        collections (#3570), most recent first, that they can still open.
+      parameters:
+      - description: Album ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/v0_albums.AlbumExclusionJSON'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: 'Not Found: no collection of the caller''s has that id'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: List the photos taken out of a collection
+      tags:
+      - albums
   /albums/{id}/items:
     delete:
       consumes:
       - application/json
       description: Removes the album membership pointer. Does not delete the photo
-        from disk.
+        from disk. In a rule-based collection (#3570) it takes the photo out of the
+        collection whatever its rules say, until DELETE /albums/{id}/exclusions puts
+        it back.
       parameters:
       - description: Album ID
         in: path
@@ -5738,7 +5935,9 @@ paths:
       - albums
     get:
       description: Returns the photo items (pointers) the caller can read in one of
-        the caller's albums.
+        the caller's albums. A rule-based collection (#3570) answers the library photos
+        its rules keep, videos included, less the ones taken out of it; such an item
+        has id 0 and the file's modification time as addedAt.
       parameters:
       - description: Album ID
         in: path
@@ -5819,7 +6018,8 @@ paths:
           schema:
             $ref: '#/definitions/serverutil.Response'
         "403":
-          description: 'Forbidden: system album'
+          description: 'Forbidden: a system album or a collection, whose photos follow
+            its rules'
           schema:
             $ref: '#/definitions/serverutil.Response'
         "404":
@@ -5868,7 +6068,8 @@ paths:
           schema:
             $ref: '#/definitions/serverutil.Response'
         "403":
-          description: 'Forbidden: system album, or a system album as the parent'
+          description: 'Forbidden: system album, or a system album or a collection
+            as the parent'
           schema:
             $ref: '#/definitions/serverutil.Response'
         "404":
@@ -5937,6 +6138,49 @@ paths:
       security:
       - BearerAuth: []
       summary: Rename a photo album
+      tags:
+      - albums
+  /albums/{id}/rules:
+    put:
+      consumes:
+      - application/json
+      description: Replaces the rules of one of the caller's rule-based collections
+        (#3570). The collection's photos follow the new rules the next time it is
+        listed; no file is copied or moved.
+      parameters:
+      - description: Album ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: The collection's rules
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/collectionutil.Rules'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_albums.AlbumJSON'
+        "400":
+          description: 'Bad Request: rules that cannot be read'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: 'Not Found: no collection of the caller''s has that id'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Replace a collection's rules
       tags:
       - albums
   /albums/exports:

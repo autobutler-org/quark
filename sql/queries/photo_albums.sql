@@ -196,3 +196,127 @@ INSERT INTO
 VALUES
     (sqlc.arg(album_id), sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(added_at))
 ON CONFLICT (album_id, device_serial, rel_path) DO NOTHING;
+
+-- CreateCollection makes a rule-based collection (#3570): an album whose
+-- photos its rules choose. smart_type names the preset it started from
+-- ('screenshots', 'documents'), NULL for one the account wrote itself; the
+-- (user_id, smart_type) index keeps one of each preset per account.
+-- name: CreateCollection :one
+INSERT INTO
+    photo_albums (name, parent_id, user_id, smart_type, rules)
+VALUES
+    (
+        sqlc.arg(name),
+        sqlc.arg(parent_id),
+        CAST(sqlc.arg(user_id) AS BIGINT),
+        sqlc.narg(smart_type),
+        sqlc.arg(rules)
+    )
+RETURNING *;
+
+-- GetAlbumBySmartType finds the account's album started from one preset.
+-- name: GetAlbumBySmartType :one
+SELECT
+    *
+FROM
+    photo_albums
+WHERE
+    user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+    AND smart_type = sqlc.arg(smart_type)
+LIMIT
+    1;
+
+-- SetAlbumRules replaces a collection's rules. An album without rules is an
+-- ordinary one and is left alone, so no hand-picked album turns into a
+-- collection here.
+-- name: SetAlbumRules :one
+UPDATE photo_albums
+SET
+    rules = sqlc.arg(rules),
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+WHERE
+    id = sqlc.arg(id)
+    AND user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+    AND rules IS NOT NULL
+RETURNING *;
+
+-- ConvertCollectionToAlbum makes a collection an ordinary album: no rules and
+-- no preset, so the account can start the preset again.
+-- name: ConvertCollectionToAlbum :one
+UPDATE photo_albums
+SET
+    rules = NULL,
+    smart_type = NULL,
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+WHERE
+    id = sqlc.arg(id)
+    AND user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+    AND rules IS NOT NULL
+RETURNING *;
+
+-- name: AddAlbumExclusion :exec
+INSERT INTO
+    photo_album_exclusions (album_id, device_serial, rel_path)
+VALUES
+    (sqlc.arg(album_id), sqlc.arg(device_serial), sqlc.arg(rel_path))
+ON CONFLICT (album_id, device_serial, rel_path) DO NOTHING;
+
+-- name: RemoveAlbumExclusion :exec
+DELETE FROM photo_album_exclusions
+WHERE
+    album_id = sqlc.arg(album_id)
+    AND device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path);
+
+-- name: ListAlbumExclusions :many
+SELECT
+    *
+FROM
+    photo_album_exclusions
+WHERE
+    album_id = sqlc.arg(album_id)
+ORDER BY
+    created_at DESC,
+    id DESC;
+
+-- name: DeleteAlbumExclusions :exec
+DELETE FROM photo_album_exclusions
+WHERE
+    album_id = sqlc.arg(album_id);
+
+-- DeleteAlbumExclusionsUnder drops the exclusions of a deleted path, and of
+-- everything under it when the path is a folder. substr rather than LIKE, as
+-- DeletePhotoFromAllAlbums does.
+-- name: DeleteAlbumExclusionsUnder :exec
+DELETE FROM photo_album_exclusions
+WHERE
+    device_serial = sqlc.arg(device_serial)
+    AND (
+        rel_path = sqlc.arg(rel_path)
+        OR substr(rel_path, 1, length(sqlc.arg(rel_path)) + 1) = sqlc.arg(rel_path) || '/'
+    );
+
+-- MoveAlbumExclusions points exclusions at a moved file or folder, so a photo
+-- taken out of a collection stays out when it moves. The count guard and the
+-- leftovers are handled as in MoveAlbumItems.
+-- name: MoveAlbumExclusions :exec
+UPDATE photo_album_exclusions
+SET
+    device_serial = sqlc.arg(new_device_serial),
+    rel_path = sqlc.arg(new_rel_path) || substr(photo_album_exclusions.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
+WHERE
+    photo_album_exclusions.device_serial = sqlc.arg(old_device_serial)
+    AND (
+        photo_album_exclusions.rel_path = sqlc.arg(old_rel_path)
+        OR substr(photo_album_exclusions.rel_path, 1, length(sqlc.arg(old_rel_path)) + 1) = sqlc.arg(old_rel_path) || '/'
+    )
+    AND (
+        SELECT
+            COUNT(*)
+        FROM
+            photo_album_exclusions AS held
+        WHERE
+            held.album_id = photo_album_exclusions.album_id
+            AND held.device_serial = sqlc.arg(new_device_serial)
+            AND held.rel_path = sqlc.arg(new_rel_path) || substr(photo_album_exclusions.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
+    ) = 0;

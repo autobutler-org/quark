@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -126,6 +127,13 @@ type ListPhotosParams struct {
 	// date the SortAdded order uses, for the Recently added view (#4180).
 	// Zero keeps every photo.
 	AddedSince time.Time
+	// Keep, when set, leaves out every photo it answers false for, before
+	// sorting and paging, so Total counts only what it keeps. A rule-based
+	// collection's rules are applied here (#3570).
+	Keep func(PhotoSummary) bool
+	// SkipDurations leaves DurationMs unset, for a caller that reports no
+	// duration and would otherwise have every video on its page probed.
+	SkipDurations bool
 }
 
 // ListPhotosResult is a page of photos plus the pagination metadata.
@@ -324,6 +332,9 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 	if err != nil {
 		return ListPhotosResult{}, err
 	}
+	if params.Keep != nil {
+		allPhotos = slices.DeleteFunc(allPhotos, func(p PhotoSummary) bool { return !params.Keep(p) })
+	}
 
 	pending := 0
 	if params.Sort == SortTaken && params.Queries != nil {
@@ -343,7 +354,9 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 	if params.Offset < total {
 		page = allPhotos[params.Offset:min(params.Offset+params.Limit, total)]
 	}
-	fillDurations(params, page)
+	if !params.SkipDurations {
+		fillDurations(params, page)
+	}
 	return ListPhotosResult{
 		Photos:       page,
 		Total:        total,

@@ -63,7 +63,7 @@ func renameAlbum(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	count := countItems(deps.Database().Queries, access, view, result.Album.ID)
+	count := countItems(c, deps, access, view, result.Album)
 
 	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(toAlbumJSON(result.Album, count))
 }

@@ -1476,7 +1476,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a photo album owned by the caller, optionally nested under one of the caller's albums. The name cannot contain / and must be unique among its siblings ignoring case; the caller's root albums, their Favorites album included, are siblings of each other.",
+                "description": "Creates a photo album owned by the caller, optionally nested under one of the caller's albums. The name cannot contain / and must be unique among its siblings ignoring case; the caller's root albums, their Favorites album included, are siblings of each other.\nWith rules, the album is a rule-based collection (#3570): its photos are the library's photos the rules keep, worked out each time it is listed, and no file is copied or moved. With preset (screenshots or documents) it is a collection started from that preset's name and rules, and name and rules are ignored; starting a preset the caller already has answers 200 with that collection.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1486,10 +1486,10 @@ const docTemplate = `{
                 "tags": [
                     "albums"
                 ],
-                "summary": "Create a photo album",
+                "summary": "Create a photo album or a rule-based collection",
                 "parameters": [
                     {
-                        "description": "Album name and optional parent ID",
+                        "description": "Album name and optional parent ID, rules or preset",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -1499,6 +1499,12 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
+                    "200": {
+                        "description": "The preset the caller had already started",
+                        "schema": {
+                            "$ref": "#/definitions/v0_albums.AlbumJSON"
+                        }
+                    },
                     "201": {
                         "description": "Created",
                         "schema": {
@@ -1506,13 +1512,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request: missing name, a / in the name, or parent not found among the caller's albums",
+                        "description": "Bad Request: missing name, a / in the name, rules that cannot be read, an unknown preset, or parent not found among the caller's albums",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
                     },
                     "403": {
-                        "description": "Forbidden: system album as the parent",
+                        "description": "Forbidden: a system album or a collection as the parent",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -1755,6 +1761,172 @@ const docTemplate = `{
                 }
             }
         },
+        "/albums/{id}/convert": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Makes one of the caller's rule-based collections (#3570) an ordinary album holding, as album items, the photos it holds now that the caller can open. Its rules and the photos taken out of it are dropped, and photos added later that the rules would have kept stay out. No file is copied or moved.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "albums"
+                ],
+                "summary": "Convert a collection into an ordinary album",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Album ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_albums.AlbumJSON"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found: no collection of the caller's has that id",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/albums/{id}/exclusions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the photos the caller took out of one of their rule-based collections (#3570), most recent first, that they can still open.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "albums"
+                ],
+                "summary": "List the photos taken out of a collection",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Album ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/v0_albums.AlbumExclusionJSON"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found: no collection of the caller's has that id",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Undoes taking a photo out of one of the caller's rule-based collections (#3570): the photo is in it again while its rules keep it. A photo that was not taken out changes nothing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "albums"
+                ],
+                "summary": "Put a photo back in a collection",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Album ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Photo reference",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_albums.addPhotoRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found: no collection of the caller's has that id",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/albums/{id}/items": {
             "get": {
                 "security": [
@@ -1762,7 +1934,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the photo items (pointers) the caller can read in one of the caller's albums.",
+                "description": "Returns the photo items (pointers) the caller can read in one of the caller's albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file's modification time as addedAt.",
                 "produces": [
                     "application/json"
                 ],
@@ -1882,7 +2054,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Forbidden: system album",
+                        "description": "Forbidden: a system album or a collection, whose photos follow its rules",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -1907,7 +2079,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Removes the album membership pointer. Does not delete the photo from disk.",
+                "description": "Removes the album membership pointer. Does not delete the photo from disk. In a rule-based collection (#3570) it takes the photo out of the collection whatever its rules say, until DELETE /albums/{id}/exclusions puts it back.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2020,7 +2192,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Forbidden: system album, or a system album as the parent",
+                        "description": "Forbidden: system album, or a system album or a collection as the parent",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -2109,6 +2281,70 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict: an album with that name already exists here",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/albums/{id}/rules": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Replaces the rules of one of the caller's rule-based collections (#3570). The collection's photos follow the new rules the next time it is listed; no file is copied or moved.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "albums"
+                ],
+                "summary": "Replace a collection's rules",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Album ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The collection's rules",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/collectionutil.Rules"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_albums.AlbumJSON"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request: rules that cannot be read",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found: no collection of the caller's has that id",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -16391,6 +16627,71 @@ const docTemplate = `{
                 }
             }
         },
+        "collectionutil.DateRule": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "description": "Field is DateTaken or DateAdded.",
+                    "type": "string"
+                },
+                "from": {
+                    "description": "From and To are days in DateLayout; an empty one leaves that end open.",
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
+        "collectionutil.Rules": {
+            "type": "object",
+            "properties": {
+                "dates": {
+                    "description": "Dates keeps the photos taken, or added, in a range of days.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/collectionutil.DateRule"
+                        }
+                    ]
+                },
+                "favorites": {
+                    "description": "Favorites keeps only the account's favorites.",
+                    "type": "boolean"
+                },
+                "fileTypes": {
+                    "description": "FileTypes keeps the files with one of these extensions, lowercase and\nwithout the dot: \"png\", \"heic\".",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "folderNames": {
+                    "description": "FolderNames keeps what sits in a folder with one of these names, at any\ndepth on any device, ignoring case: \"Screenshots\" matches\nDCIM/Screenshots and Pictures/screenshots/2024.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "folders": {
+                    "description": "Folders keeps what is in one of these folders, or beneath it. A rule\nwith an empty path is the whole device.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoutil.FolderRule"
+                    }
+                },
+                "match": {
+                    "description": "Match is MatchAll (also empty) or MatchAny.",
+                    "type": "string"
+                },
+                "namePatterns": {
+                    "description": "NamePatterns keeps the files whose name matches one of these, ignoring\ncase. A pattern with *, ? or [ is a glob over the whole name\n(\"Screenshot*\"); any other matches a name that contains it.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "docpropsutil.Properties": {
             "type": "object",
             "properties": {
@@ -17692,6 +17993,20 @@ const docTemplate = `{
                 }
             }
         },
+        "v0_albums.AlbumExclusionJSON": {
+            "type": "object",
+            "properties": {
+                "deviceSerial": {
+                    "type": "string"
+                },
+                "excludedAt": {
+                    "type": "string"
+                },
+                "relPath": {
+                    "type": "string"
+                }
+            }
+        },
         "v0_albums.AlbumExportJSON": {
             "type": "object",
             "properties": {
@@ -17801,6 +18116,14 @@ const docTemplate = `{
                 "parentId": {
                     "type": "integer"
                 },
+                "rules": {
+                    "description": "Rules are a rule-based collection's (#3570), absent for an ordinary\nalbum. A collection's photos are the library's photos its rules keep,\nless the ones the account took out of it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/collectionutil.Rules"
+                        }
+                    ]
+                },
                 "smartType": {
                     "type": "string"
                 },
@@ -17822,15 +18145,29 @@ const docTemplate = `{
         },
         "v0_albums.createAlbumRequest": {
             "type": "object",
-            "required": [
-                "name"
-            ],
             "properties": {
                 "name": {
+                    "description": "Name is required but for a preset.",
                     "type": "string"
                 },
                 "parentId": {
                     "type": "integer"
+                },
+                "preset": {
+                    "description": "Preset starts a collection from a preset, screenshots or documents.",
+                    "type": "string",
+                    "enum": [
+                        "screenshots",
+                        "documents"
+                    ]
+                },
+                "rules": {
+                    "description": "Rules make the album a rule-based collection (#3570).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/collectionutil.Rules"
+                        }
+                    ]
                 }
             }
         },

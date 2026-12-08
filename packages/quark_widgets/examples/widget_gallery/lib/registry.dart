@@ -10,6 +10,7 @@ import 'calendar_demo_data.dart';
 import 'widgets/album_sidebar_demo.dart';
 import 'widgets/album_tree_demo.dart';
 import 'widgets/calendar_event_editor_demo.dart';
+import 'widgets/collection_rules_form_demo.dart';
 import 'widgets/chat_demo_data.dart';
 import 'widgets/chat_layout_demo.dart';
 import 'widgets/duplicate_group_list_demo.dart';
@@ -3050,6 +3051,87 @@ final List<GalleryEntry> registry = [
       ),
     ),
   ),
+  GalleryEntry(
+    name: 'CollectionRulesForm',
+    group: 'Albums',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        FramedViewport(
+          width: 480,
+          height: 760,
+          child: Material(
+            child: CollectionRulesFormDemo(
+              initial: const CollectionRulesValue(
+                matchAny: true,
+                folderNames: ['Screenshots', 'Screen Shots'],
+                namePatterns: ['Screenshot*', 'Screen Shot*'],
+              ),
+              log: log,
+            ),
+          ),
+        ),
+        FramedViewport(
+          width: 360,
+          height: 760,
+          child: Material(
+            child: CollectionRulesFormDemo(
+              initial: CollectionRulesValue(
+                from: DateTime(2024, 7, 1),
+                to: DateTime(2024, 7, 31),
+                folders: const [
+                  CollectionFolder(
+                    serial: '',
+                    path: 'Trips/Rome',
+                    label: 'Trips/Rome',
+                    driveName: 'Internal storage',
+                  ),
+                ],
+                favoritesOnly: true,
+              ),
+              error: 'A collection needs at least one rule.',
+              log: log,
+            ),
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'CollectionExclusionList',
+    group: 'Albums',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CollectionExclusionList(
+            photos: const [
+              CollectionExclusionItem(
+                id: 'a',
+                name: 'Screenshot_20240301_bank.png',
+                folder: 'Pictures/Screenshots',
+              ),
+              CollectionExclusionItem(id: 'b', name: 'IMG_0001.PNG'),
+            ],
+            onRestore: (id) => log('CollectionExclusionList.onRestore($id)'),
+          ),
+          const SizedBox(height: 24),
+          CollectionExclusionList(
+            photos: const [],
+            onRestore: (id) => log('CollectionExclusionList.onRestore($id)'),
+          ),
+          const SizedBox(height: 24),
+          CollectionExclusionList(
+            photos: const [],
+            isLoading: true,
+            onRestore: (id) => log('CollectionExclusionList.onRestore($id)'),
+          ),
+        ],
+      ),
+    ),
+  ),
 
   GalleryEntry(
     name: 'MusicCoverArt',
@@ -5583,6 +5665,7 @@ const List<AlbumItem> _galleryAlbumList = [
     isFavorites: true,
   ),
   AlbumItem(id: 2, name: 'Recently added', itemCount: 30, isSystem: true),
+  AlbumItem(id: 6, name: 'Screenshots', itemCount: 57, isCollection: true),
   AlbumItem(
     id: 3,
     name: 'Trips',

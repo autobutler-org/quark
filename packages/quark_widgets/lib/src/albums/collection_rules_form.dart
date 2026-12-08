@@ -1,0 +1,184 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
+
+import '../core/quark_segmented_choice.dart';
+import '../models/collection_rules_value.dart';
+import '../theme/quark_tokens.dart';
+import 'collection_rules_form/collection_day_button.dart';
+import 'collection_rules_form/collection_list_field.dart';
+
+/// The rules of a rule-based collection, as a form: whether a photo has to
+/// pass every rule or any one, a date range over the date taken or added,
+/// folders, folder names, favorites only, file types and file-name patterns.
+/// Every rule is plain: it reads the file's name, type, place and dates,
+/// never what the picture shows.
+///
+/// It edits nothing itself. Every change comes back through [onChanged] as a
+/// new [CollectionRulesValue], and the caller hands the next one in. Adding a
+/// folder is the caller's too, through [onAddFolder], since choosing one
+/// means browsing the Quark. [error] is a sentence the caller composed, shown
+/// at the bottom. It is only the form: the caller puts it in a dialog or a
+/// sheet, inside a scroll view.
+///
+/// Key prefixes: `collection_match_all` and `collection_match_any` on the
+/// match choice, `collection_date_taken` and `collection_date_added` on the
+/// date choice, `collection_date_from` and `collection_date_to` on the range's
+/// buttons (each with `_clear`), `collection_folder_<index>` on each folder,
+/// `collection_add_folder`, `collection_folder_names`, `collection_favorites`,
+/// `collection_file_types` and `collection_name_patterns`.
+///
+/// ```dart
+/// CollectionRulesForm(
+///   value: rules,
+///   onChanged: (next) => setState(() => rules = next),
+///   onAddFolder: pickFolder,
+/// );
+/// ```
+class CollectionRulesForm extends StatelessWidget {
+  /// Creates the form over [value].
+  const CollectionRulesForm({
+    required this.value,
+    required this.onChanged,
+    this.onAddFolder,
+    this.error,
+    super.key,
+  });
+
+  /// The rules as they stand.
+  final CollectionRulesValue value;
+
+  /// Called with the rules after every change.
+  final ValueChanged<CollectionRulesValue> onChanged;
+
+  /// Asks for a folder to add; the caller adds it to [value] and hands it
+  /// back. Null leaves "Add folder" out.
+  final VoidCallback? onAddFolder;
+
+  /// The caller's sentence about the rules, or null.
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final gap = SizedBox(height: tokens.spacingMd);
+    final heading = Theme.of(context).textTheme.titleSmall;
+    final error = this.error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Photos that match', style: heading),
+        SizedBox(height: tokens.spacingSm),
+        QuarkSegmentedChoice<bool>(
+          segments: const [
+            ButtonSegment(
+              value: false,
+              label: Text('Every rule', key: ValueKey('collection_match_all')),
+            ),
+            ButtonSegment(
+              value: true,
+              label: Text('Any rule', key: ValueKey('collection_match_any')),
+            ),
+          ],
+          selected: value.matchAny,
+          onChanged: (any) => onChanged(value.copyWith(matchAny: any)),
+        ),
+        gap,
+        Text('Dates', style: heading),
+        SizedBox(height: tokens.spacingSm),
+        QuarkSegmentedChoice<CollectionDateField>(
+          segments: const [
+            ButtonSegment(
+              value: CollectionDateField.taken,
+              label: Text('Date taken', key: ValueKey('collection_date_taken')),
+            ),
+            ButtonSegment(
+              value: CollectionDateField.added,
+              label: Text('Date added', key: ValueKey('collection_date_added')),
+            ),
+          ],
+          selected: value.dateField,
+          onChanged: (field) => onChanged(value.copyWith(dateField: field)),
+        ),
+        SizedBox(height: tokens.spacingSm),
+        CollectionDayButton(
+          keyPrefix: 'collection_date_from',
+          label: 'From',
+          day: value.from,
+          onChanged: (day) => onChanged(value.withFrom(day)),
+        ),
+        SizedBox(height: tokens.spacingSm),
+        CollectionDayButton(
+          keyPrefix: 'collection_date_to',
+          label: 'To',
+          day: value.to,
+          onChanged: (day) => onChanged(value.withTo(day)),
+        ),
+        gap,
+        Text('Folders', style: heading),
+        for (final (index, folder) in value.folders.indexed)
+          ListTile(
+            key: ValueKey('collection_folder_$index'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(QuarkIcons.folder),
+            title: Text(folder.label),
+            subtitle: folder.driveName.isEmpty ? null : Text(folder.driveName),
+            trailing: IconButton(
+              tooltip: 'Remove',
+              icon: const Icon(QuarkIcons.close),
+              onPressed: () => onChanged(
+                value.copyWith(folders: [...value.folders]..removeAt(index)),
+              ),
+            ),
+          ),
+        if (onAddFolder != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const ValueKey('collection_add_folder'),
+              onPressed: onAddFolder,
+              icon: const Icon(QuarkIcons.add),
+              label: const Text('Add folder'),
+            ),
+          ),
+        SizedBox(height: tokens.spacingSm),
+        CollectionListField(
+          key: const ValueKey('collection_folder_names'),
+          label: 'Folder names',
+          helper: 'Folders with these names, anywhere: Screenshots, Scans',
+          values: value.folderNames,
+          onChanged: (names) => onChanged(value.copyWith(folderNames: names)),
+        ),
+        gap,
+        SwitchListTile(
+          key: const ValueKey('collection_favorites'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Only favorites'),
+          value: value.favoritesOnly,
+          onChanged: (on) => onChanged(value.copyWith(favoritesOnly: on)),
+        ),
+        gap,
+        CollectionListField(
+          key: const ValueKey('collection_file_types'),
+          label: 'File types',
+          helper: 'png, heic, mov',
+          values: value.fileTypes,
+          onChanged: (types) => onChanged(value.copyWith(fileTypes: types)),
+        ),
+        gap,
+        CollectionListField(
+          key: const ValueKey('collection_name_patterns'),
+          label: 'File names',
+          helper: 'Text in the name, or * for any text: Screenshot*',
+          values: value.namePatterns,
+          onChanged: (patterns) =>
+              onChanged(value.copyWith(namePatterns: patterns)),
+        ),
+        if (error != null) ...[
+          gap,
+          Text(error, style: TextStyle(color: tokens.error)),
+        ],
+      ],
+    );
+  }
+}

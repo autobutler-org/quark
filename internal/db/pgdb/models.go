@@ -336,6 +336,15 @@ type PhotoAlbum struct {
 	UpdatedAt time.Time
 	SmartType sql.NullString
 	UserID    sql.NullInt64
+	Rules     sql.NullString
+}
+
+type PhotoAlbumExclusion struct {
+	ID           int64
+	AlbumID      int64
+	DeviceSerial string
+	RelPath      string
+	CreatedAt    time.Time
 }
 
 type PhotoAlbumItem struct {

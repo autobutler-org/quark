@@ -7,7 +7,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -44,20 +43,7 @@ func listAlbums(c *gin.Context) *serverutil.Response {
 
 	result := make([]AlbumJSON, 0, len(albums))
 	for _, a := range albums {
-		count := countItems(deps.Database().Queries, access, view, a.ID)
-		var parentID *int64
-		if a.ParentID.Valid {
-			parentID = &a.ParentID.Int64
-		}
-		result = append(result, AlbumJSON{
-			ID:        a.ID,
-			Name:      a.Name,
-			ParentID:  parentID,
-			SmartType: sqlutil.NullStringPtr(a.SmartType),
-			CreatedAt: sqlutil.FormatTime(a.CreatedAt),
-			UpdatedAt: sqlutil.FormatTime(a.UpdatedAt),
-			ItemCount: count,
-		})
+		result = append(result, toAlbumJSON(a, countItems(c, deps, access, view, a)))
 	}
 
 	wantTree := c.Query("tree") == "true"

@@ -9,6 +9,7 @@ import 'package:photo_manager/photo_manager.dart';
 import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
+import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
@@ -175,6 +176,24 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     Future<PhotoAlbum> Function(int id, String name) renameAlbum =
         AlbumService.renameAlbum,
     Future<void> Function(int id) deleteAlbum = AlbumService.deleteAlbum,
+    Future<PhotoAlbum> Function({
+          String? preset,
+          String name,
+          CollectionRules? rules,
+        })
+        createCollection =
+        AlbumService.createCollection,
+    Future<PhotoAlbum> Function(int id, CollectionRules rules)
+        setCollectionRules =
+        AlbumService.setCollectionRules,
+    Future<PhotoAlbum> Function(int id) convertCollection =
+        AlbumService.convertCollection,
+    Future<List<CollectionExclusion>> Function(int id)
+        listCollectionExclusions =
+        AlbumService.listCollectionExclusions,
+    Future<void> Function(int id, CollectionExclusion photo)
+        restoreCollectionExclusion =
+        AlbumService.restoreCollectionExclusion,
     Future<bool> Function(
           int albumId, {
           required String deviceSerial,
@@ -267,6 +286,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _createAlbum = createAlbum,
        _renameAlbum = renameAlbum,
        _deleteAlbum = deleteAlbum,
+       _createCollection = createCollection,
+       _setCollectionRules = setCollectionRules,
+       _convertCollection = convertCollection,
+       _listCollectionExclusions = listCollectionExclusions,
+       _restoreCollectionExclusion = restoreCollectionExclusion,
        _addPhotoToAlbum = addPhotoToAlbum,
        _removePhotoFromAlbum = removePhotoFromAlbum,
        _listAlbumItems = listAlbumItems,
@@ -428,6 +452,19 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   final Future<List<PhotoAlbum>> Function({bool tree}) _listAlbums;
   final Future<PhotoAlbum> Function(String name, {int? parentId}) _createAlbum;
   final Future<PhotoAlbum> Function(int id, String name) _renameAlbum;
+  final Future<PhotoAlbum> Function({
+    String? preset,
+    String name,
+    CollectionRules? rules,
+  })
+  _createCollection;
+  final Future<PhotoAlbum> Function(int id, CollectionRules rules)
+  _setCollectionRules;
+  final Future<PhotoAlbum> Function(int id) _convertCollection;
+  final Future<List<CollectionExclusion>> Function(int id)
+  _listCollectionExclusions;
+  final Future<void> Function(int id, CollectionExclusion photo)
+  _restoreCollectionExclusion;
   final Future<void> Function(int id) _deleteAlbum;
   final Future<bool> Function(
     int albumId, {
@@ -2472,6 +2509,57 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     final album = await _createAlbum(name, parentId: parentId);
     await loadAlbums();
     return album.toAlbumItem();
+  }
+
+  /// Makes a rule-based collection (#3570), from [preset] or named [name]
+  /// with [rules], reloads the tree and answers its id. Throws what the
+  /// Quark threw.
+  Future<int> createCollection({
+    String? preset,
+    String name = '',
+    CollectionRules? rules,
+  }) async {
+    final album = await _createCollection(
+      preset: preset,
+      name: name,
+      rules: rules,
+    );
+    await loadAlbums();
+    return album.id;
+  }
+
+  /// Replaces the rules of the collection [id], then reloads the tree and,
+  /// when it shows, its photos. Throws what the Quark threw.
+  Future<void> setCollectionRules(int id, CollectionRules rules) async {
+    await _setCollectionRules(id, rules);
+    await _afterCollectionChange(id);
+  }
+
+  /// Makes the collection [id] an ordinary album holding the photos it holds
+  /// now. Throws what the Quark threw.
+  Future<void> convertCollection(int id) async {
+    await _convertCollection(id);
+    await _afterCollectionChange(id);
+  }
+
+  /// The photos taken out of the collection [id] by hand.
+  Future<List<CollectionExclusion>> collectionExclusions(int id) =>
+      _listCollectionExclusions(id);
+
+  /// Puts [photo] back in the collection [id]. Throws what the Quark threw.
+  Future<void> restoreCollectionExclusion(
+    int id,
+    CollectionExclusion photo,
+  ) async {
+    await _restoreCollectionExclusion(id, photo);
+    await _afterCollectionChange(id);
+  }
+
+  /// Reloads the tree and the showing album's photos, which the rules of
+  /// the collection [id] may have changed.
+  Future<void> _afterCollectionChange(int id) {
+    _albumsCache.dropItems(id);
+    return albumsChanged();
   }
 
   /// Renames the album [id] and reloads the tree. Throws what the Quark

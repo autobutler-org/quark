@@ -27,7 +27,7 @@ import (
 // @Success 200 {object} AlbumItemJSON "Already in the album"
 // @Success 201 {object} AlbumItemJSON "Added"
 // @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden: system album"
+// @Failure 403 {object} serverutil.Response "Forbidden: a system album or a collection, whose photos follow its rules"
 // @Failure 404 {object} serverutil.Response "Not Found"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
@@ -63,7 +63,7 @@ func addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.NotFound(errAlbumNotFound)
 	}
-	if resp := forbidSystemAlbum(album); resp != nil {
+	if resp := forbidPicking(album); resp != nil {
 		return resp
 	}
 

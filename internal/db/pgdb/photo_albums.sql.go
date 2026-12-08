@@ -11,6 +11,25 @@ import (
 	"time"
 )
 
+const addAlbumExclusion = `-- name: AddAlbumExclusion :exec
+INSERT INTO
+    photo_album_exclusions (album_id, device_serial, rel_path)
+VALUES
+    ($1, $2, $3)
+ON CONFLICT (album_id, device_serial, rel_path) DO NOTHING
+`
+
+type AddAlbumExclusionParams struct {
+	AlbumID      int64
+	DeviceSerial string
+	RelPath      string
+}
+
+func (q *Queries) AddAlbumExclusion(ctx context.Context, arg AddAlbumExclusionParams) error {
+	_, err := q.db.ExecContext(ctx, addAlbumExclusion, arg.AlbumID, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
 const addPhotoToAlbum = `-- name: AddPhotoToAlbum :one
 INSERT INTO
     photo_album_items (album_id, device_serial, rel_path)
@@ -37,6 +56,42 @@ func (q *Queries) AddPhotoToAlbum(ctx context.Context, arg AddPhotoToAlbumParams
 		&i.DeviceSerial,
 		&i.RelPath,
 		&i.AddedAt,
+	)
+	return i, err
+}
+
+const convertCollectionToAlbum = `-- name: ConvertCollectionToAlbum :one
+UPDATE photo_albums
+SET
+    rules = NULL,
+    smart_type = NULL,
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+WHERE
+    id = $1
+    AND user_id = CAST($2 AS BIGINT)
+    AND rules IS NOT NULL
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
+`
+
+type ConvertCollectionToAlbumParams struct {
+	ID     int64
+	UserID int64
+}
+
+// ConvertCollectionToAlbum makes a collection an ordinary album: no rules and
+// no preset, so the account can start the preset again.
+func (q *Queries) ConvertCollectionToAlbum(ctx context.Context, arg ConvertCollectionToAlbumParams) (PhotoAlbum, error) {
+	row := q.db.QueryRowContext(ctx, convertCollectionToAlbum, arg.ID, arg.UserID)
+	var i PhotoAlbum
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ParentID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SmartType,
+		&i.UserID,
+		&i.Rules,
 	)
 	return i, err
 }
@@ -94,7 +149,7 @@ VALUES
         $2,
         CAST($3 AS BIGINT)
     )
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
 `
 
 type CreateAlbumParams struct {
@@ -114,6 +169,55 @@ func (q *Queries) CreateAlbum(ctx context.Context, arg CreateAlbumParams) (Photo
 		&i.UpdatedAt,
 		&i.SmartType,
 		&i.UserID,
+		&i.Rules,
+	)
+	return i, err
+}
+
+const createCollection = `-- name: CreateCollection :one
+INSERT INTO
+    photo_albums (name, parent_id, user_id, smart_type, rules)
+VALUES
+    (
+        $1,
+        $2,
+        CAST($3 AS BIGINT),
+        $4,
+        $5
+    )
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
+`
+
+type CreateCollectionParams struct {
+	Name      string
+	ParentID  sql.NullInt64
+	UserID    int64
+	SmartType sql.NullString
+	Rules     sql.NullString
+}
+
+// CreateCollection makes a rule-based collection (#3570): an album whose
+// photos its rules choose. smart_type names the preset it started from
+// ('screenshots', 'documents'), NULL for one the account wrote itself; the
+// (user_id, smart_type) index keeps one of each preset per account.
+func (q *Queries) CreateCollection(ctx context.Context, arg CreateCollectionParams) (PhotoAlbum, error) {
+	row := q.db.QueryRowContext(ctx, createCollection,
+		arg.Name,
+		arg.ParentID,
+		arg.UserID,
+		arg.SmartType,
+		arg.Rules,
+	)
+	var i PhotoAlbum
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ParentID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SmartType,
+		&i.UserID,
+		&i.Rules,
 	)
 	return i, err
 }
@@ -132,6 +236,40 @@ type DeleteAlbumParams struct {
 
 func (q *Queries) DeleteAlbum(ctx context.Context, arg DeleteAlbumParams) error {
 	_, err := q.db.ExecContext(ctx, deleteAlbum, arg.ID, arg.UserID)
+	return err
+}
+
+const deleteAlbumExclusions = `-- name: DeleteAlbumExclusions :exec
+DELETE FROM photo_album_exclusions
+WHERE
+    album_id = $1
+`
+
+func (q *Queries) DeleteAlbumExclusions(ctx context.Context, albumID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteAlbumExclusions, albumID)
+	return err
+}
+
+const deleteAlbumExclusionsUnder = `-- name: DeleteAlbumExclusionsUnder :exec
+DELETE FROM photo_album_exclusions
+WHERE
+    device_serial = $1
+    AND (
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
+    )
+`
+
+type DeleteAlbumExclusionsUnderParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// DeleteAlbumExclusionsUnder drops the exclusions of a deleted path, and of
+// everything under it when the path is a folder. substr rather than LIKE, as
+// DeletePhotoFromAllAlbums does.
+func (q *Queries) DeleteAlbumExclusionsUnder(ctx context.Context, arg DeleteAlbumExclusionsUnderParams) error {
+	_, err := q.db.ExecContext(ctx, deleteAlbumExclusionsUnder, arg.DeviceSerial, arg.RelPath)
 	return err
 }
 
@@ -160,7 +298,7 @@ func (q *Queries) DeletePhotoFromAllAlbums(ctx context.Context, arg DeletePhotoF
 
 const getAlbum = `-- name: GetAlbum :one
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
 FROM
     photo_albums
 WHERE
@@ -189,8 +327,84 @@ func (q *Queries) GetAlbum(ctx context.Context, arg GetAlbumParams) (PhotoAlbum,
 		&i.UpdatedAt,
 		&i.SmartType,
 		&i.UserID,
+		&i.Rules,
 	)
 	return i, err
+}
+
+const getAlbumBySmartType = `-- name: GetAlbumBySmartType :one
+SELECT
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
+FROM
+    photo_albums
+WHERE
+    user_id = CAST($1 AS BIGINT)
+    AND smart_type = $2
+LIMIT
+    1
+`
+
+type GetAlbumBySmartTypeParams struct {
+	UserID    int64
+	SmartType sql.NullString
+}
+
+// GetAlbumBySmartType finds the account's album started from one preset.
+func (q *Queries) GetAlbumBySmartType(ctx context.Context, arg GetAlbumBySmartTypeParams) (PhotoAlbum, error) {
+	row := q.db.QueryRowContext(ctx, getAlbumBySmartType, arg.UserID, arg.SmartType)
+	var i PhotoAlbum
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ParentID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SmartType,
+		&i.UserID,
+		&i.Rules,
+	)
+	return i, err
+}
+
+const listAlbumExclusions = `-- name: ListAlbumExclusions :many
+SELECT
+    id, album_id, device_serial, rel_path, created_at
+FROM
+    photo_album_exclusions
+WHERE
+    album_id = $1
+ORDER BY
+    created_at DESC,
+    id DESC
+`
+
+func (q *Queries) ListAlbumExclusions(ctx context.Context, albumID int64) ([]PhotoAlbumExclusion, error) {
+	rows, err := q.db.QueryContext(ctx, listAlbumExclusions, albumID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PhotoAlbumExclusion
+	for rows.Next() {
+		var i PhotoAlbumExclusion
+		if err := rows.Scan(
+			&i.ID,
+			&i.AlbumID,
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAlbumItems = `-- name: ListAlbumItems :many
@@ -287,7 +501,7 @@ func (q *Queries) ListAlbumItemsAt(ctx context.Context, arg ListAlbumItemsAtPara
 
 const listAlbums = `-- name: ListAlbums :many
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
 FROM
     photo_albums
 WHERE
@@ -314,6 +528,7 @@ func (q *Queries) ListAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, e
 			&i.UpdatedAt,
 			&i.SmartType,
 			&i.UserID,
+			&i.Rules,
 		); err != nil {
 			return nil, err
 		}
@@ -330,7 +545,7 @@ func (q *Queries) ListAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, e
 
 const listAlbumsContainingPhoto = `-- name: ListAlbumsContainingPhoto :many
 SELECT
-    pa.id, pa.name, pa.parent_id, pa.created_at, pa.updated_at, pa.smart_type, pa.user_id
+    pa.id, pa.name, pa.parent_id, pa.created_at, pa.updated_at, pa.smart_type, pa.user_id, pa.rules
 FROM
     photo_albums pa
     JOIN photo_album_items pai ON pa.id = pai.album_id
@@ -366,6 +581,7 @@ func (q *Queries) ListAlbumsContainingPhoto(ctx context.Context, arg ListAlbumsC
 			&i.UpdatedAt,
 			&i.SmartType,
 			&i.UserID,
+			&i.Rules,
 		); err != nil {
 			return nil, err
 		}
@@ -382,7 +598,7 @@ func (q *Queries) ListAlbumsContainingPhoto(ctx context.Context, arg ListAlbumsC
 
 const listChildAlbums = `-- name: ListChildAlbums :many
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
 FROM
     photo_albums
 WHERE
@@ -408,6 +624,7 @@ func (q *Queries) ListChildAlbums(ctx context.Context, parentID sql.NullInt64) (
 			&i.UpdatedAt,
 			&i.SmartType,
 			&i.UserID,
+			&i.Rules,
 		); err != nil {
 			return nil, err
 		}
@@ -424,7 +641,7 @@ func (q *Queries) ListChildAlbums(ctx context.Context, parentID sql.NullInt64) (
 
 const listRootAlbums = `-- name: ListRootAlbums :many
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
 FROM
     photo_albums
 WHERE
@@ -451,6 +668,7 @@ func (q *Queries) ListRootAlbums(ctx context.Context, userID int64) ([]PhotoAlbu
 			&i.UpdatedAt,
 			&i.SmartType,
 			&i.UserID,
+			&i.Rules,
 		); err != nil {
 			return nil, err
 		}
@@ -473,7 +691,7 @@ SET
 WHERE
     id = $2
     AND user_id = CAST($3 AS BIGINT)
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
 `
 
 type MoveAlbumParams struct {
@@ -493,8 +711,52 @@ func (q *Queries) MoveAlbum(ctx context.Context, arg MoveAlbumParams) (PhotoAlbu
 		&i.UpdatedAt,
 		&i.SmartType,
 		&i.UserID,
+		&i.Rules,
 	)
 	return i, err
+}
+
+const moveAlbumExclusions = `-- name: MoveAlbumExclusions :exec
+UPDATE photo_album_exclusions
+SET
+    device_serial = $1,
+    rel_path = $2 || substr(photo_album_exclusions.rel_path, length(CAST($3 AS TEXT)) + 1)
+WHERE
+    photo_album_exclusions.device_serial = $4
+    AND (
+        photo_album_exclusions.rel_path = $3
+        OR substr(photo_album_exclusions.rel_path, 1, length($3) + 1) = $3 || '/'
+    )
+    AND (
+        SELECT
+            COUNT(*)
+        FROM
+            photo_album_exclusions AS held
+        WHERE
+            held.album_id = photo_album_exclusions.album_id
+            AND held.device_serial = $1
+            AND held.rel_path = $2 || substr(photo_album_exclusions.rel_path, length(CAST($3 AS TEXT)) + 1)
+    ) = 0
+`
+
+type MoveAlbumExclusionsParams struct {
+	NewDeviceSerial string
+	NewRelPath      string
+	OldRelPath      string
+	OldDeviceSerial string
+}
+
+// MoveAlbumExclusions points exclusions at a moved file or folder, so a photo
+// taken out of a collection stays out when it moves. The count guard and the
+// leftovers are handled as in MoveAlbumItems.
+func (q *Queries) MoveAlbumExclusions(ctx context.Context, arg MoveAlbumExclusionsParams) error {
+	_, err := q.db.ExecContext(ctx, moveAlbumExclusions,
+		arg.NewDeviceSerial,
+		arg.NewRelPath,
+		arg.OldRelPath,
+		arg.OldDeviceSerial,
+	)
+	return err
 }
 
 const moveAlbumItems = `-- name: MoveAlbumItems :exec
@@ -543,6 +805,25 @@ func (q *Queries) MoveAlbumItems(ctx context.Context, arg MoveAlbumItemsParams) 
 	return err
 }
 
+const removeAlbumExclusion = `-- name: RemoveAlbumExclusion :exec
+DELETE FROM photo_album_exclusions
+WHERE
+    album_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
+`
+
+type RemoveAlbumExclusionParams struct {
+	AlbumID      int64
+	DeviceSerial string
+	RelPath      string
+}
+
+func (q *Queries) RemoveAlbumExclusion(ctx context.Context, arg RemoveAlbumExclusionParams) error {
+	_, err := q.db.ExecContext(ctx, removeAlbumExclusion, arg.AlbumID, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
 const removePhotoFromAlbum = `-- name: RemovePhotoFromAlbum :exec
 DELETE FROM photo_album_items
 WHERE
@@ -570,7 +851,7 @@ SET
 WHERE
     id = $2
     AND user_id = CAST($3 AS BIGINT)
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
 `
 
 type RenameAlbumParams struct {
@@ -590,6 +871,44 @@ func (q *Queries) RenameAlbum(ctx context.Context, arg RenameAlbumParams) (Photo
 		&i.UpdatedAt,
 		&i.SmartType,
 		&i.UserID,
+		&i.Rules,
+	)
+	return i, err
+}
+
+const setAlbumRules = `-- name: SetAlbumRules :one
+UPDATE photo_albums
+SET
+    rules = $1,
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+WHERE
+    id = $2
+    AND user_id = CAST($3 AS BIGINT)
+    AND rules IS NOT NULL
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
+`
+
+type SetAlbumRulesParams struct {
+	Rules  sql.NullString
+	ID     int64
+	UserID int64
+}
+
+// SetAlbumRules replaces a collection's rules. An album without rules is an
+// ordinary one and is left alone, so no hand-picked album turns into a
+// collection here.
+func (q *Queries) SetAlbumRules(ctx context.Context, arg SetAlbumRulesParams) (PhotoAlbum, error) {
+	row := q.db.QueryRowContext(ctx, setAlbumRules, arg.Rules, arg.ID, arg.UserID)
+	var i PhotoAlbum
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ParentID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SmartType,
+		&i.UserID,
+		&i.Rules,
 	)
 	return i, err
 }

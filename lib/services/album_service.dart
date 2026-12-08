@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/models/album_export.dart';
+import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/services/app_settings.dart';
@@ -131,6 +132,123 @@ class AlbumService with AuthenticatedService {
     final response = await instance.authenticatedDelete(_apiUri('/albums/$id'));
     if (response.statusCode != 204) {
       throw ApiException(response.statusCode, 'Failed to delete album');
+    }
+    AlbumsCache.instance
+      ..dropAlbums()
+      ..dropItems(id);
+    _changes.add(id);
+  }
+
+  /// Makes a rule-based collection (#3570): from [preset] (`screenshots` or
+  /// `documents`), or named [name] with [rules]. Starting a preset the
+  /// account already has answers the one it has.
+  ///
+  /// api: POST /api/v0/albums
+  static Future<PhotoAlbum> createCollection({
+    String? preset,
+    String name = '',
+    CollectionRules? rules,
+  }) async {
+    final response = await instance.authenticatedPost(
+      _apiUri('/albums'),
+      headers: {'Content-Type': 'application/json'},
+      body: json.encode({
+        'preset': ?preset,
+        if (preset == null) 'name': name,
+        if (preset == null) 'rules': rules?.toJson() ?? const {},
+      }),
+    );
+    if (response.statusCode == 400 && name.contains('/')) {
+      throw const MessageException(Errors.albumNameHasSlash);
+    }
+    if (response.statusCode != 201 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'Failed to create collection');
+    }
+    AlbumsCache.instance.dropAlbums();
+    return PhotoAlbum.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Replaces the rules of the collection [id].
+  ///
+  /// api: PUT /api/v0/albums/{id}/rules
+  static Future<PhotoAlbum> setCollectionRules(
+    int id,
+    CollectionRules rules,
+  ) async {
+    final response = await instance.authenticatedPut(
+      _apiUri('/albums/$id/rules'),
+      headers: {'Content-Type': 'application/json'},
+      body: json.encode(rules.toJson()),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'Failed to save the rules');
+    }
+    AlbumsCache.instance
+      ..dropAlbums()
+      ..dropItems(id);
+    _changes.add(id);
+    return PhotoAlbum.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Makes the collection [id] an ordinary album holding the photos it
+  /// holds now.
+  ///
+  /// api: POST /api/v0/albums/{id}/convert
+  static Future<PhotoAlbum> convertCollection(int id) async {
+    final response = await instance.authenticatedPost(
+      _apiUri('/albums/$id/convert'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'Failed to convert collection');
+    }
+    AlbumsCache.instance
+      ..dropAlbums()
+      ..dropItems(id);
+    _changes.add(id);
+    return PhotoAlbum.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// The photos taken out of the collection [id] by hand.
+  ///
+  /// api: GET /api/v0/albums/{id}/exclusions
+  static Future<List<CollectionExclusion>> listCollectionExclusions(
+    int id,
+  ) async {
+    final response = await instance.authenticatedGet(
+      _apiUri('/albums/$id/exclusions'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'Failed to list exclusions');
+    }
+    return [
+      for (final e in json.decode(response.body) as List<dynamic>)
+        CollectionExclusion.fromJson(e as Map<String, dynamic>),
+    ];
+  }
+
+  /// Puts a photo taken out of the collection [id] back in it.
+  ///
+  /// api: DELETE /api/v0/albums/{id}/exclusions
+  static Future<void> restoreCollectionExclusion(
+    int id,
+    CollectionExclusion photo,
+  ) async {
+    final response = await instance.authenticatedDelete(
+      _apiUri('/albums/$id/exclusions'),
+      headers: {'Content-Type': 'application/json'},
+      body: json.encode({
+        'deviceSerial': photo.deviceSerial,
+        'relPath': photo.relPath,
+      }),
+    );
+    if (response.statusCode != 204) {
+      throw ApiException(response.statusCode, 'Failed to put the photo back');
     }
     AlbumsCache.instance
       ..dropAlbums()

@@ -6,6 +6,7 @@ import '../models/album_item.dart';
 import '../models/album_sort.dart';
 import '../models/smart_album.dart';
 import '../theme/quark_tokens.dart';
+import 'album_sidebar/album_sidebar_create_button.dart';
 import 'album_sidebar/album_sidebar_section_toggle.dart';
 import 'album_sidebar/album_sidebar_sort_button.dart';
 import 'album_sidebar/album_sidebar_view_tile.dart';
@@ -18,7 +19,11 @@ import 'album_tree_tile.dart';
 /// all come in, and every action goes out, so the caller can reload the list,
 /// expand a branch, or open a context menu of its own. System albums get
 /// their own glyph (a star for favorites) and no menu, since the server
-/// maintains them rather than the user.
+/// maintains them rather than the user. A rule-based collection gets a
+/// filter glyph and keeps its menu, since its rules are the user's.
+///
+/// Give it [onCreateCollection] and the create button opens a menu choosing
+/// an album or a collection.
 ///
 /// By default the list fills its parent and scrolls on its own. Set
 /// [shrinkWrap] wherever the parent hands it unbounded height, such as a
@@ -49,7 +54,9 @@ import 'album_tree_tile.dart';
 /// way.
 ///
 /// Key prefixes: `album_section_toggle` on the "Albums" label when it is a
-/// button, `album_create` on the create button, `album_sort` and
+/// button, `album_create` on the create button and, with
+/// [onCreateCollection], `album_create_album` and `album_create_collection`
+/// on its menu's rows, `album_sort` and
 /// `album_sort_option_<id>` on the sort button and its menu rows,
 /// `album_sidebar_all_photos` on the "All photos" row,
 /// `album_sidebar_<SmartAlbum.id>` on each smart album's row
@@ -86,6 +93,7 @@ class AlbumSidebar extends StatelessWidget {
     required this.onAlbumSelected,
     required this.onToggleExpanded,
     required this.onCreateAlbum,
+    this.onCreateCollection,
     this.onAlbumMenu,
     this.onAllPhotosSelected,
     this.smartAlbums = const [],
@@ -117,6 +125,10 @@ class AlbumSidebar extends StatelessWidget {
 
   /// Called when the create button is tapped.
   final VoidCallback onCreateAlbum;
+
+  /// Called when the collection's create button is tapped. Null leaves the
+  /// button out.
+  final VoidCallback? onCreateCollection;
 
   /// Called with a user album whose menu button was tapped, or whose row was
   /// long-pressed or right-clicked, and the global position to open its menu
@@ -225,7 +237,9 @@ class AlbumSidebar extends StatelessWidget {
           onSelected: onAlbumSelected,
           onToggleExpanded: onToggleExpanded,
           onMenu: album.isSystem ? null : onAlbumMenu,
-          systemIcon: album.isSystem
+          systemIcon: album.isCollection
+              ? QuarkIcons.filter_active
+              : album.isSystem
               ? (album.isFavorites
                     ? QuarkIcons.star
                     : QuarkIcons.pending_actions_outlined)
@@ -252,13 +266,9 @@ class AlbumSidebar extends StatelessWidget {
               const Spacer(),
               if (onSortChanged != null)
                 AlbumSidebarSortButton(sort: sort, onChanged: onSortChanged),
-              IconButton(
-                key: const ValueKey('album_create'),
-                icon: const Icon(QuarkIcons.add, size: 16),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                tooltip: 'New album',
-                onPressed: onCreateAlbum,
+              AlbumSidebarCreateButton(
+                onCreateAlbum: onCreateAlbum,
+                onCreateCollection: onCreateCollection,
               ),
             ],
           ),

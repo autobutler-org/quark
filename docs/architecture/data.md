@@ -177,6 +177,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `038_drop_household_vault` | drops `005_vault`'s tables                                          |
 | `041_content_search`   | PostgreSQL only: `file_content.search_vector` (a generated `tsvector`) and its GIN index; nothing on SQLite |
 | `060_photo_visibility` | `photo_visibility`: each account's archived and private photos (#3499) |
+| `062_photo_collections` | `rules` column on `photo_albums`, `photo_album_exclusions` (#3570)      |
 | `042_feeds`            | `feeds`, `feed_entries`                                                     |
 | `046_file_index`       | `file_index`, `file_index_fts` (FTS5 trigram, SQLite only); PostgreSQL's `instr` |
 | `057_photo_backup_devices` | `photo_backup_devices`, `photo_backup_uploads`                        |
@@ -195,6 +196,14 @@ a later unread count has one owner. `url` is the feed address and may carry a pr
 a public http or https address before anything is fetched, and errors and events never repeat it. `name` is the
 account's own label; `title` is the publisher's title. `folder` is the one label the account files the feed
 under. `feed_entries` holds items once a feed is read; this migration only creates the table.
+
+A rule-based collection (#3570) is a `photo_albums` row whose `rules` column holds its rules as JSON: a date
+range, folders, folder names, favorites, file types and file-name patterns. Its members are not stored. Each
+listing works them out from the photo library, so a collection never moves or copies a file and shows only what
+the account can open. The Screenshots and Documents presets set `smart_type` too, which keeps one of each per
+account. `photo_album_exclusions` holds the photos taken out of a collection by hand, by drive and path, and
+follows a file when it moves. Converting a collection clears `rules` and `smart_type` and writes its members to
+`photo_album_items`, so it becomes an ordinary album.
 
 `photo_backup_devices` (#3569) is the backup record: one row per device an account copies photos from, named by
 an id the app makes up on that device, with when it last copied a photo and what it last said its own photo

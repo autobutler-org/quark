@@ -1,0 +1,137 @@
+import 'package:quark/models/photo_folders.dart';
+
+/// The rules of a rule-based collection (#3570), as `/api/v0/albums` sends
+/// and takes them: plain rules over a file's name, type, place and dates,
+/// combined so a photo passes every rule set, or any one when [matchAny].
+class CollectionRules {
+  /// Creates the rules.
+  const CollectionRules({
+    this.matchAny = false,
+    this.dates,
+    this.folders = const [],
+    this.folderNames = const [],
+    this.favorites = false,
+    this.fileTypes = const [],
+    this.namePatterns = const [],
+  });
+
+  /// Reads the rules as the Quark sends them.
+  factory CollectionRules.fromJson(Map<String, dynamic> json) {
+    List<String> strings(Object? list) => [
+      if (list is List)
+        for (final v in list)
+          if (v is String) v,
+    ];
+    final dates = json['dates'];
+    final folders = json['folders'];
+    return CollectionRules(
+      matchAny: json['match'] == 'any',
+      dates: dates is Map<String, dynamic>
+          ? CollectionDateRange.fromJson(dates)
+          : null,
+      folders: [
+        if (folders is List)
+          for (final f in folders)
+            if (f is Map<String, dynamic>) PhotoFolderRule.fromJson(f),
+      ],
+      folderNames: strings(json['folderNames']),
+      favorites: json['favorites'] == true,
+      fileTypes: strings(json['fileTypes']),
+      namePatterns: strings(json['namePatterns']),
+    );
+  }
+
+  /// Whether one rule is enough; otherwise every rule has to match.
+  final bool matchAny;
+
+  /// The range of days taken or added, or null for no date rule.
+  final CollectionDateRange? dates;
+
+  /// The folders a photo has to be in, or beneath.
+  final List<PhotoFolderRule> folders;
+
+  /// Folder names a photo's folder can have, at any depth.
+  final List<String> folderNames;
+
+  /// Whether only the account's favorites match.
+  final bool favorites;
+
+  /// File extensions without the dot.
+  final List<String> fileTypes;
+
+  /// Text a file name contains, or a glob with `*`.
+  final List<String> namePatterns;
+
+  /// The rules as the Quark takes them.
+  Map<String, dynamic> toJson() => {
+    if (matchAny) 'match': 'any',
+    if (dates case final dates?) 'dates': dates.toJson(),
+    if (folders.isNotEmpty) 'folders': [for (final f in folders) f.toJson()],
+    if (folderNames.isNotEmpty) 'folderNames': folderNames,
+    if (favorites) 'favorites': true,
+    if (fileTypes.isNotEmpty) 'fileTypes': fileTypes,
+    if (namePatterns.isNotEmpty) 'namePatterns': namePatterns,
+  };
+}
+
+/// A range of days a collection's photos were taken or added in, each end
+/// inclusive and optional.
+class CollectionDateRange {
+  /// Creates the range over the date taken, or added when [added].
+  const CollectionDateRange({this.added = false, this.from, this.to});
+
+  /// Reads the range as the Quark sends it.
+  factory CollectionDateRange.fromJson(Map<String, dynamic> json) =>
+      CollectionDateRange(
+        added: json['field'] == 'added',
+        from: DateTime.tryParse(json['from'] as String? ?? ''),
+        to: DateTime.tryParse(json['to'] as String? ?? ''),
+      );
+
+  /// Whether the range reads the date added rather than the date taken.
+  final bool added;
+
+  /// The first and last days, or null for an open end.
+  final DateTime? from;
+
+  /// The last day, or null for an open end.
+  final DateTime? to;
+
+  /// The range as the Quark takes it.
+  Map<String, dynamic> toJson() => {
+    'field': added ? 'added' : 'taken',
+    if (from case final from?) 'from': day(from),
+    if (to case final to?) 'to': day(to),
+  };
+
+  /// [date] as the Quark writes a day, `2024-07-01`.
+  static String day(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+}
+
+/// A photo taken out of a collection by hand.
+class CollectionExclusion {
+  /// Creates the exclusion.
+  const CollectionExclusion({
+    required this.deviceSerial,
+    required this.relPath,
+  });
+
+  /// Reads one as `GET /albums/{id}/exclusions` sends it.
+  factory CollectionExclusion.fromJson(Map<String, dynamic> json) =>
+      CollectionExclusion(
+        deviceSerial: json['deviceSerial'] as String? ?? '',
+        relPath: json['relPath'] as String? ?? '',
+      );
+
+  /// The photo's drive, `''` for the internal one.
+  final String deviceSerial;
+
+  /// The photo's path on the drive.
+  final String relPath;
+
+  /// What a list keys the photo by.
+  String get id => '$deviceSerial:$relPath';
+}

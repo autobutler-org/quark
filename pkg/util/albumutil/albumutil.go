@@ -40,6 +40,11 @@ type CreateAlbumParams struct {
 	Name   string
 	// ParentID is invalid for a root album.
 	ParentID sql.NullInt64
+	// Rules, when valid, makes the album a rule-based collection (#3570):
+	// the encoded rules collectionutil wrote. SmartType names the preset it
+	// started from, if any. Both are left invalid for an ordinary album.
+	Rules     sql.NullString
+	SmartType sql.NullString
 }
 
 // CreateAlbumResult carries the created album.
@@ -194,11 +199,23 @@ func CreateAlbum(ctx context.Context, params CreateAlbumParams) (CreateAlbumResu
 	if err := checkName(params.Name, params.ParentID); err != nil {
 		return CreateAlbumResult{}, err
 	}
-	album, err := params.Queries.CreateAlbum(ctx, db.CreateAlbumParams{
-		Name:     params.Name,
-		ParentID: params.ParentID,
-		UserID:   params.UserID,
-	})
+	var album db.PhotoAlbum
+	var err error
+	if params.Rules.Valid {
+		album, err = params.Queries.CreateCollection(ctx, db.CreateCollectionParams{
+			Name:      params.Name,
+			ParentID:  params.ParentID,
+			UserID:    params.UserID,
+			SmartType: params.SmartType,
+			Rules:     params.Rules,
+		})
+	} else {
+		album, err = params.Queries.CreateAlbum(ctx, db.CreateAlbumParams{
+			Name:     params.Name,
+			ParentID: params.ParentID,
+			UserID:   params.UserID,
+		})
+	}
 	if err != nil {
 		return CreateAlbumResult{}, nameConflictOr(err)
 	}

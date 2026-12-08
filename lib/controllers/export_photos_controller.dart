@@ -58,7 +58,7 @@ class ExportPhotosController extends ChangeNotifier {
     Stream<FileEvent> Function() events = _appEvents,
   }) : albums = [
          for (final entry in AlbumItem.depthFirst(albums))
-           if (!entry.$1.isSystem) entry,
+           if (!entry.$1.isSystem && !entry.$1.isCollection) entry,
        ],
        _scope = scope,
        _selected = {...initialAlbumIds},
