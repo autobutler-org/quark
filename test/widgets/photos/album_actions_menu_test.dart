@@ -179,7 +179,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('album_menu_7')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Keep on this phone'), findsOneWidget);
+      expect(find.text('Keep on this device'), findsOneWidget);
       await tester.tap(keep);
       await tester.pumpAndSettle();
       expect(events, ['keep']);
@@ -196,7 +196,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('album_menu_7')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Stop keeping on this phone'), findsOneWidget);
+      expect(find.text('Stop keeping on this device'), findsOneWidget);
     });
   });
 

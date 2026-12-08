@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/utils/kept_albums_text.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
 import 'package:quark/models/kept_album.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Settings section listing the albums kept on this phone for offline
+/// The Settings section listing the albums kept on this device for offline
 /// viewing (#4222): each one's name, what it keeps, the space it takes and
 /// where its download stands, with a button that stops keeping it and frees
 /// that space.
@@ -31,17 +32,13 @@ class KeptAlbumsSetting extends StatelessWidget {
   Widget build(BuildContext context) {
     final kept = controller ?? KeptAlbumsController.instance;
     return QuarkSection(
-      title: 'Albums kept on this phone',
+      title: KeptAlbumsText.settingsTitle,
       child: ListenableBuilder(
         listenable: kept,
         builder: (context, _) {
           final albums = kept.albums;
           if (albums.isEmpty) {
-            return const Text(
-              'No albums are kept on this phone. To look at an album with no '
-              'connection, open its menu in Photos and choose Keep on this '
-              'phone.',
-            );
+            return const Text(KeptAlbumsText.settingsEmpty);
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
