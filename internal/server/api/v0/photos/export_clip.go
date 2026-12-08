@@ -15,7 +15,7 @@ import (
 
 // exportClip godoc
 // @Summary Export a paired photo's clip
-// @Description Copies the short companion clip stored beside a photo into a folder on the same device, under the clip's own name, numbered when that name is taken. The photo and its clip are left as they are. Needs read access on the photo and its clip and write access on the folder; the caller owns the copy. The caller's own private photo answers 404 while their private collection is locked, and the copy carries the photo's archive and private marks.
+// @Description Copies the short companion clip stored beside a photo into a folder on the same device, under the clip's own name, numbered when that name is taken. A motion photo, whose video is embedded in its own file, has that video written out under the photo's name with an .mp4 extension. The photo and its clip are left as they are. Needs read access on the photo and its clip and write access on the folder; the caller owns the copy. The caller's own private photo answers 404 while their private collection is locked, and the copy carries the photo's archive and private marks.
 // @Tags photos
 // @Accept json
 // @Produce json
@@ -68,7 +68,7 @@ func exportClip(c *gin.Context) *serverutil.Response {
 	})
 	switch {
 	case errors.Is(err, photoutil.ErrNoClip):
-		return serverutil.NotFound(fmt.Errorf("no clip beside this photo: %s", req.RelPath))
+		return serverutil.NotFound(fmt.Errorf("no clip for this photo: %s", req.RelPath))
 	case errors.Is(err, vfs.ErrNotFound):
 		return serverutil.NotFound(fmt.Errorf("folder not found: %s", req.DestDir))
 	case errors.Is(err, photoutil.ErrNotAFolder):

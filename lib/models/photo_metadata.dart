@@ -191,6 +191,13 @@ class PhotoMetadata {
   /// video embedded in its file, playable or not.
   bool get isLivePhoto => livePhotoVideoPath != null || motionVideo != null;
 
+  /// Whether the Quark has a clip to export (#4520): one beside the photo, or
+  /// an embedded video still in the file, playable here or not. A video an
+  /// app stripped from the file leaves nothing to export.
+  bool get canExportClip =>
+      livePhotoVideoPath != null ||
+      (motionVideo != null && motionVideo!.reason != 'missing');
+
   factory PhotoMetadata.fromJson(Map<String, dynamic> json) => PhotoMetadata(
     fileName: json['fileName'] as String,
     fileSize: json['fileSize'] as int,

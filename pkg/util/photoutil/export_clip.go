@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -12,8 +13,8 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
-// ErrNoClip reports that a photo has no companion clip beside it, or none the
-// caller may read.
+// ErrNoClip reports that a photo has no companion clip beside it, none the
+// caller may read, and no video embedded in it.
 var ErrNoClip = errors.New("photo has no companion clip")
 
 // ErrNotAFolder reports that an export's destination is not a folder.
@@ -35,7 +36,8 @@ type ExportClipParams struct {
 	// DestDir is the folder the copy goes into, which has to exist.
 	DestDir string
 	// ClipReadable says whether the caller may read the clip found beside the
-	// photo. Nil allows it.
+	// photo. Nil allows it. A video embedded in the photo is not asked about:
+	// it is the photo itself, which the caller has already checked.
 	ClipReadable func(clipRelPath string) bool
 }
 
@@ -46,19 +48,44 @@ type ExportClipResult struct {
 }
 
 // ExportClip copies the companion clip of a paired photo into DestDir under
-// the clip's own name, numbered when that name is taken. Neither the photo
-// nor its clip is changed, and a copy never replaces a file: each name is
-// claimed by the write itself. A photo without a clip is [ErrNoClip], a
-// destination that is a file [ErrNotAFolder], and a missing destination or a
-// device with no namespace [vfs.ErrNotFound].
+// the clip's own name, numbered when that name is taken. A motion photo, whose
+// clip is embedded in the photo itself, has that video written out as
+// <photo name>.mp4. Neither the photo nor its clip is changed, and a copy
+// never replaces a file: each name is claimed by the write itself. A photo
+// without a clip is [ErrNoClip], a destination that is a file
+// [ErrNotAFolder], and a missing destination or a device with no namespace
+// [vfs.ErrNotFound].
 func ExportClip(params ExportClipParams) (ExportClipResult, error) {
 	fsys, err := DeviceFS(params.Registry, params.Serial)
 	if err != nil {
 		return ExportClipResult{}, err
 	}
-	clip := FindLivePhotoVideo(params.Ctx, fsys, params.RelPath)
-	if clip == "" || (params.ClipReadable != nil && !params.ClipReadable(clip)) {
-		return ExportClipResult{}, ErrNoClip
+	var name string
+	var write func(dest string) error
+	if clip := FindLivePhotoVideo(params.Ctx, fsys, params.RelPath); clip != "" && (params.ClipReadable == nil || params.ClipReadable(clip)) {
+		src := accessutil.Canonical(clip)
+		name = path.Base(src)
+		write = func(dest string) error { return fsys.Copy(params.Ctx, src, dest, vfs.CopyOptions{IfNoneMatch: "*"}) }
+	} else {
+		embedded, err := OpenMotionVideo(OpenMotionVideoParams{
+			Ctx: params.Ctx, Registry: params.Registry, Serial: params.Serial, RelPath: params.RelPath,
+		})
+		if errors.Is(err, ErrNoMotionVideo) || errors.Is(err, ErrMotionVideoMissing) ||
+			errors.Is(err, storageutil.ErrPathNotFound) || errors.Is(err, ErrInvalidRelPath) {
+			return ExportClipResult{}, ErrNoClip
+		}
+		if err != nil {
+			return ExportClipResult{}, err
+		}
+		defer embedded.Video.Close()
+		name = embedded.Name
+		write = func(dest string) error {
+			// A refused name may have read some of the video already.
+			if _, err := embedded.Video.Seek(0, io.SeekStart); err != nil {
+				return err
+			}
+			return fsys.Write(params.Ctx, dest, embedded.Video, vfs.WriteOptions{IfNoneMatch: "*"})
+		}
 	}
 	destDir := accessutil.Canonical(params.DestDir)
 	if destDir != "" {
@@ -70,11 +97,10 @@ func ExportClip(params ExportClipParams) (ExportClipResult, error) {
 			return ExportClipResult{}, ErrNotAFolder
 		}
 	}
-	src := accessutil.Canonical(clip)
 	var dest string
 	for n := 0; ; n++ {
-		dest = path.Join(destDir, storageutil.NumberedName(path.Base(src), n))
-		err := fsys.Copy(params.Ctx, src, dest, vfs.CopyOptions{IfNoneMatch: "*"})
+		dest = path.Join(destDir, storageutil.NumberedName(name, n))
+		err := write(dest)
 		if err == nil {
 			break
 		}

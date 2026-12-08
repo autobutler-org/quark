@@ -1603,8 +1603,9 @@ class FilesService with AuthenticatedService {
   }
 
   /// Copies the short clip paired with the photo at [relPath] into [destDir],
-  /// a folder on the same drive, and returns the copy's relative path. The
-  /// photo and its clip are left as they are.
+  /// a folder on the same drive, and returns the copy's relative path. A
+  /// motion photo's embedded video is written out as `<name>.mp4`. The photo
+  /// and its clip are left as they are.
   ///
   /// api: POST /api/v0/photos/export-clip
   static Future<String> exportPhotoClip(
