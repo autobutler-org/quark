@@ -7,7 +7,9 @@ package db
 // (#3499). Version 4 added photo_albums.rules and photo_album_exclusions,
 // rule-based collections (#3570). Version 5 added photo_tags and
 // photo_tag_items, the tags each account typed onto its photos (#3567).
-const LibraryBackupVersion = 5
+// Version 6 added photo_albums.auto_add and auto_add_paused and
+// photo_album_items.auto_added, albums that fill themselves (#3568).
+const LibraryBackupVersion = 6
 
 // LibraryBackupSchemaDDL is the schema of the library backup file pkg/backup
 // writes beside a snapshot (#4214), library_backup.db: each account's albums
@@ -29,7 +31,7 @@ const LibraryBackupVersion = 5
 // version bump, the table list and a restore step in pkg/backup.
 // TestEveryTableIsClassified there fails until the table is placed.
 const LibraryBackupSchemaDDL = `
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;
 
 CREATE TABLE users (
     id       INTEGER PRIMARY KEY,
@@ -44,7 +46,9 @@ CREATE TABLE photo_albums (
     updated_at DATETIME NOT NULL,
     smart_type TEXT,
     user_id    INTEGER,
-    rules      TEXT
+    rules      TEXT,
+    auto_add        TEXT,
+    auto_add_paused BOOLEAN NOT NULL
 );
 
 CREATE TABLE photo_album_items (
@@ -52,7 +56,8 @@ CREATE TABLE photo_album_items (
     album_id      INTEGER NOT NULL,
     device_serial TEXT NOT NULL,
     rel_path      TEXT NOT NULL,
-    added_at      DATETIME NOT NULL
+    added_at      DATETIME NOT NULL,
+    auto_added    BOOLEAN NOT NULL
 );
 
 CREATE TABLE photo_album_exclusions (

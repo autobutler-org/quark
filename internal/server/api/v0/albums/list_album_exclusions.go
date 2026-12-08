@@ -15,13 +15,13 @@ import (
 
 // listAlbumExclusions godoc
 // @Summary List the photos taken out of a collection
-// @Description Returns the photos the caller took out of one of their rule-based collections (#3570), most recent first, that they can still open.
+// @Description Returns the photos the caller took out of one of their rule-based collections (#3570), or out of an album that fills itself (#3568), most recent first, that they can still open. An album's auto-add rule never puts these back.
 // @Tags albums
 // @Produce json
 // @Param id path int true "Album ID"
 // @Success 200 {array} AlbumExclusionJSON
 // @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found: no collection of the caller's has that id"
+// @Failure 404 {object} serverutil.Response "Not Found: no collection or self-filling album of the caller's has that id"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id}/exclusions [get]
@@ -36,7 +36,7 @@ func listAlbumExclusions(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(nil)
 	}
 
-	album, resp := loadCollection(c, deps, id)
+	album, resp := loadExcluding(c, deps, id)
 	if resp != nil {
 		return resp
 	}

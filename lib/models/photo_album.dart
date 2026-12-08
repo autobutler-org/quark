@@ -1,7 +1,9 @@
+import 'package:quark/models/auto_add_rule.dart';
 import 'package:quark/models/collection_rules.dart';
 
 /// A photo album as the Quark returns it, including the system albums (Favorites and the inbox) that users cannot
-/// rename or delete, and rule-based collections (#3570), whose [rules] choose their photos.
+/// rename or delete, and rule-based collections (#3570), whose [rules] choose their photos. An ordinary album can
+/// also fill itself by an [autoAdd] rule (#3568), on top of the photos picked into it by hand.
 class PhotoAlbum {
   final int id;
   final String name;
@@ -10,6 +12,12 @@ class PhotoAlbum {
 
   /// A collection's rules, null for an ordinary album.
   final CollectionRules? rules;
+
+  /// The rule this ordinary album fills itself by, null for none (#3568).
+  final AutoAddRule? autoAdd;
+
+  /// Whether [autoAdd] is kept but adds nothing.
+  final bool autoAddPaused;
   final DateTime createdAt;
   final DateTime updatedAt;
   final int itemCount;
@@ -21,6 +29,8 @@ class PhotoAlbum {
     this.parentId,
     this.smartType,
     this.rules,
+    this.autoAdd,
+    this.autoAddPaused = false,
     required this.createdAt,
     required this.updatedAt,
     required this.itemCount,
@@ -51,6 +61,10 @@ class PhotoAlbum {
       rules: json['rules'] is Map<String, dynamic>
           ? CollectionRules.fromJson(json['rules'] as Map<String, dynamic>)
           : null,
+      autoAdd: json['autoAdd'] is Map<String, dynamic>
+          ? AutoAddRule.fromJson(json['autoAdd'] as Map<String, dynamic>)
+          : null,
+      autoAddPaused: json['autoAddPaused'] == true,
       createdAt: DateTime.parse(json['createdAt'] as String),
       updatedAt: DateTime.parse(json['updatedAt'] as String),
       itemCount: json['itemCount'] as int? ?? 0,
@@ -79,6 +93,9 @@ class PhotoAlbumItem {
   final String? stackId;
   final String? stackKind;
 
+  /// Whether the album's auto-add rule put the photo in it (#3568).
+  final bool autoAdded;
+
   const PhotoAlbumItem({
     required this.id,
     required this.albumId,
@@ -88,6 +105,7 @@ class PhotoAlbumItem {
     this.takenAt,
     this.stackId,
     this.stackKind,
+    this.autoAdded = false,
   });
 
   factory PhotoAlbumItem.fromJson(Map<String, dynamic> json) {
@@ -102,6 +120,7 @@ class PhotoAlbumItem {
           : DateTime.parse(json['takenAt'] as String),
       stackId: json['stackId'] as String?,
       stackKind: json['stackKind'] as String?,
+      autoAdded: json['autoAdded'] == true,
     );
   }
 
@@ -116,5 +135,6 @@ class PhotoAlbumItem {
     if (takenAt != null) 'takenAt': takenAt!.toIso8601String(),
     if (stackId != null) 'stackId': stackId,
     if (stackKind != null) 'stackKind': stackKind,
+    if (autoAdded) 'autoAdded': true,
   };
 }

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
 import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/models/album_export.dart';
+import 'package:quark/models/auto_add_rule.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
@@ -184,6 +186,52 @@ class AlbumService with AuthenticatedService {
     );
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, 'Failed to save the rules');
+    }
+    AlbumsCache.instance
+      ..dropAlbums()
+      ..dropItems(id);
+    _changes.add(id);
+    return PhotoAlbum.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Gives the album [id] the auto-add rule [rule] (#3568), or replaces it,
+  /// paused when [paused]. The Quark fills the album before it answers.
+  ///
+  /// api: PUT /api/v0/albums/{id}/auto-add
+  static Future<PhotoAlbum> setAutoAdd(
+    int id,
+    AutoAddRule rule, {
+    bool paused = false,
+  }) async {
+    final response = await instance.authenticatedPut(
+      _apiUri('/albums/$id/auto-add'),
+      headers: {'Content-Type': 'application/json'},
+      body: json.encode({...rule.toJson(), 'paused': paused}),
+    );
+    return _autoAddChanged(id, response, 'Failed to save the auto-add rule');
+  }
+
+  /// Removes the album [id]'s auto-add rule; the photos it added stay.
+  ///
+  /// api: DELETE /api/v0/albums/{id}/auto-add
+  static Future<PhotoAlbum> removeAutoAdd(int id) async {
+    final response = await instance.authenticatedDelete(
+      _apiUri('/albums/$id/auto-add'),
+    );
+    return _autoAddChanged(id, response, 'Failed to remove the auto-add rule');
+  }
+
+  /// Reads the album an auto-add change answered with, after dropping what
+  /// the change made stale.
+  static PhotoAlbum _autoAddChanged(
+    int id,
+    http.Response response,
+    String context,
+  ) {
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, context);
     }
     AlbumsCache.instance
       ..dropAlbums()

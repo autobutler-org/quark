@@ -1904,3 +1904,40 @@ account.
 - A selection holding a photo only the phone has cannot apply a preset, as with the other Quark actions.
 - A photo you can see but not change makes the Quark refuse the whole request before anything is edited; choose
   **Save as copies** into a folder you can write to instead.
+
+---
+
+### JN-PH-063: Let an album fill itself by date or folder
+
+**Preconditions:** JN-PH-001, logged in (JN-AUTH-002), with an album named `Garden` holding a photo or two, and
+photos in a folder `DCIM/Garden` on the internal drive.
+
+**Steps:**
+
+1. In Photos, open the **Garden** album's menu and choose **Fill automatically…**.
+2. Choose **Add folder or drive**, pick `DCIM/Garden`, set **From** to a day before those photos were taken, and
+   choose **Save**. Then try **Save** with no date and no folder.
+3. Open **Garden**, then open one photo the rule added and remove it from the album.
+4. Upload a new photo into `DCIM/Garden` and wait a few seconds, then open **Garden** again.
+5. Open **Fill automatically…** again, read **Added by the rule** and **Taken out by hand**, turn **Paused** on,
+   and save. Upload another photo into `DCIM/Garden`.
+6. Open **Fill automatically…** once more and choose **Stop filling**.
+
+**Expected result:**
+
+- After step 2 **Garden** holds the photos it held before and every photo in `DCIM/Garden` taken on or after that
+  day. No file moved or was copied: Files shows each where it was. A rule with neither a date nor a folder is
+  refused with "Choose a date or a folder, so the album knows which photos to add."
+- In step 3 the photo leaves the album and stays in All photos and in Files.
+- In step 4 the new photo is in **Garden**; the one removed in step 3 is not back.
+- In step 5 the log lists the photos the rule added, newest first, and the photo removed in step 3 is under the
+  photos taken out, with **Put back**. With the rule paused, the second upload is not added.
+- After step 6 the album keeps every photo the rule added, and new photos are no longer added.
+
+**Notes:**
+
+- The rule adds only photos the album's owner can open and keeps in their library: archived and private photos
+  stay out. It reads where a file is and when it was taken, never what the picture shows; a photo with no date
+  taken goes by the day it arrived.
+- A collection (JN-PH-048) cannot also fill itself: its rules already choose everything it holds.
+- A rule that names your own tags waits on photo tags (#3567); sharing the album with other accounts waits on #1952.

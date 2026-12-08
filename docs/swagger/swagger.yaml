@@ -176,6 +176,24 @@ definitions:
           debounced, so it can trail the newest request.
         type: string
     type: object
+  autoaddutil.Rule:
+    properties:
+      folders:
+        description: |-
+          Folders keeps what is in one of these folders, or beneath it. A folder
+          with an empty path is the whole device.
+        items:
+          $ref: '#/definitions/photoutil.FolderRule'
+        type: array
+      from:
+        description: |-
+          From and To are the first and last capture day, in
+          collectionutil.DateLayout, each optional. A photo whose capture date is
+          not known goes by the day it arrived.
+        type: string
+      to:
+        type: string
+    type: object
   backup.BackupJob:
     properties:
       bytesCopied:
@@ -2426,6 +2444,11 @@ definitions:
         type: string
       albumId:
         type: integer
+      autoAdded:
+        description: |-
+          AutoAdded is true for a photo the album's auto-add rule put in it
+          (#3568). The items carrying it are the rule's log.
+        type: boolean
       deviceSerial:
         type: string
       id:
@@ -2448,6 +2471,15 @@ definitions:
     type: object
   v0_albums.AlbumJSON:
     properties:
+      autoAdd:
+        allOf:
+        - $ref: '#/definitions/autoaddutil.Rule'
+        description: |-
+          AutoAdd is an ordinary album's auto-add rule (#3568), absent when it
+          has none. AutoAddPaused is true while the rule is kept but adds
+          nothing.
+      autoAddPaused:
+        type: boolean
       children:
         items:
           $ref: '#/definitions/v0_albums.AlbumJSON'
@@ -2530,6 +2562,26 @@ definitions:
         type: string
     required:
     - name
+    type: object
+  v0_albums.setAutoAddRequest:
+    properties:
+      folders:
+        description: |-
+          Folders keeps what is in one of these folders, or beneath it. A folder
+          with an empty path is the whole device.
+        items:
+          $ref: '#/definitions/photoutil.FolderRule'
+        type: array
+      from:
+        description: |-
+          From and To are the first and last capture day, in
+          collectionutil.DateLayout, each optional. A photo whose capture date is
+          not known goes by the day it arrived.
+        type: string
+      paused:
+        type: boolean
+      to:
+        type: string
     type: object
   v0_auth.accountRefusal:
     properties:
@@ -6205,6 +6257,86 @@ paths:
       summary: Get a photo album by ID
       tags:
       - albums
+  /albums/{id}/auto-add:
+    delete:
+      description: Removes the auto-add rule from one of the caller's albums (#3568).
+        Every photo it added stays in the album. Removing a rule the album does not
+        have changes nothing.
+      parameters:
+      - description: Album ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_albums.AlbumJSON'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: 'Not Found: no ordinary album of the caller''s has that id'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Remove an album's auto-add rule
+      tags:
+      - albums
+    put:
+      consumes:
+      - application/json
+      description: Gives one of the caller's ordinary albums an auto-add rule (#3568),
+        replaces it, or pauses it. Photos taken in the date range and in one of the
+        folders, the parts that are set, are put in the album as items marked autoAdded,
+        now and as they arrive, when the caller can open them and keeps them in their
+        library. No file is copied or moved, nothing is read from what a picture shows,
+        and a photo taken out of the album is not put back.
+      parameters:
+      - description: Album ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: The rule, and whether it is paused
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_albums.setAutoAddRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_albums.AlbumJSON'
+        "400":
+          description: 'Bad Request: a rule that cannot be read'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: 'Not Found: no ordinary album of the caller''s has that id'
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Set an album's auto-add rule
+      tags:
+      - albums
   /albums/{id}/convert:
     post:
       description: Makes one of the caller's rule-based collections (#3570) an ordinary
@@ -6246,8 +6378,9 @@ paths:
       consumes:
       - application/json
       description: 'Undoes taking a photo out of one of the caller''s rule-based collections
-        (#3570): the photo is in it again while its rules keep it. A photo that was
-        not taken out changes nothing.'
+        (#3570): the photo is in it again while its rules keep it. For an album that
+        fills itself (#3568), its auto-add rule puts the photo back at once when it
+        matches. A photo that was not taken out changes nothing.'
       parameters:
       - description: Album ID
         in: path
@@ -6270,7 +6403,8 @@ paths:
           schema:
             $ref: '#/definitions/serverutil.Response'
         "404":
-          description: 'Not Found: no collection of the caller''s has that id'
+          description: 'Not Found: no collection or self-filling album of the caller''s
+            has that id'
           schema:
             $ref: '#/definitions/serverutil.Response'
         "500":
@@ -6284,7 +6418,9 @@ paths:
       - albums
     get:
       description: Returns the photos the caller took out of one of their rule-based
-        collections (#3570), most recent first, that they can still open.
+        collections (#3570), or out of an album that fills itself (#3568), most recent
+        first, that they can still open. An album's auto-add rule never puts these
+        back.
       parameters:
       - description: Album ID
         in: path
@@ -6305,7 +6441,8 @@ paths:
           schema:
             $ref: '#/definitions/serverutil.Response'
         "404":
-          description: 'Not Found: no collection of the caller''s has that id'
+          description: 'Not Found: no collection or self-filling album of the caller''s
+            has that id'
           schema:
             $ref: '#/definitions/serverutil.Response'
         "500":
@@ -6324,7 +6461,8 @@ paths:
       description: Removes the album membership pointer. Does not delete the photo
         from disk. In a rule-based collection (#3570) it takes the photo out of the
         collection whatever its rules say, until DELETE /albums/{id}/exclusions puts
-        it back.
+        it back. In an album that fills itself (#3568) it also keeps the auto-add
+        rule from putting the photo back.
       parameters:
       - description: Album ID
         in: path

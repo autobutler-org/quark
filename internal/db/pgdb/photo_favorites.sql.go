@@ -62,7 +62,7 @@ INSERT INTO
     photo_albums (name, smart_type, user_id)
 VALUES
     ('Favorites', 'favorites', CAST($1 AS BIGINT))
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
 `
 
 // photo_albums.user_id is nullable only because SQLite cannot add a NOT NULL
@@ -79,6 +79,8 @@ func (q *Queries) CreateFavoritesAlbum(ctx context.Context, userID int64) (Photo
 		&i.SmartType,
 		&i.UserID,
 		&i.Rules,
+		&i.AutoAdd,
+		&i.AutoAddPaused,
 	)
 	return i, err
 }
@@ -107,7 +109,7 @@ func (q *Queries) DeleteFavoritesUnder(ctx context.Context, arg DeleteFavoritesU
 
 const getFavoritesAlbum = `-- name: GetFavoritesAlbum :one
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
 FROM
     photo_albums
 WHERE
@@ -129,6 +131,8 @@ func (q *Queries) GetFavoritesAlbum(ctx context.Context, userID int64) (PhotoAlb
 		&i.SmartType,
 		&i.UserID,
 		&i.Rules,
+		&i.AutoAdd,
+		&i.AutoAddPaused,
 	)
 	return i, err
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
+	"github.com/autobutler-org/quark/pkg/util/autoaddutil"
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
@@ -53,15 +54,22 @@ func toAlbumJSON(album db.PhotoAlbum, itemCount int64) AlbumJSON {
 		log.Printf("[albums] album %d: %v", album.ID, err)
 		rules = &collectionutil.Rules{}
 	}
+	autoAdd, err := autoaddutil.Decode(album.AutoAdd)
+	if err != nil {
+		log.Printf("[albums] album %d: %v", album.ID, err)
+		autoAdd = &autoaddutil.Rule{}
+	}
 	return AlbumJSON{
-		ID:        album.ID,
-		Name:      album.Name,
-		ParentID:  parentID,
-		SmartType: sqlutil.NullStringPtr(album.SmartType),
-		Rules:     rules,
-		CreatedAt: sqlutil.FormatTime(album.CreatedAt),
-		UpdatedAt: sqlutil.FormatTime(album.UpdatedAt),
-		ItemCount: itemCount,
+		AutoAdd:       autoAdd,
+		AutoAddPaused: album.AutoAddPaused,
+		ID:            album.ID,
+		Name:          album.Name,
+		ParentID:      parentID,
+		SmartType:     sqlutil.NullStringPtr(album.SmartType),
+		Rules:         rules,
+		CreatedAt:     sqlutil.FormatTime(album.CreatedAt),
+		UpdatedAt:     sqlutil.FormatTime(album.UpdatedAt),
+		ItemCount:     itemCount,
 	}
 }
 
@@ -180,6 +188,30 @@ func loadAlbum(ctx context.Context, q db.Querier, userID, id int64) (db.PhotoAlb
 		return db.PhotoAlbum{}, serverutil.InternalServerError(err)
 	}
 	return album, nil
+}
+
+// loadExcluding loads the caller's album that keeps a list of photos taken
+// out of it by hand: a rule-based collection, or an album that fills itself
+// (#3568). Any other album, missing or another account's, answers 404.
+func loadExcluding(c *gin.Context, deps deputil.Dependencies, id int64) (db.PhotoAlbum, *serverutil.Response) {
+	album, resp := loadAlbum(c.Request.Context(), deps.Database().Queries, callerID(c), id)
+	if resp == nil && !album.Rules.Valid && !album.AutoAdd.Valid {
+		resp = serverutil.NotFound(collectionutil.ErrNotCollection)
+	}
+	return album, resp
+}
+
+// autoAddError maps an autoaddutil error onto its status: 400 for a rule it
+// refuses, 404 for an album that cannot carry one.
+func autoAddError(err error) *serverutil.Response {
+	switch {
+	case errors.Is(err, autoaddutil.ErrInvalidRule):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, autoaddutil.ErrNotAlbum):
+		return serverutil.NotFound(err)
+	default:
+		return serverutil.InternalServerError(err)
+	}
 }
 
 // loadCollection loads the caller's rule-based collection. A missing album,
@@ -305,4 +337,48 @@ func listCollectionItems(c *gin.Context, deps deputil.Dependencies, access acces
 		result = append(result, item)
 	}
 	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(result)
+}
+
+// fillNow runs the auto-add rule of album id, so the caller sees it filled.
+// A run that fails is recorded on the request and left for the watcher's next
+// run.
+func fillNow(c *gin.Context, deps deputil.Dependencies, id int64) {
+	if _, err := autoaddutil.Fill(autoaddutil.FillParams{
+		Ctx:      c.Request.Context(),
+		Database: deps.Database(),
+		Storage:  deps.StorageService(),
+		Registry: deps.VFSRegistry(),
+		Index:    deps.FileIndex(),
+		AlbumID:  id,
+	}); err != nil {
+		_ = c.Error(err)
+	}
+}
+
+// writeAutoAdd sets, pauses or (with a nil rule) removes the auto-add rule of
+// the caller's album id, runs it at once so the album answers filled, and
+// answers the album.
+func writeAutoAdd(c *gin.Context, id int64, rule *autoaddutil.Rule, paused bool) *serverutil.Response {
+	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
+	if !ok {
+		return serverutil.InternalServerError(nil)
+	}
+	result, err := autoaddutil.Set(autoaddutil.SetParams{
+		Ctx:     c.Request.Context(),
+		Queries: deps.Database().Queries,
+		UserID:  callerID(c),
+		AlbumID: id,
+		Rule:    rule,
+		Paused:  paused,
+	})
+	if err != nil {
+		return autoAddError(err)
+	}
+	fillNow(c, deps, id)
+	access, view, err := callerAccess(c, deps)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).
+		WithData(toAlbumJSON(result.Album, countItems(c, deps, access, view, result.Album)))
 }

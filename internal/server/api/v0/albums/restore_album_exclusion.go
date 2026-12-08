@@ -14,14 +14,14 @@ import (
 
 // restoreAlbumExclusion godoc
 // @Summary Put a photo back in a collection
-// @Description Undoes taking a photo out of one of the caller's rule-based collections (#3570): the photo is in it again while its rules keep it. A photo that was not taken out changes nothing.
+// @Description Undoes taking a photo out of one of the caller's rule-based collections (#3570): the photo is in it again while its rules keep it. For an album that fills itself (#3568), its auto-add rule puts the photo back at once when it matches. A photo that was not taken out changes nothing.
 // @Tags albums
 // @Accept json
 // @Param id path int true "Album ID"
 // @Param body body addPhotoRequest true "Photo reference"
 // @Success 204 {object} serverutil.Response "No Content"
 // @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found: no collection of the caller's has that id"
+// @Failure 404 {object} serverutil.Response "Not Found: no collection or self-filling album of the caller's has that id"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id}/exclusions [delete]
@@ -40,7 +40,7 @@ func restoreAlbumExclusion(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(nil)
 	}
 
-	album, resp := loadCollection(c, deps, id)
+	album, resp := loadExcluding(c, deps, id)
 	if resp != nil {
 		return resp
 	}
@@ -52,6 +52,9 @@ func restoreAlbumExclusion(c *gin.Context) *serverutil.Response {
 		RelPath:      req.RelPath,
 	}); err != nil {
 		return serverutil.InternalServerError(err)
+	}
+	if album.AutoAdd.Valid {
+		fillNow(c, deps, album.ID)
 	}
 	return serverutil.Ok().WithStatusCode(204)
 }

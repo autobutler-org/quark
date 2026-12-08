@@ -320,3 +320,58 @@ WHERE
             AND held.device_serial = sqlc.arg(new_device_serial)
             AND held.rel_path = sqlc.arg(new_rel_path) || substr(photo_album_exclusions.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
     ) = 0;
+
+-- SetAlbumAutoAdd sets, pauses, or (with a NULL rule) removes an ordinary
+-- album's auto-add rule (#3568). A collection is left alone: its rules already
+-- choose everything it holds.
+-- name: SetAlbumAutoAdd :one
+UPDATE photo_albums
+SET
+    auto_add = sqlc.narg(auto_add),
+    auto_add_paused = sqlc.arg(auto_add_paused),
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+WHERE
+    id = sqlc.arg(id)
+    AND user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+    AND rules IS NULL
+    AND smart_type IS NULL
+RETURNING *;
+
+-- ListAutoAddAlbums is every album whose auto-add rule is on, of every
+-- account, for the sweep that fills them.
+-- name: ListAutoAddAlbums :many
+SELECT
+    *
+FROM
+    photo_albums
+WHERE
+    auto_add IS NOT NULL
+    AND NOT auto_add_paused
+ORDER BY
+    id;
+
+-- AutoAddPhotoToAlbum puts a photo an auto-add rule matched in the album,
+-- marked as the rule's, unless the account took it out of the album, which
+-- one statement checks so a removal racing the sweep still wins. A photo the
+-- album already holds keeps its row and its mark, so a hand-picked photo never
+-- reads as auto-added. COUNT(*) = 0 and not NOT EXISTS, as in MoveAlbumItems.
+-- name: AutoAddPhotoToAlbum :execrows
+INSERT INTO
+    photo_album_items (album_id, device_serial, rel_path, auto_added)
+SELECT
+    CAST(sqlc.arg(album_id) AS BIGINT),
+    CAST(sqlc.arg(device_serial) AS TEXT),
+    CAST(sqlc.arg(rel_path) AS TEXT),
+    TRUE
+WHERE
+    (
+        SELECT
+            COUNT(*)
+        FROM
+            photo_album_exclusions e
+        WHERE
+            e.album_id = sqlc.arg(album_id)
+            AND e.device_serial = sqlc.arg(device_serial)
+            AND e.rel_path = sqlc.arg(rel_path)
+    ) = 0
+ON CONFLICT (album_id, device_serial, rel_path) DO NOTHING;

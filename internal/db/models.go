@@ -344,14 +344,16 @@ type PathAccess struct {
 }
 
 type PhotoAlbum struct {
-	ID        int64
-	Name      string
-	ParentID  sql.NullInt64
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	SmartType sql.NullString
-	UserID    sql.NullInt64
-	Rules     sql.NullString
+	ID            int64
+	Name          string
+	ParentID      sql.NullInt64
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	SmartType     sql.NullString
+	UserID        sql.NullInt64
+	Rules         sql.NullString
+	AutoAdd       sql.NullString
+	AutoAddPaused bool
 }
 
 type PhotoAlbumExclusion struct {
@@ -368,6 +370,7 @@ type PhotoAlbumItem struct {
 	DeviceSerial string
 	RelPath      string
 	AddedAt      time.Time
+	AutoAdded    bool
 }
 
 type PhotoBackupDevice struct {

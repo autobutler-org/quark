@@ -88,19 +88,22 @@ var libraryRestoreSteps = []restoreStep{
 	// One statement, so a sub-album and its parent arrive together: SQLite
 	// checks parent_id when the statement ends.
 	{"photo_albums", `
-		INSERT INTO main.photo_albums (id, name, parent_id, created_at, updated_at, smart_type, user_id, rules)
-		SELECT a.id, a.name, a.parent_id, a.created_at, a.updated_at, a.smart_type, u.live_id, a.rules
+		INSERT INTO main.photo_albums (id, name, parent_id, created_at, updated_at, smart_type, user_id, rules,
+		    auto_add, auto_add_paused)
+		SELECT a.id, a.name, a.parent_id, a.created_at, a.updated_at, a.smart_type, u.live_id, a.rules,
+		    a.auto_add, a.auto_add_paused
 		FROM library_backup.photo_albums AS a
 		JOIN temp.restore_users AS u ON u.backup_id = a.user_id`},
 	// OR IGNORE: a drive that changed serial can bring a photo to a path the
 	// album already holds.
 	{"photo_album_items", `
-		INSERT OR IGNORE INTO main.photo_album_items (id, album_id, device_serial, rel_path, added_at)
-		SELECT i.id, i.album_id, COALESCE(s.live_serial, i.device_serial), i.rel_path, i.added_at
+		INSERT OR IGNORE INTO main.photo_album_items (id, album_id, device_serial, rel_path, added_at, auto_added)
+		SELECT i.id, i.album_id, COALESCE(s.live_serial, i.device_serial), i.rel_path, i.added_at, i.auto_added
 		FROM library_backup.photo_album_items AS i
 		JOIN main.photo_albums AS a ON a.id = i.album_id
 		LEFT JOIN temp.restore_serials AS s ON s.backup_serial = i.device_serial`},
-	// A photo taken out of a collection stays out of it (#3570).
+	// A photo taken out of a collection, or of an album that fills itself,
+	// stays out of it (#3570, #3568).
 	{"photo_album_exclusions", `
 		INSERT OR IGNORE INTO main.photo_album_exclusions (id, album_id, device_serial, rel_path, created_at)
 		SELECT e.id, e.album_id, COALESCE(s.live_serial, e.device_serial), e.rel_path, e.created_at

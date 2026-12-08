@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
@@ -16,7 +17,7 @@ import (
 
 // removePhotoFromAlbum godoc
 // @Summary Remove a photo from an album
-// @Description Removes the album membership pointer. Does not delete the photo from disk. In a rule-based collection (#3570) it takes the photo out of the collection whatever its rules say, until DELETE /albums/{id}/exclusions puts it back.
+// @Description Removes the album membership pointer. Does not delete the photo from disk. In a rule-based collection (#3570) it takes the photo out of the collection whatever its rules say, until DELETE /albums/{id}/exclusions puts it back. In an album that fills itself (#3568) it also keeps the auto-add rule from putting the photo back.
 // @Tags albums
 // @Accept json
 // @Produce json
@@ -39,7 +40,8 @@ func removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(errors.New("invalid request body"))
 	}
-	if req.RelPath == "" {
+	relPath := accessutil.Canonical(req.RelPath)
+	if relPath == "" {
 		return serverutil.BadRequest(errors.New("relPath is required"))
 	}
 
@@ -56,19 +58,22 @@ func removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 
-	if album.Rules.Valid {
+	if album.Rules.Valid || album.AutoAdd.Valid {
+		// Excluded first, so an auto-add sweep running now cannot put the
+		// photo back between the two statements.
 		err = collectionutil.Exclude(collectionutil.ExclusionParams{
 			Ctx:          c.Request.Context(),
 			Queries:      deps.Database().Queries,
 			AlbumID:      id,
 			DeviceSerial: req.DeviceSerial,
-			RelPath:      req.RelPath,
+			RelPath:      relPath,
 		})
-	} else {
+	}
+	if err == nil && !album.Rules.Valid {
 		err = deps.Database().Queries.RemovePhotoFromAlbum(context.Background(), db.RemovePhotoFromAlbumParams{
 			AlbumID:      id,
 			DeviceSerial: req.DeviceSerial,
-			RelPath:      req.RelPath,
+			RelPath:      relPath,
 		})
 	}
 	if err != nil {

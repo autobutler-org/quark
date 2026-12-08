@@ -78,7 +78,14 @@ func seedLibrary(t *testing.T, d *sql.DB) {
 
 	album("alice", "Trips", nil)
 	album("alice", "Japan", "Trips")
+	chatExec(t, d, `
+		UPDATE photo_albums SET auto_add = '{"from":"2026-01-01"}', auto_add_paused = 0
+		WHERE name = 'Trips' AND user_id = (SELECT id FROM users WHERE username = 'alice')`)
 	item("Trips", "alice", "", "photos/beach.jpg")
+	chatExec(t, d, `
+		UPDATE photo_album_items SET auto_added = 1
+		WHERE rel_path = 'photos/beach.jpg'
+		  AND album_id = (SELECT a.id FROM photo_albums AS a JOIN users AS u ON u.id = a.user_id WHERE a.name = 'Trips' AND u.username = 'alice')`)
 	item("Japan", "alice", "", "photos/kyoto.jpg")
 	item("Japan", "alice", "USB-OLD", "camera/fuji.jpg")
 	favorite("alice", "", "photos/kyoto.jpg")
@@ -99,6 +106,9 @@ func seedLibrary(t *testing.T, d *sql.DB) {
 	chatExec(t, d, `INSERT INTO user_settings (user_id, settings) SELECT id, '{"themeColor":"#112233"}' FROM users WHERE username = 'alice'`)
 
 	album("bob", "Garden", nil)
+	chatExec(t, d, `
+		UPDATE photo_albums SET auto_add = '{"folders":[{"serial":"","path":"photos"}]}', auto_add_paused = 1
+		WHERE name = 'Garden' AND user_id = (SELECT id FROM users WHERE username = 'bob')`)
 	item("Garden", "bob", "", "photos/rose.jpg")
 	favorite("bob", "", "photos/rose.jpg")
 	mark("bob", "", "photos/rose.jpg", "archived")
@@ -139,11 +149,11 @@ func dumpLibrary(t *testing.T, d *sql.DB) map[string][]string {
 	t.Helper()
 	return map[string][]string{
 		"photo_albums": queryRows(t, d, `
-			SELECT u.username, a.name, p.name, a.smart_type, a.rules, a.created_at
+			SELECT u.username, a.name, p.name, a.smart_type, a.rules, a.auto_add, a.auto_add_paused, a.created_at
 			FROM photo_albums AS a JOIN users AS u ON u.id = a.user_id
 			LEFT JOIN photo_albums AS p ON p.id = a.parent_id ORDER BY 1, 2`),
 		"photo_album_items": queryRows(t, d, `
-			SELECT u.username, a.name, i.device_serial, i.rel_path, i.added_at
+			SELECT u.username, a.name, i.device_serial, i.rel_path, i.added_at, i.auto_added
 			FROM photo_album_items AS i JOIN photo_albums AS a ON a.id = i.album_id
 			JOIN users AS u ON u.id = a.user_id ORDER BY 1, 2, 3, 4`),
 		"photo_album_exclusions": queryRows(t, d, `

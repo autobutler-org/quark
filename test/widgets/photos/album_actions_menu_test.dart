@@ -157,6 +157,41 @@ void main() {
     expect(export, findsNothing);
   });
 
+  testWidgets('Fill automatically runs and is left out without a handler '
+      '(#3568)', (tester) async {
+    final autoAdd = find.byKey(const ValueKey('album_action_auto_add'));
+    final events = <String>[];
+    Future<void> openMenu({VoidCallback? onAutoAdd}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => AlbumActionsMenu(
+                  onRename: () {},
+                  onDelete: () {},
+                  onAutoAdd: onAutoAdd,
+                ).showAt(context, Offset.zero),
+                child: const Text('menu'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('menu'));
+      await tester.pumpAndSettle();
+    }
+
+    await openMenu(onAutoAdd: () => events.add('auto-add'));
+    await tester.tap(autoAdd);
+    await tester.pumpAndSettle();
+    expect(events, ['auto-add']);
+
+    await openMenu();
+    expect(rename, findsOneWidget);
+    expect(autoAdd, findsNothing);
+  });
+
   testWidgets('a collection trades sub-album and export for its rules '
       '(#3570)', (tester) async {
     final events = <String>[];

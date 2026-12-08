@@ -6,14 +6,15 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The menu a user album opens from its `more_vert` button, a long press, or
 /// a right-click: rename, new sub-album, export, restore to this phone, keep
 /// on this device, delete. A rule-based collection (#3570) trades the sub-album
-/// and export entries for edit rules and convert to album.
+/// and export entries for edit rules and convert to album. An ordinary album
+/// offers "Fill automatically", its auto-add rule (#3568).
 /// It opens at the pointer, the way every item's menu does (#2267).
 ///
 /// The menu closes before an entry fires, so the next dialog opens over the
 /// page rather than over the menu.
 ///
 /// Key prefixes: `album_action_rename`, `album_action_new_sub_album`,
-/// `album_action_edit_rules`, `album_action_convert`, `album_action_export`, `album_action_restore_to_phone`,
+/// `album_action_edit_rules`, `album_action_convert`, `album_action_auto_add`, `album_action_export`, `album_action_restore_to_phone`,
 /// `album_action_keep_on_phone` and
 /// `album_action_delete` on the entries.
 @immutable
@@ -25,6 +26,7 @@ class AlbumActionsMenu {
     this.onCreateSubAlbum,
     this.onEditRules,
     this.onConvert,
+    this.onAutoAdd,
     this.onExport,
     this.onRestoreToPhone,
     this.onKeepOnPhone,
@@ -43,6 +45,10 @@ class AlbumActionsMenu {
 
   /// Pins a collection's photos as a normal album. Null leaves the entry out.
   final VoidCallback? onConvert;
+
+  /// Sets, pauses or removes the album's auto-add rule. Null leaves the
+  /// entry out.
+  final VoidCallback? onAutoAdd;
 
   /// Deletes the album.
   final VoidCallback onDelete;
@@ -67,6 +73,7 @@ class AlbumActionsMenu {
     final onCreateSubAlbum = this.onCreateSubAlbum;
     final onEditRules = this.onEditRules;
     final onConvert = this.onConvert;
+    final onAutoAdd = this.onAutoAdd;
     final onExport = this.onExport;
     final onRestoreToPhone = this.onRestoreToPhone;
     final onKeepOnPhone = this.onKeepOnPhone;
@@ -100,6 +107,13 @@ class AlbumActionsMenu {
             label: 'Convert to album',
             icon: QuarkIcons.photo_album_outlined,
             onSelected: onConvert,
+          ),
+        if (onAutoAdd != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_action_auto_add'),
+            label: 'Fill automatically…',
+            icon: QuarkIcons.filter_active,
+            onSelected: onAutoAdd,
           ),
         if (onExport != null)
           QuarkMenuEntry(
