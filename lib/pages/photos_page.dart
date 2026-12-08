@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/utils/kept_albums_text.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
@@ -845,7 +846,7 @@ class PhotosPageState extends State<PhotosPage>
     if (kept.isKept(album.id)) {
       await kept.stopKeeping(album.id);
       if (mounted) {
-        showMessage(context, '"${album.name}" is no longer kept on this phone');
+        showMessage(context, KeptAlbumsText.noLongerKeptMessage(album.name));
       }
       return;
     }
@@ -855,11 +856,7 @@ class PhotosPageState extends State<PhotosPage>
       photoCount: album.itemCount,
     );
     if (choice == null || !mounted) return;
-    showMessage(
-      context,
-      'Downloading "${album.name}" to this phone. Settings shows how it is '
-      'going.',
-    );
+    showMessage(context, KeptAlbumsText.downloadingMessage(album.name));
     await kept.keepAlbum(
       albumId: album.id,
       name: album.name,

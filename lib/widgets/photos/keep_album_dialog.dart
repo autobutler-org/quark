@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/utils/kept_albums_text.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/kept_albums_config.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -6,7 +7,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// What the person chose in [KeepAlbumDialog].
 typedef KeepAlbumChoice = ({bool originals, bool allowMobileData});
 
-/// Asks how to keep an album on this phone for offline viewing (#4222):
+/// Asks how to keep an album on this device for offline viewing (#4222):
 /// previews only, the default, or full originals too, each with the space it
 /// is guessed to take, and whether it may download over mobile data. Pops
 /// with the choice, or null when canceled.
@@ -71,7 +72,7 @@ class KeepAlbumDialogState extends State<KeepAlbumDialog> {
         ? '1 photo'
         : '${widget.photoCount} photos';
     return AlertDialog(
-      title: Text('Keep "${widget.albumName}" on this phone'),
+      title: Text(KeptAlbumsText.keepDialogTitle(widget.albumName)),
       scrollable: true,
       content: SizedBox(
         width: 360,
