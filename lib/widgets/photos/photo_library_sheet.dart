@@ -1,6 +1,7 @@
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photos_controller.dart';
+import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/widgets/photos/photo_library_nav.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -37,6 +38,7 @@ class PhotoLibrarySheet extends StatefulWidget {
     this.onShowSmartAlbum,
     this.showsRecentlyDeleted = false,
     this.recentlyDeletedCount,
+    this.onOpenCollection,
     super.key,
   });
 
@@ -51,6 +53,7 @@ class PhotoLibrarySheet extends StatefulWidget {
     ValueChanged<SmartAlbum>? onShowSmartAlbum,
     bool showsRecentlyDeleted = false,
     int? recentlyDeletedCount,
+    ValueChanged<PhotoMark>? onOpenCollection,
   }) => showQuarkSheet<void>(
     context,
     title: 'Library',
@@ -65,6 +68,7 @@ class PhotoLibrarySheet extends StatefulWidget {
       onShowSmartAlbum: onShowSmartAlbum,
       showsRecentlyDeleted: showsRecentlyDeleted,
       recentlyDeletedCount: recentlyDeletedCount,
+      onOpenCollection: onOpenCollection,
     ),
   );
 
@@ -92,6 +96,10 @@ class PhotoLibrarySheet extends StatefulWidget {
 
   /// Passed through to [PhotoLibraryNav.recentlyDeletedCount].
   final int? recentlyDeletedCount;
+
+  /// Opens the archive or the private collection, once the sheet has
+  /// closed. Null leaves both links out.
+  final ValueChanged<PhotoMark>? onOpenCollection;
 
   @override
   State<PhotoLibrarySheet> createState() => _PhotoLibrarySheetState();
@@ -141,6 +149,7 @@ class _PhotoLibrarySheetState extends State<PhotoLibrarySheet> {
         onShowSmartAlbum: widget.onShowSmartAlbum,
         showsRecentlyDeleted: widget.showsRecentlyDeleted,
         recentlyDeletedCount: widget.recentlyDeletedCount,
+        onOpenCollection: widget.onOpenCollection,
         onPicked: () => Navigator.of(context).pop(),
       ),
     );

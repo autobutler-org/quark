@@ -486,6 +486,10 @@ class QuarkIcons {
   static const IconData description_outlined = Icons.description_outlined;
   static const IconData archive_outlined = Icons.archive_outlined;
 
+  /// Take a photo out of the archive (#4487). Outlined, the pair of
+  /// [archive_outlined].
+  static const IconData unarchive_outlined = Icons.unarchive_outlined;
+
   /// Save. Outlined.
   static const IconData save = Icons.save_outlined;
 

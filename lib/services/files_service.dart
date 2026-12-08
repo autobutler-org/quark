@@ -10,6 +10,7 @@ import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_storage_usage.dart';
+import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/models/thumbnail_probe.dart';
 import 'package:quark/models/transcode_format.dart';
 import 'package:quark/models/trim_result.dart';
@@ -170,6 +171,10 @@ class FilesService with AuthenticatedService {
   /// Videos come back beside the photos, flagged `isVideo` (#3428): the Photos
   /// library is the only caller, and it shows them.
   ///
+  /// The library leaves out the caller's archived and private photos.
+  /// [collection] lists one of those instead (#4487): the archive, or the
+  /// private collection, which answers 403 while it is locked.
+  ///
   /// api: GET /api/v0/photos
   static Future<PaginatedPhotosResponse> getPhotos({
     int offset = 0,
@@ -179,6 +184,7 @@ class FilesService with AuthenticatedService {
     PhotoSortOrder order = PhotoSortOrder.desc,
     String? q,
     int? addedWithinDays,
+    PhotoMark? collection,
   }) => _getPhotoPage(
     offset: offset,
     limit: limit,
@@ -187,6 +193,7 @@ class FilesService with AuthenticatedService {
     serial: serial,
     q: q,
     addedWithinDays: addedWithinDays,
+    collection: collection,
   );
 
   /// The biggest photos and videos the caller can read, largest first, a
@@ -234,6 +241,7 @@ class FilesService with AuthenticatedService {
     String? serial,
     String? q,
     int? addedWithinDays,
+    PhotoMark? collection,
   }) async {
     final querySegments = <String>[
       'offset=$offset',
@@ -255,6 +263,9 @@ class FilesService with AuthenticatedService {
     }
     if (addedWithinDays != null) {
       querySegments.add('addedWithinDays=$addedWithinDays');
+    }
+    if (collection != null) {
+      querySegments.add('collection=${collection.apiValue}');
     }
 
     final endpointUri = apiBaseUri.resolve('/api/v0/photos');

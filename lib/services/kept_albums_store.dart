@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:quark/models/kept_album.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/kept_albums_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -54,4 +55,47 @@ abstract final class KeptAlbumsStore {
     }
     return null;
   }
+
+  /// Removes the photos at [paths] (each a drive serial and a path) from
+  /// every kept album of [host] and [account], both in [loaded] and in
+  /// storage, so offline album listings no longer show photos made private.
+  static Future<void> dropPhotos(
+    Iterable<({String serial, String relPath})> paths, {
+    String? host,
+    String? account,
+  }) async {
+    final gone = {
+      for (final path in paths) _photoKey(path.serial, path.relPath),
+    };
+    if (gone.isEmpty) return;
+    final targetHost = host ?? AppSettings.instance.activeHost;
+    final targetAccount = account ?? AppSettings.instance.username;
+    final current = loaded.isNotEmpty ? loaded : await load();
+    if (current.isEmpty) return;
+
+    var changed = false;
+    final updated = <KeptAlbum>[];
+    for (final album in current) {
+      if (!album.belongsTo(targetHost, targetAccount)) {
+        updated.add(album);
+        continue;
+      }
+      final kept = [
+        for (final item in album.items)
+          if (!gone.contains(_photoKey(item.deviceSerial, item.relPath))) item,
+      ];
+      if (kept.length != album.items.length) {
+        changed = true;
+        updated.add(album.copyWith(items: kept));
+      } else {
+        updated.add(album);
+      }
+    }
+    if (changed) {
+      await save(updated);
+    }
+  }
+
+  static String _photoKey(String serial, String relPath) =>
+      '${serial.trim()}:${relPath.replaceAll(RegExp(r'^/+|/+$'), '')}';
 }

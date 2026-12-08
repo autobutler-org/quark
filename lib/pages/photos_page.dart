@@ -16,6 +16,7 @@ import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/montage_photo.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_folders.dart';
+import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/pages/animation_editor_page.dart';
 import 'package:quark/pages/collage_editor_page.dart';
 import 'package:quark/pages/image_viewer_page.dart';
@@ -35,6 +36,7 @@ import 'package:quark/services/photo_jpeg_download.dart'
     show downloadsAsJpeg, offersJpegDownload, otherFormatDownloadLabel;
 import 'package:quark/utils/overlay_history.dart';
 import 'package:quark/utils/photo_grid_config.dart';
+import 'package:quark/utils/photo_mark_copy.dart';
 import 'package:quark/utils/trash_config.dart';
 import 'package:quark/utils/quark_widget_items.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
@@ -631,6 +633,28 @@ class PhotosPageState extends State<PhotosPage>
     if (!_demo && outcome.done > 0) await _deleted.refresh();
   }
 
+  /// Archives the selection, or moves it into the private collection,
+  /// after the rules are shown and confirmed (#4487).
+  Future<void> _markSelection(PhotoMark mark) async {
+    final count = _controller.selectedIds.length;
+    if (!await confirmPhotoMark(context, mark, count: count) || !mounted) {
+      return;
+    }
+    final outcome = await _controller.markSelected(mark);
+    if (!mounted || outcome.total == 0) return;
+    showMessage(
+      context,
+      outcome.failed == 0
+          ? PhotoMarkCopy.done(mark, marked: true, count: outcome.done)
+          : Errors.photoMarkSelection(
+              outcome.error,
+              (photos) => PhotoMarkCopy.addAction(mark, photos),
+              failed: outcome.failed,
+              total: outcome.total,
+            ),
+    );
+  }
+
   Future<void> _removeSelectionFromAlbum() async {
     final count = _controller.selectedIds.length;
     final one = count == 1;
@@ -735,8 +759,17 @@ class PhotosPageState extends State<PhotosPage>
       onShowSmartAlbum: _showSmartAlbum,
       showsRecentlyDeleted: !_demo,
       recentlyDeletedCount: _deleted.count,
+      onOpenCollection: _demo ? null : _openCollection,
     );
   }
+
+  /// Opens the archive or the private collection (#4487), drill-downs of
+  /// their own.
+  void _openCollection(PhotoMark collection) => context.go(
+    collection == PhotoMark.archived
+        ? AppRoutes.photoArchive
+        : AppRoutes.photoPrivate,
+  );
 
   /// The grid-size slider a phone shows in a sheet from the Tools menu,
   /// rather than above the grid (#4149).
@@ -1391,6 +1424,14 @@ class PhotosPageState extends State<PhotosPage>
                               montageCount >= MontageConfig.minPhotos
                           ? _makeAnimation
                           : null,
+                      // The marks are the account's own, on the Quark
+                      // (#4487); Demo mode's samples are not there.
+                      onArchive: _demo
+                          ? null
+                          : () => _markSelection(PhotoMark.archived),
+                      onPrivate: _demo
+                          ? null
+                          : () => _markSelection(PhotoMark.private),
                       onSlideshow: _playSlideshow,
                       onRemoveFromAlbum: showingFavorites
                           ? () => _favoriteSelection(favorite: false)
@@ -1448,6 +1489,7 @@ class PhotosPageState extends State<PhotosPage>
                             onShowSmartAlbum: _showSmartAlbum,
                             showsRecentlyDeleted: !_demo,
                             recentlyDeletedCount: _deleted.count,
+                            onOpenCollection: _demo ? null : _openCollection,
                             sizeControl: PhotoColumnsSlider(
                               columns: c.columns,
                               minColumns: columnBounds.min,

@@ -37,8 +37,11 @@ lying around cannot reveal one.
 - **Thumbnails and previews** share one on-disk cache keyed by file, not by account. That is safe because the
   read check, and now the private check, run before the cache is consulted (`thumbnails/get_thumbnail.go`). A
   private photo's thumbnail is never sent `immutable`: it gets `no-cache`, so a browser or proxy cache asks again,
-  and the lock answers, every time it is shown. Clearing the app's own image caches when it marks a photo
-  private is the client's job (#4487).
+  and the lock answers, every time it is shown. The app clears its own copies (#4487): marking a photo private,
+  and locking or leaving the Private view, runs `purgeCachedPhotos` (`lib/services/private_photo_purge.dart`),
+  which forgets the thumbnails on disk and decoded, the bytes held in memory, both renditions on disk (kept albums'
+  too), the photo in the list kept for the next visit, every album's cached items and Flutter's image cache. On the
+  web the browser's HTTP cache is the browser's; the `no-cache` above is what keeps it honest.
 - **Copies** a locked account cannot make: copy, save-as-copy, clip export, trim, transcode, collage and
   animation all need the photo served first.
   An unlocked account's copy, edited copy, exported clip, collage or animation carries the source photo's marks.

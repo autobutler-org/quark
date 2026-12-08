@@ -79,6 +79,8 @@ void main() {
       'photo_selection_copy',
       'photo_selection_collage',
       'photo_selection_animation',
+      'photo_selection_archive',
+      'photo_selection_private',
       'photo_selection_remove_from_album',
       'photo_selection_delete',
     ];
@@ -100,6 +102,8 @@ void main() {
       onCopy: () => events.add('copy'),
       onCollage: () => events.add('collage'),
       onAnimation: () => events.add('animation'),
+      onArchive: () => events.add('archive'),
+      onPrivate: () => events.add('private'),
       onRemoveFromAlbum: () => events.add('remove'),
       onDelete: () => events.add('delete'),
       quarkOnlyDisabledReason: reason,
@@ -136,6 +140,8 @@ void main() {
         'copy',
         'collage',
         'animation',
+        'archive',
+        'private',
         'remove',
         'delete',
       ]);
@@ -290,6 +296,108 @@ void main() {
             .tooltip,
         'Remove from favorites',
       );
+    });
+  });
+
+  group('archive and private (#4487)', () {
+    /// The label of the action keyed [key]: its menu text on a narrow bar,
+    /// its tooltip on a wide one.
+    Future<String?> labelOf(WidgetTester tester, String key) async {
+      final more = find.byKey(const ValueKey('photo_selection_more'));
+      if (more.evaluate().isNotEmpty) {
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        final item = tester.widget<MenuItemButton>(find.byKey(ValueKey(key)));
+        return (item.child! as Text).data;
+      }
+      return tester
+          .widget<QuarkBarIconButton>(find.byKey(ValueKey(key)))
+          .tooltip;
+    }
+
+    testBothViewports('reads Archive and Move to private on the library', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        PhotoSelectionBar(
+          selectedCount: 2,
+          onAddToAlbum: () {},
+          onArchive: () {},
+          onPrivate: () {},
+        ),
+        size: size,
+      );
+
+      expect(await labelOf(tester, 'photo_selection_archive'), 'Archive');
+      if (size == narrowViewport) {
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+      }
+      expect(
+        await labelOf(tester, 'photo_selection_private'),
+        'Move to private',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('reads Unarchive and Remove from private once marked', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        PhotoSelectionBar(
+          selectedCount: 2,
+          archived: true,
+          inPrivate: true,
+          onArchive: () {},
+          onPrivate: () {},
+        ),
+        size: size,
+      );
+
+      expect(await labelOf(tester, 'photo_selection_archive'), 'Unarchive');
+      if (size == narrowViewport) {
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+      }
+      expect(
+        await labelOf(tester, 'photo_selection_private'),
+        'Remove from private',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('leaves Add to album out when it has no callback', (
+      tester,
+      size,
+    ) async {
+      final events = <String>[];
+      await pumpAt(
+        tester,
+        PhotoSelectionBar(
+          selectedCount: 1,
+          inPrivate: true,
+          onPrivate: () => events.add('private'),
+        ),
+        size: size,
+      );
+
+      expect(
+        find.byKey(const ValueKey('photo_selection_add_to_album')),
+        findsNothing,
+      );
+      final more = find.byKey(const ValueKey('photo_selection_more'));
+      if (more.evaluate().isNotEmpty) {
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const ValueKey('photo_selection_private')));
+      await tester.pumpAndSettle();
+      expect(events, ['private']);
+      expect(tester.takeException(), isNull);
     });
   });
 }

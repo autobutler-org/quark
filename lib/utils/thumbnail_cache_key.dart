@@ -19,3 +19,25 @@ String thumbnailCacheKey(Uri url, {String? host, String? account}) =>
       url.queryParameters['size'] ?? '',
       url.queryParameters['v'] ?? '',
     ]);
+
+/// Whether [cacheKey], as built by [thumbnailCacheKey], names a thumbnail of
+/// the file at [urlPath] on [serial] for [host] and [account], in any size or
+/// version.
+bool thumbnailCacheKeyMatches(
+  String cacheKey, {
+  required String urlPath,
+  String? serial,
+  String? host,
+  String? account,
+}) {
+  try {
+    final parts = jsonDecode(cacheKey);
+    if (parts is! List || parts.length < 4) return false;
+    return parts[0] == (host ?? '') &&
+        parts[1] == (account ?? '') &&
+        parts[2] == urlPath &&
+        parts[3] == (serial ?? '');
+  } on FormatException {
+    return false;
+  }
+}

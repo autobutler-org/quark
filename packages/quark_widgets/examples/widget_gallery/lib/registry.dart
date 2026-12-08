@@ -2161,6 +2161,16 @@ final List<GalleryEntry> registry = [
           onCopy: () => log('PhotoSelectionBar.onCopy'),
           onCollage: () => log('PhotoSelectionBar.onCollage'),
           onAnimation: () => log('PhotoSelectionBar.onAnimation'),
+          onArchive: () => log('PhotoSelectionBar.onArchive'),
+          onPrivate: () => log('PhotoSelectionBar.onPrivate'),
+          onDelete: () => log('PhotoSelectionBar.onDelete'),
+        ),
+        const SizedBox(height: 16),
+        // The private collection: no albums, and the mark comes off.
+        PhotoSelectionBar(
+          selectedCount: 2,
+          inPrivate: true,
+          onPrivate: () => log('PhotoSelectionBar.onPrivate (remove)'),
           onDelete: () => log('PhotoSelectionBar.onDelete'),
         ),
         const SizedBox(height: 16),
@@ -3215,6 +3225,40 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoCollectionLinks',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      width: 280,
+      child: PhotoCollectionLinks(
+        onArchive: () => log('PhotoCollectionLinks.onArchive'),
+        onPrivate: () => log('PhotoCollectionLinks.onPrivate'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoCollectionNotice',
+    group: 'Photos',
+    build: (context, log) => const Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PhotoCollectionNotice(
+          icon: QuarkIcons.archive_outlined,
+          message:
+              "Archived photos leave your library and search. They stay in "
+              "albums they're already in. Nothing is deleted, and other "
+              "people's views don't change.",
+        ),
+        PhotoCollectionNotice(
+          icon: QuarkIcons.lock_outline,
+          message:
+              'Private photos leave your library, search, albums and '
+              'slideshows until you enter your password. Nothing is deleted, '
+              "and other people's views don't change.",
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoColumnsSlider',
     group: 'Photos',
     build: (context, log) => SizedBox(
@@ -3247,6 +3291,10 @@ final List<GalleryEntry> registry = [
           expanded: false,
           onToggleExpanded: () => log('PhotoCategoryList.onToggleExpanded'),
           onSelected: (id) => log('PhotoCategoryList.onSelected($id)'),
+        ),
+        collections: PhotoCollectionLinks(
+          onArchive: () => log('PhotoCollectionLinks.onArchive'),
+          onPrivate: () => log('PhotoCollectionLinks.onPrivate'),
         ),
         albums: AlbumSidebarDemo(
           albums: _galleryAlbumList,

@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photos_controller.dart';
+import 'package:quark/models/photo_visibility.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Photos page's library navigation: the package's
 /// [PhotoLibrarySidebar] fed from a [PhotosController], with All photos, the
-/// categories, the album tree, and Recently added and Recently deleted under
-/// the system albums (#4180).
+/// categories, the links to the archive and the private collection
+/// ([onOpenCollection], #4487), the album tree, and Recently added and
+/// Recently deleted under the system albums (#4180).
 ///
 /// A wide window shows it as the split view's pane, with the grid-size
 /// [sizeControl] at the top. A phone shows it in a `PhotoLibrarySheet`
@@ -37,6 +39,7 @@ class PhotoLibraryNav extends StatelessWidget {
     required this.onAlbumMenu,
     this.onCreateCollection,
     this.onPicked,
+    this.onOpenCollection,
     this.sizeControl,
     this.onShowSmartAlbum,
     this.showsRecentlyDeleted = false,
@@ -64,6 +67,10 @@ class PhotoLibraryNav extends StatelessWidget {
   /// pick itself. The sheet closes here.
   final VoidCallback? onPicked;
 
+  /// Opens the archive or the private collection, after [onPicked]. Null
+  /// leaves both links out, for a library the Quark does not hold.
+  final ValueChanged<PhotoMark>? onOpenCollection;
+
   /// The grid-size control at the top, or null for none.
   final Widget? sizeControl;
 
@@ -83,6 +90,11 @@ class PhotoLibraryNav extends StatelessWidget {
     onPicked?.call();
   }
 
+  void _open(PhotoMark collection) {
+    onPicked?.call();
+    onOpenCollection?.call(collection);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = controller;
@@ -100,6 +112,12 @@ class PhotoLibraryNav extends StatelessWidget {
               },
             )
           : null,
+      collections: onOpenCollection == null
+          ? null
+          : PhotoCollectionLinks(
+              onArchive: () => _open(PhotoMark.archived),
+              onPrivate: () => _open(PhotoMark.private),
+            ),
       albums: AlbumSidebar(
         albums: c.albums,
         isLoading: c.albumsLoading,

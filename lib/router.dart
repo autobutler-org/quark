@@ -24,6 +24,8 @@ import 'package:quark/pages/phone_backup_page.dart';
 import 'package:quark/pages/photo_backup_page.dart';
 import 'package:quark/pages/photo_duplicates_page.dart';
 import 'package:quark/pages/photo_storage_page.dart';
+import 'package:quark/pages/photo_collection_page.dart';
+import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/plaintext_editor_page.dart';
 import 'package:quark/pages/recover_page.dart';
@@ -83,6 +85,14 @@ class AppRoutes {
   /// drill-down from the Photos status line and Settings > Phone backup,
   /// reached with `context.push`.
   static const phoneBackup = '/photos/phone-backup';
+
+  /// The signed-in account's archived photos, a drill-down from Photos
+  /// (#4487).
+  static const photoArchive = '/photos/archive';
+
+  /// The signed-in account's private photos, behind its password, a
+  /// drill-down from Photos (#4487).
+  static const photoPrivate = '/photos/private';
 
   /// The query parameter naming the album the Photos page shows.
   static const photosAlbumParam = 'album';
@@ -787,6 +797,16 @@ final router = GoRouter(
         GoRoute(
           path: 'phone-backup',
           builder: (context, state) => const PhoneBackupPage(),
+        ),
+        GoRoute(
+          path: 'archive',
+          builder: (context, state) =>
+              const PhotoCollectionPage(collection: PhotoMark.archived),
+        ),
+        GoRoute(
+          path: 'private',
+          builder: (context, state) =>
+              const PhotoCollectionPage(collection: PhotoMark.private),
         ),
       ],
     ),

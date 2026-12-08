@@ -20,6 +20,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// A photo paired with a short clip also offers "Export clip…" through
 /// [onExportClip] (#3571).
 ///
+/// [onToggleArchived] adds "Archive", or "Unarchive" when [archived], and
+/// [onTogglePrivate] adds "Move to private", or "Remove from private" when
+/// [isPrivate] (#4487): the signed-in account's own marks, read from the
+/// photo's metadata.
+///
 /// [onSlideshow] adds Slideshow, including for a photo only this phone has.
 /// [onSaveToPhone] adds "Save to phone" for a photo on the Quark (#4167),
 /// which the app passes only on iOS and Android; the web has Download.
@@ -50,6 +55,10 @@ class ImageViewerMoreMenu {
     this.onFixGeometry,
     this.onSlideshow,
     this.onSaveToPhone,
+    this.archived = false,
+    this.isPrivate = false,
+    this.onToggleArchived,
+    this.onTogglePrivate,
   });
 
   /// Whether to offer rotate and download, which a wide bar shows as buttons.
@@ -116,6 +125,22 @@ class ImageViewerMoreMenu {
   /// "Save to phone" out.
   final VoidCallback? onSaveToPhone;
 
+  /// Whether the signed-in account archived the photo, which words
+  /// [onToggleArchived]'s entry Unarchive.
+  final bool archived;
+
+  /// Whether the photo is in the signed-in account's private collection,
+  /// which words [onTogglePrivate]'s entry Remove from private.
+  final bool isPrivate;
+
+  /// Archives the photo, or unarchives it when [archived]. Null leaves the
+  /// entry out.
+  final VoidCallback? onToggleArchived;
+
+  /// Moves the photo into the private collection, or out when [isPrivate].
+  /// Null leaves the entry out.
+  final VoidCallback? onTogglePrivate;
+
   /// Whether the menu has anything to offer.
   bool get isEmpty =>
       !includeBarActions && relPath == null && onSlideshow == null;
@@ -177,6 +202,18 @@ class ImageViewerMoreMenu {
           )
         else
           entry('add_to_album', 'Add to Album', onAddToAlbum),
+        if (onToggleArchived != null)
+          entry(
+            'archive',
+            archived ? 'Unarchive' : 'Archive',
+            onToggleArchived,
+          ),
+        if (onTogglePrivate != null)
+          entry(
+            'private',
+            isPrivate ? 'Remove from private' : 'Move to private',
+            onTogglePrivate,
+          ),
         entry('copy', 'Copy', copyUnavailableReason == null ? onCopy : null),
         entry('duplicate', 'Duplicate', onDuplicate),
         entry('share', 'Share…', onShare),

@@ -1,6 +1,7 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/cache_manager_image.dart';
 import 'package:quark/utils/decode_once_image.dart';
 import 'package:quark/utils/thumbnail_cache_config.dart';
@@ -56,19 +57,89 @@ abstract final class ThumbnailCacheManager {
   /// Every decoded copy goes: the full-size one, the width-bounded one a
   /// photo grid tile holds, and the [image] around it.
   static Future<void> evict(Uri url, {BaseCacheManager? manager}) async {
+    final target = manager ?? instance;
     final key = keyFor(url);
     try {
-      await (manager ?? instance).removeFile(key);
+      await target.removeFile(key);
     } on Exception {
       // Best effort: unversioned bytes left behind are shown once more and
       // then replaced, since every load revalidates them by ETag. A versioned
       // entry is never asked for again once its version has moved on.
     }
-    final image = CacheManagerImage(
-      url.toString(),
-      cacheKey: key,
-      cacheManager: manager ?? instance,
-    );
+    await _evictDecoded(url.toString(), key, target);
+  }
+
+  /// Forgets every cached thumbnail for [filePath] on drive [serial], in every
+  /// size and version, on disk in [manager] ([instance] when null) and decoded
+  /// in memory.
+  ///
+  /// When [manager] is a [CacheManager], its repository is scanned so any
+  /// cached version `v` — including older ones or ones the caller did not
+  /// know — is evicted too.
+  static Future<void> evictPath(
+    String filePath, {
+    String? serial,
+    String? version,
+    BaseCacheManager? manager,
+  }) async {
+    final target = manager ?? instance;
+    final cleanSerial = serial?.trim() ?? '';
+    final nullableSerial = cleanSerial.isEmpty ? null : cleanSerial;
+    final urlPath = FilesService.constructThumbnailUrl(
+      filePath,
+      serial: nullableSerial,
+    ).path;
+    final host = AppSettings.instance.activeHost ?? '';
+    final account = AppSettings.instance.username ?? '';
+
+    final evictedKeys = <String>{};
+    if (target is CacheManager) {
+      try {
+        await target.config.repo.open();
+        final objects = await target.config.repo.getAllObjects();
+        for (final obj in objects) {
+          if (!thumbnailCacheKeyMatches(
+            obj.key,
+            urlPath: urlPath,
+            serial: cleanSerial,
+            host: host,
+            account: account,
+          )) {
+            continue;
+          }
+          evictedKeys.add(obj.key);
+          try {
+            await target.removeFile(obj.key);
+          } on Exception {
+            // Best effort.
+          }
+          await _evictDecoded(obj.url, obj.key, target);
+        }
+      } on Exception {
+        // Best effort: fall through to direct eviction below.
+      }
+    }
+
+    for (final size in const [null, 'sm', 'lg']) {
+      for (final v in {null, version}) {
+        final url = FilesService.constructThumbnailUrl(
+          filePath,
+          serial: nullableSerial,
+          size: size,
+          version: v,
+        );
+        if (evictedKeys.contains(keyFor(url))) continue;
+        await evict(url, manager: target);
+      }
+    }
+  }
+
+  static Future<void> _evictDecoded(
+    String url,
+    String key,
+    BaseCacheManager manager,
+  ) async {
+    final image = CacheManagerImage(url, cacheKey: key, cacheManager: manager);
     await image.evict();
     final resized = ResizeImage(
       image,

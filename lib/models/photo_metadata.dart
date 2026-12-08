@@ -129,8 +129,9 @@ class PhotoProjection {
 
 /// What the Quark knows about one photo: its EXIF data, the albums it is in,
 /// its saved rotation, whether it is a Live Photo or a motion photo, whether
-/// it is HDR, whether it is a panorama or a 360 photo, and whether an edit
-/// was saved over it.
+/// it is HDR, whether it is a panorama or a 360 photo, whether an edit
+/// was saved over it, and whether the signed-in account archived it or made
+/// it private.
 class PhotoMetadata {
   final String fileName;
   final int fileSize;
@@ -167,6 +168,14 @@ class PhotoMetadata {
   /// for a flat photo.
   final PhotoProjection? projection;
 
+  /// Whether the signed-in account archived this photo (#3499). Another
+  /// account's mark never shows here.
+  final bool archived;
+
+  /// Whether the signed-in account put this photo in its private collection
+  /// (#3499).
+  final bool isPrivate;
+
   const PhotoMetadata({
     required this.fileName,
     required this.fileSize,
@@ -182,6 +191,8 @@ class PhotoMetadata {
     this.motionVideo,
     this.hdr = false,
     this.projection,
+    this.archived = false,
+    this.isPrivate = false,
   });
 
   /// Whether an edit was saved over this photo, so it can be reverted.
@@ -221,5 +232,7 @@ class PhotoMetadata {
     projection: json['projection'] != null
         ? PhotoProjection.fromJson(json['projection'] as Map<String, dynamic>)
         : null,
+    archived: (json['archived'] as bool?) ?? false,
+    isPrivate: (json['private'] as bool?) ?? false,
   );
 }

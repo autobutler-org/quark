@@ -5,12 +5,16 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/pump.dart';
 
 void main() {
-  Widget sidebar({Widget? sizeControl, Widget? categories}) =>
-      PhotoLibrarySidebar(
-        sizeControl: sizeControl,
-        categories: categories,
-        albums: const Text('the albums'),
-      );
+  Widget sidebar({
+    Widget? sizeControl,
+    Widget? categories,
+    Widget? collections,
+  }) => PhotoLibrarySidebar(
+    sizeControl: sizeControl,
+    categories: categories,
+    collections: collections,
+    albums: const Text('the albums'),
+  );
 
   // Rendered the way the app renders it on a wide window: as a split view's
   // pane. Narrow, the split view stacks it above the grid in a sliver, which
@@ -27,6 +31,7 @@ void main() {
         sidebar(
           sizeControl: const Text('the size control'),
           categories: const Text('the categories'),
+          collections: const Text('the collections'),
         ),
       ),
       size: size,
@@ -35,6 +40,16 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('the albums'), findsOneWidget);
     expect(find.text('the categories'), findsOneWidget);
+    expect(find.text('the collections'), findsOneWidget);
+    // Archive and Private sit between the categories and the albums.
+    expect(
+      tester.getTopLeft(find.text('the collections')).dy,
+      greaterThan(tester.getTopLeft(find.text('the categories')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('the collections')).dy,
+      lessThan(tester.getTopLeft(find.text('the albums')).dy),
+    );
     expect(find.text('the size control'), findsOneWidget);
   });
 

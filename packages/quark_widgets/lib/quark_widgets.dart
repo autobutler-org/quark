@@ -243,6 +243,8 @@ export 'src/photos/phone_backup_failure_list.dart';
 export 'src/photos/phone_backup_summary.dart';
 export 'src/photos/photo_category_list.dart';
 export 'src/photos/photo_clip_controls.dart';
+export 'src/photos/photo_collection_links.dart';
+export 'src/photos/photo_collection_notice.dart';
 export 'src/photos/photo_columns_slider.dart';
 export 'src/photos/photo_grid.dart';
 export 'src/photos/photo_grid_tile.dart';
