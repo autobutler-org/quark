@@ -404,6 +404,22 @@ type PhotoRotation struct {
 	UpdatedAt        time.Time
 }
 
+type PhotoTag struct {
+	ID        int64
+	UserID    int64
+	Name      string
+	NameKey   string
+	CreatedAt time.Time
+}
+
+type PhotoTagItem struct {
+	ID           int64
+	TagID        int64
+	DeviceSerial string
+	RelPath      string
+	AddedAt      time.Time
+}
+
 type PhotoVisibility struct {
 	ID           int64
 	UserID       int64

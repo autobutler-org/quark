@@ -286,6 +286,35 @@ func exerciseQuerier(t *testing.T, conn *sql.DB) {
 		t.Fatalf("after the move: album items %v, favorites %v, want both %v", itemPaths, favoritePaths, wantPaths)
 	}
 
+	// MovePhotoTagItems is MoveFavorites keyed on the tag: the same move, the
+	// same row left behind, and a second account's tag on the photo is listed
+	// with its owner.
+	tag, err := q.CreatePhotoTag(ctx, db.CreatePhotoTagParams{UserID: user.ID, Name: "Garden", NameKey: "garden"})
+	must(err)
+	if _, err := q.CreatePhotoTag(ctx, db.CreatePhotoTagParams{UserID: user.ID, Name: "GARDEN", NameKey: "garden"}); err == nil {
+		t.Fatal("a second tag with the same folded name was accepted")
+	}
+	for _, rel := range []string{"c/1.jpg", "c/sub/2.jpg", "d/sub/2.jpg", "cd/3.jpg"} {
+		must(q.AddPhotoTagItem(ctx, db.AddPhotoTagItemParams{TagID: tag.ID, RelPath: rel}))
+	}
+	must(q.AddPhotoTagItem(ctx, db.AddPhotoTagItemParams{TagID: tag.ID, RelPath: "c/1.jpg"}))
+	must(q.MovePhotoTagItems(ctx, db.MovePhotoTagItemsParams{NewRelPath: "d", OldRelPath: "c"}))
+	tagged, err := q.ListPhotoTagItems(ctx, user.ID)
+	must(err)
+	taggedPaths := []string{}
+	for _, item := range tagged {
+		taggedPaths = append(taggedPaths, item.RelPath)
+	}
+	sort.Strings(taggedPaths)
+	if want := []string{"c/sub/2.jpg", "cd/3.jpg", "d/1.jpg", "d/sub/2.jpg"}; !reflect.DeepEqual(taggedPaths, want) {
+		t.Fatalf("after the move: tagged photos %v, want %v", taggedPaths, want)
+	}
+	onPhoto, err := q.ListPhotoTagsOnPhoto(ctx, db.ListPhotoTagsOnPhotoParams{RelPath: "d/1.jpg"})
+	must(err)
+	if len(onPhoto) != 1 || onPhoto[0].Name != "Garden" || onPhoto[0].UserID != user.ID || onPhoto[0].Username != user.Username {
+		t.Fatalf("ListPhotoTagsOnPhoto: %+v", onPhoto)
+	}
+
 	// BOOLEAN columns, a boolean result, and NULLS FIRST ordering.
 	must(q.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{RelPath: "b/1.jpg"}))
 	must(q.SetPhotoTakenAt(ctx, db.SetPhotoTakenAtParams{TakenAt: sql.NullTime{Time: time.Now(), Valid: true}, RelPath: "b/1.jpg"}))

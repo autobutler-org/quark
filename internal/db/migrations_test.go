@@ -152,6 +152,7 @@ func TestMigrationsApplyCleanly(t *testing.T) {
 		"connected_devices",
 		"photo_albums", "photo_album_items", "photo_rotations", "photo_favorites", "photo_hashes", "photo_visibility",
 		"photo_album_exclusions",
+		"photo_tags", "photo_tag_items",
 		"vault_keys", "vault_items",
 		"file_content", "file_content_fts",
 		"file_index", "file_index_fts",

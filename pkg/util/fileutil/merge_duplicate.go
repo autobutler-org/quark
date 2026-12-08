@@ -26,7 +26,7 @@ type MergeDuplicateParams struct {
 	Registry vfs.Registry
 	// EventBus is told about the delete, as DeleteFiles tells it.
 	EventBus *eventbus.Bus
-	// Database holds the favorite, album and rotation rows carried. Required.
+	// Database holds the favorite, album, tag and rotation rows carried. Required.
 	Database *db.DatabaseSqlc
 	// KeepSerial and KeepPath name the copy that stays and receives the rows.
 	KeepSerial string
@@ -37,8 +37,9 @@ type MergeDuplicateParams struct {
 	// TrashedBy is the user deleting the copy (#1905).
 	TrashedBy int64
 	// ReadableBy reports whether an account may read the kept copy. A
-	// favorite or album membership of an account that may not is dropped with
-	// the deleted copy rather than carried. Nil carries every account's rows.
+	// favorite, album membership or tag of an account that may not is dropped
+	// with the deleted copy rather than carried. Nil carries every account's
+	// rows.
 	ReadableBy func(userID int64, serial, relPath string) (bool, error)
 }
 
@@ -47,11 +48,11 @@ type MergeDuplicateParams struct {
 type MergeDuplicateResult struct{}
 
 // MergeDuplicate moves a duplicate copy to the trash after carrying its rows
-// onto the copy that is kept: every account's favorite and album membership,
-// for the accounts that can read the kept copy, and its rotation when the kept
-// copy has none of its own. An album that held both copies holds the kept one
-// once, and a carried row keeps the time it was first made, so the album keeps
-// its order.
+// onto the copy that is kept: every account's favorite, album membership and
+// tags, for the accounts that can read the kept copy, and its rotation when
+// the kept copy has none of its own. An album or tag that held both copies
+// holds the kept one once, and a carried row keeps the time it was first made,
+// so the album keeps its order.
 //
 // The carry and the trash share one transaction: a trash that fails rolls the
 // carry back, so both copies and their rows stay as they were. Whatever is
@@ -121,7 +122,7 @@ func MergeDuplicate(params MergeDuplicateParams) (MergeDuplicateResult, error) {
 	return MergeDuplicateResult{}, finishDelete(deleteParams, trashed, trashErr)
 }
 
-// readersOf reports, for every account with a favorite or an album on the
+// readersOf reports, for every account with a favorite, album or tag on the
 // deleted copy, whether it may read the kept copy. An album with no owner is
 // left out, and its row dropped.
 func readersOf(params MergeDuplicateParams, deletePath, keepPath string) (map[int64]bool, error) {
@@ -134,7 +135,11 @@ func readersOf(params MergeDuplicateParams, deletePath, keepPath string) (map[in
 	if err != nil {
 		return nil, err
 	}
-	accounts := make([]int64, 0, len(favorites)+len(items))
+	tagItems, err := q.ListPhotoTagItemsAt(params.Ctx, db.ListPhotoTagItemsAtParams{DeviceSerial: params.DeleteSerial, RelPath: deletePath})
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]int64, 0, len(favorites)+len(items)+len(tagItems))
 	for _, f := range favorites {
 		accounts = append(accounts, f.UserID)
 	}
@@ -142,6 +147,9 @@ func readersOf(params MergeDuplicateParams, deletePath, keepPath string) (map[in
 		if item.UserID.Valid {
 			accounts = append(accounts, item.UserID.Int64)
 		}
+	}
+	for _, item := range tagItems {
+		accounts = append(accounts, item.UserID)
 	}
 	readers := map[int64]bool{}
 	for _, id := range accounts {
@@ -159,9 +167,9 @@ func readersOf(params MergeDuplicateParams, deletePath, keepPath string) (map[in
 	return readers, nil
 }
 
-// carryPhotoRows copies the favorites and album items of the photo at from
-// onto the photo at to, for the accounts readers allows, and its rotation when
-// to has none. The rows at from stay for the delete's cleanup to drop.
+// carryPhotoRows copies the favorites, album items and tags of the photo at
+// from onto the photo at to, for the accounts readers allows, and its rotation
+// when to has none. The rows at from stay for the delete's cleanup to drop.
 func carryPhotoRows(ctx context.Context, q db.Querier, fromSerial, fromPath, toSerial, toPath string, readers map[int64]bool) error {
 	favorites, err := q.ListFavoritesAt(ctx, db.ListFavoritesAtParams{DeviceSerial: fromSerial, RelPath: fromPath})
 	if err != nil {
@@ -187,6 +195,20 @@ func carryPhotoRows(ctx context.Context, q db.Querier, fromSerial, fromPath, toS
 		}
 		if err := q.CopyAlbumItem(ctx, db.CopyAlbumItemParams{
 			AlbumID: item.AlbumID, DeviceSerial: toSerial, RelPath: toPath, AddedAt: item.AddedAt,
+		}); err != nil {
+			return err
+		}
+	}
+	tagItems, err := q.ListPhotoTagItemsAt(ctx, db.ListPhotoTagItemsAtParams{DeviceSerial: fromSerial, RelPath: fromPath})
+	if err != nil {
+		return err
+	}
+	for _, item := range tagItems {
+		if !readers[item.UserID] {
+			continue
+		}
+		if err := q.CopyPhotoTagItem(ctx, db.CopyPhotoTagItemParams{
+			TagID: item.TagID, DeviceSerial: toSerial, RelPath: toPath, AddedAt: item.AddedAt,
 		}); err != nil {
 			return err
 		}

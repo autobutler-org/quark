@@ -5,14 +5,14 @@ package db
 // refuses a version it does not know rather than guess at its columns.
 // Version 3 added photo_visibility, each account's archive and private marks
 // (#3499). Version 4 added photo_albums.rules and photo_album_exclusions,
-// rule-based collections (#3570).
-const LibraryBackupVersion = 4
+// rule-based collections (#3570). Version 5 added photo_tags and
+// photo_tag_items, the tags each account typed onto its photos (#3567).
+const LibraryBackupVersion = 5
 
 // LibraryBackupSchemaDDL is the schema of the library backup file pkg/backup
 // writes beside a snapshot (#4214), library_backup.db: each account's albums
-// and collections,
-// favorites, archive and private marks, settings, and which of its devices
-// have copied photos. Like
+// and collections, favorites, archive and private marks, tags, settings, and
+// which of its devices have copied photos. Like
 // ChatBackupSchemaDDL it is a transport format:
 // each table has the live table's columns in the live table's order and none
 // of its constraints, which the live schema enforces again when a restore
@@ -29,7 +29,7 @@ const LibraryBackupVersion = 4
 // version bump, the table list and a restore step in pkg/backup.
 // TestEveryTableIsClassified there fails until the table is placed.
 const LibraryBackupSchemaDDL = `
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;
 
 CREATE TABLE users (
     id       INTEGER PRIMARY KEY,
@@ -78,6 +78,22 @@ CREATE TABLE photo_visibility (
     rel_path      TEXT NOT NULL,
     state         TEXT NOT NULL,
     created_at    DATETIME NOT NULL
+);
+
+CREATE TABLE photo_tags (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    name       TEXT NOT NULL,
+    name_key   TEXT NOT NULL,
+    created_at DATETIME NOT NULL
+);
+
+CREATE TABLE photo_tag_items (
+    id            INTEGER PRIMARY KEY,
+    tag_id        INTEGER NOT NULL,
+    device_serial TEXT NOT NULL,
+    rel_path      TEXT NOT NULL,
+    added_at      DATETIME NOT NULL
 );
 
 CREATE TABLE user_settings (

@@ -18,6 +18,9 @@ type Querier interface {
 	// nothing and reports no rows.
 	AddGroupMember(ctx context.Context, arg AddGroupMemberParams) (int64, error)
 	AddPhotoBackupUpload(ctx context.Context, arg AddPhotoBackupUploadParams) (int64, error)
+	// The caller has already read the tag with GetPhotoTag, which is what ties
+	// tag_id to an account here and in RemovePhotoTagItem.
+	AddPhotoTagItem(ctx context.Context, arg AddPhotoTagItemParams) error
 	AddPhotoToAlbum(ctx context.Context, arg AddPhotoToAlbumParams) (PhotoAlbumItem, error)
 	// Keeps a value already there: for the salt secret two instances may both try
 	// to create, and for the import of settings.json.
@@ -65,6 +68,10 @@ type Querier interface {
 	// made, the copy a duplicate merge leaves on the kept photo. A favorite the
 	// account already holds there stays as it was.
 	CopyFavorite(ctx context.Context, arg CopyFavoriteParams) error
+	// CopyPhotoTagItem tags a photo with the time an earlier copy was tagged,
+	// the copy a duplicate merge leaves on the kept photo. A tag the photo
+	// already carries stays as it was.
+	CopyPhotoTagItem(ctx context.Context, arg CopyPhotoTagItemParams) error
 	// A disabled admin cannot sign in, so only active admins count (#1908).
 	CountActiveAdmins(ctx context.Context) (int64, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
@@ -158,6 +165,10 @@ type Querier interface {
 	// CreatePendingUser records an account request from the sign-in page (#1908).
 	// It cannot sign in until an admin approves it.
 	CreatePendingUser(ctx context.Context, arg CreatePendingUserParams) (User, error)
+	// Photo tags (#3567). A tag belongs to one account, so every query that
+	// changes one names the account. A taken name_key is a unique violation the
+	// caller turns into a conflict.
+	CreatePhotoTag(ctx context.Context, arg CreatePhotoTagParams) (PhotoTag, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateVaultItem(ctx context.Context, arg CreateVaultItemParams) (VaultItem, error)
@@ -252,6 +263,11 @@ type Querier interface {
 	// DeletePhotoRotationsUnder drops the rotation of a deleted path, and of
 	// every photo under it when the path is a folder.
 	DeletePhotoRotationsUnder(ctx context.Context, arg DeletePhotoRotationsUnderParams) error
+	// DeletePhotoTag takes the tag off every photo by cascade; the photos stay.
+	DeletePhotoTag(ctx context.Context, arg DeletePhotoTagParams) (int64, error)
+	// DeletePhotoTagItemsUnder drops the tags on a deleted path, and on everything
+	// under it when the path is a folder, for every account.
+	DeletePhotoTagItemsUnder(ctx context.Context, arg DeletePhotoTagItemsUnderParams) error
 	// DeletePhotoVisibilityUnder drops the marks on a path that is gone for good,
 	// and every mark under it when the path is a folder, for every account.
 	DeletePhotoVisibilityUnder(ctx context.Context, arg DeletePhotoVisibilityUnderParams) error
@@ -359,6 +375,8 @@ type Querier interface {
 	// account: the heir of an account that deletes itself (#1909).
 	GetOldestActiveAdmin(ctx context.Context, id int64) (User, error)
 	GetPhotoRotation(ctx context.Context, arg GetPhotoRotationParams) (int64, error)
+	GetPhotoTag(ctx context.Context, arg GetPhotoTagParams) (PhotoTag, error)
+	GetPhotoTagByKey(ctx context.Context, arg GetPhotoTagByKeyParams) (PhotoTag, error)
 	// GetPreviousChatMessageTime is when an author last posted to a channel
 	// before message id, a reply or a deleted message included, for slow mode
 	// (#4434). No row means they never have.
@@ -621,6 +639,21 @@ type Querier interface {
 	// ListPhotoLocations returns every GPS position known, for the Locations
 	// view (#3557). Callers drop the photos the account cannot read.
 	ListPhotoLocations(ctx context.Context) ([]ListPhotoLocationsRow, error)
+	// ListPhotoTagItems is every photo one account has tagged, with the tag each
+	// row belongs to: the source of a tag filter and of the per-tag counts. The
+	// caller checks access to each path and folds the rows into sets, so no order
+	// is promised.
+	ListPhotoTagItems(ctx context.Context, userID int64) ([]ListPhotoTagItemsRow, error)
+	// ListPhotoTagItemsAt lists every tag row on one path with the account that
+	// owns the tag, for a duplicate merge to carry each onto the copy that is
+	// kept (#4185).
+	ListPhotoTagItemsAt(ctx context.Context, arg ListPhotoTagItemsAtParams) ([]ListPhotoTagItemsAtRow, error)
+	ListPhotoTags(ctx context.Context, userID int64) ([]PhotoTag, error)
+	// ListPhotoTagsOnPhoto is every account's tags on one photo, each with the
+	// account that owns it: whoever can open a photo sees its tags, and only the
+	// owner changes them. The caller has already checked that the reader can
+	// open the photo.
+	ListPhotoTagsOnPhoto(ctx context.Context, arg ListPhotoTagsOnPhotoParams) ([]ListPhotoTagsOnPhotoRow, error)
 	// ListPhotoTakenAt returns every capture date known, for the date-taken sort.
 	ListPhotoTakenAt(ctx context.Context) ([]ListPhotoTakenAtRow, error)
 	ListPhotoVisibility(ctx context.Context, userID int64) ([]ListPhotoVisibilityRow, error)
@@ -733,6 +766,11 @@ type Querier interface {
 	// new path. The caller clears the destination with DeletePhotoRotationsUnder
 	// first, so no moved row collides with one already there.
 	MovePhotoRotations(ctx context.Context, arg MovePhotoRotationsParams) error
+	// MovePhotoTagItems points tags at a moved file or folder, for every account.
+	// It is MoveFavorites keyed on the tag: the count guard skips a row whose
+	// destination already carries that tag, and DeletePhotoTagItemsUnder on the
+	// old path clears those leftovers.
+	MovePhotoTagItems(ctx context.Context, arg MovePhotoTagItemsParams) error
 	// MovePhotoVisibility points the marks on a moved file or folder at its new
 	// path, for every account, as MoveFavorites does. The count guard skips a
 	// mark the account already holds at the destination; DeletePhotoVisibilityUnder
@@ -772,9 +810,11 @@ type Querier interface {
 	RemoveFavorite(ctx context.Context, arg RemoveFavoriteParams) error
 	RemoveGroupMember(ctx context.Context, arg RemoveGroupMemberParams) (int64, error)
 	RemovePhotoFromAlbum(ctx context.Context, arg RemovePhotoFromAlbumParams) error
+	RemovePhotoTagItem(ctx context.Context, arg RemovePhotoTagItemParams) error
 	RenameAlbum(ctx context.Context, arg RenameAlbumParams) (PhotoAlbum, error)
 	RenameGroup(ctx context.Context, arg RenameGroupParams) (Group, error)
 	RenameIndexedEntry(ctx context.Context, arg RenameIndexedEntryParams) (int64, error)
+	RenamePhotoTag(ctx context.Context, arg RenamePhotoTagParams) (PhotoTag, error)
 	// Slides a session's expiry forward on use (#1647). The new expiry is computed
 	// in Go so the cap against created_at stays testable; this only writes it.
 	RenewSession(ctx context.Context, arg RenewSessionParams) error

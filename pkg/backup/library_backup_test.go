@@ -31,8 +31,9 @@ func addFavoritesAlbums(t *testing.T, d *sql.DB) {
 // seedLibrary fills a fresh database with alice, bob and carol, and a library
 // for the first two. alice has Trips with Japan inside it, photos in both on
 // built-in storage and on the drive USB-OLD, two favorites, settings, and a
-// phone that copied both of those photos. bob has one album, one favorite,
-// and a phone that has not copied anything. carol has only her Favorites album.
+// phone that copied both of those photos, and a tag on a photo in each place.
+// bob has one album, one favorite, a tag, and a phone that has not copied
+// anything. carol has only her Favorites album.
 func seedLibrary(t *testing.T, d *sql.DB) {
 	t.Helper()
 	const at = "2026-01-02 03:04:05"
@@ -63,6 +64,17 @@ func seedLibrary(t *testing.T, d *sql.DB) {
 			INSERT INTO photo_visibility (user_id, device_serial, rel_path, state, created_at)
 			SELECT id, ?, ?, ?, ? FROM users WHERE username = ?`, serial, relPath, state, at, owner)
 	}
+	tag := func(owner, name, serial string, relPaths ...string) {
+		chatExec(t, d, `
+			INSERT INTO photo_tags (user_id, name, name_key, created_at)
+			SELECT id, ?, lower(?), ? FROM users WHERE username = ?`, name, name, at, owner)
+		for _, relPath := range relPaths {
+			chatExec(t, d, `
+				INSERT INTO photo_tag_items (tag_id, device_serial, rel_path, added_at)
+				SELECT t.id, ?, ?, ? FROM photo_tags AS t JOIN users AS u ON u.id = t.user_id
+				WHERE t.name = ? AND u.username = ?`, serial, relPath, at, name, owner)
+		}
+	}
 
 	album("alice", "Trips", nil)
 	album("alice", "Japan", "Trips")
@@ -82,6 +94,8 @@ func seedLibrary(t *testing.T, d *sql.DB) {
 	chatExec(t, d, `
 		INSERT INTO photo_album_exclusions (album_id, device_serial, rel_path, created_at)
 		SELECT id, 'USB-OLD', 'Screenshots/bank.png', ? FROM photo_albums WHERE name = 'Screenshots'`, at)
+	tag("alice", "Receipts", "", "photos/receipt.jpg", "photos/kyoto.jpg")
+	tag("alice", "Japan", "USB-OLD", "camera/fuji.jpg")
 	chatExec(t, d, `INSERT INTO user_settings (user_id, settings) SELECT id, '{"themeColor":"#112233"}' FROM users WHERE username = 'alice'`)
 
 	album("bob", "Garden", nil)
@@ -89,6 +103,7 @@ func seedLibrary(t *testing.T, d *sql.DB) {
 	favorite("bob", "", "photos/rose.jpg")
 	mark("bob", "", "photos/rose.jpg", "archived")
 	mark("bob", "", "photos/rose.jpg", "private")
+	tag("bob", "Garden", "", "photos/rose.jpg")
 	chatExec(t, d, `INSERT INTO user_settings (user_id, settings) SELECT id, '{"themeMode":"dark"}' FROM users WHERE username = 'bob'`)
 
 	device := func(owner, clientID, platform string, counted bool) {
@@ -141,6 +156,13 @@ func dumpLibrary(t *testing.T, d *sql.DB) map[string][]string {
 		"photo_visibility": queryRows(t, d, `
 			SELECT u.username, v.device_serial, v.rel_path, v.state, v.created_at
 			FROM photo_visibility AS v JOIN users AS u ON u.id = v.user_id ORDER BY 1, 2, 3, 4`),
+		"photo_tags": queryRows(t, d, `
+			SELECT u.username, t.name, t.name_key, t.created_at
+			FROM photo_tags AS t JOIN users AS u ON u.id = t.user_id ORDER BY 1, 2`),
+		"photo_tag_items": queryRows(t, d, `
+			SELECT u.username, t.name, i.device_serial, i.rel_path, i.added_at
+			FROM photo_tag_items AS i JOIN photo_tags AS t ON t.id = i.tag_id
+			JOIN users AS u ON u.id = t.user_id ORDER BY 1, 2, 3, 4`),
 		"user_settings": queryRows(t, d, `
 			SELECT u.username, s.settings
 			FROM user_settings AS s JOIN users AS u ON u.id = s.user_id ORDER BY 1`),
@@ -166,7 +188,7 @@ func exportLibrary(t *testing.T, d *sql.DB) string {
 
 // The issue's acceptance test (#4214): a restore onto an empty Quark brings
 // back albums, sub-albums, items, favorites, archive and private marks
-// (#3499) and settings for the accounts of
+// (#3499), tags (#3567) and settings for the accounts of
 // the same username, whatever ids the new install gave them.
 func TestLibraryBackup_RoundTrip(t *testing.T) {
 	source := dbtest.NewDB(t).Db
@@ -247,6 +269,7 @@ func TestImportLibrary_RefusesALibraryWithData(t *testing.T) {
 		"a collection from a preset": `INSERT INTO photo_albums (name, smart_type, rules, user_id) VALUES ('Screenshots', 'screenshots', '{}', 1)`,
 		"a favorite":                 `INSERT INTO photo_favorites (user_id, rel_path) VALUES (1, 'photos/mine.jpg')`,
 		"a private photo":            `INSERT INTO photo_visibility (user_id, rel_path, state) VALUES (1, 'photos/mine.jpg', 'private')`,
+		"a tag":                      `INSERT INTO photo_tags (user_id, name, name_key) VALUES (1, 'Mine', 'mine')`,
 	}
 	for name, occupy := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -428,12 +451,14 @@ func TestImportLibrary_FollowsADriveToItsNewSerial(t *testing.T) {
 	assertRows(t, live, `SELECT DISTINCT device_serial FROM photo_album_items ORDER BY 1`, `[""]`, `["USB-NEW"]`)
 	// A private photo on the drive comes back private on its new serial (#3499).
 	assertRows(t, live, `SELECT device_serial, state FROM photo_visibility WHERE rel_path = 'camera/fuji.jpg'`, `["USB-NEW" "private"]`)
+	// So does a tag on it (#3567).
+	assertRows(t, live, `SELECT device_serial FROM photo_tag_items WHERE rel_path = 'camera/fuji.jpg'`, `["USB-NEW"]`)
 
 	// alice's favorite on the drive, the same photo in Japan and Favorites,
-	// and her private mark on it.
+	// her private mark on it, and her tag on it.
 	live, result = restore(libraryDrives{attached: []string{""}})
-	if result.UnattachedDriveItems != 4 {
-		t.Errorf("UnattachedDriveItems = %d with the drive away, want 4", result.UnattachedDriveItems)
+	if result.UnattachedDriveItems != 5 {
+		t.Errorf("UnattachedDriveItems = %d with the drive away, want 5", result.UnattachedDriveItems)
 	}
 	assertRows(t, live, `SELECT COUNT(*) FROM photo_favorites WHERE device_serial = 'USB-OLD'`, "[1]")
 	assertRows(t, live, `SELECT COUNT(*) FROM photo_album_items WHERE device_serial = 'USB-OLD'`, "[2]")
@@ -475,9 +500,9 @@ func TestRestoreLibrary_ReadsTheBackupDrive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RestoreLibrary: %v", err)
 	}
-	// USB-OLD is not attached: alice's four rows on it, her private mark
-	// among them, are kept and counted.
-	if want := (LibraryImportResult{Albums: 4, AlbumItems: 7, Favorites: 3, Settings: 2, UnattachedDriveItems: 4,
+	// USB-OLD is not attached: alice's five rows on it, her private mark and
+	// her tag among them, are kept and counted.
+	if want := (LibraryImportResult{Albums: 4, AlbumItems: 7, Favorites: 3, Settings: 2, UnattachedDriveItems: 5,
 		Run: onlyRun(t, target.VFS).Folder}); !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
