@@ -1,4 +1,5 @@
-// Package v0_photos serves /api/v0/photos: the photo library listing and its file name search, a photo's
+// Package v0_photos serves /api/v0/photos: the photo library listing and its file name search, the
+// library's photo count per month under GET /photos/timeline, a photo's
 // metadata, the video embedded in a motion photo, where photos were taken (GET /photos/locations) and the
 // offline map tiles their map is drawn on (GET /photos/map-tiles/{z}/{x}/{y}), likely duplicates and deleting
 // a copy into the one kept,

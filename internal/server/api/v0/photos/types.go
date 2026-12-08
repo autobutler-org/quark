@@ -21,6 +21,7 @@ type router struct{}
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
 		listPhotosRoute,
+		getPhotoTimelineRoute,
 		getMetadataRoute,
 		getMotionVideoRoute,
 		rotatePhotoRoute,

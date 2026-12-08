@@ -11902,6 +11902,99 @@ const docTemplate = `{
                 }
             }
         },
+        "/photos/timeline": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "How many photos each month holds, in the order GET /photos pages the same library, so a client can draw a timeline over the whole library and fetch only the page that holds a month (#4494). It takes the listing's own sort, order, serial, q, includeVideos, stacks and collection, and the month at offset n of the listing is the month these counts place n in. A photo counts in the month of the date its sort orders by, cut in the caller's calendar: utcOffset is their offset east of UTC in minutes. A stack's members count in the month of the first of them. Only the date sorts, added and taken, have months.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "photos"
+                ],
+                "summary": "Count the photo library per month",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Device serial to filter by",
+                        "name": "serial",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort field: added (date added) or taken (date taken) (default added)",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort order: asc or desc (default desc)",
+                        "name": "order",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Count videos beside the photos (default false)",
+                        "name": "includeVideos",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "File name substring to keep, ignoring case. Blank counts the whole library",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Which photos to count: blank for the library, archived for the caller's archive, private for their private collection",
+                        "name": "collection",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Keep each RAW+JPEG pair and burst together, as GET /photos?stacks=true lists them (default false)",
+                        "name": "stacks",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "The caller's offset east of UTC in minutes, within 14 hours (default 0)",
+                        "name": "utcOffset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_photos.PhotoTimelineResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "A sort without dates, an offset no time zone uses, or an unknown collection",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "collection=private while the caller's private collection is locked",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/photos/visibility": {
             "post": {
                 "security": [
@@ -18563,6 +18656,20 @@ const docTemplate = `{
                 }
             }
         },
+        "photoutil.TimelineMonth": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "month": {
+                    "type": "integer"
+                },
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
         "photoutil.TrashUsage": {
             "type": "object",
             "properties": {
@@ -20791,6 +20898,24 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "width": {
+                    "type": "integer"
+                }
+            }
+        },
+        "v0_photos.PhotoTimelineResponse": {
+            "type": "object",
+            "properties": {
+                "months": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoutil.TimelineMonth"
+                    }
+                },
+                "pendingDates": {
+                    "description": "PendingDates counts the photos whose capture date has still not been\nread, under sort=taken only. They count under their date added until\na later request reads them, as they sort in GET /photos.",
+                    "type": "integer"
+                },
+                "total": {
                     "type": "integer"
                 }
             }

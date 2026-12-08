@@ -1946,6 +1946,15 @@ definitions:
         - sphere
         type: string
     type: object
+  photoutil.TimelineMonth:
+    properties:
+      count:
+        type: integer
+      month:
+        type: integer
+      year:
+        type: integer
+    type: object
   photoutil.TrashUsage:
     properties:
       bytes:
@@ -3678,6 +3687,21 @@ definitions:
       rotationQuarters:
         type: integer
       width:
+        type: integer
+    type: object
+  v0_photos.PhotoTimelineResponse:
+    properties:
+      months:
+        items:
+          $ref: '#/definitions/photoutil.TimelineMonth'
+        type: array
+      pendingDates:
+        description: |-
+          PendingDates counts the photos whose capture date has still not been
+          read, under sort=taken only. They count under their date added until
+          a later request reads them, as they sort in GET /photos.
+        type: integer
+      total:
         type: integer
     type: object
   v0_photos.applyPhotoAdjustmentsRequest:
@@ -13801,6 +13825,81 @@ paths:
       security:
       - BearerAuth: []
       summary: Space used by photos and videos
+      tags:
+      - photos
+  /photos/timeline:
+    get:
+      description: 'How many photos each month holds, in the order GET /photos pages
+        the same library, so a client can draw a timeline over the whole library and
+        fetch only the page that holds a month (#4494). It takes the listing''s own
+        sort, order, serial, q, includeVideos, stacks and collection, and the month
+        at offset n of the listing is the month these counts place n in. A photo counts
+        in the month of the date its sort orders by, cut in the caller''s calendar:
+        utcOffset is their offset east of UTC in minutes. A stack''s members count
+        in the month of the first of them. Only the date sorts, added and taken, have
+        months.'
+      parameters:
+      - description: Device serial to filter by
+        in: query
+        name: serial
+        type: string
+      - description: 'Sort field: added (date added) or taken (date taken) (default
+          added)'
+        in: query
+        name: sort
+        type: string
+      - description: 'Sort order: asc or desc (default desc)'
+        in: query
+        name: order
+        type: string
+      - description: Count videos beside the photos (default false)
+        in: query
+        name: includeVideos
+        type: boolean
+      - description: File name substring to keep, ignoring case. Blank counts the
+          whole library
+        in: query
+        name: q
+        type: string
+      - description: 'Which photos to count: blank for the library, archived for the
+          caller''s archive, private for their private collection'
+        in: query
+        name: collection
+        type: string
+      - description: Keep each RAW+JPEG pair and burst together, as GET /photos?stacks=true
+          lists them (default false)
+        in: query
+        name: stacks
+        type: boolean
+      - description: The caller's offset east of UTC in minutes, within 14 hours (default
+          0)
+        in: query
+        name: utcOffset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_photos.PhotoTimelineResponse'
+        "400":
+          description: A sort without dates, an offset no time zone uses, or an unknown
+            collection
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "403":
+          description: collection=private while the caller's private collection is
+            locked
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Count the photo library per month
       tags:
       - photos
   /photos/visibility:
