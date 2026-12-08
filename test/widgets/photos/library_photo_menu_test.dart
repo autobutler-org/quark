@@ -29,6 +29,7 @@ void main() {
     bool isFavorite = false,
     String? copyUnavailableReason,
     bool heic = false,
+    String? locationLabel,
     bool video = false,
     int stackCount = 0,
     bool stackExpanded = false,
@@ -70,6 +71,12 @@ void main() {
                             onSelected: () => events.add('download_jpeg'),
                           )
                         : null,
+                    locationDownload: locationLabel == null
+                        ? null
+                        : (
+                            label: locationLabel,
+                            onSelected: () => events.add('download_location'),
+                          ),
                     stackCount: stackCount,
                     stackExpanded: stackExpanded,
                     onToggleStack: () => events.add('toggle_stack'),
@@ -211,6 +218,38 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(events, ['download_jpeg']);
+  });
+
+  // #4496: one download can go out with the other location choice, and the
+  // menu says which.
+  for (final (label, size) in [
+    ('Download with location', narrowViewport),
+    ('Download without location', wideViewport),
+  ]) {
+    testWidgets('offers "$label" beside Download', (tester) async {
+      final events = <String>[];
+      await pumpTile(tester, size: size, events: events, locationLabel: label);
+
+      await tester.tap(find.byKey(const ValueKey('photo_tile_menu_p1')));
+      await tester.pumpAndSettle();
+      expect(find.text(label), findsOneWidget);
+      await tester.tap(action('download_location'));
+      await tester.pumpAndSettle();
+
+      expect(events, ['download_location']);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('without a location choice there is no such entry (#4496)', (
+    tester,
+  ) async {
+    await pumpTile(tester, size: narrowViewport, events: <String>[]);
+
+    await tester.tap(find.byKey(const ValueKey('photo_tile_menu_p1')));
+    await tester.pumpAndSettle();
+
+    expect(action('download_location'), findsNothing);
   });
 
   testWidgets('any other photo does not (#4188)', (tester) async {

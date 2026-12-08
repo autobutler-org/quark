@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/file_node.dart';
 import 'package:quark/services/auth_service.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/file_browser_actions.dart';
 import 'package:quark/services/photo_jpeg_download.dart';
@@ -155,7 +156,7 @@ class FileBrowserController {
 
   /// The saves behind Download, injectable so a test can fake them. Each
   /// answers null when the user canceled the save dialog (#3212).
-  final Future<String?> Function({required FileNode node}) saveNode;
+  final Future<SavedDownload?> Function({required FileNode node}) saveNode;
   final Future<String?> Function(
     String archivePath,
     String entryPath, {
@@ -514,12 +515,20 @@ class FileBrowserController {
         return FileMenuActionOutcome(
           message: saved.converted
               ? 'Downloaded ${saved.fileName}'
-              : Errors.jpegConversionUnavailable(node.name),
+              : Errors.jpegConversionUnavailable(
+                  node.name,
+                  locationKept: AppSettings.instance.downloadStrip
+                      .keepsLocationOf(node.name),
+                ),
         );
       case FileMenuAction.download:
-        final savedPath = await saveNode(node: node);
-        if (savedPath == null) return null;
-        return FileMenuActionOutcome(message: downloadedMessage(node));
+        final saved = await saveNode(node: node);
+        if (saved == null) return null;
+        return FileMenuActionOutcome(
+          message: saved.locationKept
+              ? Errors.locationNotRemoved(node.name)
+              : downloadedMessage(node),
+        );
       case FileMenuAction.moveRename:
         final startPath = parentPath(node.apiPath);
         final nodeSerial = node.deviceSerial.trim();

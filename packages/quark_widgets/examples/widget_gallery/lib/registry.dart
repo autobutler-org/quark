@@ -3892,6 +3892,18 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'DownloadPrivacySetting',
+    group: 'Settings',
+    build: (context, log) => DownloadPrivacySetting(
+      removeLocation: true,
+      removeCamera: false,
+      onRemoveLocationChanged: (on) =>
+          log('DownloadPrivacySetting.onRemoveLocationChanged($on)'),
+      onRemoveCameraChanged: (on) =>
+          log('DownloadPrivacySetting.onRemoveCameraChanged($on)'),
+    ),
+  ),
+  GalleryEntry(
     name: 'FeatureFlagTile',
     group: 'Settings',
     build: (context, log) => Column(

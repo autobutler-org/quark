@@ -3,6 +3,7 @@ import 'dart:io' show File;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/duplicate_group.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart';
@@ -46,6 +47,11 @@ typedef DocumentConversion = ({
   bool truncated,
   List<String> warnings,
 });
+
+/// What `FilesService.saveFile` saved: where it landed, and whether it went
+/// out with its location although removal was asked for, because the Quark
+/// cannot remove it from that type (#4177).
+typedef SavedDownload = ({String savedAt, bool locationKept});
 
 /// Calls `/api/v0/files` and its neighbors: listing, searching, uploading and downloading files, archives, photos
 /// and thumbnails; deleting, moving, converting and extracting them; video edits; and the installed version and
@@ -878,15 +884,48 @@ class FilesService with AuthenticatedService {
     }
   }
 
-  static Future<String?> saveFile(
+  /// Saves the file at [filePath] to this device: streamed by the browser on
+  /// the web, through the platform's save dialog everywhere else. A folder
+  /// arrives as a zip.
+  ///
+  /// A photo loses what [strip] names on the way (#4177), by default the
+  /// account's choice ([AppSettings.downloadStrip]). The choice is always
+  /// sent: a native request that left it out would get the stored bytes.
+  /// Returns null when the save was canceled, and otherwise whether the file
+  /// went out with its location anyway, because the Quark cannot remove it
+  /// from that type: from the `X-Quark-Metadata-Removed` header natively, and
+  /// on the web, where the browser saves the file and the app never sees the
+  /// answer, from the extension ([DownloadStrip.keepsLocationOf]).
+  ///
+  /// api: GET /api/v0/files/download
+  static Future<SavedDownload?> saveFile(
     String filePath, {
     String? serial,
     String? fileName,
-  }) => _saveDownload(
-    _buildDownloadUri(filePath, serial: serial),
-    fileName: fileName,
-    fallbackPath: filePath,
-  );
+    DownloadStrip? strip,
+  }) async {
+    final choice = strip ?? AppSettings.instance.downloadStrip;
+    final name = fileName ?? filePath.split('/').last;
+    var locationKept = kIsWeb && choice.keepsLocationOf(name);
+    final savedAt = await _saveDownload(
+      _buildDownloadUri(filePath, serial: serial, query: choice.query),
+      fileName: fileName,
+      fallbackPath: filePath,
+      onHeaders: (headers) => locationKept =
+          choice.location &&
+          carriesLocation(name) &&
+          headers[metadataRemovedHeader] == 'false',
+    );
+    return savedAt == null
+        ? null
+        : (savedAt: savedAt, locationKept: locationKept);
+  }
+
+  /// The header a download answers with when it was asked to strip a photo:
+  /// `true` when it did, `false` when the type cannot be stripped and the
+  /// file went out as stored (`fileutil.MetadataRemovedHeader`), lowercase
+  /// as the http package hands it over.
+  static const String metadataRemovedHeader = 'x-quark-metadata-removed';
 
   /// Saves the entry at [entryPath] inside the archive at [archivePath], the
   /// way [saveFile] saves a file: streamed, never held whole in memory.
@@ -998,10 +1037,15 @@ class FilesService with AuthenticatedService {
     List<({String serial, String filePath})> paths,
   ) => {'paths': jsonEncode(_selectionJson(paths))};
 
+  /// Saves [uri]'s file: through the browser on the web, through the save
+  /// dialog elsewhere, where [onHeaders] sees the answer's headers.
+  ///
+  /// api: none
   static Future<String?> _saveDownload(
     Uri uri, {
     String? fileName,
     required String fallbackPath,
+    void Function(Map<String, String> headers)? onHeaders,
   }) async {
     if (kIsWeb) {
       // The browser saves the file itself, streaming it to disk. Holding the
@@ -1026,6 +1070,7 @@ class FilesService with AuthenticatedService {
       uri,
       fileName: fileName,
       fallbackPath: fallbackPath,
+      onHeaders: onHeaders,
     );
   }
 
@@ -1101,13 +1146,18 @@ class FilesService with AuthenticatedService {
     Uri uri, {
     String? fileName,
     required String fallbackPath,
+    void Function(Map<String, String> headers)? onHeaders,
   }) => saveDownloadThroughDialog(
     fileNameFor: (headers) => _resolveDownloadFileName(
       headers['content-disposition'],
       preferredName: fileName,
       fallbackPath: fallbackPath,
     ),
-    download: () => instance.authenticatedDownload(uri),
+    download: () async {
+      final downloaded = await instance.authenticatedDownload(uri);
+      onHeaders?.call(downloaded.headers);
+      return downloaded;
+    },
   );
 
   /// Streams a file onto disk under [fileName], for handing to another app,
@@ -1118,6 +1168,9 @@ class FilesService with AuthenticatedService {
   /// here. The previous one is deleted on the next call instead, which keeps
   /// at most one such file on disk. Not available on web.
   ///
+  /// The file is leaving for another app, so a photo loses what the account
+  /// chose to remove from downloads ([AppSettings.downloadStrip], #4177).
+  ///
   /// api: GET /api/v0/files/download
   static Future<String> downloadForOpenWith(
     String filePath, {
@@ -1125,7 +1178,11 @@ class FilesService with AuthenticatedService {
     required String fileName,
   }) async {
     final downloaded = await instance.authenticatedDownload(
-      _buildDownloadUri(filePath, serial: serial),
+      _buildDownloadUri(
+        filePath,
+        serial: serial,
+        query: AppSettings.instance.downloadStrip.query,
+      ),
     );
     final previous = _openWithDownload;
     _openWithDownload = downloaded;
@@ -1616,11 +1673,13 @@ class FilesService with AuthenticatedService {
   static Uri downloadUrl(String filePath, {String? serial}) =>
       _buildDownloadUri(filePath, serial: serial);
 
-  /// [endpoint] with the file and device query every per-file GET takes.
+  /// [endpoint] with the file and device query every per-file GET takes,
+  /// and [query] after them.
   static Uri _buildDownloadUri(
     String filePath, {
     String? serial,
     String endpoint = '/api/v0/files/download',
+    Map<String, String> query = const {},
   }) {
     final querySegments = <String>[
       'filePath=${Uri.encodeQueryComponent(filePath)}',
@@ -1629,6 +1688,9 @@ class FilesService with AuthenticatedService {
     final serialValue = serial?.trim() ?? '';
     if (serialValue.isNotEmpty) {
       querySegments.add('serial=${Uri.encodeQueryComponent(serialValue)}');
+    }
+    for (final MapEntry(:key, :value) in query.entries) {
+      querySegments.add('$key=${Uri.encodeQueryComponent(value)}');
     }
 
     final endpointUri = apiBaseUri.resolve(endpoint);

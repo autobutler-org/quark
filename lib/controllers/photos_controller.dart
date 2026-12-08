@@ -9,6 +9,7 @@ import 'package:photo_manager/photo_manager.dart';
 import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
+import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
@@ -203,10 +204,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         renderDroppedFileThumbnail,
     Future<Uint8List?> Function(String name, String path) renderFromPath =
         renderThumbnailFromPath,
-    Future<String?> Function(
+    Future<SavedDownload?> Function(
           String filePath, {
           String? serial,
           String? fileName,
+          DownloadStrip? strip,
         })
         saveFile =
         FilesService.saveFile,
@@ -407,10 +409,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   _renderFromBytes;
   final Future<Uint8List?> Function(DropItemFile file) _renderDroppedFile;
   final Future<Uint8List?> Function(String name, String path) _renderFromPath;
-  final Future<String?> Function(
+  final Future<SavedDownload?> Function(
     String filePath, {
     String? serial,
     String? fileName,
+    DownloadStrip? strip,
   })
   _saveFile;
   final Future<String?> Function(List<({String serial, String filePath})> paths)
@@ -1807,16 +1810,27 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     return (serial: photo!.serial ?? '', relPath: relPath);
   }
 
-  /// Downloads the Quark photo [id] to the device (#2276). Does nothing for a
-  /// device photo. Throws what the Quark threw.
-  Future<void> downloadPhoto(String id) async {
+  /// Downloads the Quark photo [id] to the device (#2276), losing what
+  /// [strip] names, by default what Settings removes (#4496). Returns the
+  /// photo's name and whether its location stayed because the Quark cannot
+  /// remove it from that type; null for a device photo or a canceled save.
+  /// Throws what the Quark threw.
+  Future<({String name, bool locationKept})?> downloadPhoto(
+    String id, {
+    DownloadStrip? strip,
+  }) async {
     final path = quarkPathOf(id);
-    if (path == null) return;
-    await _saveFile(
+    if (path == null) return null;
+    final name = _byId(id)!.name;
+    final saved = await _saveFile(
       path.relPath,
       serial: path.serial.isEmpty ? null : path.serial,
-      fileName: _byId(id)!.name,
+      fileName: name,
+      strip: strip,
     );
+    return saved == null
+        ? null
+        : (name: name, locationKept: saved.locationKept);
   }
 
   /// The displayable bytes of the Quark photo [id], through the photo cache,

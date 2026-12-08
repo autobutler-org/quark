@@ -244,6 +244,7 @@ export 'src/photos/sphere_view.dart';
 export 'src/photos/stack_badge.dart';
 export 'src/photos/video_badge.dart';
 export 'src/settings/discovered_quark_list.dart';
+export 'src/settings/download_privacy_setting.dart';
 export 'src/settings/feature_flag_tile.dart';
 export 'src/settings/quark_theme_color_picker.dart';
 export 'src/settings/record_list_card.dart';

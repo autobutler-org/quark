@@ -34,7 +34,10 @@ Future<void> createFolderAtCurrentPath({
   );
 }
 
-Future<String?> downloadNode({required FileNode node}) {
+/// Saves [node] to this device, a folder as a zip. A photo loses what the
+/// account removes from downloads (#4177); the result says when its location
+/// stayed. Null when the save was canceled.
+Future<SavedDownload?> downloadNode({required FileNode node}) {
   final itemName = trimTrailingSlashes(node.name);
   final filePath = node.apiPath;
 

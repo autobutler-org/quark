@@ -35,6 +35,7 @@ class SettingsGeneralTab extends StatelessWidget {
     this.photoCache,
     this.photoDownloadFormat = PhotoDownloadFormat.original,
     this.onPhotoDownloadFormatChanged,
+    this.downloadPrivacy,
     this.phoneBackup,
     this.photoFolders,
     required this.refreshIntervalSeconds,
@@ -107,6 +108,10 @@ class SettingsGeneralTab extends StatelessWidget {
   /// Called with the format the user picked for HEIC downloads. Null hides
   /// the section, as on a device that cannot convert HEIC.
   final ValueChanged<PhotoDownloadFormat>? onPhotoDownloadFormatChanged;
+
+  /// The section choosing what a downloaded photo loses (#4496), shown under
+  /// the download format; null shows nothing.
+  final Widget? downloadPrivacy;
 
   /// The Phone backup section (#4162), shown under [photoCache]; null shows
   /// nothing, as everywhere but iOS and Android.
@@ -257,6 +262,10 @@ class SettingsGeneralTab extends StatelessWidget {
             value: photoDownloadFormat,
             onChanged: onPhotoDownloadFormatChanged,
           ),
+        ],
+        if (downloadPrivacy != null) ...[
+          const SizedBox(height: 24),
+          downloadPrivacy!,
         ],
         if (photoFolders != null) ...[
           const SizedBox(height: 24),

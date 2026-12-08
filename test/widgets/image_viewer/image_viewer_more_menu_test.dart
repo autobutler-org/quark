@@ -11,6 +11,7 @@ void main() {
     String? relPath = 'Photos/beach.jpg',
     String? copyUnavailableReason,
     ({String label, VoidCallback onSelected})? otherFormatDownload,
+    ({String label, VoidCallback onSelected})? locationDownload,
     VoidCallback? onExportClip,
     VoidCallback? onSaveToPhone,
     VoidCallback? onAdjust,
@@ -28,6 +29,7 @@ void main() {
     onShare: () {},
     onDelete: () {},
     otherFormatDownload: otherFormatDownload,
+    locationDownload: locationDownload,
     onExportClip: onExportClip,
     onSaveToPhone: onSaveToPhone,
     onAdjust: onAdjust,
@@ -140,6 +142,28 @@ void main() {
     expect(other.label, 'Download as HEIC');
     other.onSelected!();
     expect(events, ['download_other_format']);
+  });
+
+  test('offers the other location choice for one download (#4496)', () {
+    final events = <String>[];
+    final m = menu(
+      events: events,
+      locationDownload: (
+        label: 'Download with location',
+        onSelected: () => events.add('download_location'),
+      ),
+    );
+
+    final entry = entryOf(m, 'download_location');
+    expect(entry.label, 'Download with location');
+    entry.onSelected!();
+    expect(events, ['download_location']);
+    expect(
+      menu(events: events).entries.where(
+        (e) => e.key == const ValueKey('image_viewer_more_download_location'),
+      ),
+      isEmpty,
+    );
   });
 
   test('without another format there is no such entry (#4188)', () {
