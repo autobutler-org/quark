@@ -1133,8 +1133,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
-  /// Copies the photo's paired clip into a folder the person picks on the
-  /// photo's drive (#3571). The photo and the clip stay as they are.
+  /// Copies the photo's paired clip, or the video embedded in a motion photo
+  /// (#4520), into a folder the person picks on the photo's drive (#3571).
+  /// The photo and the clip stay as they are.
   Future<void> _exportClip() async {
     final relPath = _currentRelPath;
     if (relPath == null) return;
@@ -1291,7 +1292,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           : null,
       onDownloadOriginal: isEdited ? _downloadOriginal : null,
       onRevertToOriginal: isEdited ? _revertToOriginal : null,
-      onExportClip: isLive ? _exportClip : null,
+      onExportClip: (metadata?.canExportClip ?? false) ? _exportClip : null,
       onAdjust: _currentVideo == null ? _adjust : null,
       onSlideshow: widget.onSlideshow == null
           ? null

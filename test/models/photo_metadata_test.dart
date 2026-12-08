@@ -23,6 +23,7 @@ void main() {
 
     expect(meta.motionVideo, isNull);
     expect(meta.isLivePhoto, isFalse);
+    expect(meta.canExportClip, isFalse);
   });
 
   test('a sidecar Live Photo reads as it always has', () {
@@ -31,6 +32,7 @@ void main() {
     );
 
     expect(meta.isLivePhoto, isTrue);
+    expect(meta.canExportClip, isTrue);
     expect(meta.motionVideo, isNull);
   });
 
@@ -42,6 +44,7 @@ void main() {
     );
 
     expect(meta.isLivePhoto, isTrue);
+    expect(meta.canExportClip, isTrue);
     expect(meta.motionVideo!.playable, isTrue);
     expect(meta.motionVideo!.size, 900);
     expect(meta.motionVideo!.duration, const Duration(milliseconds: 1500));
@@ -56,6 +59,7 @@ void main() {
     );
 
     expect(meta.isLivePhoto, isTrue);
+    expect(meta.canExportClip, isFalse);
     expect(meta.motionVideo!.playable, isFalse);
     expect(meta.motionVideo!.reason, 'missing');
   });
