@@ -106,7 +106,9 @@ class JobsController extends ChangeNotifier {
         isQuickCopy: job.lane == 'copy',
         canCancel:
             job.status == JobStatus.pending || job.status == JobStatus.running,
-        canRetry: job.status == JobStatus.failed,
+        canRetry:
+            job.status == JobStatus.failed &&
+            job.kind != JobKinds.photoApplyPreset,
       ),
   ];
 

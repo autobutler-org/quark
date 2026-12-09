@@ -233,6 +233,52 @@ void main() {
     expect(await refusing.retry(1), Errors.retryJob(const ApiException(422)));
   });
 
+  test(
+    'loads and updates photo_apply_preset jobs and disables retry for them',
+    () async {
+      expect(JobKinds.photoApplyPreset, 'photo_apply_preset');
+      expect(JobKinds.all, contains(JobKinds.photoApplyPreset));
+
+      served = [
+        Job.fromJson(
+          _json(
+            10,
+            status: 'failed',
+            kind: JobKinds.photoApplyPreset,
+            lane: '',
+            name: 'Apply "Warm" to 3 photos',
+            params: const {'presetName': 'Warm', 'photoCount': 3},
+          ),
+        ),
+      ];
+      final controller = build()..start();
+      await controller.load();
+
+      expect(controller.items.map((j) => j.id), [10]);
+      expect(controller.items.single.canRetry, isFalse);
+
+      events.add(
+        FileEvent(
+          kind: 'job_queued',
+          path: '',
+          data: _json(
+            11,
+            status: 'running',
+            kind: JobKinds.photoApplyPreset,
+            lane: '',
+            name: 'Apply "Cool" to 2 photos',
+            params: const {'presetName': 'Cool', 'photoCount': 2},
+          ),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(controller.items.map((j) => j.id), [11, 10]);
+      expect(controller.runningCount, 1);
+      expect(listCalls, 1, reason: 'applied live without refetching');
+    },
+  );
+
   group('announcementFor', () {
     test('a completed conversion shows the folder on its device', () {
       final a = JobsController.announcementFor(

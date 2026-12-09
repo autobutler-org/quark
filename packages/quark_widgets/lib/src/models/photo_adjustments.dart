@@ -70,6 +70,19 @@ class PhotoAdjustments {
 
   const PhotoAdjustments._(this._values);
 
+  /// Reads the adjustments the Quark sends, as [toJson] writes them. A field
+  /// that is missing or not a number is 0, and a value is held to -1 to 1.
+  factory PhotoAdjustments.fromJson(Map<String, dynamic> json) {
+    var adjustments = const PhotoAdjustments();
+    for (final adjustment in PhotoAdjustment.values) {
+      final value = json[adjustment.jsonKey];
+      if (value is num) {
+        adjustments = adjustments.withValue(adjustment, value.toDouble());
+      }
+    }
+    return adjustments;
+  }
+
   /// The values set, each non-zero.
   final Map<PhotoAdjustment, double> _values;
 

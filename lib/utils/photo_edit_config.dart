@@ -9,4 +9,7 @@ abstract final class PhotoEditConfig {
   /// The long side, in pixels, of the preview the Quark draws: sharp on a
   /// phone or a laptop screen, and a JPEG of a few hundred kilobytes.
   static const int previewMaxSide = 1280;
+
+  /// The longest preset name, in characters, the Quark keeps (#4205).
+  static const int maxPresetNameLength = 64;
 }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:quark/services/events_service.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/photo_disk_store.dart';
@@ -18,8 +19,11 @@ import 'package:quark/utils/photo_disk_cache_config.dart';
 /// against either budget. Only [keep] fills them and [release] empties them.
 ///
 /// Cached bytes are shown at once and never revalidated. A photo's bytes
-/// change on the Quark only when it is rotated, which evicts them here, or
-/// when its path changes, which is a new key.
+/// change on the Quark when it is rotated or edited from this app, which
+/// evicts them here; when a file is written over it anywhere else, such as
+/// an Apply preset job (#4205) or another client's edit, whose `upload`
+/// event [evictChanged] answers; or when its path changes, which is a new
+/// key.
 ///
 /// iOS, Android and desktop only. On the web both stores are null and every
 /// photo is fetched, leaving caching to the browser.
@@ -171,14 +175,29 @@ abstract final class PhotoDiskCache {
     KeptRendition.original => (keptOriginals, originals),
   };
 
-  /// Forgets the photo at [path] on drive [serial], both renditions, kept or
-  /// cached, so the next look fetches it again: its content changed on the
-  /// Quark. A kept album fetches it again on its next sync.
+  /// Forgets the photo at [path] on drive [serial], in memory and on disk
+  /// for both renditions, kept or cached, so the next look fetches it again:
+  /// its content changed on the Quark. A kept album fetches it again on its
+  /// next sync.
   static Future<void> evict(String path, {String? serial}) async {
+    PhotoBytesCache.instance
+      ..evict(PhotoBytesCache.key(path, serial))
+      ..evict(PhotoBytesCache.previewKey(path, serial));
     final key = keyFor(path, serial: serial);
     for (final store in await _stores(kept: true)) {
       await store.remove(key);
     }
+  }
+
+  /// Forgets the photo an `upload` [event] says was written, so a file
+  /// saved over it on the Quark is fetched again. Any other event is
+  /// ignored.
+  static Future<void> evictChanged(FileEvent event) async {
+    if (event.kind != 'upload' || event.path.isEmpty) return;
+    await evict(
+      event.path,
+      serial: event.deviceSerial.isEmpty ? null : event.deviceSerial,
+    );
   }
 
   /// Empties both budgeted stores and the viewer's memory of the photos in

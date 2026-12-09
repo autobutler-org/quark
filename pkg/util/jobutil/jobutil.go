@@ -141,6 +141,11 @@ type Handler struct {
 	// and again when it is retried, since its inputs may have changed. Nil
 	// puts every job in "". An error refuses the enqueue or the retry.
 	Lane func(ctx context.Context, params json.RawMessage) (string, error)
+	// RedactParams, when set, rewrites the stored params before a Job is
+	// returned from the queue or published as a job_* event, so sensitive
+	// fields such as private photo paths never leave the server while Run
+	// still reads the full stored params from the database.
+	RedactParams func(params json.RawMessage) json.RawMessage
 }
 
 var (
@@ -270,7 +275,7 @@ func (q *Queue) Enqueue(ctx context.Context, params EnqueueParams) (EnqueueResul
 	if err != nil {
 		return EnqueueResult{}, fmt.Errorf("create job: %w", err)
 	}
-	job := jobFromRow(row)
+	job := jobFromRow(row, handler.RedactParams)
 	q.queued(job)
 	return EnqueueResult{Job: job}, nil
 }
@@ -289,19 +294,11 @@ type GetResult struct {
 // past one busy timeout, so a poll during a job's write does not fail when
 // that one wait is not long enough (#3542).
 func (q *Queue) Get(ctx context.Context, params GetParams) (GetResult, error) {
-	var row db.Job
-	err := retryBusy(ctx, func() error {
-		var err error
-		row, err = q.database.Queries.GetJob(ctx, params.ID)
-		return err
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return GetResult{}, ErrJobNotFound
-	}
+	row, err := q.getRow(ctx, params.ID)
 	if err != nil {
-		return GetResult{}, fmt.Errorf("get job: %w", err)
+		return GetResult{}, err
 	}
-	return GetResult{Job: jobFromRow(row)}, nil
+	return GetResult{Job: q.jobFromRow(row)}, nil
 }
 
 // ListParams chooses which kinds to list. Kinds is required, and every entry
@@ -345,7 +342,7 @@ func (q *Queue) List(ctx context.Context, params ListParams) (ListResult, error)
 	}
 	jobs := make([]Job, 0, len(rows))
 	for _, row := range rows {
-		jobs = append(jobs, jobFromRow(row))
+		jobs = append(jobs, q.jobFromRow(row))
 	}
 	return ListResult{Jobs: jobs}, nil
 }
@@ -370,7 +367,7 @@ func (q *Queue) Cancel(ctx context.Context, params CancelParams) (CancelResult, 
 	defer q.mu.Unlock()
 	row, err := q.database.Queries.CancelJob(ctx, params.ID)
 	if errors.Is(err, sql.ErrNoRows) {
-		if _, getErr := q.Get(ctx, GetParams(params)); getErr != nil {
+		if _, getErr := q.getRow(ctx, params.ID); getErr != nil {
 			return CancelResult{}, getErr
 		}
 		return CancelResult{}, ErrJobFinished
@@ -381,7 +378,7 @@ func (q *Queue) Cancel(ctx context.Context, params CancelParams) (CancelResult, 
 	if running, ok := q.running[params.ID]; ok {
 		running.cancel()
 	}
-	job := jobFromRow(row)
+	job := q.jobFromRowLocked(row)
 	q.publish(eventbus.EventJobCanceled, job)
 	return CancelResult{Job: job}, nil
 }
@@ -434,7 +431,7 @@ func (q *Queue) Retry(ctx context.Context, params RetryParams) (RetryResult, err
 	if err != nil {
 		return RetryResult{}, fmt.Errorf("retry job: %w", err)
 	}
-	job := jobFromRow(reset)
+	job := jobFromRow(reset, handler.RedactParams)
 	q.queued(job)
 	return RetryResult{Job: job}, nil
 }

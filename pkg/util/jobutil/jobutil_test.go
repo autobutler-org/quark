@@ -1197,3 +1197,67 @@ func TestListFiltersByOwner(t *testing.T) {
 		t.Errorf("List(every owner) = %v, want every job newest first", got)
 	}
 }
+
+func TestRedactParamsHidesSecretsFromResponsesAndEvents(t *testing.T) {
+	h := newHarness(t)
+	var seenByRun string
+	ran := make(chan struct{}, 1)
+	h.queue.Register(RegisterParams{
+		Kind: "secret",
+		Handler: Handler{
+			Run: func(_ context.Context, raw json.RawMessage, _ func(float64)) error {
+				seenByRun = string(raw)
+				ran <- struct{}{}
+				return nil
+			},
+			RedactParams: func(raw json.RawMessage) json.RawMessage {
+				return json.RawMessage(`{"redacted":true}`)
+			},
+		},
+	})
+
+	ctx := context.Background()
+	enqueued, err := h.queue.Enqueue(ctx, EnqueueParams{
+		Kind:   "secret",
+		Name:   "secret job",
+		Params: map[string]string{"secretPath": "private/hidden.jpg"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(enqueued.Job.Params) != `{"redacted":true}` {
+		t.Fatalf("Enqueue params = %s, want redacted", enqueued.Job.Params)
+	}
+	got, err := h.queue.Get(ctx, GetParams{ID: enqueued.Job.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Job.Params) != `{"redacted":true}` {
+		t.Fatalf("Get params = %s, want redacted", got.Job.Params)
+	}
+	listed, err := h.queue.List(ctx, ListParams{Kinds: []string{"secret"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Jobs) != 1 || string(listed.Jobs[0].Params) != `{"redacted":true}` {
+		t.Fatalf("List params = %+v, want redacted", listed.Jobs)
+	}
+
+	h.run(t)
+	select {
+	case <-ran:
+	case <-time.After(testTimeout):
+		t.Fatal("timed out waiting for job to run")
+	}
+	h.waitStatus(t, enqueued.Job.ID, StatusCompleted)
+
+	if !strings.Contains(seenByRun, "private/hidden.jpg") {
+		t.Fatalf("Run saw %s, want full params", seenByRun)
+	}
+	jobs := h.expectEvents(t, eventbus.EventJobQueued, eventbus.EventJobStarted, eventbus.EventJobCompleted)
+	for _, evtJob := range jobs {
+		if strings.Contains(string(evtJob.Params), "private/hidden.jpg") || string(evtJob.Params) != `{"redacted":true}` {
+			t.Errorf("event job params = %s, want redacted", evtJob.Params)
+		}
+	}
+}

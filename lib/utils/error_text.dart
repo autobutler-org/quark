@@ -534,6 +534,23 @@ abstract final class Errors {
       ? albumNameTaken
       : message(error, action);
 
+  /// A photo edit preset name another of the account's presets has, ignoring
+  /// case: the Quark's 409 for saving or renaming a preset (#4205).
+  static const String presetNameTaken =
+      'You already have a preset with that name.';
+
+  /// A new preset past the most an account keeps: the Quark's 422.
+  static const String tooManyPresets =
+      'You have as many presets as you can keep. Delete one first.';
+
+  /// A failed preset save or rename. A 409 or 422 gets its own sentence, as
+  /// trying again would fail the same way. [action] is as in [message].
+  static String preset(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 409) => presetNameTaken,
+    ApiException(statusCode: 422) => tooManyPresets,
+    _ => message(error, action),
+  };
+
   /// An export the Quark refused because the account can't add files to the
   /// chosen folder (403, #3501).
   static const String exportFolderNotWritable =

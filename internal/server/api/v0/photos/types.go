@@ -8,6 +8,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoadjustutil"
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/photogeometryutil"
+	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/photoretouchutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -33,6 +34,11 @@ func (r *router) Routes() []*serverutil.Route {
 		exportPhotosRoute,
 		downloadPhotoExportRoute,
 		revertPhotoEditRoute,
+		applyPhotoAdjustmentsRoute,
+		listPhotoPresetsRoute,
+		createPhotoPresetRoute,
+		renamePhotoPresetRoute,
+		deletePhotoPresetRoute,
 		exportClipRoute,
 		listDuplicatesRoute,
 		mergeDuplicateRoute,
@@ -197,6 +203,38 @@ func (e retouchEdit) toRetouch() photoretouchutil.Retouch {
 		}
 	}
 	return photoretouchutil.Retouch{Regions: regions}
+}
+
+// applyPhotoAdjustmentsRequest applies one set of adjustments, usually a
+// preset's, to many photos as one job.
+type applyPhotoAdjustmentsRequest struct {
+	Photos []photopresetutil.ApplyPhoto `json:"photos" binding:"required"`
+	// Mode is replace, over each photo with its original kept, or copy.
+	Mode editMode `json:"mode" binding:"required" enums:"replace,copy"`
+	// PresetName names the job in the jobs list.
+	PresetName  string                      `json:"presetName"`
+	Adjustments photoadjustutil.Adjustments `json:"adjustments"`
+}
+
+// applyPhotoAdjustmentsResponse is the job queued.
+type applyPhotoAdjustmentsResponse struct {
+	JobID int64 `json:"jobId"`
+}
+
+// listPhotoPresetsResponse is the caller's presets, oldest first.
+type listPhotoPresetsResponse struct {
+	Presets []photopresetutil.Preset `json:"presets"`
+}
+
+// createPhotoPresetRequest saves a new preset.
+type createPhotoPresetRequest struct {
+	Name        string                      `json:"name" binding:"required"`
+	Adjustments photoadjustutil.Adjustments `json:"adjustments"`
+}
+
+// renamePhotoPresetRequest renames a preset.
+type renamePhotoPresetRequest struct {
+	Name string `json:"name" binding:"required"`
 }
 
 type revertPhotoEditRequest struct {

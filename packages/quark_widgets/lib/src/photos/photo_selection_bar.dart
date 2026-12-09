@@ -39,6 +39,7 @@ import '../theme/quark_tokens.dart';
 /// `photo_selection_share`, `photo_selection_copy`,
 /// `photo_selection_collage`, `photo_selection_animation`,
 /// `photo_selection_archive`, `photo_selection_private`,
+/// `photo_selection_apply_preset`,
 /// `photo_selection_remove_from_album`, `photo_selection_delete`, and `photo_selection_more` on the More menu.
 ///
 /// ```dart
@@ -69,6 +70,7 @@ class PhotoSelectionBar extends StatelessWidget {
     this.archived = false,
     this.onPrivate,
     this.inPrivate = false,
+    this.onApplyPreset,
     this.onRemoveFromAlbum,
     this.removeFromAlbumLabel = 'Remove from album',
     this.onDelete,
@@ -138,6 +140,10 @@ class PhotoSelectionBar extends StatelessWidget {
   /// Whether the selection is already in the private collection, which
   /// words [onPrivate]'s action Remove from private.
   final bool inPrivate;
+
+  /// Applies one of the account's edit presets to every selected photo, as
+  /// one job (#4205). Null leaves the action out.
+  final VoidCallback? onApplyPreset;
 
   /// Takes the selection out of the album showing. Null leaves the action
   /// out.
@@ -244,6 +250,13 @@ class PhotoSelectionBar extends StatelessWidget {
               icon: inPrivate ? QuarkIcons.lock_open : QuarkIcons.lock_outline,
               label: inPrivate ? 'Remove from private' : 'Move to private',
               onPressed: onPrivate,
+            ),
+          if (onApplyPreset case final onApplyPreset?)
+            (
+              key: 'photo_selection_apply_preset',
+              icon: QuarkIcons.tune,
+              label: 'Apply preset',
+              onPressed: onApplyPreset,
             ),
           if (onRemoveFromAlbum case final onRemove?)
             (

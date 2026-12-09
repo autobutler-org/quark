@@ -49,6 +49,9 @@ type photoHarness struct {
 	deps      deputil.Dependencies
 	userID    int64
 	principal *accessutil.Principal
+	// username is the signed-in account's name, which the preset routes read;
+	// empty leaves it off the context.
+	username *string
 }
 
 func newPhotoHarness(t *testing.T) photoHarness {
@@ -70,14 +73,16 @@ func newPhotoHarness(t *testing.T) photoHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bus := eventbus.New()
 	// Exporting several photos queues a job (#4209). The queue is not run:
 	// the job's own tests cover what it does.
-	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
+	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database, EventBus: bus})
 	queue.Register(jobutil.RegisterParams{Kind: photoexportutil.Kind, Handler: photoexportutil.NewHandler(photoexportutil.NewHandlerParams{
 		Database: database, Storage: svc, Registry: registry,
 	})})
 	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry).WithDatabase(database).
-		WithJobQueue(queue).WithEventBus(eventbus.New())
+		WithJobQueue(queue).WithEventBus(bus)
+	username := ""
 	system := accessutil.System
 	principal := &system
 
@@ -86,13 +91,17 @@ func newPhotoHarness(t *testing.T) photoHarness {
 	engine.Use(func(c *gin.Context) {
 		c = ctxutil.With(c, "deps", deps)
 		c = ctxutil.With(c, "principal", *principal)
+		if username != "" {
+			c = ctxutil.With(c, "username", username)
+		}
 		c.Next()
 	})
 	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_photos.NewRouter())
 	// The files routes serve a kept original's download (#4163).
 	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_files.NewRouter())
 
-	h := photoHarness{engine: engine, filesDir: filesDir, database: database, deps: deps, userID: user.ID, principal: principal}
+	h := photoHarness{engine: engine, filesDir: filesDir, database: database, deps: deps, userID: user.ID, principal: principal,
+		username: &username}
 	for _, rel := range []string{"shared/a.jpg", "shared/sub/b.jpg", "private/c.jpg"} {
 		h.writeJPEG(t, rel)
 	}

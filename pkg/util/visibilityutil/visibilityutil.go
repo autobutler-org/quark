@@ -270,6 +270,46 @@ func MarkPhotos(params MarkPhotosParams) (MarkPhotosResult, error) {
 	return MarkPhotosResult{}, nil
 }
 
+// CarryMarksParams gives a new copy of a photo the account's marks on the
+// photo it was made from.
+type CarryMarksParams struct {
+	Ctx     context.Context
+	Queries db.Querier
+	UserID  int64
+	// View is the account's marks, From's among them.
+	View   View
+	Serial string
+	// From is the photo copied, To the copy.
+	From, To string
+}
+
+// CarryMarksResult is empty; the copy's marks are in the table.
+type CarryMarksResult struct{}
+
+// CarryMarks marks a copy archived or private when the photo it was made
+// from is, so a copy of a private photo is private too. Every mark is tried;
+// the error joins those that failed.
+func CarryMarks(params CarryMarksParams) (CarryMarksResult, error) {
+	var errs []error
+	for _, state := range []string{StateArchived, StatePrivate} {
+		marked := params.View.Archived(params.Serial, params.From)
+		if state == StatePrivate {
+			marked = params.View.Private(params.Serial, params.From)
+		}
+		if !marked {
+			continue
+		}
+		_, err := MarkPhotos(MarkPhotosParams{
+			Ctx: params.Ctx, Queries: params.Queries, UserID: params.UserID, View: params.View,
+			State: state, Marked: true, Photos: []Photo{{Serial: params.Serial, RelPath: params.To}},
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("carry %s to %s: %w", state, params.To, err))
+		}
+	}
+	return CarryMarksResult{}, errors.Join(errs...)
+}
+
 // UnlockStore remembers which sessions have their private collection open,
 // in memory: a restart locks every one, which errs the safe way. It is keyed
 // by session id and bound to the account, so a session token reused under

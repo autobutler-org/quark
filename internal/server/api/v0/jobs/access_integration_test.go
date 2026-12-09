@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,10 +23,15 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/photoadjustutil"
+	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
+	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -317,4 +323,129 @@ func TestJobAccess(t *testing.T) {
 			t.Errorf("bob retry after losing write on home root = %d, want 403", w.Code)
 		}
 	})
+}
+
+func TestPhotoApplyPresetJobRedactsPathsAndRefusesRetry(t *testing.T) {
+	h := newAccessHarness(t)
+	bus := eventbus.New()
+	sub, unsub := bus.Subscribe("jobs-test")
+	defer unsub()
+
+	// Re-mount with a queue sharing the event bus and registering photo_apply_preset.
+	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: h.database, EventBus: bus})
+	filesDir, err := storageutil.GetFilesDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsys, err := vfs.NewLocalVFS(filesDir, "files")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := vfs.NewRegistry()
+	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
+		t.Fatal(err)
+	}
+	storage := storageutil.NewStorageService(internalDevice{})
+	queue.Register(jobutil.RegisterParams{
+		Kind: photopresetutil.ApplyKind,
+		Handler: photopresetutil.NewApplyHandler(photopresetutil.NewApplyHandlerParams{
+			Database: h.database, Storage: storage, Registry: reg,
+			EventBus: bus, Edits: photoeditutil.NewStore(),
+		}),
+	})
+	deps := deputil.NewDependencies().
+		WithDatabase(h.database).
+		WithStorageService(storage).
+		WithJobQueue(queue)
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		c = ctxutil.With(c, "deps", deps)
+		c = ctxutil.With(c, "principal", *h.principal)
+		c.Next()
+	})
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_jobs.NewRouter())
+	h.engine = engine
+	h.queue = queue
+
+	started, err := photopresetutil.StartApply(photopresetutil.StartApplyParams{
+		Ctx:    context.Background(),
+		Queue:  queue,
+		UserID: h.bob,
+		Job: photopresetutil.ApplyJobParams{
+			PresetName: "Warm",
+			Photos: []photopresetutil.ApplyPhoto{
+				{RelPath: "private/secret.jpg"},
+				{RelPath: "shared/missing.jpg"},
+			},
+			Adjustments: photoadjustutil.Adjustments{Shadows: 0.3},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bob := accessutil.Principal{UserID: h.bob}
+	for name, principal := range map[string]accessutil.Principal{"bob": bob, "admin": accessutil.System} {
+		w := h.do(principal, http.MethodGet, "/api/v0/jobs?kind="+photopresetutil.ApplyKind)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s GET /jobs = %d %s", name, w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "private/secret.jpg") || strings.Contains(w.Body.String(), `"photos"`) {
+			t.Fatalf("%s GET /jobs leaked photo paths: %s", name, w.Body.String())
+		}
+		w = h.do(principal, http.MethodGet, fmt.Sprintf("/api/v0/jobs/%d", started.JobID))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s GET /jobs/%d = %d %s", name, started.JobID, w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "private/secret.jpg") || strings.Contains(w.Body.String(), `"photos"`) {
+			t.Fatalf("%s GET /jobs/%d leaked photo paths: %s", name, started.JobID, w.Body.String())
+		}
+	}
+
+	// Run the job so it fails (files do not exist), then verify retry is refused and events never leaked paths.
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		queue.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	deadline := time.Now().Add(testTimeout)
+	for {
+		got, err := queue.Get(context.Background(), jobutil.GetParams{ID: started.JobID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Job.Status == jobutil.StatusFailed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job is %s, want failed", got.Job.Status)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Every published job_* event must have redacted photo paths.
+	for draining := true; draining; {
+		select {
+		case evt := <-sub:
+			if j, ok := evt.Data.(jobutil.Job); ok {
+				if strings.Contains(string(j.Params), "private/secret.jpg") || strings.Contains(string(j.Params), `"photos"`) {
+					t.Errorf("event %s leaked photo paths: %s", evt.Kind, j.Params)
+				}
+			}
+		default:
+			draining = false
+		}
+	}
+
+	// Retrying a failed photo_apply_preset job is refused with 409 Conflict.
+	w := h.do(bob, http.MethodPost, fmt.Sprintf("/api/v0/jobs/%d/retry", started.JobID))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("POST /jobs/%d/retry = %d %s, want 409", started.JobID, w.Code, w.Body.String())
+	}
 }

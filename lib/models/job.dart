@@ -19,6 +19,9 @@ abstract final class JobKinds {
   /// metadata (#4209).
   static const String photoFileExport = 'photo-file-export';
 
+  /// Applying a photo edit preset to a selection of photos (#4205).
+  static const String photoApplyPreset = 'photo_apply_preset';
+
   /// Every kind above, for a listing that shows them all.
   static const List<String> all = [
     videoTranscode,
@@ -26,6 +29,7 @@ abstract final class JobKinds {
     snapshotRestore,
     photoExport,
     photoFileExport,
+    photoApplyPreset,
   ];
 }
 
