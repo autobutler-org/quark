@@ -328,25 +328,9 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 	if params.Collection == visibilityutil.CollectionPrivate && !params.Visibility.Unlocked() {
 		return ListPhotosResult{}, visibilityutil.ErrLocked
 	}
-	allPhotos, err := libraryItems(params, false)
+	allPhotos, pending, err := sortedLibrary(params)
 	if err != nil {
 		return ListPhotosResult{}, err
-	}
-	if params.Keep != nil {
-		allPhotos = slices.DeleteFunc(allPhotos, func(p PhotoSummary) bool { return !params.Keep(p) })
-	}
-
-	pending := 0
-	if params.Sort == SortTaken && params.Queries != nil {
-		if pending, err = fillTakenDates(params, allPhotos); err != nil {
-			return ListPhotosResult{}, err
-		}
-	}
-	sortPhotos(allPhotos, params.Sort, params.Order)
-	if params.Stacks {
-		if allPhotos, err = stackPhotos(params, allPhotos); err != nil {
-			return ListPhotosResult{}, err
-		}
 	}
 
 	total := len(allPhotos)
@@ -364,6 +348,33 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 		Limit:        params.Limit,
 		PendingDates: pending,
 	}, nil
+}
+
+// sortedLibrary is the whole library ListPhotos pages through, in the order
+// it pages it: libraryItems narrowed by Keep, dated under SortTaken, sorted,
+// and with each stack's members moved together when params.Stacks asks.
+// PhotoTimeline counts the same list, so the months it reports and the pages
+// ListPhotos returns can never disagree (#4494). pending is fillTakenDates'
+// count of photos still undated.
+func sortedLibrary(params ListPhotosParams) (photos []PhotoSummary, pending int, err error) {
+	if photos, err = libraryItems(params, false); err != nil {
+		return nil, 0, err
+	}
+	if params.Keep != nil {
+		photos = slices.DeleteFunc(photos, func(p PhotoSummary) bool { return !params.Keep(p) })
+	}
+	if params.Sort == SortTaken && params.Queries != nil {
+		if pending, err = fillTakenDates(params, photos); err != nil {
+			return nil, 0, err
+		}
+	}
+	sortPhotos(photos, params.Sort, params.Order)
+	if params.Stacks {
+		if photos, err = stackPhotos(params, photos); err != nil {
+			return nil, 0, err
+		}
+	}
+	return photos, pending, nil
 }
 
 // libraryItems is every photo, and every video when params.IncludeVideos asks

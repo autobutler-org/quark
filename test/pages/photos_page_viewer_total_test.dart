@@ -96,7 +96,8 @@ void main() {
     });
     await tester.pump();
     expect(pages, [0]);
-    expect(controller.photoCount, 50);
+    // Every slot is a tile, loaded or not (#4494).
+    expect(controller.photoCount, 364);
 
     await tester.tap(find.byKey(const ValueKey('photo_tile_sd1:camera/0.jpg')));
     // Past the double-tap window, so the tap lands as one.
@@ -118,7 +119,8 @@ void main() {
     }
 
     expect(find.text('51 / 364'), findsOneWidget);
+    // Only the page the viewer stepped onto loads.
     expect(pages, [0, 50]);
-    expect(controller.photoCount, 100);
+    expect(controller.photos.where((p) => p.isPlaceholder), hasLength(264));
   });
 }

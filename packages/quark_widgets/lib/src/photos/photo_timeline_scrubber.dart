@@ -208,6 +208,7 @@ class _PhotoTimelineScrubberState extends State<PhotoTimelineScrubber> {
             // A year's text shows only where it clears the one above it;
             // its tick shows regardless.
             final marks = <Widget>[];
+            final seenYears = <int, int>{};
             double? lastLabel;
             for (final (:year, :start) in _index.yearStarts) {
               final y = centerOf(_index.fractionOf(start));
@@ -226,6 +227,11 @@ class _PhotoTimelineScrubberState extends State<PhotoTimelineScrubber> {
                 ),
               );
               if (showLabel) {
+                final occurrence = seenYears.update(
+                  year,
+                  (n) => n + 1,
+                  ifAbsent: () => 0,
+                );
                 marks.add(
                   Positioned(
                     top: y,
@@ -235,7 +241,11 @@ class _PhotoTimelineScrubberState extends State<PhotoTimelineScrubber> {
                       child: ExcludeSemantics(
                         child: Text(
                           '$year',
-                          key: ValueKey('photo_timeline_scrubber_year_$year'),
+                          key: ValueKey(
+                            occurrence == 0
+                                ? 'photo_timeline_scrubber_year_$year'
+                                : 'photo_timeline_scrubber_year_${year}_$occurrence',
+                          ),
                           style: TextStyle(
                             fontSize: 10,
                             height: 1,

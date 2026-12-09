@@ -71,4 +71,49 @@ void main() {
     expect(loaded, [2]);
     expect(find.byKey(const ValueKey('image_viewer_video_play')), findsNothing);
   });
+
+  testWidgets(
+    'a step onto an unloaded video shows its play card once its page loads (#4564)',
+    (tester) async {
+      var pageLoaded = false;
+      final loaded = <int>[];
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ImageViewerPage(
+              bytes: bytes,
+              name: 'first.jpg',
+              imageCount: 3,
+              onLoadImage: (index) async {
+                loaded.add(index);
+                if (index == 1) {
+                  pageLoaded = true;
+                  return (null, 'clip.mp4', 'clip.mp4', null);
+                }
+                return (bytes, '$index.jpg', null, null);
+              },
+              videoAt: (index) => index == 1 && pageLoaded
+                  ? (url: clip, name: 'clip.mp4')
+                  : null,
+              playVideo: (context, url, name) async {},
+            ),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await tester.pump();
+      });
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+
+      expect(loaded, [1]);
+      expect(
+        find.byKey(const ValueKey('image_viewer_video_play')),
+        findsOneWidget,
+      );
+      expect(find.text('clip.mp4'), findsWidgets);
+      expect(find.byType(SnackBar), findsNothing);
+    },
+  );
 }

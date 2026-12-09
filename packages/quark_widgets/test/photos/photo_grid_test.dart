@@ -633,4 +633,129 @@ void main() {
       expect(events, isEmpty);
     });
   });
+
+  group('a library laid out before it has loaded (#4494)', () {
+    // 2 photos, then 98 slots not loaded yet, in sections of 40 and 60.
+    final library = [
+      const PhotoItem(id: 'a', name: 'a.jpg'),
+      const PhotoItem(id: 'b', name: 'b.jpg'),
+      for (var i = 2; i < 100; i++) PhotoItem.placeholder(id: 'slot$i'),
+    ];
+    const sections = [
+      PhotoGridSection(id: 'march', label: 'March 2025', count: 40),
+      PhotoGridSection(id: 'february', label: 'February 2025', count: 60),
+    ];
+
+    Future<GlobalKey<PhotoGridState>> pumpLibrary(
+      WidgetTester tester,
+      Size size, {
+      List<PhotoGridSection>? sections,
+      List<int>? shown,
+      List<String>? events,
+    }) async {
+      final key = GlobalKey<PhotoGridState>();
+      await pumpAt(
+        tester,
+        CustomScrollView(
+          slivers: [
+            // Something above the grid, which its offsets have to allow for.
+            const SliverToBoxAdapter(child: SizedBox(height: 120)),
+            PhotoGrid(
+              key: key,
+              photos: library,
+              sections: sections,
+              crossAxisCount: 4,
+              emptyState: const SizedBox(),
+              thumbnailBuilder: (context, photo) =>
+                  ColoredBox(color: Colors.teal, child: Text(photo.name)),
+              onTap: (i) => events?.add('tap:$i'),
+              onLongPress: (i) => events?.add('long:$i'),
+              onPlaceholderShown: shown?.add,
+            ),
+          ],
+        ),
+        size: size,
+      );
+      return key;
+    }
+
+    testBothViewports('draws a placeholder for every slot not loaded, and '
+        'asks for each after the frame that built it', (tester, size) async {
+      final shown = <int>[];
+      final events = <String>[];
+      await pumpLibrary(tester, size, shown: shown, events: events);
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('a.jpg'), findsOne);
+      final slot = find.byKey(const ValueKey('photo_grid_placeholder_slot2'));
+      expect(slot, findsOne);
+      // Square, like the photos beside it.
+      expect(
+        tester.getSize(slot),
+        tester.getSize(find.byKey(const ValueKey('photo_tile_a'))),
+      );
+      expect(shown, contains(2));
+      // Only what was built is asked for, not the whole library.
+      expect(shown, isNot(contains(99)));
+
+      // A placeholder has nothing to tap.
+      await tester.tap(slot, warnIfMissed: false);
+      await tester.pump();
+      expect(events, isEmpty);
+    });
+
+    for (final sectioned in [false, true]) {
+      final label = sectioned ? 'under section headers' : 'without sections';
+      testBothViewports('jumps to any photo and reports the one at the top, '
+          '$label', (tester, size) async {
+        final shown = <int>[];
+        final key = await pumpLibrary(
+          tester,
+          size,
+          sections: sectioned ? sections : null,
+          shown: shown,
+        );
+        final grid = key.currentState!;
+        expect(grid.indexAtTop, 0);
+
+        grid.jumpToIndex(61);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        // The row holding 61 is the first in view: 60 to 63, four across,
+        // or under February's header, 60 starting its rows at 40 + 20.
+        expect(grid.indexAtTop, 60);
+        final slot = find.byKey(
+          const ValueKey('photo_grid_placeholder_slot61'),
+        );
+        expect(slot, findsOne);
+        final header = sectioned
+            ? tester
+                  .getBottomLeft(
+                    find.byKey(const ValueKey('photo_grid_section_february')),
+                  )
+                  .dy
+            : 0.0;
+        expect(tester.getTopLeft(slot).dy, closeTo(header, 2.5));
+        // The jump built the slots it landed on, which asks for them.
+        expect(shown, contains(61));
+
+        // A section's first photo shows with its header in place.
+        if (sectioned) {
+          grid.jumpToIndex(40);
+          await tester.pump();
+          expect(grid.indexAtTop, 40);
+          expect(
+            tester
+                .getTopLeft(
+                  find.byKey(const ValueKey('photo_grid_section_february')),
+                )
+                .dy,
+            0,
+          );
+        }
+      });
+    }
+  });
 }

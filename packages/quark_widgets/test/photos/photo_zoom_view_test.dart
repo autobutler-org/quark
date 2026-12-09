@@ -31,7 +31,7 @@ Widget library(PhotoZoomLevel level) => CustomScrollView(
         crossAxisCount: 3,
         emptyState: const SizedBox(),
         thumbnailBuilder: thumb,
-        onYearTap: (_) {},
+        onYearTap: (_, _) {},
       ),
       PhotoZoomLevel.months => PhotoMonthsView(
         months: months,

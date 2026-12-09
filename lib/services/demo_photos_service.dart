@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// The bundled sample library Demo mode shows instead of the Quark's (#1746).
@@ -110,6 +111,34 @@ class DemoPhotosService {
       offset: start,
       limit: limit <= 0 ? page.length : limit,
     );
+  }
+
+  /// The sample library's months in [sort] and [order], as
+  /// `FilesService.getPhotoTimeline` counts the Quark's (#4494), cut in this
+  /// device's time zone.
+  static Future<PhotoTimelineResponse> getPhotoTimeline({
+    PhotoSortField sort = PhotoSortField.added,
+    PhotoSortOrder order = PhotoSortOrder.desc,
+  }) async {
+    final page = await getPhotos(sort: sort, order: order);
+    final months = <({int year, int month, int count})>[];
+    for (final photo in page.photos) {
+      final seconds = sort == PhotoSortField.taken
+          ? photo.takenAt ?? photo.mtime
+          : photo.mtime;
+      final date = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+      final last = months.lastOrNull;
+      if (last != null && last.year == date.year && last.month == date.month) {
+        months.last = (
+          year: last.year,
+          month: last.month,
+          count: last.count + 1,
+        );
+      } else {
+        months.add((year: date.year, month: date.month, count: 1));
+      }
+    }
+    return PhotoTimelineResponse(months: months, total: page.total);
   }
 
   /// Something non-null, so the controller loads the sample library even

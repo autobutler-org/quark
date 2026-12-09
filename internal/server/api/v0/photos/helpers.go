@@ -380,3 +380,51 @@ func photoExportError(err error) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 }
+
+// libraryParams reads what GET /photos and GET /photos/timeline share: the
+// caller's access, collection, folders and view of the library, and the
+// serial, sort, order, q, includeVideos and stacks query parameters. It
+// leaves Offset and Limit to the listing. The response it returns instead
+// refuses an unknown collection.
+func libraryParams(c *gin.Context, deps deputil.Dependencies) (photoutil.ListPhotosParams, *serverutil.Response) {
+	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
+	if err != nil {
+		return photoutil.ListPhotosParams{}, serverutil.InternalServerError(err)
+	}
+	collection, err := visibilityutil.ParseCollection(c.Query("collection"))
+	if err != nil {
+		return photoutil.ListPhotosParams{}, serverutil.BadRequest(err)
+	}
+	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
+	if err != nil {
+		return photoutil.ListPhotosParams{}, serverutil.InternalServerError(err)
+	}
+	// Capture dates are read from the database, and recorded there as the
+	// listing reads them; without one, the taken sort falls back to the date
+	// added.
+	var queries db.Querier
+	if database := deps.Database(); database != nil {
+		queries = database.Queries
+	}
+	folders, err := callerPhotoFolders(c, queries)
+	if err != nil {
+		return photoutil.ListPhotosParams{}, serverutil.InternalServerError(err)
+	}
+	return photoutil.ListPhotosParams{
+		Ctx:      c.Request.Context(),
+		Registry: deps.VFSRegistry(),
+		Serial:   c.Query("serial"),
+		Access:   access,
+		Sort:     photoutil.ParseSort(c.Query("sort")),
+		Order:    photoutil.ParseOrder(c.Query("order")),
+		Query:    c.Query("q"),
+		// Opt-in, so an app that only opens images never lists a video.
+		IncludeVideos: c.Query("includeVideos") == "true",
+		Stacks:        c.Query("stacks") == "true",
+		Queries:       queries,
+		Index:         deps.FileIndex(),
+		Visibility:    view,
+		Collection:    collection,
+		Folders:       folders,
+	}, nil
+}

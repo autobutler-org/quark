@@ -9117,6 +9117,87 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.getPhotoStorageUsage'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/photos/timeline',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Count the photo library per month',
+    description: 'How many photos each month holds, in the order GET /photos pages the same library, so a client can draw a timeline over the whole library and fetch only the page that holds a month (#4494). It takes the listing\'s own sort, order, serial, q, includeVideos, stacks and collection, and the month at offset n of the listing is the month these counts place n in. A photo counts in the month of the date its sort orders by, cut in the caller\'s calendar: utcOffset is their offset east of UTC in minutes. A stack\'s members count in the month of the first of them. Only the date sorts, added and taken, have months.',
+    parameters: [
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial to filter by',
+      ),
+      ApiParameter(
+        name: 'sort',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Sort field: added (date added) or taken (date taken) (default added)',
+      ),
+      ApiParameter(
+        name: 'order',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Sort order: asc or desc (default desc)',
+      ),
+      ApiParameter(
+        name: 'includeVideos',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Count videos beside the photos (default false)',
+      ),
+      ApiParameter(
+        name: 'q',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'File name substring to keep, ignoring case. Blank counts the whole library',
+      ),
+      ApiParameter(
+        name: 'collection',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Which photos to count: blank for the library, archived for the caller\'s archive, private for their private collection',
+      ),
+      ApiParameter(
+        name: 'stacks',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Keep each RAW+JPEG pair and burst together, as GET /photos?stacks=true lists them (default false)',
+      ),
+      ApiParameter(
+        name: 'utcOffset',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'The caller\'s offset east of UTC in minutes, within 14 hours (default 0)',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"type":"object","properties":{"months":{"type":"array","items":{"type":"object","properties":{"count":{"type":"integer"},"month":{"type":"integer"},"year":{"type":"integer"}}}},"pendingDates":{"description":"PendingDates counts the photos whose capture date has still not been\\nread, under sort=taken only. They count under their date added until\\na later request reads them, as they sort in GET /photos.","type":"integer"},"total":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'A sort without dates, an offset no time zone uses, or an unknown collection',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'collection=private while the caller\'s private collection is locked',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+    ],
+    callers: ['FilesService.getPhotoTimeline'],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v0/photos/visibility',
     inSwagger: true,

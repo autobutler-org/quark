@@ -86,4 +86,50 @@ void main() {
       expect(organizingDatesSections(0), isEmpty);
     });
   });
+
+  group('photoDaySections (#4494)', () {
+    List<(String, int)> days(List<PhotoDayEntry> entries) => [
+      for (final s in photoDaySections(entries)) (s.label, s.count),
+    ];
+    PhotoDayEntry loaded(DateTime date) =>
+        (date: date, year: null, month: null);
+    PhotoDayEntry slot(int year, int month) =>
+        (date: null, year: year, month: month);
+
+    test('heads each day, and a run of slots not loaded by its month', () {
+      expect(
+        days([
+          loaded(DateTime(2025, 3, 15, 18)),
+          loaded(DateTime(2025, 3, 15, 9)),
+          loaded(DateTime(2025, 3, 14)),
+          slot(2025, 3),
+          slot(2025, 3),
+          slot(2025, 2),
+          loaded(DateTime(2025, 2, 1)),
+        ]),
+        [
+          ('Saturday, March 15, 2025', 2),
+          ('Friday, March 14, 2025', 1),
+          ('March 2025', 2),
+          ('February 2025', 1),
+          ('Saturday, February 1, 2025', 1),
+        ],
+      );
+    });
+
+    test('ids stay unique when a day comes around twice', () {
+      final sections = photoDaySections([
+        loaded(DateTime(2025, 3, 15)),
+        slot(2025, 3),
+        loaded(DateTime(2025, 3, 15)),
+      ]);
+      expect(sections.map((s) => s.id).toSet(), hasLength(3));
+    });
+
+    test('an entry with neither a date nor a month is an unknown date', () {
+      expect(days([(date: null, year: null, month: null)]), [
+        ('Unknown date', 1),
+      ]);
+    });
+  });
 }

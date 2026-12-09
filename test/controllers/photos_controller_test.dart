@@ -17,6 +17,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -146,6 +147,20 @@ class _FakeQuark {
   /// when it has none (#2592).
   int? Function(int i) takenOf = (_) => null;
 
+  /// What the Quark's month count throws instead of answering (#4494).
+  Object? timelineError;
+
+  /// Overrides the device assets returned by loadDeviceAssets.
+  List<AssetEntity> deviceAssets = [
+    AssetEntity(id: 'dev1', typeInt: 1, width: 1, height: 1),
+  ];
+
+  /// Optional override for how many photos getPhotos returns for [offset].
+  int? Function(int offset)? pageLengthOverride;
+
+  /// Optional override for the total getPhotos reports for [offset].
+  int? Function(int offset)? pageTotalOverride;
+
   /// How many photos the Quark says it has still to date (#3356).
   int pendingDates = 0;
   bool folderFilter = false;
@@ -270,7 +285,12 @@ class _FakeQuark {
             });
           }
           final start = offset.clamp(0, ids.length);
-          final end = (start + limit).clamp(start, ids.length);
+          final defaultEnd = (start + limit).clamp(start, ids.length);
+          final overriddenLength = pageLengthOverride?.call(offset);
+          final end = overriddenLength == null
+              ? defaultEnd
+              : (start + overriddenLength).clamp(start, ids.length);
+          final reportedTotal = pageTotalOverride?.call(offset) ?? ids.length;
           return wire.PaginatedPhotosResponse(
             photos: [
               for (final i in ids.sublist(start, end))
@@ -284,16 +304,45 @@ class _FakeQuark {
                   stackKind: stackOf(i)?.$2,
                 ),
             ],
-            total: ids.length,
+            total: reportedTotal,
             offset: start,
             limit: limit,
             pendingDates: pendingDates,
             folderFilter: folderFilter,
           );
         },
-    loadDeviceAssets: () async => [
-      AssetEntity(id: 'dev1', typeInt: 1, width: 1, height: 1),
-    ],
+    // The library's months, in listing order, as the Quark counts them
+    // (#4494): by the date the sort orders by, in local time.
+    getPhotoTimeline:
+        ({
+          PhotoSortField sort = PhotoSortField.added,
+          PhotoSortOrder order = PhotoSortOrder.desc,
+        }) async {
+          calls.add('timeline');
+          final error = timelineError;
+          if (error != null) throw error;
+          final months = <({int year, int month, int count})>[];
+          for (var i = 0; i < total; i++) {
+            final seconds = sort == PhotoSortField.taken
+                ? takenOf(i) ?? mtimeOf(i)
+                : mtimeOf(i);
+            final date = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+            final last = months.lastOrNull;
+            if (last != null &&
+                last.year == date.year &&
+                last.month == date.month) {
+              months.last = (
+                year: last.year,
+                month: last.month,
+                count: last.count + 1,
+              );
+            } else {
+              months.add((year: date.year, month: date.month, count: 1));
+            }
+          }
+          return PhotoTimelineResponse(months: months, total: total);
+        },
+    loadDeviceAssets: () async => deviceAssets,
     listFavoriteKeys: () async => {...favorites},
     toggleFavorite: ({required String relPath, String? serial}) async {
       calls.add('toggle($relPath)');
@@ -479,10 +528,16 @@ void main() {
 
       await controller.refresh();
 
-      expect(controller.photos, hasLength(PhotosController.pageSize));
+      // The whole library is laid out, and what has not loaded is a
+      // placeholder (#4494).
+      expect(controller.photos, hasLength(60));
+      expect(
+        controller.photos.where((p) => p.isPlaceholder),
+        hasLength(60 - PhotosController.pageSize),
+      );
       expect(controller.photos.first.hasLiveVideo, isTrue);
       expect(controller.photos[1].isFavorite, isTrue);
-      expect(controller.hasMore, isTrue);
+      expect(controller.hasMore, isFalse);
       expect(controller.albumsLoading, isFalse);
       expect(
         {for (final c in controller.categories) c.id: c.count},
@@ -543,9 +598,12 @@ void main() {
       final returning = quark.controller();
 
       expect(quark.calls, isEmpty);
-      expect(returning.photos, hasLength(PhotosController.pageSize));
+      expect(returning.photos, hasLength(60));
+      expect(
+        returning.photos.where((p) => !p.isPlaceholder),
+        hasLength(PhotosController.pageSize),
+      );
       expect(returning.photos[1].isFavorite, isTrue);
-      expect(returning.hasMore, isTrue);
       expect(
         {for (final c in returning.categories) c.id: c.count}['quark'],
         60,
@@ -903,23 +961,76 @@ void main() {
     });
   });
 
-  group('paging', () {
-    test('appends the next page until the total is reached', () async {
+  group('paging (#4494)', () {
+    Iterable<String> pages(_FakeQuark quark) =>
+        quark.calls.where((c) => c.startsWith('getPhotos'));
+    int placeholders(PhotosController c) =>
+        c.photos.where((p) => p.isPlaceholder).length;
+
+    test('lays the library out whole and loads a page when one of its '
+        'slots is shown', () async {
       final quark = _FakeQuark(total: 70);
       final controller = quark.controller();
       await controller.refresh();
 
-      await controller.loadMoreQuarkPhotos();
-
       expect(controller.photos, hasLength(70));
+      expect(placeholders(controller), 20);
       expect(controller.hasMore, isFalse);
-      expect(quark.calls.where((c) => c.startsWith('getPhotos')), [
-        'getPhotos(0)',
-        'getPhotos(50)',
-      ]);
 
-      await controller.loadMoreQuarkPhotos();
-      expect(quark.calls.where((c) => c.startsWith('getPhotos')), hasLength(2));
+      controller.loadTile(60);
+      controller.loadTile(61);
+      await pumpEventQueue();
+
+      expect(placeholders(controller), 0);
+      expect(controller.photos[60].name, '60.jpg');
+      expect(pages(quark), ['getPhotos(0)', 'getPhotos(50)']);
+
+      // A loaded page is never asked for again, nor is a photo's tile.
+      controller.loadTile(60);
+      controller.loadTile(0);
+      await pumpEventQueue();
+      expect(pages(quark), hasLength(2));
+    });
+
+    test('a jump loads only the page it lands on, not those between '
+        '(#4494)', () async {
+      final quark = _FakeQuark(total: 20000);
+      final controller = quark.controller();
+      await controller.refresh();
+
+      controller.loadTile(controller.tileOfPhoto(15123));
+      await pumpEventQueue();
+
+      expect(pages(quark), ['getPhotos(0)', 'getPhotos(15100)']);
+      expect(controller.photos[15123].name, '15123.jpg');
+      expect(placeholders(controller), 20000 - 100);
+    });
+
+    test('a scrubber drag loads nothing until it lets go', () async {
+      final quark = _FakeQuark(total: 400);
+      final controller = quark.controller();
+      await controller.refresh();
+
+      controller.beginScrub();
+      controller.loadTile(200);
+      controller.loadTile(300);
+      await pumpEventQueue();
+      expect(pages(quark), ['getPhotos(0)']);
+
+      controller.endScrub();
+      controller.loadTile(300);
+      await pumpEventQueue();
+      expect(pages(quark), ['getPhotos(0)', 'getPhotos(300)']);
+    });
+
+    test('the viewer stepping onto a slot not loaded loads its page', () async {
+      final quark = _FakeQuark(total: 120);
+      final controller = quark.controller();
+      await controller.refresh();
+
+      final (_, name, _, _) = await controller.loadPhotoAt(110);
+      expect(name, '110.jpg');
+      expect(pages(quark), ['getPhotos(0)', 'getPhotos(100)']);
     });
 
     // #3357: the viewer counted the page loaded, "41 / 50" of 364.
@@ -927,7 +1038,8 @@ void main() {
       final quark = _FakeQuark(total: 364);
       final controller = quark.controller();
       await controller.refresh();
-      expect(controller.photoCount, 50);
+      // Every slot is a tile, loaded or not (#4494).
+      expect(controller.photoCount, 364);
 
       // Quark is the default category; the fake has one device photo.
       expect(controller.photoTotal, 364);
@@ -947,10 +1059,6 @@ void main() {
       await controller.showAlbum(1);
       expect(controller.photoTotal, controller.photoCount);
       await controller.showAlbum(null);
-      expect(controller.photoTotal, 364);
-
-      await controller.loadMoreQuarkPhotos();
-      expect(controller.photoCount, 100);
       expect(controller.photoTotal, 364);
     });
 
@@ -979,12 +1087,11 @@ void main() {
       final controller = quark.controller();
       await controller.refresh();
 
-      final more = controller.loadMoreQuarkPhotos();
+      controller.loadTile(60);
       await controller.refresh();
-      await more;
+      await pumpEventQueue();
 
-      expect(controller.photos, hasLength(50));
-      expect(controller.isLoadingMore, isFalse);
+      expect(placeholders(controller), 20);
     });
 
     test('a refresh keeps the pages already scrolled through, so scrolling '
@@ -992,14 +1099,16 @@ void main() {
       final quark = _FakeQuark(total: 364);
       final controller = quark.controller();
       await controller.refresh();
-      await controller.loadMoreQuarkPhotos();
+      controller.loadTile(60);
+      await pumpEventQueue();
 
       await controller.refresh();
-      expect(controller.photos, hasLength(100));
-      await controller.loadMoreQuarkPhotos();
+      expect(placeholders(controller), 364 - 100);
+      controller.loadTile(120);
+      await pumpEventQueue();
 
-      expect(controller.photos, hasLength(150));
-      expect(quark.calls.where((c) => c.startsWith('getPhotos')), [
+      expect(placeholders(controller), 364 - 150);
+      expect(pages(quark), [
         'getPhotos(0)',
         'getPhotos(50)',
         'getPhotos(0)',
@@ -1012,17 +1121,21 @@ void main() {
       final quark = _FakeQuark(total: 364);
       final controller = quark.controller();
       await controller.refresh();
-      for (var i = 0; i < 4; i++) {
-        await controller.loadMoreQuarkPhotos();
+      for (var page = 1; page <= 4; page++) {
+        controller.loadTile(page * PhotosController.pageSize);
       }
+      // And one apart from the rest, which is asked for on its own.
+      controller.loadTile(320);
+      await pumpEventQueue();
       quark.calls.clear();
 
       await controller.refresh();
 
-      expect(controller.photos, hasLength(250));
-      expect(quark.calls.where((c) => c.startsWith('getPhotos')), [
+      expect(placeholders(controller), 364 - 300);
+      expect(pages(quark), [
         'getPhotos(0)',
         'getPhotos(200)',
+        'getPhotos(300)',
       ]);
     });
   });
@@ -1584,26 +1697,55 @@ void main() {
     });
   });
 
-  group('month sections (#979)', () {
+  // The Days zoom level heads each day (#4494), where the grid used to head
+  // each month (#979).
+  group('day sections (#979, #4494)', () {
     int secondsAt(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
+    String day(DateTime d) => '${CalendarLabels.dayTitle(d)}, ${d.year}';
 
-    test('splits Quark photos into month runs under the date sort', () async {
+    test('splits Quark photos into day runs under the date sort', () async {
       final quark = _FakeQuark(total: 3)
         ..mtimeOf = (i) => secondsAt(
-          i < 2 ? DateTime(2025, 3, 10 - i) : DateTime(2025, 2, 20),
+          i < 2 ? DateTime(2025, 3, 10, 12 - i) : DateTime(2025, 2, 20),
         );
       final controller = quark.controller();
 
       await controller.refresh();
 
-      expect(controller.photoSections, [
-        isA<PhotoGridSection>()
-            .having((s) => s.label, 'label', 'March 2025')
-            .having((s) => s.count, 'count', 2),
-        isA<PhotoGridSection>()
-            .having((s) => s.label, 'label', 'February 2025')
-            .having((s) => s.count, 'count', 1),
+      expect(controller.photoSections!.map((s) => (s.label, s.count)), [
+        (day(DateTime(2025, 3, 10)), 2),
+        (day(DateTime(2025, 2, 20)), 1),
       ]);
+    });
+
+    test('heads a run of slots not loaded by the month the Quark puts it '
+        'in (#4494)', () async {
+      // 120 photos, a day apart, from March 31st back.
+      final quark = _FakeQuark(total: 120)
+        ..mtimeOf = (i) =>
+            secondsAt(DateTime(2025, 3, 31, 12).subtract(Duration(days: i)));
+      final controller = quark.controller();
+
+      await controller.refresh();
+
+      final sections = controller.photoSections!;
+      expect(sections.first.label, day(DateTime(2025, 3, 31)));
+      // Day 50 on is not loaded: February from the 9th back, then January,
+      // then the rest of 2024.
+      expect(sections.skip(50).map((s) => (s.label, s.count)), [
+        ('February 2025', 9),
+        ('January 2025', 31),
+        ('December 2024', 30),
+      ]);
+      expect(controller.timeline.map((m) => (m.id, m.count)), [
+        ('2025-03', 31),
+        ('2025-02', 28),
+        ('2025-01', 31),
+        ('2024-12', 30),
+      ]);
+      // March's photos are on hand, February's first nineteen too.
+      expect(controller.timeline[1].photos, hasLength(16));
+      expect(controller.timeline[2].photos, isEmpty);
     });
 
     test('the sections always cover every photo the grid shows', () async {
@@ -1635,7 +1777,7 @@ void main() {
 
       await controller.showAlbum(1);
 
-      expect(controller.photoSections!.single.label, 'January 2024');
+      expect(controller.photoSections!.single.label, day(DateTime(2024)));
     });
 
     test(
@@ -1652,8 +1794,8 @@ void main() {
 
         // A photo the Quark has no capture date for stands in its date added.
         expect(controller.photoSections!.map((s) => s.label), [
-          'March 2019',
-          'September 2026',
+          day(DateTime(2019, 3, 5)),
+          day(DateTime(2026, 9, 29)),
         ]);
       },
     );
@@ -1689,9 +1831,9 @@ void main() {
       );
       expect(controller.isOrganizingDates, isFalse);
       expect(controller.photoSections!.map((s) => s.label), [
-        'September 2022',
-        'August 2022',
-        'July 2022',
+        day(DateTime(2022, 9, 22)),
+        day(DateTime(2022, 8, 22)),
+        day(DateTime(2022, 7, 22)),
       ]);
     });
 
@@ -1721,7 +1863,7 @@ void main() {
       await controller.refresh();
 
       expect(controller.isOrganizingDates, isFalse);
-      expect(controller.photoSections!.single.label, 'October 2026');
+      expect(controller.photoSections!.single.label, day(DateTime(2026, 10)));
     });
 
     test('the added sort heads by date added, whatever was taken', () async {
@@ -1733,7 +1875,10 @@ void main() {
 
       await controller.refresh();
 
-      expect(controller.photoSections!.single.label, 'September 2026');
+      expect(
+        controller.photoSections!.single.label,
+        day(DateTime(2026, 9, 29)),
+      );
     });
 
     test(
@@ -1746,7 +1891,10 @@ void main() {
 
         await controller.showAlbum(1);
 
-        expect(controller.photoSections!.single.label, 'March 2019');
+        expect(
+          controller.photoSections!.single.label,
+          day(DateTime(2019, 3, 5)),
+        );
       },
     );
 
@@ -1761,21 +1909,110 @@ void main() {
     });
   });
 
-  group('sort', () {
-    test('defaults to added/desc and passes it to both endpoints', () async {
-      final quark = _FakeQuark()..albumFiles = {1: []};
-      final controller = quark.controller();
+  group('timeline and zoom levels (#4494)', () {
+    int secondsAt(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
 
+    // 100 photos, 10 per month from October 2025 back.
+    _FakeQuark library() =>
+        _FakeQuark(total: 100)
+          ..mtimeOf = (i) => secondsAt(DateTime(2025, 10 - i ~/ 10, 15));
+
+    test('counts the library per month from the Quark, and the device '
+        'after it in All photos', () async {
+      final quark = library();
+      final controller = quark.controller();
       await controller.refresh();
+
+      expect(quark.calls, contains('timeline'));
+      final months = controller.timeline;
+      expect(months, hasLength(10));
+      expect(months.first.id, '2025-10');
+      expect(months.last.id, '2025-01');
+      expect(months.fold<int>(0, (n, m) => n + m.count), 100);
+      // Loaded months carry photos for their covers; the rest wait.
+      expect(months.first.photos, hasLength(10));
+      expect(months.last.photos, isEmpty);
+
+      controller.selectCategory(PhotoCategory.all);
+      // The device photo has no date, so it joins nothing: still 100.
+      expect(controller.timeline.fold<int>(0, (n, m) => n + m.count), 100);
+    });
+
+    test(
+      'a small library is counted from its own dates, without asking',
+      () async {
+        final quark = _FakeQuark(total: 20)
+          ..mtimeOf = (i) => secondsAt(DateTime(2025, 3 - i ~/ 10, 1));
+        final controller = quark.controller();
+        await controller.refresh();
+
+        expect(quark.calls, isNot(contains('timeline')));
+        expect(controller.timeline.map((m) => (m.id, m.count)), [
+          ('2025-03', 10),
+          ('2025-02', 10),
+        ]);
+      },
+    );
+
+    test('an album is counted from its own items', () async {
+      final controller = _FakeQuark().controller();
+      await controller.loadAlbums();
       await controller.showAlbum(1);
 
-      expect(controller.sortField, PhotoSortField.added);
-      expect(controller.sortOrder, PhotoSortOrder.desc);
-      expect(quark.lastPhotosSort, PhotoSortField.added);
-      expect(quark.lastPhotosOrder, PhotoSortOrder.desc);
-      expect(quark.lastAlbumItemsSort, PhotoSortField.added);
-      expect(quark.lastAlbumItemsOrder, PhotoSortOrder.desc);
+      expect(controller.timeline.single.id, '2024-01');
     });
+
+    test('maps photos to tiles and months to their first photo', () async {
+      final controller = library().controller();
+      await controller.refresh();
+
+      expect(controller.firstPhotoOf(year: 2025, month: 7), 30);
+      expect(controller.firstPhotoOf(year: 2024), isNull);
+      expect(controller.monthOfPhoto(35), (year: 2025, month: 7));
+      expect(controller.tileOfPhoto(35), 35);
+      expect(controller.photoOfTile(35), 35);
+    });
+
+    test('a name sort, a search and organizing dates have no levels and '
+        'no timeline', () async {
+      final controller = library().controller();
+      await controller.refresh();
+      controller.setZoomLevel(PhotoZoomLevel.years);
+      expect(controller.zoomLevel, PhotoZoomLevel.years);
+
+      controller.setSearchQuery('1');
+      expect(controller.showsTimeline, isFalse);
+      expect(controller.zoomLevel, PhotoZoomLevel.days);
+      expect(controller.timeline, isEmpty);
+      controller.setSearchQuery('');
+      expect(controller.zoomLevel, PhotoZoomLevel.years);
+
+      await controller.setSort(PhotoSortField.name, PhotoSortOrder.asc);
+      expect(controller.showsTimeline, isFalse);
+      expect(controller.zoomLevel, PhotoZoomLevel.days);
+    });
+
+    test(
+      'a month or year row asks for the page its first photos are on',
+      () async {
+        final quark = _FakeQuark(total: 400)
+          ..mtimeOf = (i) => secondsAt(DateTime(2025, 12 - i ~/ 40, 15));
+        final controller = quark.controller();
+        await controller.refresh();
+
+        controller.loadMonth(
+          controller.timeline.firstWhere((m) => m.id == '2025-06'),
+        );
+        await pumpEventQueue();
+        // June starts at photo 240, and its row of tiles runs on into the
+        // page from 250.
+        expect(quark.calls.where((c) => c.startsWith('getPhotos')), [
+          'getPhotos(0)',
+          'getPhotos(200)',
+          'getPhotos(250)',
+        ]);
+      },
+    );
 
     test(
       'setSort reloads with the new field and order and persists it',
@@ -1818,6 +2055,263 @@ void main() {
           quark.calls.where((c) => c.startsWith('getPhotos')).length,
           callsBefore,
         );
+      },
+    );
+
+    test(
+      'failed page fetch does not notify or re-fetch until refresh (#4564)',
+      () async {
+        final quark = library();
+        final controller = quark.controller();
+        await controller.refresh();
+        quark.calls.clear();
+
+        quark.photosError = const ApiException(500);
+        var notifications = 0;
+        controller.addListener(() => notifications++);
+
+        controller.loadTile(60);
+        await pumpEventQueue();
+        expect(quark.calls, ['getPhotos(50)']);
+        expect(notifications, 0);
+
+        // Calling loadTile again for the failed page does not loop.
+        controller.loadTile(60);
+        await pumpEventQueue();
+        expect(quark.calls, ['getPhotos(50)']);
+        expect(notifications, 0);
+
+        // Refresh clears failed pages so it can succeed next time.
+        quark.photosError = null;
+        await controller.refresh();
+        quark.calls.clear();
+        controller.loadTile(60);
+        await pumpEventQueue();
+        expect(quark.calls, ['getPhotos(50)']);
+        expect(controller.photos[60].isPlaceholder, isFalse);
+      },
+    );
+
+    test(
+      'empty or short page fetch does not loop on repeated loadTile (#4564)',
+      () async {
+        final quark = library();
+        final controller = quark.controller();
+        await controller.refresh();
+        quark.calls.clear();
+
+        // Server returns 0 photos for page 1 while reporting the same total.
+        quark.pageLengthOverride = (offset) => offset == 50 ? 0 : null;
+        var notifications = 0;
+        controller.addListener(() => notifications++);
+
+        controller.loadTile(60);
+        await pumpEventQueue();
+        expect(quark.calls, ['getPhotos(50)']);
+        expect(notifications, 0);
+
+        controller.loadTile(60);
+        await pumpEventQueue();
+        expect(quark.calls, ['getPhotos(50)']);
+      },
+    );
+
+    test(
+      'page response with changed total triggers a refresh (#4564)',
+      () async {
+        final quark = library();
+        final controller = quark.controller();
+        await controller.refresh();
+        quark.calls.clear();
+
+        // Library shrank on the server from 100 to 60.
+        quark.total = 60;
+        controller.loadTile(60);
+        await pumpEventQueue();
+
+        expect(controller.photos, hasLength(60));
+      },
+    );
+
+    test('loadTile after dispose does not fetch (#4564)', () async {
+      final quark = library();
+      final controller = quark.controller();
+      await controller.refresh();
+      quark.calls.clear();
+
+      controller.dispose();
+      controller.loadTile(60);
+      await pumpEventQueue();
+
+      expect(quark.calls, isEmpty);
+    });
+
+    test(
+      'entering selection mode resets zoom to Days and blocks zoom changes (#4564)',
+      () async {
+        final controller = library().controller();
+        await controller.refresh();
+        controller.setZoomLevel(PhotoZoomLevel.years);
+        expect(controller.zoomLevel, PhotoZoomLevel.years);
+
+        controller.enterSelectionMode();
+        expect(controller.zoomLevel, PhotoZoomLevel.days);
+
+        controller.setZoomLevel(PhotoZoomLevel.months);
+        expect(controller.zoomLevel, PhotoZoomLevel.days);
+
+        controller.exitSelectionMode();
+        expect(controller.zoomLevel, PhotoZoomLevel.days);
+      },
+    );
+
+    test(
+      'entering selection mode to add to album resets zoom to Days (#4564)',
+      () async {
+        final controller = library().controller();
+        await controller.refresh();
+        controller.setZoomLevel(PhotoZoomLevel.months);
+        expect(controller.zoomLevel, PhotoZoomLevel.months);
+
+        controller.enterSelectionMode(
+          addingTo: const AlbumItem(id: 1, name: 'Trips'),
+        );
+        expect(controller.zoomLevel, PhotoZoomLevel.days);
+      },
+    );
+
+    test(
+      'undated-only view disables showsTimeline and falls back to Days (#4564)',
+      () async {
+        final quark = _FakeQuark(total: 3);
+        // Device asset with no date (createDateSecond == null).
+        quark.deviceAssets = [
+          AssetEntity(id: 'undated1', typeInt: 1, width: 1, height: 1),
+        ];
+        final controller = quark.controller();
+        await controller.refresh();
+        controller.setZoomLevel(PhotoZoomLevel.years);
+
+        controller.selectCategory(PhotoCategory.mobile);
+        expect(controller.photos, hasLength(1));
+        expect(controller.timeline, isEmpty);
+        expect(controller.showsTimeline, isFalse);
+        expect(controller.zoomLevel, PhotoZoomLevel.days);
+      },
+    );
+
+    test(
+      'selectablePhotoCount excludes placeholders and album members (#4564)',
+      () async {
+        final quark = library();
+        final controller = quark.controller();
+        await controller.refresh();
+
+        // Only page 0 (50 photos) is loaded out of 100 slots.
+        expect(controller.photos, hasLength(100));
+        expect(controller.selectablePhotoCount, 50);
+
+        controller.enterSelectionMode();
+        controller.selectAll();
+        expect(controller.selectedIds.length, controller.selectablePhotoCount);
+
+        // When adding to an album that already holds 1 loaded photo, that photo
+        // is excluded from selectablePhotoCount too.
+        controller.enterSelectionMode(
+          addingTo: const AlbumItem(id: 1, name: 'Trips'),
+        );
+        await pumpEventQueue();
+        expect(controller.albumMemberIds, {'sd1:camera/1.jpg'});
+        expect(controller.selectablePhotoCount, 49);
+        controller.selectAll();
+        expect(controller.selectedIds.length, controller.selectablePhotoCount);
+      },
+    );
+
+    test(
+      'slideshowIndexOfTile maps sparse tile index after placeholders (#4564)',
+      () async {
+        final quark = _FakeQuark(total: 150)
+          ..mtimeOf = (i) => secondsAt(DateTime(2025, 10 - i ~/ 20, 15));
+        final controller = quark.controller();
+        await controller.refresh();
+
+        // Load page 2 (indices 100..149) leaving page 1 (50..99) as placeholders.
+        controller.loadTile(105);
+        await pumpEventQueue();
+
+        expect(controller.photos[60].isPlaceholder, isTrue);
+        expect(controller.photos[105].isPlaceholder, isFalse);
+        // slideshowPhotos skips the 50 placeholders, so tile 105 sits at 55.
+        final mapped = controller.slideshowIndexOfTile(105);
+        expect(mapped, 55);
+        expect(
+          controller.slideshowPhotos[mapped].id,
+          controller.photos[105].id,
+        );
+        // Unloaded placeholder falls back to 0.
+        expect(controller.slideshowIndexOfTile(60), 0);
+      },
+    );
+
+    test(
+      'stepping onto an unloaded video loads its page so videoAt finds it (#4564)',
+      () async {
+        final quark = library()..videoOf = (i) => i == 60;
+        final controller = quark.controller();
+        await controller.refresh();
+
+        // Before page 1 loads, tile 60 is a placeholder so videoAt is null.
+        expect(controller.videoAt(60), isNull);
+
+        final (bytes, name, _, _) = await controller.loadPhotoAt(60);
+        expect(bytes, isNull);
+        expect(name, '60.mp4');
+        expect(controller.videoAt(60), isNotNull);
+        expect(controller.videoAt(60)!.name, '60.mp4');
+      },
+    );
+
+    test(
+      'All category with repeated month/year exposes distinct startIndex and occurrence (#4564)',
+      () async {
+        final quark = _FakeQuark(total: 20)
+          ..mtimeOf = ((i) => secondsAt(
+            i < 10 ? DateTime(2025, 3, 15) : DateTime(2024, 12, 15),
+          ))
+          ..deviceAssets = [
+            AssetEntity(
+              id: 'mob1',
+              typeInt: 1,
+              width: 1,
+              height: 1,
+              createDateSecond: secondsAt(DateTime(2025, 3, 10)),
+            ),
+            AssetEntity(
+              id: 'mob2',
+              typeInt: 1,
+              width: 1,
+              height: 1,
+              createDateSecond: secondsAt(DateTime(2025, 3, 5)),
+            ),
+          ];
+        final controller = quark.controller();
+        await controller.refresh();
+        controller.selectCategory(PhotoCategory.all);
+
+        final months = controller.timeline;
+        expect(months.map((m) => (m.id, m.count, m.startIndex)), [
+          ('2025-03', 10, 0),
+          ('2024-12', 10, 10),
+          ('2025-03', 2, 20),
+        ]);
+        expect(controller.firstPhotoOf(year: 2025, month: 3), 0);
+        expect(
+          controller.firstPhotoOf(year: 2025, month: 3, occurrence: 1),
+          20,
+        );
+        expect(controller.firstPhotoOf(year: 2025), 0);
+        expect(controller.firstPhotoOf(year: 2025, occurrence: 1), 20);
       },
     );
   });
@@ -3098,8 +3592,8 @@ void main() {
       controller.setSearchQuery('');
 
       expect(controller.isSearching, isFalse);
-      expect(controller.photos, hasLength(PhotosController.pageSize));
-      expect(controller.hasMore, isTrue);
+      // The whole library, laid out again (#4494).
+      expect(controller.photos, hasLength(120));
     });
 
     test('asks the Quark once for a burst of typing', () async {
@@ -3509,6 +4003,7 @@ void main() {
           listCache: quark.listCache,
           albumsCache: quark.albumsCache,
           activeHost: () => quark.host,
+          searchDelay: Duration.zero,
           listAlbums: ({bool tree = false}) async => const [],
           listFavoriteKeys: () async => <String>{},
           getPhotos:
@@ -3531,6 +4026,11 @@ void main() {
                   folderFilter: true,
                 );
               },
+          getPhotoTimeline:
+              ({
+                PhotoSortField sort = PhotoSortField.added,
+                PhotoSortOrder order = PhotoSortOrder.desc,
+              }) async => const PhotoTimelineResponse(months: [], total: 120),
           getRecentPhotos:
               ({
                 int offset = 0,
@@ -3546,12 +4046,15 @@ void main() {
               ),
         );
         await controller.refresh();
+        controller.setSearchQuery('0');
+        await pumpEventQueue();
         expect(controller.isFolderFiltered, isTrue);
         expect(controller.hasMore, isTrue);
 
         controller.showSmartAlbum(SmartAlbum.recentlyDeleted);
         expect(controller.isFolderFiltered, isFalse);
         expect(controller.hasMore, isFalse);
+        expect(controller.showsTimeline, isFalse);
 
         quark.calls.clear();
         await controller.loadMoreQuarkPhotos();

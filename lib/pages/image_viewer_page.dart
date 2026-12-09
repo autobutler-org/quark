@@ -611,6 +611,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       );
       if (!mounted || _targetIndex != newIndex) return;
       if (bytes == null) {
+        final loadedVideo = widget.videoAt?.call(newIndex);
+        if (loadedVideo != null) {
+          _showVideo(newIndex, loadedVideo);
+          return;
+        }
         _targetIndex = _currentIndex;
         setState(() => _loading = false);
         _showLoadFailure(null, newIndex);

@@ -6,8 +6,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
@@ -71,53 +69,13 @@ func listPhotos(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(nil)
 	}
 
-	offset, limit := photoutil.ParsePagination(c.Query("offset"), c.Query("limit"))
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	params, resp := libraryParams(c, deps)
+	if resp != nil {
+		return resp
 	}
-
-	collection, err := visibilityutil.ParseCollection(c.Query("collection"))
-	if err != nil {
-		return serverutil.BadRequest(err)
-	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-
-	// Capture dates are read from the database, and recorded there as the
-	// listing reads them; without one, the taken sort falls back to the date
-	// added.
-	var queries db.Querier
-	if database := deps.Database(); database != nil {
-		queries = database.Queries
-	}
-	folders, err := callerPhotoFolders(c, queries)
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-
-	result, err := photoutil.ListPhotos(photoutil.ListPhotosParams{
-		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
-		Serial:   c.Query("serial"),
-		Access:   access,
-		Sort:     photoutil.ParseSort(c.Query("sort")),
-		Order:    photoutil.ParseOrder(c.Query("order")),
-		Query:    c.Query("q"),
-		// Opt-in, so an app that only opens images never lists a video.
-		IncludeVideos: c.Query("includeVideos") == "true",
-		Stacks:        c.Query("stacks") == "true",
-		AddedSince:    photoutil.ParseAddedWithinDays(c.Query("addedWithinDays"), time.Now()),
-		Queries:       queries,
-		Offset:        offset,
-		Limit:         limit,
-		Index:         deps.FileIndex(),
-		Visibility:    view,
-		Collection:    collection,
-		Folders:       folders,
-	})
+	params.AddedSince = photoutil.ParseAddedWithinDays(c.Query("addedWithinDays"), time.Now())
+	params.Offset, params.Limit = photoutil.ParsePagination(c.Query("offset"), c.Query("limit"))
+	result, err := photoutil.ListPhotos(params)
 	if errors.Is(err, visibilityutil.ErrLocked) {
 		return serverutil.Forbidden(err)
 	}
@@ -128,12 +86,12 @@ func listPhotos(c *gin.Context) *serverutil.Response {
 	photos := make([]PhotoListing, len(result.Photos))
 	for i, photo := range result.Photos {
 		photos[i].PhotoSummary = photo
-		if queries == nil {
+		if params.Queries == nil {
 			continue
 		}
 		rotation, err := thumbversionutil.Rotation(thumbversionutil.RotationParams{
 			Ctx:     c.Request.Context(),
-			Queries: queries,
+			Queries: params.Queries,
 			Serial:  photo.Serial,
 			RelPath: photo.RelPath,
 		})
@@ -149,7 +107,7 @@ func listPhotos(c *gin.Context) *serverutil.Response {
 		Offset:       result.Offset,
 		Limit:        result.Limit,
 		PendingDates: result.PendingDates,
-		FolderFilter: folders.Active(),
+		FolderFilter: params.Folders.Active(),
 	})
 }
 

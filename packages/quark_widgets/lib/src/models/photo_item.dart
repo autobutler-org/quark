@@ -31,7 +31,23 @@ class PhotoItem {
     this.stackCount = 0,
     this.stackKind,
     this.stackExpanded = false,
-  });
+  }) : isPlaceholder = false;
+
+  /// Creates a slot for a photo the caller knows is there but has not loaded
+  /// yet (#4494). A `PhotoGrid` draws it as a plain card and asks for it,
+  /// so a library can be laid out whole before every page arrives. [id] has
+  /// to be unique among the grid's items, like any photo's.
+  const PhotoItem.placeholder({required this.id})
+    : name = '',
+      isRemote = false,
+      hasLiveVideo = false,
+      isFavorite = false,
+      isVideo = false,
+      duration = null,
+      stackCount = 0,
+      stackKind = null,
+      stackExpanded = false,
+      isPlaceholder = true;
 
   /// The photo's stable identifier, unique across every source, and what
   /// selection sets and callbacks are matched on.
@@ -69,6 +85,10 @@ class PhotoItem {
   /// every frame its own tile, rather than the one tile the stack folds into.
   final bool stackExpanded;
 
+  /// Whether this item is a slot for a photo not loaded yet, made by
+  /// [PhotoItem.placeholder].
+  final bool isPlaceholder;
+
   /// Whether this item stands for a stack, open or folded.
   bool get isStack => stackCount > 1 && stackKind != null;
 
@@ -85,7 +105,8 @@ class PhotoItem {
           other.duration == duration &&
           other.stackCount == stackCount &&
           other.stackKind == stackKind &&
-          other.stackExpanded == stackExpanded;
+          other.stackExpanded == stackExpanded &&
+          other.isPlaceholder == isPlaceholder;
 
   @override
   int get hashCode => Object.hash(
@@ -99,5 +120,6 @@ class PhotoItem {
     stackCount,
     stackKind,
     stackExpanded,
+    isPlaceholder,
   );
 }

@@ -21,8 +21,11 @@ import 'photo_years_view/photo_year_tile.dart';
 /// [isLoading] with no months shows a spinner, then [error], then
 /// [emptyState] when there are no photos.
 ///
+/// [onYearShown] is called after a frame with each year whose tile it
+/// built, for a caller whose months are not all loaded to fetch a cover.
+///
 /// Key prefixes: `photo_years_view` on the grid, `photo_year_<year>` on each
-/// tile.
+/// tile (or `photo_year_<year>_<n>` if a year repeats).
 ///
 /// ```dart
 /// CustomScrollView(
@@ -32,12 +35,12 @@ import 'photo_years_view/photo_year_tile.dart';
 ///       crossAxisCount: 3,
 ///       emptyState: const Text('No photos yet'),
 ///       thumbnailBuilder: (context, photo) => Image.network(urlFor(photo)),
-///       onYearTap: (year) => controller.zoomToMonths(year),
+///       onYearTap: (year, startIndex) => controller.zoomToMonths(year),
 ///     ),
 ///   ],
 /// );
 /// ```
-class PhotoYearsView extends StatelessWidget {
+class PhotoYearsView extends StatefulWidget {
   /// Creates the years of [months].
   const PhotoYearsView({
     required this.months,
@@ -45,6 +48,7 @@ class PhotoYearsView extends StatelessWidget {
     required this.emptyState,
     required this.thumbnailBuilder,
     required this.onYearTap,
+    this.onYearShown,
     this.isLoading = false,
     this.error,
     super.key,
@@ -63,8 +67,13 @@ class PhotoYearsView extends StatelessWidget {
   /// Builds a year's cover inside its tile.
   final Widget Function(BuildContext context, PhotoItem item) thumbnailBuilder;
 
-  /// Called with the year whose tile was tapped.
-  final ValueChanged<int> onYearTap;
+  /// Called with the year whose tile was tapped and the timeline photo index
+  /// where that year's run begins.
+  final void Function(int year, int startIndex) onYearTap;
+
+  /// Called after a frame with each year whose tile it built. Null asks for
+  /// nothing.
+  final ValueChanged<int>? onYearShown;
 
   /// Whether the first load is in flight. Shows a spinner only while there
   /// are no months, so a refresh keeps the years on screen.
@@ -74,10 +83,50 @@ class PhotoYearsView extends StatelessWidget {
   final String? error;
 
   @override
+  State<PhotoYearsView> createState() => _PhotoYearsViewState();
+}
+
+class _PhotoYearsViewState extends State<PhotoYearsView> {
+  final Set<int> _pendingShown = {};
+
+  void _yearBuilt(int year) {
+    if (widget.onYearShown == null) return;
+    if (_pendingShown.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final shown = [..._pendingShown];
+        _pendingShown.clear();
+        if (!mounted) return;
+        final onYearShown = widget.onYearShown;
+        if (onYearShown == null) return;
+        shown.forEach(onYearShown);
+      });
+    }
+    _pendingShown.add(year);
+  }
+
+  @override
+  void dispose() {
+    _pendingShown.clear();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final years = <({int year, int count, PhotoItem? cover})>[];
-    for (final month in months) {
+    final years =
+        <
+          ({
+            int year,
+            int count,
+            PhotoItem? cover,
+            int startIndex,
+            int occurrence,
+          })
+        >[];
+    final seenYears = <int, int>{};
+    var offset = 0;
+    for (final month in widget.months) {
       if (month.count == 0) continue;
+      final monthStart = month.startIndex ?? offset;
       final cover = month.photos.firstOrNull;
       final last = years.lastOrNull;
       if (last != null && last.year == month.year) {
@@ -85,16 +134,30 @@ class PhotoYearsView extends StatelessWidget {
           year: last.year,
           count: last.count + month.count,
           cover: last.cover ?? cover,
+          startIndex: last.startIndex,
+          occurrence: last.occurrence,
         );
       } else {
-        years.add((year: month.year, count: month.count, cover: cover));
+        final occurrence = seenYears.update(
+          month.year,
+          (n) => n + 1,
+          ifAbsent: () => 0,
+        );
+        years.add((
+          year: month.year,
+          count: month.count,
+          cover: cover,
+          startIndex: monthStart,
+          occurrence: occurrence,
+        ));
       }
+      offset = monthStart + month.count;
     }
     final status = PhotoTimelineStatusSliver.of(
       isEmpty: years.isEmpty,
-      isLoading: isLoading,
-      error: error,
-      emptyState: emptyState,
+      isLoading: widget.isLoading,
+      error: widget.error,
+      emptyState: widget.emptyState,
     );
     if (status != null) return status;
 
@@ -104,19 +167,24 @@ class PhotoYearsView extends StatelessWidget {
       sliver: SliverGrid(
         key: const ValueKey('photo_years_view'),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: crossAxisCount,
+          crossAxisCount: widget.crossAxisCount,
           crossAxisSpacing: gap,
           mainAxisSpacing: gap,
         ),
         delegate: SliverChildBuilderDelegate((context, i) {
-          final (:year, :count, :cover) = years[i];
+          final (:year, :count, :cover, :startIndex, :occurrence) = years[i];
+          _yearBuilt(year);
           return PhotoYearTile(
-            key: ValueKey('photo_year_$year'),
+            key: ValueKey(
+              occurrence == 0
+                  ? 'photo_year_$year'
+                  : 'photo_year_${year}_$occurrence',
+            ),
             year: year,
             count: count,
             cover: cover,
-            thumbnailBuilder: thumbnailBuilder,
-            onTap: () => onYearTap(year),
+            thumbnailBuilder: widget.thumbnailBuilder,
+            onTap: () => widget.onYearTap(year, startIndex),
           );
         }, childCount: years.length),
       ),

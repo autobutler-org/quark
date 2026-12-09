@@ -111,4 +111,183 @@ void main() {
     expect(find.text('No photos yet'), findsOne);
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports('jumps to a year whose rows were never built, and asks '
+      'for each month it builds (#4494)', (tester, size) async {
+    // Ten years of months, newest first, none of them loaded.
+    final timeline = [
+      for (var year = 2025; year > 2015; year--)
+        for (var month = 12; month >= 1; month--)
+          PhotoTimelineMonth(year: year, month: month, count: 30),
+    ];
+    final key = GlobalKey<PhotoMonthsViewState>();
+    final shown = <String>[];
+    await pumpAt(
+      tester,
+      CustomScrollView(
+        slivers: [
+          const SliverToBoxAdapter(child: SizedBox(height: 80)),
+          PhotoMonthsView(
+            key: key,
+            months: timeline,
+            crossAxisCount: 6,
+            emptyState: const SizedBox(),
+            thumbnailBuilder: (context, item) => const SizedBox(),
+            onMonthTap: (_) {},
+            onMonthShown: (month) => shown.add(month.id),
+          ),
+        ],
+      ),
+      size: size,
+    );
+    await tester.pump();
+    expect(shown, contains('2025-12'));
+    expect(shown, isNot(contains('2017-12')));
+    expect(find.byKey(const ValueKey('photo_month_2017-12')), findsNothing);
+
+    key.currentState!.jumpToMonth(year: 2017);
+    await tester.pump();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final row = find.byKey(const ValueKey('photo_month_2017-12'));
+    expect(row, findsOne);
+    expect(tester.getTopLeft(row).dy, closeTo(0, 0.5));
+    expect(shown, contains('2017-12'));
+
+    key.currentState!.jumpToMonth(year: 2017, month: 6);
+    await tester.pump();
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('photo_month_2017-06'))).dy,
+      closeTo(0, 0.5),
+    );
+  });
+
+  testWidgets('disambiguates keys when a month repeats (#4564)', (
+    tester,
+  ) async {
+    final repeated = [
+      PhotoTimelineMonth(
+        year: 2025,
+        month: 3,
+        count: 10,
+        photos: [photo('q0')],
+      ),
+      PhotoTimelineMonth(
+        year: 2024,
+        month: 12,
+        count: 5,
+        photos: [photo('q1')],
+      ),
+      PhotoTimelineMonth(year: 2025, month: 3, count: 4, photos: [photo('m0')]),
+    ];
+    final taps = <PhotoTimelineMonth>[];
+    await pumpAt(tester, view(timeline: repeated, taps: taps));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('photo_month_2025-03')), findsOne);
+    expect(find.byKey(const ValueKey('photo_month_2025-03_1')), findsOne);
+
+    await tester.tap(find.byKey(const ValueKey('photo_month_2025-03_1')));
+    expect(taps, [repeated[2]]);
+  });
+
+  testWidgets('jumpToMonth is a no-op while showing an error (#4564)', (
+    tester,
+  ) async {
+    final key = GlobalKey<PhotoMonthsViewState>();
+    await pumpAt(
+      tester,
+      CustomScrollView(
+        slivers: [
+          PhotoMonthsView(
+            key: key,
+            months: [march, february],
+            crossAxisCount: 6,
+            error: 'Could not load album.',
+            emptyState: const SizedBox(),
+            thumbnailBuilder: (context, item) => const SizedBox(),
+            onMonthTap: (_) {},
+          ),
+        ],
+      ),
+    );
+    expect(find.text('Could not load album.'), findsOne);
+    key.currentState!.jumpToMonth(year: 2025, month: 2);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('jumpToMonth with startIndex jumps to repeated section (#4564)', (
+    tester,
+  ) async {
+    // Enough months that the repeated 2025-03 section starts off-screen.
+    final timeline = [
+      for (var m = 12; m >= 1; m--)
+        PhotoTimelineMonth(year: 2025, month: m, count: 10),
+      for (var m = 12; m >= 1; m--)
+        PhotoTimelineMonth(year: 2024, month: m, count: 10),
+      const PhotoTimelineMonth(year: 2025, month: 12, count: 5),
+    ];
+    final key = GlobalKey<PhotoMonthsViewState>();
+    await pumpAt(
+      tester,
+      CustomScrollView(
+        slivers: [
+          PhotoMonthsView(
+            key: key,
+            months: timeline,
+            crossAxisCount: 6,
+            emptyState: const SizedBox(),
+            thumbnailBuilder: (context, item) => const SizedBox(),
+            onMonthTap: (_) {},
+          ),
+        ],
+      ),
+    );
+    expect(find.byKey(const ValueKey('photo_month_2025-12_1')), findsNothing);
+
+    // 24 months * 10 = 240; the repeated 2025-12 starts at photo index 240.
+    key.currentState!.jumpToMonth(year: 2025, startIndex: 240);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('photo_month_2025-12_1')), findsOne);
+  });
+
+  testWidgets('does not call onMonthShown after unmount (#4564)', (
+    tester,
+  ) async {
+    final shown = <PhotoTimelineMonth>[];
+    final show = ValueNotifier<bool>(true);
+    addTearDown(show.dispose);
+    // Schedule an earlier post-frame callback that synchronously unmounts
+    // PhotoMonthsView before its own post-frame callback runs.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      show.value = false;
+      tester.binding.buildOwner!.buildScope(tester.binding.rootElement!);
+      tester.binding.buildOwner!.finalizeTree();
+    });
+    await pumpAt(
+      tester,
+      ValueListenableBuilder<bool>(
+        valueListenable: show,
+        builder: (context, visible, _) {
+          if (!visible) return const SizedBox();
+          return CustomScrollView(
+            slivers: [
+              PhotoMonthsView(
+                months: [march, february],
+                crossAxisCount: 6,
+                emptyState: const SizedBox(),
+                thumbnailBuilder: (context, item) => const SizedBox(),
+                onMonthTap: (_) {},
+                onMonthShown: shown.add,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    await tester.pump();
+    expect(shown, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 }

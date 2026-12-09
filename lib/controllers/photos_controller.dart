@@ -16,6 +16,7 @@ import 'package:quark/models/montage_photo.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/models/save_to_phone.dart';
 import 'package:quark/controllers/slideshow_controller.dart';
@@ -155,6 +156,12 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         })
         getRecentPhotos =
         PhotosController.recentPhotos,
+    Future<PhotoTimelineResponse> Function({
+          PhotoSortField sort,
+          PhotoSortOrder order,
+        })
+        getPhotoTimeline =
+        FilesService.getPhotoTimeline,
     Future<List<AssetEntity>> Function() loadDeviceAssets =
         PhotosController.deviceAssets,
     String? Function() activeHost = PhotosController._appActiveHost,
@@ -298,6 +305,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     bool isWeb = kIsWeb,
   }) : _getPhotos = getPhotos,
        _getRecentPhotos = getRecentPhotos,
+       _getPhotoTimeline = getPhotoTimeline,
        _loadDeviceAssets = loadDeviceAssets,
        _activeHost = activeHost,
        _listFavoriteKeys = listFavoriteKeys,
@@ -350,9 +358,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _favoriteKeys.addAll(_listCache.favoriteKeys ?? const {});
     final cached = _listCache.photos(sort: _sortField, order: _sortOrder);
     if (cached == null) return;
-    _quark = cached.photos.map(_Photo.fromWire).toList(growable: false);
+    _slotQuark(cached.total, [(offset: 0, photos: cached.photos)]);
     _quarkSort = (_sortField, _sortOrder);
-    _quarkTotal = cached.total;
     _pendingDates = cached.pendingDates;
     _quarkLoaded = true;
   }
@@ -382,6 +389,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           order: order,
           q: q,
         ),
+    getPhotoTimeline: DemoPhotosService.getPhotoTimeline,
     activeHost: DemoPhotosService.activeHost,
     listFavoriteKeys: DemoPhotosService.listFavoriteKeys,
     toggleFavorite: DemoPhotosService.toggleFavorite,
@@ -462,6 +470,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     String? q,
   })
   _getRecentPhotos;
+  final Future<PhotoTimelineResponse> Function({
+    PhotoSortField sort,
+    PhotoSortOrder order,
+  })
+  _getPhotoTimeline;
   final Future<List<AssetEntity>> Function() _loadDeviceAssets;
   final String? Function() _activeHost;
   final Future<Set<String>> Function() _listFavoriteKeys;
@@ -575,7 +588,43 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   final AlbumsCache _albumsCache;
   final bool _isWeb;
 
+  /// The Quark's library in [_quarkSort], one slot per photo however many
+  /// pages have loaded (#4494): a slot whose page has not arrived holds a
+  /// [_Photo.placeholder]. Its length is [_quarkTotal] once a listing has
+  /// answered, so the grid lays the whole library out at once, and a jump
+  /// anywhere in it loads only the page it lands on.
   List<_Photo> _quark = const [];
+
+  /// The pages of [_quark] that have loaded, by page number, [pageSize]
+  /// slots each, those on their way, and those that failed since the last
+  /// refresh.
+  final Set<int> _quarkPages = {};
+  final Set<int> _failedQuarkPages = {};
+  final Map<int, Future<void>> _quarkPagesInFlight = {};
+
+  /// Monotonically incremented whenever a sparse page load fills slots in
+  /// [_quark], with the lowest filled slot offset, so [PhotosPage] can
+  /// re-align an anchored scroll target when sections above it expand.
+  int _sparseLoadVersion = 0;
+  int? _lastSparseLoadOffset;
+
+  /// Incremented when a sparse page load fills slots in the library.
+  int get sparseLoadVersion => _sparseLoadVersion;
+
+  /// The starting slot index filled by the most recent sparse page load.
+  int? get lastSparseLoadOffset => _lastSparseLoadOffset;
+
+  /// How many of [_quark]'s photos each month holds, in its order, from the
+  /// Quark (#4494); null until it answers, or when it could not.
+  List<({int year, int month, int count})>? _quarkTimeline;
+
+  /// How far out the grid is zoomed under a date sort (#4173). Only for as
+  /// long as the page lives.
+  PhotoZoomLevel _zoomLevel = PhotoZoomLevel.days;
+
+  /// Whether the timeline scrubber's thumb is being dragged, which holds
+  /// back the pages its passing would ask for until it lets go.
+  bool _scrubbing = false;
 
   /// The sort [_quark] arrived in, which a failed refresh into another sort
   /// must not leave on screen under the new one's name.
@@ -719,41 +768,220 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// terms.
   /// A burst or a RAW+JPEG pair is one tile showing its pick, counted and
   /// badged, unless it is open, unstacked, or stacking is off (#4184).
+  /// A slot of the library whose page has not loaded is a
+  /// [PhotoItem.placeholder], which the grid draws as a plain card and
+  /// reports to [loadTile] (#4494).
   List<PhotoItem> get photos => [
-    for (final (:photo, :members, :expanded) in _tiles())
-      PhotoItem(
-        id: photo.id,
-        name: photo.name,
-        isRemote: photo.isRemote,
-        hasLiveVideo: photo.hasLiveVideo,
-        isFavorite: _favoriteKeys.contains(photo.id),
-        isVideo: photo.isVideo,
-        duration: photo.duration,
-        stackCount: members.length,
-        stackKind: photo.stackKind,
-        stackExpanded: expanded,
-      ),
+    for (final (:photo, :members, :expanded, first: _) in _tiles())
+      if (photo.isPlaceholder)
+        PhotoItem.placeholder(id: photo.id)
+      else
+        PhotoItem(
+          id: photo.id,
+          name: photo.name,
+          isRemote: photo.isRemote,
+          hasLiveVideo: photo.hasLiveVideo,
+          isFavorite: _favoriteKeys.contains(photo.id),
+          isVideo: photo.isVideo,
+          duration: photo.duration,
+          stackCount: members.length,
+          stackKind: photo.stackKind,
+          stackExpanded: expanded,
+        ),
   ];
 
-  /// The month runs [photos] is split into under a date sort, headed by the
-  /// date that sort orders by (#2592), or null under a name sort, where a
-  /// month header would split nothing meaningful (#979). While the Quark is
-  /// still reading capture dates, the library under the taken sort is one
-  /// "Organizing dates…" section instead (#3356).
+  /// The day runs [photos] is split into under a date sort, the Days zoom
+  /// level (#4173), headed by the date that sort orders by (#2592), or null
+  /// under a name sort, where a date header would split nothing meaningful
+  /// (#979). While the Quark is still reading capture dates, the library
+  /// under the taken sort is one "Organizing dates…" section instead
+  /// (#3356).
   /// A section counts tiles, since it splits the grid's list; a folded stack
-  /// falls under its pick's month.
-  List<PhotoGridSection>? get photoSections => switch (_sortField) {
-    PhotoSortField.name => null,
-    PhotoSortField.added => photoMonthSections([
-      for (final tile in _tiles()) tile.photo.date,
-    ]),
-    PhotoSortField.taken when isOrganizingDates => organizingDatesSections(
-      _tiles().length,
-    ),
-    PhotoSortField.taken => photoMonthSections([
-      for (final tile in _tiles()) tile.photo.takenDate ?? tile.photo.date,
-    ]),
-  };
+  /// falls under its pick's day. A run of slots not loaded yet falls under
+  /// the month [timeline] puts it in (#4494).
+  List<PhotoGridSection>? get photoSections {
+    if (_sortField == PhotoSortField.name) return null;
+    final tiles = _tiles();
+    if (isOrganizingDates) return organizingDatesSections(tiles.length);
+    final months = _monthOfIndex();
+    final entries = <PhotoDayEntry>[];
+    for (final (:photo, members: _, expanded: _, :first) in tiles) {
+      if (!photo.isPlaceholder) {
+        entries.add((date: _sortDate(photo), year: null, month: null));
+        continue;
+      }
+      // Without the Quark's months, a slot joins the run before it.
+      final month = months(first);
+      entries.add(
+        month == null
+            ? entries.lastOrNull ?? (date: null, year: null, month: null)
+            : (date: null, year: month.year, month: month.month),
+      );
+    }
+    return photoDaySections(entries);
+  }
+
+  /// The date [_sortField] orders [photo] by: when it was taken under the
+  /// taken sort, where known, and when it was added otherwise.
+  DateTime? _sortDate(_Photo photo) => _sortField == PhotoSortField.taken
+      ? photo.takenDate ?? photo.date
+      : photo.date;
+
+  bool get _timelineAllowed =>
+      _sortField != PhotoSortField.name &&
+      _query.isEmpty &&
+      !isOrganizingDates &&
+      !_showsDeleted;
+
+  /// Whether the grid has zoom levels and a timeline scrubber (#4173): only
+  /// under a date sort (JN-PH-018), not while the Quark is still dating
+  /// photos or a search is narrowing the grid, and not when every visible
+  /// photo is undated (which leaves no months to zoom out to).
+  bool get showsTimeline {
+    if (!_timelineAllowed) return false;
+    final visible = _visible();
+    if (visible.isEmpty) return true;
+    return _visibleMonths(visible).isNotEmpty;
+  }
+
+  /// How far out the grid is zoomed: [PhotoZoomLevel.days] wherever
+  /// [showsTimeline] is off or selection mode is active.
+  PhotoZoomLevel get zoomLevel =>
+      showsTimeline && !_selectionMode ? _zoomLevel : PhotoZoomLevel.days;
+
+  /// Zooms the grid to [level] (#4173). Ignored while selecting photos.
+  void setZoomLevel(PhotoZoomLevel level) {
+    if (_selectionMode || level == _zoomLevel) return;
+    _zoomLevel = level;
+    notifyListeners();
+  }
+
+  /// The months of what the grid shows, in its order, each with how many
+  /// photos it holds and its first loaded ones, for the scrubber and the
+  /// Years and Months zoom levels (#4494). Empty wherever [showsTimeline]
+  /// is off.
+  ///
+  /// The library's months come from the Quark, so they cover pages not
+  /// loaded yet; an album, the device's photos and Favorites are loaded
+  /// whole and counted here. All photos is the library's months followed by
+  /// the device's, the order the grid shows them in.
+  List<PhotoTimelineMonth> get timeline {
+    if (!_timelineAllowed) return const [];
+    final visible = _visible();
+    final months = <PhotoTimelineMonth>[];
+    var start = 0;
+    for (final (:year, :month, :count) in _visibleMonths(visible)) {
+      final end = math.min(start + count, visible.length);
+      months.add(
+        PhotoTimelineMonth(
+          year: year,
+          month: month,
+          count: count,
+          startIndex: start,
+          photos: [
+            for (final photo in visible.sublist(start, end).take(_monthPhotos))
+              if (!photo.isPlaceholder) _itemOf(photo),
+          ],
+        ),
+      );
+      start = end;
+    }
+    return months;
+  }
+
+  /// How many of a month's loaded photos [timeline] carries: a row of the
+  /// Months level at its widest, and a year's cover.
+  static const int _monthPhotos = 16;
+
+  PhotoItem _itemOf(_Photo photo) => PhotoItem(
+    id: photo.id,
+    name: photo.name,
+    isRemote: photo.isRemote,
+    hasLiveVideo: photo.hasLiveVideo,
+    isFavorite: _favoriteKeys.contains(photo.id),
+    isVideo: photo.isVideo,
+    duration: photo.duration,
+  );
+
+  /// The months of [visible], in order: the Quark's own count for the
+  /// library's slots when it has one, and runs of [_sortDate] for anything
+  /// loaded whole.
+  List<({int year, int month, int count})> _visibleMonths(
+    List<_Photo> visible,
+  ) {
+    final quarkMonths = _quarkTimeline;
+    final library =
+        !_showsAlbum &&
+        !_showsRecent &&
+        quarkMonths != null &&
+        (_isWeb ||
+            _category == PhotoCategory.quark ||
+            _category == PhotoCategory.all);
+    final rest = library ? visible.skip(_quark.length) : visible;
+    final months = <({int year, int month, int count})>[
+      ...?(library ? quarkMonths : null),
+    ];
+    final restStart = months.length;
+    for (final photo in rest) {
+      final date = _sortDate(photo)?.toLocal();
+      final last = months.length > restStart ? months.last : null;
+      if (date == null && last != null) {
+        months.last = (
+          year: last.year,
+          month: last.month,
+          count: last.count + 1,
+        );
+      } else if (date == null) {
+        // An undated photo leads; it takes the month of the photos after it.
+        months.add((year: 0, month: 1, count: 1));
+      } else if (last != null &&
+          (last.year == 0 ||
+              (last.year == date.year && last.month == date.month))) {
+        months.last = (
+          year: date.year,
+          month: date.month,
+          count: last.count + 1,
+        );
+      } else {
+        months.add((year: date.year, month: date.month, count: 1));
+      }
+    }
+    return [
+      for (final month in months)
+        if (month.year != 0) month,
+    ];
+  }
+
+  /// Looks up the month the timeline puts the photo at index i of [_visible]
+  /// in, or null past its end.
+  /// The months are counted on the first lookup, so a grid with nothing
+  /// to look up never counts them.
+  ({int year, int month})? Function(int i) _monthOfIndex() {
+    List<({int year, int month, int count})>? counted;
+    final ends = <int>[];
+    return (i) {
+      final months = counted ??= _visibleMonths(_visible());
+      if (ends.isEmpty) {
+        var end = 0;
+        for (final month in months) {
+          ends.add(end += month.count);
+        }
+      }
+      // The first month ending past i, by binary search.
+      var low = 0;
+      var high = ends.length;
+      while (low < high) {
+        final mid = (low + high) ~/ 2;
+        if (ends[mid] > i) {
+          high = mid;
+        } else {
+          low = mid + 1;
+        }
+      }
+      if (low >= months.length) return null;
+      return (year: months[low].year, month: months[low].month);
+    };
+  }
 
   /// Whether the library grid is waiting on the Quark to read capture dates
   /// before it can head photos by when they were taken (#3356).
@@ -916,11 +1144,22 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// The [PhotoItem.id]s in the selection.
   Set<String> get selectedIds => Set.unmodifiable(_selectedIds);
 
+  /// How many tiles in the grid can currently be selected: loaded tiles that
+  /// are not already in [addingToAlbum].
+  int get selectablePhotoCount => _tiles()
+      .where(
+        (tile) =>
+            !tile.photo.isPlaceholder &&
+            !_albumMemberIds.contains(tile.photo.id),
+      )
+      .length;
+
   /// What a slideshow plays (#4179), in the grid's order: the selection
   /// while photos are selected, else every photo the grid shows.
   List<SlideshowPhoto> get slideshowPhotos => [
-    for (final (:photo, members: _, expanded: _) in _tiles())
-      if (!_selectionMode || _selectedIds.contains(photo.id))
+    for (final (:photo, members: _, expanded: _, first: _) in _tiles())
+      if (!photo.isPlaceholder &&
+          (!_selectionMode || _selectedIds.contains(photo.id)))
         SlideshowPhoto(
           id: photo.id,
           name: photo.name,
@@ -928,6 +1167,16 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           serial: photo.serial,
         ),
   ];
+
+  /// Maps a grid tile index [tileIndex] to its index in [slideshowPhotos], or
+  /// 0 when that tile is not in the slideshow (such as an unloaded
+  /// placeholder).
+  int slideshowIndexOfTile(int tileIndex) {
+    final id = _tileAt(tileIndex)?.id;
+    if (id == null) return 0;
+    final index = slideshowPhotos.indexWhere((photo) => photo.id == id);
+    return index < 0 ? 0 : index;
+  }
 
   /// The bytes of one [slideshowPhotos] entry: a Quark preview, or the photo
   /// this device holds when it has no Quark path (#4358).
@@ -1090,6 +1339,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   Future<void> refresh() async {
     final generation = ++_generation;
     _datesTimer?.cancel();
+    // A page asked for under the last generation never lands, so it is
+    // free to be asked for again.
+    _quarkPagesInFlight.clear();
+    _failedQuarkPages.clear();
     final noHost = _activeHost() == null;
     // Read before the requests, so an answer for a Quark, account or sort
     // left mid-request is not kept for the one that replaced it.
@@ -1100,7 +1353,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     final Future<_QuarkPage?> quark = noHost
         ? Future.value()
         : _loadedQuarkPhotos(sort, order);
-    final Future<_QuarkPage?> recent = noHost
+    final Future<_RecentPage?> recent = noHost
         ? Future.value()
         : _loadedRecentPhotos(sort, order);
     final mobile = _isWeb ? Future.value(const <_Photo>[]) : _devicePhotos();
@@ -1149,6 +1402,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       // No host is a different state with its own UI, so nothing left over
       // from the host that was just removed may outlive it.
       _quark = const [];
+      _quarkPages.clear();
+      _failedQuarkPages.clear();
+      _quarkTimeline = null;
       _quarkTotal = 0;
       _pendingDates = 0;
       _folderFilter = false;
@@ -1189,6 +1445,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       _putQuark(page, sort, order, cache: scope == _listCache.scope);
     } else {
       _pendingDates = page.pendingDates;
+      _quarkTimeline = page.months ?? _quarkTimeline;
     }
     if (_pendingDates > 0 && _pendingDates < before) {
       _datesTimer = Timer(_pendingDatesDelay, _relistForDates);
@@ -1198,7 +1455,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
 
   /// Shows [page] as the Quark photos in [sort] and [order], and, when it
   /// arrived without an error and [cache] says the Quark and account are
-  /// still the ones asked, leaves it for the next visit (#1778).
+  /// still the ones asked, leaves its first page and on for the next visit
+  /// (#1778).
   void _putQuark(
     _QuarkPage page,
     PhotoSortField sort,
@@ -1206,16 +1464,20 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     required bool cache,
   }) {
     final error = page.error;
-    _quark = page.photos.map(_Photo.fromWire).toList(growable: false);
+    _slotQuark(page.total, page.runs);
+    // A failed listing keeps the months of the photos it keeps.
+    if (error == null || _quarkSort != (sort, order)) {
+      _quarkTimeline = page.months;
+    }
     _quarkSort = (sort, order);
-    _quarkTotal = page.total;
     _pendingDates = page.pendingDates;
     _folderFilter = page.folderFilter;
     _quarkLoaded = true;
     _quarkUnreachable = error != null && isQuarkUnreachableError(error);
-    if (error == null && cache) {
+    final first = page.runs.firstOrNull;
+    if (error == null && cache && first != null && first.offset == 0) {
       _listCache.putPhotos(
-        page.photos,
+        first.photos,
         total: page.total,
         sort: sort,
         order: order,
@@ -1227,7 +1489,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// Shows [page] as Recently added in [sort] and [order]. Photos already
   /// showing in that order stay when the Quark could not be asked, the way
   /// the library's do; null, for no host, clears it.
-  void _putRecent(_QuarkPage? page, PhotoSortField sort, PhotoSortOrder order) {
+  void _putRecent(
+    _RecentPage? page,
+    PhotoSortField sort,
+    PhotoSortOrder order,
+  ) {
     if (page == null) {
       _recent = const [];
       _recentSort = null;
@@ -1247,12 +1513,43 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _recentLoaded = error == null;
   }
 
+  /// Lays the library out as [total] slots, filled from [runs] and a
+  /// placeholder everywhere else, and records which pages that loaded.
+  void _slotQuark(
+    int total,
+    List<({int offset, List<wire.PhotoItem> photos})> runs,
+  ) {
+    final slots = List<_Photo>.generate(total, _Photo.placeholder);
+    _quarkPages.clear();
+    _failedQuarkPages.clear();
+    for (final (:offset, :photos) in runs) {
+      _fillQuark(slots, offset, photos);
+    }
+    _quark = slots;
+    _quarkTotal = total;
+  }
+
+  /// Puts [photos] in [slots] from [offset] on, as far as the slots go, and
+  /// records each page they fill as loaded. Returns whether any slot was
+  /// written.
+  bool _fillQuark(List<_Photo> slots, int offset, List<wire.PhotoItem> photos) {
+    final end = math.min(offset + photos.length, slots.length);
+    for (var i = offset; i < end; i++) {
+      slots[i] = _Photo.fromWire(photos[i - offset]);
+    }
+    for (var page = offset ~/ pageSize; page * pageSize < end; page++) {
+      _quarkPages.add(page);
+    }
+    return end > offset;
+  }
+
   /// Fetches the next page of Quark photos, if there is one and none is
   /// already in flight.
   ///
-  /// A search pages the same way, passing the query, and stops once the
-  /// loaded matches reach the match count (#3523). Album items are already
-  /// on hand, so an open album does not page.
+  /// Only a search (passing the query, stopping once the loaded matches reach
+  /// the match count, #3523) and Recently added page this way. The library
+  /// lays out every slot and loads the pages the grid shows (#4494), and
+  /// album items are already on hand, so neither pages.
   Future<void> loadMoreQuarkPhotos() async {
     if (_showsAlbum || _showsDeleted || _isLoadingMore || _noHostSelected) {
       return;
@@ -1262,11 +1559,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     if (_query.isNotEmpty && matched == null) return;
     if (matched == null) {
       if (recent) return _loadMoreRecent();
-      if (!_quarkLoaded) return;
+      return;
     }
-    final loaded = matched?.photos.length ?? _quark.length;
-    final total = matched?.total ?? _quarkTotal;
-    if (loaded >= total) return;
+    final loaded = matched.photos.length;
+    if (loaded >= matched.total) return;
     final generation = _generation;
     final request = _searchRequest;
     final query = _query;
@@ -1274,7 +1570,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _isLoadingMore = true;
     notifyListeners();
     try {
-      final response = matched != null && recent
+      final response = recent
           ? await _getRecentPhotos(
               offset: loaded,
               limit: pageSize,
@@ -1287,33 +1583,27 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
               limit: pageSize,
               sort: _sortField,
               order: _sortOrder,
-              q: matched != null ? query : null,
+              q: query,
             );
       if (generation != _generation || isDisposed) return;
       final page = response.photos.map(_Photo.fromWire);
-      if (matched != null) {
-        if (request != _searchRequest ||
-            _query != query ||
-            _showsRecent != recent) {
-          return;
-        }
-        final current = _searchResults;
-        if (current == null ||
-            current.query != query ||
-            current.recent != recent) {
-          return;
-        }
-        _searchResults = (
-          query: query,
-          recent: recent,
-          photos: [...current.photos, ...page],
-          total: response.total,
-        );
-      } else {
-        _quark = [..._quark, ...page];
-        _quarkTotal = response.total;
-        _pendingDates = response.pendingDates;
+      if (request != _searchRequest ||
+          _query != query ||
+          _showsRecent != recent) {
+        return;
       }
+      final current = _searchResults;
+      if (current == null ||
+          current.query != query ||
+          current.recent != recent) {
+        return;
+      }
+      _searchResults = (
+        query: query,
+        recent: recent,
+        photos: [...current.photos, ...page],
+        total: response.total,
+      );
     } catch (e) {
       debugPrint('[photos_controller.dart] Error loading more photos: $e');
     } finally {
@@ -1323,7 +1613,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   }
 
   /// Fetches the next page of Recently added, the way [loadMoreQuarkPhotos]
-  /// does the library's.
+  /// does for a search.
   Future<void> _loadMoreRecent() async {
     if (!_recentLoaded || _recent.length >= _recentTotal) return;
     final generation = _generation;
@@ -1350,61 +1640,236 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Lists as many Quark photos in [sort] and [order] as the grid holds in
-  /// them now, the first page when it holds none, at most [maxListing] per
-  /// request.
+  /// Fetches the page of the library holding the grid's tile at [index]
+  /// when that tile is a slot not loaded yet (#4494). The grid calls this
+  /// for each placeholder it builds, so scrolling or jumping anywhere loads
+  /// what comes into view and nothing in between. While the scrubber is
+  /// dragged it waits for the thumb to be let go.
+  void loadTile(int index) {
+    if (isDisposed) return;
+    final photo = _tileAt(index);
+    if (photo != null) _loadSlot(photo);
+  }
+
+  /// Fetches the page holding [photo]'s slot when it is a placeholder.
+  Future<void> _loadSlot(_Photo photo) async {
+    final slot = photo.slot;
+    if (slot == null || _scrubbing) return;
+    await _loadQuarkPage(slot ~/ pageSize);
+  }
+
+  /// Fetches the first photos of [month] of [timeline], for a row of the
+  /// Months level, when they have not loaded.
+  void loadMonth(PhotoTimelineMonth month) {
+    if (isDisposed) return;
+    final start = month.startIndex;
+    if (start != null) {
+      final visible = _visible();
+      final shown = month.count < _monthPhotos ? month.count : _monthPhotos;
+      final last = math.min(start + shown, visible.length) - 1;
+      for (final i in [start, last]) {
+        if (i >= 0 && i < visible.length) _loadSlot(visible[i]);
+      }
+      return;
+    }
+    _loadMonthsWhere((m) => m.year == month.year && m.month == month.month);
+  }
+
+  /// Fetches the first photos of [year], for its cover in the Years level,
+  /// when none have loaded.
+  void loadYear(int year) {
+    if (isDisposed) return;
+    _loadMonthsWhere((m) => m.year == year);
+  }
+
+  /// Fetches the page holding the first photo of the first month [test]
+  /// picks, and the next one when that month runs on into it.
+  void _loadMonthsWhere(
+    bool Function(({int year, int month, int count})) test,
+  ) {
+    final visible = _visible();
+    var start = 0;
+    for (final month in _visibleMonths(visible)) {
+      if (test(month)) {
+        final shown = month.count < _monthPhotos ? month.count : _monthPhotos;
+        final last = math.min(start + shown, visible.length) - 1;
+        for (final i in [start, last]) {
+          if (i >= 0 && i < visible.length) _loadSlot(visible[i]);
+        }
+        return;
+      }
+      start += month.count;
+    }
+  }
+
+  /// Fetches page [page] of the library into its slots, unless it has loaded,
+  /// failed since the last refresh, or is on its way.
+  Future<void> _loadQuarkPage(int page) async {
+    if (isDisposed ||
+        _quarkPages.contains(page) ||
+        _failedQuarkPages.contains(page)) {
+      return;
+    }
+    return _quarkPagesInFlight[page] ??= _fetchQuarkPage(page);
+  }
+
+  Future<void> _fetchQuarkPage(int page) async {
+    final generation = _generation;
+    final sort = _sortField;
+    final order = _sortOrder;
+    var mutated = false;
+    var totalChanged = false;
+    try {
+      final response = await _getPhotos(
+        offset: page * pageSize,
+        limit: pageSize,
+        sort: sort,
+        order: order,
+      );
+      if (generation != _generation || isDisposed) return;
+      if (_quarkSort != (sort, order)) return;
+      _quarkPages.add(page);
+      totalChanged = response.total != _quarkTotal;
+      final offset = page * pageSize;
+      final slots = [..._quark];
+      if (_fillQuark(slots, offset, response.photos)) {
+        _quark = slots;
+        _sparseLoadVersion++;
+        _lastSparseLoadOffset = offset;
+        mutated = true;
+      }
+      if (response.pendingDates != _pendingDates) {
+        _pendingDates = response.pendingDates;
+        mutated = true;
+      }
+    } catch (e) {
+      debugPrint('[photos_controller.dart] Error loading page $page: $e');
+      if (generation == _generation && !isDisposed) {
+        _failedQuarkPages.add(page);
+      }
+    } finally {
+      if (generation == _generation) _quarkPagesInFlight.remove(page);
+      if (mutated && generation == _generation && !isDisposed) {
+        notifyListeners();
+      }
+    }
+    if (totalChanged && generation == _generation && !isDisposed) {
+      unawaited(refresh());
+    }
+  }
+
+  /// The thumb of the timeline scrubber is being dragged: the pages the grid
+  /// passes on its way are not worth fetching.
+  void beginScrub() => _scrubbing = true;
+
+  /// The thumb was let go: the grid rebuilds, and the slots it lands on ask
+  /// for their pages.
+  void endScrub() {
+    _scrubbing = false;
+    notifyListeners();
+  }
+
+  /// Where the photo at [index] of [timeline]'s count sits in the grid: the
+  /// index of the tile showing it, or of the stack it is folded into.
+  int tileOfPhoto(int index) {
+    final tiles = _tiles();
+    var low = 0;
+    var high = tiles.length - 1;
+    while (low < high) {
+      final mid = (low + high + 1) ~/ 2;
+      if (tiles[mid].first <= index) {
+        low = mid;
+      } else {
+        high = mid - 1;
+      }
+    }
+    return math.max(0, low);
+  }
+
+  /// The month [timeline] puts the photo at [index] of its count in, or
+  /// null past its end, for zooming out to where the grid is.
+  ({int year, int month})? monthOfPhoto(int index) => _monthOfIndex()(index);
+
+  /// Where the first photo of [month] in [year], or of [year] with no
+  /// month, sits in [timeline]'s count, or null when it holds none. Pass
+  /// [occurrence] when a month or year repeats (such as under All photos).
+  int? firstPhotoOf({required int year, int? month, int occurrence = 0}) {
+    var start = 0;
+    var seen = 0;
+    int? prevYear;
+    for (final m in _visibleMonths(_visible())) {
+      final matches = month != null
+          ? (m.year == year && m.month == month)
+          : (m.year == year && prevYear != year);
+      if (matches) {
+        if (seen == occurrence) return start;
+        seen++;
+      }
+      prevYear = m.year;
+      start += m.count;
+    }
+    return null;
+  }
+
+  /// Which photo of [timeline]'s count the grid's tile at [index] shows
+  /// first, for the scrubber to place its thumb by.
+  int photoOfTile(int index) {
+    final tiles = _tiles();
+    if (tiles.isEmpty) return 0;
+    return tiles[index.clamp(0, tiles.length - 1)].first;
+  }
+
+  /// Fetches page by page, in [sort] and [order], the stretches of the
+  /// library the grid has loaded in them now, or only the first page when it
+  /// holds none, at most [maxListing] photos per request, and under a date
+  /// sort the Quark's count of it per month, when it did not all arrive.
+  /// Keeping what was loaded means scrolling back never asks for it again
+  /// (#3365).
   Future<_QuarkPage> _loadedQuarkPhotos(
     PhotoSortField sort,
     PhotoSortOrder order,
-  ) => _listPages(
-    want: _quarkSort == (sort, order)
-        ? math.max(pageSize, _quark.length)
-        : pageSize,
-    fetch: (offset, limit) =>
-        _getPhotos(offset: offset, limit: limit, sort: sort, order: order),
-  );
-
-  /// Lists Recently added the way [_loadedQuarkPhotos] lists the library: as
-  /// many as it holds in [sort] and [order] now, the first page otherwise.
-  Future<_QuarkPage> _loadedRecentPhotos(
-    PhotoSortField sort,
-    PhotoSortOrder order,
-  ) => _listPages(
-    want: _recentSort == (sort, order)
-        ? math.max(pageSize, _recent.length)
-        : pageSize,
-    fetch: (offset, limit) => _getRecentPhotos(
-      offset: offset,
-      limit: limit,
-      sort: sort,
-      order: order,
-    ),
-  );
-
-  /// Asks [fetch] for pages until it has [want] photos or the Quark has no
-  /// more, at most [maxListing] per request. A failure comes back as the
-  /// page's error rather than thrown.
-  Future<_QuarkPage> _listPages({
-    required int want,
-    required Future<wire.PaginatedPhotosResponse> Function(
-      int offset,
-      int limit,
-    )
-    fetch,
-  }) async {
-    final photos = <wire.PhotoItem>[];
+  ) async {
+    final pages = _quarkSort == (sort, order) ? {..._quarkPages, 0} : {0};
+    Future<PhotoTimelineResponse?> askTimeline() => sort == PhotoSortField.name
+        ? Future.value()
+        : _getPhotoTimeline(sort: sort, order: order).then(
+            (months) => months,
+            onError: (Object e) {
+              debugPrint('[photos_controller.dart] Error loading timeline: $e');
+              return null;
+            },
+          );
+    // The months are only asked for a library the grid cannot hold whole:
+    // beside the listing when the last one was that big, after it otherwise.
+    // One that arrives whole is counted from its own dates.
+    final early = _quarkTotal > pageSize ? askTimeline() : null;
+    final runs = <({int offset, List<wire.PhotoItem> photos})>[];
     try {
-      wire.PaginatedPhotosResponse response;
-      do {
-        response = await fetch(
-          photos.length,
-          math.min(maxListing, want - photos.length),
-        );
-        photos.addAll(response.photos);
-      } while (response.photos.isNotEmpty &&
-          photos.length < math.min(want, response.total));
+      wire.PaginatedPhotosResponse? response;
+      for (final (:first, :last) in _pageRuns(pages)) {
+        final photos = <wire.PhotoItem>[];
+        final offset = first * pageSize;
+        final want = (last + 1) * pageSize - offset;
+        do {
+          response = await _getPhotos(
+            offset: offset + photos.length,
+            limit: math.min(maxListing, want - photos.length),
+            sort: sort,
+            order: order,
+          );
+          photos.addAll(response.photos);
+        } while (response.photos.isNotEmpty &&
+            photos.length < math.min(want, response.total - offset));
+        runs.add((offset: offset, photos: photos));
+        if (offset + photos.length >= response.total) break;
+      }
+      final loaded = runs.fold(0, (n, run) => n + run.photos.length);
+      final months = loaded < response!.total
+          ? await (early ?? askTimeline())
+          : null;
       return (
-        photos: photos,
+        runs: runs,
+        months: months?.months,
         total: response.total,
         pendingDates: response.pendingDates,
         folderFilter: response.folderFilter,
@@ -1413,13 +1878,59 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     } catch (e) {
       debugPrint('[photos_controller.dart] Error loading photos: $e');
       return (
-        photos: const <wire.PhotoItem>[],
+        runs: const <({int offset, List<wire.PhotoItem> photos})>[],
+        months: null,
         total: 0,
         pendingDates: 0,
         folderFilter: false,
         error: e,
       );
     }
+  }
+
+  /// Lists Recently added: as many as it holds in [sort] and [order] now,
+  /// the first page otherwise, at most [maxListing] per request. A failure
+  /// comes back as the page's error rather than thrown.
+  Future<_RecentPage> _loadedRecentPhotos(
+    PhotoSortField sort,
+    PhotoSortOrder order,
+  ) async {
+    final want = _recentSort == (sort, order)
+        ? math.max(pageSize, _recent.length)
+        : pageSize;
+    final photos = <wire.PhotoItem>[];
+    try {
+      wire.PaginatedPhotosResponse response;
+      do {
+        response = await _getRecentPhotos(
+          offset: photos.length,
+          limit: math.min(maxListing, want - photos.length),
+          sort: sort,
+          order: order,
+        );
+        photos.addAll(response.photos);
+      } while (response.photos.isNotEmpty &&
+          photos.length < math.min(want, response.total));
+      return (photos: photos, total: response.total, error: null);
+    } catch (e) {
+      debugPrint('[photos_controller.dart] Error loading recent photos: $e');
+      return (photos: const <wire.PhotoItem>[], total: 0, error: e);
+    }
+  }
+
+  /// [pages] as runs of consecutive page numbers, in order.
+  static List<({int first, int last})> _pageRuns(Set<int> pages) {
+    final sorted = pages.toList()..sort();
+    final runs = <({int first, int last})>[];
+    for (final page in sorted) {
+      final last = runs.lastOrNull;
+      if (last != null && last.last + 1 == page) {
+        runs.last = (first: last.first, last: page);
+      } else {
+        runs.add((first: page, last: page));
+      }
+    }
+    return runs;
   }
 
   Future<List<_Photo>> _devicePhotos() async {
@@ -1498,7 +2009,38 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// A stack the user unstacked, or every stack with stacking off, is its
   /// photos. The Quark sends a stack's photos together, so a run is the whole
   /// stack once its pages have loaded.
+  ///
+  /// The scrubber asks on every frame of a scroll, so the tiles are kept
+  /// until the controller next notifies, and while the lists they come from
+  /// are the same lists.
   List<_Tile> _tiles() {
+    final key = (
+      _quark,
+      _recent,
+      _mobile,
+      _albumItems,
+      _searchResults,
+      _category,
+      _query,
+      _showsAlbum,
+      _showsRecent,
+    );
+    final cached = _tileCache;
+    if (cached != null && cached.key == key) return cached.tiles;
+    final tiles = _buildTiles();
+    _tileCache = (key: key, tiles: tiles);
+    return tiles;
+  }
+
+  ({Object key, List<_Tile> tiles})? _tileCache;
+
+  @override
+  void notifyListeners() {
+    _tileCache = null;
+    super.notifyListeners();
+  }
+
+  List<_Tile> _buildTiles() {
     final photos = _visible();
     final unstacked = AppSettings.instance.unstackedPhotoStacks.value;
     final tiles = <_Tile>[];
@@ -1510,13 +2052,20 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           end++;
         }
       }
+      final first = start;
       final run = photos.sublist(start, end);
       start = end;
       if (run.length < 2) {
-        tiles.add((photo: run.single, members: const [], expanded: false));
+        tiles.add((
+          photo: run.single,
+          members: const [],
+          expanded: false,
+          first: first,
+        ));
       } else if (_expandedStacks.contains(stackId)) {
         tiles.addAll([
-          for (final photo in run) (photo: photo, members: run, expanded: true),
+          for (final (i, photo) in run.indexed)
+            (photo: photo, members: run, expanded: true, first: first + i),
         ]);
       } else {
         final pick = AppSettings.instance.photoStackPicks.value[stackId];
@@ -1524,6 +2073,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           photo: run.firstWhere((p) => p.id == pick, orElse: () => run.first),
           members: run,
           expanded: false,
+          first: first,
         ));
       }
     }
@@ -1813,6 +2363,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       _smartAlbum = null;
     }
     _selectionMode = true;
+    _zoomLevel = PhotoZoomLevel.days;
     _addingToAlbum = addingTo;
     _albumMemberIds = {...?showing?.map((photo) => photo.id)};
     _selectedIds.clear();
@@ -1856,7 +2407,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// Adds [id] to the selection, or takes it out. A photo the album being
   /// added to already holds stays out.
   void toggleSelection(String id) {
-    if (_albumMemberIds.contains(id)) return;
+    if (_albumMemberIds.contains(id) || _Photo.isPlaceholderId(id)) return;
     if (!_selectedIds.remove(id)) _selectedIds.add(id);
     _selectionAnchor = id;
     notifyListeners();
@@ -1867,7 +2418,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   void selectAll() {
     _selectedIds.addAll(
       _tiles()
-          .map((tile) => tile.photo.id)
+          .map((tile) => tile.photo)
+          .where((photo) => !photo.isPlaceholder)
+          .map((photo) => photo.id)
           .where((id) => !_albumMemberIds.contains(id)),
     );
     notifyListeners();
@@ -1897,6 +2450,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _startSelecting();
     final ids = [for (final tile in _tiles()) tile.photo.id];
     final to = ids.indexOf(id);
+    if (_Photo.isPlaceholderId(id)) return;
     final from = _selectionAnchor == null ? -1 : ids.indexOf(_selectionAnchor!);
     if (to < 0) return;
     final (start, end) = from < 0
@@ -1905,7 +2459,12 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         ? (from, to)
         : (to, from);
     _selectedIds.addAll(
-      ids.sublist(start, end + 1).where((id) => !_albumMemberIds.contains(id)),
+      ids
+          .sublist(start, end + 1)
+          .where(
+            (id) =>
+                !_albumMemberIds.contains(id) && !_Photo.isPlaceholderId(id),
+          ),
     );
     _selectionAnchor = id;
     notifyListeners();
@@ -1927,7 +2486,12 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   void updateDragSelection(Iterable<String> ids) {
     final base = _dragBase;
     if (base == null) return;
-    final next = {...base, ...ids.where((id) => !_albumMemberIds.contains(id))};
+    final next = {
+      ...base,
+      ...ids.where(
+        (id) => !_albumMemberIds.contains(id) && !_Photo.isPlaceholderId(id),
+      ),
+    };
     if (next.length == _selectedIds.length && next.containsAll(_selectedIds)) {
       return;
     }
@@ -1946,6 +2510,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   void _startSelecting() {
     if (_selectionMode) return;
     _selectionMode = true;
+    _zoomLevel = PhotoZoomLevel.days;
     _addingToAlbum = null;
     _albumMemberIds = const {};
     _selectedIds.clear();
@@ -3008,7 +3573,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// null when there are no bytes to show. A video has none: it opens in the
   /// video player from [videoAt], so its bytes are never fetched (#3428).
   Future<LoadedPhoto?> openPhotoAt(int index) async {
-    final photo = _tileAt(index);
+    final photo = await _loadedTileAt(index);
     if (photo == null) return null;
     if (photo.isVideo) return null;
     final relPath = photo.relPath;
@@ -3028,7 +3593,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// page can tell a 404 from a dropped request (#1708). A video loads no
   /// bytes: the viewer shows it from [videoAt] instead (#3428).
   Future<LoadedPhoto> loadPhotoAt(int index) async {
-    final photo = _tileAt(index);
+    final photo = await _loadedTileAt(index);
     if (photo == null) return (null, '', null, null);
     final relPath = photo.relPath;
     if (photo.isVideo) return (null, photo.name, relPath, photo.serial);
@@ -3042,10 +3607,22 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// is instant (#1710). Device photos come off disk and are skipped, and so
   /// are videos, which stream rather than download (#3428).
   Future<void> prefetchPhotoAt(int index) async {
-    final photo = _tileAt(index);
+    final photo = await _loadedTileAt(index);
     if (photo == null) return;
     if (photo.relPath == null || photo.isVideo) return;
     await _cachedBytes(photo);
+  }
+
+  /// The photo the grid's tile at [index] shows, its page fetched first when
+  /// it has not loaded, so the viewer can step onto any photo of the library
+  /// (#4494). Null past either end, and when the page would not load.
+  Future<_Photo?> _loadedTileAt(int index) async {
+    final photo = _tileAt(index);
+    final slot = photo?.slot;
+    if (slot == null) return photo;
+    await _loadQuarkPage(slot ~/ pageSize);
+    final loaded = _tileAt(index);
+    return loaded == null || loaded.isPlaceholder ? null : loaded;
   }
 
   Future<Uint8List?> _cachedBytes(_Photo photo) => _bytesCache.fetch(
@@ -3054,9 +3631,17 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   );
 }
 
+/// One refresh of Recently added (#4180), or the [error] that kept it away.
+typedef _RecentPage = ({List<wire.PhotoItem> photos, int total, Object? error});
+
 /// The Quark photos a listing returned, or the [error] that kept them away.
+/// [runs] are the stretches of the library it holds, each from [offset] on;
+/// a slot outside every run is left for its page to load (#4494). [months]
+/// is the Quark's count of the library per month, null when it was not
+/// asked or did not answer.
 typedef _QuarkPage = ({
-  List<wire.PhotoItem> photos,
+  List<({int offset, List<wire.PhotoItem> photos})> runs,
+  List<({int year, int month, int count})>? months,
   int total,
   int pendingDates,
   bool folderFilter,
@@ -3066,7 +3651,15 @@ typedef _QuarkPage = ({
 /// One square of the grid: a photo, or a stack's [members] folded into the
 /// one [photo] its tile shows, or, [expanded], one photo of an open stack
 /// (#4184). [members] is empty for a photo in no stack.
-typedef _Tile = ({_Photo photo, List<_Photo> members, bool expanded});
+/// [first] is where the tile's first photo sits in the grid's photos, stack
+/// members and slots not loaded yet each counted, which is how the timeline
+/// counts them (#4494).
+typedef _Tile = ({
+  _Photo photo,
+  List<_Photo> members,
+  bool expanded,
+  int first,
+});
 
 /// One photo from either source, with what the services need to reach it.
 class _Photo {
@@ -3084,7 +3677,25 @@ class _Photo {
     this.thumbVersion,
     this.stackId,
     this.stackKind,
+    this.slot,
   });
+
+  /// The library's slot [slot], whose page has not loaded yet (#4494).
+  factory _Photo.placeholder(int slot) =>
+      _Photo(id: '$_placeholderPrefix$slot', name: '', slot: slot);
+
+  static const String _placeholderPrefix = 'placeholder#';
+
+  /// Whether [id] names a [_Photo.placeholder]. No photo's id starts this
+  /// way: a Quark photo's starts with its device serial and a colon, and a
+  /// device photo's with `asset:`.
+  static bool isPlaceholderId(String id) => id.startsWith(_placeholderPrefix);
+
+  /// Where a placeholder sits in the library, or null for a photo.
+  final int? slot;
+
+  /// Whether this stands for a photo whose page has not loaded.
+  bool get isPlaceholder => slot != null;
 
   /// A Quark-stored photo from the paginated photos endpoint.
   factory _Photo.fromWire(wire.PhotoItem photo) {

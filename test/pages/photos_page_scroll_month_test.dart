@@ -76,9 +76,14 @@ void main() {
     searchFiles: null,
   );
 
-  /// Every text naming a month, such as "May 2025".
+  /// Every text naming a month or, under the Days level's headers (#4494),
+  /// a day, such as "May 2025" or "Saturday, May 3, 2025".
   Finder monthTexts() => find.byWidgetPredicate(
-    (w) => w is Text && RegExp(r'^[A-Z][a-z]+ \d{4}$').hasMatch(w.data ?? ''),
+    (w) =>
+        w is Text &&
+        RegExp(
+          r'^([A-Z][a-z]+, )?[A-Z][a-z]+ (\d{1,2}, )?\d{4}$',
+        ).hasMatch(w.data ?? ''),
   );
 
   for (final (label, size) in [
@@ -111,7 +116,7 @@ void main() {
       }
 
       final shown = monthTexts();
-      expect(shown, findsWidgets, reason: 'the pinned header names a month');
+      expect(shown, findsWidgets, reason: 'the pinned header names a date');
       for (final element in shown.evaluate()) {
         expect(
           find.ancestor(
