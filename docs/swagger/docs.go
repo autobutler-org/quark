@@ -10608,7 +10608,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "The Quark renders the edit from the photo itself, at full size: each region, a rectangle, an ellipse or a freehand shape in fractions of the upright photo, is blurred or pixelated in order, never weaker than a floor that keeps what it hides unreadable. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.",
+                "description": "The Quark renders the edit from the photo itself, at full size: each region, a rectangle, an ellipse or a freehand shape in fractions of the upright photo, is blurred or pixelated in order, never weaker than a floor that keeps what it hides unreadable, or, for redEye, an ellipse whose red-dominant pixels have their red set to the mean of their green and blue. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10618,7 +10618,7 @@ const docTemplate = `{
                 "tags": [
                     "photos"
                 ],
-                "summary": "Blur or pixelate regions of a photo, and save it over the photo or as a copy",
+                "summary": "Blur, pixelate or remove red eye in regions of a photo, and save it over the photo or as a copy",
                 "parameters": [
                     {
                         "description": "The photo, how to save, and the regions",
@@ -22070,10 +22070,12 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "effect": {
+                    "description": "Effect redEye takes an ellipse and ignores Strength.",
                     "type": "string",
                     "enum": [
                         "blur",
-                        "pixelate"
+                        "pixelate",
+                        "redEye"
                     ]
                 },
                 "points": {

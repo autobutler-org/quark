@@ -5,9 +5,13 @@ import '../core/quark_segmented_choice.dart';
 import '../models/photo_retouch.dart';
 import '../theme/quark_tokens.dart';
 
-/// The controls of the retouch editor (#4207): blur or pixelate, the shape a
-/// drag draws, how strong the next region is, undo, redo, removing the
-/// selected region, and the warning that goes with hiding something.
+/// The controls of the retouch editor (#4207): blur, pixelate or red eye, the
+/// shape a drag draws, how strong the next region is, undo, redo, removing
+/// the selected region, and the warning that goes with hiding something.
+///
+/// An effect with a [PhotoRetouchEffect.lockedShape] (red eye draws an
+/// ellipse, #4512) shows that shape picked and the others disabled, and one
+/// without [PhotoRetouchEffect.hasStrength] hides the strength slider.
 ///
 /// The settings apply to the next region drawn. Every region is a step that
 /// [onUndo] and [onRedo] walk, and [onRemoveSelected] takes the selected one
@@ -18,7 +22,7 @@ import '../theme/quark_tokens.dart';
 /// The settings and the history are the caller's: values in, callbacks out.
 /// A null [onUndo], [onRedo] or [onRemoveSelected] disables its button.
 ///
-/// Key prefixes: `photo_retouch_effect_<blur|pixelate>` and
+/// Key prefixes: `photo_retouch_effect_<blur|pixelate|redEye>` and
 /// `photo_retouch_shape_<rectangle|ellipse|freehand>` on each choice's label,
 /// `photo_retouch_strength`, `photo_retouch_undo`, `photo_retouch_redo`,
 /// `photo_retouch_remove`, and `photo_retouch_warning`.
@@ -55,7 +59,7 @@ class PhotoRetouchControls extends StatelessWidget {
   /// What the next region does.
   final PhotoRetouchEffect effect;
 
-  /// The shape a drag draws.
+  /// The shape a drag draws, unless [effect] locks it.
   final PhotoRetouchShape shape;
 
   /// The next region's strength, 0 to 1.
@@ -86,6 +90,7 @@ class PhotoRetouchControls extends StatelessWidget {
       context,
     ).textTheme.bodyMedium?.copyWith(color: tokens.mutedForeground);
     final gap = SizedBox(height: tokens.spacingMd);
+    final locked = effect.lockedShape;
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -116,6 +121,7 @@ class PhotoRetouchControls extends StatelessWidget {
                   for (final s in PhotoRetouchShape.values)
                     ButtonSegment(
                       value: s,
+                      enabled: locked == null || s == locked,
                       label: Text(
                         s.label,
                         key: ValueKey('photo_retouch_shape_${s.name}'),
@@ -124,28 +130,33 @@ class PhotoRetouchControls extends StatelessWidget {
                       ),
                     ),
                 ],
-                selected: shape,
+                selected: locked ?? shape,
                 onChanged: onShapeChanged,
               ),
               gap,
-              Row(
-                children: [
-                  Text(
-                    'Strength',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  Expanded(
-                    child: Slider(
-                      key: const ValueKey('photo_retouch_strength'),
-                      value: strength,
-                      onChanged: onStrengthChanged,
+              if (effect.hasStrength)
+                Row(
+                  children: [
+                    Text(
+                      'Strength',
+                      style: Theme.of(context).textTheme.bodyMedium,
                     ),
-                  ),
-                ],
-              ),
+                    Expanded(
+                      child: Slider(
+                        key: const ValueKey('photo_retouch_strength'),
+                        value: strength,
+                        onChanged: onStrengthChanged,
+                      ),
+                    ),
+                  ],
+                ),
               Text(
-                'Drag on the photo to draw an area to hide. Tap an area to '
-                'pick it.',
+                effect == PhotoRetouchEffect.redEye
+                    ? 'Drag a circle around each red eye. Tap a circle to '
+                          'pick it.'
+                    : 'Drag on the photo to draw an area to hide. Tap an '
+                          'area to pick it.',
+                key: const ValueKey('photo_retouch_hint'),
                 style: muted,
               ),
               Wrap(

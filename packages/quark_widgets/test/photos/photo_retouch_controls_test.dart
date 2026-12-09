@@ -69,6 +69,46 @@ void main() {
     expect(enabled(tester, 'photo_retouch_remove'), isFalse);
   });
 
+  testBothViewports('red eye locks the shape to ellipse and hides strength', (
+    tester,
+    size,
+  ) async {
+    final shapes = <PhotoRetouchShape>[];
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: PhotoRetouchControls(
+          effect: PhotoRetouchEffect.redEye,
+          shape: PhotoRetouchShape.freehand,
+          strength: 0.5,
+          onEffectChanged: (_) {},
+          onShapeChanged: shapes.add,
+          onStrengthChanged: (_) {},
+        ),
+      ),
+      size: size,
+    );
+    final choice = tester.widget<SegmentedButton<PhotoRetouchShape>>(
+      find.byType(SegmentedButton<PhotoRetouchShape>),
+    );
+    expect(choice.selected, {PhotoRetouchShape.ellipse});
+    expect(
+      {
+        for (final s in choice.segments)
+          if (s.enabled) s.value,
+      },
+      {PhotoRetouchShape.ellipse},
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('photo_retouch_shape_freehand')),
+    );
+    expect(shapes, isEmpty);
+    expect(find.byKey(const ValueKey('photo_retouch_strength')), findsNothing);
+    expect(find.text('Red eye'), findsOneWidget);
+    expect(find.textContaining('around each red eye'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testBothViewports('fits, and warns about sharing the original', (
     tester,
     size,

@@ -50,7 +50,7 @@ class PhotoPixels {
   final int height;
 }
 
-/// State behind the blur and pixelate editor (#4207): the photo's preview,
+/// State behind the retouch editor (#4207, #4512): the photo's preview,
 /// the regions drawn on it with their undo history, which one is selected,
 /// the settings for the next region, and the save.
 ///
@@ -130,8 +130,10 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
   /// What the next region does.
   PhotoRetouchEffect get effect => _effect;
 
-  /// The shape a drag draws.
-  PhotoRetouchShape get shape => _shape;
+  /// The shape a drag draws: the one [effect] locks it to, if any, or the
+  /// one last picked. Picking red eye and then blur again gives back the
+  /// shape picked before.
+  PhotoRetouchShape get shape => _effect.lockedShape ?? _shape;
 
   /// The next region's strength, 0 to 1.
   double get strength => _strength;
@@ -188,7 +190,7 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
       ...regions,
       PhotoRetouchRegion(
         effect: _effect,
-        shape: _shape,
+        shape: shape,
         points: points,
         strength: _strength,
       ),

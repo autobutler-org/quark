@@ -1540,7 +1540,7 @@ number or a face. The person can change the folder it is in.
 **Steps:**
 
 1. Open the photo in the viewer.
-2. Open **More** and choose **Blur or pixelate**.
+2. Open **More** and choose **Retouch**.
 3. Pick **Pixelate** and **Rectangle**, and drag across the house number.
 4. Pick **Blur** and **Ellipse**, and drag around the face. Drag **Strength** right first for a stronger blur.
 5. Tap **Undo**, then **Redo**.
@@ -1570,6 +1570,41 @@ number or a face. The person can change the folder it is in.
 - The saved JPEG keeps its date, camera details and orientation, but not the small preview picture cameras put
   inside the file, which would still show what was hidden.
 - Leaving with areas drawn asks "Discard your changes?" first.
+
+---
+
+### JN-PH-064: Take the red out of eyes lit by a flash
+
+**Preconditions:** JN-PH-001, with a JPEG or PNG photo on the Quark of a face taken with a flash, whose pupils show
+red. The person can change the folder it is in.
+
+**Steps:**
+
+1. Open the photo in the viewer.
+2. Open **More** and choose **Retouch**.
+3. Pick **Red eye**.
+4. Drag a circle around the left eye, then another around the right eye.
+5. Tap **Undo**, then **Redo**.
+6. Tap the first circle, then **Remove area**, then **Undo**.
+7. Tap **Save**.
+
+**Expected result:**
+
+- With **Red eye** picked, **Ellipse** is the only shape that can be picked, the **Strength** slider is gone, and the
+  hint under the tools reads "Drag a circle around each red eye."
+- Each circle shows its pupil dark as soon as it is drawn. Only the strongly red pixels inside the circle change:
+  skin, the iris and the white of the eye inside it keep their color, and nothing outside it changes.
+- Each eye is one step: Undo takes back the last circle or removal and Redo puts it back. A tapped circle is outlined
+  in the theme color and **Remove area** takes it out.
+- After **Save** the viewer shows the photo with the eyes fixed, and **More › Revert to original** puts back the photo
+  exactly as it was.
+
+**Notes:**
+
+- Nothing finds the eyes: the person draws each circle. A red that is not much redder than its green and blue, or a
+  dark one, is left alone, so a circle drawn loosely around the eye does not tint the skin around it.
+- **Save as copy**, the formats that can be saved over, and what the saved JPEG keeps are as in JN-PH-049. Red eye and
+  blur or pixelate areas can be drawn in the same session.
 
 ---
 

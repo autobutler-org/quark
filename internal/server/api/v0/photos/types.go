@@ -173,7 +173,8 @@ type retouchEdit struct {
 
 // retouchRegion is one region a person drew.
 type retouchRegion struct {
-	Effect string `json:"effect" enums:"blur,pixelate"`
+	// Effect redEye takes an ellipse and ignores Strength.
+	Effect string `json:"effect" enums:"blur,pixelate,redEye"`
 	Shape  string `json:"shape" enums:"rectangle,ellipse,freehand"`
 	// Points are two opposite corners of a rectangle or an ellipse, or a
 	// freehand outline, in fractions of the upright photo.

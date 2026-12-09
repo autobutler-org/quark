@@ -24,6 +24,18 @@ const (
 	strengthRange = 3
 )
 
+// The red-eye threshold: a pixel is red-dominant when its red is above
+// redEyeMinRed and more than redEyeRatioNum / redEyeRatioDen (1.5) times
+// both its green and its blue. A pupil lit by a flash is well past both; the
+// floor keeps dark, noisy pixels whose red only wins by a few levels as they
+// are. The ratio is a fraction so Go and Dart compare whole numbers alike.
+// The quark_widgets PhotoRetouchRenderer uses the same numbers.
+const (
+	redEyeMinRed   = 60
+	redEyeRatioNum = 3
+	redEyeRatioDen = 2
+)
+
 // blurPasses is how many box blurs make up the Gaussian blur.
 const blurPasses = 3
 

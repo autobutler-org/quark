@@ -30,6 +30,9 @@ class _PhotoRetouchDemoState extends State<PhotoRetouchDemo> {
   var _shape = PhotoRetouchShape.rectangle;
   var _strength = 0.0;
 
+  /// The shape a drag draws: red eye locks it to an ellipse.
+  PhotoRetouchShape get _drawn => _effect.lockedShape ?? _shape;
+
   @override
   void initState() {
     super.initState();
@@ -113,7 +116,7 @@ class _PhotoRetouchDemoState extends State<PhotoRetouchDemo> {
               image: _shown,
               regions: _regions,
               selected: selected,
-              shape: _shape,
+              shape: _drawn,
               onRegionDrawn: (points) {
                 widget.log('onRegionDrawn ${points.length} points');
                 _undone = [];
@@ -121,7 +124,7 @@ class _PhotoRetouchDemoState extends State<PhotoRetouchDemo> {
                   ..._regions,
                   PhotoRetouchRegion(
                     effect: _effect,
-                    shape: _shape,
+                    shape: _drawn,
                     points: points,
                     strength: _strength,
                   ),

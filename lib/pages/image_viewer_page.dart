@@ -974,7 +974,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     (relPath, serial) => PhotoGeometryPage(relPath: relPath, serial: serial),
   );
 
-  /// Opens the blur and pixelate editor on the photo showing (#4207).
+  /// Opens the retouch editor on the photo showing (#4207, #4512).
   Future<void> _editRetouch() => _openEditor(
     (relPath, serial) => PhotoRetouchPage(relPath: relPath, serial: serial),
   );
