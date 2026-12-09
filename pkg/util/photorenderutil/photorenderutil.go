@@ -19,6 +19,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"math"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
@@ -59,6 +60,41 @@ func (p *Photo) At(x, y int) color.RGBA {
 	x, y = min(max(x, 0), w-1), min(max(y, 0), h-1)
 	sx, sy := fromUpright(p.orientation, p.srcW, p.srcH, x, y)
 	return p.fetch(sx, sy)
+}
+
+// Sample reads the upright photo at a continuous point, bilinearly between
+// the four pixels whose centers surround it, premultiplied, as R, G, B and A
+// from 0 to 255. Pixel (x, y) covers [x, x+1) × [y, y+1), so a point at its
+// center reads it alone. A point past the outermost centers reads the
+// nearest pixels on the edge; a NaN point reads transparent.
+func (p *Photo) Sample(x, y float64) [4]float64 {
+	if math.IsNaN(x) || math.IsNaN(y) {
+		return [4]float64{}
+	}
+	w, h := p.Size()
+	px := min(max(x-0.5, 0), float64(w-1))
+	py := min(max(y-0.5, 0), float64(h-1))
+	x0, y0 := int(px), int(py)
+	x1, y1 := min(x0+1, w-1), min(y0+1, h-1)
+	tx, ty := px-float64(x0), py-float64(y0)
+	var c [4]float64
+	for _, q := range [4]struct {
+		x, y int
+		w    float64
+	}{
+		{x0, y0, (1 - tx) * (1 - ty)}, {x1, y0, tx * (1 - ty)},
+		{x0, y1, (1 - tx) * ty}, {x1, y1, tx * ty},
+	} {
+		if q.w == 0 {
+			continue
+		}
+		v := p.At(q.x, q.y)
+		c[0] += float64(v.R) * q.w
+		c[1] += float64(v.G) * q.w
+		c[2] += float64(v.B) * q.w
+		c[3] += float64(v.A) * q.w
+	}
+	return c
 }
 
 // Renderer draws an edited photo a rectangle at a time.

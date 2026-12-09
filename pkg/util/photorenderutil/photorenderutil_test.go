@@ -11,6 +11,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"math"
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
@@ -139,6 +140,42 @@ func TestPNGRoundTripsExactly(t *testing.T) {
 	}
 	if d := meanDiff(src, got); d != 0 {
 		t.Fatalf("PNG changed by %v", d)
+	}
+}
+
+// TestSampleReadsBetweenPixelCenters checks Photo.Sample against Photo.At:
+// a pixel's center reads that pixel, a point between centers blends them,
+// and a point past the edge reads the edge.
+func TestSampleReadsBetweenPixelCenters(t *testing.T) {
+	var in bytes.Buffer
+	if err := png.Encode(&in, gradient(8, 6)); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Decode(bytes.NewReader(in.Bytes()), "a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	px := func(x, y int) [4]float64 {
+		c := p.At(x, y)
+		return [4]float64{float64(c.R), float64(c.G), float64(c.B), float64(c.A)}
+	}
+	mid := func(a, b [4]float64) [4]float64 {
+		return [4]float64{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2}
+	}
+	for name, c := range map[string]struct {
+		x, y float64
+		want [4]float64
+	}{
+		"a center":         {3.5, 2.5, px(3, 2)},
+		"between columns":  {4, 2.5, mid(px(3, 2), px(4, 2))},
+		"between rows":     {3.5, 3, mid(px(3, 2), px(3, 3))},
+		"past the corner":  {-5, -5, px(0, 0)},
+		"past the far end": {100, 100, px(7, 5)},
+		"NaN":              {math.NaN(), 1, [4]float64{}},
+	} {
+		if got := p.Sample(c.x, c.y); got != c.want {
+			t.Errorf("%s: Sample(%v, %v) = %v, want %v", name, c.x, c.y, got, c.want)
+		}
 	}
 }
 
