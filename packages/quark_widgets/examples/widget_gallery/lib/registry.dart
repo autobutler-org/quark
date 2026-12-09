@@ -18,6 +18,7 @@ import 'widgets/framed_viewport.dart';
 import 'widgets/model_viewer_demo.dart';
 import 'widgets/password_strength_demo.dart';
 import 'widgets/photo_geometry_demo.dart';
+import 'widgets/photo_retouch_demo.dart';
 import 'widgets/photo_timeline_demo.dart';
 import 'widgets/poll_editor_demo.dart';
 import 'widgets/resizable_pane_demo.dart';
@@ -2360,6 +2361,28 @@ final List<GalleryEntry> registry = [
               log('PhotoGeometryControls.onChanged ${g.toJson()}'),
         ),
       ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoRetouchCanvas',
+    group: 'Photos',
+    // The canvas and the controls together: draw on the sign to hide its
+    // number, tap an area to pick it.
+    build: (context, log) => PhotoRetouchDemo(log: log),
+  ),
+  GalleryEntry(
+    name: 'PhotoRetouchControls',
+    group: 'Photos',
+    build: (context, log) => PhotoRetouchControls(
+      effect: PhotoRetouchEffect.blur,
+      shape: PhotoRetouchShape.ellipse,
+      strength: 0.3,
+      onEffectChanged: (e) => log('PhotoRetouchControls.onEffectChanged $e'),
+      onShapeChanged: (s) => log('PhotoRetouchControls.onShapeChanged $s'),
+      onStrengthChanged: (v) =>
+          log('PhotoRetouchControls.onStrengthChanged $v'),
+      onUndo: () => log('PhotoRetouchControls.onUndo'),
+      onRemoveSelected: () => log('PhotoRetouchControls.onRemoveSelected'),
     ),
   ),
   GalleryEntry(

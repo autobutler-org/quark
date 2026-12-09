@@ -16,6 +16,7 @@ void main() {
     VoidCallback? onSaveToPhone,
     VoidCallback? onAdjust,
     VoidCallback? onFixGeometry,
+    VoidCallback? onRetouch,
     bool archived = false,
     bool isPrivate = false,
     VoidCallback? onToggleArchived,
@@ -39,6 +40,7 @@ void main() {
     onSaveToPhone: onSaveToPhone,
     onAdjust: onAdjust,
     onFixGeometry: onFixGeometry,
+    onRetouch: onRetouch,
     archived: archived,
     isPrivate: isPrivate,
     onToggleArchived: onToggleArchived,
@@ -204,6 +206,23 @@ void main() {
     expect(
       m.entries.where(
         (e) => e.key == const ValueKey('image_viewer_more_export_clip'),
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a photo on the Quark offers Blur or pixelate (#4207)', () {
+    final events = <String>[];
+    final entry = entryOf(
+      menu(events: events, onRetouch: () => events.add('retouch')),
+      'retouch',
+    );
+    expect(entry.label, 'Blur or pixelate');
+    entry.onSelected!();
+    expect(events, ['retouch']);
+    expect(
+      menu(events: events).entries.where(
+        (e) => e.key == const ValueKey('image_viewer_more_retouch'),
       ),
       isEmpty,
     );

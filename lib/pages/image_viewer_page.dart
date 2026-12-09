@@ -46,6 +46,7 @@ import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/image_viewer/video_page_card.dart';
 import 'package:quark/pages/photo_adjust_page.dart';
 import 'package:quark/pages/photo_geometry_page.dart';
+import 'package:quark/pages/photo_retouch_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
@@ -967,8 +968,14 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     (relPath, serial) => PhotoGeometryPage(relPath: relPath, serial: serial),
   );
 
-  /// Opens the editor [editor] builds on the photo showing. A save over the
-  /// photo shows the edited photo in its place; a copy says where it went.
+  /// Opens the blur and pixelate editor on the photo showing (#4207).
+  Future<void> _editRetouch() => _openEditor(
+    (relPath, serial) => PhotoRetouchPage(relPath: relPath, serial: serial),
+  );
+
+  /// Opens the editor [editor] builds on the photo showing. The editor pops
+  /// with the path it saved to: a save over the photo shows the edited
+  /// photo in its place; a copy says where it went.
   Future<void> _openEditor(
     Widget Function(String relPath, String? serial) editor,
   ) async {
@@ -1373,6 +1380,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onExportClip: (metadata?.canExportClip ?? false) ? _exportClip : null,
       onAdjust: _currentVideo == null ? _adjust : null,
       onFixGeometry: _currentVideo == null ? _editGeometry : null,
+      onRetouch: _currentVideo == null ? _editRetouch : null,
       onSlideshow: widget.onSlideshow == null
           ? null
           : () => widget.onSlideshow!(_currentIndex),

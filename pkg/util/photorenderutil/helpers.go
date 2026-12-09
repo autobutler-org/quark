@@ -2,6 +2,7 @@ package photorenderutil
 
 import (
 	"bufio"
+	"context"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -19,7 +20,10 @@ func storedSize(p *Photo, out Output) (int, int) {
 }
 
 // encode writes the output to w, a band of rows at a time.
-func encode(w io.Writer, p *Photo, out Output) error {
+func encode(ctx context.Context, w io.Writer, p *Photo, out Output) error {
+	if ctx != nil {
+		w = ctxWriter{ctx: ctx, w: w}
+	}
 	sw, sh := storedSize(p, out)
 	rows := out.BandRows
 	if rows < 1 {
@@ -27,6 +31,7 @@ func encode(w io.Writer, p *Photo, out Output) error {
 	}
 	rows = min(rows, sh)
 	img := &bandImage{
+		ctx:     ctx,
 		p:       p,
 		out:     out,
 		rows:    rows,
@@ -35,14 +40,22 @@ func encode(w io.Writer, p *Photo, out Output) error {
 		upright: image.NewRGBA(image.Rect(0, 0, sw, rows)),
 	}
 	img.band.Rect = image.Rectangle{}
+	var err error
 	if p.outFormat == "png" {
-		return png.Encode(w, img)
+		err = png.Encode(w, img)
+	} else {
+		bw := bufio.NewWriter(w)
+		if err = jpeg.Encode(spliceAfterSOI(bw, p.metadata), img, &jpeg.Options{Quality: jpegQuality}); err == nil {
+			err = bw.Flush()
+		}
 	}
-	bw := bufio.NewWriter(w)
-	if err := jpeg.Encode(spliceAfterSOI(bw, p.metadata), img, &jpeg.Options{Quality: jpegQuality}); err != nil {
+	if err != nil {
 		return err
 	}
-	return bw.Flush()
+	if ctx != nil {
+		return ctx.Err()
+	}
+	return nil
 }
 
 // renderBand renders the stored rows y0 to y1. Upright, the renderer draws
@@ -51,6 +64,9 @@ func encode(w io.Writer, p *Photo, out Output) error {
 func (b *bandImage) renderBand(y0, y1 int) {
 	sw, sh := b.bounds.Dx(), b.bounds.Dy()
 	b.band.Rect = image.Rect(0, y0, sw, y1)
+	if b.ctx != nil && b.ctx.Err() != nil {
+		return
+	}
 	orientation := 1
 	if b.p.keepStored {
 		orientation = b.p.orientation

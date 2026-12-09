@@ -1,0 +1,188 @@
+package v0_photos_test
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
+)
+
+// writeStripes writes a JPEG of black and white stripes three pixels wide,
+// the stand-in for a house number a person wants hidden.
+func (h photoHarness) writeStripes(t *testing.T, rel string) {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 160, 120))
+	for y := range 120 {
+		for x := range 160 {
+			v := uint8(0)
+			if (x/3)%2 == 0 {
+				v = 255
+			}
+			img.SetRGBA(x, y, color.RGBA{R: v, G: v, B: v, A: 255})
+		}
+	}
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, img, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.filesDir, filepath.FromSlash(rel)), b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stripeContrast is how far apart the darkest and lightest pixels are in
+// the middle of a JPEG: about 255 for the stripes, near 0 once redacted.
+func stripeContrast(t *testing.T, data []byte) int {
+	t.Helper()
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lo, hi := 255, 0
+	for y := 50; y < 70; y++ {
+		for x := 60; x < 100; x++ {
+			r, _, _, _ := img.At(x, y).RGBA()
+			lo, hi = min(lo, int(r>>8)), max(hi, int(r>>8))
+		}
+	}
+	return hi - lo
+}
+
+func (h photoHarness) retouch(rel, mode, effect string) (*httptest.ResponseRecorder, string) {
+	body, _ := json.Marshal(map[string]any{
+		"relPath": rel,
+		"mode":    mode,
+		"retouch": map[string]any{"regions": []map[string]any{{
+			"effect": effect, "shape": "rectangle", "strength": 0,
+			"points": []map[string]float64{{"x": 0.3, "y": 0.35}, {"x": 0.7, "y": 0.65}},
+		}}},
+	})
+	w := h.do(http.MethodPost, "/api/v0/photos/edit/retouch", string(body))
+	var res struct {
+		RelPath string `json:"relPath"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &res)
+	return w, res.RelPath
+}
+
+// The ticket's acceptance criterion over HTTP: after Save, the photo and its
+// download are redacted, its original is still kept apart, and Revert
+// restores bytes whose SHA-256 equals the original's.
+func TestPhotoRetouch_SaveRedactsThenRevertRestores(t *testing.T) {
+	for _, effect := range []string{"blur", "pixelate"} {
+		t.Run(effect, func(t *testing.T) {
+			h := newPhotoHarness(t)
+			const rel = "shared/sign.jpg"
+			h.writeStripes(t, rel)
+			h.grant(t, "shared", accessutil.Write)
+			*h.principal = accessutil.Principal{UserID: h.userID}
+			original := h.fileSHA(t, rel)
+
+			w, saved := h.retouch(rel, "replace", effect)
+			if w.Code != http.StatusOK || saved != rel {
+				t.Fatalf("retouch = %d %s, path %q", w.Code, w.Body.String(), saved)
+			}
+			dl := h.do(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(rel), "")
+			if dl.Code != http.StatusOK {
+				t.Fatalf("download = %d", dl.Code)
+			}
+			if c := stripeContrast(t, dl.Body.Bytes()); c > 24 {
+				t.Fatalf("the downloaded photo still shows the stripes: contrast %d", c)
+			}
+			sum := sha256.Sum256(dl.Body.Bytes())
+			if hex.EncodeToString(sum[:]) != h.fileSHA(t, rel) {
+				t.Fatal("the download is not the saved photo")
+			}
+			if h.metadata(t, rel).OriginalPath == "" {
+				t.Fatal("the original was not kept")
+			}
+
+			if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
+				t.Fatalf("revert = %d %s", w.Code, w.Body.String())
+			}
+			if h.fileSHA(t, rel) != original {
+				t.Fatal("the reverted photo's SHA-256 differs from the original's")
+			}
+		})
+	}
+}
+
+func TestPhotoRetouch_SaveAsCopy(t *testing.T) {
+	h := newPhotoHarness(t)
+	const rel = "shared/sign.jpg"
+	h.writeStripes(t, rel)
+	h.grant(t, "shared", accessutil.Write)
+	*h.principal = accessutil.Principal{UserID: h.userID}
+	original := h.fileSHA(t, rel)
+
+	w, saved := h.retouch(rel, "copy", "pixelate")
+	if w.Code != http.StatusOK || saved != "shared/sign (edited).jpg" {
+		t.Fatalf("copy = %d %s, path %q", w.Code, w.Body.String(), saved)
+	}
+	if h.fileSHA(t, rel) != original {
+		t.Fatal("Save as copy changed the photo")
+	}
+	data, err := os.ReadFile(filepath.Join(h.filesDir, filepath.FromSlash(saved)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := stripeContrast(t, data); c > 24 {
+		t.Fatalf("the copy still shows the stripes: contrast %d", c)
+	}
+}
+
+func TestPhotoRetouch_Refusals(t *testing.T) {
+	h := newPhotoHarness(t)
+	h.writeStripes(t, "shared/sign.jpg")
+	h.writeStripes(t, "private/sign.jpg")
+	if err := os.WriteFile(filepath.Join(h.filesDir, "shared", "a.heic"), []byte("not decodable"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.grant(t, "shared", accessutil.Read)
+	*h.principal = accessutil.Principal{UserID: h.userID}
+
+	if w, _ := h.retouch("shared/sign.jpg", "replace", "blur"); w.Code != http.StatusForbidden {
+		t.Errorf("a read-only save = %d, want 403", w.Code)
+	}
+	if w, _ := h.retouch("private/sign.jpg", "copy", "blur"); w.Code != http.StatusNotFound {
+		t.Errorf("an unreadable photo = %d, want 404", w.Code)
+	}
+	h.grant(t, "shared", accessutil.Write)
+	if w, _ := h.retouch("shared/sign.jpg", "replace", "sharpen"); w.Code != http.StatusBadRequest {
+		t.Errorf("an unknown effect = %d, want 400", w.Code)
+	}
+	if w, _ := h.retouch("shared/sign.jpg", "move", "blur"); w.Code != http.StatusBadRequest {
+		t.Errorf("an unknown mode = %d, want 400", w.Code)
+	}
+	if w, _ := h.retouch("shared/a.heic", "copy", "blur"); w.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("an undecodable photo = %d, want 415", w.Code)
+	}
+	if w, _ := h.retouch("shared/none.jpg", "replace", "blur"); w.Code != http.StatusNotFound {
+		t.Errorf("a missing photo = %d, want 404", w.Code)
+	}
+}
+
+func TestPhotoRetouch_OversizedBodyIs413(t *testing.T) {
+	h := newPhotoHarness(t)
+	h.writeStripes(t, "shared/sign.jpg")
+	h.grant(t, "shared", accessutil.Write)
+	*h.principal = accessutil.Principal{UserID: h.userID}
+
+	oversized := `{"relPath":"shared/sign.jpg","mode":"copy","pad":"` + strings.Repeat("x", 8<<20) + `"}`
+	w := h.do(http.MethodPost, "/api/v0/photos/edit/retouch", oversized)
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized body = %d %s, want 413", w.Code, w.Body.String())
+	}
+}

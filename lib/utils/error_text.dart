@@ -275,6 +275,22 @@ abstract final class Errors {
   static const String photoUnshowable =
       "This photo can't be shown here. You can still download it.";
 
+  /// A photo whose format the Quark cannot decode to edit (415, #4207):
+  /// camera RAW, HEIC, AVIF or JPEG XL.
+  static const String photoEditUnsupportedFormat =
+      "Your Quark can't edit photos in this format.";
+
+  /// A photo too large for the Quark to decode and edit (413, #4207).
+  static const String photoEditTooLarge = 'This photo is too large to edit.';
+
+  /// A photo edit failure: [photoEditUnsupportedFormat] for a 415 and
+  /// [photoEditTooLarge] for a 413, else [message].
+  static String photoEdit(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 415) => photoEditUnsupportedFormat,
+    ApiException(statusCode: 413) => photoEditTooLarge,
+    _ => message(error, action),
+  };
+
   /// Why a file in a list or grid has no thumbnail when nothing could make
   /// one (#3559). A format this device cannot picture is not a fault in the
   /// file, so it says the file may still play or open elsewhere; a file that
