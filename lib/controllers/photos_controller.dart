@@ -9,6 +9,7 @@ import 'package:photo_manager/photo_manager.dart';
 import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
+import 'package:quark/models/auto_add_rule.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/file_node.dart';
@@ -206,6 +207,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     Future<void> Function(int id, CollectionExclusion photo)
         restoreCollectionExclusion =
         AlbumService.restoreCollectionExclusion,
+    Future<PhotoAlbum> Function(int id, AutoAddRule rule, {bool paused})
+        setAutoAdd =
+        AlbumService.setAutoAdd,
+    Future<PhotoAlbum> Function(int id) removeAutoAdd =
+        AlbumService.removeAutoAdd,
     Future<bool> Function(
           int albumId, {
           required String deviceSerial,
@@ -322,6 +328,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _convertCollection = convertCollection,
        _listCollectionExclusions = listCollectionExclusions,
        _restoreCollectionExclusion = restoreCollectionExclusion,
+       _setAutoAdd = setAutoAdd,
+       _removeAutoAdd = removeAutoAdd,
        _addPhotoToAlbum = addPhotoToAlbum,
        _removePhotoFromAlbum = removePhotoFromAlbum,
        _listAlbumItems = listAlbumItems,
@@ -505,6 +513,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   _listCollectionExclusions;
   final Future<void> Function(int id, CollectionExclusion photo)
   _restoreCollectionExclusion;
+  final Future<PhotoAlbum> Function(int id, AutoAddRule rule, {bool paused})
+  _setAutoAdd;
+  final Future<PhotoAlbum> Function(int id) _removeAutoAdd;
   final Future<void> Function(int id) _deleteAlbum;
   final Future<bool> Function(
     int albumId, {
@@ -3310,6 +3321,34 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   ) async {
     await _restoreCollectionExclusion(id, photo);
     await _afterCollectionChange(id);
+  }
+
+  /// Gives the album [id] the auto-add rule [rule] (#3568), paused when
+  /// [paused], and reloads what it filled. Throws what the Quark threw.
+  Future<void> setAutoAdd(
+    int id,
+    AutoAddRule rule, {
+    bool paused = false,
+  }) async {
+    await _setAutoAdd(id, rule, paused: paused);
+    await _afterCollectionChange(id);
+  }
+
+  /// Removes the album [id]'s auto-add rule; the photos it added stay.
+  /// Throws what the Quark threw.
+  Future<void> removeAutoAdd(int id) async {
+    await _removeAutoAdd(id);
+    await _afterCollectionChange(id);
+  }
+
+  /// The photos the album [id]'s auto-add rule put in it, most recently
+  /// added first: the rule's log.
+  Future<List<PhotoAlbumItem>> autoAddLog(int id) async {
+    final items = await _listAlbumItems(id);
+    return [
+      for (final item in items)
+        if (item.autoAdded) item,
+    ]..sort((a, b) => b.addedAt.compareTo(a.addedAt));
   }
 
   /// Reloads the tree and the showing album's photos, which the rules of

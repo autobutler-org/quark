@@ -52,6 +52,10 @@ func (a *postgresQueries) AddUserSettings(ctx context.Context, arg AddUserSettin
 	return a.q.AddUserSettings(ctx, pgdb.AddUserSettingsParams(arg))
 }
 
+func (a *postgresQueries) AutoAddPhotoToAlbum(ctx context.Context, arg AutoAddPhotoToAlbumParams) (int64, error) {
+	return a.q.AutoAddPhotoToAlbum(ctx, pgdb.AutoAddPhotoToAlbumParams(arg))
+}
+
 func (a *postgresQueries) BindChatAttachment(ctx context.Context, arg BindChatAttachmentParams) (int64, error) {
 	return a.q.BindChatAttachment(ctx, pgdb.BindChatAttachmentParams(arg))
 }
@@ -919,6 +923,18 @@ func (a *postgresQueries) ListAllChatChannels(ctx context.Context) ([]ListAllCha
 
 func (a *postgresQueries) ListAnonymousChatPollIDs(ctx context.Context) ([]int64, error) {
 	return a.q.ListAnonymousChatPollIDs(ctx)
+}
+
+func (a *postgresQueries) ListAutoAddAlbums(ctx context.Context) ([]PhotoAlbum, error) {
+	rows, err := a.q.ListAutoAddAlbums(ctx)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]PhotoAlbum, len(rows))
+	for i, row := range rows {
+		items[i] = PhotoAlbum(row)
+	}
+	return items, nil
 }
 
 func (a *postgresQueries) ListCalendarEvents(ctx context.Context, calendarID int64) ([]ListCalendarEventsRow, error) {
@@ -1895,6 +1911,11 @@ func (a *postgresQueries) RetryJob(ctx context.Context, arg RetryJobParams) (Job
 
 func (a *postgresQueries) RotateInstallID(ctx context.Context, installID string) error {
 	return a.q.RotateInstallID(ctx, installID)
+}
+
+func (a *postgresQueries) SetAlbumAutoAdd(ctx context.Context, arg SetAlbumAutoAddParams) (PhotoAlbum, error) {
+	row, err := a.q.SetAlbumAutoAdd(ctx, pgdb.SetAlbumAutoAddParams(arg))
+	return PhotoAlbum(row), err
 }
 
 func (a *postgresQueries) SetAlbumRules(ctx context.Context, arg SetAlbumRulesParams) (PhotoAlbum, error) {

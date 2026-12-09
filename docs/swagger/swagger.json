@@ -1754,6 +1754,120 @@
                 }
             }
         },
+        "/albums/{id}/auto-add": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Gives one of the caller's ordinary albums an auto-add rule (#3568), replaces it, or pauses it. Photos taken in the date range and in one of the folders, the parts that are set, are put in the album as items marked autoAdded, now and as they arrive, when the caller can open them and keeps them in their library. No file is copied or moved, nothing is read from what a picture shows, and a photo taken out of the album is not put back.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "albums"
+                ],
+                "summary": "Set an album's auto-add rule",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Album ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The rule, and whether it is paused",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v0_albums.setAutoAddRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_albums.AlbumJSON"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request: a rule that cannot be read",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found: no ordinary album of the caller's has that id",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes the auto-add rule from one of the caller's albums (#3568). Every photo it added stays in the album. Removing a rule the album does not have changes nothing.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "albums"
+                ],
+                "summary": "Remove an album's auto-add rule",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Album ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v0_albums.AlbumJSON"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found: no ordinary album of the caller's has that id",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/serverutil.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/albums/{id}/convert": {
             "post": {
                 "security": [
@@ -1813,7 +1927,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the photos the caller took out of one of their rule-based collections (#3570), most recent first, that they can still open.",
+                "description": "Returns the photos the caller took out of one of their rule-based collections (#3570), or out of an album that fills itself (#3568), most recent first, that they can still open. An album's auto-add rule never puts these back.",
                 "produces": [
                     "application/json"
                 ],
@@ -1847,7 +1961,7 @@
                         }
                     },
                     "404": {
-                        "description": "Not Found: no collection of the caller's has that id",
+                        "description": "Not Found: no collection or self-filling album of the caller's has that id",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -1866,7 +1980,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Undoes taking a photo out of one of the caller's rule-based collections (#3570): the photo is in it again while its rules keep it. A photo that was not taken out changes nothing.",
+                "description": "Undoes taking a photo out of one of the caller's rule-based collections (#3570): the photo is in it again while its rules keep it. For an album that fills itself (#3568), its auto-add rule puts the photo back at once when it matches. A photo that was not taken out changes nothing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1906,7 +2020,7 @@
                         }
                     },
                     "404": {
-                        "description": "Not Found: no collection of the caller's has that id",
+                        "description": "Not Found: no collection or self-filling album of the caller's has that id",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -2072,7 +2186,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Removes the album membership pointer. Does not delete the photo from disk. In a rule-based collection (#3570) it takes the photo out of the collection whatever its rules say, until DELETE /albums/{id}/exclusions puts it back.",
+                "description": "Removes the album membership pointer. Does not delete the photo from disk. In a rule-based collection (#3570) it takes the photo out of the collection whatever its rules say, until DELETE /albums/{id}/exclusions puts it back. In an album that fills itself (#3568) it also keeps the auto-add rule from putting the photo back.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16511,6 +16625,25 @@
                 }
             }
         },
+        "autoaddutil.Rule": {
+            "type": "object",
+            "properties": {
+                "folders": {
+                    "description": "Folders keeps what is in one of these folders, or beneath it. A folder\nwith an empty path is the whole device.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoutil.FolderRule"
+                    }
+                },
+                "from": {
+                    "description": "From and To are the first and last capture day, in\ncollectionutil.DateLayout, each optional. A photo whose capture date is\nnot known goes by the day it arrived.",
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
         "backup.BackupJob": {
             "type": "object",
             "properties": {
@@ -19242,6 +19375,10 @@
                 "albumId": {
                     "type": "integer"
                 },
+                "autoAdded": {
+                    "description": "AutoAdded is true for a photo the album's auto-add rule put in it\n(#3568). The items carrying it are the rule's log.",
+                    "type": "boolean"
+                },
                 "deviceSerial": {
                     "type": "string"
                 },
@@ -19268,6 +19405,17 @@
         "v0_albums.AlbumJSON": {
             "type": "object",
             "properties": {
+                "autoAdd": {
+                    "description": "AutoAdd is an ordinary album's auto-add rule (#3568), absent when it\nhas none. AutoAddPaused is true while the rule is kept but adds\nnothing.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/autoaddutil.Rule"
+                        }
+                    ]
+                },
+                "autoAddPaused": {
+                    "type": "boolean"
+                },
                 "children": {
                     "type": "array",
                     "items": {
@@ -19382,6 +19530,28 @@
             ],
             "properties": {
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "v0_albums.setAutoAddRequest": {
+            "type": "object",
+            "properties": {
+                "folders": {
+                    "description": "Folders keeps what is in one of these folders, or beneath it. A folder\nwith an empty path is the whole device.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoutil.FolderRule"
+                    }
+                },
+                "from": {
+                    "description": "From and To are the first and last capture day, in\ncollectionutil.DateLayout, each optional. A photo whose capture date is\nnot known goes by the day it arrived.",
+                    "type": "string"
+                },
+                "paused": {
+                    "type": "boolean"
+                },
+                "to": {
                     "type": "string"
                 }
             }

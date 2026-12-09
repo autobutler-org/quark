@@ -3655,6 +3655,74 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'AutoAddRuleForm',
+    group: 'Albums',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        SizedBox(
+          width: 420,
+          child: AutoAddRuleForm(
+            value: AutoAddRuleValue(
+              from: DateTime(2024, 7, 1),
+              folders: const [
+                CollectionFolder(
+                  serial: '',
+                  path: 'DCIM/Garden',
+                  label: 'DCIM/Garden',
+                  driveName: 'Internal storage',
+                ),
+              ],
+            ),
+            onChanged: (_) => log('AutoAddRuleForm.onChanged'),
+            onAddFolder: () => log('AutoAddRuleForm.onAddFolder'),
+          ),
+        ),
+        SizedBox(
+          width: 360,
+          child: AutoAddRuleForm(
+            value: const AutoAddRuleValue(paused: true),
+            error: 'Choose a date or a folder.',
+            onChanged: (_) => log('AutoAddRuleForm.onChanged'),
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'AutoAddLogList',
+    group: 'Albums',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AutoAddLogList(
+            photos: [
+              AutoAddLogItem(
+                id: 'a',
+                name: 'IMG_20240704_181502.jpg',
+                folder: 'DCIM/Garden',
+                addedAt: DateTime(2024, 7, 5),
+              ),
+              AutoAddLogItem(
+                id: 'b',
+                name: 'PXL_20240706.jpg',
+                addedAt: DateTime(2024, 7, 6),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          const AutoAddLogList(photos: []),
+          const SizedBox(height: 24),
+          const AutoAddLogList(photos: [], isLoading: true),
+        ],
+      ),
+    ),
+  ),
+
+  GalleryEntry(
     name: 'MusicCoverArt',
     group: 'Music',
     build: (context, log) => Wrap(

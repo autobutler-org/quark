@@ -24,6 +24,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/pkg/util/autoaddutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
@@ -187,6 +188,15 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 	// drop it once the photo leaves the trash for good (#4163).
 	deps.PhotoEdits().Watch(photoeditutil.WatchParams{
 		Bus: deps.EventBus(), Registry: deps.VFSRegistry(),
+	})
+
+	// Fill the albums with an auto-add rule as photos arrive (#3568).
+	go autoaddutil.Watch(autoaddutil.WatchParams{
+		Bus: deps.EventBus(),
+		Fill: autoaddutil.FillParams{
+			Ctx: context.Background(), Database: deps.Database(), Storage: deps.StorageService(),
+			Registry: deps.VFSRegistry(), Index: idx,
+		},
 	})
 
 	// Start the FTS5 content indexer — indexes uploaded text files and

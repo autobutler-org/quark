@@ -11,10 +11,12 @@ import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
+import 'package:quark/models/auto_add_rule.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
+import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_timeline.dart';
@@ -411,6 +413,14 @@ class _FakeQuark {
     ],
     restoreCollectionExclusion: (id, photo) async =>
         calls.add('restore($id, ${photo.id})'),
+    setAutoAdd: (id, rule, {bool paused = false}) async {
+      calls.add('autoAdd($id, ${rule.toJson()}, paused: $paused)');
+      return albums.firstWhere((a) => a.id == id);
+    },
+    removeAutoAdd: (id) async {
+      calls.add('removeAutoAdd($id)');
+      return albums.firstWhere((a) => a.id == id);
+    },
     addPhotoToAlbum:
         (albumId, {required deviceSerial, required relPath}) async {
           if (failingAdds.contains(relPath)) throw const ApiException(500);
@@ -449,6 +459,8 @@ class _FakeQuark {
                 albumId: albumId,
                 deviceSerial: 'sd1',
                 relPath: path,
+                // A path under auto/ is one an auto-add rule put in (#3568).
+                autoAdded: path.startsWith('auto/'),
                 addedAt: DateTime(2024),
                 takenAt: albumTakenOf(path),
               ),
@@ -2781,6 +2793,37 @@ void main() {
         ]);
         expect(quark.calls.where((c) => c == 'listAlbums'), hasLength(3));
       });
+    });
+
+    test('an auto-add rule is set, removed and read back as its log, each '
+        'reloading the tree (#3568)', () async {
+      final quark = _FakeQuark();
+      final controller = quark.controller();
+      await controller.loadAlbums();
+      quark.albumFiles[1] = ['camera/picked.jpg', 'auto/rose.jpg'];
+      quark.calls.clear();
+
+      await controller.setAutoAdd(
+        1,
+        const AutoAddRule(
+          folders: [PhotoFolderRule(serial: '', path: 'auto')],
+        ),
+        paused: true,
+      );
+      final log = await controller.autoAddLog(1);
+      await controller.removeAutoAdd(1);
+
+      expect(log.map((i) => i.relPath), ['auto/rose.jpg']);
+      expect(
+        quark.calls.where(
+          (c) => !c.startsWith('listAlbums') && !c.startsWith('items'),
+        ),
+        [
+          'autoAdd(1, {folders: [{serial: , path: auto}]}, paused: true)',
+          'removeAutoAdd(1)',
+        ],
+      );
+      expect(quark.calls.where((c) => c == 'listAlbums'), hasLength(2));
     });
 
     test('a failed rename propagates', () async {

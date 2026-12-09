@@ -52,6 +52,7 @@ import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/photos/library_photo_menu.dart';
 import 'package:quark/widgets/photos/album_item_menu.dart';
 import 'package:quark/widgets/photos/album_name_dialog.dart';
+import 'package:quark/widgets/photos/auto_add_dialog.dart';
 import 'package:quark/widgets/photos/collection_dialog.dart';
 import 'package:quark/widgets/photos/convert_collection_dialog.dart';
 import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
@@ -1238,6 +1239,36 @@ class PhotosPageState extends State<PhotosPage>
     }
   }
 
+  /// Sets, pauses or removes the rule the album [album] fills itself by
+  /// (#3568), showing what the rule added and what was taken out.
+  Future<void> _editAutoAdd(AlbumItem album) async {
+    final current = _controller.albumById(album.id);
+    if (current == null) return;
+    final hasRule = current.autoAdd != null;
+    final result = await AutoAddDialog.show(
+      context,
+      initial: current.autoAdd,
+      initialPaused: current.autoAddPaused,
+      pickFolder: _pickCollectionFolder,
+      loadLog: hasRule ? () => _controller.autoAddLog(album.id) : null,
+      loadExclusions: hasRule
+          ? () => _controller.collectionExclusions(album.id)
+          : null,
+      onRestore: (photo) =>
+          _controller.restoreCollectionExclusion(album.id, photo),
+    );
+    if (result == null || !mounted) return;
+    try {
+      if (result.rule case final rule?) {
+        await _controller.setAutoAdd(album.id, rule, paused: result.paused);
+      } else {
+        await _controller.removeAutoAdd(album.id);
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.autoAdd(e, 'save the rule'));
+    }
+  }
+
   /// Pins the photos the collection [album] holds now as a normal album,
   /// after asking.
   Future<void> _convertCollection(AlbumItem album) async {
@@ -1351,6 +1382,7 @@ class PhotosPageState extends State<PhotosPage>
           : () => _createAlbum(parentId: album.id),
       onEditRules: collection ? () => _editCollection(album) : null,
       onConvert: collection ? () => _convertCollection(album) : null,
+      onAutoAdd: album.isCollection || _demo ? null : () => _editAutoAdd(album),
       onExport: album.isCollection
           ? null
           : () => _exportPhotos(albumId: album.id),

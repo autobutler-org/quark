@@ -77,6 +77,7 @@ func listAlbumItems(c *gin.Context) *serverutil.Response {
 			TakenAt:      takenAt(listResult.TakenAt, item.ID),
 			StackID:      listResult.Stacks[item.ID].ID,
 			StackKind:    listResult.Stacks[item.ID].Kind,
+			AutoAdded:    item.AutoAdded,
 		})
 	}
 

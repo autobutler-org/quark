@@ -2,6 +2,7 @@ package v0_albums
 
 import (
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
+	"github.com/autobutler-org/quark/pkg/util/autoaddutil"
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
@@ -15,11 +16,16 @@ type AlbumJSON struct {
 	// Rules are a rule-based collection's (#3570), absent for an ordinary
 	// album. A collection's photos are the library's photos its rules keep,
 	// less the ones the account took out of it.
-	Rules     *collectionutil.Rules `json:"rules,omitempty"`
-	CreatedAt string                `json:"createdAt"`
-	UpdatedAt string                `json:"updatedAt"`
-	ItemCount int64                 `json:"itemCount"`
-	Children  []AlbumJSON           `json:"children,omitempty"`
+	Rules *collectionutil.Rules `json:"rules,omitempty"`
+	// AutoAdd is an ordinary album's auto-add rule (#3568), absent when it
+	// has none. AutoAddPaused is true while the rule is kept but adds
+	// nothing.
+	AutoAdd       *autoaddutil.Rule `json:"autoAdd,omitempty"`
+	AutoAddPaused bool              `json:"autoAddPaused,omitempty"`
+	CreatedAt     string            `json:"createdAt"`
+	UpdatedAt     string            `json:"updatedAt"`
+	ItemCount     int64             `json:"itemCount"`
+	Children      []AlbumJSON       `json:"children,omitempty"`
 }
 
 // AlbumItemJSON is the JSON representation of a photo inside an album.
@@ -37,6 +43,9 @@ type AlbumItemJSON struct {
 	StackID string `json:"stackId,omitempty"`
 	// StackKind is raw or burst, beside StackID.
 	StackKind string `json:"stackKind,omitempty"`
+	// AutoAdded is true for a photo the album's auto-add rule put in it
+	// (#3568). The items carrying it are the rule's log.
+	AutoAdded bool `json:"autoAdded,omitempty"`
 }
 
 type addPhotoRequest struct {
@@ -63,6 +72,8 @@ func (r *router) Routes() []*serverutil.Route {
 		listAlbumExclusionsRoute,
 		restoreAlbumExclusionRoute,
 		convertAlbumRoute,
+		setAlbumAutoAddRoute,
+		removeAlbumAutoAddRoute,
 	}
 }
 
@@ -76,7 +87,14 @@ type createAlbumRequest struct {
 	Preset string `json:"preset" enums:"screenshots,documents"`
 }
 
-// AlbumExclusionJSON is a photo taken out of a collection by hand.
+// setAutoAddRequest is an album's auto-add rule, and whether it is paused.
+type setAutoAddRequest struct {
+	autoaddutil.Rule
+	Paused bool `json:"paused"`
+}
+
+// AlbumExclusionJSON is a photo taken out of a collection, or out of an album
+// that fills itself, by hand.
 type AlbumExclusionJSON struct {
 	DeviceSerial string `json:"deviceSerial"`
 	RelPath      string `json:"relPath"`

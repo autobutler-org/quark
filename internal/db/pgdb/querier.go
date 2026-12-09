@@ -28,6 +28,12 @@ type Querier interface {
 	// For the import of user-settings/: keeps settings already there, and skips a
 	// file whose account is gone.
 	AddUserSettings(ctx context.Context, arg AddUserSettingsParams) error
+	// AutoAddPhotoToAlbum puts a photo an auto-add rule matched in the album,
+	// marked as the rule's, unless the account took it out of the album, which
+	// one statement checks so a removal racing the sweep still wins. A photo the
+	// album already holds keeps its row and its mark, so a hand-picked photo never
+	// reads as auto-added. COUNT(*) = 0 and not NOT EXISTS, as in MoveAlbumItems.
+	AutoAddPhotoToAlbum(ctx context.Context, arg AutoAddPhotoToAlbumParams) (int64, error)
 	// BindChatAttachment claims one unbound attachment for a message. The caller
 	// checks that exactly one row changed: zero means the id is missing, in
 	// another channel, uploaded by someone else, or already bound.
@@ -444,6 +450,9 @@ type Querier interface {
 	// ListAnonymousChatPollIDs is every anonymous poll, for removing a deleted
 	// account's answers by their voter tags.
 	ListAnonymousChatPollIDs(ctx context.Context) ([]int64, error)
+	// ListAutoAddAlbums is every album whose auto-add rule is on, of every
+	// account, for the sweep that fills them.
+	ListAutoAddAlbums(ctx context.Context) ([]PhotoAlbum, error)
 	// Every event of a calendar, for the iCalendar export and import (#1151).
 	ListCalendarEvents(ctx context.Context, calendarID int64) ([]ListCalendarEventsRow, error)
 	// A one-off event is listed when it overlaps [range_start, range_end). A
@@ -827,6 +836,10 @@ type Querier interface {
 	// The id is made in Go (db.NewInstallID), so no engine needs a random-bytes
 	// function.
 	RotateInstallID(ctx context.Context, installID string) error
+	// SetAlbumAutoAdd sets, pauses, or (with a NULL rule) removes an ordinary
+	// album's auto-add rule (#3568). A collection is left alone: its rules already
+	// choose everything it holds.
+	SetAlbumAutoAdd(ctx context.Context, arg SetAlbumAutoAddParams) (PhotoAlbum, error)
 	// SetAlbumRules replaces a collection's rules. An album without rules is an
 	// ordinary one and is left alone, so no hand-picked album turns into a
 	// collection here.

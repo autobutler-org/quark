@@ -182,6 +182,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `046_file_index`       | `file_index`, `file_index_fts` (FTS5 trigram, SQLite only); PostgreSQL's `instr` |
 | `057_photo_backup_devices` | `photo_backup_devices`, `photo_backup_uploads`                        |
 | `063_photo_tags`       | `photo_tags`, `photo_tag_items`                                         |
+| `064_album_auto_add`   | `auto_add`, `auto_add_paused` on `photo_albums`; `auto_added` on `photo_album_items` (#3568) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -211,6 +212,13 @@ the account can open. The Screenshots and Documents presets set `smart_type` too
 account. `photo_album_exclusions` holds the photos taken out of a collection by hand, by drive and path, and
 follows a file when it moves. Converting a collection clears `rules` and `smart_type` and writes its members to
 `photo_album_items`, so it becomes an ordinary album.
+
+An ordinary album can also fill itself (#3568). Its `auto_add` column holds a rule as JSON, a range of capture
+days and a set of folders or whole drives, and `auto_add_paused` keeps the rule without running it. Unlike a
+collection's, these members are stored: `pkg/util/autoaddutil` runs each rule as its owner, after file events and
+when the rule is set, and writes the matching photos the owner can open and keeps in their library to
+`photo_album_items` with `auto_added` set. Those rows are the rule's log. A photo taken out of such an album gets a
+`photo_album_exclusions` row too, which the insert checks in the same statement, so the rule never puts it back.
 
 `photo_backup_devices` (#3569) is the backup record: one row per device an account copies photos from, named by
 an id the app makes up on that device, with when it last copied a photo and what it last said its own photo
