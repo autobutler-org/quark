@@ -8,7 +8,7 @@ serves it.
 
 This page describes what each editing tool calls when the person is done, the render pipeline a tool that renders on
 the Quark goes through, the tools built on it (light and color, #4204, perspective and lens correction, #4206, and
-blur and pixelate, #4207), and the viewer's **Revert to original** and **Download original**, which work on any photo
+blur, pixelate and red eye, #4207 and #4512), and the viewer's **Revert to original** and **Download original**, which work on any photo
 an edit was saved over.
 
 ## What is stored, and where
@@ -166,9 +166,11 @@ full render shrunk.
   page) is the decided source; it is #4510.
 - A JPEG's EXIF pixel dimensions are copied as they were, so after a crop they describe the photo before it.
 
-## Retouch: blur and pixelate
+## Retouch: blur, pixelate and red eye
 
-`POST /photos/edit/retouch` (#4207) hides regions a person draws, to share a photo without a face or a house number.
+`POST /photos/edit/retouch` (#4207) hides regions a person draws, to share a photo without a face or a house number,
+and takes the red out of eyes lit by a flash inside circles a person draws around them (#4512). The viewer opens it
+from **More › Retouch**.
 The edit is a list of regions, each a rectangle, an ellipse or a freehand outline in fractions of the upright
 photo, with an effect and a strength, applied in order. `pkg/util/photoretouchutil` renders it and
 `quark_widgets`' `PhotoRetouchRenderer` previews it with the same integer math, held to the same bytes by
@@ -176,6 +178,12 @@ photo, with an effect and a strength, applied in order. `pkg/util/photoretouchut
 
 - **Blur** is three box blurs approximating a Gaussian. **Pixelate** sets each pixel to the mean of its square block,
   on a grid from the photo's top-left corner. Only pixels whose centers lie inside the shape change.
+- **Red eye** (`redEye`) always takes an ellipse, which the editor locks its shape to, and ignores the strength. Inside
+  the ellipse a pixel whose red is above 60 and more than 1.5 times both its green and its blue has its red set to the
+  mean of the two, which takes out the color and darkens it; every other pixel keeps its value. The ratio is compared
+  as `2r > 3·max(g, b)`, in whole numbers, so Go and Dart agree. The threshold is a classic one: a flash-lit pupil is
+  far past it, while skin and the white of the eye fall short. Nothing detects an eye or a face. A pixel reads only
+  itself, so the region has no halo and costs a band nothing beyond its own rows.
 - **The floor.** A region's blur standard deviation is at least 0.4% of the photo's long side and an eighth of the
   region's short side; a block is at least 0.8% of the long side and a sixth of the short side. A face or a line of
   text drawn around closely comes out as a smear or a few flat blocks, whatever its size. Strength raises that up to

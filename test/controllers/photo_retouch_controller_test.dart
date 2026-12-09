@@ -15,7 +15,7 @@ ui.Image _image() {
   return recorder.endRecording().toImageSync(4, 4);
 }
 
-/// #4207: the blur and pixelate editor's regions, history and save.
+/// #4207, #4512: the retouch editor's regions, history and save.
 void main() {
   late List<List<PhotoRetouchRegion>> renders;
   late List<(List<Map<String, Object?>>, bool)> saves;
@@ -101,6 +101,28 @@ void main() {
     expect(c.regions.single.points, other);
     c.undo();
     expect(c.regions, hasLength(2));
+    c.dispose();
+  });
+
+  test('red eye draws an ellipse, one undoable step per eye (#4512)', () async {
+    final c = make();
+    await c.load();
+    c
+      ..setShape(PhotoRetouchShape.freehand)
+      ..setEffect(PhotoRetouchEffect.redEye);
+    expect(c.shape, PhotoRetouchShape.ellipse);
+    c
+      ..addRegion(box)
+      ..addRegion(other);
+    expect(c.regions, hasLength(2));
+    for (final r in c.regions) {
+      expect(r.effect, PhotoRetouchEffect.redEye);
+      expect(r.shape, PhotoRetouchShape.ellipse);
+    }
+    c.undo();
+    expect(c.regions.single.points, box);
+    c.setEffect(PhotoRetouchEffect.blur);
+    expect(c.shape, PhotoRetouchShape.freehand);
     c.dispose();
   });
 

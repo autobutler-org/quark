@@ -227,13 +227,13 @@ void main() {
     );
   });
 
-  test('a photo on the Quark offers Blur or pixelate (#4207)', () {
+  test('a photo on the Quark offers Retouch (#4207, #4512)', () {
     final events = <String>[];
     final entry = entryOf(
       menu(events: events, onRetouch: () => events.add('retouch')),
       'retouch',
     );
-    expect(entry.label, 'Blur or pixelate');
+    expect(entry.label, 'Retouch');
     entry.onSelected!();
     expect(events, ['retouch']);
     expect(

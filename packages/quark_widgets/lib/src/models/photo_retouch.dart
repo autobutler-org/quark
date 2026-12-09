@@ -9,12 +9,24 @@ enum PhotoRetouchEffect {
   blur('Blur'),
 
   /// Replaces the region with averaged square blocks.
-  pixelate('Pixelate');
+  pixelate('Pixelate'),
+
+  /// Takes the red out of the red-dominant pixels inside an ellipse drawn
+  /// around an eye lit by a flash (#4512). It always draws an ellipse and
+  /// has no strength.
+  redEye('Red eye');
 
   const PhotoRetouchEffect(this.label);
 
   /// The effect's name, as a person reads it.
   final String label;
+
+  /// The one shape the effect draws, or null when any shape will do.
+  PhotoRetouchShape? get lockedShape =>
+      this == redEye ? PhotoRetouchShape.ellipse : null;
+
+  /// Whether the effect reads a region's strength.
+  bool get hasStrength => this != redEye;
 }
 
 /// How a retouch region's points outline it.
@@ -34,7 +46,8 @@ enum PhotoRetouchShape {
   final String label;
 }
 
-/// One region a person drew on a photo to blur or pixelate (#4207), the way
+/// One region a person drew on a photo to blur, pixelate or take the red
+/// out of (#4207, #4512), the way
 /// the Quark's `photoretouchutil.Region` reads it.
 ///
 /// [points] are fractions of the upright photo's width and height, so a
@@ -124,9 +137,10 @@ class PhotoRetouchRegion {
 
 /// Applies retouch regions to a photo's pixels with the same math the Quark
 /// saves with (`pkg/util/photoretouchutil`), so the preview shows what Save
-/// writes: a Gaussian blur made of three box blurs, and block averages on a
-/// grid from the photo's top-left corner. Both have a floor set from the
-/// photo's size and the region's, and the shared test vectors in
+/// writes: a Gaussian blur made of three box blurs, block averages on a
+/// grid from the photo's top-left corner, and a red-eye threshold. The blur
+/// and the blocks have a floor set from the photo's size and the region's,
+/// and the shared test vectors in
 /// `pkg/util/photoretouchutil/testdata/vectors.json` hold the two to the same
 /// bytes.
 abstract final class PhotoRetouchRenderer {
@@ -138,6 +152,13 @@ abstract final class PhotoRetouchRenderer {
   static const _blockRegionDivisor = 6;
   static const _strengthRange = 3;
   static const _blurPasses = 3;
+
+  /// A pixel is red-dominant when its red is above [_redEyeMinRed] and more
+  /// than [_redEyeRatioNum] / [_redEyeRatioDen] (1.5) times its green and its
+  /// blue, as `photoretouchutil` decides.
+  static const _redEyeMinRed = 60;
+  static const _redEyeRatioNum = 3;
+  static const _redEyeRatioDen = 2;
 
   /// The blur's standard deviation, in pixels, for a region whose bounding
   /// box is [regionW] × [regionH] pixels in a photo whose long side is
@@ -231,6 +252,8 @@ abstract final class PhotoRetouchRenderer {
             blockSize(longSide, box.w, box.h, region.strength),
             inside,
           );
+        case PhotoRetouchEffect.redEye:
+          _redEye(out, width, box, inside);
       }
     }
     return out;
@@ -358,6 +381,27 @@ abstract final class PhotoRetouchRenderer {
               pix[i + c] = mean[c];
             }
           }
+        }
+      }
+    }
+  }
+
+  /// Sets the red of each red-dominant pixel of [target] inside the region
+  /// to the mean of its green and blue.
+  static void _redEye(
+    Uint8List pix,
+    int width,
+    _Box target,
+    bool Function(int x, int y) inside,
+  ) {
+    for (var y = target.y0; y < target.y1; y++) {
+      for (var x = target.x0; x < target.x1; x++) {
+        if (!inside(x, y)) continue;
+        final i = 4 * (y * width + x);
+        final r = pix[i], g = pix[i + 1], b = pix[i + 2];
+        if (r > _redEyeMinRed &&
+            _redEyeRatioDen * r > _redEyeRatioNum * math.max(g, b)) {
+          pix[i] = (g + b) ~/ 2;
         }
       }
     }

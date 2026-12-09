@@ -72,6 +72,57 @@ func rect(effect Effect, x0, y0, x1, y1, strength float64) Region {
 	return Region{Effect: effect, Shape: ShapeRectangle, Points: []Point{{x0, y0}, {x1, y1}}, Strength: strength}
 }
 
+func redEyeAt(x0, y0, x1, y1 float64) Region {
+	return Region{Effect: EffectRedEye, Shape: ShapeEllipse, Points: []Point{{x0, y0}, {x1, y1}}}
+}
+
+// TestRedEyeOnlyTouchesRedPixelsInside draws two red pupils on the shared
+// pattern, one inside the ellipse and one outside it: only the red-dominant
+// pixels inside lose their red, to the mean of their green and blue.
+func TestRedEyeOnlyTouchesRedPixelsInside(t *testing.T) {
+	const w, h = 200, 120
+	src := pattern(w, h)
+	pupil := func(cx, cy int) {
+		for y := cy - 12; y <= cy+12; y++ {
+			for x := cx - 12; x <= cx+12; x++ {
+				if (x-cx)*(x-cx)+(y-cy)*(y-cy) <= 144 {
+					src.SetRGBA(x, y, color.RGBA{R: 200, G: 40, B: 50, A: 255})
+				}
+			}
+		}
+	}
+	pupil(50, 60)
+	pupil(150, 60)
+	region := redEyeAt(0.1, 0.2, 0.4, 0.8)
+	got := render(t, src, Retouch{Regions: []Region{region}})
+	o, _ := newOp(region, w, h)
+	fixed, kept := 0, 0
+	for y := range h {
+		for x := range w {
+			s, g := src.RGBAAt(x, y), got.RGBAAt(x, y)
+			want := s
+			if o.inside(x, y) && s.R > 60 && 2*int(s.R) > 3*int(max(s.G, s.B)) {
+				want.R = uint8((int(s.G) + int(s.B)) / 2)
+				fixed++
+			} else if o.inside(x, y) {
+				kept++
+			}
+			if g != want {
+				t.Fatalf("pixel (%d, %d) = %v, want %v (from %v)", x, y, g, want, s)
+			}
+		}
+	}
+	if fixed < 400 || kept < 1000 {
+		t.Fatalf("fixed %d red pixels and kept %d others inside, want both many", fixed, kept)
+	}
+	if p := got.RGBAAt(50, 60); p != (color.RGBA{R: 45, G: 40, B: 50, A: 255}) {
+		t.Fatalf("the pupil inside = %v, want its red at the mean of green and blue", p)
+	}
+	if p := got.RGBAAt(150, 60); p != (color.RGBA{R: 200, G: 40, B: 50, A: 255}) {
+		t.Fatalf("the pupil outside = %v, want it as it was", p)
+	}
+}
+
 func TestPixelateIsBlockAverages(t *testing.T) {
 	const w, h = 300, 200
 	src := pattern(w, h)
@@ -258,6 +309,7 @@ func TestValidate(t *testing.T) {
 		"effect":       {Regions: []Region{{Effect: "sharpen", Shape: ShapeRectangle, Points: ok.Points}}},
 		"shape":        {Regions: []Region{{Effect: EffectBlur, Shape: "star", Points: ok.Points}}},
 		"rect points":  {Regions: []Region{{Effect: EffectBlur, Shape: ShapeRectangle, Points: ok.Points[:1]}}},
+		"red eye rect": {Regions: []Region{rect(EffectRedEye, 0.1, 0.1, 0.2, 0.2, 0)}},
 		"freehand":     {Regions: []Region{{Effect: EffectBlur, Shape: ShapeFreehand, Points: ok.Points}}},
 		"strength":     {Regions: []Region{rect(EffectBlur, 0.1, 0.1, 0.2, 0.2, 1.5)}},
 		"outside":      {Regions: []Region{rect(EffectBlur, -0.1, 0.1, 0.2, 0.2, 0)}},
@@ -296,6 +348,11 @@ func vectorCases() []vectorCase {
 		{Name: "freehand blur over pixelate", Retouch: Retouch{Regions: []Region{
 			rect(EffectPixelate, 0, 0, 0.6, 0.6, 0),
 			{Effect: EffectBlur, Shape: ShapeFreehand, Points: []Point{{0.3, 0.05}, {0.95, 0.4}, {0.5, 0.95}, {0.05, 0.5}, {0.6, 0.5}}, Strength: 1},
+		}}},
+		{Name: "red eye ellipse", Retouch: Retouch{Regions: []Region{redEyeAt(0.1, 0.05, 0.9, 0.95)}}},
+		{Name: "red eye over pixelate", Retouch: Retouch{Regions: []Region{
+			rect(EffectPixelate, 0.3, 0.3, 1, 1, 0.4),
+			redEyeAt(0.4, 0.2, 0.95, 0.9),
 		}}},
 	}
 }

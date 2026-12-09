@@ -84,6 +84,13 @@ void main() {
       expect(freehand.contains(const Offset(0.8, 0.8)), isFalse);
     });
 
+    test('red eye is locked to an ellipse and has no strength', () {
+      expect(PhotoRetouchEffect.redEye.lockedShape, PhotoRetouchShape.ellipse);
+      expect(PhotoRetouchEffect.redEye.hasStrength, isFalse);
+      expect(PhotoRetouchEffect.blur.lockedShape, isNull);
+      expect(PhotoRetouchEffect.pixelate.hasStrength, isTrue);
+    });
+
     test('round-trips through JSON', () {
       expect(PhotoRetouchRegion.fromJson(ellipse.toJson()), ellipse);
       expect(ellipse.toJson()['effect'], 'blur');

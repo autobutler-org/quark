@@ -1,9 +1,10 @@
 // Package photoretouchutil retouches a photo by hand (#4207): it blurs the
 // regions a person draws (a rectangle, an ellipse or a freehand shape), or
 // breaks them into blocks, to hide a face or a house number before the photo
-// is shared. It is
-// classic image processing only, a Gaussian blur made of three box blurs and
-// block averages, with no detection of any kind. The blur and the blocks
+// is shared, and it takes the red out of eyes lit by a flash inside an
+// ellipse drawn around each (#4512). It is classic image processing only, a
+// Gaussian blur made of three box blurs, block averages and a per-pixel
+// red threshold, with no detection of any kind. The blur and the blocks
 // have a floor, set from the photo's size and the region's, so what they hide
 // cannot be read back from the saved file.
 //
@@ -40,6 +41,9 @@ const (
 	EffectBlur Effect = "blur"
 	// EffectPixelate replaces the region with averaged square blocks.
 	EffectPixelate Effect = "pixelate"
+	// EffectRedEye takes the red out of the red-dominant pixels inside an
+	// ellipse drawn around an eye lit by a flash. It ignores the strength.
+	EffectRedEye Effect = "redEye"
 )
 
 // Shape is how a region's points outline it.

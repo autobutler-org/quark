@@ -14,8 +14,12 @@ import (
 func (region Region) validate() error {
 	switch region.Effect {
 	case EffectBlur, EffectPixelate:
+	case EffectRedEye:
+		if region.Shape != ShapeEllipse {
+			return fmt.Errorf("%s takes an %s", EffectRedEye, ShapeEllipse)
+		}
 	default:
-		return fmt.Errorf("effect must be %s or %s", EffectBlur, EffectPixelate)
+		return fmt.Errorf("effect must be %s, %s or %s", EffectBlur, EffectPixelate, EffectRedEye)
 	}
 	switch region.Shape {
 	case ShapeRectangle, ShapeEllipse:
@@ -108,6 +112,10 @@ func newOp(region Region, w, h int) (op, bool) {
 		o.halo = block - 1
 		o.apply = func(ctx context.Context, buf *image.RGBA, target image.Rectangle, _ *[]byte) {
 			pixelate(ctx, buf, target, block, o.inside)
+		}
+	case EffectRedEye:
+		o.apply = func(ctx context.Context, buf *image.RGBA, target image.Rectangle, _ *[]byte) {
+			redEye(ctx, buf, target, o.inside)
 		}
 	}
 	return o, true
@@ -434,6 +442,30 @@ func pixelate(ctx context.Context, buf *image.RGBA, target image.Rectangle, bloc
 						copy(buf.Pix[buf.PixOffset(x, y):], mean[:])
 					}
 				}
+			}
+		}
+	}
+}
+
+// redEye sets the red of each red-dominant pixel of target inside the region
+// to the mean of its green and blue, which takes the color out of a pupil lit
+// by a flash and darkens it. A pixel is red-dominant when its red is above
+// redEyeMinRed and more than redEyeRatio times its green and its blue; skin,
+// lips and the white of the eye fall short of that and keep their color. Each
+// pixel reads only itself, so the effect has no halo.
+func redEye(ctx context.Context, buf *image.RGBA, target image.Rectangle, inside func(x, y int) bool) {
+	for y := target.Min.Y; y < target.Max.Y; y++ {
+		if ctx != nil && y&63 == 0 && ctx.Err() != nil {
+			return
+		}
+		for x := target.Min.X; x < target.Max.X; x++ {
+			if !inside(x, y) {
+				continue
+			}
+			p := buf.Pix[buf.PixOffset(x, y):]
+			r, g, b := int(p[0]), int(p[1]), int(p[2])
+			if r > redEyeMinRed && redEyeRatioDen*r > redEyeRatioNum*max(g, b) {
+				p[0] = byte((g + b) / 2)
 			}
 		}
 	}

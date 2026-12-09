@@ -17,7 +17,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// choice for one download, [locationDownload] (#4496).
 /// A photo on the Quark offers "Adjust light and color" through [onAdjust]
 /// (#4204), "Fix perspective and lens" through [onFixGeometry] (#4206), and
-/// "Blur or pixelate" through [onRetouch] (#4207).
+/// "Retouch" through [onRetouch] (#4207, #4512).
 ///
 /// A photo paired with a short clip also offers "Export clip…" through
 /// [onExportClip] (#3571).
@@ -125,7 +125,7 @@ class ImageViewerMoreMenu {
   /// leaves the entry out, as for a video.
   final VoidCallback? onFixGeometry;
 
-  /// Opens the blur and pixelate editor on the photo (#4207). Null leaves
+  /// Opens the retouch editor on the photo (#4207, #4512). Null leaves
   /// the entry out, as for a video.
   final VoidCallback? onRetouch;
 
@@ -188,7 +188,7 @@ class ImageViewerMoreMenu {
           entry('adjust', 'Adjust light and color', onAdjust),
         if (onFixGeometry != null)
           entry('geometry', 'Fix perspective and lens', onFixGeometry),
-        if (onRetouch != null) entry('retouch', 'Blur or pixelate', onRetouch),
+        if (onRetouch != null) entry('retouch', 'Retouch', onRetouch),
         if (otherFormatDownload != null)
           entry(
             'download_other_format',

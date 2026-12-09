@@ -163,6 +163,9 @@ func TestPhotoRetouch_Refusals(t *testing.T) {
 	if w, _ := h.retouch("shared/sign.jpg", "replace", "sharpen"); w.Code != http.StatusBadRequest {
 		t.Errorf("an unknown effect = %d, want 400", w.Code)
 	}
+	if w, _ := h.retouch("shared/sign.jpg", "replace", "redEye"); w.Code != http.StatusBadRequest {
+		t.Errorf("red eye in a rectangle = %d, want 400", w.Code)
+	}
 	if w, _ := h.retouch("shared/sign.jpg", "move", "blur"); w.Code != http.StatusBadRequest {
 		t.Errorf("an unknown mode = %d, want 400", w.Code)
 	}

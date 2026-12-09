@@ -5,10 +5,10 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/photo_edit_dialogs.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The blur and pixelate editor (#4207): draw rectangles, ellipses or
-/// freehand areas on a photo to blur or pixelate them, to hide a face or a
-/// house number before sharing, then **Save** over the photo or **Save as
-/// copy**. Every area is a step of undo and redo, and a tapped area can be
+/// The retouch editor (#4207): draw rectangles, ellipses or freehand areas
+/// on a photo to blur or pixelate them, to hide a face or a house number
+/// before sharing, or circles around eyes to take out the red of a flash
+/// (#4512), then **Save** over the photo or **Save as copy**. Every area is a step of undo and redo, and a tapped area can be
 /// removed.
 ///
 /// It is a drill-down from the photo viewer, pushed over it. It pops with
