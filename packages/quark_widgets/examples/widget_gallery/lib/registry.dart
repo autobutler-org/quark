@@ -3445,6 +3445,62 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoFilterBar',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      width: 320,
+      child: PhotoFilterBar(
+        filters: _galleryPhotoFilters,
+        onClear: (id) => log('PhotoFilterBar.onClear($id)'),
+        onClearAll: () => log('PhotoFilterBar.onClearAll'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoTagChip',
+    group: 'Photos',
+    build: (context, log) => Wrap(
+      spacing: 8,
+      children: [
+        PhotoTagChip(
+          tag: _galleryPhotoTagsOnPhoto[0],
+          onRemove: () => log('PhotoTagChip.onRemove(beach)'),
+        ),
+        // Another account's tag: read-only, with its owner's name.
+        PhotoTagChip(
+          tag: _galleryPhotoTagsOnPhoto[2],
+          onRemove: () => log('PhotoTagChip.onRemove(sunset)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoTagEditor',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      width: 360,
+      child: PhotoTagEditor(
+        photoCount: 3,
+        tags: _galleryPhotoTagsOnPhoto,
+        suggestions: _galleryPhotoTags,
+        onAdd: (name) => log('PhotoTagEditor.onAdd($name)'),
+        onRemove: (tag) => log('PhotoTagEditor.onRemove(${tag.id})'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoTagList',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      width: 320,
+      child: PhotoTagList(
+        tags: _galleryPhotoTags,
+        onRename: (tag) => log('PhotoTagList.onRename(${tag.id})'),
+        onRemove: (tag) => log('PhotoTagList.onRemove(${tag.id})'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoCollectionLinks',
     group: 'Photos',
     build: (context, log) => SizedBox(
@@ -6213,6 +6269,26 @@ const List<ApiEndpointItem> _galleryApiEndpoints = [
     callers: ['TrashService.empty'],
     inSwagger: false,
   ),
+];
+
+/// The fake photo tags and filters the photo tag entries share.
+const List<PhotoTagItem> _galleryPhotoTags = [
+  PhotoTagItem(id: '1', name: 'beach', count: 24),
+  PhotoTagItem(id: '2', name: 'birthday', count: 1),
+  PhotoTagItem(id: '3', name: 'grandma', count: 57),
+  PhotoTagItem(id: '4', name: 'garden', count: 9),
+];
+
+const List<PhotoTagItem> _galleryPhotoTagsOnPhoto = [
+  PhotoTagItem(id: '1', name: 'beach'),
+  PhotoTagItem(id: '3', name: 'grandma'),
+  PhotoTagItem(id: '12', name: 'sunset', ownerName: 'sam'),
+];
+
+const List<PhotoFilterItem> _galleryPhotoFilters = [
+  PhotoFilterItem(id: 'favorites', label: 'Favorites', icon: QuarkIcons.star),
+  PhotoFilterItem(id: 'tag:1', label: 'beach', icon: QuarkIcons.photo_tag),
+  PhotoFilterItem(id: 'tag:3', label: 'grandma', icon: QuarkIcons.photo_tag),
 ];
 
 /// The fake photo categories the photo entries share.
