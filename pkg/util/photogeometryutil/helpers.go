@@ -268,27 +268,6 @@ func (wp *warper) sample(x, y, gain float64) [4]float64 {
 	if !(x >= 0 && y >= 0 && x <= float64(w) && y <= float64(h)) || math.IsNaN(gain) || math.IsInf(gain, 0) {
 		return [4]float64{}
 	}
-	px := min(max(x-0.5, 0), float64(w-1))
-	py := min(max(y-0.5, 0), float64(h-1))
-	x0, y0 := int(px), int(py)
-	x1, y1 := min(x0+1, w-1), min(y0+1, h-1)
-	tx, ty := px-float64(x0), py-float64(y0)
-	var c [4]float64
-	for _, q := range [4]struct {
-		x, y int
-		w    float64
-	}{
-		{x0, y0, (1 - tx) * (1 - ty)}, {x1, y0, tx * (1 - ty)},
-		{x0, y1, (1 - tx) * ty}, {x1, y1, tx * ty},
-	} {
-		if q.w == 0 {
-			continue
-		}
-		v := wp.p.At(q.x, q.y)
-		c[0] += float64(v.R) * q.w
-		c[1] += float64(v.G) * q.w
-		c[2] += float64(v.B) * q.w
-		c[3] += float64(v.A) * q.w
-	}
+	c := wp.p.Sample(x, y)
 	return [4]float64{c[0] * gain, c[1] * gain, c[2] * gain, c[3]}
 }

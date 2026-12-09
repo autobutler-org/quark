@@ -53,6 +53,8 @@ and writes a photo the same way, and only the pixels differ.
 - **`Decode`** reads the photo's EXIF orientation and decodes it once through `photoutil.DecodeImage`, which refuses
   an image over the decode budget (`413`). A format it cannot decode, such as HEIC or camera RAW, is `415`. The tool
   sees the photo upright (`Photo.At`, `Photo.Size`), the way a person does, whatever orientation the file carries.
+  A tool that maps each output pixel to a point between source pixels reads it with `Photo.Sample`, bilinearly
+  between the pixel centers around it.
 - **The tool is a `Renderer`**, whose `Render` fills a rectangle of the upright output. The pipeline asks for one
   band of stored rows at a time as the encoder reads them, so the output is never held whole beside the source. A
   tool that reads around each pixel asks for taller bands through `Output.BandRows`.
@@ -63,9 +65,6 @@ and writes a photo the same way, and only the pixels differ.
   copy** can hold it (`422` on Save).
 - **`Save`** pipes the encoder into `photoeditutil`'s `Save` or `SaveCopy`, so the kept original, Revert, events and
   backups work as for an uploaded edit.
-
-The geometry editor (#4206) was written alongside this package with a private copy of the same pipeline. Moving it
-onto `photorenderutil` is #4515.
 
 ## Light and color (#4204)
 
@@ -145,7 +144,8 @@ photo is shown, as it does to any photo; the editor works on the photo as the fi
 
 ### Rendering and the preview
 
-Each output pixel is mapped back to the point of the source it comes from and sampled bilinearly. The save goes
+Each output pixel is mapped back to the point of the source it comes from and sampled bilinearly through
+`Photo.Sample`. The geometry renderer is a `photorenderutil.Renderer`, and the save goes
 through `photorenderutil` (see [Rendering on the Quark](#rendering-on-the-quark) above), which decodes the photo
 once, asks for the output 16 rows at a time, and handles the EXIF orientation and the metadata a JPEG keeps. A point
 that maps outside the photo is empty, which a JPEG writes as black; **Crop empty edges** is how to leave none.
