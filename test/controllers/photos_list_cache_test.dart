@@ -137,4 +137,44 @@ void main() {
     expect(peek(), isNull);
     expect(cache.favoriteKeys, isNull);
   });
+
+  test('dropPhotos forgets a marked photo and counts it out (#4487)', () {
+    put(3, total: 60);
+
+    cache.dropPhotos([
+      (serial: 'sd1', relPath: '/camera/1.jpg'),
+      // Another drive's photo at the same path stays.
+      (serial: '', relPath: 'camera/2.jpg'),
+    ]);
+
+    expect(peek()!.photos.map((p) => p.fileName), ['0.jpg', '2.jpg']);
+    expect(peek()!.total, 59);
+  });
+
+  test('dropPhotos with nothing kept keeps nothing', () {
+    cache.dropPhotos([(serial: 'sd1', relPath: 'camera/1.jpg')]);
+
+    expect(peek(), isNull);
+  });
+
+  test('dropPhotos removes matching keys from favoriteKeys too', () {
+    put(3, total: 3);
+    cache.putFavoriteKeys({
+      'sd1:camera/1.jpg',
+      'sd1:camera/2.jpg',
+      ':camera/1.jpg',
+    });
+
+    cache.dropPhotos([(serial: 'sd1', relPath: '/camera/1.jpg')]);
+
+    expect(cache.favoriteKeys, {'sd1:camera/2.jpg', ':camera/1.jpg'});
+  });
+
+  test('dropPhotos removes favoriteKeys even when no photo page is cached', () {
+    cache.putFavoriteKeys({'sd1:camera/1.jpg', 'sd1:camera/2.jpg'});
+
+    cache.dropPhotos([(serial: 'sd1', relPath: 'camera/1.jpg')]);
+
+    expect(cache.favoriteKeys, {'sd1:camera/2.jpg'});
+  });
 }

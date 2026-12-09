@@ -12,8 +12,12 @@ import '../theme/quark_tokens.dart';
 /// Leaving selection is the top bar's job — the same `FileSelectionBar` close
 /// button Files and the trash use — so this bar carries no Cancel (#2311).
 ///
-/// Every action but Add to album is optional: a null callback leaves it out.
-/// The favorite action reads Unfavorite when [allFavorites] is true. Share
+/// Every action is optional: a null callback leaves it out, Add to album
+/// included, for a view whose photos cannot join an album (the private
+/// collection, #4487). The favorite action reads Unfavorite when
+/// [allFavorites] is true. Archive reads Unarchive when [archived] is true,
+/// and Move to private reads Remove from private when [inPrivate] is true:
+/// both marks change only the signed-in account's own view (#3499). Share
 /// is passed only while the share sheet can take the selection, and Remove
 /// from album only where the grid shows an album; [removeFromAlbumLabel]
 /// words it, "Remove from favorites" in Favorites.
@@ -33,6 +37,7 @@ import '../theme/quark_tokens.dart';
 /// `photo_selection_favorite`, `photo_selection_download`,
 /// `photo_selection_save_to_phone`, `photo_selection_share`, `photo_selection_copy`,
 /// `photo_selection_collage`, `photo_selection_animation`,
+/// `photo_selection_archive`, `photo_selection_private`,
 /// `photo_selection_remove_from_album`, `photo_selection_delete`, and `photo_selection_more` on the More menu.
 ///
 /// ```dart
@@ -48,7 +53,7 @@ class PhotoSelectionBar extends StatelessWidget {
   /// Creates the selection bar for [selectedCount] photos.
   const PhotoSelectionBar({
     required this.selectedCount,
-    required this.onAddToAlbum,
+    this.onAddToAlbum,
     this.allFavorites = false,
     this.onSlideshow,
     this.onFavorite,
@@ -58,6 +63,10 @@ class PhotoSelectionBar extends StatelessWidget {
     this.onCopy,
     this.onCollage,
     this.onAnimation,
+    this.onArchive,
+    this.archived = false,
+    this.onPrivate,
+    this.inPrivate = false,
     this.onRemoveFromAlbum,
     this.removeFromAlbumLabel = 'Remove from album',
     this.onDelete,
@@ -72,8 +81,9 @@ class PhotoSelectionBar extends StatelessWidget {
   /// How many photos are selected, shown at the start of the bar.
   final int selectedCount;
 
-  /// Opens the album picker. Not called while [selectedCount] is zero.
-  final VoidCallback onAddToAlbum;
+  /// Opens the album picker. Not called while [selectedCount] is zero. Null
+  /// leaves the button out.
+  final VoidCallback? onAddToAlbum;
 
   /// Whether every selected photo is already a favorite, which words the
   /// favorite action Unfavorite.
@@ -106,6 +116,22 @@ class PhotoSelectionBar extends StatelessWidget {
   /// Opens the animated GIF editor on the selection. Null leaves the action
   /// out.
   final VoidCallback? onAnimation;
+
+  /// Archives the selection, or unarchives it when [archived]. Null leaves
+  /// the action out.
+  final VoidCallback? onArchive;
+
+  /// Whether the selection is already archived, which words [onArchive]'s
+  /// action Unarchive.
+  final bool archived;
+
+  /// Moves the selection into the private collection, or out of it when
+  /// [inPrivate]. Null leaves the action out.
+  final VoidCallback? onPrivate;
+
+  /// Whether the selection is already in the private collection, which
+  /// words [onPrivate]'s action Remove from private.
+  final bool inPrivate;
 
   /// Takes the selection out of the album showing. Null leaves the action
   /// out.
@@ -190,6 +216,22 @@ class PhotoSelectionBar extends StatelessWidget {
               label: 'Make an animated GIF',
               onPressed: onAnimation,
             ),
+          if (onArchive case final onArchive?)
+            (
+              key: 'photo_selection_archive',
+              icon: archived
+                  ? QuarkIcons.unarchive_outlined
+                  : QuarkIcons.archive_outlined,
+              label: archived ? 'Unarchive' : 'Archive',
+              onPressed: onArchive,
+            ),
+          if (onPrivate case final onPrivate?)
+            (
+              key: 'photo_selection_private',
+              icon: inPrivate ? QuarkIcons.lock_open : QuarkIcons.lock_outline,
+              label: inPrivate ? 'Remove from private' : 'Move to private',
+              onPressed: onPrivate,
+            ),
           if (onRemoveFromAlbum case final onRemove?)
             (
               key: 'photo_selection_remove_from_album',
@@ -252,28 +294,29 @@ class PhotoSelectionBar extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Flexible(
-                        child: FilledButton(
-                          key: const ValueKey('photo_selection_add_to_album'),
-                          onPressed: selectedCount > 0 ? onAddToAlbum : null,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                QuarkIcons.photo_album_outlined,
-                                size: 16,
-                              ),
-                              SizedBox(width: tokens.spacingSm),
-                              const Flexible(
-                                child: Text(
-                                  'Add to Album',
-                                  overflow: TextOverflow.ellipsis,
+                      if (onAddToAlbum case final onAddToAlbum?)
+                        Flexible(
+                          child: FilledButton(
+                            key: const ValueKey('photo_selection_add_to_album'),
+                            onPressed: selectedCount > 0 ? onAddToAlbum : null,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  QuarkIcons.photo_album_outlined,
+                                  size: 16,
                                 ),
-                              ),
-                            ],
+                                SizedBox(width: tokens.spacingSm),
+                                const Flexible(
+                                  child: Text(
+                                    'Add to Album',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
                       if (actions.isNotEmpty && collapsed)
                         QuarkBarMenuButton(
                           buttonKey: const ValueKey('photo_selection_more'),

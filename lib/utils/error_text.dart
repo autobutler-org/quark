@@ -405,6 +405,43 @@ abstract final class Errors {
     return reason.contains(act) ? reason : '${couldNot(act)} $reason';
   }
 
+  /// Taking photos out of the private collection while it is locked: the
+  /// Quark refuses with a 403 (#3499). Unlocking lasts a few minutes, so
+  /// this also follows an unlock that ran out.
+  static const String privateLocked =
+      'Your private photos are locked. Enter your password to open them, '
+      'then try again.';
+
+  /// A password that didn't open the private collection: the Quark answered
+  /// 403 (#4487).
+  static const String privateWrongPassword =
+      "That password isn't right. Your private photos stay locked.";
+
+  /// Archiving one photo, making it private, or undoing either, that
+  /// failed. [privateLocked] for a 403, else as [message].
+  static String photoMark(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 403) => privateLocked,
+    _ => message(error, action),
+  };
+
+  /// The same as [photoMark] for a selection, worded as [selection].
+  static String photoMarkSelection(
+    Object? error,
+    String Function(String photos) action, {
+    required int failed,
+    required int total,
+  }) => switch (error) {
+    ApiException(statusCode: 403) => privateLocked,
+    _ => selection(error, action, failed: failed, total: total),
+  };
+
+  /// Opening the private collection with a password that failed:
+  /// [privateWrongPassword] for a 403, else as [message].
+  static String privateUnlock(Object? error) => switch (error) {
+    ApiException(statusCode: 403) => privateWrongPassword,
+    _ => message(error, 'open your private photos'),
+  };
+
   /// Why a selection holding a photo only the phone has can't be favorited,
   /// downloaded, shared, copied or deleted (#4154). The tooltip on those
   /// actions, so it names the way out.

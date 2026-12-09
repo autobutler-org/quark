@@ -16,6 +16,7 @@ import 'package:quark/models/montage_photo.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/models/save_to_phone.dart';
 import 'package:quark/controllers/slideshow_controller.dart';
 import 'package:quark/models/slideshow_photo.dart';
@@ -28,6 +29,8 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/services/client_thumbnails.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/photo_backup_reporter.dart';
+import 'package:quark/services/photo_visibility_service.dart';
+import 'package:quark/services/private_photo_purge.dart';
 import 'package:quark/services/upload_batch.dart';
 import 'package:quark/utils/album_link.dart' as link;
 import 'package:quark/utils/album_order.dart';
@@ -268,6 +271,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     Future<List<FileNode>> Function(String query, {List<String>? serials})?
         searchFiles =
         FilesService.searchFiles,
+    Future<void> Function(
+          PhotoMark mark, {
+          required bool marked,
+          required List<({String serial, String relPath})> photos,
+        })
+        markPhotos =
+        PhotoVisibilityService.mark,
+    Future<void> Function(Iterable<PurgedPhoto> photos) purgePhotos =
+        purgeCachedPhotos,
     Duration searchDelay = searchDebounce,
     Duration pendingDatesDelay = pendingDatesRetry,
     PhotoBytesCache? bytesCache,
@@ -308,6 +320,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _copyPhoto = copyPhoto,
        _deleteFile = deleteFile,
        _deleteFiles = deleteFiles,
+       _markPhotos = markPhotos,
+       _purgeCachedPhotos = purgePhotos,
        _searchDelay = searchDelay,
        _pendingDatesDelay = pendingDatesDelay,
        _bytesCache = bytesCache ?? PhotoBytesCache.instance,
@@ -527,6 +541,13 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     String? deviceSerial,
   })
   _deleteFiles;
+  final Future<void> Function(
+    PhotoMark mark, {
+    required bool marked,
+    required List<({String serial, String relPath})> photos,
+  })
+  _markPhotos;
+  final Future<void> Function(Iterable<PurgedPhoto> photos) _purgeCachedPhotos;
 
   final Duration _searchDelay;
   final Duration _pendingDatesDelay;
@@ -2312,6 +2333,102 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       await refresh();
     },
   );
+
+  /// Archives the selection, or moves it into the private collection, for
+  /// the signed-in account alone (#4487), [PhotoVisibilityService.maxPhotos]
+  /// at a time. The photos leave the grid and the list kept for the next
+  /// visit at once, then the library reloads. A private photo also leaves
+  /// the album showing, and every copy this device kept of it is forgotten
+  /// ([purgeCachedPhotos]); an archived one stays in its albums.
+  Future<SelectionOutcome> markSelected(PhotoMark mark) {
+    final moved = <_Photo>[];
+    final private = mark == PhotoMark.private;
+    return _actOnSelection(
+      (photos) async {
+        final failed = <String>{};
+        Object? error;
+        const size = PhotoVisibilityService.maxPhotos;
+        for (var i = 0; i < photos.length; i += size) {
+          final batch = photos.sublist(i, (i + size).clamp(0, photos.length));
+          try {
+            await _markPhotos(
+              mark,
+              marked: true,
+              photos: [
+                for (final photo in batch)
+                  (serial: photo.serial ?? '', relPath: photo.relPath!),
+              ],
+            );
+            moved.addAll(batch);
+            if (private) {
+              await _purgeCachedPhotos([
+                for (final photo in batch)
+                  (
+                    serial: photo.serial ?? '',
+                    relPath: photo.relPath!,
+                    version: photo.thumbVersion,
+                  ),
+              ]);
+            }
+          } catch (e) {
+            failed.addAll(batch.map((photo) => photo.id));
+            error = e;
+          }
+        }
+        return (failed: failed, error: error);
+      },
+      reload: () async {
+        final gone = {for (final photo in moved) photo.id};
+        _quark = [
+          for (final photo in _quark)
+            if (!gone.contains(photo.id)) photo,
+        ];
+        _quarkTotal = math.max(0, _quarkTotal - gone.length);
+        if (_recent.isNotEmpty) {
+          final kept = [
+            for (final photo in _recent)
+              if (!gone.contains(photo.id)) photo,
+          ];
+          _recentTotal = math.max(
+            0,
+            _recentTotal - (_recent.length - kept.length),
+          );
+          _recent = kept;
+        }
+        final search = _searchResults;
+        if (search != null) {
+          _searchResults = (
+            query: search.query,
+            recent: search.recent,
+            photos: [
+              for (final photo in search.photos)
+                if (!gone.contains(photo.id)) photo,
+            ],
+            total: math.max(0, search.total - gone.length),
+          );
+        }
+        final items = _albumItems;
+        if (private && items != null) {
+          _albumItems = [
+            for (final item in items)
+              if (!gone.contains(item.id)) item,
+          ];
+        }
+        _listCache.dropPhotos([
+          for (final photo in moved)
+            (serial: photo.serial ?? '', relPath: photo.relPath!),
+        ]);
+        if (private) {
+          _favoriteKeys.removeAll(gone);
+          _albumsCache
+            ..dropItems()
+            ..dropAlbums();
+        }
+        notifyListeners();
+        await refresh();
+      },
+    );
+  }
 
   /// Takes every selected photo out of the album showing,
   /// [selectionConcurrency] at a time, then reloads the tree once so the

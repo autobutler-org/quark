@@ -16,6 +16,10 @@ void main() {
     VoidCallback? onSaveToPhone,
     VoidCallback? onAdjust,
     VoidCallback? onFixGeometry,
+    bool archived = false,
+    bool isPrivate = false,
+    VoidCallback? onToggleArchived,
+    VoidCallback? onTogglePrivate,
   }) => ImageViewerMoreMenu(
     includeBarActions: false,
     relPath: relPath,
@@ -35,6 +39,10 @@ void main() {
     onSaveToPhone: onSaveToPhone,
     onAdjust: onAdjust,
     onFixGeometry: onFixGeometry,
+    archived: archived,
+    isPrivate: isPrivate,
+    onToggleArchived: onToggleArchived,
+    onTogglePrivate: onTogglePrivate,
   );
 
   QuarkMenuEntry entryOf(ImageViewerMoreMenu m, String id) =>
@@ -212,6 +220,48 @@ void main() {
     expect(
       menu(events: events).entries.where(
         (e) => e.key == const ValueKey('image_viewer_more_geometry'),
+      ),
+      isEmpty,
+    );
+  });
+
+  // #4487: the account's own marks, worded from the photo's metadata.
+  test('offers Archive and Move to private on an unmarked photo', () {
+    final events = <String>[];
+    final m = menu(
+      events: events,
+      onToggleArchived: () => events.add('archive'),
+      onTogglePrivate: () => events.add('private'),
+    );
+
+    expect(entryOf(m, 'archive').label, 'Archive');
+    expect(entryOf(m, 'private').label, 'Move to private');
+    entryOf(m, 'archive').onSelected!();
+    entryOf(m, 'private').onSelected!();
+    expect(events, ['archive', 'private']);
+  });
+
+  test('offers Unarchive and Remove from private once marked', () {
+    final m = menu(
+      events: <String>[],
+      archived: true,
+      isPrivate: true,
+      onToggleArchived: () {},
+      onTogglePrivate: () {},
+    );
+
+    expect(entryOf(m, 'archive').label, 'Unarchive');
+    expect(entryOf(m, 'private').label, 'Remove from private');
+  });
+
+  test('leaves both out until the metadata says which applies', () {
+    final m = menu(events: <String>[]);
+
+    expect(
+      m.entries.where(
+        (e) =>
+            e.key == const ValueKey('image_viewer_more_archive') ||
+            e.key == const ValueKey('image_viewer_more_private'),
       ),
       isEmpty,
     );

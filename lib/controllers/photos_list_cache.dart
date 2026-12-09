@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/services/app_settings.dart';
@@ -84,6 +86,42 @@ class PhotosListCache {
       photos: List.unmodifiable(photos.take(PhotoGridConfig.maxCachedPhotos)),
       total: total,
       pendingDates: pendingDates,
+    );
+  }
+
+  /// Forgets the photos at [paths], each a drive serial (`''` for the
+  /// internal drive) and a path, wherever they sit in the kept page or the
+  /// kept favorite keys, and counts them out of its total. An archived or
+  /// private photo has left the library (#4487), so the next visit must not
+  /// draw it on its first frame while the refresh runs.
+  void dropPhotos(Iterable<({String serial, String relPath})> paths) {
+    _enterScope();
+    final page = _page;
+    final favorites = _favoriteKeys;
+    if (page == null && favorites == null) return;
+    String key(String serial, String relPath) =>
+        '$serial:${relPath.replaceAll(RegExp(r'^/+|/+$'), '')}';
+    final gone = {for (final path in paths) key(path.serial, path.relPath)};
+    if (gone.isEmpty) return;
+    if (favorites != null) {
+      favorites.removeWhere((fav) {
+        final sep = fav.indexOf(':');
+        if (sep < 0) return false;
+        return gone.contains(
+          key(fav.substring(0, sep), fav.substring(sep + 1)),
+        );
+      });
+    }
+    if (page == null) return;
+    final kept = [
+      for (final photo in page.photos)
+        if (!gone.contains(key(photo.serial, photo.relPath))) photo,
+    ];
+    if (kept.length == page.photos.length) return;
+    _page = (
+      photos: List.unmodifiable(kept),
+      total: math.max(0, page.total - (page.photos.length - kept.length)),
+      pendingDates: page.pendingDates,
     );
   }
 

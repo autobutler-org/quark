@@ -188,6 +188,40 @@ class KeptAlbumsController extends ChangeNotifier with WidgetsBindingObserver {
   /// frees what it kept itself.
   Future<void> stopKeeping(int albumId) => _forget(albumId);
 
+  /// Removes [paths] from the active Quark and account's kept albums held in
+  /// memory, matching `KeptAlbumsStore.dropPhotos`, so a later save does not
+  /// write a purged private photo back out.
+  void dropPhotos(Iterable<({String serial, String relPath})> paths) {
+    if (_all.isEmpty) return;
+    String key(String serial, String relPath) =>
+        '${serial.trim()}:${relPath.replaceAll(RegExp(r'^/+|/+$'), '')}';
+    final gone = {for (final path in paths) key(path.serial, path.relPath)};
+    if (gone.isEmpty) return;
+    final scope = _scope();
+    var changed = false;
+    final updated = <KeptAlbum>[];
+    for (final album in _all) {
+      if (!album.belongsTo(scope.host, scope.account)) {
+        updated.add(album);
+        continue;
+      }
+      final kept = [
+        for (final item in album.items)
+          if (!gone.contains(key(item.deviceSerial, item.relPath))) item,
+      ];
+      if (kept.length != album.items.length) {
+        changed = true;
+        updated.add(album.copyWith(items: kept));
+      } else {
+        updated.add(album);
+      }
+    }
+    if (changed) {
+      _all = updated;
+      _notify();
+    }
+  }
+
   /// Drops the album [albumId] from the kept ones and frees its photos.
   Future<void> _forget(int albumId) async {
     final album = _find(albumId);

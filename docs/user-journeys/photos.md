@@ -1582,3 +1582,139 @@ the top, or one taken with a wide lens that bows straight lines out.
 - A photo the Quark can't open, a HEIC today, is left out: its collage tile is the border color, and the message
   after saving names it. When too few are left to make anything, the save says so and nothing is written.
 - A photo the account has rotated is used as the library shows it, turned.
+
+---
+
+### JN-PH-055: Archive photos
+
+**Preconditions:** JN-PH-001, with a photo in a user album and two more photos in the library.
+
+**Steps:**
+
+1. Open a photo, open **More options**, and choose **Archive**.
+2. Back in the library, tap **Select**, pick the other two photos, and tap **Archive** in the selection bar (under
+   **More** on a phone).
+3. Open the library sidebar (the title chip on a phone) and tap **Archive**.
+4. Open the album the first photo is in.
+5. Sign in as another account that can see the same photos and open Photos.
+
+**Expected result:**
+
+- Before anything is archived, a dialog states the rules: archived photos leave your library and search, stay in
+  the albums they are already in, nothing is deleted, and other people's views don't change. **Archive** goes ahead.
+- The viewer closes and says "Archived 1 photo"; the selection says "Archived 2 photos". All three leave the grid,
+  its month sections and a search by name at once, and stay gone after a reload.
+- The Archive view shows the same rules at the top and lists exactly the three photos, newest first.
+- The album still shows the first photo.
+- The other account's library still shows all three.
+
+**Notes:**
+
+- The marks are per account (`docs/architecture/photo-visibility.md`). An admin's library is not changed by anyone
+  else's archive, and an admin's own archive hides photos only from that admin.
+
+---
+
+### JN-PH-056: Unarchive photos
+
+**Preconditions:** JN-PH-055.
+
+**Steps:**
+
+1. In the Archive view, open a photo, open **More options**, and choose **Unarchive**.
+2. Tap **Select**, pick the other two, and tap **Unarchive** in the selection bar.
+3. Go back to the library.
+
+**Expected result:**
+
+- **Unarchive** asks nothing. The viewer closes, and each photo leaves the Archive view as it goes, with
+  "Unarchived" saying how many.
+- The library lists all three again where they were before.
+
+---
+
+### JN-PH-057: Move photos to private
+
+**Preconditions:** JN-PH-001 on iOS or Android, with a photo in a user album that you have opened in the viewer
+before (so this phone has cached it), and a second photo in the library.
+
+**Steps:**
+
+1. Open the first photo, open **More options**, and choose **Move to private**.
+2. Tap **Select**, pick the second photo, and tap **Move to private** in the selection bar.
+3. Open the album the first photo was in, and start a slideshow of the library.
+4. Turn on airplane mode and look for either photo in the library, the album and Files' recent list.
+
+**Expected result:**
+
+- Before anything moves, a dialog states the rules: private photos leave your library, search, albums and
+  slideshows until you enter your password, nothing is deleted, and other people's views don't change.
+- The viewer closes and says "Moved 1 photo to private"; both photos leave the library and search at once.
+- The album no longer shows the first photo, and its count drops by one. The slideshow never shows either photo.
+- Offline, no screen shows either photo: their thumbnails, previews and full-size copies were cleared from this
+  phone when they were made private.
+- Another account's view of both photos is unchanged.
+
+---
+
+### JN-PH-058: Open the private collection
+
+**Preconditions:** JN-PH-057.
+
+**Steps:**
+
+1. Open the library sidebar (the title chip on a phone) and tap **Private**.
+2. Enter a wrong password and tap **Unlock**.
+3. Enter the password you sign in with and tap **Unlock**.
+4. Open one of the photos.
+
+**Expected result:**
+
+- The Private view states the rules at the top and asks for your password; nothing in the collection shows before
+  it is entered.
+- A wrong password says "That password isn't right. Your private photos stay locked."
+- The right password lists both private photos, newest first, and the viewer opens them.
+- After ten minutes without locking, the Quark closes the collection by itself: the next action asks for the
+  password again.
+
+**Notes:**
+
+- The password never leaves the phone; the app sends the same key it signs in with. Wrong attempts count toward
+  the sign-in rate limit.
+
+---
+
+### JN-PH-059: Lock the private collection
+
+**Preconditions:** JN-PH-058, with the collection open.
+
+**Steps:**
+
+1. Tap **Lock**.
+2. Unlock again, then go back to Photos with the back button.
+3. Return to the Private view.
+
+**Expected result:**
+
+- **Lock** closes the collection at once and shows the password prompt.
+- Leaving the view locks it the same way: coming back asks for the password again.
+- Each lock clears from this phone the thumbnails and photos the view showed while it was open.
+
+---
+
+### JN-PH-060: Remove photos from private
+
+**Preconditions:** JN-PH-058, with the collection open.
+
+**Steps:**
+
+1. Open a private photo, open **More options**, and choose **Remove from private**.
+2. Tap **Select**, pick the other one, and tap **Remove from private** in the selection bar.
+3. Go back to the library and open the album the first photo was in.
+
+**Expected result:**
+
+- Each photo leaves the Private view, with "Took 1 photo out of private".
+- The library and search list both photos again, and the album shows the first photo again.
+- With the collection locked (from the viewer opened in Files, say), **Remove from private** is refused with "Your
+  private photos are locked. Enter your password to open them, then try again."

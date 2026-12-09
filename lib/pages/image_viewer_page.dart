@@ -17,10 +17,14 @@ import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/services/album_service.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/services/photo_visibility_service.dart';
+import 'package:quark/services/private_photo_purge.dart';
 import 'package:quark/services/favorites_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/models/photo_visibility.dart';
+import 'package:quark/utils/photo_mark_copy.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_kind.dart';
@@ -1214,6 +1218,55 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
+  /// Adds [mark] to the photo on screen, after the rules are shown and
+  /// confirmed, or takes it off when [marked] is false (#4487). The photo
+  /// leaves the list this viewer was opened from either way, so the viewer
+  /// closes. A photo made private is first forgotten by every cache on this
+  /// device.
+  Future<void> _setMark(PhotoMark mark, {required bool marked}) async {
+    final relPath = _currentRelPath;
+    if (relPath == null) return;
+    final serial = _currentSerial ?? '';
+    if (marked && !await confirmPhotoMark(context, mark, count: 1)) return;
+    final metadata = _metadata;
+    try {
+      await PhotoVisibilityService.mark(
+        mark,
+        marked: marked,
+        photos: [(serial: serial, relPath: relPath)],
+      );
+      if (mark == PhotoMark.private && marked) {
+        await purgeCachedPhotos([
+          (
+            serial: serial,
+            relPath: relPath,
+            version: metadata == null
+                ? null
+                : thumbnailVersion(
+                    metadata.mtime.millisecondsSinceEpoch ~/ 1000,
+                    metadata.rotationQuarters,
+                  ),
+          ),
+        ]);
+      }
+      if (!mounted) return;
+      _listChanged = true;
+      showMessage(context, PhotoMarkCopy.done(mark, marked: marked));
+      _close();
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(
+        context,
+        Errors.photoMark(
+          e,
+          marked
+              ? PhotoMarkCopy.addAction(mark, 'the photo')
+              : PhotoMarkCopy.removeAction(mark, 'the photo'),
+        ),
+      );
+    }
+  }
+
   void _close() {
     final onClose = widget.onClose;
     if (onClose != null) {
@@ -1324,6 +1377,16 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           ? null
           : () => widget.onSlideshow!(_currentIndex),
       onSaveToPhone: SaveToPhoneController.isAvailable ? _saveToPhone : null,
+      // The marks are the account's own, read from the metadata; until it
+      // has loaded the entries wait rather than guess (#4487).
+      archived: metadata?.archived ?? false,
+      isPrivate: metadata?.isPrivate ?? false,
+      onToggleArchived: metadata == null
+          ? null
+          : () => _setMark(PhotoMark.archived, marked: !metadata.archived),
+      onTogglePrivate: metadata == null
+          ? null
+          : () => _setMark(PhotoMark.private, marked: !metadata.isPrivate),
     );
     final video = _currentVideo;
     final photoArea = PhotoArea(

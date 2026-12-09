@@ -4,7 +4,8 @@ import '../layout/quark_split_view.dart';
 import '../theme/quark_tokens.dart';
 
 /// The sidebar of a photo library: an optional tile-size control, an
-/// optional category picker, and an album list underneath.
+/// optional category picker, optional [collections] (the archive and the
+/// private collection, #4487), and an album list underneath.
 ///
 /// Built to sit in a [QuarkSplitView] pane, and it asks that widget which
 /// shape to take rather than being told, so nothing upstream has to know the
@@ -23,6 +24,7 @@ import '../theme/quark_tokens.dart';
 /// PhotoLibrarySidebar(
 ///   sizeControl: PhotoColumnsSlider(...),
 ///   categories: PhotoCategoryList(...),
+///   collections: PhotoCollectionLinks(...),
 ///   albums: AlbumSidebar(...),
 /// );
 /// ```
@@ -32,6 +34,7 @@ class PhotoLibrarySidebar extends StatelessWidget {
     required this.albums,
     this.sizeControl,
     this.categories,
+    this.collections,
     super.key,
   });
 
@@ -44,6 +47,10 @@ class PhotoLibrarySidebar extends StatelessWidget {
   /// The category picker under the size control, or null for none.
   final Widget? categories;
 
+  /// The links to the collections outside the library, under the
+  /// categories, or null for none: usually a `PhotoCollectionLinks`.
+  final Widget? collections;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -51,6 +58,7 @@ class PhotoLibrarySidebar extends StatelessWidget {
     final compact = QuarkSplitView.isCollapsed(context);
     final sizeControl = this.sizeControl;
     final categories = this.categories;
+    final collections = this.collections;
 
     // Material, not a colored Container: the list tiles inside paint their
     // background and ink on the nearest Material ancestor, and a plain
@@ -68,7 +76,14 @@ class PhotoLibrarySidebar extends StatelessWidget {
               if (sizeControl != null) SizedBox(height: tokens.spacingSm),
               categories,
             ],
-            if (sizeControl != null || categories != null)
+            if (collections != null) ...[
+              if (sizeControl != null || categories != null)
+                SizedBox(height: tokens.spacingSm),
+              collections,
+            ],
+            if (sizeControl != null ||
+                categories != null ||
+                collections != null)
               SizedBox(height: tokens.spacingMd),
             if (compact) albums else Expanded(child: albums),
           ],
