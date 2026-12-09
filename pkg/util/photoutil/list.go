@@ -70,6 +70,10 @@ type PhotoSummary struct {
 	StackID string `json:"stackId,omitempty"`
 	// StackKind is StackKindRaw or StackKindBurst, beside StackID.
 	StackKind string `json:"stackKind,omitempty"`
+	// Projection is ProjectionPanorama or ProjectionSphere for a photo whose
+	// file has been read and found to be one, for the grid to mark (#4505).
+	// Empty, and left out, for a flat photo and one not read yet.
+	Projection string `json:"projection,omitempty" enums:"panorama,sphere"`
 }
 
 // ListPhotosParams describes one page of the photo library.
@@ -89,8 +93,9 @@ type ListPhotosParams struct {
 	Sort  string
 	Order string
 	// Queries reads the capture dates SortTaken orders by, and records the
-	// ones the listing reads, and reads which photos hold an embedded video.
-	// Nil sorts SortTaken by the date added alone and marks no motion photo.
+	// ones the listing reads, and reads which photos hold an embedded video and
+	// which are panoramas. Nil sorts SortTaken by the date added alone and
+	// marks no motion photo and no panorama.
 	Queries db.Querier
 	// Query keeps the photos whose file name contains it, ignoring case.
 	// Blank keeps every photo. Total counts the matches, so a caller pages
@@ -431,6 +436,10 @@ func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary,
 	if err != nil {
 		return nil, err
 	}
+	projections, err := projectionsOf(params)
+	if err != nil {
+		return nil, err
+	}
 	adopted := adoptLegacyDocumentMedia(params.Ctx, params.Registry, slides)
 	markerCache := map[DuplicatePhoto]bool{}
 	// All three need every file seen first.
@@ -454,8 +463,9 @@ func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary,
 				continue
 			}
 		} else {
-			photo.HasLiveVideo = canHaveLiveVideo(photo.FileName) && (liveVideos[key] ||
-				motionPhotos[DuplicatePhoto{DeviceSerial: photo.Serial, RelPath: accessutil.Canonical(photo.RelPath)}])
+			stored := DuplicatePhoto{DeviceSerial: photo.Serial, RelPath: accessutil.Canonical(photo.RelPath)}
+			photo.HasLiveVideo = canHaveLiveVideo(photo.FileName) && (liveVideos[key] || motionPhotos[stored])
+			photo.Projection = projections[stored]
 		}
 		allPhotos = append(allPhotos, photo)
 	}
@@ -509,6 +519,23 @@ func motionPhotoSet(params ListPhotosParams) (map[DuplicatePhoto]bool, error) {
 		set[DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}] = true
 	}
 	return set, nil
+}
+
+// projectionsOf is the projection of every photo recorded as a panorama or
+// a 360 photo, empty without Queries.
+func projectionsOf(params ListPhotosParams) (map[DuplicatePhoto]string, error) {
+	if params.Queries == nil {
+		return nil, nil
+	}
+	rows, err := params.Queries.ListProjectedPhotos(params.Ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list projected photos: %w", err)
+	}
+	kinds := make(map[DuplicatePhoto]string, len(rows))
+	for _, row := range rows {
+		kinds[DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}] = row.Projection
+	}
+	return kinds, nil
 }
 
 // adoptLegacyDocumentMedia marks the old <stem>_media directories still
@@ -664,7 +691,7 @@ func recordTakenAt(params ListPhotosParams, photo DuplicatePhoto, stored bool) (
 		err = params.Queries.UpsertPhotoHash(params.Ctx, db.UpsertPhotoHashParams{
 			DeviceSerial: photo.DeviceSerial, RelPath: photo.RelPath,
 			TakenAt: facts.takenAt, Latitude: facts.latitude, Longitude: facts.longitude,
-			TakenChecked: true,
+			TakenChecked: true, Projection: sql.NullString{String: facts.projection, Valid: true},
 		})
 	}
 	if err != nil {

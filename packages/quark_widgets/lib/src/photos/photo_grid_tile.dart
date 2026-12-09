@@ -2,14 +2,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../core/quark_tappable.dart';
+import '../models/panorama_kind.dart';
 import '../models/photo_item.dart';
 import 'live_badge.dart';
+import 'panorama_badge.dart';
 import 'stack_badge.dart';
 import 'video_badge.dart';
 
 /// One square of a photo grid: the thumbnail, a live badge, a video's
-/// [VideoBadge], a stack's [StackBadge], a favorite star, and the selection
-/// chrome while photos are being selected.
+/// [VideoBadge], a stack's [StackBadge], a panorama's or a 360 photo's compact
+/// [PanoramaBadge], a favorite star, and the selection chrome while photos are
+/// being selected.
+///
+/// The live badge and the selection checkbox share the top left corner and
+/// the menu button takes the top right, so the panorama chip sits bottom
+/// right, above the favorite star (#4505).
 ///
 /// An item that stands for a stack ([PhotoItem.isStack], #4184) shows its
 /// badge in the bottom left corner; [onStackTap] makes the badge a button
@@ -38,7 +45,8 @@ import 'video_badge.dart';
 /// too, unless the caller has turned it off with `BrowserContextMenu`.
 ///
 /// A screen reader hears the tile as a button named for [PhotoItem.name],
-/// prefixed "Video" for a video (#3428), and while selecting, whether it is
+/// prefixed "Video" for a video (#3428), "Panorama" or "360 photo" for a
+/// projected photo (#4505), and while selecting, whether it is
 /// selected (#2603). A keyboard reaches it with
 /// Tab and opens it with Enter or Space, as a [QuarkTappable] (#2604).
 ///
@@ -116,6 +124,8 @@ class PhotoGridTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final onMenu = this.onMenu;
+    final projection = item.projection;
+    final star = item.isFavorite && !selectionMode;
     final longPressMenu = onMenu != null && longPressOpensMenu;
     // Pure black or white at low alpha, never a themed neutral: a tinted
     // hairline picks up the page behind it and reads as dirt on the photo.
@@ -134,6 +144,8 @@ class PhotoGridTile extends StatelessWidget {
               ? 'RAW and JPEG pair'
               : 'Stack of ${item.stackCount} photos',
         if (item.isVideo) 'Video',
+        if (projection != null)
+          projection == PanoramaKind.sphere ? '360 photo' : 'Panorama',
         item.name,
       ].join(', '),
       selected: selectionMode ? isSelected : null,
@@ -191,15 +203,32 @@ class PhotoGridTile extends StatelessWidget {
                     onTap: onStackTap,
                   ),
                 ),
-              if (item.isFavorite && !selectionMode)
-                const Positioned(
+              if (projection != null || star)
+                Positioned(
                   bottom: 4,
                   right: 4,
-                  child: Icon(
-                    QuarkIcons.star,
-                    size: 16,
-                    color: Colors.white,
-                    shadows: [Shadow(blurRadius: 4, color: Colors.black54)],
+                  // A column, not a row: the corner stays narrow enough to
+                  // leave a stack's badge room on a small tile.
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    spacing: 4,
+                    children: [
+                      // The tile's label already says what it is.
+                      if (projection != null)
+                        ExcludeSemantics(
+                          child: PanoramaBadge(kind: projection),
+                        ),
+                      if (star)
+                        const Icon(
+                          QuarkIcons.star,
+                          size: 16,
+                          color: Colors.white,
+                          shadows: [
+                            Shadow(blurRadius: 4, color: Colors.black54),
+                          ],
+                        ),
+                    ],
                   ),
                 ),
               if (onMenu != null)

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'panorama_kind.dart';
+
 /// What makes several photos one stack (#4184).
 enum PhotoStackKind {
   /// A camera's RAW+JPEG pair: the same picture saved twice.
@@ -31,6 +33,7 @@ class PhotoItem {
     this.stackCount = 0,
     this.stackKind,
     this.stackExpanded = false,
+    this.projection,
   }) : isPlaceholder = false;
 
   /// Creates a slot for a photo the caller knows is there but has not loaded
@@ -47,6 +50,7 @@ class PhotoItem {
       stackCount = 0,
       stackKind = null,
       stackExpanded = false,
+      projection = null,
       isPlaceholder = true;
 
   /// The photo's stable identifier, unique across every source, and what
@@ -89,6 +93,10 @@ class PhotoItem {
   /// [PhotoItem.placeholder].
   final bool isPlaceholder;
 
+  /// Whether the photo is a panorama or a 360 photo, which earns it a
+  /// compact `PanoramaBadge` (#4505). Null for a flat photo.
+  final PanoramaKind? projection;
+
   /// Whether this item stands for a stack, open or folded.
   bool get isStack => stackCount > 1 && stackKind != null;
 
@@ -106,7 +114,8 @@ class PhotoItem {
           other.stackCount == stackCount &&
           other.stackKind == stackKind &&
           other.stackExpanded == stackExpanded &&
-          other.isPlaceholder == isPlaceholder;
+          other.isPlaceholder == isPlaceholder &&
+          other.projection == projection;
 
   @override
   int get hashCode => Object.hash(
@@ -121,5 +130,6 @@ class PhotoItem {
     stackKind,
     stackExpanded,
     isPlaceholder,
+    projection,
   );
 }

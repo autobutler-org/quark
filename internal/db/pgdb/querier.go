@@ -673,6 +673,9 @@ type Querier interface {
 	// differently from PostgreSQL's array, so a per-engine pair cannot share a
 	// signature (rule 15 in sql/queries/AGENTS.md).
 	ListPhotosByContentHash(ctx context.Context, contentHash sql.NullString) ([]ListPhotosByContentHashRow, error)
+	// ListProjectedPhotos returns every photo known to be a panorama or a 360
+	// photo, with its kind, for the listing to badge.
+	ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhotosRow, error)
 	ListRootAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, error)
 	ListSettings(ctx context.Context) ([]Setting, error)
 	// ListStaleIndexedChildren names what directly in dir a rescan did not write.
@@ -887,6 +890,9 @@ type Querier interface {
 	// SetPhotoMotionVideo records the size of the video embedded in a photo whose
 	// hashes are already stored, 0 for a photo holding none (#3502).
 	SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error
+	// SetPhotoProjection records how a photo whose hashes are already stored is
+	// projected, '' for a flat photo (#4505).
+	SetPhotoProjection(ctx context.Context, arg SetPhotoProjectionParams) error
 	// SetPhotoTakenAt records the capture date (#2592) and GPS position (#3557)
 	// of a photo whose hashes are already stored.
 	SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams) error
@@ -971,7 +977,7 @@ type Querier interface {
 	// position when taken_checked says the EXIF was read. A write that did not
 	// read it keeps the date and position already stored. motion_video_bytes is
 	// kept the same way: NULL says the file was not looked at for an embedded
-	// video (#3502).
+	// video (#3502). So is projection: NULL says it was not read for one (#4505).
 	UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error
 	UpsertPhotoRotation(ctx context.Context, arg UpsertPhotoRotationParams) error
 	// UpsertUserChatKeys creates or replaces an account's chat identity row.

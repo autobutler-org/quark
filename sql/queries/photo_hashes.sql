@@ -2,10 +2,10 @@
 -- position when taken_checked says the EXIF was read. A write that did not
 -- read it keeps the date and position already stored. motion_video_bytes is
 -- kept the same way: NULL says the file was not looked at for an embedded
--- video (#3502).
+-- video (#3502). So is projection: NULL says it was not read for one (#4505).
 -- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes)
-VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(latitude), sqlc.arg(longitude), sqlc.arg(taken_checked), sqlc.arg(motion_video_bytes))
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection)
+VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(latitude), sqlc.arg(longitude), sqlc.arg(taken_checked), sqlc.arg(motion_video_bytes), sqlc.arg(projection))
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
@@ -15,6 +15,7 @@ DO UPDATE SET
     longitude     = CASE WHEN excluded.taken_checked THEN excluded.longitude ELSE photo_hashes.longitude END,
     taken_checked = photo_hashes.taken_checked OR excluded.taken_checked,
     motion_video_bytes = COALESCE(excluded.motion_video_bytes, photo_hashes.motion_video_bytes),
+    projection    = COALESCE(excluded.projection, photo_hashes.projection),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now');
 
 -- SetPhotoTakenAt records the capture date (#2592) and GPS position (#3557)
@@ -31,7 +32,8 @@ SELECT
     device_serial, rel_path, dhash,
     CAST(content_hash IS NOT NULL AS BOOLEAN) AS has_content_hash,
     taken_checked,
-    CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked
+    CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked,
+    CAST(projection IS NOT NULL AS BOOLEAN) AS projection_checked
 FROM photo_hashes;
 
 -- SetPhotoMotionVideo records the size of the video embedded in a photo whose
@@ -47,6 +49,20 @@ WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
 SELECT device_serial, rel_path
 FROM photo_hashes
 WHERE motion_video_bytes > 0;
+
+-- SetPhotoProjection records how a photo whose hashes are already stored is
+-- projected, '' for a flat photo (#4505).
+-- name: SetPhotoProjection :exec
+UPDATE photo_hashes
+SET projection = sqlc.arg(projection)
+WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
+
+-- ListProjectedPhotos returns every photo known to be a panorama or a 360
+-- photo, with its kind, for the listing to badge.
+-- name: ListProjectedPhotos :many
+SELECT device_serial, rel_path, CAST(projection AS TEXT) AS projection
+FROM photo_hashes
+WHERE projection IS NOT NULL AND projection <> '';
 
 -- ListPhotoTakenAt returns every capture date known, for the date-taken sort.
 -- name: ListPhotoTakenAt :many

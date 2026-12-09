@@ -139,6 +139,7 @@ class PhotoCollectionController extends ChangeNotifier with SafeNotifier {
         hasLiveVideo: item.hasLiveVideo,
         isVideo: item.isVideo,
         duration: item.duration,
+        projection: item.projection,
       ),
   ];
 
