@@ -1401,6 +1401,9 @@ Quark.
   for the panorama.
 - An ordinary photo opens as before, with no badge.
 - With reduced motion on, a drag stops where the finger lifts, in both views.
+- In the grid, the panorama's thumbnail carries a small **PANO** chip and the 360 photo's a **360°** chip in the
+  bottom right corner, above the favorite star, clear of the **LIVE** badge and the selection checkbox. An ordinary
+  photo carries neither. A screen reader hears "Panorama" or "360 photo" before the file name.
 
 **Notes:**
 
@@ -1408,7 +1411,9 @@ Quark.
   them from its shape. A photo cropped to 2:1 without the tags opens as an ordinary photo.
 - A photo rotated in the viewer opens flat.
 - While looking around, a swipe does not move to the next photo: the arrows, the keyboard, or **View flat** do.
-- The grid does not mark panoramas or 360 photos yet, and moving the phone to look around is not offered yet.
+- The grid marks a photo once the Quark has read it: a fresh upload carries its chip after its thumbnail is first
+  drawn or the background index reaches it, and a library from before this release is read by the index.
+- Moving the phone to look around is not offered yet.
 
 ### JN-PH-052: Adjust a photo's light and color
 

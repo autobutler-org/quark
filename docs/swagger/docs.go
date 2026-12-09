@@ -21352,6 +21352,14 @@ const docTemplate = `{
                 "mtime": {
                     "type": "integer"
                 },
+                "projection": {
+                    "description": "Projection is ProjectionPanorama or ProjectionSphere for a photo whose\nfile has been read and found to be one, for the grid to mark (#4505).\nEmpty, and left out, for a flat photo and one not read yet.",
+                    "type": "string",
+                    "enum": [
+                        "panorama",
+                        "sphere"
+                    ]
+                },
                 "relPath": {
                     "type": "string"
                 },

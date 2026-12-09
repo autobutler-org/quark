@@ -49,7 +49,8 @@ type BackfillHashesResult struct {
 	Hashed int
 	// Dated is the photos whose hashes were complete but whose capture date
 	// had never been read (#2592), or which had never been looked at for an
-	// embedded video (#3502), and now have been.
+	// embedded video (#3502) or a panorama projection (#4505), and now have
+	// been.
 	Dated int
 	// Failed is the photos that could not be read or stored, or that no
 	// decoder here could give a perceptual hash.
@@ -60,7 +61,8 @@ type BackfillHashesResult struct {
 // a row missing its dHash or content hash, and leaves every complete row
 // alone. A complete row whose capture date was never read — every row a
 // device stored before #2592 — has its EXIF read, and nothing re-hashed; so
-// has one never looked at for an embedded video (#3502). Photos only used to be hashed when their thumbnail was generated,
+// has one never looked at for an embedded video (#3502) or read for its
+// projection (#4505). Photos only used to be hashed when their thumbnail was generated,
 // and never by content, so a library whose thumbnails were already cached had
 // nothing for [ListDuplicates] to group (#1666). It is idempotent: once
 // everything is hashed a run costs one library listing and one query, and a
@@ -90,12 +92,14 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 	complete := map[DuplicatePhoto]bool{}
 	dated := map[DuplicatePhoto]bool{}
 	motionChecked := map[DuplicatePhoto]bool{}
+	projected := map[DuplicatePhoto]bool{}
 	knownDHash := map[DuplicatePhoto]string{}
 	for _, row := range rows {
 		key := DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}
 		complete[key] = row.Dhash.Valid && row.HasContentHash
 		dated[key] = row.TakenChecked
 		motionChecked[key] = row.MotionChecked
+		projected[key] = row.ProjectionChecked
 		knownDHash[key] = row.Dhash.String
 	}
 
@@ -114,14 +118,14 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 		if dated[key] {
 			datesRead++
 		}
-		if !complete[key] || !dated[key] || !motionChecked[key] {
+		if !complete[key] || !dated[key] || !motionChecked[key] || !projected[key] {
 			todo = append(todo, key)
 		}
 	}
 	params.Control.begin(total, hashed, datesRead)
 	publishIndexChanged(params.EventBus)
 	result := BackfillHashesResult{Scanned: len(library.Photos)}
-	err = backfillPhotos(params, todo, complete, dated, knownDHash, &result)
+	err = backfillPhotos(params, todo, complete, dated, projected, knownDHash, &result)
 	params.Control.finish(err == nil)
 	publishIndexChanged(params.EventBus)
 	if err == nil && params.Warm != nil {
@@ -136,7 +140,7 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 // one, and counts what happened in result.
 func backfillPhotos(
 	params BackfillHashesParams, todo []DuplicatePhoto,
-	complete, dated map[DuplicatePhoto]bool, knownDHash map[DuplicatePhoto]string,
+	complete, dated, projected map[DuplicatePhoto]bool, knownDHash map[DuplicatePhoto]string,
 	result *BackfillHashesResult,
 ) error {
 	for _, key := range todo {
@@ -149,7 +153,7 @@ func backfillPhotos(
 		failure := ""
 		hashedNow, datedNow := false, false
 		if complete[key] {
-			err = backfillHeaders(params, key, dated[key])
+			err = backfillHeaders(params, key, dated[key], projected[key])
 			datedNow = err == nil && !dated[key]
 		} else {
 			var decodeErr error
@@ -237,10 +241,11 @@ func backfillPhoto(params BackfillHashesParams, photo DuplicatePhoto, dhash stri
 }
 
 // backfillHeaders reads what one already-hashed photo's headers hold, under
-// the IO semaphore: its capture date and GPS position, unless dated says that was read before,
-// and the size of a video embedded in it. Only the EXIF header and the file's
-// trailer are read, not the whole file.
-func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated bool) error {
+// the IO semaphore: its capture date and GPS position, unless dated says that
+// was read before, its projection, unless projected says the same, and the
+// size of a video embedded in it. Only the EXIF header and the file's trailer
+// are read, not the whole file.
+func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated, projected bool) error {
 	release, err := acquireBackfillSlot(params)
 	if err != nil {
 		return err
@@ -255,13 +260,23 @@ func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated bo
 		return err
 	}
 	defer f.Close()
-	if !dated {
+	if !dated || !projected {
 		facts, err := readExifFacts(f, photo.RelPath)
 		if err != nil {
 			return err
 		}
-		if err := params.Queries.SetPhotoTakenAt(params.Ctx, facts.setParams(photo)); err != nil {
-			return err
+		if !dated {
+			if err := params.Queries.SetPhotoTakenAt(params.Ctx, facts.setParams(photo)); err != nil {
+				return err
+			}
+		}
+		if !projected {
+			if err := params.Queries.SetPhotoProjection(params.Ctx, db.SetPhotoProjectionParams{
+				Projection:   sql.NullString{String: facts.projection, Valid: true},
+				DeviceSerial: photo.DeviceSerial, RelPath: photo.RelPath,
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	motionVideoBytes, ok := readMotionVideoBytes(f, photo.RelPath)

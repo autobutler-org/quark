@@ -40,6 +40,7 @@ wire.PhotoItem _wirePhoto(
   mtime: mtime,
   serial: serial,
   hasLiveVideo: i == 0,
+  projection: i == 2 ? PanoramaKind.sphere : null,
   takenAt: takenAt,
   isVideo: isVideo,
   duration: isVideo ? const Duration(seconds: 42) : null,
@@ -549,6 +550,8 @@ void main() {
       );
       expect(controller.photos.first.hasLiveVideo, isTrue);
       expect(controller.photos[1].isFavorite, isTrue);
+      expect(controller.photos[2].projection, PanoramaKind.sphere);
+      expect(controller.photos[1].projection, isNull);
       expect(controller.hasMore, isFalse);
       expect(controller.albumsLoading, isFalse);
       expect(

@@ -12,11 +12,14 @@ import (
 )
 
 // exifFacts is what one EXIF read records about a photo: when and where it
-// was taken, each NULL when the EXIF does not say.
+// was taken, each NULL when the EXIF does not say, and how it is projected.
 type exifFacts struct {
 	takenAt   sql.NullTime
 	latitude  sql.NullFloat64
 	longitude sql.NullFloat64
+	// projection is [ProjectionPanorama] or [ProjectionSphere], empty for a
+	// flat photo (#4505).
+	projection string
 }
 
 // setParams records facts on photo's existing row.

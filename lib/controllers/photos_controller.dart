@@ -798,6 +798,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           stackCount: members.length,
           stackKind: photo.stackKind,
           stackExpanded: expanded,
+          projection: photo.projection,
         ),
   ];
 
@@ -3717,6 +3718,7 @@ class _Photo {
     this.stackId,
     this.stackKind,
     this.slot,
+    this.projection,
   });
 
   /// The library's slot [slot], whose page has not loaded yet (#4494).
@@ -3764,6 +3766,7 @@ class _Photo {
       thumbVersion: thumbnailVersion(photo.mtime, photo.rotationQuarters),
       stackId: photo.stackId,
       stackKind: _stackKind(photo.stackKind),
+      projection: photo.projection,
     );
   }
 
@@ -3838,6 +3841,10 @@ class _Photo {
   /// null for none (#4184).
   final String? stackId;
   final PhotoStackKind? stackKind;
+
+  /// Whether this is a panorama or a 360 photo, null for a flat one and for
+  /// one the Quark has not read (#4505).
+  final PanoramaKind? projection;
 
   bool get isRemote => relPath != null;
 

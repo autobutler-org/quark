@@ -28,9 +28,9 @@ type StorePhotoHashesParams struct {
 	// [DHashFile]. Empty stores none.
 	DHash string
 	// Source is the photo file. It is rewound and streamed to the end for the
-	// SHA-256, its EXIF read for the capture date, and its headers for an
-	// embedded video. Nil stores no content hash and keeps whatever capture
-	// date and embedded video were stored before.
+	// SHA-256, its EXIF read for the capture date and projection, and its
+	// headers for an embedded video. Nil stores no content hash and keeps
+	// whatever capture date, projection and embedded video were stored before.
 	Source io.ReadSeeker
 }
 
@@ -49,7 +49,7 @@ type StorePhotoHashesResult struct {
 // The photo's capture date rides along (#2592): the thumbnail paths already
 // hold the file open, so a new photo is dated the first time it renders. So
 // does the size of a video embedded in it (#3502), when Source can be read at
-// an offset.
+// an offset, and whether it is a panorama or a 360 photo (#4505).
 func StorePhotoHashes(params StorePhotoHashesParams) (StorePhotoHashesResult, error) {
 	relPath := accessutil.Canonical(params.RelPath)
 	if storageutil.IsTrashPath(relPath) {
@@ -84,6 +84,7 @@ func StorePhotoHashes(params StorePhotoHashesParams) (StorePhotoHashesResult, er
 		TakenChecked: params.Source != nil,
 
 		MotionVideoBytes: motionVideoBytes,
+		Projection:       sql.NullString{String: facts.projection, Valid: params.Source != nil},
 	}); err != nil {
 		return StorePhotoHashesResult{}, fmt.Errorf("store photo hashes: %w", err)
 	}
@@ -110,6 +111,9 @@ func readExifFacts(source io.ReadSeeker, relPath string) (exifFacts, error) {
 	if lat, lon, ok := ValidPosition(exif); ok {
 		facts.latitude = sql.NullFloat64{Float64: lat, Valid: true}
 		facts.longitude = sql.NullFloat64{Float64: lon, Valid: true}
+	}
+	if projection := DetectProjection(exif); projection != nil {
+		facts.projection = projection.Kind
 	}
 	return facts, nil
 }

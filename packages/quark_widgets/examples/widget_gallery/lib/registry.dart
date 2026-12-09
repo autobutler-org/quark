@@ -2984,6 +2984,27 @@ final List<GalleryEntry> registry = [
             false,
             false,
           ),
+          (
+            'panorama, favorite',
+            PhotoItem(
+              id: 'p8',
+              name: 'PANO_0031.jpg',
+              isFavorite: true,
+              projection: PanoramaKind.panorama,
+            ),
+            false,
+            false,
+          ),
+          (
+            '360 photo, selecting',
+            PhotoItem(
+              id: 'p9',
+              name: 'PXL_sphere.jpg',
+              projection: PanoramaKind.sphere,
+            ),
+            true,
+            false,
+          ),
           ('unselected', PhotoItem(id: 'p3', name: 'dune.jpg'), true, false),
           ('selected', PhotoItem(id: 'p4', name: 'pier.jpg'), true, true),
         ])

@@ -177,6 +177,100 @@ void main() {
     handle.dispose();
   });
 
+  group('a panorama or a 360 photo (#4505)', () {
+    void expectApart(WidgetTester tester, Finder a, Finder b) {
+      final overlap = tester.getRect(a).intersect(tester.getRect(b));
+      expect(
+        overlap.width <= 0 || overlap.height <= 0,
+        isTrue,
+        reason: '$a overlaps $b',
+      );
+    }
+
+    final badge = find.byType(PanoramaBadge);
+
+    testBothViewports('is marked clear of every other badge', (
+      tester,
+      size,
+    ) async {
+      await pumpTile(
+        tester,
+        size: size,
+        withMenu: true,
+        withStackTap: true,
+        item: const PhotoItem(
+          id: 'p1',
+          name: 'ridge.jpg',
+          hasLiveVideo: true,
+          isFavorite: true,
+          stackCount: 3,
+          stackKind: PhotoStackKind.burst,
+          projection: PanoramaKind.panorama,
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('PANO'), findsOneWidget);
+      expectApart(tester, badge, find.byType(LiveBadge));
+      expectApart(tester, badge, find.byIcon(QuarkIcons.star));
+      expectApart(tester, badge, find.byType(StackBadge));
+      expectApart(
+        tester,
+        badge,
+        find.byKey(const ValueKey('photo_tile_menu_p1')),
+      );
+    });
+
+    testBothViewports('stays clear of the selection checkbox', (
+      tester,
+      size,
+    ) async {
+      await pumpTile(
+        tester,
+        size: size,
+        selectionMode: true,
+        item: const PhotoItem(
+          id: 'p1',
+          name: 'ridge.jpg',
+          hasLiveVideo: true,
+          projection: PanoramaKind.sphere,
+        ),
+      );
+
+      expect(find.text('360°'), findsOneWidget);
+      expectApart(
+        tester,
+        badge,
+        find.byKey(const ValueKey('photo_tile_check_p1')),
+      );
+    });
+
+    testWidgets('says what it is', (tester) async {
+      await pumpTile(
+        tester,
+        item: const PhotoItem(
+          id: 'p1',
+          name: 'yard.jpg',
+          projection: PanoramaKind.sphere,
+        ),
+      );
+      final handle = tester.ensureSemantics();
+
+      final node = tester.getSemantics(
+        find.byKey(const ValueKey('photo_tile_p1')),
+      );
+      expect(node.label, startsWith('360 photo, yard.jpg'));
+      expect(node.label, isNot(contains('360°')));
+      handle.dispose();
+    });
+
+    testWidgets('a flat photo carries no chip', (tester) async {
+      await pumpTile(tester);
+
+      expect(badge, findsNothing);
+    });
+  });
+
   testWidgets('a photo has no video badge', (tester) async {
     await pumpTile(tester);
 

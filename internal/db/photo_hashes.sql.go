@@ -172,17 +172,19 @@ SELECT
     device_serial, rel_path, dhash,
     CAST(content_hash IS NOT NULL AS BOOLEAN) AS has_content_hash,
     taken_checked,
-    CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked
+    CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked,
+    CAST(projection IS NOT NULL AS BOOLEAN) AS projection_checked
 FROM photo_hashes
 `
 
 type ListPhotoHashStatesRow struct {
-	DeviceSerial   string
-	RelPath        string
-	Dhash          sql.NullString
-	HasContentHash bool
-	TakenChecked   bool
-	MotionChecked  bool
+	DeviceSerial      string
+	RelPath           string
+	Dhash             sql.NullString
+	HasContentHash    bool
+	TakenChecked      bool
+	MotionChecked     bool
+	ProjectionChecked bool
 }
 
 // ListPhotoHashStates reports what is stored for every photo, for the
@@ -203,6 +205,7 @@ func (q *Queries) ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashState
 			&i.HasContentHash,
 			&i.TakenChecked,
 			&i.MotionChecked,
+			&i.ProjectionChecked,
 		); err != nil {
 			return nil, err
 		}
@@ -339,6 +342,43 @@ func (q *Queries) ListPhotosByContentHash(ctx context.Context, contentHash sql.N
 	return items, nil
 }
 
+const listProjectedPhotos = `-- name: ListProjectedPhotos :many
+SELECT device_serial, rel_path, CAST(projection AS TEXT) AS projection
+FROM photo_hashes
+WHERE projection IS NOT NULL AND projection <> ''
+`
+
+type ListProjectedPhotosRow struct {
+	DeviceSerial string
+	RelPath      string
+	Projection   string
+}
+
+// ListProjectedPhotos returns every photo known to be a panorama or a 360
+// photo, with its kind, for the listing to badge.
+func (q *Queries) ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhotosRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectedPhotos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectedPhotosRow
+	for rows.Next() {
+		var i ListProjectedPhotosRow
+		if err := rows.Scan(&i.DeviceSerial, &i.RelPath, &i.Projection); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setPhotoMotionVideo = `-- name: SetPhotoMotionVideo :exec
 UPDATE photo_hashes
 SET motion_video_bytes = ?1
@@ -355,6 +395,25 @@ type SetPhotoMotionVideoParams struct {
 // hashes are already stored, 0 for a photo holding none (#3502).
 func (q *Queries) SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error {
 	_, err := q.db.ExecContext(ctx, setPhotoMotionVideo, arg.MotionVideoBytes, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
+const setPhotoProjection = `-- name: SetPhotoProjection :exec
+UPDATE photo_hashes
+SET projection = ?1
+WHERE device_serial = ?2 AND rel_path = ?3
+`
+
+type SetPhotoProjectionParams struct {
+	Projection   sql.NullString
+	DeviceSerial string
+	RelPath      string
+}
+
+// SetPhotoProjection records how a photo whose hashes are already stored is
+// projected, ” for a flat photo (#4505).
+func (q *Queries) SetPhotoProjection(ctx context.Context, arg SetPhotoProjectionParams) error {
+	_, err := q.db.ExecContext(ctx, setPhotoProjection, arg.Projection, arg.DeviceSerial, arg.RelPath)
 	return err
 }
 
@@ -386,8 +445,8 @@ func (q *Queries) SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams
 }
 
 const upsertPhotoHash = `-- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
@@ -397,6 +456,7 @@ DO UPDATE SET
     longitude     = CASE WHEN excluded.taken_checked THEN excluded.longitude ELSE photo_hashes.longitude END,
     taken_checked = photo_hashes.taken_checked OR excluded.taken_checked,
     motion_video_bytes = COALESCE(excluded.motion_video_bytes, photo_hashes.motion_video_bytes),
+    projection    = COALESCE(excluded.projection, photo_hashes.projection),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now')
 `
 
@@ -410,13 +470,14 @@ type UpsertPhotoHashParams struct {
 	Longitude        sql.NullFloat64
 	TakenChecked     bool
 	MotionVideoBytes sql.NullInt64
+	Projection       sql.NullString
 }
 
 // UpsertPhotoHash stores a photo's hashes, and its capture date and GPS
 // position when taken_checked says the EXIF was read. A write that did not
 // read it keeps the date and position already stored. motion_video_bytes is
 // kept the same way: NULL says the file was not looked at for an embedded
-// video (#3502).
+// video (#3502). So is projection: NULL says it was not read for one (#4505).
 func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPhotoHash,
 		arg.DeviceSerial,
@@ -428,6 +489,7 @@ func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams
 		arg.Longitude,
 		arg.TakenChecked,
 		arg.MotionVideoBytes,
+		arg.Projection,
 	)
 	return err
 }

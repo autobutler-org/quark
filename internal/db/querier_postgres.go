@@ -1633,6 +1633,18 @@ func (a *postgresQueries) ListPhotosByContentHash(ctx context.Context, contentHa
 	return items, nil
 }
 
+func (a *postgresQueries) ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhotosRow, error) {
+	rows, err := a.q.ListProjectedPhotos(ctx)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListProjectedPhotosRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListProjectedPhotosRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListRootAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, error) {
 	rows, err := a.q.ListRootAlbums(ctx, userID)
 	if err != nil || rows == nil {
@@ -1980,6 +1992,10 @@ func (a *postgresQueries) SetPhotoBackupLibrary(ctx context.Context, arg SetPhot
 
 func (a *postgresQueries) SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error {
 	return a.q.SetPhotoMotionVideo(ctx, pgdb.SetPhotoMotionVideoParams(arg))
+}
+
+func (a *postgresQueries) SetPhotoProjection(ctx context.Context, arg SetPhotoProjectionParams) error {
+	return a.q.SetPhotoProjection(ctx, pgdb.SetPhotoProjectionParams(arg))
 }
 
 func (a *postgresQueries) SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams) error {

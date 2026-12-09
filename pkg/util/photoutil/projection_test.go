@@ -2,12 +2,17 @@ package photoutil_test
 
 import (
 	"bytes"
+	"database/sql"
+	"fmt"
 	"image"
 	"image/jpeg"
+	"math"
 	"testing"
 
 	"github.com/bep/imagemeta"
 
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 )
 
@@ -119,5 +124,73 @@ func TestDetectProjection_OrientationTurnsATallFileWide(t *testing.T) {
 func TestDetectProjection_NilData(t *testing.T) {
 	if got := photoutil.DetectProjection(nil); got != nil {
 		t.Fatalf("got %+v, want nil", got)
+	}
+}
+
+// TestProjection_RecordedAndListed walks panoramas through the library: the
+// backfill records each photo's projection, the listing reports it on the
+// panorama and the sphere and on no flat photo, and a library hashed before
+// projections were read has them read without anything being re-hashed
+// (#4505).
+func TestProjection_RecordedAndListed(t *testing.T) {
+	sphere := withXMP(plainJPEG(t, 64, 32), gpanoAttrs(`GPano:ProjectionType="equirectangular"`))
+	params := backfillLibrary(t, map[string][]byte{
+		"trip/sphere.jpg": sphere, "trip/pano.jpg": plainJPEG(t, 120, 20), "trip/flat.jpg": photoJPEG(t, 1),
+	})
+	const serial = "USB-PHOTOS"
+	if _, err := photoutil.BackfillHashes(params); err != nil {
+		t.Fatal(err)
+	}
+
+	system, err := accessutil.Load(accessutil.LoadParams{Principal: accessutil.System})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := func() map[string]string {
+		t.Helper()
+		listing, err := photoutil.ListPhotos(photoutil.ListPhotosParams{
+			Ctx: params.Ctx, Registry: params.Registry, Queries: params.Queries,
+			Access: system.Access, Limit: math.MaxInt,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, photo := range listing.Photos {
+			out[photo.RelPath] = photo.Projection
+		}
+		return out
+	}
+	want := map[string]string{
+		"trip/sphere.jpg": photoutil.ProjectionSphere, "trip/pano.jpg": photoutil.ProjectionPanorama, "trip/flat.jpg": "",
+	}
+	if got := listed(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("listed = %v, want %v", got, want)
+	}
+
+	// Rows stored before projections were read hold NULL. The next pass
+	// reads them from the headers alone.
+	for relPath := range want {
+		if err := params.Queries.SetPhotoProjection(params.Ctx, db.SetPhotoProjectionParams{
+			Projection: sql.NullString{}, DeviceSerial: serial, RelPath: relPath,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := listed(); got["trip/sphere.jpg"] != "" || got["trip/pano.jpg"] != "" {
+		t.Fatalf("listed before the files were read = %v", got)
+	}
+	result, err := photoutil.BackfillHashes(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Hashed != 0 || result.Dated != 3 || result.Failed != 0 {
+		t.Fatalf("second pass = %+v, want three photos read and none hashed", result)
+	}
+	if got := listed(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("listed after the second pass = %v, want %v", got, want)
+	}
+	if result, err = photoutil.BackfillHashes(params); err != nil || result.Hashed+result.Dated+result.Failed != 0 {
+		t.Fatalf("third pass = %+v, %v, want nothing to do", result, err)
 	}
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/paginated_photos_response.dart';
+import 'package:quark_widgets/quark_widgets.dart' show PanoramaKind;
 
 void main() {
   test('a photo carries its saved rotation, 0 when the Quark sends none', () {
@@ -37,6 +38,25 @@ void main() {
     expect(page.photos.map((p) => p.duration), [
       null,
       const Duration(milliseconds: 42500),
+      null,
+    ]);
+  });
+
+  test('a panorama or a 360 photo carries its kind; anything else is flat '
+      '(#4505)', () {
+    final page = PaginatedPhotosResponse.fromJson({
+      'photos': [
+        {'relPath': 'a.jpg', 'fileName': 'a.jpg'},
+        {'relPath': 'p.jpg', 'fileName': 'p.jpg', 'projection': 'panorama'},
+        {'relPath': 's.jpg', 'fileName': 's.jpg', 'projection': 'sphere'},
+        {'relPath': 'f.jpg', 'fileName': 'f.jpg', 'projection': 'fisheye'},
+      ],
+      'total': 4,
+    });
+    expect(page.photos.map((p) => p.projection), [
+      null,
+      PanoramaKind.panorama,
+      PanoramaKind.sphere,
       null,
     ]);
   });

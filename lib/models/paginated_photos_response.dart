@@ -1,3 +1,5 @@
+import 'package:quark_widgets/quark_widgets.dart' show PanoramaKind;
+
 /// Represents a paginated response from the /api/v0/photos endpoint.
 class PaginatedPhotosResponse {
   final List<PhotoItem> photos;
@@ -78,6 +80,11 @@ class PhotoItem {
   /// `raw` or `burst`, beside [stackId].
   final String? stackKind;
 
+  /// Whether the photo is a panorama or a 360 photo, which the grid marks
+  /// (#4505). Null for a flat photo, one the Quark has not read yet, and a
+  /// kind this app does not know.
+  final PanoramaKind? projection;
+
   const PhotoItem({
     required this.relPath,
     required this.fileName,
@@ -91,6 +98,7 @@ class PhotoItem {
     this.duration,
     this.stackId,
     this.stackKind,
+    this.projection,
   });
 
   factory PhotoItem.fromJson(Map<String, dynamic> json) {
@@ -110,6 +118,11 @@ class PhotoItem {
       },
       stackId: json['stackId'] as String?,
       stackKind: json['stackKind'] as String?,
+      projection: switch (json['projection']) {
+        'panorama' => PanoramaKind.panorama,
+        'sphere' => PanoramaKind.sphere,
+        _ => null,
+      },
     );
   }
 }

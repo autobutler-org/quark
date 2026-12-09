@@ -3660,6 +3660,15 @@ definitions:
         type: boolean
       mtime:
         type: integer
+      projection:
+        description: |-
+          Projection is ProjectionPanorama or ProjectionSphere for a photo whose
+          file has been read and found to be one, for the grid to mark (#4505).
+          Empty, and left out, for a flat photo and one not read yet.
+        enum:
+        - panorama
+        - sphere
+        type: string
       relPath:
         type: string
       rotationQuarters:

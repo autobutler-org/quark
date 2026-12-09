@@ -397,6 +397,7 @@ type PhotoHash struct {
 	MotionVideoBytes sql.NullInt64
 	Latitude         sql.NullFloat64
 	Longitude        sql.NullFloat64
+	Projection       sql.NullString
 }
 
 type PhotoRotation struct {
