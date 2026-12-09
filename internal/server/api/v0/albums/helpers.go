@@ -1,3 +1,5 @@
+// cspell:ignore phototagutil
+
 package v0_albums
 
 import (
@@ -18,6 +20,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
@@ -314,9 +317,11 @@ func exportError(err error) *serverutil.Response {
 // listCollectionItems answers GET /albums/{id}/items for a collection: its
 // photos, worked out now, in the album item shape. An item has no row, so its
 // id is 0 and its addedAt is when the file arrived.
-func listCollectionItems(c *gin.Context, deps deputil.Dependencies, access accessutil.Access, view visibilityutil.View, album db.PhotoAlbum) *serverutil.Response {
+func listCollectionItems(c *gin.Context, deps deputil.Dependencies, access accessutil.Access, view visibilityutil.View, album db.PhotoAlbum, keep func(serial, relPath string) bool) *serverutil.Response {
 	params := collectionListParams(c, deps, access, view, album)
 	params.Limit = math.MaxInt
+	params.Query = c.Query("q")
+	params.Keep = keep
 	listed, err := collectionutil.List(params)
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -381,4 +386,28 @@ func writeAutoAdd(c *gin.Context, id int64, rule *autoaddutil.Rule, paused bool)
 	}
 	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).
 		WithData(toAlbumJSON(result.Album, countItems(c, deps, access, view, result.Album)))
+}
+
+// itemFilter reads the tag and favorite query parameters (#4551) into the
+// predicate album items are narrowed by, or nil when neither was given. A tag
+// id that is not the caller's is a 404.
+func itemFilter(c *gin.Context, deps deputil.Dependencies, userID int64) (func(serial, relPath string) bool, *serverutil.Response) {
+	ids, err := phototagutil.ParseTagIDs(c.QueryArray("tag"))
+	if err != nil {
+		return nil, serverutil.NotFound(err)
+	}
+	filter, err := phototagutil.Filter(phototagutil.FilterParams{
+		Ctx:      c.Request.Context(),
+		Database: deps.Database(),
+		UserID:   userID,
+		TagIDs:   ids,
+		Favorite: c.Query("favorite") == "true",
+	})
+	if errors.Is(err, phototagutil.ErrNotFound) {
+		return nil, serverutil.NotFound(err)
+	}
+	if err != nil {
+		return nil, serverutil.InternalServerError(err)
+	}
+	return filter.Keep, nil
 }

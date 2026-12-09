@@ -17,16 +17,19 @@ import (
 
 // listAlbumItems godoc
 // @Summary List photos in an album
-// @Description Returns the photo items (pointers) the caller can read in one of the caller's albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file's modification time as addedAt.
+// @Description Returns the photo items (pointers) the caller can read in one of the caller's albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file's modification time as addedAt. q keeps the items whose file name contains that text, ignoring case; tag keeps the ones that carry every listed tag of the caller's own, and favorite=true the caller's favorites. Each applies after the access check and before sorting.
 // @Tags albums
 // @Produce json
 // @Param id path int true "Album ID"
 // @Param sort query string false "Sort field: added (date added), taken (date taken) or name (default added)"
 // @Param order query string false "Sort order: asc or desc (default desc)"
 // @Param stacks query bool false "Mark the RAW+JPEG pairs and bursts among the album's items and list each one's members together (default false)"
+// @Param q query string false "File name substring to keep, ignoring case. Blank lists every item"
+// @Param tag query []int false "Keep the items carrying every one of these tags of the caller's; repeat it for more than one" collectionFormat(multi)
+// @Param favorite query bool false "Keep only the caller's favorites (default false)"
 // @Success 200 {array} AlbumItemJSON
 // @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found: no album of the caller's has that id"
+// @Failure 404 {object} serverutil.Response "Not Found: no album of the caller's has that id, or a tag that is not one of the caller's"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id}/items [get]
@@ -49,8 +52,12 @@ func listAlbumItems(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
+	keep, resp := itemFilter(c, deps, access.Principal().UserID)
+	if resp != nil {
+		return resp
+	}
 	if album.Rules.Valid {
-		return listCollectionItems(c, deps, access, view, album)
+		return listCollectionItems(c, deps, access, view, album, keep)
 	}
 	listResult, err := albumutil.ListItems(context.Background(), albumutil.ListItemsParams{
 		Queries: deps.Database().Queries,
@@ -61,6 +68,8 @@ func listAlbumItems(c *gin.Context) *serverutil.Response {
 		// An archived photo stays in its albums; a private one is out of them.
 		Visibility: view,
 		Stacks:     c.Query("stacks") == "true",
+		Query:      c.Query("q"),
+		Keep:       keep,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)

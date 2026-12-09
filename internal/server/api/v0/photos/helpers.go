@@ -1,6 +1,6 @@
 package v0_photos
 
-// cspell:ignore photoexportutil
+// cspell:ignore photoexportutil phototagutil
 
 import (
 	"errors"
@@ -24,6 +24,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
 	"github.com/autobutler-org/quark/pkg/util/photoretouchutil"
+	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
@@ -410,6 +411,10 @@ func libraryParams(c *gin.Context, deps deputil.Dependencies) (photoutil.ListPho
 	if err != nil {
 		return photoutil.ListPhotosParams{}, serverutil.InternalServerError(err)
 	}
+	keep, resp := libraryFilter(c, deps, access)
+	if resp != nil {
+		return photoutil.ListPhotosParams{}, resp
+	}
 	return photoutil.ListPhotosParams{
 		Ctx:      c.Request.Context(),
 		Registry: deps.VFSRegistry(),
@@ -426,5 +431,34 @@ func libraryParams(c *gin.Context, deps deputil.Dependencies) (photoutil.ListPho
 		Visibility:    view,
 		Collection:    collection,
 		Folders:       folders,
+		Keep:          keep,
 	}, nil
+}
+
+// libraryFilter reads the tag and favorite query parameters (#4551) into the
+// Keep a listing narrows itself by, or nil when neither was given. The
+// listing applies it after its access check, so it never widens what the
+// caller sees. A tag id that is not the caller's is a 404.
+func libraryFilter(c *gin.Context, deps deputil.Dependencies, access accessutil.Access) (func(photoutil.PhotoSummary) bool, *serverutil.Response) {
+	ids, err := phototagutil.ParseTagIDs(c.QueryArray("tag"))
+	if err != nil {
+		return nil, serverutil.NotFound(err)
+	}
+	filter, err := phototagutil.Filter(phototagutil.FilterParams{
+		Ctx:      c.Request.Context(),
+		Database: deps.Database(),
+		UserID:   access.Principal().UserID,
+		TagIDs:   ids,
+		Favorite: c.Query("favorite") == "true",
+	})
+	if errors.Is(err, phototagutil.ErrNotFound) {
+		return nil, serverutil.NotFound(err)
+	}
+	if err != nil {
+		return nil, serverutil.InternalServerError(err)
+	}
+	if filter.Keep == nil {
+		return nil, nil
+	}
+	return func(p photoutil.PhotoSummary) bool { return filter.Keep(p.Serial, p.RelPath) }, nil
 }

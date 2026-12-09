@@ -411,7 +411,7 @@ func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary,
 			!params.Folders.Keeps(serial, fi.Path) ||
 			!params.Access.Check(serial, fi.Path, accessutil.Read).Readable ||
 			!params.Visibility.InCollection(params.Collection, serial, fi.Path) ||
-			!nameMatches(fi.Name, params.Query) ||
+			!NameMatches(fi.Name, params.Query) ||
 			(!params.AddedSince.IsZero() && fi.ModTime.Before(params.AddedSince)) {
 			return
 		}

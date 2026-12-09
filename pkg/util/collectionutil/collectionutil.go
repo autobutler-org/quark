@@ -414,6 +414,11 @@ type ListParams struct {
 	Limit  int
 	// Stacks marks RAW+JPEG pairs and bursts, as the library does (#4184).
 	Stacks bool
+	// Query keeps the photos whose file name contains it, ignoring case.
+	Query string
+	// Keep, when set, narrows the collection further after its rules: the
+	// caller's tag and favorite filters (#4551).
+	Keep func(serial, relPath string) bool
 }
 
 // ListResult is a page of the collection, and how many photos it holds.
@@ -437,6 +442,10 @@ func List(params ListParams) (ListResult, error) {
 	if err != nil {
 		return ListResult{}, err
 	}
+	if params.Keep != nil {
+		rulesKeep := keep
+		keep = func(p photoutil.PhotoSummary) bool { return rulesKeep(p) && params.Keep(p.Serial, p.RelPath) }
+	}
 	listed, err := photoutil.ListPhotos(photoutil.ListPhotosParams{
 		Ctx:           params.Ctx,
 		Registry:      params.Registry,
@@ -444,6 +453,7 @@ func List(params ListParams) (ListResult, error) {
 		Sort:          params.Sort,
 		Order:         params.Order,
 		Queries:       params.Queries,
+		Query:         params.Query,
 		Offset:        params.Offset,
 		Limit:         params.Limit,
 		Index:         params.Index,

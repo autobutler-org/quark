@@ -182,3 +182,13 @@ func readableCache(access accessutil.Access, visibility visibilityutil.View) fun
 		return readable
 	}
 }
+
+// canonicalSet respells every photo in keys the way the access table keys it,
+// so a listing's path matches however the tag was stored.
+func canonicalSet(keys map[Photo]struct{}) map[Photo]struct{} {
+	out := make(map[Photo]struct{}, len(keys))
+	for photo := range keys {
+		out[canonicalPhoto(photo)] = struct{}{}
+	}
+	return out
+}
