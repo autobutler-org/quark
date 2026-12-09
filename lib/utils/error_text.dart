@@ -566,6 +566,20 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
+  /// A photo tag name another of the account's tags has, ignoring case: the
+  /// Quark's 409 for creating or renaming a tag (#3567).
+  static const String photoTagNameTaken =
+      'You already have a tag with that name.';
+
+  /// A failed photo tag change or load: `'tag the photos'`, `'rename the
+  /// tag'`, `'remove the tag'` or `'load your tags'`. A 409 gets
+  /// [photoTagNameTaken], as trying the same name again would fail the same
+  /// way. [action] is as in [message].
+  static String photoTag(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 409) => photoTagNameTaken,
+    _ => message(error, action),
+  };
+
   /// An export the Quark refused because the account can't add files to the
   /// chosen folder (403, #3501).
   static const String exportFolderNotWritable =
