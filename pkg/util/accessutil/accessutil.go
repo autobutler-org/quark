@@ -558,6 +558,8 @@ type FilterEventResult struct {
 //   - feed_changed passes only to the account whose subscription changed.
 //     A feed URL can carry a private token, and the event never carries it.
 //     Admins get no pass here either.
+//   - photo_tags_changed passes only to the account whose tags changed (#4550).
+//     Admins have their own tags and get no pass here either.
 //   - Otherwise an admin hears every event unchanged.
 //   - trash_changed, account_changed and music_library_changed carry no path
 //     and pass: each tells an open app to refetch something that answers for
@@ -623,6 +625,10 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	}
 	if evt.Kind == eventbus.EventFeedChanged {
 		changed, ok := evt.Data.(eventbus.FeedChanged)
+		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
+	}
+	if evt.Kind == eventbus.EventPhotoTagsChanged {
+		changed, ok := evt.Data.(eventbus.PhotoTagsChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
 	}
 	if evt.Kind == eventbus.EventUploadSessionChanged {
