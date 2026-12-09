@@ -699,6 +699,13 @@ class QuarkIcons {
   /// The API explorer.
   static const IconData api = Icons.api;
 
+  /// A tag someone typed on a photo. A price-tag outline, so it does not read
+  /// as the chat channel's [tag] hash.
+  static const IconData photo_tag = Icons.sell_outlined;
+
+  /// The filters narrowing a list. Three lines of shrinking width.
+  static const IconData filter = Icons.filter_list_rounded;
+
   // ── Chat ─────────────────────────────────────────────────────────────────────────
   static const IconData tag = Icons.tag;
 
