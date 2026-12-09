@@ -1,11 +1,14 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/photo_retouch.dart';
 
-/// Paints the retouch editor's photo, the outline of every region on it, the
-/// selected one bolder, and the shape being drawn.
+/// Paints the retouch editor's photo, the outline of every region on it and
+/// the path of every clone stroke, the selected one bolder, the shape or
+/// stroke being drawn, and a ring at the clone source that moves with the
+/// brush while a stroke is painted.
 class PhotoRetouchPainter extends CustomPainter {
   /// Creates the painter.
   const PhotoRetouchPainter({
@@ -16,6 +19,8 @@ class PhotoRetouchPainter extends CustomPainter {
     required this.drawing,
     required this.drawingShape,
     required this.lineColor,
+    this.source,
+    this.brushSize = 0,
   });
 
   /// The photo, already retouched.
@@ -39,10 +44,28 @@ class PhotoRetouchPainter extends CustomPainter {
   /// The selected region's and the drawn shape's color.
   final Color lineColor;
 
+  /// Where a clone copies from, in fractions of the photo, or null.
+  final Offset? source;
+
+  /// The clone brush's diameter as a fraction of the photo's long side.
+  final double brushSize;
+
   Offset _place(Offset f) =>
       rect.topLeft + Offset(f.dx * rect.width, f.dy * rect.height);
 
   Path _outline(PhotoRetouchShape shape, List<Offset> points) {
+    if (shape == PhotoRetouchShape.stroke) {
+      final first = _place(points.first);
+      final path = Path()..moveTo(first.dx, first.dy);
+      for (final p in points.skip(1)) {
+        final at = _place(p);
+        path.lineTo(at.dx, at.dy);
+      }
+      if (points.length == 1) {
+        path.addOval(Rect.fromCircle(center: first, radius: 1));
+      }
+      return path;
+    }
     if (shape == PhotoRetouchShape.freehand) {
       return Path()..addPolygon([for (final p in points) _place(p)], true);
     }
@@ -80,6 +103,38 @@ class PhotoRetouchPainter extends CustomPainter {
             ..strokeWidth = isSelected ? 3 : 1.5,
         );
     }
+    final diameter = brushSize * math.max(rect.width, rect.height);
+    final painting = drawingShape == PhotoRetouchShape.stroke;
+    if (painting && drawing.isNotEmpty) {
+      canvas.drawPath(
+        _outline(drawingShape, drawing),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = diameter
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = lineColor.withValues(alpha: 0.35),
+      );
+    }
+    final source = this.source;
+    if (source != null && painting) {
+      // While painting, the ring sits where the brush copies from now.
+      final at = drawing.isEmpty
+          ? source
+          : drawing.last + (source - drawing.first);
+      final ring = Rect.fromCircle(
+        center: _place(at),
+        radius: math.max(diameter / 2, 4),
+      );
+      canvas
+        ..drawOval(ring, shadow..strokeWidth = 3)
+        ..drawOval(
+          ring,
+          line
+            ..color = const Color(0xffffffff)
+            ..strokeWidth = 1.5,
+        );
+    }
     if (drawing.length >= 2) {
       final path = _outline(drawingShape, drawing);
       canvas
@@ -101,5 +156,7 @@ class PhotoRetouchPainter extends CustomPainter {
       old.selected != selected ||
       old.drawing != drawing ||
       old.drawingShape != drawingShape ||
+      old.source != source ||
+      old.brushSize != brushSize ||
       old.lineColor != lineColor;
 }

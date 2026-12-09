@@ -18,7 +18,7 @@ ui.Image _image() {
   return recorder.endRecording().toImageSync(400, 300);
 }
 
-/// #4207: the blur and pixelate editor, as the viewer opens it.
+/// #4207, #4513: the retouch editor, as the viewer opens it.
 void main() {
   const save = ValueKey('photo_edit_save');
   const saveCopy = ValueKey('photo_edit_save_copy');
@@ -118,6 +118,46 @@ void main() {
       await tester.pumpAndSettle();
       final saveButton = tester.widget<ButtonStyleButton>(find.byKey(save));
       expect(saveButton.enabled, isFalse);
+    });
+  }
+
+  for (final size in [narrowViewport, wideViewport]) {
+    testWidgets('clones: picks a source, paints, picks and removes the stroke '
+        '(${size.width})', (tester) async {
+      await open(tester, size: size);
+      await tester.tap(
+        find.byKey(const ValueKey('photo_retouch_effect_clone')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Tap the photo where to copy from.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('photo_retouch_brush_size')),
+        findsOneWidget,
+      );
+
+      final center = tester.getCenter(find.byKey(canvas));
+      await tester.tapAt(center - const Offset(60, 0));
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(center);
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(6, 4));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final remove = find.byKey(const ValueKey('photo_retouch_remove'));
+      await tester.tapAt(center + const Offset(12, 8));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(remove);
+      expect(tester.widget<ButtonStyleButton>(remove).enabled, isTrue);
+
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      final stroke = sent.single.single;
+      expect(stroke['effect'], 'clone');
+      expect(stroke['shape'], 'stroke');
+      expect((stroke['offset']! as Map)['x'], lessThan(0));
     });
   }
 

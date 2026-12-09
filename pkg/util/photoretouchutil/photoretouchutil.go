@@ -2,9 +2,11 @@
 // regions a person draws (a rectangle, an ellipse or a freehand shape), or
 // breaks them into blocks, to hide a face or a house number before the photo
 // is shared, and it takes the red out of eyes lit by a flash inside an
-// ellipse drawn around each (#4512). It is classic image processing only, a
-// Gaussian blur made of three box blurs, block averages and a per-pixel
-// red threshold, with no detection of any kind. The blur and the blocks
+// ellipse drawn around each (#4512), and it paints pixels copied from
+// another place in the photo over a blemish with a round brush, the clone
+// stamp (#4513). It is classic image processing only, a Gaussian blur made of
+// three box blurs, block averages, a per-pixel red threshold and a feathered
+// copy, with no detection of any kind. The blur and the blocks
 // have a floor, set from the photo's size and the region's, so what they hide
 // cannot be read back from the saved file.
 //
@@ -44,6 +46,9 @@ const (
 	// EffectRedEye takes the red out of the red-dominant pixels inside an
 	// ellipse drawn around an eye lit by a flash. It ignores the strength.
 	EffectRedEye Effect = "redEye"
+	// EffectClone paints pixels copied from Offset away along a stroke, with
+	// a round Brush. It takes a stroke and ignores the strength.
+	EffectClone Effect = "clone"
 )
 
 // Shape is how a region's points outline it.
@@ -58,12 +63,15 @@ const (
 	// ShapeFreehand is the closed outline through the region's points, in
 	// order. Where it crosses itself, the even-odd rule decides.
 	ShapeFreehand Shape = "freehand"
+	// ShapeStroke is the open path through the region's points, in order,
+	// painted with the region's brush. Only a clone takes it.
+	ShapeStroke Shape = "stroke"
 )
 
 // MaxRegions bounds how many regions one edit holds.
 const MaxRegions = 64
 
-// MaxPoints bounds how many points one freehand region holds.
+// MaxPoints bounds how many points one freehand region or stroke holds.
 const MaxPoints = 2048
 
 // Point is a place in a photo as fractions of its upright width and height:
@@ -78,15 +86,40 @@ type Region struct {
 	Effect Effect `json:"effect"`
 	Shape  Shape  `json:"shape"`
 	// Points outline the region: two opposite corners for a rectangle or an
-	// ellipse, at least three for a freehand shape.
+	// ellipse, at least three for a freehand shape, and the path a stroke
+	// follows, at least one.
 	Points []Point `json:"points"`
 	// Strength runs from 0, the floor that keeps what is hidden unreadable,
 	// to 1, four times as strong.
 	Strength float64 `json:"strength"`
+	// Brush paints a stroke. Only a clone has one.
+	Brush *Brush `json:"brush,omitempty"`
+	// Offset is, for a clone, where its pixels come from relative to where
+	// they land, as fractions of the upright width and height: a pixel at p
+	// copies the one at p + Offset. Only a clone has one.
+	Offset *Point `json:"offset,omitempty"`
 }
 
+// Brush is a round brush. A pixel within Hardness × the radius of the
+// stroke's path takes the full Opacity; past that the weight falls in a
+// straight line to nothing at the radius.
+type Brush struct {
+	// Size is the brush's diameter as a fraction of the photo's long side,
+	// above 0 and at most MaxBrushSize.
+	Size float64 `json:"size"`
+	// Hardness runs from 0, feathered from the path out, to 1, a hard edge.
+	Hardness float64 `json:"hardness"`
+	// Opacity runs from 0, nothing copied, to 1, the source replaces the
+	// pixel.
+	Opacity float64 `json:"opacity"`
+}
+
+// MaxBrushSize bounds a brush's diameter, as a fraction of the photo's long
+// side.
+const MaxBrushSize = 0.25
+
 // Retouch is one retouch edit: its regions, applied in order, so a later one
-// works on what the earlier ones left.
+// works on what the earlier ones left, and a clone copies from it too.
 type Retouch struct {
 	Regions []Region `json:"regions"`
 }

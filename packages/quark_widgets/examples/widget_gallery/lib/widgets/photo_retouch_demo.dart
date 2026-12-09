@@ -7,7 +7,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The retouch editor's canvas and controls together, over a drawn sign with
 /// a house number, so drawing a region shows it blurred or pixelated the way
-/// the Quark saves it.
+/// the Quark saves it, and painting a clone stroke copies the sky over the
+/// number.
 class PhotoRetouchDemo extends StatefulWidget {
   /// Creates the demo. [log] hears every change.
   const PhotoRetouchDemo({required this.log, super.key});
@@ -29,8 +30,15 @@ class _PhotoRetouchDemoState extends State<PhotoRetouchDemo> {
   var _effect = PhotoRetouchEffect.pixelate;
   var _shape = PhotoRetouchShape.rectangle;
   var _strength = 0.0;
+  var _brush = const PhotoRetouchBrush(size: 0.08);
+  Offset? _source;
+  var _picking = false;
 
-  /// The shape a drag draws: red eye locks it to an ellipse.
+  /// Whether the next tap picks where a clone copies from.
+  bool get _pickingSource => _effect.hasBrush && (_picking || _source == null);
+
+  /// The shape a drag draws: red eye locks it to an ellipse, clone to a
+  /// stroke.
   PhotoRetouchShape get _drawn => _effect.lockedShape ?? _shape;
 
   @override
@@ -108,7 +116,7 @@ class _PhotoRetouchDemoState extends State<PhotoRetouchDemo> {
   Widget build(BuildContext context) {
     final selected = _selected;
     return SizedBox(
-      height: 680,
+      height: 760,
       child: Column(
         children: [
           Expanded(
@@ -117,8 +125,21 @@ class _PhotoRetouchDemoState extends State<PhotoRetouchDemo> {
               regions: _regions,
               selected: selected,
               shape: _drawn,
+              source: _source,
+              brushSize: _brush.size,
+              pickingSource: _pickingSource,
+              onSourcePicked: (p) {
+                widget.log('onSourcePicked $p');
+                setState(() {
+                  _source = p;
+                  _picking = false;
+                });
+              },
               onRegionDrawn: (points) {
                 widget.log('onRegionDrawn ${points.length} points');
+                final source = _source;
+                final clone = _effect.hasBrush;
+                if (clone && source == null) return;
                 _undone = [];
                 _setRegions([
                   ..._regions,
@@ -126,7 +147,9 @@ class _PhotoRetouchDemoState extends State<PhotoRetouchDemo> {
                     effect: _effect,
                     shape: _drawn,
                     points: points,
-                    strength: _strength,
+                    strength: clone ? 0 : _strength,
+                    brush: clone ? _brush : null,
+                    offset: clone ? source! - points.first : null,
                   ),
                 ]);
               },
@@ -149,6 +172,13 @@ class _PhotoRetouchDemoState extends State<PhotoRetouchDemo> {
               setState(() => _shape = s);
             },
             onStrengthChanged: (v) => setState(() => _strength = v),
+            brush: _brush,
+            onBrushChanged: (b) => setState(() => _brush = b),
+            pickingSource: _pickingSource,
+            onPickSource: () {
+              widget.log('onPickSource');
+              setState(() => _picking = true);
+            },
             onUndo: _regions.isEmpty
                 ? null
                 : () {

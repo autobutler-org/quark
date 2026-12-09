@@ -50,12 +50,15 @@ class PhotoPixels {
   final int height;
 }
 
-/// State behind the retouch editor (#4207, #4512): the photo's preview,
-/// the regions drawn on it with their undo history, which one is selected,
-/// the settings for the next region, and the save.
+/// State behind the retouch editor (#4207, #4512, #4513): the photo's
+/// preview, the regions drawn and clone strokes painted on it with their undo
+/// history, which one is selected, the settings for the next one, the place
+/// a clone copies from, and the save.
 ///
-/// Every region added and every removal is a step in the history, so undo
-/// and redo walk them one at a time. The preview is the screen-sized upright
+/// Every region or stroke added and every removal is a step in the history,
+/// so undo and redo walk them one at a time. A clone stroke copies from the
+/// picked source: its offset is the source less the stroke's first point, so
+/// every stroke starts copying at the source. The preview is the screen-sized upright
 /// one the viewer shows first; regions are in fractions of the photo, so
 /// the Quark finds them in the same place on the full photo, and it renders
 /// the save with the same math the preview is drawn with
@@ -112,6 +115,9 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
   PhotoRetouchEffect _effect = PhotoRetouchEffect.blur;
   PhotoRetouchShape _shape = PhotoRetouchShape.rectangle;
   double _strength = 0;
+  PhotoRetouchBrush _brush = const PhotoRetouchBrush();
+  ui.Offset? _source;
+  bool _pickingSource = false;
   bool _isSaving = false;
   int _renders = 0;
 
@@ -137,6 +143,18 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
 
   /// The next region's strength, 0 to 1.
   double get strength => _strength;
+
+  /// The brush the next clone stroke paints with.
+  PhotoRetouchBrush get brush => _brush;
+
+  /// Where a clone copies from, in fractions of the photo, or null until
+  /// one is picked.
+  ui.Offset? get source => _source;
+
+  /// Whether the next tap on the photo picks the [source]: when clone is the
+  /// effect and there is none yet, or after [pickSource].
+  bool get isPickingSource =>
+      _effect.hasBrush && (_pickingSource || _source == null);
 
   /// Whether a save is running.
   bool get isSaving => _isSaving;
@@ -183,18 +201,44 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
   }
 
   /// Adds a region of the current effect, shape and strength, outlined by
-  /// [points] in fractions of the photo.
+  /// [points] in fractions of the photo, or for clone a stroke along them
+  /// with the current brush, copying from the [source]. A stroke with no
+  /// source picked adds nothing.
   void addRegion(List<ui.Offset> points) {
     if (regions.length >= PhotoRetouchRegion.maxRegions) return;
+    final source = _source;
+    final clone = _effect.hasBrush;
+    if (clone && source == null) return;
     _push([
       ...regions,
       PhotoRetouchRegion(
         effect: _effect,
         shape: shape,
         points: points,
-        strength: _strength,
+        strength: clone ? 0 : _strength,
+        brush: clone ? _brush : null,
+        offset: clone ? source! - points.first : null,
       ),
     ]);
+  }
+
+  /// Makes the next tap on the photo pick the place a clone copies from.
+  void pickSource() {
+    _pickingSource = true;
+    notifyListeners();
+  }
+
+  /// Sets the place a clone copies from, in fractions of the photo.
+  void setSource(ui.Offset source) {
+    _source = source;
+    _pickingSource = false;
+    notifyListeners();
+  }
+
+  /// Sets the brush the next clone stroke paints with.
+  void setBrush(PhotoRetouchBrush brush) {
+    _brush = brush;
+    notifyListeners();
   }
 
   /// Selects the region at [index], or none.

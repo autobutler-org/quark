@@ -7,8 +7,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The retouch editor (#4207): draw rectangles, ellipses or freehand areas
 /// on a photo to blur or pixelate them, to hide a face or a house number
-/// before sharing, or circles around eyes to take out the red of a flash
-/// (#4512), then **Save** over the photo or **Save as copy**. Every area is a step of undo and redo, and a tapped area can be
+/// before sharing, circles around eyes to take out the red of a flash
+/// (#4512), or paint clone strokes that copy one place of the photo over
+/// another (#4513), then **Save** over the photo or **Save as copy**. Every
+/// area and stroke is a step of undo and redo, and a tapped one can be
 /// removed.
 ///
 /// It is a drill-down from the photo viewer, pushed over it. It pops with
@@ -96,6 +98,10 @@ class _PhotoRetouchPageState extends State<PhotoRetouchPage> {
                       shape: controller.shape,
                       onRegionDrawn: controller.addRegion,
                       onRegionTapped: controller.select,
+                      source: controller.source,
+                      brushSize: controller.brush.size,
+                      pickingSource: controller.isPickingSource,
+                      onSourcePicked: controller.setSource,
                     ),
                   ),
                   Flexible(
@@ -108,6 +114,10 @@ class _PhotoRetouchPageState extends State<PhotoRetouchPage> {
                         onEffectChanged: controller.setEffect,
                         onShapeChanged: controller.setShape,
                         onStrengthChanged: controller.setStrength,
+                        brush: controller.brush,
+                        onBrushChanged: controller.setBrush,
+                        pickingSource: controller.isPickingSource,
+                        onPickSource: controller.pickSource,
                         onUndo: controller.canUndo ? controller.undo : null,
                         onRedo: controller.canRedo ? controller.redo : null,
                         onRemoveSelected: controller.selected == null

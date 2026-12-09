@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +36,9 @@ void main() {
     PhotoRetouchShape shape = PhotoRetouchShape.rectangle,
     ValueChanged<List<Offset>>? onDrawn,
     ValueChanged<int?>? onTapped,
+    Offset? source,
+    bool pickingSource = false,
+    ValueChanged<Offset>? onSourcePicked,
   }) => PhotoRetouchCanvas(
     image: image,
     error: error,
@@ -42,6 +46,10 @@ void main() {
     shape: shape,
     onRegionDrawn: onDrawn ?? (_) {},
     onRegionTapped: onTapped ?? (_) {},
+    source: source,
+    brushSize: 0.1,
+    pickingSource: pickingSource,
+    onSourcePicked: onSourcePicked,
   );
 
   testWidgets('shows a loader until the photo is decoded', (tester) async {
@@ -183,5 +191,86 @@ void main() {
     await gesture.up();
     await tester.pump();
     expect(drawn, isEmpty);
+  });
+
+  testBothViewports('the brush tool picks a source, then paints a stroke', (
+    tester,
+    size,
+  ) async {
+    final picked = <Offset>[];
+    final drawn = <List<Offset>>[];
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        shape: PhotoRetouchShape.stroke,
+        pickingSource: true,
+        onSourcePicked: picked.add,
+        onDrawn: drawn.add,
+      ),
+      size: size,
+    );
+    final center = tester.getCenter(find.byKey(canvas));
+    await tester.tapAt(center);
+    expect(picked.single.dx, closeTo(0.5, 0.02));
+    expect(picked.single.dy, closeTo(0.5, 0.02));
+
+    Future<void> paint() async {
+      final gesture = await tester.startGesture(center);
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(8, 3));
+      }
+      await gesture.up();
+      await tester.pump();
+    }
+
+    await paint();
+    expect(drawn, isEmpty, reason: 'a drag while picking paints nothing');
+
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        shape: PhotoRetouchShape.stroke,
+        source: picked.single,
+        onDrawn: drawn.add,
+      ),
+      size: size,
+    );
+    await paint();
+    expect(drawn, hasLength(1));
+    expect(drawn.single.length, greaterThanOrEqualTo(2));
+    expect(drawn.single.last.dx, greaterThan(drawn.single.first.dx));
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports("a tap under a stroke's brush picks it", (
+    tester,
+    size,
+  ) async {
+    const stroke = PhotoRetouchRegion(
+      effect: PhotoRetouchEffect.clone,
+      shape: PhotoRetouchShape.stroke,
+      points: [Offset(0.3, 0.5), Offset(0.7, 0.5)],
+      brush: PhotoRetouchBrush(size: 0.1),
+      offset: Offset(0, -0.3),
+    );
+    final tapped = <int?>[];
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        regions: const [stroke],
+        shape: PhotoRetouchShape.stroke,
+        onTapped: tapped.add,
+      ),
+      size: size,
+    );
+    final rect = tester.getRect(find.byKey(canvas));
+    final photoHeight =
+        math.min(rect.width - 32, (rect.height - 32) * 1.5) / 1.5;
+    await tester.tapAt(rect.center);
+    await tester.tapAt(rect.center + Offset(0, photoHeight * 0.2));
+    expect(tapped, [0, null]);
   });
 }

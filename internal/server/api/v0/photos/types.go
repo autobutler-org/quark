@@ -173,15 +173,33 @@ type retouchEdit struct {
 
 // retouchRegion is one region a person drew.
 type retouchRegion struct {
-	// Effect redEye takes an ellipse and ignores Strength.
-	Effect string `json:"effect" enums:"blur,pixelate,redEye"`
-	Shape  string `json:"shape" enums:"rectangle,ellipse,freehand"`
-	// Points are two opposite corners of a rectangle or an ellipse, or a
-	// freehand outline, in fractions of the upright photo.
+	// Effect redEye takes an ellipse and ignores Strength. Effect clone
+	// takes a stroke, a Brush and an Offset, and ignores Strength.
+	Effect string `json:"effect" enums:"blur,pixelate,redEye,clone"`
+	Shape  string `json:"shape" enums:"rectangle,ellipse,freehand,stroke"`
+	// Points are two opposite corners of a rectangle or an ellipse, a
+	// freehand outline, or the path of a stroke, in fractions of the upright
+	// photo.
 	Points []retouchPoint `json:"points"`
 	// Strength runs from 0, the floor that keeps what is hidden unreadable,
 	// to 1.
 	Strength float64 `json:"strength" minimum:"0" maximum:"1"`
+	// Brush paints a clone's stroke.
+	Brush *retouchBrush `json:"brush,omitempty"`
+	// Offset is, for a clone, where its pixels come from relative to where
+	// they land, in fractions of the upright photo, -1 to 1 each way.
+	Offset *retouchPoint `json:"offset,omitempty"`
+}
+
+// retouchBrush is the round brush a clone paints with.
+type retouchBrush struct {
+	// Size is the diameter as a fraction of the photo's long side.
+	Size float64 `json:"size" minimum:"0" maximum:"0.25"`
+	// Hardness runs from 0, feathered from the path out, to 1, a hard edge.
+	Hardness float64 `json:"hardness" minimum:"0" maximum:"1"`
+	// Opacity runs from 0, nothing copied, to 1, the source replaces the
+	// pixel.
+	Opacity float64 `json:"opacity" minimum:"0" maximum:"1"`
 }
 
 // retouchPoint is a place in a photo as fractions of its upright width and
@@ -202,6 +220,12 @@ func (e retouchEdit) toRetouch() photoretouchutil.Retouch {
 		regions[i] = photoretouchutil.Region{
 			Effect: photoretouchutil.Effect(r.Effect), Shape: photoretouchutil.Shape(r.Shape),
 			Points: points, Strength: r.Strength,
+		}
+		if r.Brush != nil {
+			regions[i].Brush = &photoretouchutil.Brush{Size: r.Brush.Size, Hardness: r.Brush.Hardness, Opacity: r.Brush.Opacity}
+		}
+		if r.Offset != nil {
+			regions[i].Offset = &photoretouchutil.Point{X: r.Offset.X, Y: r.Offset.Y}
 		}
 	}
 	return photoretouchutil.Retouch{Regions: regions}

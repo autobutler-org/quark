@@ -1544,7 +1544,7 @@ number or a face. The person can change the folder it is in.
 3. Pick **Pixelate** and **Rectangle**, and drag across the house number.
 4. Pick **Blur** and **Ellipse**, and drag around the face. Drag **Strength** right first for a stronger blur.
 5. Tap **Undo**, then **Redo**.
-6. Tap the rectangle, then **Remove area**, then **Undo**.
+6. Tap the rectangle, then **Remove**, then **Undo**.
 7. Tap **Save**.
 8. Download the photo, and share it.
 
@@ -1555,7 +1555,7 @@ number or a face. The person can change the folder it is in.
 - Even at the lowest strength the number and the face cannot be read: the blocks and the blur grow with the size of
   the area drawn.
 - Undo takes back the last area or removal and Redo puts it back. A tapped area is outlined in the theme color and
-  **Remove area** takes it out.
+  **Remove** takes it out.
 - A note under the tools says that Save keeps the unedited photo so it can be reverted, and that the photo is shared
   as it looks there, never through **Download original**.
 - After **Save** the viewer shows the photo with the areas hidden. The grid, albums, the download and a share link
@@ -1585,7 +1585,7 @@ red. The person can change the folder it is in.
 3. Pick **Red eye**.
 4. Drag a circle around the left eye, then another around the right eye.
 5. Tap **Undo**, then **Redo**.
-6. Tap the first circle, then **Remove area**, then **Undo**.
+6. Tap the first circle, then **Remove**, then **Undo**.
 7. Tap **Save**.
 
 **Expected result:**
@@ -1595,7 +1595,7 @@ red. The person can change the folder it is in.
 - Each circle shows its pupil dark as soon as it is drawn. Only the strongly red pixels inside the circle change:
   skin, the iris and the white of the eye inside it keep their color, and nothing outside it changes.
 - Each eye is one step: Undo takes back the last circle or removal and Redo puts it back. A tapped circle is outlined
-  in the theme color and **Remove area** takes it out.
+  in the theme color and **Remove** takes it out.
 - After **Save** the viewer shows the photo with the eyes fixed, and **More › Revert to original** puts back the photo
   exactly as it was.
 
@@ -1605,6 +1605,51 @@ red. The person can change the folder it is in.
   dark one, is left alone, so a circle drawn loosely around the eye does not tint the skin around it.
 - **Save as copy**, the formats that can be saved over, and what the saved JPEG keeps are as in JN-PH-049. Red eye and
   blur or pixelate areas can be drawn in the same session.
+
+---
+
+### JN-PH-065: Paint over a blemish with the clone stamp
+
+**Preconditions:** JN-PH-001, with a JPEG or PNG photo on the Quark that has a small spot to cover (a speck of dust,
+a blemish, a stray wire) next to plain background. The person can change the folder it is in.
+
+**Steps:**
+
+1. Open the photo in the viewer.
+2. Open **More** and choose **Retouch**.
+3. Pick **Clone**.
+4. Tap the plain background beside the spot.
+5. Drag **Size** until the brush is a little wider than the spot, and leave **Hardness** and **Opacity** as they are.
+6. Paint over the spot with one drag.
+7. Tap **Pick source**, tap another patch of background, and paint over the spot again.
+8. Tap **Undo**, then **Redo**.
+9. Tap the stroke, then **Remove**, then **Undo**.
+10. Tap **Save**.
+
+**Expected result:**
+
+- With **Clone** picked, the shapes and the **Strength** slider are gone. **Pick source** and the **Size**, **Hardness**
+  and **Opacity** sliders show instead, and the hint reads "Tap the photo where to copy from." until a place is
+  tapped.
+- While painting, a ring the size of the brush moves over the source, the same way the brush moves. Each stroke
+  starts copying at the source picked, wherever it starts.
+- When the drag ends, the spot is covered with the background copied from the source. The edge of the brush blends
+  into what was there, and nothing outside the brush changes.
+- The second stroke copies from the new source, over what the first one left.
+- Each stroke is one step: Undo takes back the last stroke or removal and Redo puts it back. Tapping on a stroke
+  picks it, its path is drawn in the theme color, and **Remove** takes it out.
+- After **Save** the viewer shows the photo with the spot covered, and **More › Revert to original** puts back the
+  photo exactly as it was.
+
+**Notes:**
+
+- Nothing is filled in by guesswork: every pixel painted is copied from the place the person picked, so the source
+  has to look like what should be there.
+- A stroke whose source runs off the edge of the photo leaves the pixels whose source is outside the photo as they
+  were.
+- **Save as copy**, the formats that can be saved over, and what the saved JPEG keeps are as in JN-PH-049. Clone
+  strokes, red eye circles and blur or pixelate areas can be made in the same session, and each works on what the
+  ones before it left.
 
 ---
 

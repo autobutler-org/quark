@@ -5,13 +5,17 @@ import '../core/quark_segmented_choice.dart';
 import '../models/photo_retouch.dart';
 import '../theme/quark_tokens.dart';
 
-/// The controls of the retouch editor (#4207): blur, pixelate or red eye, the
-/// shape a drag draws, how strong the next region is, undo, redo, removing
-/// the selected region, and the warning that goes with hiding something.
+/// The controls of the retouch editor (#4207): blur, pixelate, red eye or
+/// clone, the shape a drag draws, how strong the next region is, the clone
+/// brush, undo, redo, removing the selected region, and the warning that
+/// goes with hiding something.
 ///
 /// An effect with a [PhotoRetouchEffect.lockedShape] (red eye draws an
 /// ellipse, #4512) shows that shape picked and the others disabled, and one
-/// without [PhotoRetouchEffect.hasStrength] hides the strength slider.
+/// without [PhotoRetouchEffect.hasStrength] hides the strength slider. Clone
+/// (#4513) paints a stroke instead of outlining an area, so it replaces the
+/// shapes and the strength with [onPickSource], which asks for a tap on the
+/// place to copy from, and the [brush]'s size, hardness and opacity.
 ///
 /// The settings apply to the next region drawn. Every region is a step that
 /// [onUndo] and [onRedo] walk, and [onRemoveSelected] takes the selected one
@@ -22,10 +26,12 @@ import '../theme/quark_tokens.dart';
 /// The settings and the history are the caller's: values in, callbacks out.
 /// A null [onUndo], [onRedo] or [onRemoveSelected] disables its button.
 ///
-/// Key prefixes: `photo_retouch_effect_<blur|pixelate|redEye>` and
+/// Key prefixes: `photo_retouch_effect_<blur|pixelate|redEye|clone>` and
 /// `photo_retouch_shape_<rectangle|ellipse|freehand>` on each choice's label,
-/// `photo_retouch_strength`, `photo_retouch_undo`, `photo_retouch_redo`,
-/// `photo_retouch_remove`, and `photo_retouch_warning`.
+/// `photo_retouch_strength`, `photo_retouch_pick_source`,
+/// `photo_retouch_brush_<size|hardness|opacity>`, `photo_retouch_hint`,
+/// `photo_retouch_undo`, `photo_retouch_redo`, `photo_retouch_remove`, and
+/// `photo_retouch_warning`.
 ///
 /// ```dart
 /// PhotoRetouchControls(
@@ -35,6 +41,10 @@ import '../theme/quark_tokens.dart';
 ///   onEffectChanged: controller.setEffect,
 ///   onShapeChanged: controller.setShape,
 ///   onStrengthChanged: controller.setStrength,
+///   brush: controller.brush,
+///   onBrushChanged: controller.setBrush,
+///   pickingSource: controller.isPickingSource,
+///   onPickSource: controller.pickSource,
 ///   onUndo: controller.canUndo ? controller.undo : null,
 ///   onRedo: controller.canRedo ? controller.redo : null,
 ///   onRemoveSelected:
@@ -50,6 +60,10 @@ class PhotoRetouchControls extends StatelessWidget {
     required this.onEffectChanged,
     required this.onShapeChanged,
     required this.onStrengthChanged,
+    this.brush = const PhotoRetouchBrush(),
+    this.onBrushChanged,
+    this.pickingSource = false,
+    this.onPickSource,
     this.onUndo,
     this.onRedo,
     this.onRemoveSelected,
@@ -73,6 +87,19 @@ class PhotoRetouchControls extends StatelessWidget {
 
   /// Called with the strength as the slider moves.
   final ValueChanged<double> onStrengthChanged;
+
+  /// The brush the next clone stroke paints with.
+  final PhotoRetouchBrush brush;
+
+  /// Called with the brush as one of its sliders moves. Null disables them.
+  final ValueChanged<PhotoRetouchBrush>? onBrushChanged;
+
+  /// Whether the next tap on the photo picks the place a clone copies from,
+  /// which the hint then asks for.
+  final bool pickingSource;
+
+  /// Asks for a tap on the place to copy from. Null disables the button.
+  final VoidCallback? onPickSource;
 
   /// Takes back the last step. Null disables Undo.
   final VoidCallback? onUndo;
@@ -116,24 +143,85 @@ class PhotoRetouchControls extends StatelessWidget {
                 onChanged: onEffectChanged,
               ),
               gap,
-              QuarkSegmentedChoice<PhotoRetouchShape>(
-                segments: [
-                  for (final s in PhotoRetouchShape.values)
-                    ButtonSegment(
-                      value: s,
-                      enabled: locked == null || s == locked,
-                      label: Text(
-                        s.label,
-                        key: ValueKey('photo_retouch_shape_${s.name}'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+              if (effect.hasBrush) ...[
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('photo_retouch_pick_source'),
+                    onPressed: onPickSource,
+                    icon: const Icon(QuarkIcons.location_on_outlined),
+                    label: const Text('Pick source'),
+                  ),
+                ),
+                for (final (key, label, value, min, max, changed) in [
+                  (
+                    'size',
+                    'Size',
+                    brush.size,
+                    PhotoRetouchBrush.minSize,
+                    PhotoRetouchBrush.maxSize,
+                    (double v) => brush.copyWith(size: v),
+                  ),
+                  (
+                    'hardness',
+                    'Hardness',
+                    brush.hardness,
+                    0.0,
+                    1.0,
+                    (double v) => brush.copyWith(hardness: v),
+                  ),
+                  (
+                    'opacity',
+                    'Opacity',
+                    brush.opacity,
+                    0.0,
+                    1.0,
+                    (double v) => brush.copyWith(opacity: v),
+                  ),
+                ])
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 80,
+                        child: Text(
+                          label,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
                       ),
-                    ),
-                ],
-                selected: locked ?? shape,
-                onChanged: onShapeChanged,
-              ),
-              gap,
+                      Expanded(
+                        child: Slider(
+                          key: ValueKey('photo_retouch_brush_$key'),
+                          value: value.clamp(min, max),
+                          min: min,
+                          max: max,
+                          onChanged: onBrushChanged == null
+                              ? null
+                              : (v) => onBrushChanged!(changed(v)),
+                        ),
+                      ),
+                    ],
+                  ),
+              ] else ...[
+                QuarkSegmentedChoice<PhotoRetouchShape>(
+                  segments: [
+                    for (final s in PhotoRetouchShape.values)
+                      if (s.isOutline)
+                        ButtonSegment(
+                          value: s,
+                          enabled: locked == null || s == locked,
+                          label: Text(
+                            s.label,
+                            key: ValueKey('photo_retouch_shape_${s.name}'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                  ],
+                  selected: locked ?? shape,
+                  onChanged: onShapeChanged,
+                ),
+                gap,
+              ],
               if (effect.hasStrength)
                 Row(
                   children: [
@@ -151,11 +239,19 @@ class PhotoRetouchControls extends StatelessWidget {
                   ],
                 ),
               Text(
-                effect == PhotoRetouchEffect.redEye
-                    ? 'Drag a circle around each red eye. Tap a circle to '
-                          'pick it.'
-                    : 'Drag on the photo to draw an area to hide. Tap an '
-                          'area to pick it.',
+                switch (effect) {
+                  PhotoRetouchEffect.clone when pickingSource =>
+                    'Tap the photo where to copy from.',
+                  PhotoRetouchEffect.clone =>
+                    'Paint over what to cover. Each stroke copies from the '
+                        'source, shown by a ring. Tap a stroke to pick it.',
+                  PhotoRetouchEffect.redEye =>
+                    'Drag a circle around each red eye. Tap a circle to '
+                        'pick it.',
+                  _ =>
+                    'Drag on the photo to draw an area to hide. Tap an '
+                        'area to pick it.',
+                },
                 key: const ValueKey('photo_retouch_hint'),
                 style: muted,
               ),
@@ -178,7 +274,7 @@ class PhotoRetouchControls extends StatelessWidget {
                     key: const ValueKey('photo_retouch_remove'),
                     onPressed: onRemoveSelected,
                     icon: const Icon(QuarkIcons.delete_outline),
-                    label: const Text('Remove area'),
+                    label: const Text('Remove'),
                   ),
                 ],
               ),

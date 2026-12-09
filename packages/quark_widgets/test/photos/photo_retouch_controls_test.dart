@@ -134,4 +134,51 @@ void main() {
     expect(find.text('Freehand'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports(
+    'clone shows the brush and the source button instead of shapes',
+    (tester, size) async {
+      final events = <Object>[];
+      Widget controls({required bool picking}) => SingleChildScrollView(
+        child: PhotoRetouchControls(
+          effect: PhotoRetouchEffect.clone,
+          shape: PhotoRetouchShape.stroke,
+          strength: 0.5,
+          onEffectChanged: (_) {},
+          onShapeChanged: (_) {},
+          onStrengthChanged: (_) {},
+          brush: const PhotoRetouchBrush(size: 0.1, hardness: 0.5, opacity: 1),
+          onBrushChanged: events.add,
+          pickingSource: picking,
+          onPickSource: () => events.add('pick'),
+        ),
+      );
+      await pumpAt(tester, controls(picking: true), size: size);
+      expect(find.byType(SegmentedButton<PhotoRetouchShape>), findsNothing);
+      expect(
+        find.byKey(const ValueKey('photo_retouch_strength')),
+        findsNothing,
+      );
+      expect(find.text('Tap the photo where to copy from.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('photo_retouch_pick_source')));
+      for (final key in ['size', 'hardness', 'opacity']) {
+        final slider = find.byKey(ValueKey('photo_retouch_brush_$key'));
+        await tester.ensureVisible(slider);
+        await tester.tapAt(tester.getTopLeft(slider) + const Offset(30, 20));
+      }
+      expect(events.first, 'pick');
+      final brushes = events.skip(1).cast<PhotoRetouchBrush>().toList();
+      expect(brushes, hasLength(3));
+      expect(brushes[0].size, lessThan(0.1));
+      expect(brushes[0].hardness, 0.5);
+      expect(brushes[1].hardness, lessThan(0.5));
+      expect(brushes[1].size, 0.1);
+      expect(brushes[2].opacity, lessThan(1));
+
+      await pumpAt(tester, controls(picking: false), size: size);
+      expect(find.textContaining('Paint over what to cover'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
