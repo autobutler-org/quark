@@ -4643,6 +4643,88 @@ definitions:
           is the newest complete run.
         type: string
     type: object
+  v0_tags.applyTagsRequest:
+    properties:
+      add:
+        description: Add names the tags to put on every photo; a new name creates
+          the tag.
+        items:
+          type: string
+        type: array
+      photos:
+        items:
+          $ref: '#/definitions/v0_tags.photoRefJSON'
+        type: array
+      remove:
+        description: Remove holds the ids of the caller's tags to take off every photo.
+        items:
+          type: integer
+        type: array
+    type: object
+  v0_tags.applyTagsResponse:
+    properties:
+      skipped:
+        description: |-
+          Skipped is how many photos were left alone because the caller cannot
+          read them.
+        type: integer
+      tagged:
+        description: Tagged is how many photos were changed.
+        type: integer
+      tags:
+        description: |-
+          Tags are the tags add named, created ones included, so the caller
+          learns their ids.
+        items:
+          $ref: '#/definitions/v0_tags.tagJSON'
+        type: array
+    type: object
+  v0_tags.photoRefJSON:
+    properties:
+      deviceSerial:
+        type: string
+      relPath:
+        type: string
+    type: object
+  v0_tags.photoTagJSON:
+    properties:
+      id:
+        type: integer
+      mine:
+        description: Mine reports whether the caller owns the tag, and so may change
+          it.
+        type: boolean
+      name:
+        type: string
+      owner:
+        description: Owner is the username of the account that owns the tag.
+        type: string
+    type: object
+  v0_tags.tagCountJSON:
+    properties:
+      count:
+        type: integer
+      createdAt:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+    type: object
+  v0_tags.tagJSON:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+    type: object
+  v0_tags.tagNameRequest:
+    properties:
+      name:
+        type: string
+    type: object
   v0_thumbnails.clientRenderResponse:
     properties:
       clientRender:
@@ -13965,6 +14047,271 @@ paths:
       summary: Space used by photos and videos
       tags:
       - photos
+  /photos/tags:
+    get:
+      description: Returns the caller's own tags, ordered by name ignoring case, each
+        with how many photos carry it. A count leaves out photos the caller cannot
+        read and photos in the caller's archive or private collection. Another account's
+        tags never appear, for an admin too.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/v0_tags.tagCountJSON'
+            type: array
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: List the caller's photo tags
+      tags:
+      - photo-tags
+    post:
+      consumes:
+      - application/json
+      description: Creates one of the caller's tags. The name is trimmed and must
+        be 1 to 64 characters with no control characters. A name the caller already
+        has, ignoring case, is a 409, as is a caller already at 1,000 tags. Publishes
+        photo_tags_changed to the caller's sessions.
+      parameters:
+      - description: Tag name
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_tags.tagNameRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/v0_tags.tagJSON'
+        "400":
+          description: the name is not valid
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "409":
+          description: the caller already has a tag with that name, or has too many
+            tags
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Create a photo tag
+      tags:
+      - photo-tags
+  /photos/tags/{id}:
+    delete:
+      description: Deletes one of the caller's tags and takes it off every photo;
+        the photos themselves are untouched. Another account's id, or one that names
+        nothing, is a 404, for an admin too, and deletes nothing. Publishes photo_tags_changed
+        to the caller's sessions.
+      parameters:
+      - description: Tag id
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: the caller has no tag with that id
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete a photo tag
+      tags:
+      - photo-tags
+    patch:
+      consumes:
+      - application/json
+      description: Renames one of the caller's tags in place; the photos carrying
+        it keep it. Changing only the case of the name is allowed. Renaming onto another
+        of the caller's tags is a 409, never a merge. Another account's id, or one
+        that names nothing, is a 404, for an admin too. Publishes photo_tags_changed
+        to the caller's sessions.
+      parameters:
+      - description: Tag id
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: New name
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_tags.tagNameRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_tags.tagJSON'
+        "400":
+          description: the name is not valid
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: the caller has no tag with that id
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "409":
+          description: the caller already has a tag with that name
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Rename a photo tag
+      tags:
+      - photo-tags
+  /photos/tags/apply:
+    post:
+      consumes:
+      - application/json
+      description: 'Adds the caller''s tags named in add and removes the caller''s
+        tags whose ids are in remove, on every photo in photos (at most 1,000), in
+        one transaction: either every change lands or none does. A name in add the
+        caller does not have yet becomes a new tag. Removals apply before additions.
+        A photo the caller cannot read, or one in their locked private collection,
+        is skipped and counted. An id in remove that is not the caller''s is a 404
+        and changes nothing. The photo files are never modified. Publishes photo_tags_changed
+        to the caller''s sessions.'
+      parameters:
+      - description: Photos and the tags to add and remove
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/v0_tags.applyTagsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v0_tags.applyTagsResponse'
+        "400":
+          description: a name is not valid, or too many photos
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: an id in remove is not one of the caller's tags
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "409":
+          description: the caller would pass 1,000 tags
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: Add and remove photo tags on photos
+      tags:
+      - photo-tags
+  /photos/tags/photo:
+    get:
+      description: Returns every account's tags on a photo the caller can read, ordered
+        by name ignoring case, each with its owner's username and whether the caller
+        owns it. Only the owner may rename, remove or apply a tag; the others are
+        read-only here. A photo the caller cannot read, or one in their locked private
+        collection, is a 404, the same as one that does not exist.
+      parameters:
+      - description: Device serial; empty for the internal drive
+        in: query
+        name: serial
+        type: string
+      - description: Photo path on the device
+        in: query
+        name: relPath
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/v0_tags.photoTagJSON'
+            type: array
+        "400":
+          description: relPath is missing
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: the caller cannot read the photo
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+      security:
+      - BearerAuth: []
+      summary: List every account's tags on one photo
+      tags:
+      - photo-tags
   /photos/timeline:
     get:
       description: 'How many photos each month holds, in the order GET /photos pages

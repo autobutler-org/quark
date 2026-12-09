@@ -164,6 +164,7 @@ events, so clients treat events as a hint to refresh and the REST endpoints as t
 | Backup     | `backup_started`, `backup_progress`, `backup_completed`, `backup_failed`                   |
 | Vault      | `vault_changed`, delivered only to the account whose vault it is                          |
 | Feeds      | `feed_changed`, delivered only to the account whose subscription changed                  |
+| Photo tags | `photo_tags_changed`, delivered only to the account whose tags changed                    |
 | Accounts   | `account_changed`, `access_changed`                                                       |
 | Settings   | `feature_flag_changed`, `public_settings_changed`                                         |
 | Device     | `hostname_changed`                                                                        |

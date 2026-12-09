@@ -28,6 +28,7 @@ import (
 	v0_settings "github.com/autobutler-org/quark/internal/server/api/v0/settings"
 	v0_ssh "github.com/autobutler-org/quark/internal/server/api/v0/ssh"
 	v0_storage "github.com/autobutler-org/quark/internal/server/api/v0/storage"
+	v0_tags "github.com/autobutler-org/quark/internal/server/api/v0/tags"
 	v0_thumbnails "github.com/autobutler-org/quark/internal/server/api/v0/thumbnails"
 	v0_trash "github.com/autobutler-org/quark/internal/server/api/v0/trash"
 	v0_users "github.com/autobutler-org/quark/internal/server/api/v0/users"
@@ -76,6 +77,7 @@ func setupRouters(engine *gin.Engine, systemCollector *healthutil.Collector, dep
 		v0_previews.NewRouter(),
 		v0_settings.NewRouter(),
 		v0_storage.NewRouter(),
+		v0_tags.NewRouter(),
 		v0_thumbnails.NewRouter(),
 		v0_trash.NewRouter(),
 		v0_users.NewRouter(),

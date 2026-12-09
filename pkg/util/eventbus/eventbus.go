@@ -160,6 +160,12 @@ const (
 	// throttled to at most one every two seconds. Path and Data are empty: it
 	// only says "fetch GET /photos/index-status again", which is admin-only.
 	EventPhotoIndexChanged EventKind = "photo_index_changed"
+
+	// EventPhotoTagsChanged fires when an account creates, renames or deletes
+	// one of its photo tags, or applies or removes its tags on photos (#4550).
+	// Data is a PhotoTagsChanged; Path is empty. It reaches only that
+	// account's sessions, and only says "fetch GET /photos/tags again".
+	EventPhotoTagsChanged EventKind = "photo_tags_changed"
 )
 
 // HostnameChanged is the data of a hostname_changed event.
@@ -312,6 +318,13 @@ type VaultChanged struct {
 	// to the key or the whole vault.
 	ItemID int64 `json:"itemId"`
 	// UserID is the account whose vault changed. It is never sent.
+	UserID int64 `json:"-"`
+}
+
+// PhotoTagsChanged is the data of a photo_tags_changed event. Like a feed
+// event it reaches only the sessions of the account whose tags changed.
+type PhotoTagsChanged struct {
+	// UserID is the account whose tags changed. It is never sent.
 	UserID int64 `json:"-"`
 }
 
