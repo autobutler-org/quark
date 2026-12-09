@@ -2461,6 +2461,18 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     );
   }
 
+  /// The selected photos, each with its device, for an action the Quark runs
+  /// on them all at once, such as an export (#4209). Empty while the
+  /// selection holds a photo only this phone has.
+  List<({String serial, String relPath})> get selectedQuarkPhotos {
+    final photos = _selectedPhotos();
+    if (photos.any((photo) => photo.relPath == null)) return const [];
+    return [
+      for (final photo in photos)
+        (serial: photo.serial ?? '', relPath: photo.relPath!),
+    ];
+  }
+
   /// Runs [act] on the selected photos, then [reload] once, and leaves only
   /// the photos that failed selected; selection ends when none did. A
   /// selection holding a device photo, or one already being acted on, runs

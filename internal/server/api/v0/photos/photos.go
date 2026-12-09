@@ -6,7 +6,8 @@
 // already holds, rotating or copying a photo, finishing an edit: saving it over the photo or as a copy,
 // adjusting its light and color or correcting its perspective and lens on the Quark first and previewing
 // either, blurring regions of it or breaking them into blocks on the Quark first, and reverting a photo to
-// its original, exporting the companion clip of a paired photo, making a collage or an animated GIF from
+// its original, exporting the companion clip of a paired photo, exporting photos as new files of a chosen
+// size, format, quality and metadata, or as a download, making a collage or an animated GIF from
 // several photos, the backup record under /photos/backup-devices: which devices the account copies photos
 // from and what each has on the Quark, and each account's archive and private collection (#3499): marking
 // photos, and unlocking or locking the private collection on a session. The library index status and pausing

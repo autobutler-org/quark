@@ -71,7 +71,7 @@ func copyPhoto(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, req.Serial, result.RelPath)
-	carryMarks(c, deps, view, req.Serial, req.RelPath, result.RelPath)
+	carryMarks(c, deps, view, req.Serial, req.RelPath, req.Serial, result.RelPath)
 
 	return serverutil.Ok().
 		WithContentType(serverutil.ContentTypeJSON).

@@ -1,5 +1,7 @@
 package v0_photos_test
 
+// cspell:ignore photoexportutil
+
 import (
 	"context"
 	"database/sql"
@@ -21,6 +23,8 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -42,6 +46,7 @@ type photoHarness struct {
 	engine    *gin.Engine
 	filesDir  string
 	database  *db.DatabaseSqlc
+	deps      deputil.Dependencies
 	userID    int64
 	principal *accessutil.Principal
 }
@@ -65,8 +70,14 @@ func newPhotoHarness(t *testing.T) photoHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Exporting several photos queues a job (#4209). The queue is not run:
+	// the job's own tests cover what it does.
+	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
+	queue.Register(jobutil.RegisterParams{Kind: photoexportutil.Kind, Handler: photoexportutil.NewHandler(photoexportutil.NewHandlerParams{
+		Database: database, Storage: svc, Registry: registry,
+	})})
 	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry).WithDatabase(database).
-		WithEventBus(eventbus.New())
+		WithJobQueue(queue).WithEventBus(eventbus.New())
 	system := accessutil.System
 	principal := &system
 
@@ -81,7 +92,7 @@ func newPhotoHarness(t *testing.T) photoHarness {
 	// The files routes serve a kept original's download (#4163).
 	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_files.NewRouter())
 
-	h := photoHarness{engine: engine, filesDir: filesDir, database: database, userID: user.ID, principal: principal}
+	h := photoHarness{engine: engine, filesDir: filesDir, database: database, deps: deps, userID: user.ID, principal: principal}
 	for _, rel := range []string{"shared/a.jpg", "shared/sub/b.jpg", "private/c.jpg"} {
 		h.writeJPEG(t, rel)
 	}

@@ -2,6 +2,8 @@
 // routes.go), Swagger, and the embedded web build served as a single-page app.
 package server
 
+// cspell:ignore photoexportutil
+
 import (
 	"context"
 	"crypto/tls"
@@ -33,6 +35,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
+	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/provisionutil"
 	"github.com/autobutler-org/quark/pkg/util/remoteutil"
 	"github.com/autobutler-org/quark/pkg/util/requestlogutil"
@@ -107,6 +110,16 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 			Registry:    deps.VFSRegistry(),
 			EventBus:    deps.EventBus(),
 			IOSemaphore: deps.IOSemaphore().For(iosemutil.Copy),
+		}),
+	})
+	jobs.Register(jobutil.RegisterParams{
+		Kind: photoexportutil.Kind,
+		Handler: photoexportutil.NewHandler(photoexportutil.NewHandlerParams{
+			Database:    deps.Database(),
+			Storage:     deps.StorageService(),
+			Registry:    deps.VFSRegistry(),
+			EventBus:    deps.EventBus(),
+			IOSemaphore: deps.IOSemaphore().For(iosemutil.Decode),
 		}),
 	})
 	// The music indexer's rescan is a job, so it registers before the queue

@@ -1,5 +1,7 @@
 package v0_photos
 
+// cspell:ignore photoexportutil
+
 import (
 	"errors"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/photoadjustutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
+	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/photogeometryutil"
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
 	"github.com/autobutler-org/quark/pkg/util/photoretouchutil"
@@ -74,7 +77,7 @@ func checkEditAccess(c *gin.Context, deps deputil.Dependencies, serial, relPath 
 // a name nothing had, so its owner row never lands on an existing file.
 func recordCopy(c *gin.Context, deps deputil.Dependencies, access accessutil.Access, view visibilityutil.View, serial, from, to string) {
 	accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, serial, to)
-	carryMarks(c, deps, view, serial, from, to)
+	carryMarks(c, deps, view, serial, from, serial, to)
 }
 
 // acquireDecode takes an IO semaphore Decode slot for rendering an edit, a
@@ -138,21 +141,22 @@ func servableView(c *gin.Context, deps deputil.Dependencies, serial, relPath str
 }
 
 // carryMarks gives a new copy of a photo the caller's own marks on the photo
-// it was made from, so a copy of a private photo is private too. A failure is
+// it was made from, so a copy of a private photo is private too. Source and
+// destination serials may differ when exporting to another drive. A failure is
 // logged: the copy is made, and the caller can still mark it.
-func carryMarks(c *gin.Context, deps deputil.Dependencies, view visibilityutil.View, serial, from, to string) {
+func carryMarks(c *gin.Context, deps deputil.Dependencies, view visibilityutil.View, fromSerial, from, toSerial, to string) {
 	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
 	userID := principal.UserID
 	for state, marked := range map[string]bool{
-		visibilityutil.StateArchived: view.Archived(serial, from),
-		visibilityutil.StatePrivate:  view.Private(serial, from),
+		visibilityutil.StateArchived: view.Archived(fromSerial, from),
+		visibilityutil.StatePrivate:  view.Private(fromSerial, from),
 	} {
 		if !marked {
 			continue
 		}
 		if _, err := visibilityutil.MarkPhotos(visibilityutil.MarkPhotosParams{
 			Ctx: c.Request.Context(), Queries: deps.Database().Queries, UserID: userID, View: view,
-			State: state, Marked: true, Photos: []visibilityutil.Photo{{Serial: serial, RelPath: to}},
+			State: state, Marked: true, Photos: []visibilityutil.Photo{{Serial: toSerial, RelPath: to}},
 		}); err != nil {
 			slog.Error("photos: could not carry a mark to a copy", "state", state, "path", to, "err", err)
 		}
@@ -293,4 +297,27 @@ func parseHexColor(s string) (color.RGBA, error) {
 // norm is the rectangle as photoutil takes it.
 func (r normRect) norm() photoutil.NormRect {
 	return photoutil.NormRect{X: r.X, Y: r.Y, W: r.W, H: r.H}
+}
+
+// photoExportError maps a photoexportutil error onto its status.
+func photoExportError(err error) *serverutil.Response {
+	switch {
+	case errors.Is(err, photoexportutil.ErrInvalidOptions), errors.Is(err, photoexportutil.ErrNothingToExport),
+		errors.Is(err, photoexportutil.ErrTooManyPhotos):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, photoexportutil.ErrDestinationForbidden):
+		return serverutil.Forbidden(err)
+	case errors.Is(err, photoexportutil.ErrPhotoNotFound):
+		return serverutil.NotFound(errNoAccess)
+	case errors.Is(err, photoexportutil.ErrFolderNotFound):
+		return serverutil.NotFound(photoexportutil.ErrFolderNotFound)
+	case errors.Is(err, photoexportutil.ErrNoFreeName):
+		return serverutil.Conflict(err)
+	case errors.Is(err, photoexportutil.ErrNotAnImage):
+		return serverutil.NewResponse().WithStatusCode(http.StatusUnsupportedMediaType).WithError(photoexportutil.ErrNotAnImage)
+	case errors.Is(err, photoexportutil.ErrFormatUnavailable):
+		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(photoexportutil.ErrFormatUnavailable)
+	default:
+		return serverutil.InternalServerError(err)
+	}
 }
