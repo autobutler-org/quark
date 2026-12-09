@@ -9228,6 +9228,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],
+    callers: ['PhotoTagsService.listTags'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -9278,6 +9279,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],
+    callers: ['PhotoTagsService.createTag'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -9333,6 +9335,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],
+    callers: ['PhotoTagsService.applyTags'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -9383,6 +9386,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],
+    callers: ['PhotoTagsService.listTagsOnPhoto'],
   ),
   ApiEndpoint(
     method: 'PATCH',
@@ -9445,6 +9449,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],
+    callers: ['PhotoTagsService.renameTag'],
   ),
   ApiEndpoint(
     method: 'DELETE',
@@ -9483,6 +9488,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],
+    callers: ['PhotoTagsService.deleteTag'],
   ),
   ApiEndpoint(
     method: 'GET',

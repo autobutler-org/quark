@@ -215,6 +215,39 @@ void main() {
     });
   });
 
+  group('Errors.photoTag', () {
+    test('a 409 says the account already has a tag with that name', () {
+      expect(
+        Errors.photoTag(const ApiException(409), 'rename the tag'),
+        'You already have a tag with that name.',
+      );
+    });
+
+    test("the Quark's own text reads as a sentence", () {
+      expect(
+        Errors.photoTag(
+          const MessageException('you can have at most 1,000 tags'),
+          'tag the photos',
+        ),
+        'You can have at most 1,000 tags.',
+      );
+    });
+
+    test('anything else reads like Errors.message', () {
+      for (final action in [
+        'tag the photos',
+        'rename the tag',
+        'remove the tag',
+        'load your tags',
+      ]) {
+        expect(
+          Errors.photoTag(const ApiException(500), action),
+          Errors.message(const ApiException(500), action),
+        );
+      }
+    });
+  });
+
   group('Errors.transcode', () {
     test('a 422 says the video cannot be read', () {
       expect(Errors.transcode(const ApiException(422)), Errors.unreadableVideo);
