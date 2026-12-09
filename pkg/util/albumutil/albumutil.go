@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -137,6 +138,12 @@ type ListItemsParams struct {
 	// Stacks marks the RAW+JPEG pairs and bursts among the album's own items
 	// and moves each stack's members together, pick first (#4184).
 	Stacks bool
+	// Query keeps the items whose file name contains it, ignoring case.
+	// Blank keeps every item.
+	Query string
+	// Keep, when set, leaves out every readable item it answers false for,
+	// before sorting: the caller's tag and favorite filters (#4551).
+	Keep func(serial, relPath string) bool
 }
 
 // ListItemsResult carries the items the caller can read, in the requested
@@ -165,7 +172,9 @@ func ListItems(ctx context.Context, params ListItemsParams) (ListItemsResult, er
 	visible := make([]db.PhotoAlbumItem, 0, len(items))
 	for _, item := range items {
 		if params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable &&
-			params.Visibility.InAlbums(item.DeviceSerial, item.RelPath) {
+			params.Visibility.InAlbums(item.DeviceSerial, item.RelPath) &&
+			photoutil.NameMatches(path.Base(item.RelPath), params.Query) &&
+			(params.Keep == nil || params.Keep(item.DeviceSerial, item.RelPath)) {
 			visible = append(visible, item)
 		}
 	}

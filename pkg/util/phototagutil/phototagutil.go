@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -418,4 +419,85 @@ func FilterKeys(params FilterKeysParams) (FilterKeysResult, error) {
 		}
 	}
 	return FilterKeysResult{Keys: keys}, nil
+}
+
+// FilterParams asks for the predicate a photo listing narrows itself by: the
+// caller's tags and favorites (#4551).
+type FilterParams struct {
+	Ctx      context.Context
+	Database *db.DatabaseSqlc
+	// UserID owns the tags and favorites. Another account's tag id is
+	// ErrNotFound.
+	UserID int64
+	// TagIDs keeps the photos that carry every one of these tags. Empty
+	// does not filter by tag.
+	TagIDs []int64
+	// Favorite keeps the caller's favorites.
+	Favorite bool
+}
+
+// FilterResult carries the predicate.
+type FilterResult struct {
+	// Keep answers whether the photo at relPath on serial passes every
+	// filter asked for. It is nil when no filter was asked for, so a listing
+	// without one does no lookups at all.
+	Keep func(serial, relPath string) bool
+}
+
+// Filter reads the caller's tagged photos and favorites into sets once, so a
+// listing tests each photo it walks by membership. It does not check access:
+// a listing applies Keep only to the photos it already shows the caller, so no
+// filter widens what an account sees.
+func Filter(params FilterParams) (FilterResult, error) {
+	if len(params.TagIDs) == 0 && !params.Favorite {
+		return FilterResult{}, nil
+	}
+	if err := checkDatabase(params.Database); err != nil {
+		return FilterResult{}, err
+	}
+	var sets []map[Photo]struct{}
+	if len(params.TagIDs) > 0 {
+		tagged, err := FilterKeys(FilterKeysParams{
+			Ctx: params.Ctx, Database: params.Database, UserID: params.UserID, TagIDs: params.TagIDs,
+		})
+		if err != nil {
+			return FilterResult{}, err
+		}
+		sets = append(sets, canonicalSet(tagged.Keys))
+	}
+	if params.Favorite {
+		rows, err := params.Database.Queries.ListFavorites(params.Ctx, params.UserID)
+		if err != nil {
+			return FilterResult{}, err
+		}
+		favorites := make(map[Photo]struct{}, len(rows))
+		for _, row := range rows {
+			favorites[canonicalPhoto(Photo{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath})] = struct{}{}
+		}
+		sets = append(sets, favorites)
+	}
+	return FilterResult{Keep: func(serial, relPath string) bool {
+		photo := canonicalPhoto(Photo{DeviceSerial: serial, RelPath: relPath})
+		for _, set := range sets {
+			if _, ok := set[photo]; !ok {
+				return false
+			}
+		}
+		return true
+	}}, nil
+}
+
+// ParseTagIDs reads the repeated tag query parameter. A value that is not a
+// positive integer names no tag of anyone's, so it is ErrNotFound like an id
+// that is another account's.
+func ParseTagIDs(raw []string) ([]int64, error) {
+	ids := make([]int64, 0, len(raw))
+	for _, r := range raw {
+		id, err := strconv.ParseInt(r, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, ErrNotFound
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }

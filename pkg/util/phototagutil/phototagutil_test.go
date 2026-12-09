@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -778,5 +779,68 @@ func TestApplyTags_ConcurrentCreateSameTag(t *testing.T) {
 	}
 	if len(listed.Tags) != 1 || listed.Tags[0].Tag.Name != "Concurrent" || listed.Tags[0].Count != 2 {
 		t.Errorf("tags after concurrent ApplyTags = %+v, want [Concurrent=2]", listed.Tags)
+	}
+}
+
+func TestFilter(t *testing.T) {
+	f := newFixture(t)
+	garden := f.apply(t, ApplyTagsParams{UserID: f.bob, Access: f.bobAccess, Photos: []Photo{shared, shared2}, Add: []string{"Garden"}}).Added[0]
+	summer := f.apply(t, ApplyTagsParams{UserID: f.bob, Access: f.bobAccess, Photos: []Photo{shared}, Add: []string{"Summer"}}).Added[0]
+	hers := f.apply(t, ApplyTagsParams{UserID: f.alice, Access: f.aliceAccess, Photos: []Photo{shared2}, Add: []string{"Hers"}}).Added[0]
+	// Bob favorites shared2, alice favorites shared: only bob's count for bob.
+	for _, fav := range []db.AddFavoriteParams{
+		{UserID: f.bob, DeviceSerial: serial, RelPath: shared2.RelPath},
+		{UserID: f.alice, DeviceSerial: serial, RelPath: shared.RelPath},
+	} {
+		if err := f.database.Queries.AddFavorite(f.ctx, fav); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	filter := func(params FilterParams) (FilterResult, error) {
+		params.Ctx, params.Database, params.UserID = f.ctx, f.database, f.bob
+		return Filter(params)
+	}
+	if result, err := Filter(FilterParams{}); err != nil || result.Keep != nil {
+		t.Fatalf("no filter, no database = %v, %v; want a nil Keep and no error", result.Keep != nil, err)
+	}
+	for _, tc := range []struct {
+		name   string
+		params FilterParams
+		want   []Photo
+	}{
+		{"one tag", FilterParams{TagIDs: []int64{garden.ID}}, []Photo{shared, shared2}},
+		{"two tags", FilterParams{TagIDs: []int64{garden.ID, summer.ID}}, []Photo{shared}},
+		{"favorite", FilterParams{Favorite: true}, []Photo{shared2}},
+		{"tag and favorite", FilterParams{TagIDs: []int64{summer.ID}, Favorite: true}, nil},
+	} {
+		result, err := filter(tc.params)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		for _, photo := range []Photo{shared, shared2, private} {
+			want := slices.Contains(tc.want, photo)
+			if got := result.Keep(photo.DeviceSerial, photo.RelPath); got != want {
+				t.Errorf("%s: Keep(%s) = %v, want %v", tc.name, photo.RelPath, got, want)
+			}
+		}
+		// A listing's path with a leading slash is the same photo.
+		if len(tc.want) > 0 && !result.Keep(tc.want[0].DeviceSerial, "/"+tc.want[0].RelPath) {
+			t.Errorf("%s: Keep(/%s) = false, want true", tc.name, tc.want[0].RelPath)
+		}
+	}
+	if _, err := filter(FilterParams{TagIDs: []int64{hers.ID}}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("filter on alice's tag: error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestParseTagIDs(t *testing.T) {
+	if ids, err := ParseTagIDs([]string{"3", "7"}); err != nil || !slices.Equal(ids, []int64{3, 7}) {
+		t.Errorf("ParseTagIDs(3, 7) = %v, %v", ids, err)
+	}
+	for _, raw := range []string{"x", "0", "-1", ""} {
+		if _, err := ParseTagIDs([]string{raw}); !errors.Is(err, ErrNotFound) {
+			t.Errorf("ParseTagIDs(%q) error = %v, want ErrNotFound", raw, err)
+		}
 	}
 }

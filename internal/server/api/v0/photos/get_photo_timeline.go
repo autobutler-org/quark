@@ -27,7 +27,7 @@ type PhotoTimelineResponse struct {
 
 // getPhotoTimeline godoc
 // @Summary Count the photo library per month
-// @Description How many photos each month holds, in the order GET /photos pages the same library, so a client can draw a timeline over the whole library and fetch only the page that holds a month (#4494). It takes the listing's own sort, order, serial, q, includeVideos, stacks and collection, and the month at offset n of the listing is the month these counts place n in. A photo counts in the month of the date its sort orders by, cut in the caller's calendar: utcOffset is their offset east of UTC in minutes. A stack's members count in the month of the first of them. Only the date sorts, added and taken, have months.
+// @Description How many photos each month holds, in the order GET /photos pages the same library, so a client can draw a timeline over the whole library and fetch only the page that holds a month (#4494). It takes the listing's own sort, order, serial, q, tag, favorite, includeVideos, stacks and collection, and the month at offset n of the listing is the month these counts place n in. A photo counts in the month of the date its sort orders by, cut in the caller's calendar: utcOffset is their offset east of UTC in minutes. A stack's members count in the month of the first of them. Only the date sorts, added and taken, have months.
 // @Tags photos
 // @Produce json
 // @Param serial query string false "Device serial to filter by"
@@ -37,10 +37,13 @@ type PhotoTimelineResponse struct {
 // @Param q query string false "File name substring to keep, ignoring case. Blank counts the whole library"
 // @Param collection query string false "Which photos to count: blank for the library, archived for the caller's archive, private for their private collection"
 // @Param stacks query bool false "Keep each RAW+JPEG pair and burst together, as GET /photos?stacks=true lists them (default false)"
+// @Param tag query []int false "Count the photos carrying every one of these tags of the caller's; repeat it for more than one" collectionFormat(multi)
+// @Param favorite query bool false "Count only the caller's favorites (default false)"
 // @Param utcOffset query int false "The caller's offset east of UTC in minutes, within 14 hours (default 0)"
 // @Success 200 {object} PhotoTimelineResponse
 // @Failure 400 {object} serverutil.Response "A sort without dates, an offset no time zone uses, or an unknown collection"
 // @Failure 403 {object} serverutil.Response "collection=private while the caller's private collection is locked"
+// @Failure 404 {object} serverutil.Response "A tag that is not one of the caller's"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/timeline [get]

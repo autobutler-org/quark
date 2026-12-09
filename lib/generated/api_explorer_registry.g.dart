@@ -1605,7 +1605,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['albums'],
     summary: 'List photos in an album',
-    description: 'Returns the photo items (pointers) the caller can read in one of the caller\'s albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file\'s modification time as addedAt.',
+    description: 'Returns the photo items (pointers) the caller can read in one of the caller\'s albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file\'s modification time as addedAt. q keeps the items whose file name contains that text, ignoring case; tag keeps the ones that carry every listed tag of the caller\'s own, and favorite=true the caller\'s favorites. Each applies after the access check and before sorting.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -1632,6 +1632,24 @@ const List<ApiEndpoint> apiEndpoints = [
         type: 'boolean',
         description: 'Mark the RAW+JPEG pairs and bursts among the album\'s items and list each one\'s members together (default false)',
       ),
+      ApiParameter(
+        name: 'q',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'File name substring to keep, ignoring case. Blank lists every item',
+      ),
+      ApiParameter(
+        name: 'tag',
+        location: ApiParameterLocation.query,
+        type: 'array<integer>',
+        description: 'Keep the items carrying every one of these tags of the caller\'s; repeat it for more than one',
+      ),
+      ApiParameter(
+        name: 'favorite',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Keep only the caller\'s favorites (default false)',
+      ),
     ],
     responses: [
       ApiResponse(
@@ -1646,7 +1664,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
       ApiResponse(
         status: '404',
-        description: 'Not Found: no album of the caller\'s has that id',
+        description: 'Not Found: no album of the caller\'s has that id, or a tag that is not one of the caller\'s',
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
       ApiResponse(
@@ -7291,7 +7309,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'List photos',
-    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those.',
+    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller\'s own, and favorite=true keeps the caller\'s favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account\'s tags never filter.',
     parameters: [
       ApiParameter(
         name: 'offset',
@@ -7353,6 +7371,18 @@ const List<ApiEndpoint> apiEndpoints = [
         type: 'integer',
         description: 'Keep the photos added in this many days; missing or not positive keeps every photo',
       ),
+      ApiParameter(
+        name: 'tag',
+        location: ApiParameterLocation.query,
+        type: 'array<integer>',
+        description: 'Keep the photos carrying every one of these tags of the caller\'s; repeat it for more than one',
+      ),
+      ApiParameter(
+        name: 'favorite',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Keep only the caller\'s favorites (default false)',
+      ),
     ],
     responses: [
       ApiResponse(
@@ -7368,6 +7398,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '403',
         description: 'collection=private while the caller\'s private collection is locked',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'A tag that is not one of the caller\'s',
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
       ApiResponse(
@@ -9496,7 +9531,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'Count the photo library per month',
-    description: 'How many photos each month holds, in the order GET /photos pages the same library, so a client can draw a timeline over the whole library and fetch only the page that holds a month (#4494). It takes the listing\'s own sort, order, serial, q, includeVideos, stacks and collection, and the month at offset n of the listing is the month these counts place n in. A photo counts in the month of the date its sort orders by, cut in the caller\'s calendar: utcOffset is their offset east of UTC in minutes. A stack\'s members count in the month of the first of them. Only the date sorts, added and taken, have months.',
+    description: 'How many photos each month holds, in the order GET /photos pages the same library, so a client can draw a timeline over the whole library and fetch only the page that holds a month (#4494). It takes the listing\'s own sort, order, serial, q, tag, favorite, includeVideos, stacks and collection, and the month at offset n of the listing is the month these counts place n in. A photo counts in the month of the date its sort orders by, cut in the caller\'s calendar: utcOffset is their offset east of UTC in minutes. A stack\'s members count in the month of the first of them. Only the date sorts, added and taken, have months.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -9541,6 +9576,18 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'Keep each RAW+JPEG pair and burst together, as GET /photos?stacks=true lists them (default false)',
       ),
       ApiParameter(
+        name: 'tag',
+        location: ApiParameterLocation.query,
+        type: 'array<integer>',
+        description: 'Count the photos carrying every one of these tags of the caller\'s; repeat it for more than one',
+      ),
+      ApiParameter(
+        name: 'favorite',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Count only the caller\'s favorites (default false)',
+      ),
+      ApiParameter(
         name: 'utcOffset',
         location: ApiParameterLocation.query,
         type: 'integer',
@@ -9561,6 +9608,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '403',
         description: 'collection=private while the caller\'s private collection is locked',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'A tag that is not one of the caller\'s',
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
       ApiResponse(

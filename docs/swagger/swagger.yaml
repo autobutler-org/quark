@@ -6600,7 +6600,10 @@ paths:
       description: Returns the photo items (pointers) the caller can read in one of
         the caller's albums. A rule-based collection (#3570) answers the library photos
         its rules keep, videos included, less the ones taken out of it; such an item
-        has id 0 and the file's modification time as addedAt.
+        has id 0 and the file's modification time as addedAt. q keeps the items whose
+        file name contains that text, ignoring case; tag keeps the ones that carry
+        every listed tag of the caller's own, and favorite=true the caller's favorites.
+        Each applies after the access check and before sorting.
       parameters:
       - description: Album ID
         in: path
@@ -6621,6 +6624,23 @@ paths:
         in: query
         name: stacks
         type: boolean
+      - description: File name substring to keep, ignoring case. Blank lists every
+          item
+        in: query
+        name: q
+        type: string
+      - collectionFormat: multi
+        description: Keep the items carrying every one of these tags of the caller's;
+          repeat it for more than one
+        in: query
+        items:
+          type: integer
+        name: tag
+        type: array
+      - description: Keep only the caller's favorites (default false)
+        in: query
+        name: favorite
+        type: boolean
       produces:
       - application/json
       responses:
@@ -6635,7 +6655,8 @@ paths:
           schema:
             $ref: '#/definitions/serverutil.Response'
         "404":
-          description: 'Not Found: no album of the caller''s has that id'
+          description: 'Not Found: no album of the caller''s has that id, or a tag
+            that is not one of the caller''s'
           schema:
             $ref: '#/definitions/serverutil.Response'
         "500":
@@ -12224,7 +12245,11 @@ paths:
         in /settings/me) leaves out the folders it excludes, or everything outside
         the folders it includes, and folderFilter is true while it does. addedWithinDays
         keeps the photos added in that many days, by the date sort=added orders by,
-        for the Recently added view, and total counts those.
+        for the Recently added view, and total counts those. tag keeps the photos
+        that carry every listed tag of the caller's own, and favorite=true keeps the
+        caller's favorites; both apply after the access check and with every other
+        filter, before sorting and paging, so total counts the matches. Another account's
+        tags never filter.
       parameters:
       - description: Pagination offset (default 0)
         in: query
@@ -12272,6 +12297,18 @@ paths:
         in: query
         name: addedWithinDays
         type: integer
+      - collectionFormat: multi
+        description: Keep the photos carrying every one of these tags of the caller's;
+          repeat it for more than one
+        in: query
+        items:
+          type: integer
+        name: tag
+        type: array
+      - description: Keep only the caller's favorites (default false)
+        in: query
+        name: favorite
+        type: boolean
       produces:
       - application/json
       responses:
@@ -12286,6 +12323,10 @@ paths:
         "403":
           description: collection=private while the caller's private collection is
             locked
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: A tag that is not one of the caller's
           schema:
             $ref: '#/definitions/serverutil.Response'
         "500":
@@ -14329,12 +14370,12 @@ paths:
       description: 'How many photos each month holds, in the order GET /photos pages
         the same library, so a client can draw a timeline over the whole library and
         fetch only the page that holds a month (#4494). It takes the listing''s own
-        sort, order, serial, q, includeVideos, stacks and collection, and the month
-        at offset n of the listing is the month these counts place n in. A photo counts
-        in the month of the date its sort orders by, cut in the caller''s calendar:
-        utcOffset is their offset east of UTC in minutes. A stack''s members count
-        in the month of the first of them. Only the date sorts, added and taken, have
-        months.'
+        sort, order, serial, q, tag, favorite, includeVideos, stacks and collection,
+        and the month at offset n of the listing is the month these counts place n
+        in. A photo counts in the month of the date its sort orders by, cut in the
+        caller''s calendar: utcOffset is their offset east of UTC in minutes. A stack''s
+        members count in the month of the first of them. Only the date sorts, added
+        and taken, have months.'
       parameters:
       - description: Device serial to filter by
         in: query
@@ -14368,6 +14409,18 @@ paths:
         in: query
         name: stacks
         type: boolean
+      - collectionFormat: multi
+        description: Count the photos carrying every one of these tags of the caller's;
+          repeat it for more than one
+        in: query
+        items:
+          type: integer
+        name: tag
+        type: array
+      - description: Count only the caller's favorites (default false)
+        in: query
+        name: favorite
+        type: boolean
       - description: The caller's offset east of UTC in minutes, within 14 hours (default
           0)
         in: query
@@ -14388,6 +14441,10 @@ paths:
         "403":
           description: collection=private while the caller's private collection is
             locked
+          schema:
+            $ref: '#/definitions/serverutil.Response'
+        "404":
+          description: A tag that is not one of the caller's
           schema:
             $ref: '#/definitions/serverutil.Response'
         "500":
