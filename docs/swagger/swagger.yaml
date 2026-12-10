@@ -1781,6 +1781,12 @@ definitions:
         type: string
       model:
         type: string
+      place:
+        description: |-
+          Place names where the photo was taken, "Paris, France": the nearest
+          city or town to its GPS position, resolved on the Quark with no network
+          call (#4334). Absent without a position or with none within reach.
+        type: string
       shutterSpeed:
         type: string
     type: object
