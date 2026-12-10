@@ -328,6 +328,26 @@ func TestFill_Tags(t *testing.T) {
 	}
 }
 
+// TestFill_EmptyStoredRule fails closed when an album's stored auto_add JSON
+// carries no date, folder or tag, rather than matching the whole library.
+func TestFill_EmptyStoredRule(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, "shared/a.jpg", "shared/b.jpg")
+	if _, err := f.database.Queries.SetAlbumAutoAdd(ctx, db.SetAlbumAutoAddParams{
+		AutoAdd: sql.NullString{String: "{}", Valid: true},
+		ID:      f.album.ID,
+		UserID:  f.owner,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if added := f.runFill(t); added != 0 {
+		t.Errorf("Fill with empty stored rule added %d, want 0", added)
+	}
+	if got := f.items(t); len(got) != 0 {
+		t.Errorf("items = %v, want empty", got)
+	}
+}
+
 // TestWatch_Tags fills an album when the owner tags a photo.
 func TestWatch_Tags(t *testing.T) {
 	f := newFixture(t, "shared/a.jpg")

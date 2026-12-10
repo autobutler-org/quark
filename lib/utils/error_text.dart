@@ -498,14 +498,15 @@ abstract final class Errors {
   static const String collectionRulesInvalid =
       "Those rules can't be used. Check the dates and the file names.";
 
-  /// An auto-add rule saved with no date and no folder (#3568).
+  /// An auto-add rule saved with no date, folder or tag (#3568, #4568).
   static const String autoAddNeedsRule =
-      'Choose a date or a folder, so the album knows which photos to add.';
+      'Choose a date, a folder or a tag, so the album knows which photos to '
+      'add.';
 
   /// An auto-add rule the Quark could not read, such as a range that ends
-  /// before it starts (400, #3568).
+  /// before it starts or a tag it refuses (400, #3568, #4568).
   static const String autoAddRuleInvalid =
-      "That rule can't be used. Check the dates.";
+      "That rule can't be used. Check the dates and tags.";
 
   /// An auto-add rule that didn't save. [autoAddRuleInvalid] for a 400.
   static String autoAdd(Object? error, String action) => switch (error) {

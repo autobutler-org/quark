@@ -6,26 +6,32 @@ import '../theme/quark_tokens.dart';
 import 'collection_rules_form/collection_day_button.dart';
 
 /// An album's auto-add rule, as a form: the range of days a photo was taken
-/// in, the folders or drives it comes from, and a switch that pauses the
-/// rule. The rule reads where a file is and when it was taken, never what the
-/// picture shows.
+/// in, the folders or drives it comes from, the owner's tags it carries, and
+/// a switch that pauses the rule. The rule reads where a file is, when it was
+/// taken and the tags its owner typed, never what the picture shows.
 ///
 /// It edits nothing itself. Every change comes back through [onChanged] as a
 /// new [AutoAddRuleValue], and the caller hands the next one in. Adding a
 /// folder is the caller's too, through [onAddFolder], since choosing one
-/// means browsing the Quark. [error] is a sentence the caller composed, shown
-/// at the bottom. It is only the form: the caller puts it in a dialog or a
-/// sheet, inside a scroll view.
+/// means browsing the Quark. The tags to pick from are the caller's too, in
+/// [availableTags]; a tag the rule names that is not among them still shows,
+/// picked, so it can be taken off. When loading those tags failed, [tagsError]
+/// is shown under the tags section instead of saying the account has no tags
+/// yet. [error] is a sentence the caller composed, shown at the bottom. It is
+/// only the form: the caller puts it in a dialog or a sheet, inside a scroll
+/// view.
 ///
 /// Key prefixes: `auto_add_from` and `auto_add_to` on the range's buttons
 /// (each with `_clear`), `auto_add_folder_<index>` on each folder,
-/// `auto_add_add_folder`, and `auto_add_paused` on the switch.
+/// `auto_add_add_folder`, `auto_add_tag_<name>` on each tag, and
+/// `auto_add_paused` on the switch.
 ///
 /// ```dart
 /// AutoAddRuleForm(
 ///   value: rule,
 ///   onChanged: (next) => setState(() => rule = next),
 ///   onAddFolder: pickFolder,
+///   availableTags: const ['Garden', 'Summer'],
 /// );
 /// ```
 class AutoAddRuleForm extends StatelessWidget {
@@ -34,6 +40,8 @@ class AutoAddRuleForm extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.onAddFolder,
+    this.availableTags = const [],
+    this.tagsError,
     this.error,
     super.key,
   });
@@ -48,6 +56,12 @@ class AutoAddRuleForm extends StatelessWidget {
   /// back. Null leaves "Add folder or drive" out.
   final VoidCallback? onAddFolder;
 
+  /// Names of the owner's tags to choose from, in the order shown.
+  final List<String> availableTags;
+
+  /// Why [availableTags] could not be loaded, or null.
+  final String? tagsError;
+
   /// The caller's sentence about the rule, or null.
   final String? error;
 
@@ -56,7 +70,15 @@ class AutoAddRuleForm extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final gap = SizedBox(height: tokens.spacingMd);
     final heading = Theme.of(context).textTheme.titleSmall;
+    final tagsError = this.tagsError;
     final error = this.error;
+    final picked = {for (final tag in value.tags) tag.toLowerCase()};
+    final shown = [
+      ...availableTags,
+      for (final tag in value.tags)
+        if (!availableTags.any((t) => t.toLowerCase() == tag.toLowerCase()))
+          tag,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -110,6 +132,42 @@ class AutoAddRuleForm extends StatelessWidget {
               icon: const Icon(QuarkIcons.add),
               label: const Text('Add folder or drive'),
             ),
+          ),
+        gap,
+        Text('With any of your tags', style: heading),
+        SizedBox(height: tokens.spacingSm),
+        if (tagsError != null) ...[
+          Text(tagsError, style: TextStyle(color: tokens.error)),
+          if (shown.isNotEmpty) SizedBox(height: tokens.spacingSm),
+        ] else if (shown.isEmpty)
+          Text(
+            'You have no tags yet.',
+            style: TextStyle(color: tokens.mutedForeground),
+          ),
+        if (shown.isNotEmpty)
+          Wrap(
+            spacing: tokens.spacingSm,
+            runSpacing: tokens.spacingSm,
+            children: [
+              for (final tag in shown)
+                FilterChip(
+                  key: ValueKey('auto_add_tag_$tag'),
+                  avatar: const Icon(QuarkIcons.photo_tag, size: 16),
+                  label: Text(tag, overflow: TextOverflow.ellipsis),
+                  selected: picked.contains(tag.toLowerCase()),
+                  showCheckmark: false,
+                  onSelected: (on) => onChanged(
+                    value.copyWith(
+                      tags: on
+                          ? [...value.tags, tag]
+                          : [
+                              for (final t in value.tags)
+                                if (t.toLowerCase() != tag.toLowerCase()) t,
+                            ],
+                    ),
+                  ),
+                ),
+            ],
           ),
         gap,
         SwitchListTile(

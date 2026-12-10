@@ -2036,40 +2036,46 @@ account.
 
 ---
 
-### JN-PH-063: Let an album fill itself by date or folder
+### JN-PH-063: Let an album fill itself by date, folder or tag
 
 **Preconditions:** JN-PH-001, logged in (JN-AUTH-002), with an album named `Garden` holding a photo or two, and
-photos in a folder `DCIM/Garden` on the internal drive.
+photos in a folder `DCIM/Garden` on the internal drive. For step 7, a tag `Roses` of your own (JN-PH-067) on one
+photo outside `DCIM/Garden`, and another account that also has a `Roses` tag on a photo you can see.
 
 **Steps:**
 
 1. In Photos, open the **Garden** album's menu and choose **Fill automatically…**.
 2. Choose **Add folder or drive**, pick `DCIM/Garden`, set **From** to a day before those photos were taken, and
-   choose **Save**. Then try **Save** with no date and no folder.
+   choose **Save**. Then try **Save** with no date, no folder and no tag.
 3. Open **Garden**, then open one photo the rule added and remove it from the album.
 4. Upload a new photo into `DCIM/Garden` and wait a few seconds, then open **Garden** again.
 5. Open **Fill automatically…** again, read **Added by the rule** and **Taken out by hand**, turn **Paused** on,
    and save. Upload another photo into `DCIM/Garden`.
 6. Open **Fill automatically…** once more and choose **Stop filling**.
+7. Open **Fill automatically…** on another album, pick **Roses** under **With any of your tags**, and save. Tag one
+   more photo **Roses** and wait a few seconds, then take **Roses** off the first photo.
 
 **Expected result:**
 
 - After step 2 **Garden** holds the photos it held before and every photo in `DCIM/Garden` taken on or after that
-  day. No file moved or was copied: Files shows each where it was. A rule with neither a date nor a folder is
-  refused with "Choose a date or a folder, so the album knows which photos to add."
+  day. No file moved or was copied: Files shows each where it was. A rule with no date, folder or tag is
+  refused with "Choose a date, a folder or a tag, so the album knows which photos to add."
 - In step 3 the photo leaves the album and stays in All photos and in Files.
 - In step 4 the new photo is in **Garden**; the one removed in step 3 is not back.
 - In step 5 the log lists the photos the rule added, newest first, and the photo removed in step 3 is under the
   photos taken out, with **Put back**. With the rule paused, the second upload is not added.
 - After step 6 the album keeps every photo the rule added, and new photos are no longer added.
+- In step 7 the album fills with your photos tagged **Roses**, and the one tagged a moment later joins it. The
+  other account's **Roses** photo does not. Taking the tag off leaves the photo in the album.
 
 **Notes:**
 
 - The rule adds only photos the album's owner can open and keeps in their library: archived and private photos
-  stay out. It reads where a file is and when it was taken, never what the picture shows; a photo with no date
-  taken goes by the day it arrived.
+  stay out. It reads where a file is, when it was taken and the tags you typed on it, never what the picture
+  shows; a photo with no date taken goes by the day it arrived. Several parts together must all match; several
+  tags match a photo carrying any one of them.
 - A collection (JN-PH-048) cannot also fill itself: its rules already choose everything it holds.
-- A rule that names your own tags waits on photo tags (#3567); sharing the album with other accounts waits on #1952.
+- Sharing the album with other accounts waits on #1952.
 
 ---
 

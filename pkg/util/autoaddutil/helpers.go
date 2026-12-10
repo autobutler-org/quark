@@ -79,6 +79,9 @@ func fillAlbum(params FillParams, album db.PhotoAlbum) (int, error) {
 	if err != nil || rule == nil {
 		return 0, err
 	}
+	if !rule.matchesByPlace() && len(rule.Tags) == 0 {
+		return 0, nil
+	}
 	owner := album.UserID.Int64
 	if owner == 0 {
 		// An album with no owner predates per-account albums (#1912) and is
