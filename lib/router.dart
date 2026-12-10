@@ -21,6 +21,7 @@ import 'package:quark/pages/music_album_page.dart';
 import 'package:quark/pages/music_artist_page.dart';
 import 'package:quark/pages/music_page.dart';
 import 'package:quark/pages/phone_backup_page.dart';
+import 'package:quark/pages/phone_backup_pending_page.dart';
 import 'package:quark/pages/photo_backup_page.dart';
 import 'package:quark/pages/photo_duplicates_page.dart';
 import 'package:quark/pages/photo_storage_page.dart';
@@ -85,6 +86,10 @@ class AppRoutes {
   /// drill-down from the Photos status line and Settings > Phone backup,
   /// reached with `context.push`.
   static const phoneBackup = '/photos/phone-backup';
+
+  /// The phone's photos and videos that are not on the Quark yet, a
+  /// drill-down from the Phone backup screen and the Photos banner (#4452).
+  static const phoneBackupPending = '/photos/phone-backup/pending';
 
   /// The signed-in account's archived photos, a drill-down from Photos
   /// (#4487).
@@ -797,6 +802,12 @@ final router = GoRouter(
         GoRoute(
           path: 'phone-backup',
           builder: (context, state) => const PhoneBackupPage(),
+          routes: [
+            GoRoute(
+              path: 'pending',
+              builder: (context, state) => const PhoneBackupPendingPage(),
+            ),
+          ],
         ),
         GoRoute(
           path: 'archive',

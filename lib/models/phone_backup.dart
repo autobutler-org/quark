@@ -467,6 +467,43 @@ class PhoneBackupRun {
   };
 }
 
+/// Where one photo or video that is not on the Quark yet stands (#4452).
+enum PhoneBackupItemState {
+  /// Nothing is being done with it now; the next run backs it up.
+  waiting,
+
+  /// A run, or the phone's background uploader, is sending it now.
+  uploading,
+
+  /// Its original is only in iCloud, which has to bring it to the phone
+  /// first (iOS).
+  waitingOnICloud,
+
+  /// The last attempt at it failed, for the reason its failure records.
+  failed,
+}
+
+/// One photo or video in the phone's library that the ledger does not hold
+/// (#4452), with where it stands.
+class PhoneBackupPending {
+  /// Creates a pending item.
+  const PhoneBackupPending({
+    required this.asset,
+    required this.state,
+    this.failure,
+  });
+
+  /// The photo or video.
+  final PhoneBackupAsset asset;
+
+  /// Where it stands.
+  final PhoneBackupItemState state;
+
+  /// Why the last attempt at it failed, null when none has. Set whenever
+  /// [state] is [PhoneBackupItemState.failed].
+  final PhoneBackupFailure? failure;
+}
+
 /// Where a backup run stands.
 enum PhoneBackupPhase {
   /// No run has finished since the app opened.

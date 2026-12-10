@@ -70,6 +70,11 @@ typedef PhoneBackupDevicePicker =
 /// run last finished, the newest capture date the Quark holds, what could
 /// not be backed up, and whether the phone has gone a week without
 /// finishing a run. [retry] runs again for just the items it is given.
+///
+/// [pending] lists the photos and videos themselves that are not on the
+/// Quark yet (#4452): the phone's library less the ledger, each waiting,
+/// uploading, waiting on iCloud or failed. [backUpPending] runs for all of
+/// them.
 class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Creates a controller. The defaults are the real phone and the real
   /// Quark.
@@ -230,8 +235,21 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   UploadSessionStore? _sessions;
 
   /// The assets the last listing found, null before one. A failure for an
-  /// asset no longer on the phone is not shown.
-  Set<String>? _listedIds;
+  /// asset no longer on the phone is not shown, and [pending] is these less
+  /// what the ledger holds.
+  List<PhoneBackupAsset>? _listed;
+
+  /// The assets a run is sending now.
+  final Set<String> _sending = {};
+
+  /// The assets the phone's background uploader is sending (#4164).
+  final Set<String> _handedOff = {};
+
+  /// The assets this launch's runs found only in iCloud.
+  final Set<String> _inICloud = {};
+
+  bool _checking = false;
+  Object? _libraryError;
 
   /// Whether this platform has a phone library. Settings hides the section
   /// when it does not.
@@ -275,12 +293,76 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// The photos and videos the last attempt could not back up, newest
   /// first, leaving out any the phone no longer has.
   List<PhoneBackupFailure> get failures {
-    final listed = _listedIds;
+    final listed = _listed == null
+        ? null
+        : {for (final asset in _listed!) asset.id};
     return [
       for (final failure in _ledger?.failures ?? const <PhoneBackupFailure>[])
         if (listed == null || listed.contains(failure.assetId)) failure,
     ]..sort((a, b) => b.at.compareTo(a.at));
   }
+
+  /// The photos and videos on this phone the ledger does not hold (#4452),
+  /// newest first, each with where it stands. Null until the library has
+  /// been read, by a run or by [checkLibrary].
+  ///
+  /// Only the assets the phone lets the app see are here: with
+  /// [PhoneBackupAccess.limited] the rest cannot be checked at all.
+  List<PhoneBackupPending>? get pending {
+    final listed = _listed;
+    final ledger = _ledger;
+    if (listed == null || ledger == null) return null;
+    final failed = {
+      for (final failure in ledger.failures) failure.assetId: failure,
+    };
+    return [
+      for (final asset in listed)
+        if (!_isBackedUp(ledger, asset))
+          PhoneBackupPending(
+            asset: asset,
+            failure: failed[asset.id],
+            state: _sending.contains(asset.id) || _handedOff.contains(asset.id)
+                ? PhoneBackupItemState.uploading
+                : failed.containsKey(asset.id)
+                ? PhoneBackupItemState.failed
+                : _inICloud.contains(asset.id)
+                ? PhoneBackupItemState.waitingOnICloud
+                : PhoneBackupItemState.waiting,
+          ),
+    ]..sort((a, b) => b.asset.created.compareTo(a.asset.created));
+  }
+
+  /// What stopped the last [checkLibrary], null when it read the library.
+  Object? get libraryError => _libraryError;
+
+  /// Reads which photos and videos the phone holds now, so [pending] is
+  /// current before a run has listed them. Reads nothing while the phone
+  /// lets the app see none, signed out, or off iOS and Android.
+  Future<void> checkLibrary() async {
+    final account = _account();
+    if (_checking || account == null || !_isSupported()) return;
+    _checking = true;
+    _notify();
+    try {
+      await _openFor(account.key);
+      final access = await _access();
+      if (!_isCurrentAccount(account.key)) return;
+      _photoAccess = access;
+      _libraryError = null;
+      if (access == PhoneBackupAccess.denied) return;
+      final assets = await _listAssets();
+      if (_isCurrentAccount(account.key)) _listed = assets;
+    } catch (e) {
+      _libraryError = e;
+    } finally {
+      _checking = false;
+      _notify();
+    }
+  }
+
+  /// Runs a backup of everything in [pending].
+  Future<void> backUpPending() =>
+      retry([for (final item in pending ?? const []) item.asset.id]);
 
   /// Whether backup is on but no run has finished in
   /// [PhoneBackupConfig.catchUpAfter], counted from the later of the last
@@ -444,7 +526,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       _opening = null;
       _ledger = null;
       _sessions = null;
-      _listedIds = null;
+      _listed = null;
+      _handedOff.clear();
+      _inICloud.clear();
       _status = const PhoneBackupStatus();
       _deviceName = null;
       _loaded = true;
@@ -487,7 +571,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         }
         _ledger = ledger;
         _sessions = sessions;
-        _listedIds = null;
+        _listed = null;
+        _handedOff.clear();
+        _inICloud.clear();
         _loaded = true;
         if (_running && _runningAccountKey == accountKey) return;
         final last = ledger.lastRun;
@@ -741,9 +827,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
     final handedOff = await _collectHandOffs(run);
     if (!_isCurrentAccount(account.key)) return;
+    _handedOff
+      ..clear()
+      ..addAll(handedOff);
     final assets = await _listAssets();
     if (!_isCurrentAccount(account.key)) return;
-    _listedIds = {for (final asset in assets) asset.id};
+    _listed = assets;
     var pending = [
       for (final asset in assets)
         if (!_isBackedUp(run.ledger, asset) && !handedOff.contains(asset.id))
@@ -935,8 +1024,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// is nothing to send: the original is only in iCloud, or unreadable.
   Future<_Hashed?> _hash(_Run run, PhoneBackupAsset asset) async {
     final opened = await _openAsset(asset);
+    _inICloud.remove(asset.id);
     switch (opened) {
       case PhoneBackupInICloud():
+        _inICloud.add(asset.id);
         _progress(run, waitingOnICloud: 1);
         return null;
       case PhoneBackupUnreadable():
@@ -1053,6 +1144,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       await _fail(run, asset, PhoneBackupFailureReason.unreadable);
       return;
     }
+    _sending.add(asset.id);
+    _notify();
     try {
       // The name the still landed under, which its Live Photo video takes
       // too so the Quark pairs them, whatever a name collision did to it.
@@ -1129,6 +1222,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     } on _HandedOff {
       // The phone's uploader has it now; a later run records where it landed.
       run.consecutiveUnreachable = 0;
+      _handedOff.add(asset.id);
     } on _Unreachable catch (e) {
       debugPrint('[phone_backup_controller.dart] ${asset.id} left: $e');
       run.unreachable = true;
@@ -1148,6 +1242,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         name: opened.files.firstOrNull?.name ?? '',
       );
     } finally {
+      _sending.remove(asset.id);
+      _notify();
       await opened.release();
     }
   }

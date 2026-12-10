@@ -1148,6 +1148,173 @@ void main() {
     });
   });
 
+  group('what is not on the Quark yet (#4452)', () {
+    PhoneBackupLedgerEntry held(String id, {DateTime? modified}) =>
+        PhoneBackupLedgerEntry(
+          assetId: id,
+          part: PhoneBackupFile.mainPart,
+          modified: modified ?? DateTime(2024, 1, 1),
+          size: 10,
+          sha256: 'sha-$id',
+          path: '',
+        );
+
+    test('is null until the library has been read', () async {
+      phone.add('a');
+      final controller = build();
+
+      await controller.load();
+
+      expect(controller.pending, isNull);
+    });
+
+    test('is the library less the ledger, newest first', () async {
+      phone.add('old', created: DateTime(2023, 5, 1));
+      phone.add('held', created: DateTime(2025, 1, 1));
+      phone.add('new', created: DateTime(2026, 2, 1));
+      phone.add('edited', created: DateTime(2024, 6, 1), modified: now);
+      await ledger.record(held('held'));
+      await ledger.record(held('edited'));
+      final controller = build();
+
+      await controller.checkLibrary();
+
+      expect(controller.pending!.map((p) => p.asset.id), [
+        'new',
+        'edited',
+        'old',
+      ]);
+      expect(
+        controller.pending!.map((p) => p.state),
+        everyElement(PhoneBackupItemState.waiting),
+      );
+      expect(quark.created, isEmpty, reason: 'reading the list sends nothing');
+    });
+
+    test('is empty once a run has backed everything up', () async {
+      phone.add('a');
+      final controller = build();
+
+      await controller.run();
+
+      expect(controller.pending, isEmpty);
+    });
+
+    test('a failed item carries its reason', () async {
+      phone.add('a');
+      quark.mismatches = 2;
+      final controller = build();
+
+      await controller.run();
+
+      final item = controller.pending!.single;
+      expect(item.state, PhoneBackupItemState.failed);
+      expect(item.failure!.reason, PhoneBackupFailureReason.mismatch);
+    });
+
+    test('an original only in iCloud is waiting on iCloud', () async {
+      phone.add('a');
+      phone.inICloud.add('a');
+      final controller = build();
+
+      await controller.run();
+
+      expect(
+        controller.pending!.single.state,
+        PhoneBackupItemState.waitingOnICloud,
+      );
+    });
+
+    test('an item being sent is uploading, the others waiting', () async {
+      phone.add('a', created: DateTime(2026, 1, 1));
+      final controller = build();
+      await controller.checkLibrary();
+      final seen = <PhoneBackupItemState>[];
+      quark.onChunk = (start) {
+        if (start == 0) seen.add(controller.pending!.single.state);
+      };
+
+      await controller.run();
+
+      expect(seen, [PhoneBackupItemState.uploading]);
+      expect(controller.pending, isEmpty);
+    });
+
+    test('an item with the background uploader is uploading', () async {
+      phone.add('big', size: _bigFile);
+      final controller = build(background: _Background());
+
+      await controller.run();
+
+      expect(controller.pending!.single.state, PhoneBackupItemState.uploading);
+    });
+
+    test('Back up now runs for every pending item', () async {
+      phone.add('a');
+      phone.add('b');
+      quark.mismatches = 4;
+      final controller = build();
+      await controller.run();
+      final finished = ledger.lastRun;
+      phone.add('c');
+      await controller.checkLibrary();
+      expect(controller.pending, hasLength(3));
+
+      await controller.backUpPending();
+
+      expect(quark.landed.values, unorderedEquals(['sha-a', 'sha-b', 'sha-c']));
+      expect(controller.pending, isEmpty);
+      expect(ledger.lastRun, same(finished));
+    });
+
+    test('retrying one failed item sends only that one', () async {
+      phone.add('a');
+      phone.add('b');
+      quark.mismatches = 4;
+      final controller = build();
+      await controller.run();
+
+      await controller.retry(['b']);
+
+      expect(quark.landed.values, ['sha-b']);
+      expect(controller.pending!.map((p) => p.asset.id), ['a']);
+    });
+
+    test('limited access lists only what the phone lets Quark see', () async {
+      phone.add('a');
+      phone.access = PhoneBackupAccess.limited;
+      final controller = build();
+
+      await controller.checkLibrary();
+
+      expect(controller.photoAccess, PhoneBackupAccess.limited);
+      expect(controller.pending!.map((p) => p.asset.id), ['a']);
+    });
+
+    test('no access reads nothing and lists nothing', () async {
+      phone.add('a');
+      phone.access = PhoneBackupAccess.denied;
+      final controller = build();
+
+      await controller.checkLibrary();
+
+      expect(controller.photoAccess, PhoneBackupAccess.denied);
+      expect(controller.pending, isNull);
+      expect(phone.listed, 0);
+    });
+
+    test('a library that cannot be read is an error', () async {
+      final controller = build(
+        listAssets: () async => throw Exception('no library'),
+      );
+
+      await controller.checkLibrary();
+
+      expect(controller.libraryError, isA<Exception>());
+      expect(controller.pending, isNull);
+    });
+  });
+
   test('a phone name keeps nothing a folder name cannot hold', () {
     expect(
       PhoneBackupController.cleanPhoneName(' Ada/s  phone. '),

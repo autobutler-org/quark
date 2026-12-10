@@ -235,6 +235,59 @@ abstract final class PhoneBackupText {
   /// A failed item whose file name the phone could not give.
   static const String unnamedItem = 'Photo or video';
 
+  /// The title of the screen listing what is not on the Quark yet (#4452).
+  static const String pendingTitle = 'Not on the Quark yet';
+
+  /// How many of this phone's photos and videos are not on the Quark yet:
+  /// the Phone backup screen's row, the Photos banner and the heading of
+  /// the list.
+  static String pendingCount(int pending) => pending == 0
+      ? 'Everything on this phone is on the Quark'
+      : '${count(pending)} not on the Quark yet';
+
+  /// Where an item not on the Quark yet stands, for every state but a
+  /// failure, which `Errors.phoneBackupFailure` words.
+  static String itemState(PhoneBackupItemState state) => switch (state) {
+    PhoneBackupItemState.waiting => 'Waiting',
+    PhoneBackupItemState.uploading => 'Uploading',
+    PhoneBackupItemState.waitingOnICloud => 'Waiting on iCloud',
+    PhoneBackupItemState.failed => "Couldn't be backed up",
+  };
+
+  /// Shown above the list when the phone lets Quark see only some photos.
+  static const String pendingLimited =
+      'Quark can only check the photos you allowed it to see. Others on '
+      'this phone may not be on your Quark.';
+
+  /// The note above the list: why it may be incomplete or will not move,
+  /// null when there is nothing to say.
+  static String? pendingNote({
+    required PhoneBackupAccess? access,
+    required bool enabled,
+  }) => access == PhoneBackupAccess.denied
+      ? noAccess
+      : !enabled
+      ? off
+      : access == PhoneBackupAccess.limited
+      ? pendingLimited
+      : null;
+
+  /// Shown in place of the list when the phone's library could not be read.
+  static const String pendingUnknown =
+      "Quark couldn't check the photos on this phone.";
+
+  /// Shown in place of the list when nothing is left, with the newest
+  /// capture date on the Quark already formatted as [newest]. With
+  /// [limited], it speaks only for the photos Quark was allowed to see.
+  static String nothingPending(String? newest, {bool limited = false}) {
+    final all = limited
+        ? 'Every photo and video Quark is allowed to see is on your Quark.'
+        : 'Every photo and video on this phone is on your Quark.';
+    return newest == null
+        ? all
+        : '$all The newest one there was taken on $newest.';
+  }
+
   static String _capitalized(String text) =>
       text.isEmpty ? text : '${text[0].toUpperCase()}${text.substring(1)}';
 

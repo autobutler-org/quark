@@ -1067,6 +1067,7 @@ turned on in Settings (JN-ST-040). At least one run has gone through the library
 - A retry is not a run through the whole library, so it does not change "Last backup".
 - Photos recorded as backed up before this screen existed count toward the numbers but not toward the newest
   capture date.
+- A row under the summary counts what is not on the Quark yet and opens the photos themselves (JN-PH-070).
 
 ### JN-PH-039: Put photos from the Quark back on this phone
 
@@ -2164,3 +2165,46 @@ one of them (a shared folder).
 **Notes:**
 
 - Only your own tags are listed. Another account's tags on a photo you can open are theirs to rename or remove.
+
+---
+
+### JN-PH-070: See the photos on this phone that are not on the Quark yet
+
+**Preconditions:** Running on iOS or Android, logged in (JN-AUTH-002), Demo mode off, and **Back up this phone**
+turned on in Settings (JN-ST-040), with some photos or videos on the phone not backed up yet.
+
+**Steps:**
+
+1. Navigate to `/photos` and tap the "N not on the Quark yet" banner above the grid. Or open the Phone backup screen
+   (JN-PH-038) and tap the "N not on the Quark yet" row.
+2. Read the list.
+3. Tap an item that couldn't be backed up.
+4. Tap **Back up now**.
+5. Once everything has landed, read the screen again.
+
+**Expected result:**
+
+- Step 1 opens **Not on the Quark yet** at `/photos/phone-backup/pending`, with a back button rather than the
+  drawer.
+- The screen shows the photos and videos themselves, newest first, as a grid of the phone's own thumbnails, under a
+  count and **Back up now**. Each carries a plain state: "Waiting", "Uploading", on an iPhone "Waiting on iCloud",
+  or, in red, why it couldn't be backed up ("This phone couldn't open it").
+- Step 3 backs up that one item and nothing else. Tapping an item that has not failed does nothing.
+- Step 4 backs up everything shown. The item being sent reads "Uploading", and each leaves the grid as it lands.
+  Both are disabled while a backup is going.
+- When nothing is left the screen says so in a full sentence with the date the newest photo on the Quark was
+  taken: "Every photo and video on this phone is on your Quark. The newest one there was taken on Thursday,
+  December 3, 2026."
+- The Photos banner shows only while something is left, and photos already on the Quark carry no badge.
+
+**Notes:**
+
+- The list is the phone's library compared with the phone's own record of what the Quark holds, so it asks the
+  Quark nothing. It is read when the screen opens and again by every backup run.
+- When the phone lets Quark see only some photos, the screen says it can only check those, and the empty sentence
+  speaks only for them. With no access at all it says so and lists nothing.
+- With backup off the screen still lists what is not on the Quark, says backup is off, and **Back up now** is
+  disabled. The Photos banner shows only while backup is on.
+- "Waiting on iCloud" is known once a run this session has found the original only in iCloud; until then such an
+  item reads "Waiting".
+- Albums are not touched.

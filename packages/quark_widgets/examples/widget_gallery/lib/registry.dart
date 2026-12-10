@@ -3453,6 +3453,40 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhoneBackupPendingBanner',
+    group: 'Photos',
+    build: (context, log) => PhoneBackupPendingBanner(
+      message: '12 not on the Quark yet',
+      onTap: () => log('PhoneBackupPendingBanner.onTap'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhoneBackupPendingGrid',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      height: 480,
+      child: PhoneBackupPendingGrid(
+        title: '4 not on the Quark yet',
+        items: const [
+          PhoneBackupPendingItem(id: 'asset-1', state: 'Uploading'),
+          PhoneBackupPendingItem(id: 'asset-2', state: 'Waiting'),
+          PhoneBackupPendingItem(id: 'asset-3', state: 'Waiting on iCloud'),
+          PhoneBackupPendingItem(
+            id: 'asset-4',
+            state: "This phone couldn't open it",
+            isFailed: true,
+          ),
+        ],
+        thumbnailBuilder: (context, item) =>
+            ColoredBox(color: QuarkTokens.of(context).border),
+        emptyMessage: 'Everything on this phone is on your Quark.',
+        note: 'Quark can only check the photos you allowed it to see.',
+        onBackUpNow: () => log('PhoneBackupPendingGrid.onBackUpNow'),
+        onRetry: (id) => log('PhoneBackupPendingGrid.onRetry($id)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoCategoryList',
     group: 'Photos',
     build: (context, log) => SizedBox(

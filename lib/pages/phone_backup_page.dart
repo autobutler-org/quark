@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/router.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
@@ -12,6 +14,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// last finished backup, the counts, the newest capture date the Quark
 /// holds, what waits on iCloud, and every item that failed with Retry and
 /// Retry all. Warns when backup is on but no run has finished in a week.
+/// A row counting what is not on the Quark yet opens the list of those
+/// photos and videos themselves (#4452).
 ///
 /// A drill-down at `/photos/phone-backup`, opened from the Photos status line and
 /// from Settings > Phone backup, so it has a back button rather than the
@@ -38,7 +42,9 @@ class _PhoneBackupPageState extends State<PhoneBackupPage> {
     super.initState();
     // The controller is the app's and always live; this only makes sure it
     // has read the ledger before the first run of this launch has.
-    unawaited(_controller.load());
+    // It also reads the library, so the row of what is not on the Quark yet
+    // has its count.
+    unawaited(_controller.load().then((_) => _controller.checkLibrary()));
   }
 
   @override
@@ -50,6 +56,7 @@ class _PhoneBackupPageState extends State<PhoneBackupPage> {
         final status = _controller.status;
         final running = _controller.isRunning;
         final enabled = _controller.settings.enabled;
+        final pending = _controller.pending;
         return Scaffold(
           key: const ValueKey('phone_backup_page'),
           appBar: ChromeAppBar(title: const Text(PhoneBackupText.title)),
@@ -73,6 +80,15 @@ class _PhoneBackupPageState extends State<PhoneBackupPage> {
                       : null,
                   isLoading: !_controller.isLoaded,
                 ),
+                if (pending != null) ...[
+                  SizedBox(height: tokens.spacingMd),
+                  SettingsRow(
+                    key: const ValueKey('phone_backup_pending_row'),
+                    title: Text(PhoneBackupText.pendingCount(pending.length)),
+                    chevron: true,
+                    onTap: () => context.push(AppRoutes.phoneBackupPending),
+                  ),
+                ],
                 SizedBox(height: tokens.spacingLg),
                 PhoneBackupFailureList(
                   failures: [
