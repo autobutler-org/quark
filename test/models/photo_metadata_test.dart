@@ -18,6 +18,32 @@ void main() {
     ...extra,
   };
 
+  // #4334: the Quark names the place a photo was taken, offline.
+  test('reads the place the Quark named for a position', () {
+    final exif = PhotoMetadata.fromJson(
+      body({
+        'exif': {
+          'latitude': 48.8566,
+          'longitude': 2.3522,
+          'place': 'Paris, France',
+        },
+      }),
+    ).exif!;
+
+    expect(exif.place, 'Paris, France');
+    expect(exif.hasLocation, isTrue);
+  });
+
+  test('a position with no place near it has none', () {
+    final exif = PhotoMetadata.fromJson(
+      body({
+        'exif': {'latitude': 0.5, 'longitude': -140},
+      }),
+    ).exif!;
+
+    expect(exif.place, isNull);
+  });
+
   test('a plain still has no moving part', () {
     final meta = PhotoMetadata.fromJson(body());
 

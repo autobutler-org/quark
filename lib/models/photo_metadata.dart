@@ -10,6 +10,12 @@ class PhotoExif {
   final double? latitude;
   final double? longitude;
 
+  /// Where the photo was taken, such as "Paris, France": the city or town
+  /// nearest its GPS position, named by the Quark itself with no request
+  /// leaving the device (#4334). Null without a position, or when no place
+  /// lies near it.
+  final String? place;
+
   const PhotoExif({
     this.dateTaken,
     this.make,
@@ -21,6 +27,7 @@ class PhotoExif {
     this.focalLength,
     this.latitude,
     this.longitude,
+    this.place,
   });
 
   factory PhotoExif.fromJson(Map<String, dynamic> json) => PhotoExif(
@@ -36,6 +43,7 @@ class PhotoExif {
     focalLength: (json['focalLength'] as num?)?.toDouble(),
     latitude: (json['latitude'] as num?)?.toDouble(),
     longitude: (json['longitude'] as num?)?.toDouble(),
+    place: json['place'] as String?,
   );
 
   bool get hasCameraInfo =>
