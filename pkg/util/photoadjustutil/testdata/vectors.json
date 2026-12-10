@@ -1,5 +1,5 @@
 {
-  "description": "Light and color adjustment test vectors (#4204). Each input is a uniform photo of one color; expect is the adjusted color, within tolerance per channel, on both the preview and the save. Generated from the formula in docs/architecture/photo-edits.md by an implementation independent of the Go one.",
+  "description": "Light and color (#4204), levels and curves (#4536) test vectors. Each input is a uniform photo of one color; expect is the adjusted color, within tolerance per channel, on both the preview and the save. Generated from the formula in docs/architecture/photo-edits.md by an implementation independent of the Go one.",
   "tolerance": 1,
   "vectors": [
     {
@@ -278,6 +278,548 @@
         177,
         114,
         92
+      ]
+    },
+    {
+      "name": "levels rgb black and white points",
+      "input": [
+        100,
+        150,
+        200
+      ],
+      "adjustments": {
+        "levels": {
+          "rgb": {
+            "black": 0.2,
+            "white": 0.8,
+            "gamma": 1
+          }
+        }
+      },
+      "expect": [
+        82,
+        165,
+        248
+      ]
+    },
+    {
+      "name": "levels rgb gamma brightens the midtones",
+      "input": [
+        60,
+        128,
+        200
+      ],
+      "adjustments": {
+        "levels": {
+          "rgb": {
+            "black": 0,
+            "white": 1,
+            "gamma": 2
+          }
+        }
+      },
+      "expect": [
+        124,
+        181,
+        226
+      ]
+    },
+    {
+      "name": "levels rgb gamma darkens the midtones",
+      "input": [
+        60,
+        128,
+        200
+      ],
+      "adjustments": {
+        "levels": {
+          "rgb": {
+            "black": 0,
+            "white": 1,
+            "gamma": 0.5
+          }
+        }
+      },
+      "expect": [
+        14,
+        64,
+        157
+      ]
+    },
+    {
+      "name": "levels red",
+      "input": [
+        120,
+        120,
+        120
+      ],
+      "adjustments": {
+        "levels": {
+          "red": {
+            "black": 0.1,
+            "white": 0.7,
+            "gamma": 1.3
+          }
+        }
+      },
+      "expect": [
+        176,
+        120,
+        120
+      ]
+    },
+    {
+      "name": "levels green",
+      "input": [
+        120,
+        120,
+        120
+      ],
+      "adjustments": {
+        "levels": {
+          "green": {
+            "black": 0.3,
+            "white": 0.9,
+            "gamma": 0.8
+          }
+        }
+      },
+      "expect": [
+        120,
+        53,
+        120
+      ]
+    },
+    {
+      "name": "levels blue",
+      "input": [
+        120,
+        120,
+        120
+      ],
+      "adjustments": {
+        "levels": {
+          "blue": {
+            "black": 0,
+            "white": 0.5,
+            "gamma": 1
+          }
+        }
+      },
+      "expect": [
+        120,
+        120,
+        240
+      ]
+    },
+    {
+      "name": "levels channel then rgb",
+      "input": [
+        90,
+        160,
+        30
+      ],
+      "adjustments": {
+        "levels": {
+          "red": {
+            "black": 0.1,
+            "white": 1,
+            "gamma": 1
+          },
+          "rgb": {
+            "black": 0,
+            "white": 0.8,
+            "gamma": 1.5
+          }
+        }
+      },
+      "expect": [
+        127,
+        217,
+        71
+      ]
+    },
+    {
+      "name": "levels clip below black",
+      "input": [
+        20,
+        40,
+        60
+      ],
+      "adjustments": {
+        "levels": {
+          "rgb": {
+            "black": 0.3,
+            "white": 1,
+            "gamma": 1
+          }
+        }
+      },
+      "expect": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "curve rgb s-curve darkens a shadow",
+      "input": [
+        50,
+        60,
+        70
+      ],
+      "adjustments": {
+        "curves": {
+          "rgb": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0.25,
+              "y": 0.15
+            },
+            {
+              "x": 0.75,
+              "y": 0.85
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        }
+      },
+      "expect": [
+        28,
+        35,
+        44
+      ]
+    },
+    {
+      "name": "curve rgb s-curve brightens a highlight",
+      "input": [
+        190,
+        200,
+        210
+      ],
+      "adjustments": {
+        "curves": {
+          "rgb": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0.25,
+              "y": 0.15
+            },
+            {
+              "x": 0.75,
+              "y": 0.85
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        }
+      },
+      "expect": [
+        216,
+        224,
+        231
+      ]
+    },
+    {
+      "name": "curve rgb lifted midtone",
+      "input": [
+        64,
+        128,
+        192
+      ],
+      "adjustments": {
+        "curves": {
+          "rgb": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0.5,
+              "y": 0.7
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        }
+      },
+      "expect": [
+        105,
+        179,
+        227
+      ]
+    },
+    {
+      "name": "curve red",
+      "input": [
+        100,
+        100,
+        100
+      ],
+      "adjustments": {
+        "curves": {
+          "red": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0.4,
+              "y": 0.6
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        }
+      },
+      "expect": [
+        151,
+        100,
+        100
+      ]
+    },
+    {
+      "name": "curve green",
+      "input": [
+        100,
+        100,
+        100
+      ],
+      "adjustments": {
+        "curves": {
+          "green": [
+            {
+              "x": 0,
+              "y": 0.1
+            },
+            {
+              "x": 0.5,
+              "y": 0.3
+            },
+            {
+              "x": 1,
+              "y": 0.9
+            }
+          ]
+        }
+      },
+      "expect": [
+        100,
+        60,
+        100
+      ]
+    },
+    {
+      "name": "curve blue inverted",
+      "input": [
+        40,
+        120,
+        200
+      ],
+      "adjustments": {
+        "curves": {
+          "blue": [
+            {
+              "x": 0,
+              "y": 1
+            },
+            {
+              "x": 1,
+              "y": 0
+            }
+          ]
+        }
+      },
+      "expect": [
+        40,
+        120,
+        55
+      ]
+    },
+    {
+      "name": "curve flat past its ends",
+      "input": [
+        10,
+        128,
+        245
+      ],
+      "adjustments": {
+        "curves": {
+          "rgb": [
+            {
+              "x": 0.2,
+              "y": 0.1
+            },
+            {
+              "x": 0.5,
+              "y": 0.6
+            },
+            {
+              "x": 0.8,
+              "y": 0.9
+            }
+          ]
+        }
+      },
+      "expect": [
+        26,
+        154,
+        230
+      ]
+    },
+    {
+      "name": "curve with a turn",
+      "input": [
+        30,
+        110,
+        220
+      ],
+      "adjustments": {
+        "curves": {
+          "rgb": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0.3,
+              "y": 0.6
+            },
+            {
+              "x": 0.6,
+              "y": 0.3
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        }
+      },
+      "expect": [
+        91,
+        122,
+        156
+      ]
+    },
+    {
+      "name": "curve channel then rgb",
+      "input": [
+        80,
+        140,
+        200
+      ],
+      "adjustments": {
+        "curves": {
+          "green": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0.5,
+              "y": 0.65
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "rgb": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0.25,
+              "y": 0.15
+            },
+            {
+              "x": 0.75,
+              "y": 0.85
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        }
+      },
+      "expect": [
+        55,
+        203,
+        224
+      ]
+    },
+    {
+      "name": "levels then curves",
+      "input": [
+        70,
+        130,
+        190
+      ],
+      "adjustments": {
+        "levels": {
+          "rgb": {
+            "black": 0.1,
+            "white": 0.9,
+            "gamma": 1.2
+          }
+        },
+        "curves": {
+          "rgb": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0.25,
+              "y": 0.15
+            },
+            {
+              "x": 0.75,
+              "y": 0.85
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "blue": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0.5,
+              "y": 0.4
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ]
+        }
+      },
+      "expect": [
+        45,
+        158,
+        223
       ]
     }
   ]

@@ -17,8 +17,8 @@ import (
 )
 
 // previewPhotoAdjustments godoc
-// @Summary Draw a small copy of a photo with light and color adjustments
-// @Description The editor's preview: the photo, upright, no larger than maxSide on its long side, with the adjustments applied by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the photo as it is. Needs read access on the photo.
+// @Summary Draw a small copy of a photo with light, color, levels and curves adjustments
+// @Description The editor's preview: the photo, upright, no larger than maxSide on its long side, with the adjustments, levels and curves included, applied by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the photo as it is. Needs read access on the photo.
 // @Tags photos
 // @Accept json
 // @Produce image/jpeg

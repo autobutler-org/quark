@@ -10246,7 +10246,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "The Quark renders highlights, shadows, whites, blacks, local contrast, vibrance and tint, each from -1 to 1, from the photo itself at full size, a band of rows at a time, by the formula POST /photos/edit/adjust/preview draws with. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG. Adjustments that are all 0 are 400.",
+                "description": "The Quark renders highlights, shadows, whites, blacks, local contrast, vibrance and tint, each from -1 to 1, and levels and curves for the three channels together and for red, green and blue (a curve is 2 to 16 points from 0 to 1 whose x strictly rises), from the photo itself at full size, a band of rows at a time, by the formula POST /photos/edit/adjust/preview draws with. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG. Adjustments that are all 0 are 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10256,7 +10256,7 @@
                 "tags": [
                     "photos"
                 ],
-                "summary": "Adjust a photo's light and color, and save it over the photo or as a copy",
+                "summary": "Adjust a photo's light, color, levels and curves, and save it over the photo or as a copy",
                 "parameters": [
                     {
                         "description": "The photo, how to save, and the adjustments",
@@ -10402,7 +10402,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "The editor's preview: the photo, upright, no larger than maxSide on its long side, with the adjustments applied by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the photo as it is. Needs read access on the photo.",
+                "description": "The editor's preview: the photo, upright, no larger than maxSide on its long side, with the adjustments, levels and curves included, applied by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the photo as it is. Needs read access on the photo.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10412,7 +10412,7 @@
                 "tags": [
                     "photos"
                 ],
-                "summary": "Draw a small copy of a photo with light and color adjustments",
+                "summary": "Draw a small copy of a photo with light, color, levels and curves adjustments",
                 "parameters": [
                     {
                         "description": "The photo, the preview's size, and the adjustments",
@@ -11640,7 +11640,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Saves light and color adjustments, each from -1 to 1, under a name of 1 to 64 characters that none of the caller's other presets has, ignoring case (#4205). Adjustments that are all 0 are 400. An account keeps at most 200 presets.",
+                "description": "Saves light and color adjustments, each from -1 to 1, with any levels and curves (#4536), under a name of 1 to 64 characters that none of the caller's other presets has, ignoring case (#4205). Adjustments that are all 0 are 400. An account keeps at most 200 presets.",
                 "consumes": [
                     "application/json"
                 ],
@@ -18799,9 +18799,25 @@
                     "description": "Blacks moves the black end of the tones, lifting black above 0.",
                     "type": "number"
                 },
+                "curves": {
+                    "description": "Curves map each channel through a curve the person drew.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/photoadjustutil.Curves"
+                        }
+                    ]
+                },
                 "highlights": {
                     "description": "Highlights brightens (above 0) or recovers (below 0) the bright tones,\nmost strongly at two-thirds luminance.",
                     "type": "number"
+                },
+                "levels": {
+                    "description": "Levels move each channel's black point, white point and gamma.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/photoadjustutil.Levels"
+                        }
+                    ]
                 },
                 "localContrast": {
                     "description": "LocalContrast brightens the parts of the photo whose surroundings are\ndark and holds back those whose surroundings are bright, above 0, and\nthe reverse below 0.",
@@ -18822,6 +18838,80 @@
                 "whites": {
                     "description": "Whites moves the white end of the tones, toward clipping above 0.",
                     "type": "number"
+                }
+            }
+        },
+        "photoadjustutil.CurvePoint": {
+            "type": "object",
+            "properties": {
+                "x": {
+                    "type": "number"
+                },
+                "y": {
+                    "type": "number"
+                }
+            }
+        },
+        "photoadjustutil.Curves": {
+            "type": "object",
+            "properties": {
+                "blue": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoadjustutil.CurvePoint"
+                    }
+                },
+                "green": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoadjustutil.CurvePoint"
+                    }
+                },
+                "red": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoadjustutil.CurvePoint"
+                    }
+                },
+                "rgb": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/photoadjustutil.CurvePoint"
+                    }
+                }
+            }
+        },
+        "photoadjustutil.Level": {
+            "type": "object",
+            "properties": {
+                "black": {
+                    "description": "Black is the value that becomes black, from 0 to just below White.",
+                    "type": "number"
+                },
+                "gamma": {
+                    "description": "Gamma brightens the middle tones above 1 and darkens them below, from\nMinGamma to MaxGamma.",
+                    "type": "number"
+                },
+                "white": {
+                    "description": "White is the value that becomes white, up to 1.",
+                    "type": "number"
+                }
+            }
+        },
+        "photoadjustutil.Levels": {
+            "type": "object",
+            "properties": {
+                "blue": {
+                    "$ref": "#/definitions/photoadjustutil.Level"
+                },
+                "green": {
+                    "$ref": "#/definitions/photoadjustutil.Level"
+                },
+                "red": {
+                    "$ref": "#/definitions/photoadjustutil.Level"
+                },
+                "rgb": {
+                    "$ref": "#/definitions/photoadjustutil.Level"
                 }
             }
         },

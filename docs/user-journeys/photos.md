@@ -1,5 +1,7 @@
 # Photos Journeys
 
+<!-- cspell:ignore PCHIP -->
+
 Covers the Photos page (`/photos`), including Quark photos, mobile device photos, albums, and favorites.
 
 ---
@@ -1452,8 +1454,48 @@ Quark.
   they match. Each preview decodes the whole photo on the Quark, so a large photo can take a second or two to update.
 - A photo the Quark cannot decode (a camera RAW file, or a HEIC on a Quark without a HEIC decoder) says it cannot
   be shown instead of a blank editor.
-- Levels, curves, per-color hue, saturation and luminance, sharpening, noise reduction, vignette and grain are
-  not offered yet.
+- Levels and curves are JN-PH-071. Per-color hue, saturation and luminance, sharpening, noise reduction,
+  vignette and grain are not offered yet.
+
+---
+
+### JN-PH-071: Set a photo's levels and curves
+
+**Preconditions:** JN-PH-052, with a JPEG photo on the Quark in a folder you can write to that looks flat, its
+darkest parts gray rather than black.
+
+**Steps:**
+
+1. Open the JPEG, open **More options**, and choose **Adjust light and color**.
+2. Scroll to **Levels**. With **RGB** picked, drag **Black point** to the right until the darkest parts are black,
+   then drag **Gamma** to the right.
+3. Pick **Blue** under **Levels** and drag its **White point** to the left.
+4. Scroll to **Curves**. With **RGB** picked, tap the square a quarter of the way along and a little below the
+   line, then three-quarters along and a little above it.
+5. Drag the upper point's handle up and down, then double-tap the lower one.
+6. Pick **Red** under **Curves**, tap the square in the middle above the line, and tap **Save**.
+7. Open **More options** and choose **Revert to original**.
+
+**Expected result:**
+
+- **Levels** shows a channel picker (RGB, Red, Green, Blue) over **Black point** and **White point**, from 0 to
+  255, and **Gamma**, from 0.10 to 10.00 at 1.00. The black point never reaches the white point.
+- Raising the black point deepens the shadows; gamma above 1.00 brightens the middle tones. Lowering blue's white point
+  turns the photo toward blue, and the RGB sliders keep their values when you switch back.
+- **Curves** shows a square with the straight line from black at the bottom left to white at the top right.
+  Each tap places a point and the line bends smoothly through it, never overshooting a point; an S of two points
+  adds contrast. A handle moves its point between its neighbors, and a double-tap removes it. A curve takes at
+  most 16 points; the two ends cannot be removed.
+- The preview updates a moment after each change, as for the sliders. Undo steps back one change at a time:
+  "Levels RGB", "Levels Blue", "Curve RGB", "Curve Red".
+- **Save** writes the photo as the preview showed it, and **Revert to original** brings back the original byte
+  for byte.
+
+**Notes:**
+
+- Levels run after the light and color sliders, and curves after levels, each channel's own before the RGB one.
+  The curve is a monotone cubic (PCHIP); `docs/architecture/photo-edits.md` writes out every formula.
+- A preset (JN-PH-061) saves levels and curves along with the sliders.
 
 ---
 
@@ -1997,7 +2039,7 @@ account.
 
 **Notes:**
 
-- A preset holds the light and color sliders only. Levels, curves, per-color HSL, detail, crop, geometry,
+- A preset holds the light and color sliders, levels and curves only. Per-color HSL, detail, crop, geometry,
   retouch and markup are not part of one.
 - History lasts for the editing session. After **Save** the saved photo is where the next session starts, and
   **Revert to original** still works.

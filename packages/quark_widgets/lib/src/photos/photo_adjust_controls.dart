@@ -1,27 +1,40 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/photo_adjustments.dart';
+import '../models/photo_tone_channels.dart';
 import '../theme/quark_tokens.dart';
 import 'photo_adjust_controls/photo_adjust_slider.dart';
+import 'photo_adjust_controls/photo_channel_choice.dart';
+import 'photo_adjust_controls/photo_levels_panel.dart';
+import 'photo_curve_editor.dart';
 
-/// The light and color sliders of the photo editor (#4204): highlights,
-/// shadows, whites, blacks and local contrast under **Light**, vibrance and
-/// tint under **Color**, each from -100 to 100 around 0.
+/// The adjustment panels of the photo editor: highlights, shadows, whites,
+/// blacks and local contrast under **Light**, vibrance and tint under
+/// **Color**, each from -100 to 100 around 0 (#4204); and under **Levels**
+/// and **Curves** (#4536), a channel picker (RGB, Red, Green, Blue) over
+/// that channel's black point, white point and gamma, or its curve in a
+/// [PhotoCurveEditor].
 ///
 /// The adjustments are the caller's: [adjustments] in, [onChanged] out with
-/// the whole new set as a slider moves. **Reset** sets every slider back to
-/// 0 through [onChanged], and shows only while something is set. The widget
-/// lays out its rows in a column and does not scroll; the caller puts it in
-/// a scroll view when the room is short.
+/// the whole new set as a slider or a curve moves. So is the channel each
+/// panel shows: [channels] in, [onChannelChanged] out. **Reset** sets
+/// everything back through [onChanged], and shows only while something is
+/// set. The widget lays out its rows in a column and does not scroll; the
+/// caller puts it in a scroll view when the room is short.
 ///
 /// Key prefixes: `photo_adjust_slider_<jsonKey>` on each slider (for example
 /// `photo_adjust_slider_shadows`), `photo_adjust_group_<group>` on each
-/// heading, and `photo_adjust_reset`.
+/// heading, `photo_adjust_reset`, `photo_adjust_channel_<group>_<channel>`
+/// on each channel (for example `photo_adjust_channel_levels_red`),
+/// `photo_levels_black`, `photo_levels_white` and `photo_levels_gamma`, and
+/// the [PhotoCurveEditor]'s `photo_curve_editor` and `photo_curve_point_<i>`.
 ///
 /// ```dart
 /// PhotoAdjustControls(
 ///   adjustments: controller.adjustments,
 ///   onChanged: controller.setAdjustments,
+///   channels: controller.channels,
+///   onChannelChanged: controller.setChannel,
 /// );
 /// ```
 class PhotoAdjustControls extends StatelessWidget {
@@ -30,6 +43,8 @@ class PhotoAdjustControls extends StatelessWidget {
     required this.adjustments,
     required this.onChanged,
     this.onChangeEnd,
+    this.channels = const {},
+    this.onChannelChanged,
     super.key,
   });
 
@@ -42,6 +57,15 @@ class PhotoAdjustControls extends StatelessWidget {
   /// Called as a slider is let go, which closes one drag into one step of
   /// the editor's history. Null when the caller does not care.
   final VoidCallback? onChangeEnd;
+
+  /// The channel the levels and the curves panels show, by group; RGB for a
+  /// group missing.
+  final Map<PhotoAdjustmentGroup, PhotoChannel> channels;
+
+  /// Called with a panel and the channel picked in it. Null leaves the
+  /// panels on [channels].
+  final void Function(PhotoAdjustmentGroup group, PhotoChannel channel)?
+  onChannelChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -83,9 +107,38 @@ class PhotoAdjustControls extends StatelessWidget {
                       onChanged(adjustments.withValue(adjustment, value)),
                   onChangeEnd: onChangeEnd,
                 ),
+            if (group == PhotoAdjustmentGroup.levels ||
+                group == PhotoAdjustmentGroup.curves) ...[
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: tokens.spacingSm),
+                child: PhotoChannelChoice(
+                  group: group,
+                  channel: _channel(group),
+                  onChanged: (channel) =>
+                      onChannelChanged?.call(group, channel),
+                ),
+              ),
+              if (group == PhotoAdjustmentGroup.levels)
+                PhotoLevelsPanel(
+                  level: adjustments.level(_channel(group)),
+                  onChanged: (level) =>
+                      onChanged(adjustments.withLevel(_channel(group), level)),
+                  onChangeEnd: onChangeEnd,
+                )
+              else
+                PhotoCurveEditor(
+                  curve: adjustments.curve(_channel(group)),
+                  onChanged: (curve) =>
+                      onChanged(adjustments.withCurve(_channel(group), curve)),
+                  onChangeEnd: onChangeEnd,
+                ),
+            ],
           ],
         ],
       ),
     );
   }
+
+  PhotoChannel _channel(PhotoAdjustmentGroup group) =>
+      channels[group] ?? PhotoChannel.rgb;
 }

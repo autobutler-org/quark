@@ -23,8 +23,15 @@ void main() {
       size: size,
     );
 
-    expect(find.text('Light'), findsOneWidget);
-    expect(find.text('Color'), findsOneWidget);
+    for (final group in PhotoAdjustmentGroup.values) {
+      expect(find.text(group.label), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('photo_levels_gamma')), findsOneWidget);
+    expect(find.byKey(const ValueKey('photo_curve_editor')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('photo_adjust_channel_curves_blue')),
+      findsOneWidget,
+    );
     for (final adjustment in PhotoAdjustment.values) {
       expect(
         find.byKey(ValueKey('photo_adjust_slider_${adjustment.jsonKey}')),
@@ -77,5 +84,152 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('photo_adjust_reset')));
     expect(changed, const PhotoAdjustments());
+  });
+
+  testWidgets('a levels slider sets the level of the channel shown', (
+    tester,
+  ) async {
+    PhotoAdjustments? changed;
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: PhotoAdjustControls(
+          adjustments: const PhotoAdjustments(),
+          channels: const {PhotoAdjustmentGroup.levels: PhotoChannel.green},
+          onChanged: (value) => changed = value,
+        ),
+      ),
+    );
+
+    final black = find.byKey(const ValueKey('photo_levels_black'));
+    await tester.ensureVisible(black);
+    // Halfway along the black point's slider.
+    await tester.tapAt(tester.getCenter(black));
+    final green = changed!.level(PhotoChannel.green);
+    expect(green.black, closeTo(0.5, 0.02));
+    expect(green.white, 1);
+    expect(changed!.level(PhotoChannel.rgb), const PhotoLevel());
+  });
+
+  testWidgets('the black point stays below the white point', (tester) async {
+    PhotoAdjustments? changed;
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: PhotoAdjustControls(
+          adjustments: const PhotoAdjustments().withLevel(
+            PhotoChannel.rgb,
+            const PhotoLevel(white: 0.4),
+          ),
+          onChanged: (value) => changed = value,
+        ),
+      ),
+    );
+
+    final black = find.byKey(const ValueKey('photo_levels_black'));
+    await tester.ensureVisible(black);
+    await tester.tapAt(tester.getTopRight(black) + const Offset(-2, 12));
+    final rgb = changed!.level(PhotoChannel.rgb);
+    expect(rgb.black, lessThan(rgb.white));
+    expect(rgb.isValid, isTrue);
+  });
+
+  testWidgets('narrow level presets stay within 0 to 1 when adjusted', (
+    tester,
+  ) async {
+    var adjustments = const PhotoAdjustments().withLevel(
+      PhotoChannel.rgb,
+      const PhotoLevel(black: 0, white: 0.002),
+    );
+    await pumpAt(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) => SingleChildScrollView(
+          child: PhotoAdjustControls(
+            adjustments: adjustments,
+            onChanged: (value) => setState(() => adjustments = value),
+          ),
+        ),
+      ),
+    );
+
+    final black = find.byKey(const ValueKey('photo_levels_black'));
+    await tester.ensureVisible(black);
+    await tester.tapAt(tester.getTopRight(black) + const Offset(-2, 12));
+    await tester.pump();
+    final lowLevel = adjustments.level(PhotoChannel.rgb);
+    expect(lowLevel.black, greaterThanOrEqualTo(0));
+    expect(lowLevel.black, lessThan(lowLevel.white));
+    expect(lowLevel.isValid, isTrue);
+    expect(tester.takeException(), isNull);
+
+    adjustments = const PhotoAdjustments().withLevel(
+      PhotoChannel.rgb,
+      const PhotoLevel(black: 0.998, white: 1),
+    );
+    await pumpAt(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) => SingleChildScrollView(
+          child: PhotoAdjustControls(
+            adjustments: adjustments,
+            onChanged: (value) => setState(() => adjustments = value),
+          ),
+        ),
+      ),
+    );
+
+    final white = find.byKey(const ValueKey('photo_levels_white'));
+    await tester.ensureVisible(white);
+    await tester.tapAt(tester.getTopLeft(white) + const Offset(2, 12));
+    await tester.pump();
+    final highLevel = adjustments.level(PhotoChannel.rgb);
+    expect(highLevel.white, lessThanOrEqualTo(1));
+    expect(highLevel.white, greaterThan(highLevel.black));
+    expect(highLevel.isValid, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a channel tapped goes out with its panel', (tester) async {
+    final picked = <(PhotoAdjustmentGroup, PhotoChannel)>[];
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: PhotoAdjustControls(
+          adjustments: const PhotoAdjustments(),
+          onChanged: (_) {},
+          onChannelChanged: (group, channel) => picked.add((group, channel)),
+        ),
+      ),
+    );
+
+    final red = find.byKey(const ValueKey('photo_adjust_channel_curves_red'));
+    await tester.ensureVisible(red);
+    await tester.tap(red);
+    expect(picked, [(PhotoAdjustmentGroup.curves, PhotoChannel.red)]);
+  });
+
+  testWidgets('a point placed on the curve sets the channel shown', (
+    tester,
+  ) async {
+    PhotoAdjustments? changed;
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: PhotoAdjustControls(
+          adjustments: const PhotoAdjustments(),
+          channels: const {PhotoAdjustmentGroup.curves: PhotoChannel.blue},
+          onChanged: (value) => changed = value,
+        ),
+      ),
+    );
+
+    final square = find.byKey(const ValueKey('photo_curve_editor'));
+    await tester.ensureVisible(square);
+    await tester.pumpAndSettle();
+    final box = tester.getRect(square);
+    await tester.tapAt(box.topLeft + Offset(box.width / 2, box.height * 0.3));
+    expect(changed!.curve(PhotoChannel.blue).points, hasLength(3));
+    expect(changed!.curve(PhotoChannel.rgb), PhotoCurve.identity);
   });
 }

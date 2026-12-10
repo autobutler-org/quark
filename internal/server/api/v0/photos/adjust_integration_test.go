@@ -60,6 +60,15 @@ func TestPhotoAdjust_PreviewSaveRevertAndCopy(t *testing.T) {
 	if gray, bounds := meanGray(t, w.Body.Bytes()); gray < 33 || gray > 43 || bounds.Dx() != 4 {
 		t.Fatalf("preview is %v at gray %.1f, want 4 wide at about 38", bounds, gray)
 	}
+	// A curve that starts at 0.5 makes black mid gray.
+	w = h.do(http.MethodPost, "/api/v0/photos/edit/adjust/preview", adjustBody(t, map[string]any{
+		"relPath": rel, "maxSide": 4, "adjustments": map[string]any{
+			"curves": map[string]any{"rgb": []map[string]float64{{"x": 0, "y": 0.5}, {"x": 1, "y": 1}}},
+		},
+	}))
+	if gray, _ := meanGray(t, w.Body.Bytes()); w.Code != http.StatusOK || gray < 123 || gray > 133 {
+		t.Fatalf("curve preview = %d at gray %.1f, want about 128", w.Code, gray)
+	}
 
 	w = h.do(http.MethodPost, "/api/v0/photos/edit/adjust", adjustBody(t, map[string]any{
 		"relPath": rel, "mode": "copy", "adjustments": lift,
@@ -98,6 +107,15 @@ func TestPhotoAdjust_PreviewSaveRevertAndCopy(t *testing.T) {
 	}
 }
 
+// seventeenPoints is a curve of one point more than the Quark takes.
+func seventeenPoints() []map[string]float64 {
+	pts := make([]map[string]float64, 17)
+	for i := range pts {
+		pts[i] = map[string]float64{"x": float64(i) / 16, "y": float64(i) / 16}
+	}
+	return pts
+}
+
 func TestPhotoAdjust_Refusals(t *testing.T) {
 	h := newPhotoHarness(t)
 	for _, tc := range []struct {
@@ -111,6 +129,15 @@ func TestPhotoAdjust_Refusals(t *testing.T) {
 		{"missing photo", "/api/v0/photos/edit/adjust", map[string]any{"relPath": "shared/none.jpg", "mode": "replace", "adjustments": map[string]any{"tint": 1}}, http.StatusNotFound},
 		{"preview out of range", "/api/v0/photos/edit/adjust/preview", map[string]any{"relPath": "shared/a.jpg", "adjustments": map[string]any{"shadows": -3}}, http.StatusBadRequest},
 		{"preview of a folder", "/api/v0/photos/edit/adjust/preview", map[string]any{"relPath": "shared"}, http.StatusNotFound},
+		{"black above white", "/api/v0/photos/edit/adjust/preview", map[string]any{"relPath": "shared/a.jpg", "adjustments": map[string]any{
+			"levels": map[string]any{"red": map[string]any{"black": 0.8, "white": 0.2, "gamma": 1}},
+		}}, http.StatusBadRequest},
+		{"curve x not rising", "/api/v0/photos/edit/adjust", map[string]any{"relPath": "shared/a.jpg", "mode": "copy", "adjustments": map[string]any{
+			"curves": map[string]any{"rgb": []map[string]float64{{"x": 0, "y": 0}, {"x": 0.6, "y": 0.5}, {"x": 0.4, "y": 0.7}, {"x": 1, "y": 1}}},
+		}}, http.StatusBadRequest},
+		{"curve of 17 points", "/api/v0/photos/edit/adjust/preview", map[string]any{"relPath": "shared/a.jpg", "adjustments": map[string]any{
+			"curves": map[string]any{"blue": seventeenPoints()},
+		}}, http.StatusBadRequest},
 	} {
 		if w := h.do(http.MethodPost, tc.path, adjustBody(t, tc.body)); w.Code != tc.want {
 			t.Errorf("%s = %d %s, want %d", tc.name, w.Code, w.Body.String(), tc.want)

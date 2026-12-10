@@ -13,7 +13,7 @@ final _png = base64Decode(
 );
 
 void main() {
-  late List<({Map<String, double> adjustments, bool asCopy})> saves;
+  late List<({Map<String, Object> adjustments, bool asCopy})> saves;
   final warm = PhotoPreset(
     id: 'warm',
     name: 'Warm',
@@ -99,6 +99,43 @@ void main() {
       expect(saves.single.adjustments['blacks'], -0.2);
       expect(popped, ['Trip/a.jpg']);
     });
+  }
+
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    final label = size.width < 600 ? 'narrow' : 'wide';
+    testWidgets(
+      'a channel picked and a curve point placed are saved ($label)',
+      (tester) async {
+        final c = controller();
+        await open(tester, c, size);
+
+        final red = find.byKey(
+          const ValueKey('photo_adjust_channel_curves_red'),
+        );
+        await tester.ensureVisible(red);
+        await tester.pumpAndSettle();
+        await tester.tap(red);
+        await tester.pumpAndSettle();
+        expect(c.channels[PhotoAdjustmentGroup.curves], PhotoChannel.red);
+
+        final square = find.byKey(const ValueKey('photo_curve_editor'));
+        await tester.ensureVisible(square);
+        await tester.pumpAndSettle();
+        final area = tester.getRect(square).deflate(PhotoCurveEditor.margin);
+        await tester.tapAt(
+          area.topLeft + Offset(area.width / 2, area.height / 4),
+        );
+        await tester.pumpAndSettle();
+        expect(c.historyLabels, ['Start', 'Curve Red']);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey('photo_edit_save')));
+        await tester.pumpAndSettle();
+        final curves = saves.single.adjustments['curves']! as Map;
+        expect(curves.keys, ['red']);
+        expect((curves['red'] as List), hasLength(3));
+      },
+    );
   }
 
   testWidgets('a HEIC offers only Save as copy', (tester) async {

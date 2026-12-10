@@ -7,7 +7,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The editor's workflow around the sliders (#4205): history, the original
 /// to compare against, and presets.
 void main() {
-  late List<Map<String, double>> previewed;
+  late List<Map<String, Object>> previewed;
   late List<PhotoPreset> stored;
 
   PhotoAdjustController controller() => PhotoAdjustController(
@@ -75,6 +75,50 @@ void main() {
       c.endAdjusting();
       c.setAdjustments(set(PhotoAdjustment.whites, 0.4));
       expect(c.historyLabels, ['Start', 'Whites +30', 'Whites +40']);
+    });
+
+    test('names levels and curve steps after their channel', () {
+      final c = controller();
+      var curve = PhotoCurve.identity.withPoint(const Offset(0.5, 0.52));
+      c.setAdjustments(c.adjustments.withCurve(PhotoChannel.rgb, curve));
+      c.endAdjusting();
+      // A curve point dragged is one step.
+      for (final y in [0.55, 0.6, 0.65]) {
+        curve = curve.withPointMoved(1, Offset(0.5, y));
+        c.setAdjustments(c.adjustments.withCurve(PhotoChannel.rgb, curve));
+      }
+      c.endAdjusting();
+      for (final black in [0.05, 0.1]) {
+        c.setAdjustments(
+          c.adjustments.withLevel(PhotoChannel.red, PhotoLevel(black: black)),
+        );
+      }
+      c.endAdjusting();
+
+      expect(c.historyLabels, [
+        'Start',
+        'Curve RGB',
+        'Curve RGB',
+        'Levels Red',
+      ]);
+      expect(c.adjustments.level(PhotoChannel.red).black, 0.1);
+      c.undo();
+      expect(c.adjustments.level(PhotoChannel.red), const PhotoLevel());
+      expect(
+        c.adjustments.curve(PhotoChannel.rgb).at(0.5),
+        closeTo(0.65, 1e-9),
+      );
+    });
+
+    test('picking a channel is not a step', () {
+      final c = controller();
+      var notified = 0;
+      c.addListener(() => notified++);
+      c.setChannel(PhotoAdjustmentGroup.curves, PhotoChannel.green);
+      c.setChannel(PhotoAdjustmentGroup.curves, PhotoChannel.green);
+      expect(c.channels, {PhotoAdjustmentGroup.curves: PhotoChannel.green});
+      expect(notified, 1);
+      expect(c.historyLabels, ['Start']);
     });
 
     test('a different slider starts a new step mid-drag', () {

@@ -1,8 +1,9 @@
 // Package photoadjustutil applies the light and color adjustments a person
 // sets with sliders (#4204): highlights, shadows, whites, blacks, local
-// contrast, vibrance and tint. Each is a number from -1 to 1 the person
-// chose, 0 leaving the photo alone. There are no automatic values and no
-// models: every adjustment is a fixed formula, written once in
+// contrast, vibrance and tint, each a number from -1 to 1 the person chose,
+// 0 leaving the photo alone; and levels and curves (#4536), for the three
+// channels together and for each on its own. There are no automatic values
+// and no models: every adjustment is a fixed formula, written once in
 // docs/architecture/photo-edits.md and once here.
 //
 // The Quark renders both the preview and the save, so they cannot disagree.
@@ -27,12 +28,12 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
-// ErrInvalidAdjustments is an adjustment outside -1 to 1, or a save with
-// nothing to apply.
+// ErrInvalidAdjustments is an adjustment outside its range, a curve that is
+// not one, or a save with nothing to apply.
 var ErrInvalidAdjustments = errors.New("invalid photo adjustments")
 
-// Adjustments are the light and color sliders, each from -1 to 1. The zero
-// value changes nothing.
+// Adjustments are the light and color sliders, each from -1 to 1, and the
+// levels and curves. The zero value changes nothing.
 type Adjustments struct {
 	// Highlights brightens (above 0) or recovers (below 0) the bright tones,
 	// most strongly at two-thirds luminance.
@@ -53,12 +54,78 @@ type Adjustments struct {
 	Vibrance float64 `json:"vibrance"`
 	// Tint shifts colors toward magenta above 0 and green below 0.
 	Tint float64 `json:"tint"`
+	// Levels move each channel's black point, white point and gamma.
+	Levels Levels `json:"levels,omitzero"`
+	// Curves map each channel through a curve the person drew.
+	Curves Curves `json:"curves,omitzero"`
 }
 
-// IsIdentity reports whether a changes nothing.
-func (a Adjustments) IsIdentity() bool { return a == Adjustments{} }
+// Levels are a Level for the three channels together and one for each. A
+// nil one changes nothing.
+type Levels struct {
+	RGB   *Level `json:"rgb,omitempty"`
+	Red   *Level `json:"red,omitempty"`
+	Green *Level `json:"green,omitempty"`
+	Blue  *Level `json:"blue,omitempty"`
+}
 
-// Validate reports whether every adjustment is a number from -1 to 1.
+// Level maps a channel value v, from 0 to 1, to ((v − Black) / (White −
+// Black))^(1/Gamma), held to 0 to 1. Black 0, White 1 and Gamma 1 change
+// nothing.
+type Level struct {
+	// Black is the value that becomes black, from 0 to just below White.
+	Black float64 `json:"black"`
+	// White is the value that becomes white, up to 1.
+	White float64 `json:"white"`
+	// Gamma brightens the middle tones above 1 and darkens them below, from
+	// MinGamma to MaxGamma.
+	Gamma float64 `json:"gamma"`
+}
+
+// MinGamma and MaxGamma bound a Level's Gamma.
+const (
+	MinGamma = 0.1
+	MaxGamma = 10
+)
+
+// Curves are a curve for the three channels together and one for each. An
+// empty one changes nothing.
+type Curves struct {
+	RGB   []CurvePoint `json:"rgb,omitempty"`
+	Red   []CurvePoint `json:"red,omitempty"`
+	Green []CurvePoint `json:"green,omitempty"`
+	Blue  []CurvePoint `json:"blue,omitempty"`
+}
+
+// CurvePoint is a point a person placed on a curve: the value X, from 0 to
+// 1, becomes Y, from 0 to 1.
+type CurvePoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// MaxCurvePoints is how many points a curve can have.
+const MaxCurvePoints = 16
+
+// IsIdentity reports whether a changes nothing.
+func (a Adjustments) IsIdentity() bool {
+	for _, s := range a.sliders() {
+		if s.value != 0 {
+			return false
+		}
+	}
+	for _, c := range a.channels() {
+		if !levelIsIdentity(c.level) || !curveIsIdentity(c.curve) {
+			return false
+		}
+	}
+	return true
+}
+
+// Validate reports whether every slider is a number from -1 to 1, every
+// level has its black point below its white point and a gamma from MinGamma
+// to MaxGamma, and every curve has 2 to MaxCurvePoints points from 0 to 1
+// whose x strictly rises, or none.
 func (a Adjustments) Validate() error { return a.validate() }
 
 // DefaultPreviewSide is the long side, in pixels, a preview is drawn at when
