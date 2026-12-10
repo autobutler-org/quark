@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -15,11 +16,13 @@ ui.Image _image() {
   return recorder.endRecording().toImageSync(4, 4);
 }
 
-/// #4207, #4512, #4513: the retouch editor's regions, strokes, history and
-/// save.
+/// #4207, #4512, #4513, #4514: the retouch editor's regions, strokes, history
+/// and save.
 void main() {
   late List<List<PhotoRetouchRegion>> renders;
   late List<(List<Map<String, Object?>>, bool)> saves;
+  late List<List<PhotoRetouchRegion>> searches;
+  ui.Offset? found;
 
   PhotoRetouchController make({String relPath = 'Trip/sign.jpg'}) =>
       PhotoRetouchController(
@@ -36,6 +39,10 @@ void main() {
           return photo.rgba;
         },
         toImage: (rgba, w, h) async => _image(),
+        findHealOffset: (photo, before, points, brush) async {
+          searches.add(before);
+          return found;
+        },
         saveRetouch: (path, regions, {serial, asCopy = false}) async {
           saves.add((regions, asCopy));
           return asCopy ? 'Trip/sign (edited).jpg' : path;
@@ -48,7 +55,88 @@ void main() {
   setUp(() {
     renders = [];
     saves = [];
+    searches = [];
+    found = const ui.Offset(0.25, -0.1);
   });
+
+  test(
+    'a heal finds its own source, as a step, and its source moves',
+    () async {
+      final c = make();
+      await c.load();
+      c.addRegion(box);
+      c.setEffect(PhotoRetouchEffect.heal);
+      expect(c.shape, PhotoRetouchShape.stroke);
+      expect(c.isPickingSource, isFalse, reason: 'a heal picks no source');
+
+      const spot = [ui.Offset(0.5, 0.5), ui.Offset(0.52, 0.5)];
+      c
+        ..setBrush(const PhotoRetouchBrush(size: 0.03, hardness: 0.7))
+        ..addRegion(spot);
+      await pumpEventQueue();
+      expect(searches.single, hasLength(1), reason: 'searched on the box');
+      final heal = c.regions.last;
+      expect(heal.effect, PhotoRetouchEffect.heal);
+      expect(heal.points, spot);
+      expect(heal.brush, const PhotoRetouchBrush(size: 0.03, hardness: 0.7));
+      expect(heal.offset, const ui.Offset(0.25, -0.1));
+
+      c
+        ..select(1)
+        ..moveSelectedSource(const ui.Offset(-0.2, 0.1));
+      expect(c.regions.last.offset, const ui.Offset(-0.2, 0.1));
+      expect(c.selected, 1, reason: 'the moved stroke stays selected');
+      c.undo();
+      expect(c.regions.last.offset, const ui.Offset(0.25, -0.1));
+
+      await c.save(asCopy: true);
+      final sent = saves.single.$1.last;
+      expect(sent['effect'], 'heal');
+      expect(sent['offset'], {'x': 0.25, 'y': -0.1});
+
+      found = null;
+      c.addRegion(spot);
+      await pumpEventQueue();
+      expect(c.regions, hasLength(2), reason: 'no patch fits, nothing added');
+    },
+  );
+
+  test(
+    'undoing while a heal search is pending discards the stale heal and preserves redo',
+    () async {
+      final pending = Completer<ui.Offset?>();
+      final c = PhotoRetouchController(
+        relPath: 'Trip/sign.jpg',
+        loadPreview: (path, {serial}) async => Uint8List(1),
+        decode: (_) async => PhotoPixels(
+          image: _image(),
+          rgba: Uint8List(64),
+          width: 4,
+          height: 4,
+        ),
+        render: (photo, regions) async => photo.rgba,
+        toImage: (rgba, w, h) async => _image(),
+        findHealOffset: (photo, before, points, brush) => pending.future,
+        saveRetouch: (path, regions, {serial, asCopy = false}) async => path,
+      );
+      await c.load();
+      c
+        ..addRegion(box)
+        ..setEffect(PhotoRetouchEffect.heal)
+        ..addRegion(const [ui.Offset(0.5, 0.5)]);
+      expect(c.regions, hasLength(1));
+
+      c.undo();
+      expect(c.regions, isEmpty);
+      expect(c.canRedo, isTrue);
+
+      pending.complete(const ui.Offset(0.25, 0));
+      await pumpEventQueue();
+      expect(c.regions, isEmpty, reason: 'stale heal must be discarded');
+      expect(c.canRedo, isTrue, reason: 'redo stack must stay intact');
+      c.dispose();
+    },
+  );
 
   test('a clone stroke copies from the picked source, as a step', () async {
     final c = make();

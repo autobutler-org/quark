@@ -10652,7 +10652,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "The Quark renders the edit from the photo itself, at full size: each region, a rectangle, an ellipse or a freehand shape in fractions of the upright photo, is blurred or pixelated in order, never weaker than a floor that keeps what it hides unreadable, or, for redEye, an ellipse whose red-dominant pixels have their red set to the mean of their green and blue, or, for clone, a stroke painted with a round brush (size, hardness, opacity) that copies the pixels offset away as the regions before it left them. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.",
+                "description": "The Quark renders the edit from the photo itself, at full size: each region, a rectangle, an ellipse or a freehand shape in fractions of the upright photo, is blurred or pixelated in order, never weaker than a floor that keeps what it hides unreadable, or, for redEye, an ellipse whose red-dominant pixels have their red set to the mean of their green and blue, or, for clone, a stroke painted with a round brush (size, hardness, opacity) that copies the pixels offset away as the regions before it left them, or, for heal, the same stroke with what it copies shifted by the difference between the mean color of the ring around the stroke and that of the ring around its source, so the patch matches the spot's surroundings. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10662,7 +10662,7 @@ const docTemplate = `{
                 "tags": [
                     "photos"
                 ],
-                "summary": "Blur, pixelate, remove red eye in or clone over regions of a photo, and save it over the photo or as a copy",
+                "summary": "Blur, pixelate, remove red eye in, clone over or heal regions of a photo, and save it over the photo or as a copy",
                 "parameters": [
                     {
                         "description": "The photo, how to save, and the regions",
@@ -22159,7 +22159,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "brush": {
-                    "description": "Brush paints a clone's stroke.",
+                    "description": "Brush paints a clone's or a heal's stroke.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/v0_photos.retouchBrush"
@@ -22167,17 +22167,18 @@ const docTemplate = `{
                     ]
                 },
                 "effect": {
-                    "description": "Effect redEye takes an ellipse and ignores Strength. Effect clone\ntakes a stroke, a Brush and an Offset, and ignores Strength.",
+                    "description": "Effect redEye takes an ellipse and ignores Strength. Effects clone\nand heal take a stroke, a Brush and an Offset, and ignore Strength.",
                     "type": "string",
                     "enum": [
                         "blur",
                         "pixelate",
                         "redEye",
-                        "clone"
+                        "clone",
+                        "heal"
                     ]
                 },
                 "offset": {
-                    "description": "Offset is, for a clone, where its pixels come from relative to where\nthey land, in fractions of the upright photo, -1 to 1 each way.",
+                    "description": "Offset is, for a clone or a heal, where its pixels come from relative\nto where they land, in fractions of the upright photo, -1 to 1 each\nway. The editor finds a heal's by patch matching; the Quark uses it as\nsent.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/v0_photos.retouchPoint"

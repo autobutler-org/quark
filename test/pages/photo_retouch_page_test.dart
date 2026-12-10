@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photo_retouch_controller.dart';
 import 'package:quark/pages/photo_retouch_page.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/tap_target_guidelines.dart';
 
@@ -18,7 +19,7 @@ ui.Image _image() {
   return recorder.endRecording().toImageSync(400, 300);
 }
 
-/// #4207, #4513: the retouch editor, as the viewer opens it.
+/// #4207, #4513, #4514: the retouch editor, as the viewer opens it.
 void main() {
   const save = ValueKey('photo_edit_save');
   const saveCopy = ValueKey('photo_edit_save_copy');
@@ -40,6 +41,8 @@ void main() {
     ),
     render: (photo, regions) async => photo.rgba,
     toImage: (rgba, w, h) async => _image(),
+    findHealOffset: (photo, before, points, brush) async =>
+        const ui.Offset(0.2, 0),
     saveRetouch: (path, regions, {serial, asCopy = false}) async {
       saves.add(asCopy);
       sent.add(regions);
@@ -161,6 +164,60 @@ void main() {
     });
   }
 
+  for (final size in [narrowViewport, wideViewport]) {
+    testWidgets('heals: brushes a spot, then drags its source elsewhere '
+        '(${size.width})', (tester) async {
+      await open(tester, size: size);
+      await tester.tap(find.byKey(const ValueKey('photo_retouch_effect_heal')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('heal it from a nearby patch'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('photo_retouch_pick_source')),
+        findsNothing,
+      );
+
+      final rect = tester.getRect(find.byKey(canvas));
+      final center = rect.center;
+      final gesture = await tester.startGesture(center);
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(6, 3));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      // Picking the heal shows its source ring, a fifth of the photo's width
+      // to the right of where the stroke starts; dragging it moves the source.
+      await tester.tapAt(center + const Offset(12, 6));
+      await tester.pumpAndSettle();
+      final remove = find.byKey(const ValueKey('photo_retouch_remove'));
+      expect(tester.widget<ButtonStyleButton>(remove).enabled, isTrue);
+      final photoWidth = (rect.width - 32) < (rect.height - 32) * 4 / 3
+          ? rect.width - 32
+          : (rect.height - 32) * 4 / 3;
+      final drag = await tester.startGesture(
+        center + Offset(photoWidth * 0.2, 0),
+      );
+      for (var i = 0; i < 4; i++) {
+        await drag.moveBy(Offset(0, photoWidth * 0.75 * 0.05));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      final heal = sent.single.single;
+      expect(heal['effect'], 'heal');
+      expect(heal['shape'], 'stroke');
+      final offset = heal['offset']! as Map;
+      expect(offset['x'] as double, closeTo(0.2, 0.01));
+      expect(offset['y'] as double, closeTo(0.2, 0.02));
+    });
+  }
+
   testWidgets('saves the drawn region over the photo and pops with its path', (
     tester,
   ) async {
@@ -246,5 +303,26 @@ void main() {
     expect(find.byType(PhotoRetouchPage), findsNothing);
     expect(popped.value, isNull);
     expect(saves, isEmpty);
+  });
+
+  testWidgets('hides the clone source ring when switching to heal', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.byKey(const ValueKey('photo_retouch_effect_clone')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(find.byKey(canvas)));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PhotoRetouchCanvas>(find.byType(PhotoRetouchCanvas)).source,
+      isNotNull,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('photo_retouch_effect_heal')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PhotoRetouchCanvas>(find.byType(PhotoRetouchCanvas)).source,
+      isNull,
+    );
   });
 }

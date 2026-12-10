@@ -5,8 +5,8 @@ import '../core/quark_segmented_choice.dart';
 import '../models/photo_retouch.dart';
 import '../theme/quark_tokens.dart';
 
-/// The controls of the retouch editor (#4207): blur, pixelate, red eye or
-/// clone, the shape a drag draws, how strong the next region is, the clone
+/// The controls of the retouch editor (#4207): blur, pixelate, red eye,
+/// clone or heal, the shape a drag draws, how strong the next region is, the
 /// brush, undo, redo, removing the selected region, and the warning that
 /// goes with hiding something.
 ///
@@ -15,7 +15,9 @@ import '../theme/quark_tokens.dart';
 /// without [PhotoRetouchEffect.hasStrength] hides the strength slider. Clone
 /// (#4513) paints a stroke instead of outlining an area, so it replaces the
 /// shapes and the strength with [onPickSource], which asks for a tap on the
-/// place to copy from, and the [brush]'s size, hardness and opacity.
+/// place to copy from, and the [brush]'s size, hardness and opacity. Heal
+/// (#4514) paints with the same brush but finds its own source, so it has no
+/// [onPickSource] button.
 ///
 /// The settings apply to the next region drawn. Every region is a step that
 /// [onUndo] and [onRedo] walk, and [onRemoveSelected] takes the selected one
@@ -26,7 +28,7 @@ import '../theme/quark_tokens.dart';
 /// The settings and the history are the caller's: values in, callbacks out.
 /// A null [onUndo], [onRedo] or [onRemoveSelected] disables its button.
 ///
-/// Key prefixes: `photo_retouch_effect_<blur|pixelate|redEye|clone>` and
+/// Key prefixes: `photo_retouch_effect_<blur|pixelate|redEye|clone|heal>` and
 /// `photo_retouch_shape_<rectangle|ellipse|freehand>` on each choice's label,
 /// `photo_retouch_strength`, `photo_retouch_pick_source`,
 /// `photo_retouch_brush_<size|hardness|opacity>`, `photo_retouch_hint`,
@@ -136,6 +138,8 @@ class PhotoRetouchControls extends StatelessWidget {
                       label: Text(
                         e.label,
                         key: ValueKey('photo_retouch_effect_${e.name}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                 ],
@@ -144,15 +148,16 @@ class PhotoRetouchControls extends StatelessWidget {
               ),
               gap,
               if (effect.hasBrush) ...[
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('photo_retouch_pick_source'),
-                    onPressed: onPickSource,
-                    icon: const Icon(QuarkIcons.location_on_outlined),
-                    label: const Text('Pick source'),
+                if (effect.picksSource)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('photo_retouch_pick_source'),
+                      onPressed: onPickSource,
+                      icon: const Icon(QuarkIcons.location_on_outlined),
+                      label: const Text('Pick source'),
+                    ),
                   ),
-                ),
                 for (final (key, label, value, min, max, changed) in [
                   (
                     'size',
@@ -244,7 +249,12 @@ class PhotoRetouchControls extends StatelessWidget {
                     'Tap the photo where to copy from.',
                   PhotoRetouchEffect.clone =>
                     'Paint over what to cover. Each stroke copies from the '
-                        'source, shown by a ring. Tap a stroke to pick it.',
+                        'source, shown by a ring. Tap a stroke to pick it, '
+                        'then drag its ring to copy from elsewhere.',
+                  PhotoRetouchEffect.heal =>
+                    'Brush over a spot to heal it from a nearby patch. Tap '
+                        'a heal to pick it, then drag its ring to take the '
+                        'patch from elsewhere.',
                   PhotoRetouchEffect.redEye =>
                     'Drag a circle around each red eye. Tap a circle to '
                         'pick it.',

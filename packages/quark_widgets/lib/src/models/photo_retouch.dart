@@ -19,7 +19,13 @@ enum PhotoRetouchEffect {
   /// Paints pixels copied from another place in the photo along a stroke,
   /// with a round brush: the clone stamp (#4513). It always draws a stroke
   /// and has no strength.
-  clone('Clone');
+  clone('Clone'),
+
+  /// Paints a spot over from a nearby patch, the patch's colors shifted to
+  /// match the ring around the spot: spot heal (#4514). It draws a stroke and
+  /// has no strength, like [clone], but the editor finds the patch itself, by
+  /// [PhotoRetouchRenderer.findHealOffset].
+  heal('Heal');
 
   const PhotoRetouchEffect(this.label);
 
@@ -29,7 +35,7 @@ enum PhotoRetouchEffect {
   /// The one shape the effect draws, or null when any outline will do.
   PhotoRetouchShape? get lockedShape => switch (this) {
     redEye => PhotoRetouchShape.ellipse,
-    clone => PhotoRetouchShape.stroke,
+    clone || heal => PhotoRetouchShape.stroke,
     _ => null,
   };
 
@@ -37,7 +43,11 @@ enum PhotoRetouchEffect {
   bool get hasStrength => this == blur || this == pixelate;
 
   /// Whether the effect paints with a [PhotoRetouchBrush] from a source.
-  bool get hasBrush => this == clone;
+  bool get hasBrush => this == clone || this == heal;
+
+  /// Whether the person picks the source before painting, which only a
+  /// [clone] asks for: a [heal] finds its own.
+  bool get picksSource => this == clone;
 }
 
 /// How a retouch region's points outline it.
@@ -52,7 +62,7 @@ enum PhotoRetouchShape {
   freehand('Freehand'),
 
   /// The open path through the region's points, painted with the region's
-  /// brush. Only a clone draws one.
+  /// brush. Only a clone and a heal draw one.
   stroke('Stroke');
 
   const PhotoRetouchShape(this.label);
@@ -64,7 +74,7 @@ enum PhotoRetouchShape {
   bool get isOutline => this != stroke;
 }
 
-/// The round brush a clone stroke paints with (#4513), as the Quark's
+/// The round brush a clone or heal stroke paints with (#4513), as the Quark's
 /// `photoretouchutil.Brush` reads it. A pixel within [hardness] × the radius
 /// of the stroke's path takes the full [opacity]; past that the weight falls
 /// in a straight line to nothing at the radius.
@@ -134,12 +144,13 @@ class PhotoRetouchBrush {
 }
 
 /// One region a person drew on a photo to blur, pixelate or take the red
-/// out of, or one clone stroke they painted (#4207, #4512, #4513), the way
-/// the Quark's `photoretouchutil.Region` reads it.
+/// out of, or one clone or heal stroke they painted (#4207, #4512, #4513,
+/// #4514), the way the Quark's `photoretouchutil.Region` reads it.
 ///
 /// [points] are fractions of the upright photo's width and height, so a
 /// region drawn on the preview lands in the same place on the full photo. A
-/// clone stroke also carries its [brush] and the [offset] it copies from.
+/// clone or heal stroke also carries its [brush] and the [offset] it copies
+/// from.
 @immutable
 class PhotoRetouchRegion {
   /// Creates a region.
@@ -193,13 +204,32 @@ class PhotoRetouchRegion {
   /// times as strong.
   final double strength;
 
-  /// The brush a clone stroke paints with, null for any other region.
+  /// The brush a clone or heal stroke paints with, null for any other
+  /// region.
   final PhotoRetouchBrush? brush;
 
-  /// Where a clone stroke's pixels come from relative to where they land, in
-  /// fractions of the photo: a pixel at p copies the one at p + [offset].
-  /// Null for any other region.
+  /// Where a clone or heal stroke's pixels come from relative to where they
+  /// land, in fractions of the photo: a pixel at p copies the one at
+  /// p + [offset]. Null for any other region.
   final Offset? offset;
+
+  /// Where the stroke starts copying from, its first point moved by
+  /// [offset], in fractions of the photo, or null for a region with no
+  /// offset.
+  Offset? get source => switch (offset) {
+    final offset? => points.first + offset,
+    null => null,
+  };
+
+  /// This region with its [offset] set to [offset].
+  PhotoRetouchRegion withOffset(Offset offset) => PhotoRetouchRegion(
+    effect: effect,
+    shape: shape,
+    points: points,
+    strength: strength,
+    brush: brush,
+    offset: offset,
+  );
 
   /// The most points a freehand region or a stroke carries, as the Quark
   /// accepts.
@@ -272,8 +302,10 @@ class PhotoRetouchRegion {
 /// Applies retouch regions to a photo's pixels with the same math the Quark
 /// saves with (`pkg/util/photoretouchutil`), so the preview shows what Save
 /// writes: a Gaussian blur made of three box blurs, block averages on a
-/// grid from the photo's top-left corner, a red-eye threshold, and a clone
-/// stroke's feathered copy of what the regions before it left. The blur
+/// grid from the photo's top-left corner, a red-eye threshold, a clone
+/// stroke's feathered copy of what the regions before it left, and a heal's
+/// copy shifted by the difference of the mean colors of the rings around the
+/// stroke and around its source. The blur
 /// and the blocks have a floor set from the photo's size and the region's,
 /// and the shared test vectors in
 /// `pkg/util/photoretouchutil/testdata/vectors.json` hold the two to the same
@@ -294,6 +326,17 @@ abstract final class PhotoRetouchRenderer {
   static const _redEyeMinRed = 60;
   static const _redEyeRatioNum = 3;
   static const _redEyeRatioDen = 2;
+
+  /// A heal's ring runs from the brush's radius out by [_healRingShare] of
+  /// it, at least [_healRingMin] pixels, as `photoretouchutil` sets it.
+  static const _healRingMin = 2.0;
+  static const _healRingShare = 0.5;
+
+  /// The most ring pixels [findHealOffset] compares per candidate.
+  static const _healSamples = 512;
+
+  /// The most candidate offsets [findHealOffset] tries along each axis.
+  static const _healGrid = 48;
 
   /// The blur's standard deviation, in pixels, for a region whose bounding
   /// box is [regionW] × [regionH] pixels in a photo whose long side is
@@ -358,7 +401,7 @@ abstract final class PhotoRetouchRenderer {
         math.min(maxX.ceil(), width),
         math.min(maxY.ceil(), height),
       );
-      if (region.effect == PhotoRetouchEffect.clone) {
+      if (region.effect.hasBrush) {
         _clone(out, width, height, region, xs, ys, longSide);
         continue;
       }
@@ -393,7 +436,7 @@ abstract final class PhotoRetouchRenderer {
           );
         case PhotoRetouchEffect.redEye:
           _redEye(out, width, box, inside);
-        case PhotoRetouchEffect.clone:
+        case PhotoRetouchEffect.clone || PhotoRetouchEffect.heal:
       }
     }
     return out;
@@ -547,10 +590,12 @@ abstract final class PhotoRetouchRenderer {
     }
   }
 
-  /// Blends the pixels under a clone stroke toward the ones its offset away,
-  /// as the regions before it left them, by the brush's weight from 0 to
-  /// 256: `(dst·(256 − w) + src·w + 128) >> 8` per channel. A pixel whose
-  /// source lies outside the photo keeps its own.
+  /// Blends the pixels under a clone or heal stroke toward the ones its
+  /// offset away, as the regions before it left them, by the brush's weight
+  /// from 0 to 256: `(dst·(256 − w) + src·w + 128) >> 8` per channel. A
+  /// heal first moves the source's red, green and blue by [_healShift],
+  /// kept from 0 to its alpha. A pixel whose source lies outside the photo keeps
+  /// its own.
   static void _clone(
     Uint8List pix,
     int width,
@@ -578,6 +623,9 @@ abstract final class PhotoRetouchRenderer {
     if (box.isEmpty) return;
     final dx = (offset.dx * width).round(), dy = (offset.dy * height).round();
     final before = Uint8List.fromList(pix);
+    final shift = region.effect == PhotoRetouchEffect.heal
+        ? _healShift(before, width, height, xs, ys, radius, dx, dy)
+        : const [0, 0, 0];
     for (var y = box.y0; y < box.y1; y++) {
       final sy = y + dy;
       if (sy < 0 || sy >= height) continue;
@@ -587,12 +635,185 @@ abstract final class PhotoRetouchRenderer {
         final q = stroke.weight(x + 0.5, y + 0.5);
         if (q == 0) continue;
         final i = 4 * (y * width + x), j = 4 * (sy * width + sx);
+        final sa = before[j + 3];
         for (var c = 0; c < 4; c++) {
-          pix[i + c] =
-              (before[i + c] * (256 - q) + before[j + c] * q + 128) >> 8;
+          final src = c < 3 ? (before[j + c] + shift[c]).clamp(0, sa) : sa;
+          pix[i + c] = (before[i + c] * (256 - q) + src * q + 128) >> 8;
         }
       }
     }
+  }
+
+  /// The ring around a stroke along [xs], [ys] with a brush of [radius], in
+  /// pixels: the pixels nearer than the ring's outer edge to the path and not
+  /// nearer than [radius], each as its index `y * width + x`, in rows from
+  /// the top. Only pixels whose source [dx], [dy] away is in the photo count.
+  static List<int> _ring(
+    int width,
+    int height,
+    List<double> xs,
+    List<double> ys,
+    double radius,
+    int dx,
+    int dy,
+  ) {
+    final outer = radius + math.max(_healRingMin, _healRingShare * radius);
+    final x0 = math.max(
+      (xs.reduce(math.min) - outer).floor(),
+      math.max(0, -dx),
+    );
+    final y0 = math.max(
+      (ys.reduce(math.min) - outer).floor(),
+      math.max(0, -dy),
+    );
+    final x1 = math.min(
+      (xs.reduce(math.max) + outer).ceil(),
+      math.min(width, width - dx),
+    );
+    final y1 = math.min(
+      (ys.reduce(math.max) + outer).ceil(),
+      math.min(height, height - dy),
+    );
+    if (x0 >= x1 || y0 >= y1) return const [];
+    final bw = x1 - x0;
+    final mask = Uint8List(bw * (y1 - y0));
+    final innerR2 = radius * radius;
+    final outerR2 = outer * outer;
+    final segments = math.max(xs.length - 1, 1);
+    for (var i = 0; i < segments; i++) {
+      final j = math.min(i + 1, xs.length - 1);
+      final ax = xs[i], ay = ys[i], bx = xs[j], by = ys[j];
+      final sx0 = math.max((math.min(ax, bx) - outer).floor(), x0);
+      final sy0 = math.max((math.min(ay, by) - outer).floor(), y0);
+      final sx1 = math.min((math.max(ax, bx) + outer).ceil(), x1);
+      final sy1 = math.min((math.max(ay, by) + outer).ceil(), y1);
+      for (var y = sy0; y < sy1; y++) {
+        final row = (y - y0) * bw;
+        for (var x = sx0; x < sx1; x++) {
+          final at = row + x - x0;
+          if (mask[at] == 2) continue;
+          final d2 = _Stroke.distance2(x + 0.5, y + 0.5, ax, ay, bx, by);
+          if (d2 < innerR2) {
+            mask[at] = 2;
+          } else if (d2 < outerR2) {
+            mask[at] = 1;
+          }
+        }
+      }
+    }
+    final ring = <int>[];
+    for (var y = y0; y < y1; y++) {
+      final row = (y - y0) * bw;
+      for (var x = x0; x < x1; x++) {
+        if (mask[row + x - x0] == 1) ring.add(y * width + x);
+      }
+    }
+    return ring;
+  }
+
+  /// What a heal adds to each of red, green and blue it copies: the mean of
+  /// the ring around its stroke less the mean of the same ring [dx], [dy]
+  /// away, rounded, as `photoretouchutil`'s `healShift` works it out.
+  static List<int> _healShift(
+    Uint8List pix,
+    int width,
+    int height,
+    List<double> xs,
+    List<double> ys,
+    double radius,
+    int dx,
+    int dy,
+  ) {
+    final ring = _ring(width, height, xs, ys, radius, dx, dy);
+    if (ring.isEmpty) return const [0, 0, 0];
+    final diff = [0, 0, 0];
+    final away = dy * width + dx;
+    for (final p in ring) {
+      for (var c = 0; c < 3; c++) {
+        diff[c] += pix[4 * p + c] - pix[4 * (p + away) + c];
+      }
+    }
+    return [for (final d in diff) (d / ring.length).round()];
+  }
+
+  /// Finds where a heal along [points], in fractions of the photo, with
+  /// [brush] copies from: the offset, in fractions of the photo, whose ring
+  /// best matches the ring around the stroke by the sum of squared
+  /// differences of red, green and blue. [rgba] is the [width] × [height]
+  /// photo as the regions before the heal leave it.
+  ///
+  /// The candidates lie on a grid, a quarter of the brush apart or closer,
+  /// at most [_healGrid] each way, in a window twice the ring's size around
+  /// the spot. A candidate's ring box must clear the spot's, so the patch
+  /// never holds the spot, and every ring pixel's source must lie in the
+  /// photo. The ring is thinned to [_healSamples] pixels. Ties go to the
+  /// nearer offset, then to the first in rows from the top: the search is
+  /// deterministic. Null when no candidate fits, as on a spot that covers
+  /// most of the photo.
+  static Offset? findHealOffset(
+    Uint8List rgba,
+    int width,
+    int height,
+    List<Offset> points,
+    PhotoRetouchBrush brush,
+  ) {
+    if (points.isEmpty || width <= 0 || height <= 0) return null;
+    final longSide = math.max(width, height);
+    final xs = [for (final p in points) p.dx * width];
+    final ys = [for (final p in points) p.dy * height];
+    final radius = brush.size * longSide / 2;
+    final outer = radius + math.max(_healRingMin, _healRingShare * radius);
+    final all = _ring(width, height, xs, ys, radius, 0, 0);
+    if (all.isEmpty) return null;
+    final step = (all.length / _healSamples).ceil();
+    final ring = [for (var i = 0; i < all.length; i += step) all[i]];
+    var minX = width, minY = height, maxX = -1, maxY = -1;
+    for (final p in ring) {
+      final x = p % width, y = p ~/ width;
+      minX = math.min(minX, x);
+      maxX = math.max(maxX, x);
+      minY = math.min(minY, y);
+      maxY = math.max(maxY, y);
+    }
+    // The spot's ring box, whole pixels, before the photo's edge cuts it.
+    final boxW =
+        (xs.reduce(math.max) + outer).ceil() -
+        (xs.reduce(math.min) - outer).floor();
+    final boxH =
+        (ys.reduce(math.max) + outer).ceil() -
+        (ys.reduce(math.min) - outer).floor();
+    final int window = 2 * math.max(boxW, boxH);
+    final int stride = math.max(
+      math.max(1, (radius / 4).round()),
+      (2 * window / _healGrid).ceil(),
+    );
+    Offset? best;
+    var bestScore = 0, bestD2 = 0;
+    for (var dy = -window; dy <= window; dy += stride) {
+      if (minY + dy < 0 || maxY + dy >= height) continue;
+      for (var dx = -window; dx <= window; dx += stride) {
+        if (minX + dx < 0 || maxX + dx >= width) continue;
+        if (dx.abs() < boxW && dy.abs() < boxH) continue;
+        final d2 = dx * dx + dy * dy;
+        final away = dy * width + dx;
+        var score = 0;
+        for (final p in ring) {
+          for (var c = 0; c < 3; c++) {
+            final d = rgba[4 * p + c] - rgba[4 * (p + away) + c];
+            score += d * d;
+          }
+          if (best != null && score > bestScore) break;
+        }
+        if (best == null ||
+            score < bestScore ||
+            (score == bestScore && d2 < bestD2)) {
+          best = Offset(dx / width, dy / height);
+          bestScore = score;
+          bestD2 = d2;
+        }
+      }
+    }
+    return best;
   }
 
   static bool Function(int x, int y) _insidePixels(
@@ -662,7 +883,7 @@ bool Function(double x, double y) _insideTestPx(
   }
 }
 
-/// A clone stroke's path and round brush in one unit: the weight at a point
+/// A clone or heal stroke's path and round brush in one unit: the weight at a point
 /// is [opacity], falling from [core] to nothing at [radius], at the path's
 /// nearest point, from 0 to 256. Each step is the Quark's
 /// (`photoretouchutil`'s `stroke.segmentWeight`), so the two agree.
@@ -684,7 +905,9 @@ class _Stroke {
     return best;
   }
 
-  int _segment(
+  /// The square of the distance from (px, py) to the segment a to b, with
+  /// the Quark's `segmentDistance2` steps.
+  static double distance2(
     double px,
     double py,
     double ax,
@@ -699,7 +922,18 @@ class _Stroke {
       t = math.min(math.max(((px - ax) * ex + (py - ay) * ey) / l2, 0.0), 1.0);
     }
     final qx = px - (ax + t * ex), qy = py - (ay + t * ey);
-    final d2 = qx * qx + qy * qy;
+    return qx * qx + qy * qy;
+  }
+
+  int _segment(
+    double px,
+    double py,
+    double ax,
+    double ay,
+    double bx,
+    double by,
+  ) {
+    final d2 = distance2(px, py, ax, ay, bx, by);
     if (d2 >= radius * radius) return 0;
     var alpha = 1.0;
     if (d2 > core * core) alpha = (radius - math.sqrt(d2)) / (radius - core);
