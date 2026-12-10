@@ -5,11 +5,12 @@
 //
 // Any signed-in user: reading remote access (GET /settings/remote-access), pairing a device for remote access (POST /settings/remote-access/devices), listing the
 // beta feature flags (GET /settings/features), and reading and replacing the caller's own settings (GET and PUT
-// /settings/me), which act only on the session's account.
+// /settings/me), which act only on the session's account, and reading the caller's photo map with the Quark's defaults
+// applied (GET /settings/photo-map).
 //
 // Admin-only: the routes that change appliance-wide settings, such as turning remote access on and off, account
 // requests (PUT /settings/access-requests), a feature flag (PUT /settings/features/:key), and the Quark's theme
-// color (PUT /settings/theme-color), and reading how each device's remote-access traffic travels (GET
+// color (PUT /settings/theme-color), the photo map's defaults (PUT /settings/photo-map), and reading how each device's remote-access traffic travels (GET
 // /settings/remote-access/paths).
 package v0_settings
 
