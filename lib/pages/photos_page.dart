@@ -457,14 +457,30 @@ class PhotosPageState extends State<PhotosPage>
   }
 
   /// Lists the account's tags again after they changed (#3567), drops a
-  /// removed tag from the filter, and lists a tag-filtered grid again, since
-  /// photos may have joined or left it.
+  /// removed tag from the filter, and reloads any tag-filtered grid or
+  /// tag-rule collection whose photos or counts may have moved (#4541).
   Future<void> _tagsChanged() async {
-    if (!_tags.hasLoaded) return;
-    await _tags.load();
-    if (!mounted) return;
-    if (!_syncFilterWithTags() && _controller.filter.tagIds.isNotEmpty) {
+    var relisted = false;
+    if (_tags.hasLoaded) {
+      await _tags.load();
+      if (!mounted) return;
+      if (_tags.error == null) relisted = _syncFilterWithTags();
+    }
+    if (!mounted || relisted) return;
+    await _refreshForTagChange();
+  }
+
+  /// Reloads what a tag change can alter (#3567, #4541): the grid and album
+  /// tree when narrowed by a tag or showing a tag-rule collection, else the
+  /// album tree alone when any collection uses a tag rule so sidebar counts
+  /// follow.
+  Future<void> _refreshForTagChange() async {
+    final showsTagRule =
+        _controller.selectedAlbum?.rules?.tags.isNotEmpty ?? false;
+    if (_controller.filter.tagIds.isNotEmpty || showsTagRule) {
       await manualRefresh();
+    } else if (_controller.hasTagRuleCollection) {
+      await _controller.loadAlbums();
     }
   }
 
@@ -494,17 +510,17 @@ class PhotosPageState extends State<PhotosPage>
     onChanged: _syncFilterWithTags,
   );
 
-  /// Tags the selected photos (#3567). A grid filtered by tag lists again
-  /// once the editor closes, since the selection may now belong in it.
+  /// Tags the selected photos (#3567). A grid filtered by tag or a tag-rule
+  /// collection lists again once the editor closes, since the selection may
+  /// now belong in it, and any other view reloads the album tree when a
+  /// collection uses a tag rule so sidebar counts follow (#4541).
   Future<void> _tagSelection() async {
     final changed = await PhotoTagSheet.show(
       context,
       controller: _tags,
       photos: _controller.selectedQuarkPhotos,
     );
-    if (changed && mounted && _controller.filter.tagIds.isNotEmpty) {
-      await manualRefresh();
-    }
+    if (changed && mounted) await _refreshForTagChange();
   }
 
   void _toggleSearch() {
@@ -1281,10 +1297,13 @@ class PhotosPageState extends State<PhotosPage>
   /// Makes a rule-based collection (#3570), from a preset or from rules,
   /// and shows it.
   Future<void> _createCollection() async {
+    final tags = await _collectionTags();
+    if (!mounted) return;
     final result = await CollectionDialog.show(
       context,
       pickFolder: _pickCollectionFolder,
       isNameTaken: (name) => _controller.albumNameTaken(name),
+      tags: tags,
     );
     if (result == null || !mounted) return;
     try {
@@ -1301,14 +1320,28 @@ class PhotosPageState extends State<PhotosPage>
     }
   }
 
+  /// The account's tags for a collection's tag rule (#4541), listed first
+  /// when nothing has listed them yet. A failed load offers none, and the
+  /// rules keep the tags they already name.
+  Future<List<PhotoTagItem>> _collectionTags() async {
+    if (!_tags.hasLoaded) await _tags.load();
+    return _tags.tagItems;
+  }
+
   /// Edits the rules of the collection [album], and lists the photos taken
   /// out of it to put back.
   Future<void> _editCollection(AlbumItem album) async {
     final rules = _controller.albumById(album.id)?.rules;
     if (rules == null) return;
+    final tags = await _collectionTags();
+    if (!mounted) return;
+    final initial = _tags.hasLoaded
+        ? rules.keepingTags(_tags.tags.map((tag) => tag.id))
+        : rules;
     final result = await CollectionDialog.show(
       context,
-      initial: rules,
+      initial: initial,
+      tags: tags,
       pickFolder: _pickCollectionFolder,
       loadExclusions: () => _controller.collectionExclusions(album.id),
       onRestore: (photo) =>

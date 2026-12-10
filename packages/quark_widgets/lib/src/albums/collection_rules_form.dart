@@ -3,20 +3,23 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../core/quark_segmented_choice.dart';
 import '../models/collection_rules_value.dart';
+import '../models/photo_tag_item.dart';
 import '../theme/quark_tokens.dart';
 import 'collection_rules_form/collection_day_button.dart';
 import 'collection_rules_form/collection_list_field.dart';
 
 /// The rules of a rule-based collection, as a form: whether a photo has to
 /// pass every rule or any one, a date range over the date taken or added,
-/// folders, folder names, favorites only, file types and file-name patterns.
-/// Every rule is plain: it reads the file's name, type, place and dates,
-/// never what the picture shows.
+/// folders, folder names, favorites only, the account's own tags, file types
+/// and file-name patterns. Every rule is plain: it reads the file's name,
+/// type, place, dates and the tags a person typed on it, never what the
+/// picture shows.
 ///
 /// It edits nothing itself. Every change comes back through [onChanged] as a
 /// new [CollectionRulesValue], and the caller hands the next one in. Adding a
 /// folder is the caller's too, through [onAddFolder], since choosing one
-/// means browsing the Quark. [error] is a sentence the caller composed, shown
+/// means browsing the Quark. [tags] are the account's own tags to choose
+/// from; a chosen id with no tag in [tags] stays in the value. [error] is a sentence the caller composed, shown
 /// at the bottom. It is only the form: the caller puts it in a dialog or a
 /// sheet, inside a scroll view.
 ///
@@ -25,6 +28,8 @@ import 'collection_rules_form/collection_list_field.dart';
 /// date choice, `collection_date_from` and `collection_date_to` on the range's
 /// buttons (each with `_clear`), `collection_folder_<index>` on each folder,
 /// `collection_add_folder`, `collection_folder_names`, `collection_favorites`,
+/// `collection_tags` on the tag chips, with `collection_tag_<id>` on each and
+/// `collection_tags_empty` on the line shown when there are none,
 /// `collection_file_types` and `collection_name_patterns`.
 ///
 /// ```dart
@@ -32,6 +37,7 @@ import 'collection_rules_form/collection_list_field.dart';
 ///   value: rules,
 ///   onChanged: (next) => setState(() => rules = next),
 ///   onAddFolder: pickFolder,
+///   tags: tags.tagItems,
 /// );
 /// ```
 class CollectionRulesForm extends StatelessWidget {
@@ -40,6 +46,7 @@ class CollectionRulesForm extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.onAddFolder,
+    this.tags = const [],
     this.error,
     super.key,
   });
@@ -54,6 +61,11 @@ class CollectionRulesForm extends StatelessWidget {
   /// back. Null leaves "Add folder" out.
   final VoidCallback? onAddFolder;
 
+  /// The account's tags a photo can be chosen by. Another account's tag
+  /// (one with an owner name) is left out, since only the account's own
+  /// count.
+  final List<PhotoTagItem> tags;
+
   /// The caller's sentence about the rules, or null.
   final String? error;
 
@@ -63,6 +75,10 @@ class CollectionRulesForm extends StatelessWidget {
     final gap = SizedBox(height: tokens.spacingMd);
     final heading = Theme.of(context).textTheme.titleSmall;
     final error = this.error;
+    final ownTags = [
+      for (final tag in tags)
+        if (tag.isOwn) tag,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -157,6 +173,40 @@ class CollectionRulesForm extends StatelessWidget {
           value: value.favoritesOnly,
           onChanged: (on) => onChanged(value.copyWith(favoritesOnly: on)),
         ),
+        gap,
+        Text('Tags', style: heading),
+        SizedBox(height: tokens.spacingSm),
+        if (ownTags.isEmpty)
+          Text(
+            'No tags yet. Select photos and choose Tag to add one.',
+            key: const ValueKey('collection_tags_empty'),
+            style: TextStyle(color: tokens.mutedForeground),
+          )
+        else
+          Wrap(
+            key: const ValueKey('collection_tags'),
+            spacing: tokens.spacingXs,
+            runSpacing: tokens.spacingXs,
+            children: [
+              for (final tag in ownTags)
+                FilterChip(
+                  key: ValueKey('collection_tag_${tag.id}'),
+                  avatar: const Icon(QuarkIcons.photo_tag, size: 16),
+                  label: Text(tag.name, overflow: TextOverflow.ellipsis),
+                  selected: value.tagIds.contains(tag.id),
+                  onSelected: (on) => onChanged(
+                    value.copyWith(
+                      tagIds: on
+                          ? [...value.tagIds, tag.id]
+                          : [
+                              for (final id in value.tagIds)
+                                if (id != tag.id) id,
+                            ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
         gap,
         CollectionListField(
           key: const ValueKey('collection_file_types'),

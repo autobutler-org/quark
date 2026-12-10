@@ -1,3 +1,5 @@
+// cspell:ignore phototagutil
+
 package collectionutil_test
 
 import (
@@ -17,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
+	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
@@ -37,9 +40,10 @@ func TestMatcher(t *testing.T) {
 	named := collectionutil.Photo{RelPath: "Pictures/Screenshot_20240301.png", Added: day("2024-03-01")}
 	holiday := collectionutil.Photo{
 		Serial: "USB1", RelPath: "trips/rome/a.jpg", Added: day("2025-01-10"), Taken: day("2024-07-04"), Favorite: true,
+		Tags: []int64{3, 7},
 	}
 	undated := collectionutil.Photo{RelPath: "trips/b.jpg", Added: day("2024-07-05")}
-	root := collectionutil.Photo{RelPath: "root.jpg", Added: day("2024-06-01")}
+	root := collectionutil.Photo{RelPath: "root.jpg", Added: day("2024-06-01"), Tags: []int64{7}}
 	photos := map[string]collectionutil.Photo{
 		"screenshot": screenshot, "named": named, "holiday": holiday, "undated": undated, "root": root,
 	}
@@ -81,6 +85,8 @@ func TestMatcher(t *testing.T) {
 		{"a pattern without a glob character is a substring",
 			collectionutil.Rules{NamePatterns: []string{"img_"}},
 			[]string{"screenshot"}},
+		{"any one of the tags", collectionutil.Rules{Tags: []int64{3, 9}}, []string{"holiday"}},
+		{"a tag on two photos", collectionutil.Rules{Tags: []int64{7}}, []string{"holiday", "root"}},
 		{"all rules have to match",
 			collectionutil.Rules{FileTypes: []string{"png"}, FolderNames: []string{"Screenshots"}},
 			[]string{"screenshot"}},
@@ -148,6 +154,8 @@ func TestValidate(t *testing.T) {
 		{"a file type that is a name", collectionutil.Rules{FileTypes: []string{"photo.png"}}, false},
 		{"a broken glob", collectionutil.Rules{NamePatterns: []string{"[a"}}, false},
 		{"a value too long", collectionutil.Rules{NamePatterns: []string{long}}, false},
+		{"a tag", collectionutil.Rules{Tags: []int64{4}}, true},
+		{"a tag id that is not one is dropped, leaving no rule", collectionutil.Rules{Tags: []int64{0, -2}}, false},
 	}
 	many := make([]string, collectionutil.MaxRuleValues+1)
 	for i := range many {
@@ -158,6 +166,15 @@ func TestValidate(t *testing.T) {
 		rules collectionutil.Rules
 		ok    bool
 	}{"more values than the cap", collectionutil.Rules{FileTypes: many}, false})
+	manyTags := make([]int64, collectionutil.MaxRuleValues+1)
+	for i := range manyTags {
+		manyTags[i] = int64(i + 1)
+	}
+	tests = append(tests, struct {
+		name  string
+		rules collectionutil.Rules
+		ok    bool
+	}{"more tags than the cap", collectionutil.Rules{Tags: manyTags}, false})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rules := tt.rules
@@ -373,6 +390,84 @@ func TestList_Favorites(t *testing.T) {
 	})
 	if err != nil || !slices.Equal(paths(got.Photos), []string{"b.jpg"}) {
 		t.Errorf("List = %v, %v; want b.jpg", paths(got.Photos), err)
+	}
+}
+
+// TestList_Tags reads the owner's own tags by id: a renamed tag still
+// matches, a deleted one matches nothing, and another account's tag on the
+// same photo, or its id in the rules, never counts.
+func TestList_Tags(t *testing.T) {
+	ctx := context.Background()
+	registry, q, database, owner := library(t, "a.jpg", "b.jpg", "c.jpg")
+	other, err := q.CreateUser(ctx, db.CreateUserParams{Username: "guest", PasswordHash: "h", RecoveryPhraseHash: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := func(userID int64, name string, relPaths ...string) db.PhotoTag {
+		t.Helper()
+		var photos []phototagutil.Photo
+		for _, p := range relPaths {
+			photos = append(photos, phototagutil.Photo{RelPath: p})
+		}
+		applied, err := phototagutil.ApplyTags(phototagutil.ApplyTagsParams{
+			Ctx: ctx, Database: database, UserID: userID, Access: fullAccess(t), Photos: photos, Add: []string{name},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return applied.Added[0]
+	}
+	garden := tag(owner, "Garden", "a.jpg")
+	mom := tag(owner, "Mom", "b.jpg")
+	theirs := tag(other.ID, "Garden", "c.jpg")
+
+	created, err := collectionutil.Create(collectionutil.CreateParams{
+		Ctx: ctx, Queries: q, UserID: owner, Name: "Family",
+		Rules: collectionutil.Rules{Tags: []int64{garden.ID, mom.ID, theirs.ID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := collectionutil.Decode(created.Album.Rules)
+	if err != nil || !slices.Equal(stored.Tags, []int64{garden.ID, mom.ID}) {
+		t.Fatalf("stored tags = %v, %v; want only the owner's %v", stored, err, []int64{garden.ID, mom.ID})
+	}
+	list := func() []string {
+		t.Helper()
+		album, err := q.GetAlbum(ctx, db.GetAlbumParams{ID: created.Album.ID, UserID: owner})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := collectionutil.List(collectionutil.ListParams{
+			Ctx: ctx, Queries: q, Registry: registry, Access: fullAccess(t), Album: album, Limit: 50,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return paths(got.Photos)
+	}
+	if got := list(); !slices.Equal(got, []string{"a.jpg", "b.jpg"}) {
+		t.Fatalf("members = %v, want a.jpg and b.jpg", got)
+	}
+	if _, err := phototagutil.RenameTag(phototagutil.RenameTagParams{
+		Ctx: ctx, Database: database, UserID: owner, ID: garden.ID, Name: "Yard",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := phototagutil.DeleteTag(phototagutil.DeleteTagParams{
+		Ctx: ctx, Database: database, UserID: owner, ID: mom.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); !slices.Equal(got, []string{"a.jpg"}) {
+		t.Errorf("after a rename and a delete, members = %v, want a.jpg", got)
+	}
+
+	_, err = collectionutil.SetRules(collectionutil.SetRulesParams{
+		Ctx: ctx, Queries: q, UserID: owner, AlbumID: created.Album.ID, Rules: collectionutil.Rules{Tags: []int64{theirs.ID}},
+	})
+	if !errors.Is(err, collectionutil.ErrInvalidRules) {
+		t.Errorf("rules naming only another account's tag = %v, want ErrInvalidRules", err)
 	}
 }
 

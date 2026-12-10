@@ -1,7 +1,8 @@
 import 'package:quark/models/photo_folders.dart';
 
 /// The rules of a rule-based collection (#3570), as `/api/v0/albums` sends
-/// and takes them: plain rules over a file's name, type, place and dates,
+/// and takes them: plain rules over a file's name, type, place, dates and
+/// the account's own tags,
 /// combined so a photo passes every rule set, or any one when [matchAny].
 class CollectionRules {
   /// Creates the rules.
@@ -13,6 +14,7 @@ class CollectionRules {
     this.favorites = false,
     this.fileTypes = const [],
     this.namePatterns = const [],
+    this.tags = const [],
   });
 
   /// Reads the rules as the Quark sends them.
@@ -23,6 +25,7 @@ class CollectionRules {
           if (v is String) v,
     ];
     final dates = json['dates'];
+    final tags = json['tags'];
     final folders = json['folders'];
     return CollectionRules(
       matchAny: json['match'] == 'any',
@@ -38,6 +41,11 @@ class CollectionRules {
       favorites: json['favorites'] == true,
       fileTypes: strings(json['fileTypes']),
       namePatterns: strings(json['namePatterns']),
+      tags: [
+        if (tags is List)
+          for (final id in tags)
+            if (id is num) id.toInt(),
+      ],
     );
   }
 
@@ -62,6 +70,30 @@ class CollectionRules {
   /// Text a file name contains, or a glob with `*`.
   final List<String> namePatterns;
 
+  /// Ids of the account's own tags (#4541); a photo carrying any one
+  /// matches. A renamed tag keeps its id, and a deleted one matches nothing.
+  final List<int> tags;
+
+  /// These rules keeping only the tag ids among [ids], for when a tag they
+  /// asked for has been deleted. Unchanged when every one is still there.
+  CollectionRules keepingTags(Iterable<int> ids) {
+    final kept = ids.toSet();
+    if (tags.every(kept.contains)) return this;
+    return CollectionRules(
+      matchAny: matchAny,
+      dates: dates,
+      folders: folders,
+      folderNames: folderNames,
+      favorites: favorites,
+      fileTypes: fileTypes,
+      namePatterns: namePatterns,
+      tags: [
+        for (final id in tags)
+          if (kept.contains(id)) id,
+      ],
+    );
+  }
+
   /// The rules as the Quark takes them.
   Map<String, dynamic> toJson() => {
     if (matchAny) 'match': 'any',
@@ -71,6 +103,7 @@ class CollectionRules {
     if (favorites) 'favorites': true,
     if (fileTypes.isNotEmpty) 'fileTypes': fileTypes,
     if (namePatterns.isNotEmpty) 'namePatterns': namePatterns,
+    if (tags.isNotEmpty) 'tags': tags,
   };
 }
 

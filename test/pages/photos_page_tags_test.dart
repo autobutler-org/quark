@@ -8,6 +8,7 @@ import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photo_tags_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
+import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_filter.dart';
@@ -17,6 +18,7 @@ import 'package:quark/pages/photos_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/demo_photos_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/photos/collection_dialog.dart';
 import 'package:quark/widgets/photos/photo_tag_sheet.dart';
 import 'package:quark/widgets/photos/photo_tags_manage_sheet.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -453,11 +455,188 @@ void main() {
     expect(key('photo_filter_tag:1'), findsNothing);
     expect(tile('school.jpg'), findsOneWidget);
   });
+
+  testWidgets(
+    'editing a collection strips deleted tag ids once tags have loaded (#4541)',
+    (tester) async {
+      final library = _Library(
+        tagCollectionRules: const CollectionRules(tags: [99]),
+      );
+      await pumpPhotos(tester, library, wideViewport);
+
+      await tester.tap(key('album_menu_8'));
+      await settle(tester);
+      await tester.tap(key('album_action_edit_rules'));
+      await settle(tester);
+
+      expect(find.byType(CollectionDialog), findsOneWidget);
+      await tester.tap(key('collection_save'));
+      await settle(tester);
+
+      expect(find.byType(CollectionDialog), findsOneWidget);
+      expect(find.text(Errors.collectionNeedsRule), findsOneWidget);
+      expect(library.savedRules, isEmpty);
+
+      await tester.ensureVisible(key('collection_tag_1'));
+      await tester.tap(key('collection_tag_1'));
+      await settle(tester);
+      await tester.tap(key('collection_save'));
+      await settle(tester);
+
+      expect(find.byType(CollectionDialog), findsNothing);
+      expect(library.savedRules.single.$1, 8);
+      expect(library.savedRules.single.$2.tags, [1]);
+    },
+  );
+
+  testWidgets(
+    'editing a collection keeps existing tag ids when tag loading fails (#4541)',
+    (tester) async {
+      final library = _Library(
+        tagCollectionRules: const CollectionRules(tags: [1]),
+        listTagsError: const ApiException(500, 'tags unavailable'),
+      );
+      await pumpPhotos(tester, library, wideViewport);
+
+      await tester.tap(key('album_menu_8'));
+      await settle(tester);
+      await tester.tap(key('album_action_edit_rules'));
+      await settle(tester);
+
+      expect(find.byType(CollectionDialog), findsOneWidget);
+      await tester.tap(key('collection_save'));
+      await settle(tester);
+
+      expect(find.byType(CollectionDialog), findsNothing);
+      expect(library.savedRules.single.$1, 8);
+      expect(library.savedRules.single.$2.tags, [1]);
+    },
+  );
+
+  testWidgets(
+    'photo_tags_changed refreshes an open tag-rule collection even before '
+    'tags are loaded (#4541)',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final events = ReconnectingEvents();
+      await events.start();
+      addTearDown(events.stop);
+
+      final library = _Library(
+        tagCollectionRules: const CollectionRules(tags: [1]),
+      );
+      await pumpPhotos(
+        tester,
+        library,
+        wideViewport,
+        location: '${AppRoutes.photos}?${AppRoutes.photosAlbumParam}=8',
+      );
+      expect(tile('beach.jpg'), findsOneWidget);
+      expect(tile('beach2.jpg'), findsOneWidget);
+      expect(tile('school.jpg'), findsNothing);
+
+      // Wait out the AutoRefreshMixin 1s debounce (uses wall clock).
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+      );
+
+      library.onPhoto['camera/school.jpg']!.add(1);
+      events.send('{"kind":"photo_tags_changed"}');
+      await settle(tester);
+
+      expect(tile('school.jpg'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'removing a tag from a photo inside a tag-rule collection refreshes the '
+    'collection (#4541)',
+    (tester) async {
+      final library = _Library(
+        tagCollectionRules: const CollectionRules(tags: [1]),
+      );
+      await pumpPhotos(
+        tester,
+        library,
+        wideViewport,
+        location: '${AppRoutes.photos}?${AppRoutes.photosAlbumParam}=8',
+      );
+      expect(tile('beach.jpg'), findsOneWidget);
+      expect(tile('beach2.jpg'), findsOneWidget);
+
+      // Wait out the AutoRefreshMixin 1s debounce (uses wall clock).
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+      );
+
+      await tester.tap(key('photos_select'));
+      await settle(tester);
+      await tester.tap(tile('beach.jpg'));
+      await settle(tester);
+      await tapSelectionAction(tester, 'photo_selection_tag');
+
+      await tester.tap(key('photo_tag_chip_remove_1'));
+      await settle(tester);
+      await closeSheet(tester);
+
+      expect(tile('beach.jpg'), findsNothing);
+      expect(tile('beach2.jpg'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'tagging outside a tag-rule collection refreshes sidebar counts (#4541)',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final events = ReconnectingEvents();
+      await events.start();
+      addTearDown(events.stop);
+
+      final library = _Library(
+        tagCollectionRules: const CollectionRules(tags: [1]),
+      );
+      await pumpPhotos(tester, library, wideViewport);
+
+      expect(
+        find.descendant(of: key('album_tile_8'), matching: find.text('2')),
+        findsOneWidget,
+      );
+
+      await tester.tap(key('photos_select'));
+      await settle(tester);
+      await tester.tap(tile('school.jpg'));
+      await settle(tester);
+      await tapSelectionAction(tester, 'photo_selection_tag');
+      await tester.enterText(key('photo_tag_editor_field'), 'bea');
+      await settle(tester);
+      await tester.tap(key('photo_tag_suggestion_1'));
+      await settle(tester);
+      await closeSheet(tester);
+
+      expect(
+        find.descendant(of: key('album_tile_8'), matching: find.text('3')),
+        findsOneWidget,
+      );
+
+      library.onPhoto['camera/school.jpg']!.remove(1);
+      events.send('{"kind":"photo_tags_changed"}');
+      await settle(tester);
+
+      expect(
+        find.descendant(of: key('album_tile_8'), matching: find.text('2')),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 /// A Quark with three photos, two tags and one favorite, which tags and
 /// filters the way the real one does.
 class _Library {
+  _Library({this.tagCollectionRules, this.listTagsError});
+
+  CollectionRules? tagCollectionRules;
+  Object? listTagsError;
   final names = const ['beach.jpg', 'beach2.jpg', 'school.jpg'];
   final favorites = {'camera/beach.jpg'};
   final tags = <int, String>{1: 'beach', 2: 'school'};
@@ -478,6 +657,7 @@ class _Library {
   applied = [];
   final List<(int, String)> renamed = [];
   final List<int> deleted = [];
+  final List<(int, CollectionRules)> savedRules = [];
   Object? renameError;
   Object? deleteError;
   bool unreachable = false;
@@ -526,7 +706,29 @@ class _Library {
         updatedAt: DateTime(2024),
         itemCount: names.length,
       ),
+      if (tagCollectionRules case final rules?)
+        PhotoAlbum(
+          id: 8,
+          name: 'Beach picks',
+          rules: rules,
+          createdAt: DateTime(2024),
+          updatedAt: DateTime(2024),
+          itemCount: _matchingCollection(rules, PhotoFilter.none).length,
+        ),
     ],
+    setCollectionRules: (id, rules) async {
+      savedRules.add((id, rules));
+      if (id == 8) tagCollectionRules = rules;
+      return PhotoAlbum(
+        id: id,
+        name: 'Beach picks',
+        rules: rules,
+        createdAt: DateTime(2024),
+        updatedAt: DateTime(2024),
+        itemCount: _matchingCollection(rules, PhotoFilter.none).length,
+      );
+    },
+    listCollectionExclusions: (_) async => const [],
     listAlbumItems:
         (
           albumId, {
@@ -535,8 +737,11 @@ class _Library {
           PhotoFilter filter = PhotoFilter.none,
         }) async {
           albumFilters.add(filter);
+          final matched = albumId == 8 && tagCollectionRules != null
+              ? _matchingCollection(tagCollectionRules!, filter)
+              : _matching(filter);
           return [
-            for (final (i, name) in _matching(filter).indexed)
+            for (final (i, name) in matched.indexed)
               PhotoAlbumItem(
                 id: i,
                 albumId: albumId,
@@ -566,13 +771,28 @@ class _Library {
     ];
   }
 
+  /// The names matching a tag-rule collection and [filter].
+  List<String> _matchingCollection(CollectionRules rules, PhotoFilter filter) =>
+      [
+        for (final name in _matching(filter))
+          if (rules.tags.isEmpty ||
+              rules.tags.any(
+                (id) => onPhoto['camera/$name']?.contains(id) ?? false,
+              ))
+            name,
+      ];
+
   int _count(int id) => onPhoto.values.where((ids) => ids.contains(id)).length;
 
   PhotoTagsController tagsController() => PhotoTagsController(
-    listTags: () async => [
-      for (final MapEntry(:key, :value) in tags.entries)
-        PhotoTag(id: key, name: value, count: _count(key)),
-    ],
+    listTags: () async {
+      final error = listTagsError;
+      if (error != null) throw error;
+      return [
+        for (final MapEntry(:key, :value) in tags.entries)
+          PhotoTag(id: key, name: value, count: _count(key)),
+      ];
+    },
     applyTags: (photos, {add = const [], remove = const []}) async {
       applied.add((
         paths: [for (final photo in photos) photo.relPath],

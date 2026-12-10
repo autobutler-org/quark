@@ -32,7 +32,7 @@ class CollectionDialogResult {
 /// for one being edited.
 ///
 /// App-coupled: the caller supplies [pickFolder], which browses the Quark,
-/// and, for an existing collection, [loadExclusions] and [onRestore]. It pops
+/// [tags], the account's own tags for the tag rule, and, for an existing collection, [loadExclusions] and [onRestore]. It pops
 /// with a [CollectionDialogResult], or null when canceled.
 ///
 /// Keys: `collection_preset_screenshots` and `collection_preset_documents`
@@ -46,6 +46,7 @@ class CollectionDialog extends StatefulWidget {
     this.loadExclusions,
     this.onRestore,
     this.isNameTaken,
+    this.tags = const [],
     super.key,
   });
 
@@ -57,6 +58,7 @@ class CollectionDialog extends StatefulWidget {
     Future<List<CollectionExclusion>> Function()? loadExclusions,
     Future<void> Function(CollectionExclusion photo)? onRestore,
     bool Function(String name)? isNameTaken,
+    List<PhotoTagItem> tags = const [],
   }) => showDialog<CollectionDialogResult>(
     context: context,
     builder: (_) => CollectionDialog(
@@ -65,6 +67,7 @@ class CollectionDialog extends StatefulWidget {
       loadExclusions: loadExclusions,
       onRestore: onRestore,
       isNameTaken: isNameTaken,
+      tags: tags,
     ),
   );
 
@@ -82,6 +85,9 @@ class CollectionDialog extends StatefulWidget {
 
   /// Whether another album at the top already has the trimmed name.
   final bool Function(String name)? isNameTaken;
+
+  /// The account's own tags, offered by the form's tag rule (#4541).
+  final List<PhotoTagItem> tags;
 
   @override
   State<CollectionDialog> createState() => _CollectionDialogState();
@@ -236,6 +242,7 @@ class _CollectionDialogState extends State<CollectionDialog> {
                 _error = null;
               }),
               onAddFolder: widget.pickFolder == null ? null : _addFolder,
+              tags: widget.tags,
             ),
             if (widget.loadExclusions != null) ...[
               SizedBox(height: tokens.spacingMd),

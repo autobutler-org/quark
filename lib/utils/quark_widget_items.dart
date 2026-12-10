@@ -64,6 +64,7 @@ extension CollectionRulesToValue on CollectionRules {
     favoritesOnly: favorites,
     fileTypes: fileTypes,
     namePatterns: namePatterns,
+    tagIds: [for (final id in tags) '$id'],
   );
 }
 
@@ -86,6 +87,7 @@ extension CollectionValueToRules on CollectionRulesValue {
     favorites: favoritesOnly,
     fileTypes: fileTypes,
     namePatterns: namePatterns,
+    tags: [for (final id in tagIds) ?int.tryParse(id)],
   );
 }
 
