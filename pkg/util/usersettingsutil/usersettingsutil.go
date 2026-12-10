@@ -78,7 +78,34 @@ type Settings struct {
 	// folder in. A folder moved or renamed in Files keeps its rule
 	// (photoutil.MoveFolderRules).
 	PhotoFolders *photoutil.FolderFilter `json:"photoFolders,omitempty"`
+	// PhotoMapEnabled is whether Photos shows this account's photos on a map
+	// (#4277). Nil means this account never chose, and it follows the
+	// Quark's default.
+	PhotoMapEnabled *bool `json:"photoMapEnabled,omitempty"`
+	// PhotoMapTiles is where the photo map draws its tiles from, one of
+	// PhotoMapTileSources. Nil means this account never chose: the Quark's own.
+	PhotoMapTiles *string `json:"photoMapTiles,omitempty"`
+	// PhotoMapCustomTileURL is the {z}/{x}/{y} URL template of the account's
+	// own tile server, used when PhotoMapTiles is PhotoMapTilesCustom. Nil
+	// means this account never gave one.
+	PhotoMapCustomTileURL *string `json:"photoMapCustomTileUrl,omitempty"`
 }
+
+// The values PhotoMapTiles accepts.
+const (
+	// PhotoMapTilesQuark is the Quark's own offline tile pack.
+	PhotoMapTilesQuark = "quark"
+	// PhotoMapTilesOpenStreetMap is OpenStreetMap's public tile servers.
+	PhotoMapTilesOpenStreetMap = "openStreetMap"
+	// PhotoMapTilesCustom is the tile server PhotoMapCustomTileURL names.
+	PhotoMapTilesCustom = "custom"
+)
+
+// PhotoMapTileSources is every value PhotoMapTiles accepts.
+var PhotoMapTileSources = []string{PhotoMapTilesQuark, PhotoMapTilesOpenStreetMap, PhotoMapTilesCustom}
+
+// MaxPhotoMapCustomTileURLBytes is the longest PhotoMapCustomTileURL accepts.
+const MaxPhotoMapCustomTileURLBytes = 2048
 
 // RemovesDownloadLocation is RemoveDownloadLocation with its default applied:
 // on unless the account turned it off.
@@ -105,7 +132,9 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // Validate reports settings with a value its field rejects as ErrInvalid: a
 // malformed theme color, a notification type that is unknown or listed
 // twice, a theme mode not in ThemeModes, a photo download format not in
-// PhotoDownloadFormats, a refresh interval outside 0 through
+// PhotoDownloadFormats, a photo map tile source not in PhotoMapTileSources, a
+// custom tile URL that is not an http or https {z}/{x}/{y} template of at
+// most MaxPhotoMapCustomTileURLBytes, a refresh interval outside 0 through
 // MaxRefreshIntervalSeconds, or photo folders
 // photoutil.FolderFilter.Validate refuses.
 func (s Settings) Validate() error {
@@ -117,6 +146,12 @@ func (s Settings) Validate() error {
 	}
 	if s.ThemeMode != nil && !slices.Contains(ThemeModes, *s.ThemeMode) {
 		return fmt.Errorf("%w: unknown theme mode %q", ErrInvalid, *s.ThemeMode)
+	}
+	if s.PhotoMapTiles != nil && !slices.Contains(PhotoMapTileSources, *s.PhotoMapTiles) {
+		return fmt.Errorf("%w: unknown photo map tile source %q", ErrInvalid, *s.PhotoMapTiles)
+	}
+	if err := validateTileURL(s.PhotoMapCustomTileURL); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if s.PhotoDownloadFormat != nil && !slices.Contains(PhotoDownloadFormats, *s.PhotoDownloadFormat) {
 		return fmt.Errorf("%w: unknown photo download format %q", ErrInvalid, *s.PhotoDownloadFormat)

@@ -64,6 +64,39 @@ type Settings struct {
 	// /auth/salt answers with for an account that has none stored (#2430).
 	// AuthSaltSecret makes it on first use and nothing clears it.
 	AuthSaltSecret string `json:"authSaltSecret,omitempty"`
+	// PhotoMapDefaults is what an admin decided about the photo map for the
+	// whole Quark (#4277). Nil means both enabled and OpenStreetMap allowed.
+	PhotoMapDefaults *PhotoMapDefaults `json:"photoMapDefaults,omitempty"`
+}
+
+// PhotoMapDefaults is what an admin decided about the photo map for the whole
+// Quark (#4277).
+type PhotoMapDefaults struct {
+	// Enabled is whether an account that never chose shows the map.
+	Enabled bool `json:"enabled"`
+	// OpenStreetMapAllowed is whether OpenStreetMap's public tile servers may
+	// be offered at all.
+	OpenStreetMapAllowed bool `json:"openStreetMapAllowed"`
+}
+
+// GetPhotoMapDefaults returns the photo map's admin defaults. Unset values
+// are on. Settings that cannot be read turn both off, so a broken database
+// sends no request to a third party.
+func GetPhotoMapDefaults() PhotoMapDefaults {
+	s, err := Load()
+	if err != nil {
+		return PhotoMapDefaults{}
+	}
+	if s.PhotoMapDefaults == nil {
+		return PhotoMapDefaults{Enabled: true, OpenStreetMapAllowed: true}
+	}
+	return *s.PhotoMapDefaults
+}
+
+// SetPhotoMapDefaults persists the photo map's admin defaults atomically in
+// one settings row.
+func SetPhotoMapDefaults(defaults PhotoMapDefaults) error {
+	return set("photoMapDefaults", defaults)
 }
 
 // ErrInvalidThemeColor reports a theme color that is neither empty, a preset name,

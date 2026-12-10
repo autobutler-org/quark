@@ -65,6 +65,7 @@ func (r *router) Routes() []*serverutil.Route {
 		getPublicSettingsRoute,
 		getMySettingsRoute,
 		updateMySettingsRoute,
+		getPhotoMapRoute,
 	}
 }
 
@@ -80,6 +81,7 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		updateAccessRequestsRoute,
 		updateFeatureRoute,
 		updateThemeColorRoute,
+		updatePhotoMapDefaultsRoute,
 	}
 }
 
@@ -99,4 +101,11 @@ type featureSetting struct {
 // out is refused rather than read as clearing it.
 type themeColorSetting struct {
 	ThemeColor *string `json:"themeColor" binding:"required"`
+}
+
+// photoMapDefaultsSetting is the photo map's admin defaults. Pointers, so a
+// body that leaves one out is refused rather than read as off.
+type photoMapDefaultsSetting struct {
+	Enabled              *bool `json:"enabled" binding:"required"`
+	OpenStreetMapAllowed *bool `json:"openStreetMapAllowed" binding:"required"`
 }
