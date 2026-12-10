@@ -31,6 +31,10 @@ class MobileBody extends StatelessWidget {
   final bool loading;
   final void Function(AlbumRef album) onAlbumTap;
 
+  /// The photo's tags (#3567), placed after its albums; null for a photo
+  /// with no Quark path, which cannot carry any.
+  final Widget? tags;
+
   const MobileBody({
     super.key,
     required this.photoArea,
@@ -41,6 +45,7 @@ class MobileBody extends StatelessWidget {
     required this.metadata,
     required this.loading,
     required this.onAlbumTap,
+    this.tags,
   });
 
   @override
@@ -63,6 +68,7 @@ class MobileBody extends StatelessWidget {
               metadata: metadata,
               loading: loading,
               onAlbumTap: onAlbumTap,
+              tags: tags,
               onHandleDrag: _dragBy,
               onHandleDragEnd: _settle,
             ),

@@ -61,6 +61,39 @@ class PhotoFilter {
     ],
   );
 
+  /// The id `PhotoFilterBar` carries for the favorites filter.
+  static const favoritesItemId = 'favorites';
+
+  /// The id `PhotoFilterBar` carries for the filter by tag [id].
+  static String tagItemId(int id) => 'tag:$id';
+
+  /// This filter without the one `PhotoFilterBar` names [itemId]: the
+  /// favorites filter, or one tag. Unchanged for an id it does not know.
+  PhotoFilter withoutItem(String itemId) {
+    if (itemId == favoritesItemId) return copyWith(favorites: false);
+    final tag = itemId.startsWith('tag:')
+        ? int.tryParse(itemId.substring(4))
+        : null;
+    return tag == null ? this : withoutTag(tag);
+  }
+
+  /// This filter with neither favorites nor tags, keeping the search.
+  PhotoFilter get withoutNarrowing => PhotoFilter(q: q);
+
+  /// This filter asking only for the tags among [ids], for when a tag it
+  /// asked for has been removed. Unchanged when every one is still there.
+  PhotoFilter keepingTags(Iterable<int> ids) {
+    final kept = ids.toSet();
+    return tagIds.every(kept.contains)
+        ? this
+        : copyWith(
+            tagIds: [
+              for (final id in tagIds)
+                if (kept.contains(id)) id,
+            ],
+          );
+  }
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

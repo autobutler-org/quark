@@ -27,6 +27,8 @@ import '../theme/quark_tokens.dart';
 /// tooltip that says why. Slideshow stays on, because a phone photo plays
 /// from the phone. Every action is disabled at a count of zero.
 ///
+/// Tag… (#3567) opens the caller's tag editor for the selection.
+///
 /// Make a collage and Make an animated GIF (#4190) are passed only while
 /// the selection holds a number of photos each can take.
 ///
@@ -36,6 +38,7 @@ import '../theme/quark_tokens.dart';
 /// Key prefixes: `photo_selection_add_to_album`, `photo_selection_slideshow`,
 /// `photo_selection_favorite`, `photo_selection_download`,
 /// `photo_selection_save_to_phone`, `photo_selection_export`,
+/// `photo_selection_tag`,
 /// `photo_selection_share`, `photo_selection_copy`,
 /// `photo_selection_collage`, `photo_selection_animation`,
 /// `photo_selection_archive`, `photo_selection_private`,
@@ -62,6 +65,7 @@ class PhotoSelectionBar extends StatelessWidget {
     this.onDownload,
     this.onSaveToPhone,
     this.onExport,
+    this.onTag,
     this.onShare,
     this.onCopy,
     this.onCollage,
@@ -111,6 +115,10 @@ class PhotoSelectionBar extends StatelessWidget {
   /// Exports the selection as new files of a chosen size, format and
   /// metadata (#4209). Null leaves the action out.
   final VoidCallback? onExport;
+
+  /// Opens the tag editor for the selection (#3567). Null leaves the action
+  /// out.
+  final VoidCallback? onTag;
 
   /// Opens the share sheet for the selection. Null leaves the action out.
   final VoidCallback? onShare;
@@ -206,6 +214,13 @@ class PhotoSelectionBar extends StatelessWidget {
               icon: QuarkIcons.photo_size_select_large_outlined,
               label: 'Export…',
               onPressed: onExport,
+            ),
+          if (onTag case final onTag?)
+            (
+              key: 'photo_selection_tag',
+              icon: QuarkIcons.photo_tag,
+              label: 'Tag…',
+              onPressed: onTag,
             ),
           if (onShare case final onShare?)
             (

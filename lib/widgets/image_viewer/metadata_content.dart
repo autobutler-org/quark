@@ -14,6 +14,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// A photo with a GPS position gets an "Open in Maps" row
 /// (`photo_info_open_in_maps`) under its coordinates.
 ///
+/// [tags], when given, is the photo's Tags section (#3567), last.
+///
 /// File Info always shows. Without [PhotoMetadata] it falls back to [name]
 /// and, when the caller knows it, the file's size, so a photo with no
 /// metadata never opens on an empty sheet (#4235).
@@ -27,6 +29,7 @@ class MetadataContent {
     required PhotoMetadata? metadata,
     required bool loading,
     required void Function(AlbumRef) onAlbumTap,
+    Widget? tags,
   }) {
     if (loading) {
       return const [
@@ -178,6 +181,8 @@ class MetadataContent {
         ),
       );
     }
+
+    if (tags != null) sections.add(tags);
 
     return sections;
   }

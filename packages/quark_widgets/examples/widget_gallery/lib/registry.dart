@@ -2159,6 +2159,7 @@ final List<GalleryEntry> registry = [
           onDownload: () => log('PhotoSelectionBar.onDownload'),
           onSaveToPhone: () => log('PhotoSelectionBar.onSaveToPhone'),
           onExport: () => log('PhotoSelectionBar.onExport'),
+          onTag: () => log('PhotoSelectionBar.onTag'),
           onSlideshow: () => log('PhotoSelectionBar.onSlideshow'),
           onCopy: () => log('PhotoSelectionBar.onCopy'),
           onCollage: () => log('PhotoSelectionBar.onCollage'),
@@ -3506,6 +3507,23 @@ final List<GalleryEntry> registry = [
         suggestions: _galleryPhotoTags,
         onAdd: (name) => log('PhotoTagEditor.onAdd($name)'),
         onRemove: (tag) => log('PhotoTagEditor.onRemove(${tag.id})'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoFilterPicker',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      width: 320,
+      child: PhotoFilterPicker(
+        favorites: true,
+        tags: _galleryPhotoTags,
+        selectedTagIds: {_galleryPhotoTags.first.id},
+        onFavoritesChanged: (on) =>
+            log('PhotoFilterPicker.onFavoritesChanged($on)'),
+        onTagToggled: (tag, on) =>
+            log('PhotoFilterPicker.onTagToggled(${tag.id}, $on)'),
+        onManageTags: () => log('PhotoFilterPicker.onManageTags'),
       ),
     ),
   ),

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/utils/kept_albums_text.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
+import 'package:quark/controllers/photo_tags_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/recently_deleted_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
@@ -60,10 +61,13 @@ import 'package:quark/widgets/photos/album_picker_sheet.dart';
 import 'package:quark/widgets/photos/delete_album_dialog.dart';
 import 'package:quark/widgets/photos/keep_album_dialog.dart';
 import 'package:quark/widgets/photos/phone_backup_status_line.dart';
+import 'package:quark/widgets/photos/photo_filter_sheet.dart';
 import 'package:quark/widgets/photos/photo_folders_note.dart';
 import 'package:quark/widgets/photos/photo_library_nav.dart';
 import 'package:quark/widgets/photos/photo_library_sheet.dart';
 import 'package:quark/widgets/photos/photo_sort_button.dart';
+import 'package:quark/widgets/photos/photo_tag_sheet.dart';
+import 'package:quark/widgets/photos/photo_tags_manage_sheet.dart';
 import 'package:quark/widgets/photos/photo_thumbnail.dart';
 import 'package:quark/widgets/photos/photos_bar_bottom.dart';
 import 'package:quark/widgets/photos/photos_empty_state.dart';
@@ -75,8 +79,10 @@ import 'package:quark/widgets/upload_drop_zone.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Photos page: the photo library as a grid, filtered by album and by a
-/// search for a file name, with upload. Recently added and Recently deleted
+/// The Photos page: the photo library as a grid, filtered by album, by a
+/// search for a file name, and by the account's favorites and tags (#3567),
+/// with upload. A selection is tagged from the selection bar, and the tags
+/// are renamed and removed from the filter's "Manage tags". Recently added and Recently deleted
 /// sit in the sidebar under the system albums (#4180); the second is the
 /// trash's photos, each to restore or delete for good.
 class PhotosPage extends StatefulWidget {
@@ -84,6 +90,7 @@ class PhotosPage extends StatefulWidget {
     this.album,
     this.controller,
     this.recentlyDeleted,
+    this.photoTags,
     this.playVideo = ImageViewerPage.pushVideoPlayer,
     super.key,
   });
@@ -102,6 +109,11 @@ class PhotosPage extends StatefulWidget {
   /// test. The page disposes it either way.
   @visibleForTesting
   final RecentlyDeletedController? recentlyDeleted;
+
+  /// A tags controller to show instead of the page's own, for a test. The
+  /// page disposes it either way.
+  @visibleForTesting
+  final PhotoTagsController? photoTags;
 
   /// The `?album=` query naming the album the grid shows — a name path or an
   /// id, see `resolveAlbumLink` — or null for All photos. Albums open in
@@ -128,8 +140,20 @@ class PhotosPageState extends State<PhotosPage>
   late final RecentlyDeletedController _deleted =
       widget.recentlyDeleted ?? RecentlyDeletedController();
 
-  /// Both controllers, which the page rebuilds for.
-  late final Listenable _listenable = Listenable.merge([_controller, _deleted]);
+  /// The account's tags (#3567), for the filter, the filter bar's names and
+  /// tagging the selection. Listed the first time one of those needs them,
+  /// and again on `photo_tags_changed` once they have been. Demo mode keeps
+  /// sample tags on the device.
+  late final PhotoTagsController _tags =
+      widget.photoTags ??
+      (_demo ? PhotoTagsController.demo() : PhotoTagsController());
+
+  /// Every controller the page rebuilds for.
+  late final Listenable _listenable = Listenable.merge([
+    _controller,
+    _deleted,
+    _tags,
+  ]);
 
   /// Guards [_openPhoto], so a second tap while the bytes are still
   /// downloading cannot push a second viewer.
@@ -207,6 +231,8 @@ class PhotosPageState extends State<PhotosPage>
         if (evt.kind == 'trash_changed' && !_controller.isActingOnSelection) {
           unawaited(_deleted.refresh());
         }
+        // Another of this account's sessions, or this one, changed its tags.
+        if (evt.kind == 'photo_tags_changed') unawaited(_tagsChanged());
       });
     }
     _scrollController.addListener(_onScroll);
@@ -312,6 +338,7 @@ class PhotosPageState extends State<PhotosPage>
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     _deleted.dispose();
+    _tags.dispose();
     super.dispose();
   }
 
@@ -419,7 +446,64 @@ class PhotosPageState extends State<PhotosPage>
 
   @override
   Future<void> refresh() async {
-    await Future.wait([_controller.refresh(), if (!_demo) _deleted.refresh()]);
+    final reloadTags = _tags.hasLoaded;
+    await Future.wait([
+      _controller.refresh(),
+      if (!_demo) _deleted.refresh(),
+      if (reloadTags) _tags.load(),
+    ]);
+    if (reloadTags && _tags.error == null) _syncFilterWithTags();
+  }
+
+  /// Lists the account's tags again after they changed (#3567), drops a
+  /// removed tag from the filter, and lists a tag-filtered grid again, since
+  /// photos may have joined or left it.
+  Future<void> _tagsChanged() async {
+    if (!_tags.hasLoaded) return;
+    await _tags.load();
+    if (!mounted) return;
+    if (!_syncFilterWithTags() && _controller.filter.tagIds.isNotEmpty) {
+      await manualRefresh();
+    }
+  }
+
+  /// Drops from the filter any tag the account no longer has. Returns
+  /// whether that changed the filter, which lists the grid again.
+  bool _syncFilterWithTags() {
+    if (!mounted) return false;
+    final filter = _controller.filter;
+    final kept = filter.keepingTags(_tags.tags.map((tag) => tag.id));
+    if (kept == filter) return false;
+    unawaited(_controller.setFilter(kept));
+    return true;
+  }
+
+  /// Opens the filter: favorites and the account's tags (#3567).
+  void _openFilter() => PhotoFilterSheet.show(
+    context,
+    photos: _controller,
+    tags: _tags,
+    onManageTags: _manageTags,
+  );
+
+  /// Opens the account's tag list, to rename or remove a tag.
+  void _manageTags() => PhotoTagsManageSheet.show(
+    context,
+    controller: _tags,
+    onChanged: _syncFilterWithTags,
+  );
+
+  /// Tags the selected photos (#3567). A grid filtered by tag lists again
+  /// once the editor closes, since the selection may now belong in it.
+  Future<void> _tagSelection() async {
+    final changed = await PhotoTagSheet.show(
+      context,
+      controller: _tags,
+      photos: _controller.selectedQuarkPhotos,
+    );
+    if (changed && mounted && _controller.filter.tagIds.isNotEmpty) {
+      await manualRefresh();
+    }
   }
 
   void _toggleSearch() {
@@ -1473,6 +1557,18 @@ class PhotosPageState extends State<PhotosPage>
             final album = c.selectedAlbum;
             final albumError = c.albumError;
             final searchError = c.searchError;
+            // Favorites and tags narrow the grid (#3567); the file name
+            // search has its own strip.
+            final filter = c.filter;
+            final narrowed = filter.favorites || filter.tagIds.isNotEmpty;
+            final filterItems = filter.items(_tags.tags);
+            final filterButton = QuarkBarIconButton(
+              key: const ValueKey('photos_filter'),
+              icon: QuarkIcons.filter,
+              tooltip: 'Filter',
+              selected: narrowed,
+              onPressed: _openFilter,
+            );
             final showingFavorites = album == null
                 ? smart == null && c.selectedCategory == PhotoCategory.favorites
                 : album.isFavorites;
@@ -1575,7 +1671,7 @@ class PhotosPageState extends State<PhotosPage>
                 : null;
             // A phone's bar holds two: Search and Select. Upload is the
             // + button and Sort joins the second row (#4150), with an album's
-            // Select beside it.
+            // Select beside it, and Filter goes in its Tools menu (#3567).
             final actions = showingDeleted
                 ? const <Widget>[]
                 : phone
@@ -1586,6 +1682,7 @@ class PhotosPageState extends State<PhotosPage>
                     ?slideshow,
                     ?albumSelect,
                     ?selectOrAdd,
+                    filterButton,
                     sort,
                   ];
             final timeline = c.timeline;
@@ -1596,7 +1693,13 @@ class PhotosPageState extends State<PhotosPage>
                   path: c.thumbnailSource(photo.id)?.path,
                   serial: c.thumbnailSource(photo.id)?.serial,
                 );
-            final emptyState = c.searchQuery.isNotEmpty
+            final emptyState = narrowed && !c.quarkUnreachable
+                ? const EmptyStateWidget(
+                    icon: QuarkIcons.filter,
+                    headline: 'No photos match these filters',
+                    subtext: 'Clear a filter to see more of your photos.',
+                  )
+                : c.searchQuery.isNotEmpty
                 ? EmptyStateWidget(
                     icon: QuarkIcons.search,
                     headline: 'No photos match "${c.searchQuery}"',
@@ -1706,6 +1809,8 @@ class PhotosPageState extends State<PhotosPage>
                         onSlideshow: !showingDeleted && phone && canSlideshow
                             ? _playSlideshow
                             : null,
+                        onFilter: !showingDeleted && phone ? _openFilter : null,
+                        filterActive: narrowed,
                         onPickLibrary: compact ? _openLibraryPicker : null,
                         onGridSize: compact ? _openGridSize : null,
                       ),
@@ -1736,6 +1841,7 @@ class PhotosPageState extends State<PhotosPage>
                           ? null
                           : _saveSelectionToPhone,
                       onExport: _demo ? null : _exportSelection,
+                      onTag: _tagSelection,
                       // The share sheet takes one path.
                       onShare: _demo || selectedIds.length != 1
                           ? null
@@ -1789,6 +1895,19 @@ class PhotosPageState extends State<PhotosPage>
                     PhotosSearchBar(
                       onChanged: c.setSearchQuery,
                       onClose: _toggleSearch,
+                    ),
+                  if (filterItems.isNotEmpty && !showingDeleted)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: PhotoFilterBar(
+                          filters: filterItems,
+                          onClear: (id) => c.setFilter(filter.withoutItem(id)),
+                          onClearAll: () =>
+                              c.setFilter(filter.withoutNarrowing),
+                        ),
+                      ),
                     ),
                   if (!_demo) const PhoneBackupStatusLine(),
                   if (c.isFolderFiltered)

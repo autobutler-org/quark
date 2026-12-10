@@ -20,6 +20,10 @@ class MetadataDrawer extends StatelessWidget {
   final bool loading;
   final void Function(AlbumRef album) onAlbumTap;
 
+  /// The photo's tags (#3567), placed after its albums; null for a photo
+  /// with no Quark path, which cannot carry any.
+  final Widget? tags;
+
   /// Called as the handle is dragged, with how far it moved down, in logical
   /// pixels; negative is up.
   final ValueChanged<double> onHandleDrag;
@@ -36,6 +40,7 @@ class MetadataDrawer extends StatelessWidget {
     required this.metadata,
     required this.loading,
     required this.onAlbumTap,
+    this.tags,
     required this.onHandleDrag,
     required this.onHandleDragEnd,
   });
@@ -87,6 +92,7 @@ class MetadataDrawer extends StatelessWidget {
                   metadata: metadata,
                   loading: loading,
                   onAlbumTap: onAlbumTap,
+                  tags: tags,
                 ),
               ),
             ),

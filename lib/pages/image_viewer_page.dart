@@ -7,10 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/live_photo_controller.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
+import 'package:quark/controllers/photo_tags_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_metadata.dart';
+import 'package:quark/models/photo_tag.dart';
 import 'package:quark/models/save_to_phone.dart';
 import 'package:quark/router.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
@@ -41,6 +43,7 @@ import 'package:quark/widgets/image_viewer/image_viewer_app_bar.dart';
 import 'package:quark/widgets/image_viewer/image_viewer_more_menu.dart';
 import 'package:quark/widgets/image_viewer/mobile_body.dart';
 import 'package:quark/widgets/image_viewer/photo_area.dart';
+import 'package:quark/widgets/image_viewer/photo_tags_section.dart';
 import 'package:quark/widgets/image_viewer/projected_photo.dart';
 import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/image_viewer/video_page_card.dart';
@@ -50,6 +53,7 @@ import 'package:quark/pages/photo_retouch_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
+import 'package:quark/widgets/photos/photo_tag_sheet.dart';
 import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
 import 'package:quark/widgets/photos/export/photo_export_sheet.dart';
 import 'package:quark/widgets/photos/save_to_phone/save_to_phone_dialog.dart';
@@ -184,6 +188,11 @@ class ImageViewerPage extends StatefulWidget {
   /// the browser, and says no off web, where Flutter draws no HDR (#4193).
   final bool Function() screenShowsHdr;
 
+  /// A tags controller to use instead of the viewer's own, for a test. The
+  /// viewer disposes it either way.
+  @visibleForTesting
+  final PhotoTagsController? photoTags;
+
   const ImageViewerPage({
     super.key,
     this.bytes,
@@ -206,6 +215,7 @@ class ImageViewerPage extends StatefulWidget {
     this.onClose,
     this.onSlideshow,
     this.screenShowsHdr = hdr_layer.screenShowsHdr,
+    this.photoTags,
   });
 
   /// Pushes the video player for [url] over the viewer.
@@ -267,6 +277,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   PhotoMetadata? _metadata;
   bool _metadataLoading = false;
 
+  /// Every account's tags on the photo on screen, for the info panel's Tags
+  /// section, and the account's own for editing them (#3567).
+  late final PhotoTagsController _tags =
+      widget.photoTags ?? PhotoTagsController();
+
   // Whether a panorama or a 360 photo is shown as its plain image rather
   // than looked around in (#4192). Every photo opens looking around.
   bool _viewFlat = false;
@@ -320,6 +335,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     _pageController = PageController(initialPage: widget.initialIndex);
     _zoomController.addListener(_onZoomChanged);
     _live = LivePhotoController()..addListener(_onLiveChanged);
+    _tags.addListener(_onTagsChanged);
 
     _rotationAnim = AnimationController(
       vsync: this,
@@ -413,6 +429,9 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     _rotationAnim.dispose();
     _focusNode.dispose();
     _drawerController.dispose();
+    _tags
+      ..removeListener(_onTagsChanged)
+      ..dispose();
     _zoomController.removeListener(_onZoomChanged);
     _zoomController.dispose();
     _pageController.dispose();
@@ -683,6 +702,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       _rotationQuarters = 0;
       _rotationValue = Tween<double>(begin: 0, end: 0).animate(_rotationAnim);
     });
+    if (_tags.photo != null) _tags.clearPhoto();
     _prefetchNeighbors();
     widget.onImageShown?.call(index);
   }
@@ -717,9 +737,41 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   Future<void> _loadMetadata() => _loadMetadataForCurrent();
 
+  void _onTagsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// The photo on screen as the tags service names it, or null for one with
+  /// no Quark path.
+  PhotoTagTarget? get _tagTarget {
+    final relPath = _currentRelPath;
+    if (relPath == null || relPath.isEmpty) return null;
+    return (serial: _currentSerial ?? '', relPath: relPath);
+  }
+
+  /// Opens the tag editor on the photo on screen (#3567). A change marks the
+  /// list behind the viewer for a refresh, since a grid filtered by tag may
+  /// have gained or lost it.
+  Future<void> _editTags() async {
+    final target = _tagTarget;
+    if (target == null) return;
+    if (await PhotoTagSheet.show(
+      context,
+      controller: _tags,
+      photos: [target],
+    )) {
+      _listChanged = true;
+    }
+  }
+
   Future<void> _loadMetadataForCurrent() async {
     final relPath = _currentRelPath;
-    if (relPath == null || relPath.isEmpty) return;
+    final tagTarget = _tagTarget;
+    if (relPath == null || tagTarget == null) {
+      if (_tags.photo != null) _tags.clearPhoto();
+      return;
+    }
+    unawaited(_tags.loadPhoto(tagTarget));
     setState(() => _metadataLoading = true);
     try {
       final meta = await FilesService.getPhotoMetadata(
@@ -1368,6 +1420,18 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     final lookingAround = projection != null && !_viewFlat;
     // One menu for the bar's `more_vert` and a right-click on the photo.
     final locationDownload = flippedLocationDownload(_currentName);
+    // Every account's tags on a Quark photo, the account's own to edit
+    // (#3567). A photo with no Quark path has none.
+    final photoTagError = _tags.photoError;
+    final tags = _tagTarget == null
+        ? null
+        : PhotoTagsSection(
+            tags: _tags.photoTagItems,
+            error: photoTagError == null
+                ? null
+                : Errors.photoTag(photoTagError, "load the photo's tags"),
+            onEdit: _editTags,
+          );
     final moreMenu = ImageViewerMoreMenu(
       includeBarActions: !isDesktop,
       relPath: _currentRelPath,
@@ -1562,6 +1626,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   metadata: metadata,
                   loading: _metadataLoading,
                   onAlbumTap: _navigateToAlbum,
+                  tags: tags,
                 )
               : MobileBody(
                   photoArea: clickablePhoto,
@@ -1572,6 +1637,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   metadata: metadata,
                   loading: _metadataLoading,
                   onAlbumTap: _navigateToAlbum,
+                  tags: tags,
                 ),
         ),
       ),
