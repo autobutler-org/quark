@@ -7,12 +7,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// A preview service that answers each request when the test says.
 class FakePreviews {
-  final requests = <Map<String, double>>[];
+  final requests = <Map<String, Object>>[];
   final _pending = <Completer<Uint8List>>[];
 
   Future<Uint8List> call(
     String relPath,
-    Map<String, double> adjustments, {
+    Map<String, Object> adjustments, {
     String? serial,
     int maxSide = 0,
   }) {

@@ -1,6 +1,9 @@
 package photoadjustutil
 
+// cspell:ignore interpolant PCHIP Fritsch Butland's Pchip pchip
+
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -9,12 +12,28 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
 )
 
-// validate reports the first adjustment that is not a number from -1 to 1.
+// validate reports the first adjustment out of its range, or the first
+// curve that is not one.
 func (a Adjustments) validate() error {
-	for _, field := range []struct {
-		name  string
-		value float64
-	}{
+	for _, s := range a.sliders() {
+		if math.IsNaN(s.value) || s.value < -1 || s.value > 1 {
+			return fmt.Errorf("%w: %s must be from -1 to 1", ErrInvalidAdjustments, s.name)
+		}
+	}
+	for _, c := range a.channels() {
+		if err := validateLevel(c.level); err != nil {
+			return fmt.Errorf("%w: levels.%s: %s", ErrInvalidAdjustments, c.name, err)
+		}
+		if err := validateCurve(c.curve); err != nil {
+			return fmt.Errorf("%w: curves.%s: %s", ErrInvalidAdjustments, c.name, err)
+		}
+	}
+	return nil
+}
+
+// sliders are the light and color sliders, each with its JSON name.
+func (a Adjustments) sliders() []namedValue {
+	return []namedValue{
 		{"highlights", a.Highlights},
 		{"shadows", a.Shadows},
 		{"whites", a.Whites},
@@ -22,12 +41,75 @@ func (a Adjustments) validate() error {
 		{"localContrast", a.LocalContrast},
 		{"vibrance", a.Vibrance},
 		{"tint", a.Tint},
-	} {
-		if math.IsNaN(field.value) || field.value < -1 || field.value > 1 {
-			return fmt.Errorf("%w: %s must be from -1 to 1", ErrInvalidAdjustments, field.name)
+	}
+}
+
+// channels are the level and the curve of the three channels together, then
+// of red, green and blue.
+func (a Adjustments) channels() [4]channelAdjustments {
+	l, c := a.Levels, a.Curves
+	return [4]channelAdjustments{
+		{"rgb", l.RGB, c.RGB},
+		{"red", l.Red, c.Red},
+		{"green", l.Green, c.Green},
+		{"blue", l.Blue, c.Blue},
+	}
+}
+
+// validateLevel says what is wrong with l, which nil is not.
+func validateLevel(l *Level) error {
+	switch {
+	case l == nil:
+		return nil
+	case math.IsNaN(l.Black) || math.IsNaN(l.White) || l.Black < 0 || l.White > 1:
+		return errors.New("black and white must be from 0 to 1")
+	case l.Black >= l.White:
+		return errors.New("black must be below white")
+	case math.IsNaN(l.Gamma) || l.Gamma < MinGamma || l.Gamma > MaxGamma:
+		return fmt.Errorf("gamma must be from %g to %g", float64(MinGamma), float64(MaxGamma))
+	}
+	return nil
+}
+
+// validateCurve says what is wrong with pts, which no points is not.
+func validateCurve(pts []CurvePoint) error {
+	if len(pts) == 0 {
+		return nil
+	}
+	if len(pts) < 2 || len(pts) > MaxCurvePoints {
+		return fmt.Errorf("a curve has 2 to %d points", MaxCurvePoints)
+	}
+	for i, p := range pts {
+		if math.IsNaN(p.X) || math.IsNaN(p.Y) || p.X < 0 || p.X > 1 || p.Y < 0 || p.Y > 1 {
+			return errors.New("points must be from 0 to 1")
+		}
+		if i > 0 && p.X <= pts[i-1].X {
+			return errors.New("x must strictly rise")
 		}
 	}
 	return nil
+}
+
+// levelIsIdentity reports whether l changes nothing.
+func levelIsIdentity(l *Level) bool {
+	return l == nil || (l.Black == 0 && l.White == 1 && l.Gamma == 1)
+}
+
+// curveIsIdentity reports whether pts change nothing: none, or the diagonal
+// from 0 to 1 and every point on it.
+func curveIsIdentity(pts []CurvePoint) bool {
+	if len(pts) == 0 {
+		return true
+	}
+	if pts[0].X != 0 || pts[len(pts)-1].X != 1 {
+		return false
+	}
+	for _, p := range pts {
+		if p.X != p.Y {
+			return false
+		}
+	}
+	return true
 }
 
 // previewSide is the long side a preview asked for at maxSide is drawn at.
@@ -87,7 +169,7 @@ func boxAverage(p *photorenderutil.Photo, x0, x1, y0, y1 int) color.RGBA {
 // at its full size whatever the output's, so a preview reads the mask the
 // save does.
 func newAdjuster(p *photorenderutil.Photo, adj Adjustments, w, h int, sample func(x, y int) color.RGBA) *adjuster {
-	a := &adjuster{adj: adj, curve: toneCurve(adj), w: w, h: h, sample: sample}
+	a := &adjuster{adj: adj, curve: toneCurve(adj), channel: channelCurves(adj), w: w, h: h, sample: sample}
 	if adj.LocalContrast != 0 {
 		a.mask = buildMask(p)
 	}
@@ -131,6 +213,7 @@ func (a *adjuster) pixel(c color.RGBA, m float64) color.RGBA {
 //     its hue, and each channel is held to 0 to 1.
 //  5. Vibrance moves each channel away from the luminance by a factor of
 //     1 + vibrance·(1 − s), s being the color's max minus min channel.
+//  6. Levels, then curves, map each channel through its channel curve.
 func (a *adjuster) apply(r, g, b, m float64) (float64, float64, float64) {
 	adj := a.adj
 	r, g, b = r*(1+tintShift*adj.Tint), g*(1-tintShift*adj.Tint), b*(1+tintShift*adj.Tint)
@@ -152,7 +235,140 @@ func (a *adjuster) apply(r, g, b, m float64) (float64, float64, float64) {
 		f := 1 + adj.Vibrance*(1-(max(r, g, b)-min(r, g, b)))
 		r, g, b = clamp01(y+(r-y)*f), clamp01(y+(g-y)*f), clamp01(y+(b-y)*f)
 	}
+
+	if t := a.channel[0]; t != nil {
+		r = lookup(t, r)
+	}
+	if t := a.channel[1]; t != nil {
+		g = lookup(t, g)
+	}
+	if t := a.channel[2]; t != nil {
+		b = lookup(t, b)
+	}
 	return r, g, b
+}
+
+// channelCurves tabulates, for red, green and blue, the channel curve at
+// curveSteps+1 values from 0 to 1: the channel's own level, the three
+// channels' level, the channel's own curve and the three channels' curve,
+// in that order, each worked out exactly at every entry. A channel that
+// none of them changes has no table.
+func channelCurves(adj Adjustments) [3][]float64 {
+	ch := adj.channels()
+	all := ch[0]
+	var tables [3][]float64
+	for i, own := range ch[1:] {
+		var steps []func(float64) float64
+		for _, l := range []*Level{own.level, all.level} {
+			if !levelIsIdentity(l) {
+				steps = append(steps, l.apply)
+			}
+		}
+		for _, c := range [][]CurvePoint{own.curve, all.curve} {
+			if !curveIsIdentity(c) {
+				steps = append(steps, newMonotoneCurve(c).at)
+			}
+		}
+		if len(steps) == 0 {
+			continue
+		}
+		table := make([]float64, curveSteps+1)
+		for k := range table {
+			v := float64(k) / curveSteps
+			for _, step := range steps {
+				v = step(v)
+			}
+			table[k] = v
+		}
+		tables[i] = table
+	}
+	return tables
+}
+
+// apply is the level of v, from 0 to 1.
+func (l *Level) apply(v float64) float64 {
+	t := clamp01((v - l.Black) / (l.White - l.Black))
+	return math.Pow(t, 1/l.Gamma)
+}
+
+// newMonotoneCurve is the monotone piecewise cubic Hermite interpolant
+// (PCHIP, Fritsch and Butland's, as SciPy's PchipInterpolator and MATLAB's
+// pchip compute it) through pts, at least two with x strictly rising. An
+// inner point's slope is 0 where the curve turns, and otherwise the weighted
+// harmonic mean of the slopes of the lines to its neighbors; an end's is the
+// three-point estimate, held to the line's sign and to three times its
+// slope. Two points make a straight line.
+func newMonotoneCurve(pts []CurvePoint) monotoneCurve {
+	n := len(pts)
+	x, y := make([]float64, n), make([]float64, n)
+	for i, p := range pts {
+		x[i], y[i] = p.X, p.Y
+	}
+	h, d := make([]float64, n-1), make([]float64, n-1)
+	for k := range n - 1 {
+		h[k] = x[k+1] - x[k]
+		d[k] = (y[k+1] - y[k]) / h[k]
+	}
+	m := make([]float64, n)
+	if n == 2 {
+		m[0], m[1] = d[0], d[0]
+		return monotoneCurve{x: x, y: y, m: m}
+	}
+	for k := 1; k < n-1; k++ {
+		if d[k-1] == 0 || d[k] == 0 || math.Signbit(d[k-1]) != math.Signbit(d[k]) {
+			continue
+		}
+		w1, w2 := 2*h[k]+h[k-1], h[k]+2*h[k-1]
+		m[k] = (w1 + w2) / (w1/d[k-1] + w2/d[k])
+	}
+	m[0] = endSlope(h[0], h[1], d[0], d[1])
+	m[n-1] = endSlope(h[n-2], h[n-3], d[n-2], d[n-3])
+	return monotoneCurve{x: x, y: y, m: m}
+}
+
+// endSlope is the slope at an end of a monotone curve whose first line, the
+// one at the end, is h0 wide with slope d0 and whose second is h1 wide with
+// slope d1.
+func endSlope(h0, h1, d0, d1 float64) float64 {
+	s := ((2*h0+h1)*d0 - h0*d1) / (h0 + h1)
+	switch {
+	case sign(s) != sign(d0):
+		return 0
+	case sign(d0) != sign(d1) && math.Abs(s) > 3*math.Abs(d0):
+		return 3 * d0
+	}
+	return s
+}
+
+// sign is -1, 0 or 1.
+func sign(v float64) int {
+	switch {
+	case v > 0:
+		return 1
+	case v < 0:
+		return -1
+	}
+	return 0
+}
+
+// at is the curve at v, flat past its first and last points, held to 0 to 1.
+func (c monotoneCurve) at(v float64) float64 {
+	n := len(c.x)
+	if v <= c.x[0] {
+		return c.y[0]
+	}
+	if v >= c.x[n-1] {
+		return c.y[n-1]
+	}
+	k := 0
+	for v > c.x[k+1] {
+		k++
+	}
+	h := c.x[k+1] - c.x[k]
+	t := (v - c.x[k]) / h
+	t2, t3 := t*t, t*t*t
+	return clamp01((2*t3-3*t2+1)*c.y[k] + (t3-2*t2+t)*h*c.m[k] +
+		(-2*t3+3*t2)*c.y[k+1] + (t3-t2)*h*c.m[k+1])
 }
 
 // toneCurve tabulates the tone curve T at curveSteps+1 luminances from 0 to

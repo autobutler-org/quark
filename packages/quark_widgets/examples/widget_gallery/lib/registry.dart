@@ -2279,6 +2279,7 @@ final List<GalleryEntry> registry = [
         PhotoAdjustment.shadows,
         0.3,
       );
+      var channels = const <PhotoAdjustmentGroup, PhotoChannel>{};
       return StatefulBuilder(
         builder: (context, setState) => PhotoAdjustControls(
           adjustments: adjustments,
@@ -2286,6 +2287,35 @@ final List<GalleryEntry> registry = [
             log('PhotoAdjustControls.onChanged(${value.toJson()})');
             setState(() => adjustments = value);
           },
+          onChangeEnd: () => log('PhotoAdjustControls.onChangeEnd'),
+          channels: channels,
+          onChannelChanged: (group, channel) {
+            log('PhotoAdjustControls.onChannelChanged($group, $channel)');
+            setState(() => channels = {...channels, group: channel});
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'PhotoCurveEditor',
+    group: 'Photos',
+    build: (context, log) {
+      // A gentle S: shadows down, highlights up.
+      var curve = PhotoCurve(const [
+        Offset.zero,
+        Offset(0.25, 0.18),
+        Offset(0.75, 0.82),
+        Offset(1, 1),
+      ]);
+      return StatefulBuilder(
+        builder: (context, setState) => PhotoCurveEditor(
+          curve: curve,
+          onChanged: (value) {
+            log('PhotoCurveEditor.onChanged(${value.toJson()})');
+            setState(() => curve = value);
+          },
+          onChangeEnd: () => log('PhotoCurveEditor.onChangeEnd'),
         ),
       );
     },

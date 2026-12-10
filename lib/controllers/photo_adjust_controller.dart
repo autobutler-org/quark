@@ -10,27 +10,29 @@ import 'package:quark_widgets/quark_widgets.dart';
 typedef PreviewPhotoAdjustmentsFn =
     Future<Uint8List> Function(
       String relPath,
-      Map<String, double> adjustments, {
+      Map<String, Object> adjustments, {
       String? serial,
       int maxSide,
     });
 typedef SavePhotoAdjustmentsFn =
     Future<String> Function(
       String relPath,
-      Map<String, double> adjustments, {
+      Map<String, Object> adjustments, {
       String? serial,
       bool asCopy,
     });
 
-/// State behind the light and color editor (#4204): the adjustments, the
-/// preview the Quark drew for them, and the save; and the workflow around
+/// State behind the photo adjustments editor, light and color (#4204) and
+/// levels and curves (#4536): the adjustments, the channel each levels or
+/// curves panel shows, the preview the Quark drew for them, and the save;
+/// and the workflow around
 /// them (#4205): the session's history with undo and redo, the original to
 /// compare against, and the account's presets.
 ///
 /// Every change is a step in [historyLabels], from the state the session
-/// opened with at 0. A slider dragged is one step however far it moves: the
-/// step stays open while the same slider moves and closes at
-/// [endAdjusting]. Undo, redo and [goToStep] move along the steps; a change
+/// opened with at 0. A slider or a curve point dragged is one step however
+/// far it moves: the step stays open while the same control moves and
+/// closes at [endAdjusting]. Undo, redo and [goToStep] move along the steps; a change
 /// made after an undo replaces the steps that were ahead. History lasts as
 /// long as the controller: after Save, the saved photo is where the next
 /// session starts.
@@ -79,6 +81,7 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
   static const _savesOver = {'jpg', 'jpeg', 'jpe', 'jfif', 'png'};
 
   PhotoAdjustments _adjustments = const PhotoAdjustments();
+  Map<PhotoAdjustmentGroup, PhotoChannel> _channels = const {};
   final List<_Step> _steps = [
     const _Step(startLabel, PhotoAdjustments(), null),
   ];
@@ -99,6 +102,10 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
 
   /// The adjustments as they stand.
   PhotoAdjustments get adjustments => _adjustments;
+
+  /// The channel the levels and the curves panels show, by group; RGB for a
+  /// group missing.
+  Map<PhotoAdjustmentGroup, PhotoChannel> get channels => _channels;
 
   /// The latest preview, a JPEG, or null until the first one arrives.
   Uint8List? get preview => _preview;
@@ -156,33 +163,48 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
   /// Asks for the first preview: the photo as it is.
   Future<void> load() => _refreshPreview();
 
-  /// Replaces the adjustments as the sliders or Reset set them, as a step
-  /// named after what changed: "Shadows +30" for one slider, "Reset" for
-  /// none left set. A slider still moving changes its open step rather than
-  /// adding one.
+  /// Replaces the adjustments as the panels or Reset set them, as a step
+  /// named after what changed: "Shadows +30" for one slider, "Levels Red"
+  /// or "Curve RGB" for one channel's level or curve, "Reset" for none left
+  /// set. A control still moving changes its open step rather than adding
+  /// one.
   void setAdjustments(PhotoAdjustments adjustments) {
     if (adjustments == _adjustments) return;
+    final old = _adjustments;
     final changed = [
-      for (final adjustment in PhotoAdjustment.values)
-        if (adjustments[adjustment] != _adjustments[adjustment]) adjustment,
+      for (final a in PhotoAdjustment.values)
+        if (adjustments[a] != old[a])
+          (a.jsonKey, '${a.label} ${_signed(adjustments[a])}'),
+      for (final c in PhotoChannel.values) ...[
+        if (adjustments.level(c) != old.level(c))
+          ('levels.${c.jsonKey}', 'Levels ${c.label}'),
+        if (adjustments.curve(c) != old.curve(c))
+          ('curves.${c.jsonKey}', 'Curve ${c.label}'),
+      ],
     ];
-    final slider = changed.length == 1 ? changed.single : null;
+    final control = changed.length == 1 ? changed.single : null;
     final label = adjustments.isIdentity
         ? 'Reset'
-        : slider != null
-        ? '${slider.label} ${_signed(adjustments[slider])}'
-        : 'Adjustments';
-    final step = _Step(label, adjustments, slider);
+        : control?.$2 ?? 'Adjustments';
+    final step = _Step(label, adjustments, control?.$1);
     if (_stepOpen &&
-        slider != null &&
+        control != null &&
         !canRedo &&
-        _steps[_stepIndex].slider == slider) {
+        _steps[_stepIndex].control == control.$1) {
       _steps[_stepIndex] = step;
     } else {
       _push(step);
     }
-    _stepOpen = slider != null;
+    _stepOpen = control != null;
     _show(adjustments);
+  }
+
+  /// Shows [channel] in [group]'s panel. Not a step: it changes what the
+  /// panel shows, not the photo.
+  void setChannel(PhotoAdjustmentGroup group, PhotoChannel channel) {
+    if (_channels[group] == channel) return;
+    _channels = Map.unmodifiable({..._channels, group: channel});
+    notifyListeners();
   }
 
   /// Closes the step a slider drag has open, so the next move is a step of
@@ -381,11 +403,12 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
 }
 
 /// One step of an editing session: its name, the adjustments it leaves, and
-/// the slider it moved when it moved exactly one.
+/// the control it moved when it moved exactly one: a slider's JSON key, or
+/// `levels.<channel>` or `curves.<channel>`.
 class _Step {
-  const _Step(this.label, this.adjustments, this.slider);
+  const _Step(this.label, this.adjustments, this.control);
 
   final String label;
   final PhotoAdjustments adjustments;
-  final PhotoAdjustment? slider;
+  final String? control;
 }

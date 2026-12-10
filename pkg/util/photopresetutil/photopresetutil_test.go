@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"io"
 	"path"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -63,13 +64,13 @@ func TestPresetsBelongToOneAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Preset.Name != "Warm" || created.Preset.ID == "" || created.Preset.Adjustments != warm {
+	if created.Preset.Name != "Warm" || created.Preset.ID == "" || !reflect.DeepEqual(created.Preset.Adjustments, warm) {
 		t.Fatalf("created = %+v", created.Preset)
 	}
 
 	// A second store reads the same file, as a second client would.
 	ada, err := NewStore().List(ListParams{Ctx: ctx, Files: files, Username: "ada"})
-	if err != nil || len(ada.Presets) != 1 || ada.Presets[0] != created.Preset {
+	if err != nil || len(ada.Presets) != 1 || !reflect.DeepEqual(ada.Presets[0], created.Preset) {
 		t.Fatalf("ada's presets = %+v, %v", ada.Presets, err)
 	}
 	bob, err := store.List(ListParams{Ctx: ctx, Files: files, Username: "bob"})
@@ -98,7 +99,7 @@ func TestRenameAndDelete(t *testing.T) {
 		t.Fatalf("rename onto another's name = %v, want ErrNameTaken", err)
 	}
 	renamed, err := store.Rename(RenameParams{Ctx: ctx, Files: files, Username: "ada", ID: a.Preset.ID, Name: "WARM"})
-	if err != nil || renamed.Preset.Name != "WARM" || renamed.Preset.Adjustments != warm {
+	if err != nil || renamed.Preset.Name != "WARM" || !reflect.DeepEqual(renamed.Preset.Adjustments, warm) {
 		t.Fatalf("rename to its own name in capitals = %+v, %v", renamed.Preset, err)
 	}
 	if _, err := store.Delete(DeleteParams{Ctx: ctx, Files: files, Username: "ada", ID: a.Preset.ID}); err != nil {

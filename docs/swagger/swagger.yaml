@@ -1619,11 +1619,19 @@ definitions:
         description: Blacks moves the black end of the tones, lifting black above
           0.
         type: number
+      curves:
+        allOf:
+        - $ref: '#/definitions/photoadjustutil.Curves'
+        description: Curves map each channel through a curve the person drew.
       highlights:
         description: |-
           Highlights brightens (above 0) or recovers (below 0) the bright tones,
           most strongly at two-thirds luminance.
         type: number
+      levels:
+        allOf:
+        - $ref: '#/definitions/photoadjustutil.Levels'
+        description: Levels move each channel's black point, white point and gamma.
       localContrast:
         description: |-
           LocalContrast brightens the parts of the photo whose surroundings are
@@ -1647,6 +1655,57 @@ definitions:
         description: Whites moves the white end of the tones, toward clipping above
           0.
         type: number
+    type: object
+  photoadjustutil.CurvePoint:
+    properties:
+      x:
+        type: number
+      "y":
+        type: number
+    type: object
+  photoadjustutil.Curves:
+    properties:
+      blue:
+        items:
+          $ref: '#/definitions/photoadjustutil.CurvePoint'
+        type: array
+      green:
+        items:
+          $ref: '#/definitions/photoadjustutil.CurvePoint'
+        type: array
+      red:
+        items:
+          $ref: '#/definitions/photoadjustutil.CurvePoint'
+        type: array
+      rgb:
+        items:
+          $ref: '#/definitions/photoadjustutil.CurvePoint'
+        type: array
+    type: object
+  photoadjustutil.Level:
+    properties:
+      black:
+        description: Black is the value that becomes black, from 0 to just below White.
+        type: number
+      gamma:
+        description: |-
+          Gamma brightens the middle tones above 1 and darkens them below, from
+          MinGamma to MaxGamma.
+        type: number
+      white:
+        description: White is the value that becomes white, up to 1.
+        type: number
+    type: object
+  photoadjustutil.Levels:
+    properties:
+      blue:
+        $ref: '#/definitions/photoadjustutil.Level'
+      green:
+        $ref: '#/definitions/photoadjustutil.Level'
+      red:
+        $ref: '#/definitions/photoadjustutil.Level'
+      rgb:
+        $ref: '#/definitions/photoadjustutil.Level'
     type: object
   photogeometryutil.Geometry:
     properties:
@@ -12875,14 +12934,16 @@ paths:
       consumes:
       - application/json
       description: 'The Quark renders highlights, shadows, whites, blacks, local contrast,
-        vibrance and tint, each from -1 to 1, from the photo itself at full size,
-        a band of rows at a time, by the formula POST /photos/edit/adjust/preview
-        draws with. The result finishes as POST /photos/edit does, with the same access
-        rules: mode=replace saves it over the photo and keeps the original for revert,
-        mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded
-        thumbnail and maker note, and its color profile. The Quark saves over a JPEG
-        or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.
-        Adjustments that are all 0 are 400.'
+        vibrance and tint, each from -1 to 1, and levels and curves for the three
+        channels together and for red, green and blue (a curve is 2 to 16 points from
+        0 to 1 whose x strictly rises), from the photo itself at full size, a band
+        of rows at a time, by the formula POST /photos/edit/adjust/preview draws with.
+        The result finishes as POST /photos/edit does, with the same access rules:
+        mode=replace saves it over the photo and keeps the original for revert, mode=copy
+        writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail
+        and maker note, and its color profile. The Quark saves over a JPEG or a PNG
+        only; any other format is 422, and a copy keeps the edit as a JPEG. Adjustments
+        that are all 0 are 400.'
       parameters:
       - description: The photo, how to save, and the adjustments
         in: body
@@ -12935,8 +12996,8 @@ paths:
             $ref: '#/definitions/serverutil.Response'
       security:
       - BearerAuth: []
-      summary: Adjust a photo's light and color, and save it over the photo or as
-        a copy
+      summary: Adjust a photo's light, color, levels and curves, and save it over
+        the photo or as a copy
       tags:
       - photos
   /photos/edit/adjust/batch:
@@ -12991,9 +13052,10 @@ paths:
       consumes:
       - application/json
       description: 'The editor''s preview: the photo, upright, no larger than maxSide
-        on its long side, with the adjustments applied by the formula POST /photos/edit/adjust
-        saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the
-        photo as it is. Needs read access on the photo.'
+        on its long side, with the adjustments, levels and curves included, applied
+        by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata.
+        Adjustments that are all 0 draw the photo as it is. Needs read access on the
+        photo.'
       parameters:
       - description: The photo, the preview's size, and the adjustments
         in: body
@@ -13034,7 +13096,7 @@ paths:
             $ref: '#/definitions/serverutil.Response'
       security:
       - BearerAuth: []
-      summary: Draw a small copy of a photo with light and color adjustments
+      summary: Draw a small copy of a photo with light, color, levels and curves adjustments
       tags:
       - photos
   /photos/edit/geometry:
@@ -13884,10 +13946,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Saves light and color adjustments, each from -1 to 1, under a name
-        of 1 to 64 characters that none of the caller's other presets has, ignoring
-        case (#4205). Adjustments that are all 0 are 400. An account keeps at most
-        200 presets.
+      description: Saves light and color adjustments, each from -1 to 1, with any
+        levels and curves (#4536), under a name of 1 to 64 characters that none of
+        the caller's other presets has, ignoring case (#4205). Adjustments that are
+        all 0 are 400. An account keeps at most 200 presets.
       parameters:
       - description: The name and the adjustments
         in: body

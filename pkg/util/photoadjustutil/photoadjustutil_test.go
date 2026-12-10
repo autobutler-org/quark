@@ -184,38 +184,54 @@ func scene(w, h int) *image.RGBA {
 // TestPreviewShowsWhatTheSaveWrites compares a scaled-down preview with the
 // full render scaled down the same way. The preview adjusts averaged
 // pixels, and the save averages adjusted ones, so they differ only where
-// the adjustment bends sharply inside one preview pixel.
+// the adjustment bends sharply inside one preview pixel: at the scene's
+// edge from dark to bright, which levels and curves that steepen the
+// middle tones make a little sharper still.
 func TestPreviewShowsWhatTheSaveWrites(t *testing.T) {
-	adj := Adjustments{Highlights: -0.5, Shadows: 0.7, Whites: 0.3, Blacks: -0.4, LocalContrast: 0.8, Vibrance: 0.5, Tint: -0.2}
+	light := Adjustments{Highlights: -0.5, Shadows: 0.7, Whites: 0.3, Blacks: -0.4, LocalContrast: 0.8, Vibrance: 0.5, Tint: -0.2}
+	all := light
+	all.Levels = Levels{RGB: &Level{Black: 0.05, White: 0.95, Gamma: 1.2}, Blue: &Level{Black: 0, White: 0.9, Gamma: 0.9}}
+	all.Curves = Curves{RGB: []CurvePoint{{0, 0}, {0.25, 0.2}, {0.75, 0.8}, {1, 1}}, Red: []CurvePoint{{0, 0.05}, {1, 0.95}}}
 	const w, h, side = 400, 300, 100
 	p := decodePhoto(t, encodePNG(t, scene(w, h)), "a.png")
-	full := render(prepareFull(p, adj))
-	preview := render(preparePreview(p, adj, side))
-	if preview.Bounds().Dx() != side || preview.Bounds().Dy() != 75 {
-		t.Fatalf("preview is %v, want 100 × 75", preview.Bounds())
-	}
-	var sum, worst float64
-	n := 0
-	for y := range 75 {
-		for x := range side {
-			var acc [3]float64
-			for yy := y * 4; yy < y*4+4; yy++ {
-				for xx := x * 4; xx < x*4+4; xx++ {
-					c := full.RGBAAt(xx, yy)
-					acc[0], acc[1], acc[2] = acc[0]+float64(c.R), acc[1]+float64(c.G), acc[2]+float64(c.B)
+	for _, tc := range []struct {
+		name  string
+		adj   Adjustments
+		worst float64
+	}{
+		{"light and color", light, 12},
+		{"with levels and curves", all, 24},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			full := render(prepareFull(p, tc.adj))
+			preview := render(preparePreview(p, tc.adj, side))
+			if preview.Bounds().Dx() != side || preview.Bounds().Dy() != 75 {
+				t.Fatalf("preview is %v, want 100 × 75", preview.Bounds())
+			}
+			var sum, worst float64
+			n := 0
+			for y := range 75 {
+				for x := range side {
+					var acc [3]float64
+					for yy := y * 4; yy < y*4+4; yy++ {
+						for xx := x * 4; xx < x*4+4; xx++ {
+							c := full.RGBAAt(xx, yy)
+							acc[0], acc[1], acc[2] = acc[0]+float64(c.R), acc[1]+float64(c.G), acc[2]+float64(c.B)
+						}
+					}
+					c := preview.RGBAAt(x, y)
+					for i, got := range []uint8{c.R, c.G, c.B} {
+						d := math.Abs(float64(got) - acc[i]/16)
+						sum += d
+						worst = max(worst, d)
+						n++
+					}
 				}
 			}
-			c := preview.RGBAAt(x, y)
-			for i, got := range []uint8{c.R, c.G, c.B} {
-				d := math.Abs(float64(got) - acc[i]/16)
-				sum += d
-				worst = max(worst, d)
-				n++
+			if mean := sum / float64(n); mean > 1.5 || worst > tc.worst {
+				t.Fatalf("preview differs from the save by %.2f on average, %.0f at worst", mean, worst)
 			}
-		}
-	}
-	if mean := sum / float64(n); mean > 1.5 || worst > 12 {
-		t.Fatalf("preview differs from the save by %.2f on average, %.0f at worst", mean, worst)
+		})
 	}
 }
 
@@ -260,6 +276,62 @@ func TestToneCurveNeverFalls(t *testing.T) {
 	}
 }
 
+// TestMonotoneCurveKeepsTheShapeOfItsPoints: through points that rise the
+// curve never falls, it goes through every point, it stays between the
+// values of the points either side of it, and it is flat past its ends.
+func TestMonotoneCurveKeepsTheShapeOfItsPoints(t *testing.T) {
+	pts := []CurvePoint{{0.1, 0.05}, {0.2, 0.5}, {0.3, 0.52}, {0.7, 0.55}, {0.9, 1}}
+	c := newMonotoneCurve(pts)
+	for _, p := range pts {
+		if got := c.at(p.X); math.Abs(got-p.Y) > 1e-12 {
+			t.Fatalf("at(%g) = %g, want %g", p.X, got, p.Y)
+		}
+	}
+	prev := c.at(0)
+	if prev != 0.05 || c.at(1) != 1 {
+		t.Fatalf("past its ends the curve is %g and %g, want 0.05 and 1", prev, c.at(1))
+	}
+	for i := 1; i <= 1000; i++ {
+		v := c.at(float64(i) / 1000)
+		if v < prev {
+			t.Fatalf("the curve falls at %g", float64(i)/1000)
+		}
+		prev = v
+	}
+	for k := range len(pts) - 1 {
+		for x := pts[k].X; x < pts[k+1].X; x += 0.001 {
+			if v := c.at(x); v < pts[k].Y-1e-12 || v > pts[k+1].Y+1e-12 {
+				t.Fatalf("at(%g) = %g overshoots %v to %v", x, v, pts[k], pts[k+1])
+			}
+		}
+	}
+}
+
+func TestIdentityLevelsAndCurvesChangeNothing(t *testing.T) {
+	diag := []CurvePoint{{0, 0}, {0.5, 0.5}, {1, 1}}
+	adj := Adjustments{
+		Levels: Levels{RGB: &Level{Black: 0, White: 1, Gamma: 1}},
+		Curves: Curves{Red: diag, Green: []CurvePoint{{0, 0}, {1, 1}}},
+	}
+	if !adj.IsIdentity() {
+		t.Fatal("identity levels and curves are not the identity")
+	}
+	for i, table := range channelCurves(adj) {
+		if table != nil {
+			t.Fatalf("identity levels and curves tabulate channel %d", i)
+		}
+	}
+	for _, changed := range []Adjustments{
+		{Levels: Levels{Green: &Level{Black: 0.1, White: 1, Gamma: 1}}},
+		{Curves: Curves{Blue: []CurvePoint{{0, 0}, {0.5, 0.6}, {1, 1}}}},
+		{Curves: Curves{RGB: []CurvePoint{{0.2, 0.2}, {1, 1}}}},
+	} {
+		if changed.IsIdentity() {
+			t.Fatalf("%+v is the identity", changed)
+		}
+	}
+}
+
 func TestPreviewDrawsAnUnadjustedPhotoAndKeepsItsSize(t *testing.T) {
 	src := encodePNG(t, uniform(40, 20, [3]uint8{120, 80, 40}))
 	var out bytes.Buffer
@@ -283,7 +355,19 @@ func TestPreviewDrawsAnUnadjustedPhotoAndKeepsItsSize(t *testing.T) {
 }
 
 func TestInvalidAdjustmentsAreRefused(t *testing.T) {
-	for _, adj := range []Adjustments{{Shadows: 1.5}, {Tint: -2}, {Vibrance: math.NaN()}} {
+	for _, adj := range []Adjustments{
+		{Shadows: 1.5}, {Tint: -2}, {Vibrance: math.NaN()},
+		{Levels: Levels{RGB: &Level{Black: 0.6, White: 0.4, Gamma: 1}}},
+		{Levels: Levels{Red: &Level{Black: -0.1, White: 1, Gamma: 1}}},
+		{Levels: Levels{Green: &Level{Black: 0, White: 1.2, Gamma: 1}}},
+		{Levels: Levels{Blue: &Level{Black: 0, White: 1, Gamma: 0}}},
+		{Levels: Levels{Blue: &Level{Black: 0, White: 1, Gamma: 11}}},
+		{Curves: Curves{RGB: []CurvePoint{{0.5, 0.5}}}},
+		{Curves: Curves{Red: []CurvePoint{{0, 0}, {0.5, 0.4}, {0.5, 0.6}, {1, 1}}}},
+		{Curves: Curves{Green: []CurvePoint{{0, 0}, {0.6, 0.4}, {0.4, 0.6}, {1, 1}}}},
+		{Curves: Curves{Blue: []CurvePoint{{0, 0}, {1, 1.5}}}},
+		{Curves: Curves{RGB: seventeenPoints()}},
+	} {
 		if err := adj.Validate(); !errors.Is(err, ErrInvalidAdjustments) {
 			t.Fatalf("%+v: Validate = %v", adj, err)
 		}
@@ -293,6 +377,41 @@ func TestInvalidAdjustmentsAreRefused(t *testing.T) {
 	}
 	if _, err := Save(SaveParams{}); !errors.Is(err, ErrInvalidAdjustments) {
 		t.Fatalf("Save with nothing to apply = %v", err)
+	}
+}
+
+// seventeenPoints is one point past MaxCurvePoints, on the diagonal.
+func seventeenPoints() []CurvePoint {
+	pts := make([]CurvePoint, MaxCurvePoints+1)
+	for i := range pts {
+		v := float64(i) / MaxCurvePoints
+		pts[i] = CurvePoint{v, v}
+	}
+	return pts
+}
+
+// TestAdjustmentsReadLevelsAndCurvesAsTheRequestSendsThem: the JSON a client
+// sends decodes to what Validate and the renderer read, and adjustments
+// without levels or curves write none.
+func TestAdjustmentsReadLevelsAndCurvesAsTheRequestSendsThem(t *testing.T) {
+	var adj Adjustments
+	err := json.Unmarshal([]byte(`{"shadows":0.2,"levels":{"red":{"black":0.1,"white":0.9,"gamma":1.5}},`+
+		`"curves":{"rgb":[{"x":0,"y":0},{"x":0.5,"y":0.6},{"x":1,"y":1}]}}`), &adj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adj.Levels.Red == nil || *adj.Levels.Red != (Level{0.1, 0.9, 1.5}) || len(adj.Curves.RGB) != 3 || adj.Curves.RGB[1] != (CurvePoint{0.5, 0.6}) {
+		t.Fatalf("decoded %+v", adj)
+	}
+	if err := adj.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(Adjustments{Tint: 0.1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out, []byte("levels")) || bytes.Contains(out, []byte("curves")) {
+		t.Fatalf("adjustments without levels or curves wrote %s", out)
 	}
 }
 
@@ -384,7 +503,11 @@ func TestSaveHeapAt50MP(t *testing.T) {
 	start := time.Now()
 	_, err := Save(SaveParams{
 		Ctx: ctx, FS: fsys, Store: photoeditutil.NewStore(), Path: "big.jpg",
-		Adjustments: Adjustments{Shadows: 0.4, Highlights: -0.3, LocalContrast: 0.5, Vibrance: 0.3, Tint: 0.1},
+		Adjustments: Adjustments{
+			Shadows: 0.4, Highlights: -0.3, LocalContrast: 0.5, Vibrance: 0.3, Tint: 0.1,
+			Levels: Levels{RGB: &Level{Black: 0.05, White: 0.95, Gamma: 1.1}},
+			Curves: Curves{RGB: []CurvePoint{{0, 0}, {0.25, 0.2}, {0.75, 0.8}, {1, 1}}, Blue: []CurvePoint{{0, 0}, {1, 0.9}}},
+		},
 	})
 	close(stop)
 	<-done

@@ -5,9 +5,10 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/photo_edit_dialogs.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The light and color editor (#4204): highlights, shadows, whites, blacks,
-/// local contrast, vibrance and tint, previewed as the Quark will render
-/// them, then **Save** over the photo or **Save as copy**.
+/// The photo adjustments editor: highlights, shadows, whites, blacks, local
+/// contrast, vibrance and tint (#4204), and levels and curves for RGB or
+/// each channel (#4536), previewed as the Quark will render them, then
+/// **Save** over the photo or **Save as copy**.
 ///
 /// Around the sliders sit the workflow tools (#4205): the account's presets,
 /// undo and redo with the session's history, and Show original to compare.
@@ -169,6 +170,8 @@ class _PhotoAdjustPageState extends State<PhotoAdjustPage> {
                               adjustments: controller.adjustments,
                               onChanged: controller.setAdjustments,
                               onChangeEnd: controller.endAdjusting,
+                              channels: controller.channels,
+                              onChannelChanged: controller.setChannel,
                             ),
                             PhotoEditHistoryList(
                               steps: controller.historyLabels,

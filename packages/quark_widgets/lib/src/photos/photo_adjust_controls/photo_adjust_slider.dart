@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/photo_adjustments.dart';
+import 'photo_value_slider.dart';
 
 /// One row of [PhotoAdjustControls]: an adjustment's label, its value from
 /// -100 to 100, and a slider from -1 to 1 centered on 0.
@@ -31,26 +32,16 @@ class PhotoAdjustSlider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shown = (value * 100).round();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(child: Text(adjustment.label)),
-            Text(shown > 0 ? '+$shown' : '$shown'),
-          ],
-        ),
-        Slider(
-          key: ValueKey('photo_adjust_slider_${adjustment.jsonKey}'),
-          min: -1,
-          max: 1,
-          divisions: 200,
-          value: value.clamp(-1.0, 1.0),
-          label: adjustment.label,
-          onChanged: onChanged,
-          onChangeEnd: onChangeEnd == null ? null : (_) => onChangeEnd!(),
-        ),
-      ],
+    return PhotoValueSlider(
+      label: adjustment.label,
+      valueText: shown > 0 ? '+$shown' : '$shown',
+      value: value,
+      min: -1,
+      max: 1,
+      divisions: 200,
+      sliderKey: ValueKey('photo_adjust_slider_${adjustment.jsonKey}'),
+      onChanged: onChanged,
+      onChangeEnd: onChangeEnd,
     );
   }
 }

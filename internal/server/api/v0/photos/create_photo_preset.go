@@ -10,7 +10,7 @@ import (
 
 // createPhotoPreset godoc
 // @Summary Save the editor's adjustments as a named preset
-// @Description Saves light and color adjustments, each from -1 to 1, under a name of 1 to 64 characters that none of the caller's other presets has, ignoring case (#4205). Adjustments that are all 0 are 400. An account keeps at most 200 presets.
+// @Description Saves light and color adjustments, each from -1 to 1, with any levels and curves (#4536), under a name of 1 to 64 characters that none of the caller's other presets has, ignoring case (#4205). Adjustments that are all 0 are 400. An account keeps at most 200 presets.
 // @Tags photos
 // @Accept json
 // @Produce json

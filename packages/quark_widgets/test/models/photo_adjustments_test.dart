@@ -32,4 +32,56 @@ void main() {
     expect(cleared, const PhotoAdjustments());
     expect(cleared.hashCode, const PhotoAdjustments().hashCode);
   });
+
+  test('carries levels and curves, only the channels set', () {
+    const level = PhotoLevel(black: 0.1, white: 0.9, gamma: 1.5);
+    final curve = PhotoCurve.identity.withPoint(const Offset(0.5, 0.6));
+    final set = const PhotoAdjustments()
+        .withLevel(PhotoChannel.red, level)
+        .withCurve(PhotoChannel.rgb, curve);
+    expect(set.isIdentity, isFalse);
+    expect(set.level(PhotoChannel.red), level);
+    expect(set.level(PhotoChannel.blue), const PhotoLevel());
+    expect(set.curve(PhotoChannel.rgb), curve);
+    expect(set.curve(PhotoChannel.green), PhotoCurve.identity);
+
+    final json = set.toJson();
+    expect(json['levels'], {
+      'red': {'black': 0.1, 'white': 0.9, 'gamma': 1.5},
+    });
+    expect(json['curves'], {
+      'rgb': [
+        {'x': 0.0, 'y': 0.0},
+        {'x': 0.5, 'y': 0.6},
+        {'x': 1.0, 'y': 1.0},
+      ],
+    });
+    expect(PhotoAdjustments.fromJson(json), set);
+    expect(PhotoAdjustments.fromJson(json).hashCode, set.hashCode);
+
+    final back = set
+        .withLevel(PhotoChannel.red, const PhotoLevel())
+        .withCurve(PhotoChannel.rgb, PhotoCurve.identity);
+    expect(back, const PhotoAdjustments());
+    expect(back.isIdentity, isTrue);
+    expect(back.toJson().containsKey('levels'), isFalse);
+  });
+
+  test('keeps diagonal anchor points while treating them as identity', () {
+    final anchor = PhotoCurve.identity.withPoint(const Offset(0.5, 0.5));
+    final withAnchor = const PhotoAdjustments().withCurve(
+      PhotoChannel.rgb,
+      anchor,
+    );
+    expect(withAnchor.curve(PhotoChannel.rgb), anchor);
+    expect(withAnchor.curve(PhotoChannel.rgb).points, hasLength(3));
+    expect(withAnchor.isIdentity, isTrue);
+    expect(withAnchor.toJson().containsKey('curves'), isFalse);
+
+    final lifted = PhotoCurve.identity.withPoint(const Offset(0.5, 0.7));
+    final mixed = withAnchor.withCurve(PhotoChannel.red, lifted);
+    expect(mixed.isIdentity, isFalse);
+    expect(mixed.curve(PhotoChannel.rgb), anchor);
+    expect((mixed.toJson()['curves']! as Map).keys, ['red']);
+  });
 }

@@ -1,12 +1,21 @@
 import 'package:flutter/foundation.dart';
 
-/// The panel a [PhotoAdjustment] sits in.
+import 'photo_tone_channels.dart';
+
+/// A panel of the photo editor: the [PhotoAdjustment] sliders of light or
+/// color, or the levels or curves of a [PhotoChannel].
 enum PhotoAdjustmentGroup {
   /// Brightness and contrast.
   light('Light'),
 
   /// Hue and saturation.
-  color('Color');
+  color('Color'),
+
+  /// Each channel's black point, white point and gamma (#4536).
+  levels('Levels'),
+
+  /// Each channel's curve (#4536).
+  curves('Curves');
 
   const PhotoAdjustmentGroup(this.label);
 
@@ -53,8 +62,10 @@ enum PhotoAdjustment {
   final PhotoAdjustmentGroup group;
 }
 
-/// The light and color adjustments of one edit: a value from -1 to 1 for
-/// each [PhotoAdjustment], 0 when the person has not moved it.
+/// The adjustments of one edit: a value from -1 to 1 for each
+/// [PhotoAdjustment], 0 when the person has not moved it, and a
+/// [PhotoLevel] and a [PhotoCurve] for each [PhotoChannel], the identity
+/// when the person has not set one.
 ///
 /// ```dart
 /// final lifted = const PhotoAdjustments().withValue(
@@ -66,12 +77,16 @@ enum PhotoAdjustment {
 @immutable
 class PhotoAdjustments {
   /// Adjustments that change nothing.
-  const PhotoAdjustments() : _values = const {};
+  const PhotoAdjustments()
+    : _values = const {},
+      _levels = const {},
+      _curves = const {};
 
-  const PhotoAdjustments._(this._values);
+  const PhotoAdjustments._(this._values, this._levels, this._curves);
 
   /// Reads the adjustments the Quark sends, as [toJson] writes them. A field
-  /// that is missing or not a number is 0, and a value is held to -1 to 1.
+  /// that is missing or not a number is 0, and a value is held to -1 to 1. A
+  /// level or a curve the Quark would not take is left out.
   factory PhotoAdjustments.fromJson(Map<String, dynamic> json) {
     var adjustments = const PhotoAdjustments();
     for (final adjustment in PhotoAdjustment.values) {
@@ -80,45 +95,117 @@ class PhotoAdjustments {
         adjustments = adjustments.withValue(adjustment, value.toDouble());
       }
     }
+    final levels = json['levels'], curves = json['curves'];
+    for (final channel in PhotoChannel.values) {
+      final level = levels is Map
+          ? PhotoLevel.fromJson(levels[channel.jsonKey])
+          : null;
+      if (level != null) adjustments = adjustments.withLevel(channel, level);
+      final curve = curves is Map
+          ? PhotoCurve.fromJson(curves[channel.jsonKey])
+          : null;
+      if (curve != null) adjustments = adjustments.withCurve(channel, curve);
+    }
     return adjustments;
   }
 
   /// The values set, each non-zero.
   final Map<PhotoAdjustment, double> _values;
 
+  /// The levels set, none the identity.
+  final Map<PhotoChannel, PhotoLevel> _levels;
+
+  /// The curves set, none [PhotoCurve.identity].
+  final Map<PhotoChannel, PhotoCurve> _curves;
+
   /// The value of [adjustment], 0 when it is not set.
   double operator [](PhotoAdjustment adjustment) => _values[adjustment] ?? 0;
 
+  /// The level of [channel], the identity when it is not set.
+  PhotoLevel level(PhotoChannel channel) =>
+      _levels[channel] ?? const PhotoLevel();
+
+  /// The curve of [channel], the identity when it is not set.
+  PhotoCurve curve(PhotoChannel channel) =>
+      _curves[channel] ?? PhotoCurve.identity;
+
   /// A copy with [adjustment] at [value], held to -1 to 1.
   PhotoAdjustments withValue(PhotoAdjustment adjustment, double value) {
-    final values = Map.of(_values);
     final clamped = value.clamp(-1.0, 1.0);
-    if (clamped == 0) {
-      values.remove(adjustment);
+    return PhotoAdjustments._(
+      _with(_values, adjustment, clamped == 0 ? null : clamped),
+      _levels,
+      _curves,
+    );
+  }
+
+  /// A copy with [channel]'s level at [level].
+  PhotoAdjustments withLevel(PhotoChannel channel, PhotoLevel level) =>
+      PhotoAdjustments._(
+        _values,
+        _with(_levels, channel, level.isIdentity ? null : level),
+        _curves,
+      );
+
+  /// A copy with [channel]'s curve at [curve].
+  PhotoAdjustments withCurve(PhotoChannel channel, PhotoCurve curve) =>
+      PhotoAdjustments._(
+        _values,
+        _levels,
+        _with(_curves, channel, curve == PhotoCurve.identity ? null : curve),
+      );
+
+  /// [map] with [key] at [value], or without it when [value] is null.
+  static Map<K, V> _with<K, V>(Map<K, V> map, K key, V? value) {
+    final copy = Map.of(map);
+    if (value == null) {
+      copy.remove(key);
     } else {
-      values[adjustment] = clamped;
+      copy[key] = value;
     }
-    return PhotoAdjustments._(Map.unmodifiable(values));
+    return Map.unmodifiable(copy);
   }
 
   /// Whether no adjustment is set, so the photo is unchanged.
-  bool get isIdentity => _values.isEmpty;
+  bool get isIdentity =>
+      _values.isEmpty &&
+      _levels.isEmpty &&
+      _curves.values.every((c) => c.isIdentity);
 
-  /// The adjustments as the Quark reads them, every field present.
-  Map<String, double> toJson() => {
-    for (final adjustment in PhotoAdjustment.values)
-      adjustment.jsonKey: this[adjustment],
-  };
+  /// The adjustments as the Quark reads them: every slider, and `levels` and
+  /// `curves` holding the channels set, when any is.
+  Map<String, Object> toJson() {
+    final curves = {
+      for (final MapEntry(:key, :value) in _curves.entries)
+        if (!value.isIdentity) key.jsonKey: value.toJson(),
+    };
+    return {
+      for (final adjustment in PhotoAdjustment.values)
+        adjustment.jsonKey: this[adjustment],
+      if (_levels.isNotEmpty)
+        'levels': {
+          for (final MapEntry(:key, :value) in _levels.entries)
+            key.jsonKey: value.toJson(),
+        },
+      if (curves.isNotEmpty) 'curves': curves,
+    };
+  }
 
   @override
   bool operator ==(Object other) =>
       other is PhotoAdjustments &&
-      PhotoAdjustment.values.every((a) => this[a] == other[a]);
+      PhotoAdjustment.values.every((a) => this[a] == other[a]) &&
+      PhotoChannel.values.every(
+        (c) => level(c) == other.level(c) && curve(c) == other.curve(c),
+      );
 
   @override
-  int get hashCode =>
-      Object.hashAll(PhotoAdjustment.values.map((a) => this[a]));
+  int get hashCode => Object.hash(
+    Object.hashAll(PhotoAdjustment.values.map((a) => this[a])),
+    Object.hashAll(PhotoChannel.values.map(level)),
+    Object.hashAll(PhotoChannel.values.map(curve)),
+  );
 
   @override
-  String toString() => 'PhotoAdjustments($_values)';
+  String toString() => 'PhotoAdjustments($_values, $_levels, $_curves)';
 }

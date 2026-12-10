@@ -1,5 +1,7 @@
 # Photo edits: Save, Save as copy and Revert
 
+<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip -->
+
 Every photo editing tool finishes the same way (#4163): the person chooses **Save**, which applies the edit to the
 photo, or **Save as copy**, which writes it as a new photo. A saved edit is a real, rendered image file. The Quark
 does not keep an edit as instructions to apply at view time, so every client, `/frame` and a share link show the
@@ -7,7 +9,7 @@ edit without knowing one was made. `pkg/util/photoeditutil` holds the logic, and
 serves it.
 
 This page describes what each editing tool calls when the person is done, the render pipeline a tool that renders on
-the Quark goes through, the tools built on it (light and color, #4204, perspective and lens correction, #4206, and
+the Quark goes through, the tools built on it (light and color, #4204, levels and curves, #4536, perspective and lens correction, #4206, and
 blur, pixelate, red eye, the clone stamp and spot heal, #4207, #4512, #4513 and #4514), and the viewer's **Revert to original** and **Download original**, which work on any photo
 an edit was saved over.
 
@@ -92,14 +94,46 @@ Each channel is sRGB-encoded, from 0 to 1, and transparent pixels pass through. 
 5. **Vibrance** moves each channel away from the luminance Y of the result by a factor of
    1 + vibrance × (1 − S), S being its largest channel minus its smallest, and clamps it.
 
+6. **Levels, then curves** (#4536) map each channel on its own through its channel curve, below.
+
+### Levels and curves (#4536)
+
+The same request carries them beside the sliders, as data: `levels` and `curves`, each with `rgb`, `red`, `green`
+and `blue`, any of which can be left out. They apply after step 5, to each channel's sRGB-encoded value v from 0
+to 1, in this order for channel c: c's level, the RGB level, c's curve, the RGB curve. So the RGB settings shape
+what the channel's own ones leave, and a curve shapes what levels leave.
+
+- **A level** is `{black, white, gamma}`: v becomes ((v − black) / (white − black))^(1 / gamma), clamped to 0 to
+  1 before the power. 0 ≤ black < white ≤ 1, and gamma runs from 0.1 to 10, 1 changing nothing; above 1 it
+  brightens the middle tones. The editor shows black and white as 0 to 255 and moves gamma on a log scale with 1.00
+  in the middle.
+- **A curve** is 2 to 16 points `{x, y}`, each from 0 to 1, x strictly rising. The curve through them is PCHIP,
+  the monotone piecewise cubic Hermite interpolant of Fritsch and Butland, with SciPy's `PchipInterpolator`
+  slopes: at an inner point 0 where the line to its neighbors turns (or is flat on either side), and otherwise
+  the weighted harmonic mean (w₁ + w₂) / (w₁ / d₋ + w₂ / d₊), with w₁ = 2h₊ + h₋ and w₂ = h₊ + 2h₋, h and d being
+  the widths and slopes of the lines either side; at an end, ((2h₀ + h₁) d₀ − h₀ d₁) / (h₀ + h₁), set to 0 when
+  its sign differs from d₀ and to 3 d₀ when d₀ and d₁ differ in sign and it is larger than that. Two points make
+  a straight line. The curve never overshoots its points, and it is flat past the first and the last. A curve on
+  the diagonal from (0, 0) to (1, 1) changes nothing.
+- **Tabulated.** For each of red, green and blue the four steps are worked out exactly at 1025 values from 0 to
+  1 and read with linear interpolation, as the tone curve is. A channel nothing changes is left alone.
+
+The editor shows one channel of each at a time, picked above its panel, and draws the curve with the same PCHIP
+(`PhotoCurve` in `quark_widgets`), so the line on screen is the one the photo goes through. The Quark answers
+400 for a level or curve that breaks these rules.
+
+### Preview and test vectors
+
 A preview pixel is the average of the photo pixels it covers, adjusted, so it differs from the full render
 averaged down only where the adjustment bends sharply inside one preview pixel.
 `pkg/util/photoadjustutil/testdata/vectors.json` holds test vectors: a uniform photo, its settings and the color
-it must become within 1 of 255, worked out from the formula above by a separate implementation. The tests run each
+it must become within 1 of 255, worked out from the formula above by a separate implementation (the levels and
+curves ones with NumPy and SciPy's `PchipInterpolator`), for every channel's level and curve. The tests run each
 through the save and the preview, and compare a scaled-down preview of a varied photo with its full render.
 
 A 50 MP JPEG save peaked at 143 MiB of heap above what the process held before it (the decoded photo is most of
-it), measured by `TestSaveHeapAt50MP` with `QUARK_HEAP_TEST=1`.
+it), measured by `TestSaveHeapAt50MP` with `QUARK_HEAP_TEST=1`; with levels and curves set as well it still
+peaked at 143 MiB, since their tables are three arrays of 1025 numbers.
 
 ## Geometry: perspective and lens (#4206)
 
@@ -236,8 +270,8 @@ preview of the photo as the session opened, which the editor draws first anyway.
 renders the edit into the file, so the next session starts from the saved photo, and **Revert to original** still
 brings back the kept original.
 
-**A preset** is a name and a set of the light and color values above, nothing else: no crop, geometry, retouch or
-markup. An account's presets are one JSON file, `users/<username>/.quark-photo-presets.json`, in its home on the
+**A preset** is a name and a set of the light and color values, levels and curves above, nothing else: no crop,
+geometry, retouch or markup. An account's presets are one JSON file, `users/<username>/.quark-photo-presets.json`, in its home on the
 internal drive, rather than rows in a table (`AGENTS.md`, "Minimizing Database Usage"). The per-account settings
 row was not used because a new account starts from a copy of an admin's settings (#1914), which would hand it the
 admin's presets. `storageutil.IsInternalName` hides the file from every listing, the way it hides

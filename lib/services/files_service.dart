@@ -1595,15 +1595,15 @@ class FilesService with AuthenticatedService {
     return json['relPath'] as String;
   }
 
-  /// Draws a small copy of the photo at [relPath] with the light and color
-  /// [adjustments] (#4204), the JSON of a `PhotoAdjustments`, no larger than
+  /// Draws a small copy of the photo at [relPath] with the [adjustments]
+  /// (light and color, #4204; levels and curves, #4536), the JSON of a `PhotoAdjustments`, no larger than
   /// [maxSide] on its long side, and returns it as JPEG bytes. The Quark
   /// draws it with the formula [savePhotoAdjustments] saves with.
   ///
   /// api: POST /api/v0/photos/edit/adjust/preview
   static Future<Uint8List> previewPhotoAdjustments(
     String relPath,
-    Map<String, double> adjustments, {
+    Map<String, Object> adjustments, {
     String? serial,
     int maxSide = 1280,
   }) async {
@@ -1624,7 +1624,8 @@ class FilesService with AuthenticatedService {
     return response.bodyBytes;
   }
 
-  /// Applies the light and color [adjustments] (#4204) to the photo at
+  /// Applies the [adjustments] (light and color, #4204; levels and curves,
+  /// #4536) to the photo at
   /// [relPath] and finishes the edit the way [savePhotoEdit] does, returning
   /// the path of the file that now holds it. The Quark renders the edit from
   /// the photo itself, at full size.
@@ -1635,7 +1636,7 @@ class FilesService with AuthenticatedService {
   /// api: POST /api/v0/photos/edit/adjust
   static Future<String> savePhotoAdjustments(
     String relPath,
-    Map<String, double> adjustments, {
+    Map<String, Object> adjustments, {
     String? serial,
     bool asCopy = false,
     String? destDir,
