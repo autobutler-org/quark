@@ -14,6 +14,7 @@ import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/file_browser_page.dart';
 import 'package:quark/pages/image_viewer_page.dart';
@@ -279,9 +280,9 @@ void main() {
             String? serial,
             PhotoSortField sort = PhotoSortField.added,
             PhotoSortOrder order = PhotoSortOrder.desc,
-            String? q,
+            PhotoFilter filter = PhotoFilter.none,
           }) async {
-            final query = q?.trim().toLowerCase() ?? '';
+            final query = filter.q.trim().toLowerCase();
             final all = query.isEmpty
                 ? <wire.PhotoItem>[
                     for (var i = 0; i < 364; i++)
@@ -322,6 +323,7 @@ void main() {
             int albumId, {
             PhotoSortField sort = PhotoSortField.added,
             PhotoSortOrder order = PhotoSortOrder.desc,
+            PhotoFilter filter = PhotoFilter.none,
           }) async => [
             albumItem(1, 'A', 'trip/photo.jpg'),
             albumItem(2, 'B', 'trip/photo.jpg'),

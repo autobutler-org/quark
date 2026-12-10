@@ -1,16 +1,20 @@
 import 'package:flutter/services.dart';
 import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
+import 'package:quark/models/photo_tag.dart';
 import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// The bundled sample library Demo mode shows instead of the Quark's (#1746).
 ///
 /// Every method that stands in for a real service keeps that service's
-/// signature, so `PhotosController.demo()` can inject it where the real one
-/// would go. None of them makes a network request; album changes are refused
-/// with [Errors.demoModeReadOnly].
+/// signature, so `PhotosController.demo()` and `PhotoTagsController.demo()`
+/// can inject it where the real one would go. None of them makes a network
+/// request; album changes are refused with [Errors.demoModeReadOnly]. Stars
+/// and tags are kept on the device for this run of the app, and filter the
+/// sample library here, the way its search does (#3567).
 class DemoPhotosService {
   DemoPhotosService._();
 
@@ -71,29 +75,51 @@ class DemoPhotosService {
   /// reaches a Quark, and a restart brings back the defaults.
   static final Set<String> _favorites = favoriteKeys();
 
+  /// The sample tags by id, and the photos carrying each, as selection keys.
+  /// Local to this run of the app, like [_favorites].
+  static final Map<int, String> _tagNames = {1: 'water', 2: 'outdoors'};
+  static final Map<int, Set<String>> _tagged = {
+    1: {
+      for (final file in [
+        'mountain-lake.jpg',
+        'beach-day.jpg',
+        'sailboat.jpg',
+        'lighthouse.jpg',
+      ])
+        selectionKey(_relPath(file)),
+    },
+    2: {
+      for (final file in [
+        'sunrise-hills.jpg',
+        'mountain-lake.jpg',
+        'forest-fog.jpg',
+        'desert-dunes.jpg',
+        'flower-field.jpg',
+      ])
+        selectionKey(_relPath(file)),
+    },
+  };
+
   /// One page of the sample library.
   ///
-  /// [q] keeps the photos whose file name contains it, ignoring case, and the
-  /// page is taken from that list. A blank [q] is the whole library. A [limit]
-  /// of 0 returns every remaining photo, which is how an unpaged call still
-  /// covers the catalog.
+  /// [filter] keeps the starred photos, the ones carrying every tag it
+  /// names, and those whose file name contains its `q`, ignoring case, and
+  /// the page is taken from that list. An empty [filter] is the whole
+  /// library. A [limit] of 0 returns every remaining photo, which is how an
+  /// unpaged call still covers the catalog.
   static Future<PaginatedPhotosResponse> getPhotos({
     int offset = 0,
     int limit = 0,
     String? serial,
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
-    String? q,
+    PhotoFilter filter = PhotoFilter.none,
   }) async {
-    final query = q?.trim().toLowerCase() ?? '';
-    final matched = query.isEmpty
-        ? photos
-        : [
-            for (final photo in photos)
-              if (photo.fileName.toLowerCase().contains(query)) photo,
-          ];
     final sorted = _sorted(
-      matched,
+      [
+        for (final photo in photos)
+          if (_keeps(filter, photo.relPath)) photo,
+      ],
       sort,
       order,
       (p) => p.fileName,
@@ -113,14 +139,15 @@ class DemoPhotosService {
     );
   }
 
-  /// The sample library's months in [sort] and [order], as
-  /// `FilesService.getPhotoTimeline` counts the Quark's (#4494), cut in this
-  /// device's time zone.
+  /// The sample library's months in [sort] and [order], narrowed by
+  /// [filter], as `FilesService.getPhotoTimeline` counts the Quark's (#4494),
+  /// cut in this device's time zone.
   static Future<PhotoTimelineResponse> getPhotoTimeline({
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
+    PhotoFilter filter = PhotoFilter.none,
   }) async {
-    final page = await getPhotos(sort: sort, order: order);
+    final page = await getPhotos(sort: sort, order: order, filter: filter);
     final months = <({int year, int month, int count})>[];
     for (final photo in page.photos) {
       final seconds = sort == PhotoSortField.taken
@@ -156,6 +183,54 @@ class DemoPhotosService {
     _favorites.add(key);
     return true;
   }
+
+  /// The sample tags, each with how many sample photos carry it.
+  static Future<List<PhotoTag>> listTags() async => [
+    for (final MapEntry(key: id, value: name) in _tagNames.entries)
+      PhotoTag(id: id, name: name, count: _tagged[id]?.length ?? 0),
+  ];
+
+  /// Puts the tags named in [add] on [photos], making a sample tag for a new
+  /// name, and takes the tags in [remove] off them.
+  static Future<PhotoTagsApplied> applyTags(
+    List<PhotoTagTarget> photos, {
+    List<String> add = const [],
+    List<int> remove = const [],
+  }) async {
+    final keys = {for (final photo in photos) selectionKey(photo.relPath)};
+    final added = <PhotoTag>[];
+    for (final name in add) {
+      final id = _tagIdNamed(name) ?? _newTag(name);
+      (_tagged[id] ??= {}).addAll(keys);
+      added.add(PhotoTag(id: id, name: _tagNames[id]!));
+    }
+    for (final id in remove) {
+      _tagged[id]?.removeAll(keys);
+    }
+    return PhotoTagsApplied(tagged: keys.length, tags: added);
+  }
+
+  static Future<PhotoTag> renameTag(int id, String name) async {
+    if (!_tagNames.containsKey(id)) throw ApiException(404, 'rename tag $id');
+    final taken = _tagIdNamed(name);
+    if (taken != null && taken != id) throw ApiException(409, 'rename tag $id');
+    _tagNames[id] = name.trim();
+    return PhotoTag(id: id, name: _tagNames[id]!);
+  }
+
+  static Future<void> deleteTag(int id) async {
+    _tagNames.remove(id);
+    _tagged.remove(id);
+  }
+
+  /// The sample tags on [photo], every one the demo account's own.
+  static Future<List<PhotoTagOnPhoto>> listTagsOnPhoto(
+    PhotoTagTarget photo,
+  ) async => [
+    for (final MapEntry(key: id, value: name) in _tagNames.entries)
+      if (_tagged[id]?.contains(selectionKey(photo.relPath)) ?? false)
+        PhotoTagOnPhoto(id: id, name: name, owner: deviceSerial, mine: true),
+  ];
 
   static Future<Uint8List?> downloadFileBytes(
     String filePath, {
@@ -212,18 +287,20 @@ class DemoPhotosService {
     int albumId, {
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
+    PhotoFilter filter = PhotoFilter.none,
   }) {
     final files = _filesIn(albumId);
     final items = [
       for (final (index, file) in files.indexed)
-        PhotoAlbumItem(
-          id: albumId * 100 - index,
-          albumId: albumId,
-          deviceSerial: deviceSerial,
-          relPath: _relPath(file),
-          addedAt: _albumDate,
-          takenAt: _takenAt(file),
-        ),
+        if (_keeps(filter, _relPath(file)))
+          PhotoAlbumItem(
+            id: albumId * 100 - index,
+            albumId: albumId,
+            deviceSerial: deviceSerial,
+            relPath: _relPath(file),
+            addedAt: _albumDate,
+            takenAt: _takenAt(file),
+          ),
     ];
     return List.unmodifiable(
       _sorted(
@@ -261,6 +338,33 @@ class DemoPhotosService {
       return ascending ? cmp : -cmp;
     });
     return sorted;
+  }
+
+  /// Whether the sample photo at [relPath] passes [filter]: starred when it
+  /// asks for favorites, carrying every tag it names, and with a file name
+  /// containing its `q`, ignoring case.
+  static bool _keeps(PhotoFilter filter, String relPath) {
+    final key = selectionKey(relPath);
+    final query = filter.q.trim().toLowerCase();
+    return (!filter.favorites || _favorites.contains(key)) &&
+        filter.tagIds.every((id) => _tagged[id]?.contains(key) ?? false) &&
+        relPath.split('/').last.toLowerCase().contains(query);
+  }
+
+  /// The id of the sample tag named [name], ignoring case, or null.
+  static int? _tagIdNamed(String name) {
+    final key = name.trim().toLowerCase();
+    for (final MapEntry(key: id, value: tagName) in _tagNames.entries) {
+      if (tagName.toLowerCase() == key) return id;
+    }
+    return null;
+  }
+
+  /// Makes a sample tag named [name], on no photos yet, and returns its id.
+  static int _newTag(String name) {
+    final id = _tagNames.keys.fold(0, (top, id) => id > top ? id : top) + 1;
+    _tagNames[id] = name.trim();
+    return id;
   }
 
   static Future<Never> _refuse() async =>

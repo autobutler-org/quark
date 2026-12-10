@@ -10,6 +10,7 @@ import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/pages/photos_page.dart';
@@ -47,7 +48,7 @@ class _FakeQuark {
           String? serial,
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
-          String? q,
+          PhotoFilter filter = PhotoFilter.none,
         }) async => wire.PaginatedPhotosResponse(
           photos: [
             for (var i = 0; i < 3; i++)
@@ -70,6 +71,7 @@ class _FakeQuark {
           albumId, {
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
+          PhotoFilter filter = PhotoFilter.none,
         }) async => [
           for (final (i, path) in (albumFiles[albumId] ?? const []).indexed)
             PhotoAlbumItem(

@@ -3,6 +3,7 @@ import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 
 /// #4217: the grid names each Quark photo's thumbnail version in `v`, from the
@@ -22,7 +23,7 @@ void main() {
           int limit = 50,
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
-          String? q,
+          PhotoFilter filter = PhotoFilter.none,
         }) async => wire.PaginatedPhotosResponse(
           photos: const [],
           total: 0,
@@ -36,7 +37,7 @@ void main() {
           String? serial,
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
-          String? q,
+          PhotoFilter filter = PhotoFilter.none,
         }) async => wire.PaginatedPhotosResponse(
           photos: offset == 0 ? photos : const [],
           total: photos.length,

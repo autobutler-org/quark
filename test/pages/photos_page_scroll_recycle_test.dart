@@ -6,6 +6,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
@@ -108,7 +109,7 @@ void main() {
           String? serial,
           sort = PhotoSortField.added,
           order = PhotoSortOrder.desc,
-          String? q,
+          PhotoFilter filter = PhotoFilter.none,
         }) async {
           final end = limit == 0 ? _count : (offset + limit).clamp(0, _count);
           return wire.PaginatedPhotosResponse(

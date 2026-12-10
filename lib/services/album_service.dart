@@ -7,6 +7,7 @@ import 'package:quark/models/album_export.dart';
 import 'package:quark/models/auto_add_rule.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -304,20 +305,28 @@ class AlbumService with AuthenticatedService {
     _changes.add(id);
   }
 
-  /// The photos in [albumId], in [sort] and [order]. With the Quark out of
-  /// reach, a kept album's photos as its last sync listed them; any other
-  /// album's, the error.
+  /// The photos in [albumId], in [sort] and [order], narrowed by [filter]
+  /// (#3567). With the Quark out of reach, a kept album's photos as its last
+  /// sync listed them; any other album's, the error. A filtered listing
+  /// fails too: the kept copy cannot tell which photos are starred or carry
+  /// a tag.
   ///
   /// api: GET /api/v0/albums/{id}/items
   static Future<List<PhotoAlbumItem>> listAlbumItems(
     int albumId, {
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
+    PhotoFilter filter = PhotoFilter.none,
   }) async {
     try {
-      return await fetchAlbumItems(albumId, sort: sort, order: order);
+      return await fetchAlbumItems(
+        albumId,
+        sort: sort,
+        order: order,
+        filter: filter,
+      );
     } catch (e) {
-      if (!_unreachable(e)) rethrow;
+      if (!_unreachable(e) || !filter.isEmpty) rethrow;
       final kept = KeptAlbumsStore.find(
         albumId,
         host: AppSettings.instance.activeHost,
@@ -329,13 +338,16 @@ class AlbumService with AuthenticatedService {
   }
 
   /// The photos in [albumId] from the Quark, with no offline fallback: what
-  /// a kept album syncs from.
+  /// a kept album syncs from. [filter] keeps the caller's favorites, the
+  /// photos carrying every one of its tags, and file names containing its
+  /// `q`.
   ///
   /// api: GET /api/v0/albums/{id}/items
   static Future<List<PhotoAlbumItem>> fetchAlbumItems(
     int albumId, {
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
+    PhotoFilter filter = PhotoFilter.none,
   }) async {
     final response = await instance.authenticatedGet(
       _apiUri('/albums/$albumId/items').replace(
@@ -345,6 +357,7 @@ class AlbumService with AuthenticatedService {
           'sort': sort.apiValue,
           'order': order.apiValue,
           'stacks': 'true',
+          ...filter.queryParameters,
         },
       ),
     );

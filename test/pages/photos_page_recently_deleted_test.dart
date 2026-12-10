@@ -8,6 +8,7 @@ import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/controllers/recently_deleted_controller.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/router.dart';
@@ -86,7 +87,7 @@ void main() {
             String? serial,
             PhotoSortField sort = PhotoSortField.added,
             PhotoSortOrder order = PhotoSortOrder.desc,
-            String? q,
+            PhotoFilter filter = PhotoFilter.none,
           }) async => wire.PaginatedPhotosResponse(
             photos: photoList,
             total: photoList.length,
@@ -100,7 +101,7 @@ void main() {
             int limit = 50,
             PhotoSortField sort = PhotoSortField.added,
             PhotoSortOrder order = PhotoSortOrder.desc,
-            String? q,
+            PhotoFilter filter = PhotoFilter.none,
           }) async => wire.PaginatedPhotosResponse(
             photos: const [],
             total: 0,

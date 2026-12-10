@@ -16,10 +16,12 @@ import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_timeline.dart';
+import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -129,6 +131,35 @@ class _FakeQuark {
   Object? photosError;
   Object? favoriteError;
   Set<String> favorites = {};
+
+  /// The photos carrying each tag, by tag id (#3567).
+  Map<int, Set<int>> tagged = {};
+
+  /// Photos hidden by archive/private or deletion in tests.
+  final Set<String> hidden = {};
+
+  /// Whether [deleteFile] and [deleteFiles] hide deleted photos from listings.
+  bool removeOnDelete = false;
+
+  /// Whether photo i passes [filter]'s favorites and tags, as the Quark
+  /// decides it (#3567). Its `q` is the search's, matched separately.
+  bool keeps(int i, PhotoFilter filter) =>
+      !hidden.contains('${serialOf(i)}:camera/$i.jpg') &&
+      (!filter.favorites ||
+          favorites.contains('${serialOf(i)}:camera/$i.jpg')) &&
+      filter.tagIds.every((tag) => tagged[tag]?.contains(i) ?? false);
+
+  /// [filter]'s favorites and tags as a recorded call shows them.
+  static String filterLabel(PhotoFilter filter) => [
+    if (filter.favorites) ', favorite',
+    if (filter.tagIds.isNotEmpty) ', tags: ${filter.tagIds.join(',')}',
+  ].join();
+
+  /// The filter the last listing, month count and album items were asked
+  /// with (#3567).
+  PhotoFilter? lastPhotosFilter;
+  PhotoFilter? lastTimelineFilter;
+  PhotoFilter? lastAlbumItemsFilter;
   List<PhotoAlbum> albums = [
     _album(1, 'Trips'),
     _album(2, 'Inbox', smartType: 'inbox'),
@@ -240,7 +271,7 @@ class _FakeQuark {
           int limit = 50,
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
-          String? q,
+          PhotoFilter filter = PhotoFilter.none,
         }) async => wire.PaginatedPhotosResponse(
           photos: const [],
           total: 0,
@@ -254,22 +285,25 @@ class _FakeQuark {
           String? serial,
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
-          String? q,
+          PhotoFilter filter = PhotoFilter.none,
         }) async {
-          final query = q?.trim() ?? '';
+          final query = filter.q.trim();
+          final narrowed = filterLabel(filter);
           calls.add(
             query.isEmpty
-                ? 'getPhotos($offset)'
-                : 'getPhotos($offset, q: $query)',
+                ? 'getPhotos($offset$narrowed)'
+                : 'getPhotos($offset, q: $query$narrowed)',
           );
           lastPhotosSort = sort;
           lastPhotosOrder = order;
+          lastPhotosFilter = filter;
           final error = query.isEmpty ? photosError : searchError;
           if (error != null) throw error;
           final ids = [
             for (var i = 0; i < total; i++)
-              if (query.isEmpty ||
-                  '$i.jpg'.toLowerCase().contains(query.toLowerCase()))
+              if (keeps(i, filter) &&
+                  (query.isEmpty ||
+                      '$i.jpg'.toLowerCase().contains(query.toLowerCase())))
                 i,
           ];
           if (query.isNotEmpty) {
@@ -320,12 +354,17 @@ class _FakeQuark {
         ({
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
+          PhotoFilter filter = PhotoFilter.none,
         }) async {
           calls.add('timeline');
+          lastTimelineFilter = filter;
           final error = timelineError;
           if (error != null) throw error;
           final months = <({int year, int month, int count})>[];
+          var counted = 0;
           for (var i = 0; i < total; i++) {
+            if (!keeps(i, filter)) continue;
+            counted++;
             final seconds = sort == PhotoSortField.taken
                 ? takenOf(i) ?? mtimeOf(i)
                 : mtimeOf(i);
@@ -343,7 +382,7 @@ class _FakeQuark {
               months.add((year: date.year, month: date.month, count: 1));
             }
           }
-          return PhotoTimelineResponse(months: months, total: total);
+          return PhotoTimelineResponse(months: months, total: counted);
         },
     loadDeviceAssets: () async => deviceAssets,
     listFavoriteKeys: () async => {...favorites},
@@ -443,18 +482,38 @@ class _FakeQuark {
           albumId, {
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
+          PhotoFilter filter = PhotoFilter.none,
         }) async {
-          calls.add('items($albumId)');
+          calls.add('items($albumId${filterLabel(filter)})');
           lastAlbumItemsSort = sort;
           lastAlbumItemsOrder = order;
+          lastAlbumItemsFilter = filter;
           final error = albumItemsError;
           if (error != null) throw error;
           // Favorites mirrors the stars, the way the Quark's does (#992).
           final paths = albumId == 3
               ? [for (final key in favorites) key.substring('sd1:'.length)]
               : albumFiles[albumId] ?? const <String>[];
+          final filtered = filter.isEmpty
+              ? paths
+              : [
+                  for (final path in paths)
+                    if ((!filter.favorites ||
+                            favorites.contains('sd1:$path')) &&
+                        filter.tagIds.every((tag) {
+                          final match = RegExp(
+                            r'^camera/(\d+)\.jpg$',
+                          ).firstMatch(path);
+                          final index = match == null
+                              ? null
+                              : int.tryParse(match.group(1)!);
+                          return index != null &&
+                              (tagged[tag]?.contains(index) ?? false);
+                        }))
+                      path,
+                ];
           return [
-            for (final (i, path) in paths.indexed)
+            for (final (i, path) in filtered.indexed)
               PhotoAlbumItem(
                 id: i,
                 albumId: albumId,
@@ -508,13 +567,34 @@ class _FakeQuark {
     },
     deleteFile: (rootDir, fileName, {deviceSerial}) async {
       calls.add('delete($rootDir, $fileName, $deviceSerial)');
+      if (removeOnDelete) {
+        final relPath = rootDir.isEmpty ? fileName : '$rootDir/$fileName';
+        hidden.add('${deviceSerial ?? ''}:$relPath');
+      }
     },
     deleteFiles: (paths, {rootDir, deviceSerial}) async {
       calls.add('deleteFiles(${paths.join(',')}, $deviceSerial)');
       if (failingDeletes.contains(deviceSerial)) {
         throw const ApiException(500);
       }
+      if (removeOnDelete) {
+        for (final relPath in paths) {
+          hidden.add('${deviceSerial ?? ''}:$relPath');
+        }
+      }
     },
+    markPhotos: (mark, {required marked, required photos}) async {
+      calls.add('mark(${mark.name}, ${photos.length})');
+      for (final photo in photos) {
+        final key = '${photo.serial}:${photo.relPath}';
+        if (marked) {
+          hidden.add(key);
+        } else {
+          hidden.remove(key);
+        }
+      }
+    },
+    purgePhotos: (_) async {},
     bytesCache: PhotoBytesCache.instance,
   );
 }
@@ -1062,12 +1142,12 @@ void main() {
       expect(controller.photoTotal, 365);
       controller.selectCategory(PhotoCategory.mobile);
       expect(controller.photoTotal, 1);
-      controller.selectCategory(PhotoCategory.favorites);
+      await controller.selectCategory(PhotoCategory.favorites);
       expect(controller.photoTotal, controller.photoCount);
 
       // A search that has not answered yet, and an album, count what is
       // showing. Once the matches arrive they page with the library.
-      controller.selectCategory(PhotoCategory.quark);
+      await controller.selectCategory(PhotoCategory.quark);
       controller.setSearchQuery('7');
       expect(controller.photoTotal, controller.photoCount);
       controller.setSearchQuery('');
@@ -2331,6 +2411,345 @@ void main() {
     );
   });
 
+  group('filter (#3567)', () {
+    Iterable<String> listings(_FakeQuark quark) =>
+        quark.calls.where((c) => c.startsWith('getPhotos'));
+    List<String> ids(PhotosController c) => [
+      for (final photo in c.photos)
+        if (!photo.isPlaceholder) photo.id,
+    ];
+    int count(PhotosController c, PhotoCategory category) =>
+        c.categories.firstWhere((entry) => entry.id == category.name).count;
+
+    test('a tag filter lists the library again, Quark photos only', () async {
+      final quark = _FakeQuark(total: 6)
+        ..tagged = {
+          7: {1, 4},
+        };
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.selectCategory(PhotoCategory.all);
+      expect(controller.photos, hasLength(7));
+      quark.calls.clear();
+
+      final listed = controller.setFilter(const PhotoFilter(tagIds: [7]));
+      // What the last filter listed goes at once, and the grid waits.
+      expect(controller.photos, isEmpty);
+      expect(controller.isRelisting, isTrue);
+      await listed;
+
+      expect(listings(quark), ['getPhotos(0, tags: 7)']);
+      expect(ids(controller), ['sd1:camera/1.jpg', 'sd1:camera/4.jpg']);
+      expect(controller.isRelisting, isFalse);
+      expect(controller.filter, const PhotoFilter(tagIds: [7]));
+      // A device photo has no Quark record to carry a tag.
+      expect(count(controller, PhotoCategory.mobile), 0);
+      expect(count(controller, PhotoCategory.all), 2);
+
+      quark.calls.clear();
+      await controller.setFilter(PhotoFilter.none);
+      expect(listings(quark), ['getPhotos(0)']);
+      expect(controller.photos, hasLength(7));
+    });
+
+    test('the Favorites tab pages through favorite=true', () async {
+      final quark = _FakeQuark(total: 200)
+        ..favorites = {for (var i = 0; i < 200; i += 2) 'sd1:camera/$i.jpg'};
+      final controller = quark.controller();
+      await controller.refresh();
+      quark.calls.clear();
+
+      await controller.selectCategory(PhotoCategory.favorites);
+
+      // Every favorite in the library is laid out, not only those among the
+      // pages already loaded.
+      expect(controller.photoCount, 100);
+      expect(listings(quark), ['getPhotos(0, favorite)']);
+      expect(quark.lastTimelineFilter, const PhotoFilter(favorites: true));
+      // The Quark category keeps the library's count.
+      expect(count(controller, PhotoCategory.quark), 200);
+
+      controller.loadTile(80);
+      await pumpEventQueue();
+      expect(listings(quark), [
+        'getPhotos(0, favorite)',
+        'getPhotos(50, favorite)',
+      ]);
+      expect(controller.photos[80].id, 'sd1:camera/160.jpg');
+      expect(controller.photos.every((p) => p.isFavorite), isTrue);
+
+      // Leaving the tab lists the whole library again.
+      quark.calls.clear();
+      await controller.selectCategory(PhotoCategory.quark);
+      expect(listings(quark), ['getPhotos(0)']);
+      expect(controller.photoCount, 200);
+    });
+
+    test('un-starring on the Favorites tab lists it again', () async {
+      final quark = _FakeQuark(total: 4)
+        ..favorites = {'sd1:camera/1.jpg', 'sd1:camera/3.jpg'};
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.selectCategory(PhotoCategory.favorites);
+      expect(ids(controller), ['sd1:camera/1.jpg', 'sd1:camera/3.jpg']);
+
+      await controller.toggleFavorite('sd1:camera/1.jpg');
+
+      expect(ids(controller), ['sd1:camera/3.jpg']);
+    });
+
+    test('a filter change keeps the chosen sort', () async {
+      final quark = _FakeQuark(total: 6)
+        ..tagged = {
+          7: {1, 4},
+        };
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.setSort(PhotoSortField.name, PhotoSortOrder.asc);
+
+      await controller.setFilter(const PhotoFilter(tagIds: [7]));
+
+      expect(controller.sortField, PhotoSortField.name);
+      expect(controller.sortOrder, PhotoSortOrder.asc);
+      expect(quark.lastPhotosSort, PhotoSortField.name);
+      expect(quark.lastPhotosOrder, PhotoSortOrder.asc);
+      expect(quark.lastPhotosFilter, const PhotoFilter(tagIds: [7]));
+    });
+
+    test('a search and the open album list under the filter', () async {
+      final quark = _FakeQuark(total: 20)
+        ..tagged = {
+          7: {1, 11, 12},
+        }
+        ..albumFiles = {
+          1: ['camera/1.jpg'],
+        };
+      final controller = quark.controller();
+      await controller.refresh();
+      controller.setSearchQuery('1');
+      await pumpEventQueue();
+      quark.calls.clear();
+
+      await controller.setFilter(const PhotoFilter(tagIds: [7], q: ' 11 '));
+
+      expect(controller.searchQuery, '11');
+      expect(listings(quark), contains('getPhotos(0, q: 11, tags: 7)'));
+      expect(ids(controller), ['sd1:camera/11.jpg']);
+
+      await controller.showAlbum(1);
+      expect(quark.lastAlbumItemsFilter, const PhotoFilter(tagIds: [7]));
+    });
+
+    test('a change of q alone searches without listing again', () async {
+      final quark = _FakeQuark(total: 20);
+      final controller = quark.controller();
+      await controller.refresh();
+      quark.calls.clear();
+
+      await controller.setFilter(const PhotoFilter(q: '11'));
+      await pumpEventQueue();
+
+      expect(listings(quark), ['getPhotos(0, q: 11)']);
+      expect(controller.isRelisting, isFalse);
+    });
+
+    test(
+      'changing filter on the Favorites tab keeps Quark and All counts accurate',
+      () async {
+        final quark = _FakeQuark(total: 10)
+          ..favorites = {
+            'sd1:camera/1.jpg',
+            'sd1:camera/2.jpg',
+            'sd1:camera/5.jpg',
+          }
+          ..tagged = {
+            7: {1, 3, 4},
+          };
+        final controller = quark.controller();
+        await controller.refresh();
+        expect(count(controller, PhotoCategory.quark), 10);
+        expect(count(controller, PhotoCategory.all), 11);
+
+        // Switching into Favorites under the same filter makes no extra
+        // library-count request.
+        quark.calls.clear();
+        await controller.selectCategory(PhotoCategory.favorites);
+        expect(listings(quark), ['getPhotos(0, favorite)']);
+        expect(count(controller, PhotoCategory.quark), 10);
+        expect(count(controller, PhotoCategory.all), 11);
+
+        // Applying a tag filter updates Quark and All counts to the tagged
+        // library total.
+        quark.calls.clear();
+        await controller.setFilter(const PhotoFilter(tagIds: [7]));
+        expect(ids(controller), ['sd1:camera/1.jpg']);
+        expect(count(controller, PhotoCategory.quark), 3);
+        expect(count(controller, PhotoCategory.all), 3);
+        expect(count(controller, PhotoCategory.mobile), 0);
+
+        // Clearing back to PhotoFilter.none restores the full library counts.
+        quark.calls.clear();
+        await controller.setFilter(PhotoFilter.none);
+        expect(ids(controller), [
+          'sd1:camera/1.jpg',
+          'sd1:camera/2.jpg',
+          'sd1:camera/5.jpg',
+        ]);
+        expect(count(controller, PhotoCategory.quark), 10);
+        expect(count(controller, PhotoCategory.all), 11);
+        expect(count(controller, PhotoCategory.mobile), 1);
+
+        // Setting PhotoFilter(favorites: true) matches the Favorites tab
+        // listing, so it updates counts directly without an extra request.
+        quark.calls.clear();
+        await controller.setFilter(const PhotoFilter(favorites: true));
+        expect(listings(quark), ['getPhotos(0, favorite)']);
+        expect(count(controller, PhotoCategory.quark), 3);
+        expect(count(controller, PhotoCategory.all), 3);
+
+        // Clearing PhotoFilter(favorites: true) back to PhotoFilter.none
+        // refreshes the unfiltered library counts again.
+        await controller.setFilter(PhotoFilter.none);
+        expect(count(controller, PhotoCategory.quark), 10);
+        expect(count(controller, PhotoCategory.all), 11);
+      },
+    );
+
+    test(
+      'a failed library count on the Favorites tab does not break the listing',
+      () async {
+        var failLibraryCount = false;
+        final controller = PhotosController(
+          isWeb: false,
+          countDevices: false,
+          activeHost: () => 'https://quark.local',
+          listCache: PhotosListCache(scope: () => 'test'),
+          albumsCache: AlbumsCache(scope: () => 'test'),
+          listAlbums: ({bool tree = false}) async => const [],
+          listFavoriteKeys: () async => {'sd1:camera/1.jpg'},
+          loadDeviceAssets: () async => const [],
+          getRecentPhotos:
+              ({
+                int offset = 0,
+                int limit = 50,
+                PhotoSortField sort = PhotoSortField.added,
+                PhotoSortOrder order = PhotoSortOrder.desc,
+                PhotoFilter filter = PhotoFilter.none,
+              }) async => wire.PaginatedPhotosResponse(
+                photos: const [],
+                total: 0,
+                offset: offset,
+                limit: limit,
+              ),
+          getPhotos:
+              ({
+                int offset = 0,
+                int limit = 50,
+                String? serial,
+                PhotoSortField sort = PhotoSortField.added,
+                PhotoSortOrder order = PhotoSortOrder.desc,
+                PhotoFilter filter = PhotoFilter.none,
+              }) async {
+                if (failLibraryCount && !filter.favorites) {
+                  throw const ApiException(500);
+                }
+                final photos = filter.favorites
+                    ? [_wirePhoto(1)]
+                    : [_wirePhoto(0), _wirePhoto(1), _wirePhoto(2)];
+                return wire.PaginatedPhotosResponse(
+                  photos: photos.take(limit).toList(),
+                  total: photos.length,
+                  offset: offset,
+                  limit: limit,
+                );
+              },
+        );
+        await controller.refresh();
+        await controller.selectCategory(PhotoCategory.favorites);
+
+        failLibraryCount = true;
+        await controller.setFilter(const PhotoFilter(tagIds: [7]));
+
+        expect(ids(controller), ['sd1:camera/1.jpg']);
+        expect(controller.quarkUnreachable, isFalse);
+      },
+    );
+
+    test(
+      'enterSelectionMode(addingTo:) loads unfiltered album members when filtered',
+      () async {
+        final quark = _FakeQuark(total: 6)
+          ..tagged = {
+            7: {1},
+          }
+          ..albumFiles = {
+            1: ['camera/1.jpg', 'camera/2.jpg'],
+          };
+        final controller = quark.controller();
+        await controller.refresh();
+        await controller.setFilter(const PhotoFilter(tagIds: [7]));
+        await controller.showAlbum(1);
+        expect(ids(controller), ['sd1:camera/1.jpg']);
+
+        quark.calls.clear();
+        final album = controller.albums.firstWhere((a) => a.id == 1);
+        controller.enterSelectionMode(addingTo: album);
+        await pumpEventQueue();
+
+        expect(quark.calls, contains('items(1)'));
+        expect(controller.albumMemberIds, {
+          'sd1:camera/1.jpg',
+          'sd1:camera/2.jpg',
+        });
+
+        // Without a filter, the showing album's items are still reused directly.
+        controller.exitSelectionMode();
+        await controller.setFilter(PhotoFilter.none);
+        await controller.showAlbum(1);
+        quark.calls.clear();
+        controller.enterSelectionMode(addingTo: album);
+        await pumpEventQueue();
+
+        expect(quark.calls, isNot(contains('items(1)')));
+        expect(controller.albumMemberIds, {
+          'sd1:camera/1.jpg',
+          'sd1:camera/2.jpg',
+        });
+      },
+    );
+
+    test(
+      'marking or deleting on the Favorites tab keeps Quark and All counts accurate',
+      () async {
+        final quark = _FakeQuark(total: 6)
+          ..removeOnDelete = true
+          ..favorites = {'sd1:camera/1.jpg', 'sd1:camera/3.jpg'};
+        final controller = quark.controller();
+        await controller.refresh();
+        await controller.selectCategory(PhotoCategory.favorites);
+        expect(count(controller, PhotoCategory.quark), 6);
+        expect(count(controller, PhotoCategory.all), 7);
+
+        // Even if the follow-up refresh fails, markSelected's optimistic
+        // update decrements Quark and All immediately.
+        quark.photosError = const ApiException(500);
+        controller.enterSelectionMode();
+        controller.toggleSelection('sd1:camera/1.jpg');
+        await controller.markSelected(PhotoMark.archived);
+
+        expect(ids(controller), ['sd1:camera/3.jpg']);
+        expect(count(controller, PhotoCategory.quark), 5);
+        expect(count(controller, PhotoCategory.all), 6);
+
+        quark.photosError = null;
+        await controller.deletePhoto('sd1:camera/3.jpg');
+        expect(ids(controller), isEmpty);
+        expect(count(controller, PhotoCategory.quark), 4);
+        expect(count(controller, PhotoCategory.all), 5);
+      },
+    );
+  });
+
   group('categories', () {
     test('filters by source and favorites, and folds the picker', () async {
       final quark = _FakeQuark()..favorites = {'sd1:camera/2.jpg'};
@@ -2346,7 +2765,7 @@ void main() {
       controller.selectCategory(PhotoCategory.all);
       expect(controller.photos, hasLength(4));
 
-      controller.selectCategory(PhotoCategory.favorites);
+      await controller.selectCategory(PhotoCategory.favorites);
       expect(controller.photos.map((p) => p.id), ['sd1:camera/2.jpg']);
       expect(controller.hasMore, isFalse);
     });
@@ -3539,7 +3958,7 @@ void main() {
               int limit = 50,
               PhotoSortField sort = PhotoSortField.added,
               PhotoSortOrder order = PhotoSortOrder.desc,
-              String? q,
+              PhotoFilter filter = PhotoFilter.none,
             }) async => wire.PaginatedPhotosResponse(
               photos: const [],
               total: 0,
@@ -3553,10 +3972,10 @@ void main() {
               String? serial,
               PhotoSortField sort = PhotoSortField.added,
               PhotoSortOrder order = PhotoSortOrder.desc,
-              String? q,
+              PhotoFilter filter = PhotoFilter.none,
             }) async => wire.PaginatedPhotosResponse(
               photos: [
-                if (q == null || q.trim().isEmpty)
+                if (filter.q.trim().isEmpty)
                   const wire.PhotoItem(
                     relPath: '404.jpg',
                     fileName: '404.jpg',
@@ -3752,9 +4171,9 @@ void main() {
       controller.setSearchQuery('11');
       await pumpEventQueue();
 
-      controller.selectCategory(PhotoCategory.favorites);
+      await controller.selectCategory(PhotoCategory.favorites);
       expect(names(controller), ['119.jpg']);
-      controller.selectCategory(PhotoCategory.mobile);
+      await controller.selectCategory(PhotoCategory.mobile);
       expect(controller.photos, isEmpty);
     });
 
@@ -3851,7 +4270,7 @@ void main() {
                 int limit = 50,
                 PhotoSortField sort = PhotoSortField.added,
                 PhotoSortOrder order = PhotoSortOrder.desc,
-                String? q,
+                PhotoFilter filter = PhotoFilter.none,
               }) async => wire.PaginatedPhotosResponse(
                 photos: const [],
                 total: 0,
@@ -3865,9 +4284,9 @@ void main() {
                 String? serial,
                 PhotoSortField sort = PhotoSortField.added,
                 PhotoSortOrder order = PhotoSortOrder.desc,
-                String? q,
+                PhotoFilter filter = PhotoFilter.none,
               }) async {
-                final query = q?.trim() ?? '';
+                final query = filter.q.trim();
                 calls.add(query.isEmpty ? 'library' : 'q=$query');
                 final photos = [
                   for (var i = 0; i < 3; i++)
@@ -3925,9 +4344,9 @@ void main() {
                 String? serial,
                 PhotoSortField sort = PhotoSortField.added,
                 PhotoSortOrder order = PhotoSortOrder.desc,
-                String? q,
+                PhotoFilter filter = PhotoFilter.none,
               }) async {
-                final query = q?.trim() ?? '';
+                final query = filter.q.trim();
                 if (query.isNotEmpty) {
                   librarySearchCalls.add('getPhotos($offset, q: $query)');
                 }
@@ -3964,9 +4383,9 @@ void main() {
                 int limit = 50,
                 PhotoSortField sort = PhotoSortField.added,
                 PhotoSortOrder order = PhotoSortOrder.desc,
-                String? q,
+                PhotoFilter filter = PhotoFilter.none,
               }) async {
-                final query = q?.trim() ?? '';
+                final query = filter.q.trim();
                 recentCalls.add(
                   query.isEmpty
                       ? 'recent($offset)'
@@ -4059,7 +4478,7 @@ void main() {
                 String? serial,
                 PhotoSortField sort = PhotoSortField.added,
                 PhotoSortOrder order = PhotoSortOrder.desc,
-                String? q,
+                PhotoFilter filter = PhotoFilter.none,
               }) async {
                 quark.calls.add('getPhotos($offset)');
                 return wire.PaginatedPhotosResponse(
@@ -4076,6 +4495,7 @@ void main() {
               ({
                 PhotoSortField sort = PhotoSortField.added,
                 PhotoSortOrder order = PhotoSortOrder.desc,
+                PhotoFilter filter = PhotoFilter.none,
               }) async => const PhotoTimelineResponse(months: [], total: 120),
           getRecentPhotos:
               ({
@@ -4083,7 +4503,7 @@ void main() {
                 int limit = 50,
                 PhotoSortField sort = PhotoSortField.added,
                 PhotoSortOrder order = PhotoSortOrder.desc,
-                String? q,
+                PhotoFilter filter = PhotoFilter.none,
               }) async => wire.PaginatedPhotosResponse(
                 photos: const [],
                 total: 0,

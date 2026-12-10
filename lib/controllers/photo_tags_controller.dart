@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/photo_tag.dart';
+import 'package:quark/services/demo_photos_service.dart';
 import 'package:quark/services/photo_tags_service.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -41,6 +42,16 @@ class PhotoTagsController extends ChangeNotifier with SafeNotifier {
        _renameTag = renameTag,
        _deleteTag = deleteTag,
        _listTagsOnPhoto = listTagsOnPhoto;
+
+  /// A controller over Demo mode's sample tags, kept on the device for this
+  /// run of the app (#1746).
+  factory PhotoTagsController.demo() => PhotoTagsController(
+    listTags: DemoPhotosService.listTags,
+    applyTags: DemoPhotosService.applyTags,
+    renameTag: DemoPhotosService.renameTag,
+    deleteTag: DemoPhotosService.deleteTag,
+    listTagsOnPhoto: DemoPhotosService.listTagsOnPhoto,
+  );
 
   final ListPhotoTagsFn _listTags;
   final ApplyPhotoTagsFn _applyTags;
