@@ -439,6 +439,39 @@ func TestFilterKeys_RequiresEveryTag(t *testing.T) {
 	}
 }
 
+// TestTaggedWithAny matches any named tag, ignoring case, among the caller's
+// own tags only.
+func TestTaggedWithAny(t *testing.T) {
+	f := newFixture(t)
+	f.apply(t, ApplyTagsParams{UserID: f.bob, Access: f.bobAccess, Photos: []Photo{shared}, Add: []string{"Garden"}})
+	f.apply(t, ApplyTagsParams{UserID: f.bob, Access: f.bobAccess, Photos: []Photo{shared2}, Add: []string{"Summer"}})
+	// Alice's Garden on private/c.jpg is not bob's.
+	f.apply(t, ApplyTagsParams{UserID: f.alice, Access: f.aliceAccess, Photos: []Photo{private}, Add: []string{"Garden"}})
+
+	for _, tc := range []struct {
+		names []string
+		want  []Photo
+	}{
+		{names: []string{"garden"}, want: []Photo{shared}},
+		{names: []string{" GARDEN ", "summer"}, want: []Photo{shared, shared2}},
+		{names: []string{"Winter"}, want: nil},
+		{names: nil, want: nil},
+	} {
+		result, err := TaggedWithAny(TaggedWithAnyParams{Ctx: f.ctx, Database: f.database, UserID: f.bob, Names: tc.names})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Photos) != len(tc.want) {
+			t.Errorf("TaggedWithAny(%q) = %v, want %v", tc.names, result.Photos, tc.want)
+		}
+		for _, photo := range tc.want {
+			if _, ok := result.Photos[photo]; !ok {
+				t.Errorf("TaggedWithAny(%q) is missing %v", tc.names, photo)
+			}
+		}
+	}
+}
+
 func TestNilDatabase(t *testing.T) {
 	f := newFixture(t)
 	badDBs := []struct {

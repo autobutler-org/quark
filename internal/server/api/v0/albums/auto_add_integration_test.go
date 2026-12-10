@@ -188,3 +188,36 @@ func TestAutoAdd_RemoveWithLeadingSlash(t *testing.T) {
 		t.Errorf("exclusions after re-add with leading slash = %d %+v, want empty", code, excluded)
 	}
 }
+
+// TestAutoAdd_Tags sets a rule of tags alone (#4568): it fills the album with
+// the photos the owner tagged, at once, and shows the tags it was given.
+func TestAutoAdd_Tags(t *testing.T) {
+	f := newPointerFixture(t, "DCIM/a.jpg", "DCIM/b.jpg")
+	if err := f.database.Queries.SetUserPathAccess(f.ctx, db.SetUserPathAccessParams{
+		RelPath: "DCIM", UserID: sql.NullInt64{Int64: f.owner, Valid: true}, Level: accessutil.Read.String(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tag, err := f.database.Queries.CreatePhotoTag(f.ctx, db.CreatePhotoTagParams{UserID: f.owner, Name: "Garden", NameKey: "garden"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.database.Queries.AddPhotoTagItem(f.ctx, db.AddPhotoTagItemParams{TagID: tag.ID, RelPath: "DCIM/a.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	id := f.album("Garden", 0)
+
+	if code := f.do(http.MethodPut, albumPath(id)+"/auto-add", `{"tags":["  "]}`, nil); code != http.StatusBadRequest {
+		t.Errorf("a blank tag = %d, want 400", code)
+	}
+	var album v0_albums.AlbumJSON
+	if code := f.do(http.MethodPut, albumPath(id)+"/auto-add", `{"tags":["garden"]}`, &album); code != http.StatusOK {
+		t.Fatalf("set the rule = %d, want 200", code)
+	}
+	if album.AutoAdd == nil || !slices.Equal(album.AutoAdd.Tags, []string{"garden"}) {
+		t.Fatalf("album = %+v, want the tag rule shown", album)
+	}
+	if got := f.items(id, ""); !slices.Equal(got, []string{"DCIM/a.jpg"}) {
+		t.Errorf("items = %v, want only the tagged a.jpg", got)
+	}
+}

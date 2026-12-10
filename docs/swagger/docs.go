@@ -1768,7 +1768,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Gives one of the caller's ordinary albums an auto-add rule (#3568), replaces it, or pauses it. Photos taken in the date range and in one of the folders, the parts that are set, are put in the album as items marked autoAdded, now and as they arrive, when the caller can open them and keeps them in their library. No file is copied or moved, nothing is read from what a picture shows, and a photo taken out of the album is not put back.",
+                "description": "Gives one of the caller's ordinary albums an auto-add rule (#3568), replaces it, or pauses it. Photos taken in the date range, in one of the folders, and carrying one of the caller's own tags named in tags (matched ignoring case; another account's tags never match), the parts that are set, are put in the album as items marked autoAdded, now and as they arrive, when the caller can open them and keeps them in their library. No file is copied or moved, nothing is read from what a picture shows, a photo whose tag is later taken off stays, and a photo taken out of the album is not put back.",
                 "consumes": [
                     "application/json"
                 ],
@@ -17087,6 +17087,13 @@ const docTemplate = `{
                     "description": "From and To are the first and last capture day, in\ncollectionutil.DateLayout, each optional. A photo whose capture date is\nnot known goes by the day it arrived.",
                     "type": "string"
                 },
+                "tags": {
+                    "description": "Tags keeps what the album's owner tagged with any one of these tag\nnames, matched ignoring case. Only the owner's own tags count; a name\nthe owner has no tag for matches nothing.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "to": {
                     "type": "string"
                 }
@@ -19998,6 +20005,13 @@ const docTemplate = `{
                 },
                 "paused": {
                     "type": "boolean"
+                },
+                "tags": {
+                    "description": "Tags keeps what the album's owner tagged with any one of these tag\nnames, matched ignoring case. Only the owner's own tags count; a name\nthe owner has no tag for matches nothing.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "to": {
                     "type": "string"

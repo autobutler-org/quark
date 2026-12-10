@@ -214,9 +214,11 @@ follows a file when it moves. Converting a collection clears `rules` and `smart_
 `photo_album_items`, so it becomes an ordinary album.
 
 An ordinary album can also fill itself (#3568). Its `auto_add` column holds a rule as JSON, a range of capture
-days and a set of folders or whole drives, and `auto_add_paused` keeps the rule without running it. Unlike a
-collection's, these members are stored: `pkg/util/autoaddutil` runs each rule as its owner, after file events and
-when the rule is set, and writes the matching photos the owner can open and keeps in their library to
+days, a set of folders or whole drives, and the names of the owner's own photo tags (#4568), and `auto_add_paused`
+keeps the rule without running it. A tag name is matched by its `photo_tags.name_key` among the owner's tags only,
+so another account's tag of the same name never matches, and a renamed tag no longer does. Unlike a
+collection's, these members are stored: `pkg/util/autoaddutil` runs each rule as its owner, after file events,
+after `photo_tags_changed`, and when the rule is set, and writes the matching photos the owner can open and keeps in their library to
 `photo_album_items` with `auto_added` set. Those rows are the rule's log. A photo taken out of such an album gets a
 `photo_album_exclusions` row too, which the insert checks in the same statement, so the rule never puts it back.
 

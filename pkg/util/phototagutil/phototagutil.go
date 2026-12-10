@@ -421,6 +421,77 @@ func FilterKeys(params FilterKeysParams) (FilterKeysResult, error) {
 	return FilterKeysResult{Keys: keys}, nil
 }
 
+// NormalizeName applies the rules a tag name follows: trimmed, 1 to
+// MaxNameLength characters, no control characters, else ErrInvalidName. It
+// returns the name as typed and its key, the lowercased name an account's
+// tags are unique on, so a caller naming tags matches them the way the
+// service does.
+func NormalizeName(raw string) (name, key string, err error) {
+	return normalizeName(raw)
+}
+
+// TaggedWithAnyParams asks which photos carry any of an account's tags,
+// named rather than by id.
+type TaggedWithAnyParams struct {
+	Ctx      context.Context
+	Database *db.DatabaseSqlc
+	// UserID owns the tags. Only this account's tags are read, so another
+	// account's tag of the same name never matches.
+	UserID int64
+	// Names are tag names, matched by their key. A name the account has no
+	// tag for matches nothing.
+	Names []string
+}
+
+// TaggedWithAnyResult is the photos carrying at least one of the tags, each
+// spelled the way the access table keys it.
+type TaggedWithAnyResult struct {
+	Photos map[Photo]struct{}
+}
+
+// TaggedWithAny returns the photos that carry any one of the named tags (OR),
+// the source of an album that fills itself by tag (#4568). Like FilterKeys it
+// does not check access: the caller intersects the set with the photos the
+// account can already see.
+func TaggedWithAny(params TaggedWithAnyParams) (TaggedWithAnyResult, error) {
+	result := TaggedWithAnyResult{Photos: map[Photo]struct{}{}}
+	if len(params.Names) == 0 {
+		return result, nil
+	}
+	if err := checkDatabase(params.Database); err != nil {
+		return TaggedWithAnyResult{}, err
+	}
+	keys := make(map[string]bool, len(params.Names))
+	for _, name := range params.Names {
+		if _, key, err := normalizeName(name); err == nil {
+			keys[key] = true
+		}
+	}
+	tags, err := params.Database.Queries.ListPhotoTags(params.Ctx, params.UserID)
+	if err != nil {
+		return TaggedWithAnyResult{}, err
+	}
+	ids := make(map[int64]bool, len(keys))
+	for _, tag := range tags {
+		if keys[tag.NameKey] {
+			ids[tag.ID] = true
+		}
+	}
+	if len(ids) == 0 {
+		return result, nil
+	}
+	items, err := params.Database.Queries.ListPhotoTagItems(params.Ctx, params.UserID)
+	if err != nil {
+		return TaggedWithAnyResult{}, err
+	}
+	for _, item := range items {
+		if ids[item.TagID] {
+			result.Photos[canonicalPhoto(Photo{DeviceSerial: item.DeviceSerial, RelPath: item.RelPath})] = struct{}{}
+		}
+	}
+	return result, nil
+}
+
 // FilterParams asks for the predicate a photo listing narrows itself by: the
 // caller's tags and favorites (#4551).
 type FilterParams struct {

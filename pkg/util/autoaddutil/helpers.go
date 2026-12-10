@@ -1,15 +1,19 @@
+// cspell:ignore phototagutil
+
 package autoaddutil
 
 import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 )
@@ -24,6 +28,29 @@ func (r Rule) collectionRules() collectionutil.Rules {
 	return rules
 }
 
+// matchesByPlace reports whether the rule has a date or a folder part, the
+// parts collectionutil reads; a rule of tags alone has neither.
+func (r Rule) matchesByPlace() bool {
+	return r.From != "" || r.To != "" || len(r.Folders) > 0
+}
+
+// normalizeTags trims each tag name and drops the empty ones and the ones
+// whose lowercased spelling repeats an earlier one, keeping the first.
+func normalizeTags(raw []string) []string {
+	var tags []string
+	seen := map[string]bool{}
+	for _, tag := range raw {
+		tag = strings.TrimSpace(tag)
+		key := strings.ToLower(tag)
+		if tag == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		tags = append(tags, tag)
+	}
+	return tags
+}
+
 // ruleFrom reads back what collectionRules wrote.
 func ruleFrom(rules collectionutil.Rules) Rule {
 	rule := Rule{Folders: rules.Folders}
@@ -35,10 +62,11 @@ func ruleFrom(rules collectionutil.Rules) Rule {
 
 // fills reports whether an event of kind can bring the rules a new photo:
 // a file arriving, a folder restored or extracted, a move into a folder a
-// rule names, or dropped events.
+// rule names, the owner's tags changing, or dropped events.
 func fills(kind eventbus.EventKind) bool {
 	switch kind {
-	case eventbus.EventUpload, eventbus.EventNewFolder, eventbus.EventMove, eventbus.EventResync:
+	case eventbus.EventUpload, eventbus.EventNewFolder, eventbus.EventMove, eventbus.EventResync,
+		eventbus.EventPhotoTagsChanged:
 		return true
 	}
 	return false
@@ -66,6 +94,19 @@ func fillAlbum(params FillParams, album db.PhotoAlbum) (int, error) {
 	}
 	if err != nil {
 		return 0, fmt.Errorf("load the owner's access: %w", err)
+	}
+	var tagged map[phototagutil.Photo]struct{}
+	if len(rule.Tags) > 0 {
+		result, err := phototagutil.TaggedWithAny(phototagutil.TaggedWithAnyParams{
+			Ctx: params.Ctx, Database: params.Database, UserID: owner, Names: rule.Tags,
+		})
+		if err != nil {
+			return 0, fmt.Errorf("read the owner's tags: %w", err)
+		}
+		if len(result.Photos) == 0 {
+			return 0, nil
+		}
+		tagged = result.Photos
 	}
 	view, err := visibilityutil.Load(visibilityutil.LoadParams{
 		Ctx: params.Ctx, Queries: params.Database.Queries, UserID: owner,
@@ -122,6 +163,7 @@ func fillAlbum(params FillParams, album db.PhotoAlbum) (int, error) {
 		}
 		prevPending = listed.PendingDates
 	}
+	byPlace := rule.matchesByPlace()
 	matcher := collectionutil.NewMatcher(rule.collectionRules())
 	added := 0
 	for _, photo := range listed.Photos {
@@ -133,7 +175,10 @@ func fillAlbum(params FillParams, album db.PhotoAlbum) (int, error) {
 		if photo.TakenAt != 0 {
 			candidate.Taken = time.Unix(photo.TakenAt, 0).UTC()
 		}
-		if !matcher.Matches(candidate) {
+		if byPlace && !matcher.Matches(candidate) {
+			continue
+		}
+		if _, ok := tagged[phototagutil.Photo{DeviceSerial: photo.Serial, RelPath: relPath}]; tagged != nil && !ok {
 			continue
 		}
 		rows, err := params.Database.Queries.AutoAddPhotoToAlbum(params.Ctx, db.AutoAddPhotoToAlbumParams{
