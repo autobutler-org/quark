@@ -211,13 +211,19 @@ lib/widgets/
   photos/
     add_to_album_sheet.dart     AlbumPickerSheet host for a photo in an album
                                 view: calls AlbumService, shows snack bars
+    phone_backup_pending_line.dart
+                                the banner over the Photos grid counting
+                                the phone's photos not on the Quark yet
+                                (#4452); reads PhoneBackupController, and a
+                                tap pushes the list of them
     phone_backup_status_line.dart
                                 the line under the Photos bar saying where
                                 phone backup stands (#4162); reads
                                 PhoneBackupController, and a tap pushes the
                                 Phone backup screen (#4166)
-    phone_backup_thumbnail.dart the phone's own thumbnail of a failed item
-                                on the Phone backup screen (#4166); asks
+    phone_backup_thumbnail.dart the phone's own thumbnail of a failed or
+                                pending item on the Phone backup screens
+                                (#4166, #4452); asks
                                 PhoneBackupController for it
     photo_filter_sheet.dart     PhotoFilterPicker host (#3567): favorites and
                                 the account's tags, setting PhotosController's

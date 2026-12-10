@@ -143,6 +143,19 @@ void main() {
     expect(find.byKey(const ValueKey('phone_backup_failures')), findsNothing);
   });
 
+  testBothViewports('counts what is not on the Quark yet', (
+    tester,
+    size,
+  ) async {
+    await pumpPage(tester, size);
+
+    expect(
+      find.byKey(const ValueKey('phone_backup_pending_row')),
+      findsOneWidget,
+    );
+    expect(find.text('2 not on the Quark yet'), findsOneWidget);
+  });
+
   testBothViewports('lists failures with a plain reason', (tester, size) async {
     await failed('asset-1', 'IMG_0042.HEIC');
     await failed('asset-2', '');
@@ -215,6 +228,13 @@ void main() {
       loadSettings: (_) async => settings,
       access: ({bool request = false}) async => PhoneBackupAccess.full,
       listDevices: () async => const [],
+      listAssets: () async => [
+        PhoneBackupAsset(
+          id: 'asset-1',
+          modified: DateTime(2024),
+          created: DateTime(2024),
+        ),
+      ],
       thumbnail: (_) async => _onePixelPng,
       account: () => (key: 'quark-ada', home: '/users/ada'),
       isSupported: () => true,
