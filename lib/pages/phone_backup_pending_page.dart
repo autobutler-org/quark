@@ -35,12 +35,23 @@ class PhoneBackupPendingPage extends StatefulWidget {
 class _PhoneBackupPendingPageState extends State<PhoneBackupPendingPage> {
   late final PhoneBackupController _controller =
       widget.controller ?? PhoneBackupController.instance;
+  bool _loading = false;
 
   @override
   void initState() {
     super.initState();
     // Reads the library now rather than waiting for the next run to list it.
-    unawaited(_controller.load().then((_) => _controller.checkLibrary()));
+    unawaited(_init());
+  }
+
+  Future<void> _init() async {
+    _loading = true;
+    try {
+      await _controller.load();
+      await _controller.checkLibrary();
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -107,7 +118,8 @@ class _PhoneBackupPendingPageState extends State<PhoneBackupPendingPage> {
                   pending == null &&
                   error == null &&
                   access != PhoneBackupAccess.denied &&
-                  _controller.isSupported,
+                  _controller.isSupported &&
+                  (_loading || _controller.isCheckingLibrary),
             ),
           ),
         );

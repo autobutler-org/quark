@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/models/phone_backup.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -14,7 +17,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// badge on any photo.
 ///
 /// Key: `phone_backup_pending_banner` on the banner.
-class PhoneBackupPendingLine extends StatelessWidget {
+class PhoneBackupPendingLine extends StatefulWidget {
   /// Creates the banner over [controller], [PhoneBackupController.instance]
   /// unless a test passes its own.
   const PhoneBackupPendingLine({super.key, this.controller, this.onTap});
@@ -26,8 +29,38 @@ class PhoneBackupPendingLine extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<PhoneBackupPendingLine> createState() => _PhoneBackupPendingLineState();
+}
+
+class _PhoneBackupPendingLineState extends State<PhoneBackupPendingLine> {
+  PhoneBackupController get _controller =>
+      widget.controller ?? PhoneBackupController.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(PhoneBackupPendingLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) _checkIfNeeded();
+  }
+
+  void _checkIfNeeded() {
+    if (_controller.settings.enabled &&
+        _controller.isSupported &&
+        _controller.pending == null &&
+        _controller.photoAccess != PhoneBackupAccess.denied &&
+        _controller.libraryError == null) {
+      unawaited(_controller.checkLibrary());
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final controller = this.controller ?? PhoneBackupController.instance;
+    final controller = _controller;
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -37,7 +70,8 @@ class PhoneBackupPendingLine extends StatelessWidget {
         if (count == 0) return const SizedBox.shrink();
         return PhoneBackupPendingBanner(
           message: PhoneBackupText.pendingCount(count),
-          onTap: onTap ?? () => context.push(AppRoutes.phoneBackupPending),
+          onTap:
+              widget.onTap ?? () => context.push(AppRoutes.phoneBackupPending),
         );
       },
     );

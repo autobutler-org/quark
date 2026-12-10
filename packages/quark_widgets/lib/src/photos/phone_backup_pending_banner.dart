@@ -48,6 +48,7 @@ class PhoneBackupPendingBanner extends StatelessWidget {
           onTap: onTap,
           borderRadius: radius,
           child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
             padding: EdgeInsets.symmetric(
               horizontal: tokens.spacingSm,
               vertical: tokens.spacingXs,

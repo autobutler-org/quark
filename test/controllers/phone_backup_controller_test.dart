@@ -43,6 +43,8 @@ void main() {
     PhoneBackupAccount? Function()? account,
     Future<PhoneBackupLedger> Function(String accountKey)? openLedger,
     Future<List<PhoneBackupAsset>> Function()? listAssets,
+    Future<PhoneBackupOpened> Function(PhoneBackupAsset asset)? openAsset,
+    Future<List<StorageDevice>> Function()? listDevices,
   }) {
     final controller = PhoneBackupController(
       isCharging: () async => phone.charging,
@@ -61,10 +63,10 @@ void main() {
       },
       chooseAllowedPhotos: () async => phone.pickerOpened++,
       listAssets: listAssets ?? phone.list,
-      openAsset: phone.open,
+      openAsset: openAsset ?? phone.open,
       isOnWifi: () async => phone.onWifi,
       deviceModel: () async => phone.model,
-      listDevices: () async => quark.devices,
+      listDevices: listDevices ?? () async => quark.devices,
       resolveSerial: ({required pick, bool chooseDevice = false}) async =>
           (await pick(const [], _target, null))?.serial,
       openLedger: openLedger ?? (_) async => ledger,
@@ -1313,6 +1315,250 @@ void main() {
       expect(controller.libraryError, isA<Exception>());
       expect(controller.pending, isNull);
     });
+
+    test('revoking access clears pending on checkLibrary and run', () async {
+      phone.add('a');
+      final controller = build();
+      await controller.checkLibrary();
+      expect(controller.pending!.map((p) => p.asset.id), ['a']);
+
+      phone.access = PhoneBackupAccess.denied;
+      await controller.checkLibrary();
+      expect(controller.photoAccess, PhoneBackupAccess.denied);
+      expect(controller.pending, isNull);
+
+      phone.access = PhoneBackupAccess.full;
+      await controller.checkLibrary();
+      expect(controller.pending!.map((p) => p.asset.id), ['a']);
+
+      phone.access = PhoneBackupAccess.denied;
+      await controller.run();
+      expect(controller.photoAccess, PhoneBackupAccess.denied);
+      expect(controller.status.phase, PhoneBackupPhase.needsAccess);
+      expect(controller.pending, isNull);
+    });
+
+    test(
+      'switching accounts while checkLibrary is in flight lets the new account check and ignores stale results',
+      () async {
+        final listA = Completer<List<PhoneBackupAsset>>();
+        var calls = 0;
+        PhoneBackupAccount? current = (key: 'quark-ada', home: '/users/ada');
+        final ledgerA = InMemoryPhoneBackupLedger();
+        final ledgerB = InMemoryPhoneBackupLedger();
+        final assetB = PhoneBackupAsset(
+          id: 'b',
+          modified: DateTime(2024),
+          created: DateTime(2024),
+        );
+        final controller = build(
+          account: () => current,
+          openLedger: (key) async => key == 'quark-ada' ? ledgerA : ledgerB,
+          listAssets: () {
+            calls++;
+            if (current?.key == 'quark-ada') return listA.future;
+            return Future.value([assetB]);
+          },
+        );
+
+        final firstA = controller.checkLibrary();
+        final secondA = controller.checkLibrary();
+        expect(controller.isCheckingLibrary, isTrue);
+        await pumpEventQueue();
+        expect(calls, 1, reason: 'same-account callers share one check');
+
+        current = (key: 'quark-grace', home: '/users/grace');
+        await controller.load();
+        expect(controller.isCheckingLibrary, isFalse);
+        await controller.checkLibrary();
+        expect(calls, 2);
+        expect(controller.isCheckingLibrary, isFalse);
+        expect(controller.pending!.map((p) => p.asset.id), ['b']);
+
+        listA.completeError(Exception('stale failure'));
+        await Future.wait([firstA, secondA]);
+        expect(controller.libraryError, isNull);
+        expect(controller.pending!.map((p) => p.asset.id), ['b']);
+      },
+    );
+
+    test(
+      'libraryError clears on sign-out, account switch, and a successful run',
+      () async {
+        var failListing = true;
+        PhoneBackupAccount? current = (key: 'quark-ada', home: '/users/ada');
+        final ledgerA = InMemoryPhoneBackupLedger();
+        final ledgerB = InMemoryPhoneBackupLedger();
+        phone.add('a');
+        final controller = build(
+          account: () => current,
+          openLedger: (key) async => key == 'quark-ada' ? ledgerA : ledgerB,
+          listAssets: () async {
+            if (failListing) throw Exception('temporary failure');
+            return phone.list();
+          },
+        );
+
+        await controller.checkLibrary();
+        expect(controller.libraryError, isNotNull);
+
+        current = null;
+        await controller.load();
+        expect(controller.libraryError, isNull);
+
+        current = (key: 'quark-ada', home: '/users/ada');
+        await controller.checkLibrary();
+        expect(controller.libraryError, isNotNull);
+
+        current = (key: 'quark-grace', home: '/users/grace');
+        await controller.load();
+        expect(controller.libraryError, isNull);
+
+        await controller.checkLibrary();
+        expect(controller.libraryError, isNotNull);
+
+        failListing = false;
+        await controller.run();
+        expect(controller.libraryError, isNull);
+      },
+    );
+
+    test(
+      'switching accounts mid-run isolates sending, inICloud, and handedOff state',
+      () async {
+        // 1. _sending isolation
+        phone.add('a');
+        final ledgerA = InMemoryPhoneBackupLedger();
+        final ledgerB = InMemoryPhoneBackupLedger();
+        PhoneBackupAccount? current = (key: 'quark-ada', home: '/users/ada');
+        final chunkStarted = Completer<void>();
+        final controller1 = build(
+          account: () => current,
+          openLedger: (key) async => key == 'quark-ada' ? ledgerA : ledgerB,
+        );
+        quark.onChunk = (start) {
+          if (start == 0 && !chunkStarted.isCompleted) {
+            chunkStarted.complete();
+          }
+        };
+        quark.chunkDelay = const Duration(milliseconds: 5);
+        final runA = controller1.run();
+        await chunkStarted.future;
+
+        current = (key: 'quark-grace', home: '/users/grace');
+        await controller1.load();
+        await controller1.checkLibrary();
+        expect(
+          controller1.pending!.single.state,
+          PhoneBackupItemState.waiting,
+          reason: 'Account A uploading must not mark Account B as uploading',
+        );
+        await runA;
+
+        // 2. _inICloud isolation
+        final openCloud = Completer<PhoneBackupOpened>();
+        current = (key: 'quark-ada', home: '/users/ada');
+        final controller2 = build(
+          account: () => current,
+          openLedger: (key) async => key == 'quark-ada' ? ledgerA : ledgerB,
+          openAsset: (_) => openCloud.future,
+        );
+        final runCloud = controller2.run();
+        await pumpEventQueue();
+
+        current = (key: 'quark-grace', home: '/users/grace');
+        await controller2.load();
+        await controller2.checkLibrary();
+        openCloud.complete(const PhoneBackupInICloud());
+        await runCloud;
+        expect(
+          controller2.pending!.single.state,
+          PhoneBackupItemState.waiting,
+          reason: 'Account A iCloud result must not leak into Account B',
+        );
+
+        // 3. _handedOff isolation
+        phone.remove('a');
+        phone.add('big', size: _bigFile);
+        final handOffGate = Completer<bool>();
+        final handOffStarted = Completer<void>();
+        final bg = _GatedHandOffBackground(handOffStarted, handOffGate.future);
+        current = (key: 'quark-ada', home: '/users/ada');
+        final controller3 = build(
+          background: bg,
+          account: () => current,
+          openLedger: (key) async => key == 'quark-ada' ? ledgerA : ledgerB,
+        );
+        final runHandOff = controller3.run();
+        await handOffStarted.future;
+
+        current = (key: 'quark-grace', home: '/users/grace');
+        await controller3.load();
+        await controller3.checkLibrary();
+        handOffGate.complete(true);
+        await runHandOff;
+        expect(
+          controller3.pending!.single.state,
+          PhoneBackupItemState.waiting,
+          reason: 'Account A hand-off must not leak into Account B',
+        );
+      },
+    );
+
+    test(
+      'backUpPending does not double-count waitingOnICloud and decrements when downloaded',
+      () async {
+        phone.add('a');
+        phone.add('b');
+        phone.inICloud.add('b');
+        final controller = build();
+        await controller.run();
+        expect(controller.status.waitingOnICloud, 1);
+
+        await controller.backUpPending();
+        expect(controller.status.waitingOnICloud, 1);
+
+        await controller.backUpPending();
+        expect(controller.status.waitingOnICloud, 1);
+
+        phone.inICloud.remove('b');
+        await controller.backUpPending();
+        expect(controller.status.waitingOnICloud, 0);
+        expect(controller.status.backedUp, 2);
+        expect(controller.pending, isEmpty);
+      },
+    );
+
+    test('off Wi-Fi run still populates pending locally after load', () async {
+      phone.add('a');
+      phone.onWifi = false;
+      final controller = build();
+      await controller.load();
+
+      await controller.run();
+      await pumpEventQueue();
+
+      expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
+      expect(quark.created, isEmpty);
+      expect(controller.pending!.map((p) => p.asset.id), ['a']);
+    });
+
+    test(
+      'unreachable Quark during run still populates pending locally after load',
+      () async {
+        phone.add('a');
+        final controller = build(
+          listDevices: () async => throw Exception('offline'),
+        );
+        await controller.load();
+
+        await controller.run();
+        await pumpEventQueue();
+
+        expect(controller.status.phase, PhoneBackupPhase.interrupted);
+        expect(controller.pending!.map((p) => p.asset.id), ['a']);
+      },
+    );
   });
 
   test('a phone name keeps nothing a folder name cannot hold', () {
@@ -1967,6 +2213,27 @@ class _Quark implements ResumableUploadClient {
 
 /// A file large enough to go to the background uploader in these tests.
 const _bigFile = 20;
+
+class _GatedHandOffBackground extends _Background {
+  _GatedHandOffBackground(this._started, this._result);
+
+  final Completer<void> _started;
+  final Future<bool> _result;
+
+  @override
+  Future<bool> handOff({
+    required String id,
+    required String sessionId,
+    required String path,
+    required int offset,
+    required int total,
+    required bool wifiOnly,
+    required Map<String, dynamic> tag,
+  }) async {
+    if (!_started.isCompleted) _started.complete();
+    return _result;
+  }
+}
 
 /// The phone's background work: the trigger a test fires, and an uploader
 /// that holds what it is handed until a test finishes it.

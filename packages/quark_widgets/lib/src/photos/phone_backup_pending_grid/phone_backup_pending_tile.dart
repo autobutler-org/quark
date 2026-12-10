@@ -44,6 +44,7 @@ class PhoneBackupPendingTile extends StatelessWidget {
       key: key == null ? ValueKey('phone_backup_pending_${item.id}') : null,
       button: onTap != null,
       label: item.state,
+      onTap: onTap,
       excludeSemantics: true,
       child: QuarkTappable(
         onTap: onTap,

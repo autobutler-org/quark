@@ -8,6 +8,7 @@ import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/upload_session_record.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
 
@@ -213,6 +214,30 @@ void main() {
 
     expect(find.text(PhoneBackupText.off), findsOneWidget);
     expect(tester.widget<FilledButton>(backUpNow).onPressed, isNull);
+  });
+
+  testWidgets('does not spin forever when signed out', (tester) async {
+    setViewport(tester, wideViewport);
+    final controller = PhoneBackupController(
+      background: const _NoBackground(),
+      openLedger: (_) async => ledger,
+      openSessions: (_) async => InMemoryUploadSessionStore(),
+      loadSettings: (_) async => settings,
+      access: ({bool request = false}) async => access,
+      listDevices: () async => const [],
+      listAssets: () async => library,
+      thumbnail: (_) async => null,
+      account: () => null,
+      isSupported: () => true,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: PhoneBackupPendingPage(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(PhoneBackupText.pendingUnknown), findsOneWidget);
+    expect(find.byType(QuarkLoader), findsNothing);
   });
 }
 
