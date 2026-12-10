@@ -12,12 +12,17 @@ import 'photo_retouch_canvas/photo_retouch_painter.dart';
 /// pixelated, where the person draws a new region or picks one.
 ///
 /// A drag draws a region of [shape]: a rectangle or an ellipse from where it
-/// starts to where it ends, or a freehand outline along it. When it ends,
-/// [onRegionDrawn] hears its points in fractions of the photo, unless it was
-/// too small to mean anything. A tap picks the topmost region under it,
-/// through [onRegionTapped], or null on bare photo. The regions, which one is
-/// selected and the photo as retouched are the caller's: [image] is drawn as
-/// given, and [regions] are only outlined on it.
+/// starts to where it ends, or a freehand outline or a clone stroke (#4513)
+/// along it. When it ends, [onRegionDrawn] hears its points in fractions of
+/// the photo, unless an outline was too small to mean anything. A tap picks
+/// the topmost region under it, through [onRegionTapped], or null on bare
+/// photo; a stroke is under the tap when its brush of [brushSize] covers it.
+/// While [pickingSource], a tap instead tells [onSourcePicked] where on the
+/// photo a clone copies from, and a drag draws nothing. The [source] is
+/// marked with a ring the brush's size, which follows the brush while a
+/// stroke is painted. The regions, which one is selected and the photo as
+/// retouched are the caller's: [image] is drawn as given, and [regions] are
+/// only outlined on it.
 ///
 /// [image] is null while the photo loads, which shows a [QuarkLoader], and
 /// [error] replaces the photo with that sentence.
@@ -44,6 +49,10 @@ class PhotoRetouchCanvas extends StatefulWidget {
     required this.onRegionTapped,
     this.selected,
     this.error,
+    this.source,
+    this.brushSize = PhotoRetouchBrush.defaultSize,
+    this.pickingSource = false,
+    this.onSourcePicked,
     super.key,
   });
 
@@ -77,6 +86,19 @@ class PhotoRetouchCanvas extends StatefulWidget {
   /// Called with the index of the region tapped, or null for none.
   final ValueChanged<int?> onRegionTapped;
 
+  /// Where a clone copies from, in fractions of the photo, or null.
+  final Offset? source;
+
+  /// The clone brush's diameter as a fraction of the photo's long side.
+  final double brushSize;
+
+  /// Whether a tap picks the [source] rather than a region.
+  final bool pickingSource;
+
+  /// Called with the place tapped, in fractions of the photo, while
+  /// [pickingSource].
+  final ValueChanged<Offset>? onSourcePicked;
+
   @override
   State<PhotoRetouchCanvas> createState() => _PhotoRetouchCanvasState();
 }
@@ -89,14 +111,20 @@ class _PhotoRetouchCanvasState extends State<PhotoRetouchCanvas> {
     ((local.dy - rect.top) / rect.height).clamp(0.0, 1.0),
   );
 
-  void _start(Offset local, Rect rect) =>
-      setState(() => _drawing = [_fraction(local, rect)]);
+  bool get _traced =>
+      widget.shape == PhotoRetouchShape.freehand ||
+      widget.shape == PhotoRetouchShape.stroke;
+
+  void _start(Offset local, Rect rect) {
+    if (widget.pickingSource) return;
+    setState(() => _drawing = [_fraction(local, rect)]);
+  }
 
   void _move(Offset local, Rect rect) {
     if (_drawing.isEmpty) return;
     final p = _fraction(local, rect);
     setState(() {
-      if (widget.shape == PhotoRetouchShape.freehand) {
+      if (_traced) {
         final last = _drawing.last;
         final moved = Offset(
           (p.dx - last.dx) * rect.width,
@@ -114,6 +142,14 @@ class _PhotoRetouchCanvasState extends State<PhotoRetouchCanvas> {
   void _end(Rect rect) {
     final points = _drawing;
     setState(() => _drawing = const []);
+    if (points.isEmpty) return;
+    if (widget.shape == PhotoRetouchShape.stroke) {
+      final step = (points.length / PhotoRetouchRegion.maxPoints).ceil();
+      widget.onRegionDrawn([
+        for (var i = 0; i < points.length; i += step) points[i],
+      ]);
+      return;
+    }
     if (points.length < 2) return;
     if (widget.shape == PhotoRetouchShape.freehand) {
       if (points.length < 3) return;
@@ -149,8 +185,13 @@ class _PhotoRetouchCanvasState extends State<PhotoRetouchCanvas> {
       return;
     }
     final p = _fraction(local, rect);
+    if (widget.pickingSource) {
+      widget.onSourcePicked?.call(p);
+      return;
+    }
+    final aspect = rect.width / rect.height;
     for (var i = widget.regions.length - 1; i >= 0; i--) {
-      if (widget.regions[i].contains(p)) {
+      if (widget.regions[i].contains(p, aspect: aspect)) {
         widget.onRegionTapped(i);
         return;
       }
@@ -212,6 +253,8 @@ class _PhotoRetouchCanvasState extends State<PhotoRetouchCanvas> {
               selected: widget.selected,
               drawing: _drawing,
               drawingShape: widget.shape,
+              source: widget.source,
+              brushSize: widget.brushSize,
               lineColor: tokens.primary,
             ),
           ),

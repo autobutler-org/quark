@@ -8,7 +8,7 @@ serves it.
 
 This page describes what each editing tool calls when the person is done, the render pipeline a tool that renders on
 the Quark goes through, the tools built on it (light and color, #4204, perspective and lens correction, #4206, and
-blur, pixelate and red eye, #4207 and #4512), and the viewer's **Revert to original** and **Download original**, which work on any photo
+blur, pixelate, red eye and the clone stamp, #4207, #4512 and #4513), and the viewer's **Revert to original** and **Download original**, which work on any photo
 an edit was saved over.
 
 ## What is stored, and where
@@ -166,13 +166,13 @@ full render shrunk.
   page) is the decided source; it is #4510.
 - A JPEG's EXIF pixel dimensions are copied as they were, so after a crop they describe the photo before it.
 
-## Retouch: blur, pixelate and red eye
+## Retouch: blur, pixelate, red eye and clone
 
 `POST /photos/edit/retouch` (#4207) hides regions a person draws, to share a photo without a face or a house number,
-and takes the red out of eyes lit by a flash inside circles a person draws around them (#4512). The viewer opens it
-from **More › Retouch**.
+takes the red out of eyes lit by a flash inside circles a person draws around them (#4512), and paints pixels copied
+from one place over another with a round brush, the clone stamp (#4513). The viewer opens it from **More › Retouch**.
 The edit is a list of regions, each a rectangle, an ellipse or a freehand outline in fractions of the upright
-photo, with an effect and a strength, applied in order. `pkg/util/photoretouchutil` renders it and
+photo, with an effect and a strength, or a clone stroke, applied in order. `pkg/util/photoretouchutil` renders it and
 `quark_widgets`' `PhotoRetouchRenderer` previews it with the same integer math, held to the same bytes by
 `pkg/util/photoretouchutil/testdata/vectors.json`.
 
@@ -184,12 +184,26 @@ photo, with an effect and a strength, applied in order. `pkg/util/photoretouchut
   as `2r > 3·max(g, b)`, in whole numbers, so Go and Dart agree. The threshold is a classic one: a flash-lit pupil is
   far past it, while skin and the white of the eye fall short. Nothing detects an eye or a face. A pixel reads only
   itself, so the region has no halo and costs a band nothing beyond its own rows.
+- **Clone** (`clone`) always takes a `stroke`: an open path of points, a `brush` (`size` as a share of the long side,
+  up to 25%, `hardness` and `opacity`) and an `offset`, where the pixels come from relative to where they land, in
+  fractions of the photo. It is a region kind rather than a step kind of its own, so undo, redo, select and remove are
+  the ones the other regions use, and the brush is the input markup (#4196) can share. The editor sets the offset to
+  the picked source less the stroke's first point, so every stroke starts copying at the source. A pixel within
+  `hardness` × the radius of the path gets the full `opacity`; past that the weight falls in a straight line to nothing
+  at the radius. The weight is rounded to 256ths and blended as `(dst·(256 − w) + src·w + 128) >> 8`, with each float
+  product rounded on its own so Go (which may fuse a multiply and an add) and Dart agree. The source is the photo as
+  the regions before the stroke left it, never the stroke itself, so a stroke over its own source does not smear. A
+  pixel whose source is off the photo keeps its value.
 - **The floor.** A region's blur standard deviation is at least 0.4% of the photo's long side and an eighth of the
   region's short side; a block is at least 0.8% of the long side and a sixth of the short side. A face or a line of
   text drawn around closely comes out as a smear or a few flat blocks, whatever its size. Strength raises that up to
   four times, capped at 3% (blur) and 6% (blocks) of the long side.
 - **Tiles.** For each band, the renderer walks the regions from last to first to find the area each one has to read,
   applies only the regions that reach the band, and copies the band out. A region far from a band costs it nothing.
+  A clone's source can be anywhere in the photo, so it is not a halo: the first band a stroke reaches renders the
+  stroke's whole source area, with the regions before it applied, into a buffer of its own and keeps it for the
+  bands after (up to 4M pixels across all strokes, past which each band renders only the part it needs). A stroke
+  touches only the bands under its brush.
 - **One decode at a time.** The save takes an IO semaphore decode slot, as light and color does, since it decodes the
   whole photo.
 - **Undo, redo and removal** live in the editor (`PhotoRetouchController`): each region drawn and each removal is a

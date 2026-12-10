@@ -15,7 +15,8 @@ ui.Image _image() {
   return recorder.endRecording().toImageSync(4, 4);
 }
 
-/// #4207, #4512: the retouch editor's regions, history and save.
+/// #4207, #4512, #4513: the retouch editor's regions, strokes, history and
+/// save.
 void main() {
   late List<List<PhotoRetouchRegion>> renders;
   late List<(List<Map<String, Object?>>, bool)> saves;
@@ -47,6 +48,57 @@ void main() {
   setUp(() {
     renders = [];
     saves = [];
+  });
+
+  test('a clone stroke copies from the picked source, as a step', () async {
+    final c = make();
+    await c.load();
+    c.setEffect(PhotoRetouchEffect.clone);
+    expect(c.shape, PhotoRetouchShape.stroke);
+    expect(c.isPickingSource, isTrue);
+
+    const path = [ui.Offset(0.5, 0.5), ui.Offset(0.6, 0.55)];
+    c.addRegion(path);
+    expect(c.hasChanges, isFalse, reason: 'no source picked yet');
+
+    c
+      ..setSource(const ui.Offset(0.2, 0.25))
+      ..setBrush(const PhotoRetouchBrush(size: 0.1, hardness: 1, opacity: 0.5))
+      ..addRegion(path);
+    expect(c.isPickingSource, isFalse);
+    final stroke = c.regions.single;
+    expect(stroke.effect, PhotoRetouchEffect.clone);
+    expect(stroke.shape, PhotoRetouchShape.stroke);
+    expect(
+      stroke.brush,
+      const PhotoRetouchBrush(size: 0.1, hardness: 1, opacity: 0.5),
+    );
+    expect(stroke.offset!.dx, closeTo(-0.3, 1e-9));
+    expect(stroke.offset!.dy, closeTo(-0.25, 1e-9));
+
+    c.pickSource();
+    expect(c.isPickingSource, isTrue);
+    c.setSource(const ui.Offset(0.9, 0.9));
+    c.addRegion(const [ui.Offset(0.4, 0.4)]);
+    expect(c.regions, hasLength(2));
+    expect(c.regions.last.offset, const ui.Offset(0.5, 0.5));
+
+    c.select(0);
+    c.removeSelected();
+    expect(c.regions.single.offset, const ui.Offset(0.5, 0.5));
+    c.undo();
+    expect(c.regions, hasLength(2));
+
+    await c.save(asCopy: true);
+    final sent = saves.single.$1.first;
+    expect(sent['effect'], 'clone');
+    expect(sent['shape'], 'stroke');
+    expect(sent['brush'], {'size': 0.1, 'hardness': 1.0, 'opacity': 0.5});
+    expect(sent['offset'], isA<Map<String, Object?>>());
+
+    c.setEffect(PhotoRetouchEffect.blur);
+    expect(c.isPickingSource, isFalse);
+    expect(c.shape, PhotoRetouchShape.rectangle);
   });
 
   test('each region is a step that undo and redo walk', () async {

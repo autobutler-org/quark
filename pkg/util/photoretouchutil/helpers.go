@@ -18,8 +18,18 @@ func (region Region) validate() error {
 		if region.Shape != ShapeEllipse {
 			return fmt.Errorf("%s takes an %s", EffectRedEye, ShapeEllipse)
 		}
+	case EffectClone:
+		if region.Shape != ShapeStroke {
+			return fmt.Errorf("%s takes a %s", EffectClone, ShapeStroke)
+		}
+		if err := region.validateClone(); err != nil {
+			return err
+		}
 	default:
-		return fmt.Errorf("effect must be %s, %s or %s", EffectBlur, EffectPixelate, EffectRedEye)
+		return fmt.Errorf("effect must be %s, %s, %s or %s", EffectBlur, EffectPixelate, EffectRedEye, EffectClone)
+	}
+	if region.Effect != EffectClone && (region.Brush != nil || region.Offset != nil) {
+		return fmt.Errorf("only %s takes a brush and an offset", EffectClone)
 	}
 	switch region.Shape {
 	case ShapeRectangle, ShapeEllipse:
@@ -30,18 +40,48 @@ func (region Region) validate() error {
 		if len(region.Points) < 3 || len(region.Points) > MaxPoints {
 			return fmt.Errorf("a freehand shape takes 3 to %d points", MaxPoints)
 		}
+	case ShapeStroke:
+		if region.Effect != EffectClone {
+			return fmt.Errorf("only %s takes a %s", EffectClone, ShapeStroke)
+		}
+		if len(region.Points) < 1 || len(region.Points) > MaxPoints {
+			return fmt.Errorf("a stroke takes 1 to %d points", MaxPoints)
+		}
 	default:
-		return fmt.Errorf("shape must be %s, %s or %s", ShapeRectangle, ShapeEllipse, ShapeFreehand)
+		return fmt.Errorf("shape must be %s, %s, %s or %s", ShapeRectangle, ShapeEllipse, ShapeFreehand, ShapeStroke)
 	}
-	if math.IsNaN(region.Strength) || region.Strength < 0 || region.Strength > 1 {
+	if !between(region.Strength, 0, 1) {
 		return errors.New("strength must be between 0 and 1")
 	}
 	for _, p := range region.Points {
-		if math.IsNaN(p.X) || math.IsNaN(p.Y) || p.X < 0 || p.X > 1 || p.Y < 0 || p.Y > 1 {
+		if !between(p.X, 0, 1) || !between(p.Y, 0, 1) {
 			return errors.New("points must lie inside the photo")
 		}
 	}
 	return nil
+}
+
+// validateClone reports whether a clone's brush and offset can be rendered.
+func (region Region) validateClone() error {
+	b, off := region.Brush, region.Offset
+	if b == nil || off == nil {
+		return fmt.Errorf("a %s takes a brush and an offset", EffectClone)
+	}
+	if math.IsNaN(b.Size) || b.Size <= 0 || b.Size > MaxBrushSize {
+		return fmt.Errorf("brush size must be above 0 and at most %v", MaxBrushSize)
+	}
+	if !between(b.Hardness, 0, 1) || !between(b.Opacity, 0, 1) {
+		return errors.New("brush hardness and opacity must be between 0 and 1")
+	}
+	if !between(off.X, -1, 1) || !between(off.Y, -1, 1) {
+		return errors.New("the offset must be between -1 and 1 each way")
+	}
+	return nil
+}
+
+// between reports whether v is a number from lo to hi.
+func between(v, lo, hi float64) bool {
+	return !math.IsNaN(v) && v >= lo && v <= hi
 }
 
 // prepare fixes the edit to the photo's size.
@@ -51,14 +91,19 @@ func prepare(ctx context.Context, photo *photorenderutil.Photo, r Retouch) photo
 	rt := &retoucher{ctx: ctx, photo: photo, w: w, h: h}
 	widest := 0
 	for _, region := range r.Regions {
-		if o, ok := newOp(region, w, h); ok {
+		k := len(rt.ops)
+		source := func(buf *image.RGBA, target, area image.Rectangle, scratch *[]byte) (*image.RGBA, *photorenderutil.Photo, bool) {
+			return rt.cloneSource(k, buf, target, area, scratch)
+		}
+		if o, ok := newOp(region, w, h, source); ok {
 			rt.ops = append(rt.ops, o)
 			widest = max(widest, o.halo)
 			rt.dirty = rt.dirty.Union(o.bounds)
-			rt.fullNeed = rt.fullNeed.Union(o.bounds.Inset(-o.halo).Intersect(photoRect))
+			rt.fullNeed = rt.fullNeed.Union(o.bounds.Inset(-o.halo).Intersect(photoRect)).Union(o.sourceArea)
 		}
 	}
 	rt.hasOverlap = opsOverlap(rt.ops, photoRect)
+	rt.sources = make([]*image.RGBA, len(rt.ops))
 	return photorenderutil.Output{
 		Width: w, Height: h,
 		BandRows: min(max(photorenderutil.DefaultBandRows, 2*widest), maxBandRows),
@@ -66,12 +111,15 @@ func prepare(ctx context.Context, photo *photorenderutil.Photo, r Retouch) photo
 	}
 }
 
-// opsOverlap reports whether any later op's halo reaches into an earlier op's
-// bounds, which causes halos to chain across bands.
+// opsOverlap reports whether any later op's halo or clone source reaches into
+// an earlier op's bounds, which causes dependencies to chain across bands.
 func opsOverlap(ops []op, photoRect image.Rectangle) bool {
 	for i := range ops {
 		for j := i + 1; j < len(ops); j++ {
 			if ops[j].bounds.Inset(-ops[j].halo).Intersect(photoRect).Overlaps(ops[i].bounds) {
+				return true
+			}
+			if ops[j].sourceArea.Overlaps(ops[i].bounds) {
 				return true
 			}
 		}
@@ -80,8 +128,10 @@ func opsOverlap(ops []op, photoRect image.Rectangle) bool {
 }
 
 // newOp fixes a region to a w × h photo. A region that covers no pixel's
-// center is no op.
-func newOp(region Region, w, h int) (op, bool) {
+// center is no op. source gives a clone the photo as the regions before it
+// leave it, over the area asked for within the photo, or the raw photo when
+// no earlier op applies; ok is false when canceled.
+func newOp(region Region, w, h int, source func(buf *image.RGBA, target, area image.Rectangle, scratch *[]byte) (*image.RGBA, *photorenderutil.Photo, bool)) (op, bool) {
 	xs, ys := make([]float64, len(region.Points)), make([]float64, len(region.Points))
 	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	for i, p := range region.Points {
@@ -89,15 +139,21 @@ func newOp(region Region, w, h int) (op, bool) {
 		minX, maxX = math.Min(minX, xs[i]), math.Max(maxX, xs[i])
 		minY, maxY = math.Min(minY, ys[i]), math.Max(maxY, ys[i])
 	}
+	longSide := max(w, h)
+	var s stroke
+	if region.Effect == EffectClone {
+		s = newStroke(xs, ys, region.Brush, longSide)
+		minX, minY, maxX, maxY = minX-s.radius, minY-s.radius, maxX+s.radius, maxY+s.radius
+	}
+	photoRect := image.Rect(0, 0, w, h)
 	bounds := image.Rect(
 		int(math.Floor(minX)), int(math.Floor(minY)),
 		int(math.Ceil(maxX)), int(math.Ceil(maxY)),
-	).Intersect(image.Rect(0, 0, w, h))
+	).Intersect(photoRect)
 	if bounds.Empty() {
 		return op{}, false
 	}
-	o := op{bounds: bounds, inside: insideFunc(region.Shape, xs, ys, minX, minY, maxX, maxY)}
-	longSide := max(w, h)
+	o := op{bounds: bounds}
 	switch region.Effect {
 	case EffectBlur:
 		radii := boxRadii(BlurSigma(longSide, bounds.Dx(), bounds.Dy(), region.Strength))
@@ -117,8 +173,34 @@ func newOp(region Region, w, h int) (op, bool) {
 		o.apply = func(ctx context.Context, buf *image.RGBA, target image.Rectangle, _ *[]byte) {
 			redEye(ctx, buf, target, o.inside)
 		}
+	case EffectClone:
+		o.offset = image.Pt(
+			int(math.Round(region.Offset.X*float64(w))),
+			int(math.Round(region.Offset.Y*float64(h))),
+		)
+		o.sourceArea = o.bounds.Add(o.offset).Intersect(photoRect)
+		o.inside = func(x, y int) bool { return s.weight(float64(x)+0.5, float64(y)+0.5) > 0 }
+		o.apply = func(ctx context.Context, buf *image.RGBA, target image.Rectangle, scratch *[]byte) {
+			srcArea := target.Add(o.offset).Intersect(photoRect)
+			if srcArea.Empty() {
+				return
+			}
+			src, photo, ok := source(buf, target, srcArea, scratch)
+			if ok {
+				clone(ctx, buf, target, src, photo, photoRect, o.offset, s)
+			}
+		}
+		return o, true
 	}
+	o.inside = insideFunc(region.Shape, xs, ys, minX, minY, maxX, maxY)
 	return o, true
+}
+
+// newStroke fixes a clone's path, in pixels, and brush to a photo whose long
+// side is longSide pixels.
+func newStroke(xs, ys []float64, b *Brush, longSide int) stroke {
+	radius := b.Size * float64(longSide) / 2
+	return stroke{xs: xs, ys: ys, radius: radius, core: b.Hardness * radius, opacity: b.Opacity}
 }
 
 // insideFunc tests a pixel's center against a shape whose points, in
@@ -196,55 +278,145 @@ func (rt *retoucher) Render(dst *image.RGBA) {
 		rt.copyFromCached(dst)
 		return
 	}
-	photoRect := image.Rect(0, 0, rt.w, rt.h)
-	if rt.hasOverlap && dst.Rect != photoRect && pixelCount(rt.fullNeed) <= maxWorkingPixels {
+	if rt.hasOverlap && dst.Rect != image.Rect(0, 0, rt.w, rt.h) && pixelCount(rt.fullNeed) <= maxWorkingPixels {
 		buf := rgbaIn(rt.fullNeed, &rt.buf)
 		if !rt.fillPhoto(buf, rt.fullNeed) {
 			return
 		}
+		rt.validRect = rt.fullNeed
 		for _, o := range rt.ops {
 			if rt.canceled() {
+				rt.validRect = image.Rectangle{}
 				return
 			}
 			o.apply(rt.ctx, buf, o.bounds, &rt.scratch)
 		}
+		rt.validRect = image.Rectangle{}
 		if rt.canceled() {
 			return
 		}
 		rt.scratch = nil
+		rt.sources = nil
 		rt.cached = buf
 		rt.copyFromCached(dst)
 		return
 	}
-	capRect := clampRect(dst.Rect, photoRect, maxWorkingPixels)
-	targets := make([]image.Rectangle, len(rt.ops))
-	need := dst.Rect
-	for k := len(rt.ops) - 1; k >= 0; k-- {
-		o := rt.ops[k]
-		targets[k] = o.bounds.Intersect(need)
-		if !targets[k].Empty() {
-			need = need.Union(targets[k].Inset(-o.halo)).Intersect(capRect)
-		}
-	}
-	buf := rgbaIn(need, &rt.buf)
-	if !rt.fillPhoto(buf, need) {
-		return
-	}
-	for k, o := range rt.ops {
-		if rt.canceled() {
-			return
-		}
-		if !targets[k].Empty() {
-			o.apply(rt.ctx, buf, targets[k], &rt.scratch)
-		}
-	}
-	if rt.canceled() {
+	buf := rt.renderArea(dst.Rect, len(rt.ops), &rt.buf)
+	if buf == nil {
 		return
 	}
 	for y := dst.Rect.Min.Y; y < dst.Rect.Max.Y; y++ {
 		copy(dst.Pix[dst.PixOffset(dst.Rect.Min.X, y):dst.PixOffset(dst.Rect.Max.X-1, y)+4],
 			buf.Pix[buf.PixOffset(dst.Rect.Min.X, y):buf.PixOffset(dst.Rect.Max.X-1, y)+4])
 	}
+}
+
+// renderArea renders area with the first n ops applied, on the bytes in
+// *pix, and returns it, or nil when canceled. Each op that reaches area,
+// directly or through the ones after it, is applied in order to a buffer
+// holding area and the margin those ops read around it, capped to
+// maxWorkingPixels.
+func (rt *retoucher) renderArea(area image.Rectangle, n int, pix *[]byte) *image.RGBA {
+	capRect := clampRect(area, image.Rect(0, 0, rt.w, rt.h), maxWorkingPixels)
+	targets := make([]image.Rectangle, n)
+	needBefore := make([]image.Rectangle, n)
+	need := area
+	for k := n - 1; k >= 0; k-- {
+		needBefore[k] = need
+		o := rt.ops[k]
+		targets[k] = o.bounds.Intersect(need)
+		if !targets[k].Empty() {
+			need = need.Union(targets[k].Inset(-o.halo)).Intersect(capRect)
+		}
+	}
+	buf := rgbaIn(need, pix)
+	if !rt.fillPhoto(buf, need) {
+		return nil
+	}
+	prevValid := rt.validRect
+	defer func() { rt.validRect = prevValid }()
+	for k, o := range rt.ops[:n] {
+		if rt.canceled() {
+			return nil
+		}
+		if !targets[k].Empty() {
+			rt.validRect = needBefore[k]
+			o.apply(rt.ctx, buf, targets[k], &rt.scratch)
+		}
+	}
+	if rt.canceled() {
+		return nil
+	}
+	return buf
+}
+
+// cloneSource returns an RGBA image covering srcArea as ops 0..k-1 leave it,
+// or the raw photo when no earlier op applies (or recursion depth is capped).
+// ok is false when canceled. When buf already holds valid 0..k-1 pixels over
+// srcArea, it reads buf directly (copying a snapshot into scratch if target
+// overlaps srcArea so self-overlapping strokes do not smear).
+func (rt *retoucher) cloneSource(k int, buf *image.RGBA, target, srcArea image.Rectangle, scratch *[]byte) (*image.RGBA, *photorenderutil.Photo, bool) {
+	if srcArea.In(buf.Rect) && (srcArea.In(rt.validRect) || !rt.priorOverlaps(k, srcArea)) {
+		if !target.Overlaps(srcArea) {
+			return buf, nil, true
+		}
+		snap := rgbaIn(srcArea, scratch)
+		for y := srcArea.Min.Y; y < srcArea.Max.Y; y++ {
+			copy(snap.Pix[snap.PixOffset(srcArea.Min.X, y):snap.PixOffset(srcArea.Max.X-1, y)+4],
+				buf.Pix[buf.PixOffset(srcArea.Min.X, y):buf.PixOffset(srcArea.Max.X-1, y)+4])
+		}
+		return snap, nil, true
+	}
+	return rt.source(k, srcArea)
+}
+
+func (rt *retoucher) priorOverlaps(k int, area image.Rectangle) bool {
+	for i := range k {
+		if rt.ops[i].bounds.Overlaps(area) {
+			return true
+		}
+	}
+	return false
+}
+
+// source is the photo over area, which lies within it, as the ops before op
+// k leave it: what clone k copies from. The first call renders the clone's
+// whole source area and keeps it, when it fits maxSourcePixels, so later
+// bands reuse it; otherwise each call renders only area into a reusable
+// buffer. Recursion is bounded to depth 1 so chains of uncached overlapping
+// clones stay bounded in CPU and memory. ok is false when canceled.
+func (rt *retoucher) source(k int, area image.Rectangle) (*image.RGBA, *photorenderutil.Photo, bool) {
+	if rt.canceled() {
+		return nil, nil, false
+	}
+	if k < len(rt.sources) {
+		if kept := rt.sources[k]; kept != nil && area.In(kept.Rect) {
+			return kept, nil, true
+		}
+	}
+	if rt.sourceDepth > 0 || !rt.priorOverlaps(k, area) {
+		return nil, rt.photo, true
+	}
+	rt.sourceDepth++
+	defer func() { rt.sourceDepth-- }()
+	whole := rt.ops[k].sourceArea
+	if pixelCount(whole) <= maxWorkingPixels && rt.sourcePixels+pixelCount(whole) <= maxSourcePixels {
+		var pix []byte
+		img := rt.renderArea(whole, k, &pix)
+		if img == nil {
+			return nil, nil, false
+		}
+		if rt.sourcePixels+pixelCount(img.Rect) <= maxSourcePixels {
+			rt.sources[k] = img
+			rt.sourcePixels += pixelCount(img.Rect)
+		}
+		return img, nil, true
+	}
+	img := rt.renderArea(area, k, &rt.srcBuf)
+	if img == nil {
+		return nil, nil, false
+	}
+	return img, nil, true
 }
 
 func (rt *retoucher) canceled() bool {
@@ -324,12 +496,16 @@ func clampRect(dst, photo image.Rectangle, maxPixels int64) image.Rectangle {
 		x0 = max(photo.Min.X, x1-maxCols)
 		return image.Rect(x0, photo.Min.Y, x1, photo.Max.Y)
 	}
-	maxRows := max(dst.Dy(), int(maxPixels/int64(dst.Dx())))
-	extra := maxRows - dst.Dy()
-	y0 := max(photo.Min.Y, dst.Min.Y-extra/2)
-	y1 := min(photo.Max.Y, y0+maxRows)
-	y0 = max(photo.Min.Y, y1-maxRows)
-	return image.Rect(dst.Min.X, y0, dst.Max.X, y1)
+	lo, hi := 0, max(photo.Dx(), photo.Dy())
+	for lo < hi {
+		mid := lo + (hi-lo+1)/2
+		if pixelCount(dst.Inset(-mid).Intersect(photo)) <= maxPixels {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return dst.Inset(-lo).Intersect(photo)
 }
 
 // rgbaIn is an RGBA image of rect on the bytes in *pix, grown as needed.
@@ -467,6 +643,106 @@ func redEye(ctx context.Context, buf *image.RGBA, target image.Rectangle, inside
 			if r > redEyeMinRed && redEyeRatioDen*r > redEyeRatioNum*max(g, b) {
 				p[0] = byte((g + b) / 2)
 			}
+		}
+	}
+}
+
+// weight is the brush's weight at (px, py), in pixels, from 0 to 256: the
+// opacity, falling from the core to nothing at the radius, at the path's
+// nearest point. Each product is rounded on its own (float64(...) keeps Go
+// from fusing a multiply and an add) so quark_widgets' PhotoRetouchRenderer
+// lands on the same number.
+func (s stroke) weight(px, py float64) int {
+	if len(s.xs) == 1 {
+		return s.segmentWeight(px, py, s.xs[0], s.ys[0], s.xs[0], s.ys[0])
+	}
+	best := 0
+	for i := 1; i < len(s.xs); i++ {
+		best = max(best, s.segmentWeight(px, py, s.xs[i-1], s.ys[i-1], s.xs[i], s.ys[i]))
+	}
+	return best
+}
+
+// segmentWeight is the brush's weight at (px, py) from the segment a to b.
+func (s stroke) segmentWeight(px, py, ax, ay, bx, by float64) int {
+	ex, ey := bx-ax, by-ay
+	t := 0.0
+	if l2 := float64(ex*ex) + float64(ey*ey); l2 > 0 {
+		t = min(max((float64((px-ax)*ex)+float64((py-ay)*ey))/l2, 0), 1)
+	}
+	qx, qy := px-(ax+float64(t*ex)), py-(ay+float64(t*ey))
+	d2 := float64(qx*qx) + float64(qy*qy)
+	if d2 >= s.radius*s.radius {
+		return 0
+	}
+	alpha := 1.0
+	if d2 > s.core*s.core {
+		alpha = (s.radius - math.Sqrt(d2)) / (s.radius - s.core)
+	}
+	return int(math.Round(float64(s.opacity*alpha) * 256))
+}
+
+// clone blends the pixels of target under the stroke toward the source
+// offset away, by the brush's weight: out = (dst·(256 − w) + src·w + 128) /
+// 256 per channel. When src is nil, pixels are read directly from photo within
+// photoRect. A pixel whose source lies outside src (or photoRect), which is
+// outside the photo, keeps its own. Each segment only visits the pixels its
+// brush can reach, and a pixel takes the most weight any segment gives it.
+func clone(ctx context.Context, buf *image.RGBA, target image.Rectangle, src *image.RGBA, photo *photorenderutil.Photo, photoRect image.Rectangle, offset image.Point, s stroke) {
+	tw := target.Dx()
+	mask := make([]uint16, tw*target.Dy())
+	segments := max(len(s.xs)-1, 1)
+	for i := range segments {
+		if ctx != nil && i&63 == 0 && ctx.Err() != nil {
+			return
+		}
+		j := min(i+1, len(s.xs)-1)
+		ax, ay, bx, by := s.xs[i], s.ys[i], s.xs[j], s.ys[j]
+		reach := image.Rect(
+			int(math.Floor(math.Min(ax, bx)-s.radius)), int(math.Floor(math.Min(ay, by)-s.radius)),
+			int(math.Ceil(math.Max(ax, bx)+s.radius)), int(math.Ceil(math.Max(ay, by)+s.radius)),
+		).Intersect(target)
+		for y := reach.Min.Y; y < reach.Max.Y; y++ {
+			if ctx != nil && y&63 == 0 && ctx.Err() != nil {
+				return
+			}
+			for x := reach.Min.X; x < reach.Max.X; x++ {
+				at := (y-target.Min.Y)*tw + x - target.Min.X
+				if q := s.segmentWeight(float64(x)+0.5, float64(y)+0.5, ax, ay, bx, by); q > int(mask[at]) {
+					mask[at] = uint16(q)
+				}
+			}
+		}
+	}
+	for y := target.Min.Y; y < target.Max.Y; y++ {
+		if ctx != nil && y&63 == 0 && ctx.Err() != nil {
+			return
+		}
+		for x := target.Min.X; x < target.Max.X; x++ {
+			q := int(mask[(y-target.Min.Y)*tw+x-target.Min.X])
+			if q == 0 {
+				continue
+			}
+			from := image.Pt(x+offset.X, y+offset.Y)
+			var sr, sg, sb, sa int
+			if src != nil {
+				if !from.In(src.Rect) {
+					continue
+				}
+				c := src.Pix[src.PixOffset(from.X, from.Y):]
+				sr, sg, sb, sa = int(c[0]), int(c[1]), int(c[2]), int(c[3])
+			} else {
+				if !from.In(photoRect) {
+					continue
+				}
+				c := photo.At(from.X, from.Y)
+				sr, sg, sb, sa = int(c.R), int(c.G), int(c.B), int(c.A)
+			}
+			d := buf.Pix[buf.PixOffset(x, y):]
+			d[0] = byte((int(d[0])*(256-q) + sr*q + 128) >> 8)
+			d[1] = byte((int(d[1])*(256-q) + sg*q + 128) >> 8)
+			d[2] = byte((int(d[2])*(256-q) + sb*q + 128) >> 8)
+			d[3] = byte((int(d[3])*(256-q) + sa*q + 128) >> 8)
 		}
 	}
 }

@@ -57,8 +57,16 @@ type op struct {
 	bounds image.Rectangle
 	// inside reports whether the pixel at (x, y) is in the region.
 	inside func(x, y int) bool
-	// halo is how far outside a pixel the effect reads to set it.
+	// halo is how far outside a pixel the effect reads to set it, from the
+	// buffer it applies to. A clone reads its source elsewhere (offset).
 	halo int
+	// offset is, for a clone, how far from each pixel the source it copies
+	// lies. The source comes from retoucher.source, not from the buffer, so
+	// it adds nothing to halo however far away it is.
+	offset image.Point
+	// sourceArea is, for a clone, the bounding box inside the photo that its
+	// stroke copies from. Empty for non-clones or off-photo clones.
+	sourceArea image.Rectangle
 	// apply sets the pixels of target, inside the region, in buf. buf holds
 	// target and whatever margin around it fits the working budget. scratch is
 	// bytes the effect may reuse from one call to the next.
@@ -78,6 +86,30 @@ type retoucher struct {
 	// maxWorkingPixels, so each band copies from it instead of re-running
 	// the overlapping blur chain.
 	cached *image.RGBA
-	// buf and scratch are reused from one band to the next.
-	buf, scratch []byte
+	// buf, scratch and srcBuf are reused from one band to the next.
+	buf, scratch, srcBuf []byte
+	// validRect is the rectangle in the current render buffer over which all
+	// earlier ops have been applied, so a clone whose source lies inside it
+	// can read from the buffer directly without recursing into source.
+	validRect image.Rectangle
+	// sourceDepth tracks nested calls into source so uncached clones never
+	// recurse past depth 1.
+	sourceDepth int
+	// sources holds, by op, the whole source area of a clone rendered as the
+	// ops before it leave it, while sourcePixels stays within
+	// maxSourcePixels.
+	sources      []*image.RGBA
+	sourcePixels int64
+}
+
+// maxSourcePixels bounds the clone sources a retoucher keeps from one band to
+// the next. A source past it is rendered again for each band that needs it.
+var maxSourcePixels = maxWorkingPixels / 4
+
+// stroke is a clone's path and brush fixed to a photo's size, in pixels.
+type stroke struct {
+	xs, ys []float64
+	// radius is the brush's; inside core, the weight is the full opacity.
+	radius, core float64
+	opacity      float64
 }

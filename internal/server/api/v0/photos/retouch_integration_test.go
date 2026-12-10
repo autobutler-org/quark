@@ -143,6 +143,49 @@ func TestPhotoRetouch_SaveAsCopy(t *testing.T) {
 	}
 }
 
+// A clone stroke carries its brush and offset through the request: a hard
+// dab whose source is three pixels to the right paints the black stripe
+// beside a white one over it.
+func TestPhotoRetouch_CloneSavesAsCopy(t *testing.T) {
+	h := newPhotoHarness(t)
+	const rel = "shared/sign.jpg"
+	h.writeStripes(t, rel)
+	h.grant(t, "shared", accessutil.Write)
+	*h.principal = accessutil.Principal{UserID: h.userID}
+
+	body, _ := json.Marshal(map[string]any{
+		"relPath": rel,
+		"mode":    "copy",
+		"retouch": map[string]any{"regions": []map[string]any{{
+			"effect": "clone", "shape": "stroke",
+			"points": []map[string]float64{{"x": 79.5 / 160, "y": 0.5}},
+			"brush":  map[string]float64{"size": 0.1, "hardness": 1, "opacity": 1},
+			"offset": map[string]float64{"x": 3.0 / 160, "y": 0},
+		}}},
+	})
+	w := h.do(http.MethodPost, "/api/v0/photos/edit/retouch", string(body))
+	var res struct {
+		RelPath string `json:"relPath"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("clone = %d %s", w.Code, w.Body.String())
+	}
+	data, err := os.ReadFile(filepath.Join(h.filesDir, filepath.FromSlash(res.RelPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _, _, _ := img.At(79, 60).RGBA(); r>>8 > 64 {
+		t.Fatalf("the white stripe under the brush = %d, want the black one cloned over it", r>>8)
+	}
+	if r, _, _, _ := img.At(79, 20).RGBA(); r>>8 < 192 {
+		t.Fatalf("the white stripe past the brush = %d, want it kept", r>>8)
+	}
+}
+
 func TestPhotoRetouch_Refusals(t *testing.T) {
 	h := newPhotoHarness(t)
 	h.writeStripes(t, "shared/sign.jpg")
@@ -165,6 +208,9 @@ func TestPhotoRetouch_Refusals(t *testing.T) {
 	}
 	if w, _ := h.retouch("shared/sign.jpg", "replace", "redEye"); w.Code != http.StatusBadRequest {
 		t.Errorf("red eye in a rectangle = %d, want 400", w.Code)
+	}
+	if w, _ := h.retouch("shared/sign.jpg", "replace", "clone"); w.Code != http.StatusBadRequest {
+		t.Errorf("a clone in a rectangle with no brush = %d, want 400", w.Code)
 	}
 	if w, _ := h.retouch("shared/sign.jpg", "move", "blur"); w.Code != http.StatusBadRequest {
 		t.Errorf("an unknown mode = %d, want 400", w.Code)

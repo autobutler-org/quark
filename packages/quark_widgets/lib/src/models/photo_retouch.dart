@@ -14,19 +14,30 @@ enum PhotoRetouchEffect {
   /// Takes the red out of the red-dominant pixels inside an ellipse drawn
   /// around an eye lit by a flash (#4512). It always draws an ellipse and
   /// has no strength.
-  redEye('Red eye');
+  redEye('Red eye'),
+
+  /// Paints pixels copied from another place in the photo along a stroke,
+  /// with a round brush: the clone stamp (#4513). It always draws a stroke
+  /// and has no strength.
+  clone('Clone');
 
   const PhotoRetouchEffect(this.label);
 
   /// The effect's name, as a person reads it.
   final String label;
 
-  /// The one shape the effect draws, or null when any shape will do.
-  PhotoRetouchShape? get lockedShape =>
-      this == redEye ? PhotoRetouchShape.ellipse : null;
+  /// The one shape the effect draws, or null when any outline will do.
+  PhotoRetouchShape? get lockedShape => switch (this) {
+    redEye => PhotoRetouchShape.ellipse,
+    clone => PhotoRetouchShape.stroke,
+    _ => null,
+  };
 
   /// Whether the effect reads a region's strength.
-  bool get hasStrength => this != redEye;
+  bool get hasStrength => this == blur || this == pixelate;
+
+  /// Whether the effect paints with a [PhotoRetouchBrush] from a source.
+  bool get hasBrush => this == clone;
 }
 
 /// How a retouch region's points outline it.
@@ -38,20 +49,97 @@ enum PhotoRetouchShape {
   ellipse('Ellipse'),
 
   /// The closed outline through the region's points, in order.
-  freehand('Freehand');
+  freehand('Freehand'),
+
+  /// The open path through the region's points, painted with the region's
+  /// brush. Only a clone draws one.
+  stroke('Stroke');
 
   const PhotoRetouchShape(this.label);
 
   /// The shape's name, as a person reads it.
   final String label;
+
+  /// Whether the shape outlines an area, which is every one but [stroke].
+  bool get isOutline => this != stroke;
+}
+
+/// The round brush a clone stroke paints with (#4513), as the Quark's
+/// `photoretouchutil.Brush` reads it. A pixel within [hardness] × the radius
+/// of the stroke's path takes the full [opacity]; past that the weight falls
+/// in a straight line to nothing at the radius.
+@immutable
+class PhotoRetouchBrush {
+  /// Creates a brush.
+  const PhotoRetouchBrush({
+    this.size = defaultSize,
+    this.hardness = 0.5,
+    this.opacity = 1,
+  });
+
+  /// Reads a brush as [toJson] writes it.
+  factory PhotoRetouchBrush.fromJson(Map<String, Object?> json) =>
+      PhotoRetouchBrush(
+        size: (json['size']! as num).toDouble(),
+        hardness: (json['hardness'] as num?)?.toDouble() ?? 0,
+        opacity: (json['opacity'] as num?)?.toDouble() ?? 0,
+      );
+
+  /// The diameter as a fraction of the photo's long side, from [minSize] to
+  /// [maxSize].
+  final double size;
+
+  /// From 0, feathered from the path out, to 1, a hard edge.
+  final double hardness;
+
+  /// From 0, nothing copied, to 1, the source replaces the pixel.
+  final double opacity;
+
+  /// The brush's size until the person picks another.
+  static const defaultSize = 0.05;
+
+  /// The smallest brush the editor offers.
+  static const minSize = 0.005;
+
+  /// The largest brush the Quark accepts.
+  static const maxSize = 0.25;
+
+  /// This brush with the values given changed.
+  PhotoRetouchBrush copyWith({
+    double? size,
+    double? hardness,
+    double? opacity,
+  }) => PhotoRetouchBrush(
+    size: size ?? this.size,
+    hardness: hardness ?? this.hardness,
+    opacity: opacity ?? this.opacity,
+  );
+
+  /// The brush as the Quark reads it.
+  Map<String, Object?> toJson() => {
+    'size': size,
+    'hardness': hardness,
+    'opacity': opacity,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is PhotoRetouchBrush &&
+      other.size == size &&
+      other.hardness == hardness &&
+      other.opacity == opacity;
+
+  @override
+  int get hashCode => Object.hash(size, hardness, opacity);
 }
 
 /// One region a person drew on a photo to blur, pixelate or take the red
-/// out of (#4207, #4512), the way
+/// out of, or one clone stroke they painted (#4207, #4512, #4513), the way
 /// the Quark's `photoretouchutil.Region` reads it.
 ///
 /// [points] are fractions of the upright photo's width and height, so a
-/// region drawn on the preview lands in the same place on the full photo.
+/// region drawn on the preview lands in the same place on the full photo. A
+/// clone stroke also carries its [brush] and the [offset] it copies from.
 @immutable
 class PhotoRetouchRegion {
   /// Creates a region.
@@ -60,6 +148,8 @@ class PhotoRetouchRegion {
     required this.shape,
     required this.points,
     this.strength = 0,
+    this.brush,
+    this.offset,
   });
 
   /// Reads a region as [toJson] writes it.
@@ -75,6 +165,18 @@ class PhotoRetouchRegion {
             ),
         ],
         strength: (json['strength'] as num?)?.toDouble() ?? 0,
+        brush: json['brush'] == null
+            ? null
+            : PhotoRetouchBrush.fromJson(
+                (json['brush']! as Map).cast<String, Object?>(),
+              ),
+        offset: switch (json['offset']) {
+          final Map<dynamic, dynamic> o => Offset(
+            (o['x'] as num).toDouble(),
+            (o['y'] as num).toDouble(),
+          ),
+          _ => null,
+        },
       );
 
   /// What the region does.
@@ -84,14 +186,23 @@ class PhotoRetouchRegion {
   final PhotoRetouchShape shape;
 
   /// Two opposite corners for a rectangle or an ellipse, at least three for
-  /// a freehand shape, in fractions of the photo.
+  /// a freehand shape, the path of a stroke, in fractions of the photo.
   final List<Offset> points;
 
   /// From 0, the floor that keeps what is hidden unreadable, to 1, four
   /// times as strong.
   final double strength;
 
-  /// The most points a freehand region carries, as the Quark accepts.
+  /// The brush a clone stroke paints with, null for any other region.
+  final PhotoRetouchBrush? brush;
+
+  /// Where a clone stroke's pixels come from relative to where they land, in
+  /// fractions of the photo: a pixel at p copies the one at p + [offset].
+  /// Null for any other region.
+  final Offset? offset;
+
+  /// The most points a freehand region or a stroke carries, as the Quark
+  /// accepts.
   static const maxPoints = 2048;
 
   /// The most regions one edit holds, as the Quark accepts.
@@ -109,8 +220,21 @@ class PhotoRetouchRegion {
     ),
   );
 
-  /// Whether the point [p], in fractions of the photo, is inside the region.
-  bool contains(Offset p) => _insideTest(shape, points, bounds)(p.dx, p.dy);
+  /// Whether the point [p], in fractions of the photo, is inside the region:
+  /// for a stroke, under its brush. [aspect] is the photo's width over its
+  /// height, which a stroke needs to measure its round brush.
+  bool contains(Offset p, {double aspect = 1}) {
+    final brush = this.brush;
+    if (shape != PhotoRetouchShape.stroke || brush == null) {
+      return _insideTest(shape, points, bounds)(p.dx, p.dy);
+    }
+    // In units of the photo's long side, where the brush is round.
+    final sx = aspect >= 1 ? 1.0 : aspect, sy = aspect >= 1 ? 1 / aspect : 1.0;
+    final xs = [for (final q in points) q.dx * sx];
+    final ys = [for (final q in points) q.dy * sy];
+    final stroke = _Stroke(xs, ys, brush.size / 2, 0, 1);
+    return stroke.weight(p.dx * sx, p.dy * sy) > 0;
+  }
 
   /// The region as the Quark reads it.
   Map<String, Object?> toJson() => {
@@ -120,6 +244,8 @@ class PhotoRetouchRegion {
       for (final p in points) {'x': p.dx, 'y': p.dy},
     ],
     'strength': strength,
+    if (brush case final brush?) 'brush': brush.toJson(),
+    if (offset case final offset?) 'offset': {'x': offset.dx, 'y': offset.dy},
   };
 
   @override
@@ -128,17 +254,26 @@ class PhotoRetouchRegion {
       other.effect == effect &&
       other.shape == shape &&
       other.strength == strength &&
+      other.brush == brush &&
+      other.offset == offset &&
       listEquals(other.points, points);
 
   @override
-  int get hashCode =>
-      Object.hash(effect, shape, strength, Object.hashAll(points));
+  int get hashCode => Object.hash(
+    effect,
+    shape,
+    strength,
+    brush,
+    offset,
+    Object.hashAll(points),
+  );
 }
 
 /// Applies retouch regions to a photo's pixels with the same math the Quark
 /// saves with (`pkg/util/photoretouchutil`), so the preview shows what Save
 /// writes: a Gaussian blur made of three box blurs, block averages on a
-/// grid from the photo's top-left corner, and a red-eye threshold. The blur
+/// grid from the photo's top-left corner, a red-eye threshold, and a clone
+/// stroke's feathered copy of what the regions before it left. The blur
 /// and the blocks have a floor set from the photo's size and the region's,
 /// and the shared test vectors in
 /// `pkg/util/photoretouchutil/testdata/vectors.json` hold the two to the same
@@ -223,6 +358,10 @@ abstract final class PhotoRetouchRenderer {
         math.min(maxX.ceil(), width),
         math.min(maxY.ceil(), height),
       );
+      if (region.effect == PhotoRetouchEffect.clone) {
+        _clone(out, width, height, region, xs, ys, longSide);
+        continue;
+      }
       if (box.isEmpty) continue;
       final inside = _insidePixels(
         region.shape,
@@ -254,6 +393,7 @@ abstract final class PhotoRetouchRenderer {
           );
         case PhotoRetouchEffect.redEye:
           _redEye(out, width, box, inside);
+        case PhotoRetouchEffect.clone:
       }
     }
     return out;
@@ -407,6 +547,54 @@ abstract final class PhotoRetouchRenderer {
     }
   }
 
+  /// Blends the pixels under a clone stroke toward the ones its offset away,
+  /// as the regions before it left them, by the brush's weight from 0 to
+  /// 256: `(dst·(256 − w) + src·w + 128) >> 8` per channel. A pixel whose
+  /// source lies outside the photo keeps its own.
+  static void _clone(
+    Uint8List pix,
+    int width,
+    int height,
+    PhotoRetouchRegion region,
+    List<double> xs,
+    List<double> ys,
+    int longSide,
+  ) {
+    final brush = region.brush!, offset = region.offset!;
+    final radius = brush.size * longSide / 2;
+    final stroke = _Stroke(
+      xs,
+      ys,
+      radius,
+      brush.hardness * radius,
+      brush.opacity,
+    );
+    final box = _Box(
+      math.max((xs.reduce(math.min) - radius).floor(), 0),
+      math.max((ys.reduce(math.min) - radius).floor(), 0),
+      math.min((xs.reduce(math.max) + radius).ceil(), width),
+      math.min((ys.reduce(math.max) + radius).ceil(), height),
+    );
+    if (box.isEmpty) return;
+    final dx = (offset.dx * width).round(), dy = (offset.dy * height).round();
+    final before = Uint8List.fromList(pix);
+    for (var y = box.y0; y < box.y1; y++) {
+      final sy = y + dy;
+      if (sy < 0 || sy >= height) continue;
+      for (var x = box.x0; x < box.x1; x++) {
+        final sx = x + dx;
+        if (sx < 0 || sx >= width) continue;
+        final q = stroke.weight(x + 0.5, y + 0.5);
+        if (q == 0) continue;
+        final i = 4 * (y * width + x), j = 4 * (sy * width + sx);
+        for (var c = 0; c < 4; c++) {
+          pix[i + c] =
+              (before[i + c] * (256 - q) + before[j + c] * q + 128) >> 8;
+        }
+      }
+    }
+  }
+
   static bool Function(int x, int y) _insidePixels(
     PhotoRetouchShape shape,
     List<double> xs,
@@ -457,6 +645,9 @@ bool Function(double x, double y) _insideTestPx(
         final dx = (px - cx) / rx, dy = (py - cy) / ry;
         return dx * dx + dy * dy <= 1;
       };
+    case PhotoRetouchShape.stroke:
+      // A stroke has no inside of its own: its brush decides (_Stroke).
+      return (px, py) => false;
     case PhotoRetouchShape.freehand:
       return (px, py) {
         var inside = false;
@@ -468,6 +659,51 @@ bool Function(double x, double y) _insideTestPx(
         }
         return inside;
       };
+  }
+}
+
+/// A clone stroke's path and round brush in one unit: the weight at a point
+/// is [opacity], falling from [core] to nothing at [radius], at the path's
+/// nearest point, from 0 to 256. Each step is the Quark's
+/// (`photoretouchutil`'s `stroke.segmentWeight`), so the two agree.
+class _Stroke {
+  const _Stroke(this.xs, this.ys, this.radius, this.core, this.opacity);
+
+  final List<double> xs, ys;
+  final double radius, core, opacity;
+
+  int weight(double px, double py) {
+    if (xs.length == 1) return _segment(px, py, xs[0], ys[0], xs[0], ys[0]);
+    var best = 0;
+    for (var i = 1; i < xs.length; i++) {
+      best = math.max(
+        best,
+        _segment(px, py, xs[i - 1], ys[i - 1], xs[i], ys[i]),
+      );
+    }
+    return best;
+  }
+
+  int _segment(
+    double px,
+    double py,
+    double ax,
+    double ay,
+    double bx,
+    double by,
+  ) {
+    final ex = bx - ax, ey = by - ay;
+    var t = 0.0;
+    final l2 = ex * ex + ey * ey;
+    if (l2 > 0) {
+      t = math.min(math.max(((px - ax) * ex + (py - ay) * ey) / l2, 0.0), 1.0);
+    }
+    final qx = px - (ax + t * ex), qy = py - (ay + t * ey);
+    final d2 = qx * qx + qy * qy;
+    if (d2 >= radius * radius) return 0;
+    var alpha = 1.0;
+    if (d2 > core * core) alpha = (radius - math.sqrt(d2)) / (radius - core);
+    return (opacity * alpha * 256).round();
   }
 }
 

@@ -91,10 +91,42 @@ void main() {
       expect(PhotoRetouchEffect.pixelate.hasStrength, isTrue);
     });
 
+    test('clone is locked to a stroke, with a brush and no strength', () {
+      expect(PhotoRetouchEffect.clone.lockedShape, PhotoRetouchShape.stroke);
+      expect(PhotoRetouchEffect.clone.hasStrength, isFalse);
+      expect(PhotoRetouchEffect.clone.hasBrush, isTrue);
+      expect(PhotoRetouchEffect.blur.hasBrush, isFalse);
+      expect(PhotoRetouchShape.stroke.isOutline, isFalse);
+    });
+
+    test('a stroke contains what its round brush covers', () {
+      const stroke = PhotoRetouchRegion(
+        effect: PhotoRetouchEffect.clone,
+        shape: PhotoRetouchShape.stroke,
+        points: [Offset(0.2, 0.5), Offset(0.6, 0.5)],
+        brush: PhotoRetouchBrush(size: 0.1),
+        offset: Offset(0.1, -0.2),
+      );
+      expect(stroke.contains(const Offset(0.4, 0.5)), isTrue);
+      expect(stroke.contains(const Offset(0.64, 0.5)), isTrue);
+      expect(stroke.contains(const Offset(0.66, 0.5)), isFalse);
+      // On a photo twice as wide as tall the brush reaches twice as far down,
+      // in fractions of the height.
+      expect(stroke.contains(const Offset(0.4, 0.58)), isFalse);
+      expect(stroke.contains(const Offset(0.4, 0.58), aspect: 2), isTrue);
+      expect(PhotoRetouchRegion.fromJson(stroke.toJson()), stroke);
+      expect(stroke.toJson()['brush'], {
+        'size': 0.1,
+        'hardness': 0.5,
+        'opacity': 1.0,
+      });
+    });
+
     test('round-trips through JSON', () {
       expect(PhotoRetouchRegion.fromJson(ellipse.toJson()), ellipse);
       expect(ellipse.toJson()['effect'], 'blur');
       expect(ellipse.toJson()['shape'], 'ellipse');
+      expect(ellipse.toJson().containsKey('brush'), isFalse);
     });
   });
 }
