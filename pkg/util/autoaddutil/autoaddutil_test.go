@@ -1,3 +1,5 @@
+// cspell:ignore phototagutil
+
 package autoaddutil_test
 
 import (
@@ -208,11 +210,18 @@ func TestSet(t *testing.T) {
 		_, err := autoaddutil.Set(autoaddutil.SetParams{Ctx: ctx, Queries: f.database.Queries, UserID: userID, AlbumID: albumID, Rule: &rule})
 		return err
 	}
+	manyTags := make([]string, collectionutil.MaxRuleValues+1)
+	for i := range manyTags {
+		manyTags[i] = fmt.Sprintf("tag %d", i)
+	}
 	for name, rule := range map[string]autoaddutil.Rule{
 		"empty":            {},
 		"not a day":        {From: "yesterday"},
 		"backwards":        {From: "2024-02-01", To: "2024-01-01"},
 		"blank after trim": {From: "  "},
+		"blank tag":        {Tags: []string{"  "}},
+		"control in a tag": {Tags: []string{"a\tb"}},
+		"too many tags":    {Tags: manyTags},
 	} {
 		if err := set(f.album.ID, f.owner, rule); !errors.Is(err, autoaddutil.ErrInvalidRule) {
 			t.Errorf("%s: Set = %v, want ErrInvalidRule", name, err)
@@ -231,6 +240,138 @@ func TestSet(t *testing.T) {
 	}
 	if err := set(f.album.ID, f.owner, valid); err != nil {
 		t.Errorf("a one-day range: Set = %v", err)
+	}
+	result, err := autoaddutil.Set(autoaddutil.SetParams{
+		Ctx: ctx, Queries: f.database.Queries, UserID: f.owner, AlbumID: f.album.ID,
+		Rule: &autoaddutil.Rule{Tags: []string{" Garden ", "garden", "Summer"}},
+	})
+	if err != nil {
+		t.Fatalf("a rule of tags alone: Set = %v", err)
+	}
+	rule, err := autoaddutil.Decode(result.Album.AutoAdd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Garden", "Summer"}; !slices.Equal(rule.Tags, want) {
+		t.Errorf("stored tags = %v, want %v", rule.Tags, want)
+	}
+}
+
+// tag puts userID's tag name on each photo on the internal drive.
+func (f fixture) tag(t *testing.T, userID int64, name string, paths ...string) {
+	t.Helper()
+	ctx := context.Background()
+	tag, err := f.database.Queries.GetPhotoTagByKey(ctx, db.GetPhotoTagByKeyParams{UserID: userID, NameKey: strings.ToLower(name)})
+	if errors.Is(err, sql.ErrNoRows) {
+		tag, err = f.database.Queries.CreatePhotoTag(ctx, db.CreatePhotoTagParams{UserID: userID, Name: name, NameKey: strings.ToLower(name)})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if err := f.database.Queries.AddPhotoTagItem(ctx, db.AddPhotoTagItemParams{TagID: tag.ID, RelPath: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestFill_Tags adds the photos the owner tagged with any of the rule's tags
+// that the owner can open and keeps in their library, never by another
+// account's tag, and keeps a photo whose tag is taken off.
+func TestFill_Tags(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, "shared/a.jpg", "shared/b.jpg", "shared/c.jpg", "shared/hidden.jpg",
+		"shared/theirs.jpg", "garden/unreadable.jpg")
+	other, err := f.database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "other", PasswordHash: "h", RecoveryPhraseHash: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.tag(t, f.owner, "Garden", "shared/a.jpg", "shared/hidden.jpg", "garden/unreadable.jpg")
+	f.tag(t, f.owner, "Summer", "shared/b.jpg")
+	f.tag(t, other.ID, "Garden", "shared/theirs.jpg")
+	if _, err := visibilityutil.MarkPhotos(visibilityutil.MarkPhotosParams{
+		Ctx: ctx, Queries: f.database.Queries, UserID: f.owner, State: visibilityutil.StateArchived, Marked: true,
+		Photos: []visibilityutil.Photo{{RelPath: "shared/hidden.jpg"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, &autoaddutil.Rule{Tags: []string{"garden", "SUMMER", "Winter"}}, false)
+
+	if added := f.runFill(t); added != 2 {
+		t.Errorf("Fill added %d, want 2", added)
+	}
+	want := []string{"shared/a.jpg (auto)", "shared/b.jpg (auto)"}
+	if got := f.items(t); !slices.Equal(got, want) {
+		t.Fatalf("items = %v, want %v", got, want)
+	}
+
+	// Taking the tag off keeps the photo in the album.
+	tag, err := f.database.Queries.GetPhotoTagByKey(ctx, db.GetPhotoTagByKeyParams{UserID: f.owner, NameKey: "summer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.database.Queries.RemovePhotoTagItem(ctx, db.RemovePhotoTagItemParams{TagID: tag.ID, RelPath: "shared/b.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if added := f.runFill(t); added != 0 {
+		t.Errorf("a Fill after taking the tag off added %d, want 0", added)
+	}
+	if got := f.items(t); !slices.Equal(got, want) {
+		t.Errorf("after taking the tag off, items = %v, want %v", got, want)
+	}
+
+	// Tags and a folder together must both match.
+	f.tag(t, f.owner, "Garden", "shared/c.jpg")
+	f.set(t, &autoaddutil.Rule{Tags: []string{"Garden"}, Folders: []photoutil.FolderRule{{Path: "garden"}}}, false)
+	if added := f.runFill(t); added != 0 {
+		t.Errorf("a rule of tags and a folder the owner cannot open added %d, want 0", added)
+	}
+}
+
+// TestFill_EmptyStoredRule fails closed when an album's stored auto_add JSON
+// carries no date, folder or tag, rather than matching the whole library.
+func TestFill_EmptyStoredRule(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, "shared/a.jpg", "shared/b.jpg")
+	if _, err := f.database.Queries.SetAlbumAutoAdd(ctx, db.SetAlbumAutoAddParams{
+		AutoAdd: sql.NullString{String: "{}", Valid: true},
+		ID:      f.album.ID,
+		UserID:  f.owner,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if added := f.runFill(t); added != 0 {
+		t.Errorf("Fill with empty stored rule added %d, want 0", added)
+	}
+	if got := f.items(t); len(got) != 0 {
+		t.Errorf("items = %v, want empty", got)
+	}
+}
+
+// TestWatch_Tags fills an album when the owner tags a photo.
+func TestWatch_Tags(t *testing.T) {
+	f := newFixture(t, "shared/a.jpg")
+	f.set(t, &autoaddutil.Rule{Tags: []string{"Garden"}}, false)
+	ctx, cancel := context.WithCancel(context.Background())
+	bus := eventbus.New()
+	fill := f.fill
+	fill.Ctx = ctx
+	done := make(chan struct{})
+	go func() {
+		autoaddutil.Watch(autoaddutil.WatchParams{Bus: bus, Fill: fill, Delay: 10 * time.Millisecond})
+		close(done)
+	}()
+	defer func() { cancel(); <-done }()
+
+	time.Sleep(50 * time.Millisecond)
+	f.tag(t, f.owner, "Garden", "shared/a.jpg")
+	bus.Publish(eventbus.Event{Kind: eventbus.EventPhotoTagsChanged, Data: eventbus.PhotoTagsChanged{UserID: f.owner}})
+	deadline := time.Now().Add(5 * time.Second)
+	for !slices.Equal(f.items(t), []string{"shared/a.jpg (auto)"}) {
+		if time.Now().After(deadline) {
+			t.Fatalf("items = %v after tagging, want shared/a.jpg", f.items(t))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

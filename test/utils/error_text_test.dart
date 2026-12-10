@@ -215,6 +215,26 @@ void main() {
     });
   });
 
+  group('Errors.autoAdd', () {
+    test('a 400 names both dates and tags', () {
+      final message = Errors.autoAdd(const ApiException(400), 'save the rule');
+      expect(message, Errors.autoAddRuleInvalid);
+      expect(message, contains('dates'));
+      expect(message, contains('tags'));
+    });
+
+    test('anything else delegates to Errors.album', () {
+      expect(
+        Errors.autoAdd(const ApiException(409), 'save the rule'),
+        Errors.album(const ApiException(409), 'save the rule'),
+      );
+      expect(
+        Errors.autoAdd(const ApiException(500), 'save the rule'),
+        Errors.album(const ApiException(500), 'save the rule'),
+      );
+    });
+  });
+
   group('Errors.photoTag', () {
     test('a 409 says the account already has a tag with that name', () {
       expect(

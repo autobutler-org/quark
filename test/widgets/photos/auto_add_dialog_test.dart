@@ -18,6 +18,8 @@ void main() {
     AutoAddRule? initial,
     bool initialPaused = false,
     Future<CollectionFolder?> Function()? pickFolder,
+    List<String> tags = const [],
+    String? tagsError,
     Future<List<PhotoAlbumItem>> Function()? loadLog,
     Future<List<CollectionExclusion>> Function()? loadExclusions,
     Future<void> Function(CollectionExclusion photo)? onRestore,
@@ -36,6 +38,8 @@ void main() {
                   initial: initial,
                   initialPaused: initialPaused,
                   pickFolder: pickFolder,
+                  tags: tags,
+                  tagsError: tagsError,
                   loadLog: loadLog,
                   loadExclusions: loadExclusions,
                   onRestore: onRestore,
@@ -79,6 +83,45 @@ void main() {
     expect(result.rule!.folders.single.serial, 'USB1');
     expect(result.rule!.folders.single.path, 'DCIM');
   });
+
+  testWidgets('a rule of the account\'s tags alone saves them, and keeps '
+      'the tags an existing rule named (#4568)', (tester) async {
+    final results = await open(
+      tester,
+      tags: const ['Garden', 'Summer'],
+      initial: const AutoAddRule(tags: ['Garden']),
+    );
+    final summer = find.byKey(const ValueKey('auto_add_tag_Summer'));
+    await tester.ensureVisible(summer);
+    await tester.tap(summer);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('auto_add_save')));
+    await tester.pumpAndSettle();
+    final rule = results.single!.rule!;
+    expect(rule.tags, ['Garden', 'Summer']);
+    expect(rule.folders, isEmpty);
+    expect(rule.from, isNull);
+  });
+
+  testWidgets(
+    'surfaces a tag load error in error color while keeping already-picked tags',
+    (tester) async {
+      await open(
+        tester,
+        tagsError: "Couldn't load your tags.",
+        initial: const AutoAddRule(tags: ['Garden']),
+      );
+      final errorFinder = find.text("Couldn't load your tags.");
+      expect(errorFinder, findsOneWidget);
+      expect(find.text('You have no tags yet.'), findsNothing);
+      final context = tester.element(errorFinder);
+      expect(
+        tester.widget<Text>(errorFinder).style?.color,
+        QuarkTokens.of(context).error,
+      );
+      expect(find.byKey(const ValueKey('auto_add_tag_Garden')), findsOneWidget);
+    },
+  );
 
   for (final size in [const Size(360, 640), const Size(1280, 800)]) {
     testWidgets('an existing rule shows its log and what was taken out, and '

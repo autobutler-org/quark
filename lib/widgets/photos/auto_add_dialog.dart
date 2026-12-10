@@ -28,7 +28,8 @@ class AutoAddDialogResult {
 /// does not put back, in a [CollectionExclusionList].
 ///
 /// App-coupled: the caller supplies [pickFolder], which browses the Quark,
-/// and, for an album that has a rule, [loadLog], [loadExclusions] and
+/// [tags], the names of the account's own photo tags (#4568), and, for an
+/// album that has a rule, [loadLog], [loadExclusions] and
 /// [onRestore]. It pops with an [AutoAddDialogResult], or null when
 /// canceled.
 ///
@@ -40,6 +41,8 @@ class AutoAddDialog extends StatefulWidget {
     this.initial,
     this.initialPaused = false,
     this.pickFolder,
+    this.tags = const [],
+    this.tagsError,
     this.loadLog,
     this.loadExclusions,
     this.onRestore,
@@ -52,6 +55,8 @@ class AutoAddDialog extends StatefulWidget {
     AutoAddRule? initial,
     bool initialPaused = false,
     Future<CollectionFolder?> Function()? pickFolder,
+    List<String> tags = const [],
+    String? tagsError,
     Future<List<PhotoAlbumItem>> Function()? loadLog,
     Future<List<CollectionExclusion>> Function()? loadExclusions,
     Future<void> Function(CollectionExclusion photo)? onRestore,
@@ -61,6 +66,8 @@ class AutoAddDialog extends StatefulWidget {
       initial: initial,
       initialPaused: initialPaused,
       pickFolder: pickFolder,
+      tags: tags,
+      tagsError: tagsError,
       loadLog: loadLog,
       loadExclusions: loadExclusions,
       onRestore: onRestore,
@@ -75,6 +82,12 @@ class AutoAddDialog extends StatefulWidget {
 
   /// Asks for a folder or drive to add. Null leaves "Add folder" out.
   final Future<CollectionFolder?> Function()? pickFolder;
+
+  /// Names of the account's own photo tags, to choose the rule's from.
+  final List<String> tags;
+
+  /// Why [tags] could not be loaded, or null.
+  final String? tagsError;
 
   /// Lists the photos the rule added.
   final Future<List<PhotoAlbumItem>> Function()? loadLog;
@@ -97,6 +110,7 @@ class _AutoAddDialogState extends State<AutoAddDialog> {
       for (final f in widget.initial?.folders ?? const <PhotoFolderRule>[])
         f.toCollectionFolder(),
     ],
+    tags: widget.initial?.tags ?? const [],
     paused: widget.initialPaused,
   );
   String? _error;
@@ -188,6 +202,7 @@ class _AutoAddDialogState extends State<AutoAddDialog> {
             for (final f in _rule.folders)
               PhotoFolderRule(serial: f.serial, path: f.path),
           ],
+          tags: _rule.tags,
         ),
         paused: _rule.paused,
       ),
@@ -226,6 +241,8 @@ class _AutoAddDialogState extends State<AutoAddDialog> {
                 _error = null;
               }),
               onAddFolder: widget.pickFolder == null ? null : _addFolder,
+              availableTags: widget.tags,
+              tagsError: widget.tagsError,
             ),
             if (widget.loadLog != null) ...[
               gap,

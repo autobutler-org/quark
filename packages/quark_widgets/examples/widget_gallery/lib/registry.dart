@@ -3803,9 +3803,11 @@ final List<GalleryEntry> registry = [
                   driveName: 'Internal storage',
                 ),
               ],
+              tags: const ['Garden'],
             ),
             onChanged: (_) => log('AutoAddRuleForm.onChanged'),
             onAddFolder: () => log('AutoAddRuleForm.onAddFolder'),
+            availableTags: const ['Garden', 'Summer', 'Roses'],
           ),
         ),
         SizedBox(

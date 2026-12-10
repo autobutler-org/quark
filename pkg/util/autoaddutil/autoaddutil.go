@@ -1,9 +1,12 @@
+// cspell:ignore phototagutil
+
 // Package autoaddutil is albums that fill themselves (#3568). The account that
 // owns an ordinary album can give it an auto-add rule: a range of capture days,
-// a set of folders or devices, or both. Photos that match are put in the album
-// as items, the same pointers a hand-picked photo gets, so no file is copied or
-// moved. The rule reads only where a file is and when it was taken, never what
-// the picture shows.
+// a set of folders or devices, a set of the owner's own photo tags (#4568), or
+// any mix of them. Photos that match are put in the album as items, the same
+// pointers a hand-picked photo gets, so no file is copied or moved. The rule
+// reads only where a file is, when it was taken, and the tags its owner typed
+// on it, never what the picture shows; another account's tags never match.
 //
 // A photo is added only when the owner can open it and has not archived it or
 // made it private; listing the album still checks the reader's own access. An
@@ -13,7 +16,7 @@
 // removed, which keeps every photo it added.
 //
 // Fill runs the rules, for one album or all of them, and Watch runs Fill
-// whenever files arrive or move.
+// whenever files arrive or move, or the owner's tags change.
 package autoaddutil
 
 import (
@@ -30,6 +33,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
+	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -54,21 +58,40 @@ type Rule struct {
 	// Folders keeps what is in one of these folders, or beneath it. A folder
 	// with an empty path is the whole device.
 	Folders []photoutil.FolderRule `json:"folders,omitempty"`
+	// Tags keeps what the album's owner tagged with any one of these tag
+	// names, matched ignoring case. Only the owner's own tags count; a name
+	// the owner has no tag for matches nothing.
+	Tags []string `json:"tags,omitempty"`
 }
 
-// Normalize trims the days and cleans the folders, dropping repeats.
+// Normalize trims the days and the tag names and cleans the folders, dropping
+// repeats; two tag names that differ only in case are one.
 func (r *Rule) Normalize() {
 	rules := r.collectionRules()
 	rules.Normalize()
+	tags := normalizeTags(r.Tags)
 	*r = ruleFrom(rules)
+	r.Tags = tags
 }
 
 // Validate refuses a rule with nothing in it, a day it cannot read, a range
-// that ends before it starts, or folders photoutil.FolderFilter refuses,
-// wrapping ErrInvalidRule. It expects Normalize to have run.
+// that ends before it starts, folders photoutil.FolderFilter refuses, a tag
+// name phototagutil would refuse, or more than collectionutil.MaxRuleValues
+// tags, wrapping ErrInvalidRule. It expects Normalize to have run.
 func (r Rule) Validate() error {
-	if r.From == "" && r.To == "" && len(r.Folders) == 0 {
-		return fmt.Errorf("%w: a rule needs a date or a folder", ErrInvalidRule)
+	if !r.matchesByPlace() && len(r.Tags) == 0 {
+		return fmt.Errorf("%w: a rule needs a date, a folder or a tag", ErrInvalidRule)
+	}
+	if len(r.Tags) > collectionutil.MaxRuleValues {
+		return fmt.Errorf("%w: more than %d tags", ErrInvalidRule, collectionutil.MaxRuleValues)
+	}
+	for _, tag := range r.Tags {
+		if _, _, err := phototagutil.NormalizeName(tag); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidRule, err)
+		}
+	}
+	if !r.matchesByPlace() {
+		return nil
 	}
 	if err := r.collectionRules().Validate(); err != nil {
 		return fmt.Errorf("%w: %s", ErrInvalidRule,

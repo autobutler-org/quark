@@ -11,7 +11,7 @@ import (
 
 // setAlbumAutoAdd godoc
 // @Summary Set an album's auto-add rule
-// @Description Gives one of the caller's ordinary albums an auto-add rule (#3568), replaces it, or pauses it. Photos taken in the date range and in one of the folders, the parts that are set, are put in the album as items marked autoAdded, now and as they arrive, when the caller can open them and keeps them in their library. No file is copied or moved, nothing is read from what a picture shows, and a photo taken out of the album is not put back.
+// @Description Gives one of the caller's ordinary albums an auto-add rule (#3568), replaces it, or pauses it. Photos taken in the date range, in one of the folders, and carrying one of the caller's own tags named in tags (matched ignoring case; another account's tags never match), the parts that are set, are put in the album as items marked autoAdded, now and as they arrive, when the caller can open them and keeps them in their library. No file is copied or moved, nothing is read from what a picture shows, a photo whose tag is later taken off stays, and a photo taken out of the album is not put back.
 // @Tags albums
 // @Accept json
 // @Produce json

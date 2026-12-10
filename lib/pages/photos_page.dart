@@ -1325,16 +1325,23 @@ class PhotosPageState extends State<PhotosPage>
   }
 
   /// Sets, pauses or removes the rule the album [album] fills itself by
-  /// (#3568), showing what the rule added and what was taken out.
+  /// (#3568), showing what the rule added and what was taken out. The
+  /// account's tags are listed first, so the rule can name them (#4568).
   Future<void> _editAutoAdd(AlbumItem album) async {
     final current = _controller.albumById(album.id);
     if (current == null) return;
+    if (!_tags.hasLoaded) await _tags.load();
+    if (!mounted) return;
     final hasRule = current.autoAdd != null;
     final result = await AutoAddDialog.show(
       context,
       initial: current.autoAdd,
       initialPaused: current.autoAddPaused,
       pickFolder: _pickCollectionFolder,
+      tags: [for (final tag in _tags.tags) tag.name],
+      tagsError: _tags.error == null || _tags.hasLoaded
+          ? null
+          : Errors.photoTag(_tags.error, 'load your tags'),
       loadLog: hasRule ? () => _controller.autoAddLog(album.id) : null,
       loadExclusions: hasRule
           ? () => _controller.collectionExclusions(album.id)

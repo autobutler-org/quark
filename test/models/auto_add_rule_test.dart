@@ -21,6 +21,15 @@ void main() {
     );
   });
 
+  test('a rule of tags alone writes and reads its tags (#4568)', () {
+    const rule = AutoAddRule(tags: ['Garden', 'Summer']);
+    expect(rule.toJson(), {
+      'tags': ['Garden', 'Summer'],
+    });
+    expect(AutoAddRule.fromJson(rule.toJson()).tags, ['Garden', 'Summer']);
+    expect(const AutoAddRule().toJson().containsKey('tags'), isFalse);
+  });
+
   test('an album reads its rule, whether it is paused, and the items it '
       'added', () {
     final album = PhotoAlbum.fromJson({
