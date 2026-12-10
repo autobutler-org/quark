@@ -2069,3 +2069,98 @@ photos in a folder `DCIM/Garden` on the internal drive.
   taken goes by the day it arrived.
 - A collection (JN-PH-048) cannot also fill itself: its rules already choose everything it holds.
 - A rule that names your own tags waits on photo tags (#3567); sharing the album with other accounts waits on #1952.
+
+---
+
+### JN-PH-067: Tag photos
+
+**Preconditions:** JN-PH-001, logged in (JN-AUTH-002), with a few photos on the Quark. A second account can open
+one of them (a shared folder).
+
+**Steps:**
+
+1. In Photos, choose **Select**, select one photo, and choose **Tag…** in the selection bar (under **More** on a
+   phone).
+2. Type `garden` and choose **Add tag**. Close the sheet.
+3. Select three photos, choose **Tag…**, start typing `gar`, and choose **garden** from the suggestions. Then add
+   `receipts`, and take **receipts** off again with the **✕** on its chip.
+4. Open one of the tagged photos, and open its info panel (**Info** on a phone).
+5. Choose **Edit tags** there, take **garden** off, and close the sheet.
+6. Sign in as the second account, tag the shared photo `allotment`, then sign back in as the first and open that
+   photo's info panel.
+
+**Expected result:**
+
+- After step 2 the tag sheet for that photo lists **garden**. After step 3 all three photos carry **garden**, and
+  **receipts** went on and came off all three. A name you already have, ignoring case, is not made twice.
+- The info panel's **Tags** section lists the photo's tags. After step 5 it no longer lists **garden**.
+- In step 6 the panel lists **allotment · <the other account's username>**. That tag has no **✕**, in the panel or
+  in **Edit tags**: only its owner can change it. The first account's tag list and suggestions never offer it.
+- The photo files are never changed: no tag is written into a file.
+
+**Notes:**
+
+- Tags are typed by people. Nothing is suggested from what a picture shows.
+- A device photo has no Quark record, so it cannot be tagged: **Tag…** is off while the selection holds one.
+- With many photos selected the sheet lists the tags added while it is open, not every tag the photos already
+  carry.
+- Tags follow a photo when it is renamed or moved inside Quark, and are kept in the library backup.
+
+---
+
+### JN-PH-068: Filter photos by tags and favorites
+
+**Preconditions:** JN-PH-067, with some of the tagged photos starred as favorites (JN-PH-005).
+
+**Steps:**
+
+1. In Photos, choose **Filter** (the three lines in the app bar; in the **Tools** menu on a phone).
+2. Turn on **garden** and **Favorites**, and close the sheet.
+3. Choose **Search** and type part of a tagged photo's file name.
+4. Choose **Taken** in the sort, then clear the **Favorites** chip under the bar, then choose **Clear all**.
+5. Open an album, choose **Filter**, and turn on **garden**.
+
+**Expected result:**
+
+- After step 2 the grid lists only favorites tagged **garden**, and chips under the bar name **Favorites** and
+  **garden**. The **Filter** button shows as on.
+- Step 3 narrows those further to the names that match. Every filter applies at once: a photo shows only when it
+  passes all of them.
+- The filtered grid keeps the chosen sort. Clearing a chip drops just that filter; **Clear all** drops favorites and
+  tags and keeps the search.
+- In step 5 the album lists only its photos tagged **garden**.
+- When nothing passes, the grid reads **No photos match these filters**.
+
+**Notes:**
+
+- Only your own tags filter. Device photos have no tags or favorites on the Quark, so a filter shows Quark photos
+  only.
+- The file name search (JN-PH-023) is the one other filter today. Date, camera and place filters (#3496) will join
+  the same sheet.
+- Demo mode filters its sample library by its sample tags on the device.
+
+---
+
+### JN-PH-069: Rename or remove a tag
+
+**Preconditions:** JN-PH-067.
+
+**Steps:**
+
+1. In Photos, choose **Filter**, then **Manage tags**.
+2. Choose the pencil beside **garden**, type `allotment`, and choose **Save**.
+3. Try renaming another tag to `Allotment`.
+4. Choose the bin beside **allotment** and confirm **Remove**.
+
+**Expected result:**
+
+- The list shows each of your tags with how many photos carry it.
+- After step 2 every photo that carried **garden** carries **allotment**, and a filter chip for it reads the new
+  name.
+- Step 3 is refused with "You already have a tag with that name." Renaming never merges two tags.
+- After step 4 the tag is gone from the list, from every photo, and from the filter if it was on. The photos
+  themselves stay where they were.
+
+**Notes:**
+
+- Only your own tags are listed. Another account's tags on a photo you can open are theirs to rename or remove.

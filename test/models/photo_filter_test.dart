@@ -46,4 +46,29 @@ void main() {
       PhotoFilter(tagIds: [1]).hashCode,
     );
   });
+
+  test('clears one filter bar chip by its id', () {
+    const filter = PhotoFilter(favorites: true, tagIds: [3, 1], q: 'x');
+
+    expect(
+      filter.withoutItem(PhotoFilter.favoritesItemId),
+      const PhotoFilter(tagIds: [3, 1], q: 'x'),
+    );
+    expect(
+      filter.withoutItem(PhotoFilter.tagItemId(3)),
+      const PhotoFilter(favorites: true, tagIds: [1], q: 'x'),
+    );
+    expect(filter.withoutItem('camera:7'), filter);
+    expect(filter.withoutNarrowing, const PhotoFilter(q: 'x'));
+  });
+
+  test('drops a removed tag and keeps the rest', () {
+    const filter = PhotoFilter(favorites: true, tagIds: [3, 1]);
+
+    expect(identical(filter.keepingTags([1, 2, 3]), filter), isTrue);
+    expect(
+      filter.keepingTags([1, 2]),
+      const PhotoFilter(favorites: true, tagIds: [1]),
+    );
+  });
 }

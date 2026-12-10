@@ -219,6 +219,9 @@ lib/widgets/
     phone_backup_thumbnail.dart the phone's own thumbnail of a failed item
                                 on the Phone backup screen (#4166); asks
                                 PhoneBackupController for it
+    photo_filter_sheet.dart     PhotoFilterPicker host (#3567): favorites and
+                                the account's tags, setting PhotosController's
+                                filter; reads PhotoTagsController
     photo_folders_note.dart     the line under the Photos bar saying the
                                 photo folders setting leaves folders out
                                 (#4172); data in, callback out
@@ -230,6 +233,13 @@ lib/widgets/
                                 the wide pane and the phone picker's body
     photo_library_sheet.dart    the phone's Library picker sheet (#4149);
                                 listens to PhotosController
+    photo_tag_sheet.dart        PhotoTagEditor host for one photo or many
+                                (#3567): applies through PhotoTagsController
+                                and words failures with Errors
+    photo_tags_manage_sheet.dart
+                                PhotoTagList host: renames in a
+                                QuarkNameDialog, confirms a removal, and
+                                words failures with Errors
   settings/
     change_password/
       change_password_dialog.dart

@@ -28,16 +28,21 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [onExport] adds "Export", which copies albums or the whole library out of
 /// Quark as plain files (#3501).
 ///
+/// [onFilter] adds "Filter", which narrows the grid to favorites and tags
+/// (#3567). A phone's bar holds only two actions, so the page passes it there
+/// and keeps it in the top bar on a wider screen.
+///
 /// [onSlideshow] adds "Slideshow", which plays what the grid shows (#4179).
 /// A phone's bar has no room for it beside Sort and Select, so it sits here
 /// with the tools.
 ///
 /// Key prefixes: `photos_library_picker` on the title chip,
 /// `photos_duplicates`, `photos_backup`, `photos_storage`, `photos_export`,
-/// `photos_slideshow` and `photos_grid_size` on the tool chips,
+/// `photos_slideshow`, `photos_filter` and `photos_grid_size` on the tool
+/// chips,
 /// `app_bar_bottom_menu` on the menu, and `photos_menu_duplicates`,
 /// `photos_menu_backup`, `photos_menu_storage`, `photos_menu_export`,
-/// `photos_menu_slideshow`, `photos_menu_grid_size` and
+/// `photos_menu_slideshow`, `photos_menu_filter`, `photos_menu_grid_size` and
 /// `photos_menu_upload_to_device` on its items.
 class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// Creates the row reading [title].
@@ -48,6 +53,8 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     this.onStorage,
     this.onExport,
     this.onSlideshow,
+    this.onFilter,
+    this.filterActive = false,
     this.onPickLibrary,
     this.onGridSize,
     this.onUploadToDevice,
@@ -76,6 +83,13 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
 
   /// Plays what the grid shows as a slideshow. Null leaves Slideshow out.
   final VoidCallback? onSlideshow;
+
+  /// Opens the filter: favorites and tags. Null leaves "Filter" out.
+  final VoidCallback? onFilter;
+
+  /// Whether a filter narrows the grid, which shows [onFilter]'s chip
+  /// selected.
+  final bool filterActive;
 
   /// Opens the library picker: All photos, the categories and the albums.
   /// Null renders [title] as plain text.
@@ -109,6 +123,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     final onStorage = this.onStorage;
     final onExport = this.onExport;
     final onSlideshow = this.onSlideshow;
+    final onFilter = this.onFilter;
     final onPickLibrary = this.onPickLibrary;
     final onGridSize = this.onGridSize;
     final onUploadToDevice = this.onUploadToDevice;
@@ -142,6 +157,14 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             label: 'Slideshow',
             keepLabel: true,
             onPressed: onSlideshow,
+          ),
+        if (onFilter != null)
+          QuarkBarIconButton(
+            key: const ValueKey('photos_filter'),
+            icon: QuarkIcons.filter,
+            tooltip: 'Filter',
+            selected: filterActive,
+            onPressed: onFilter,
           ),
         if (onGridSize != null)
           QuarkBarIconButton(
@@ -196,6 +219,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             child: quarkMenuLabel(
               leading: const Icon(QuarkIcons.play_arrow),
               label: const Text('Slideshow'),
+            ),
+          ),
+        if (onFilter != null)
+          MenuItemButton(
+            key: const ValueKey('photos_menu_filter'),
+            onPressed: onFilter,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.filter),
+              label: const Text('Filter'),
             ),
           ),
         if (onUploadToDevice != null)

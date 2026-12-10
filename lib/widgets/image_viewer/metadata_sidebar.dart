@@ -13,6 +13,10 @@ class MetadataSidebar extends StatelessWidget {
   final bool loading;
   final void Function(AlbumRef album) onAlbumTap;
 
+  /// The photo's tags (#3567), placed after its albums; null for a photo
+  /// with no Quark path, which cannot carry any.
+  final Widget? tags;
+
   const MetadataSidebar({
     super.key,
     required this.name,
@@ -20,6 +24,7 @@ class MetadataSidebar extends StatelessWidget {
     required this.metadata,
     required this.loading,
     required this.onAlbumTap,
+    this.tags,
   });
 
   @override
@@ -40,5 +45,6 @@ class MetadataSidebar extends StatelessWidget {
     metadata: metadata,
     loading: loading,
     onAlbumTap: onAlbumTap,
+    tags: tags,
   );
 }

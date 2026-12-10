@@ -1,8 +1,11 @@
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_folders.dart';
+import 'package:quark/models/photo_tag.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Maps an app [PhotoAlbum] onto the package's [AlbumItem], subtree included.
@@ -116,4 +119,29 @@ extension StorageDeviceToTarget on StorageDevice {
         ? Errors.driveNeedsRestart
         : 'Not enabled. Mount it under System > Storage.',
   );
+}
+
+/// Maps a [PhotoFilter] onto the chips `PhotoFilterBar` shows (#3567).
+extension PhotoFilterToItems on PhotoFilter {
+  /// Favorites first, then each tag in the order it was chosen, named from
+  /// [tags]. A tag [tags] does not hold yet is left out until it does. The
+  /// file name search has its own bar and no chip.
+  List<PhotoFilterItem> items(List<PhotoTag> tags) {
+    final names = {for (final tag in tags) tag.id: tag.name};
+    return [
+      if (favorites)
+        const PhotoFilterItem(
+          id: PhotoFilter.favoritesItemId,
+          label: 'Favorites',
+          icon: QuarkIcons.star,
+        ),
+      for (final id in tagIds)
+        if (names[id] case final name?)
+          PhotoFilterItem(
+            id: PhotoFilter.tagItemId(id),
+            label: name,
+            icon: QuarkIcons.photo_tag,
+          ),
+    ];
+  }
 }

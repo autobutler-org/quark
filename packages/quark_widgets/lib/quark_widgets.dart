@@ -280,6 +280,7 @@ export 'src/photos/photo_zoom_view.dart';
 export 'src/photos/sphere_view.dart';
 export 'src/photos/stack_badge.dart';
 export 'src/photos/tags/photo_filter_bar.dart';
+export 'src/photos/tags/photo_filter_picker.dart';
 export 'src/photos/tags/photo_tag_chip.dart';
 export 'src/photos/tags/photo_tag_editor.dart';
 export 'src/photos/tags/photo_tag_list.dart';
