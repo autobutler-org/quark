@@ -1,6 +1,7 @@
 // Package collectionutil is rule-based photo collections (#3570): an album whose photos are chosen by rules over
 // what Quark already knows about each file, rather than picked by hand. The rules read where a file is, its name and
-// type, its dates and whether the account starred it; never what the picture shows. A collection holds no album items:
+// type, its dates, whether the account starred it and which of its own tags it carries (#4541); never what the picture
+// shows. A collection holds no album items:
 // its members are worked out each time it is listed, so no file is copied or moved. The account can take a photo out
 // of a collection by hand (an exclusion), and can convert the collection into an ordinary album, which pins its
 // members as album items.
@@ -97,6 +98,10 @@ type Rules struct {
 	// case. A pattern with *, ? or [ is a glob over the whole name
 	// ("Screenshot*"); any other matches a name that contains it.
 	NamePatterns []string `json:"namePatterns,omitempty"`
+	// Tags keeps the photos carrying one of these of the account's own tags
+	// (#4541), by tag id, so a renamed tag stays in the rule and a deleted one
+	// matches nothing. Saving the rules drops an id that is not the account's.
+	Tags []int64 `json:"tags,omitempty"`
 }
 
 // DateRule is a range of days, each end inclusive and optional. Days are UTC.
@@ -132,6 +137,7 @@ func (r *Rules) Normalize() {
 		return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(t), "."))
 	})
 	r.NamePatterns = cleanValues(r.NamePatterns, strings.TrimSpace)
+	r.Tags = slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(r.Tags))), func(id int64) bool { return id <= 0 })
 }
 
 // Validate refuses rules a collection cannot hold, wrapping ErrInvalidRules
@@ -141,7 +147,7 @@ func (r Rules) Validate() error {
 		return fmt.Errorf("%w: unknown match %q", ErrInvalidRules, r.Match)
 	}
 	if r.Dates == nil && len(r.Folders) == 0 && len(r.FolderNames) == 0 && !r.Favorites &&
-		len(r.FileTypes) == 0 && len(r.NamePatterns) == 0 {
+		len(r.FileTypes) == 0 && len(r.NamePatterns) == 0 && len(r.Tags) == 0 {
 		return fmt.Errorf("%w: a collection needs at least one rule", ErrInvalidRules)
 	}
 	if r.Dates != nil {
@@ -152,6 +158,9 @@ func (r Rules) Validate() error {
 	folders := photoutil.FolderFilter{Mode: photoutil.FolderModeInclude, Folders: r.Folders}
 	if err := folders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidRules, err)
+	}
+	if len(r.Tags) > MaxRuleValues {
+		return fmt.Errorf("%w: more than %d tags", ErrInvalidRules, MaxRuleValues)
 	}
 	for name, values := range map[string][]string{
 		"folder names": r.FolderNames, "file types": r.FileTypes, "name patterns": r.NamePatterns,
@@ -254,6 +263,8 @@ type Photo struct {
 	Taken time.Time
 	// Favorite is whether the account starred it.
 	Favorite bool
+	// Tags are the ids of the account's own tags on it.
+	Tags []int64
 }
 
 // Matcher answers whether a photo belongs to a collection. Build one with
@@ -330,7 +341,7 @@ func Create(params CreateParams) (CreateResult, error) {
 		}
 		name, rules, smartType = preset.Name, preset.Rules, sql.NullString{String: preset.SmartType, Valid: true}
 	}
-	encoded, err := encode(rules)
+	encoded, err := encode(params.Ctx, params.Queries, params.UserID, rules)
 	if err != nil {
 		return CreateResult{}, err
 	}
@@ -376,7 +387,7 @@ type SetRulesResult struct {
 // SetRules replaces a collection's rules. ErrNotCollection for an ordinary
 // album, or one that is not the caller's.
 func SetRules(params SetRulesParams) (SetRulesResult, error) {
-	encoded, err := encode(params.Rules)
+	encoded, err := encode(params.Ctx, params.Queries, params.UserID, params.Rules)
 	if err != nil {
 		return SetRulesResult{}, err
 	}

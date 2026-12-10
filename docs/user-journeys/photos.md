@@ -1503,7 +1503,8 @@ and some photos deleted from Photos or Files.
 3. Open the collection's menu, choose **Edit rules**, read the rules, find the photo under the photos taken out,
    and choose **Put back**. Then add `png` under **File types** and save.
 4. Choose **New collection** again, name it `Summer 2024`, set the **From** and **To** dates to cover the summer,
-   and choose **Create**. Then try **Create** on another with no rule set.
+   and choose **Create**. Then try **Create** on another with no rule set. Then choose **New collection**, name
+   it `Garden`, turn on one of your tags under **Tags**, and choose **Create**.
 5. Upload a new screenshot named `Screenshot_new.png` into `Pictures/Screenshots`, then open **Screenshots** again.
 6. Open the **Screenshots** menu and choose **Convert to album**, then **Convert**.
 
@@ -1517,7 +1518,8 @@ and some photos deleted from Photos or Files.
   `Screenshots`, matching any one. The photo put back is shown again.
 - In step 4 the dated collection holds the photos taken in that range, or added then when **Date added** is
   chosen. A collection without a rule is refused with "Add at least one rule, so the collection knows which photos
-  to show."
+  to show." **Garden** holds the photos carrying that tag, and still does after the tag is renamed; another
+  account's tag of the same name on a photo does not count.
 - In step 5 the new screenshot is already in the collection: a collection follows its rules every time it opens.
 - After step 6 **Screenshots** is an ordinary album holding the photos it showed. A screenshot added later is not
   added to it, and photos can now be added and removed by hand.
@@ -1526,8 +1528,9 @@ and some photos deleted from Photos or Files.
 
 - A collection only shows photos the account can already open, and leaves archived and private photos out. Another
   account sees none of it.
-- The rules read only what Quark already knows about a file: its name, type, folder, drive, dates and whether it
-  is a favorite. Nothing reads what the picture shows. **Documents** gathers files named `Scan_…`, `Scan …` or
+- The rules read only what Quark already knows about a file: its name, type, folder, drive, dates, whether it
+  is a favorite, and which of your own tags (JN-PH-067) it carries. A photo carrying any one of the tags chosen
+  matches the tag rule. Nothing reads what the picture shows. **Documents** gathers files named `Scan_…`, `Scan …` or
   `CamScanner…` and folders named `Documents`, `Scans` or `Receipts`.
 - A collection takes no photos by hand and no sub-albums, and Export leaves it out; convert it to do either.
 

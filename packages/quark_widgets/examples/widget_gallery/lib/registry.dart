@@ -3717,7 +3717,13 @@ final List<GalleryEntry> registry = [
                 matchAny: true,
                 folderNames: ['Screenshots', 'Screen Shots'],
                 namePatterns: ['Screenshot*', 'Screen Shot*'],
+                tagIds: ['2'],
               ),
+              tags: const [
+                PhotoTagItem(id: '1', name: 'Garden', count: 12),
+                PhotoTagItem(id: '2', name: 'Receipts', count: 4),
+                PhotoTagItem(id: '3', name: 'Mom', count: 31),
+              ],
               log: log,
             ),
           ),

@@ -1,6 +1,7 @@
 package collectionutil
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 )
@@ -46,8 +48,20 @@ func (d DateRule) bounds() (from, to time.Time, err error) {
 }
 
 // encode normalizes and validates rules and writes them for the rules column.
-func encode(rules Rules) (sql.NullString, error) {
+// It drops a tag id that is not one of userID's tags, so a rule never names
+// another account's tag, and an edit saved after a tag was deleted keeps the
+// rest of the rule.
+func encode(ctx context.Context, q db.Querier, userID int64, rules Rules) (sql.NullString, error) {
 	rules.Normalize()
+	if len(rules.Tags) > 0 {
+		tags, err := q.ListPhotoTags(ctx, userID)
+		if err != nil {
+			return sql.NullString{}, fmt.Errorf("list tags: %w", err)
+		}
+		rules.Tags = slices.DeleteFunc(rules.Tags, func(id int64) bool {
+			return !slices.ContainsFunc(tags, func(tag db.PhotoTag) bool { return tag.ID == id })
+		})
+	}
 	if err := rules.Validate(); err != nil {
 		return sql.NullString{}, err
 	}
@@ -132,6 +146,11 @@ func conditions(rules Rules) []func(Photo) bool {
 	if len(rules.NamePatterns) > 0 {
 		out = append(out, func(p Photo) bool { return nameMatches(path.Base(p.RelPath), rules.NamePatterns) })
 	}
+	if len(rules.Tags) > 0 {
+		out = append(out, func(p Photo) bool {
+			return slices.ContainsFunc(p.Tags, func(id int64) bool { return slices.Contains(rules.Tags, id) })
+		})
+	}
 	return out
 }
 
@@ -163,7 +182,7 @@ func nameMatches(name string, patterns []string) bool {
 }
 
 // keeper loads what the rules need about the caller's photos (favorites,
-// capture dates) and the collection's exclusions, and answers the predicate
+// capture dates, the owner's own tags) and the collection's exclusions, and answers the predicate
 // photoutil.ListPhotos keeps a photo by.
 func keeper(params ListParams, rules Rules) (func(photoutil.PhotoSummary) bool, error) {
 	excluded := map[photoutil.DuplicatePhoto]bool{}
@@ -184,6 +203,19 @@ func keeper(params ListParams, rules Rules) (func(photoutil.PhotoSummary) bool, 
 			favorites[photoutil.DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: accessutil.Canonical(row.RelPath)}] = true
 		}
 	}
+	tags := map[photoutil.DuplicatePhoto][]int64{}
+	if len(rules.Tags) > 0 {
+		// Only the collection owner's tag rows: another account's tag on the
+		// same photo never counts.
+		rows, err := params.Queries.ListPhotoTagItems(params.Ctx, params.Album.UserID.Int64)
+		if err != nil {
+			return nil, fmt.Errorf("list tagged photos: %w", err)
+		}
+		for _, row := range rows {
+			key := photoutil.DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: accessutil.Canonical(row.RelPath)}
+			tags[key] = append(tags[key], row.TagID)
+		}
+	}
 	var taken map[photoutil.DuplicatePhoto]time.Time
 	if rules.Dates != nil && rules.Dates.Field == DateTaken {
 		dates, err := photoutil.TakenDates(photoutil.TakenDatesParams{Ctx: params.Ctx, Queries: params.Queries})
@@ -201,6 +233,7 @@ func keeper(params ListParams, rules Rules) (func(photoutil.PhotoSummary) bool, 
 			Added:    time.Unix(p.MTime, 0).UTC(),
 			Taken:    taken[key],
 			Favorite: favorites[key],
+			Tags:     tags[key],
 		})
 	}, nil
 }

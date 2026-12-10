@@ -10,12 +10,14 @@ class _Host extends StatefulWidget {
     required this.initial,
     required this.changes,
     this.onAdd,
+    this.tags = const [],
     super.key,
   });
 
   final CollectionRulesValue initial;
   final List<CollectionRulesValue> changes;
   final VoidCallback? onAdd;
+  final List<PhotoTagItem> tags;
 
   @override
   State<_Host> createState() => _HostState();
@@ -29,6 +31,7 @@ class _HostState extends State<_Host> {
     child: CollectionRulesForm(
       value: _value,
       onAddFolder: widget.onAdd,
+      tags: widget.tags,
       onChanged: (next) {
         widget.changes.add(next);
         setState(() => _value = next);
@@ -59,7 +62,12 @@ void main() {
             folderNames: const ['Screenshots'],
             fileTypes: const ['png'],
             namePatterns: const ['Screenshot*'],
+            tagIds: const ['1'],
           ),
+          tags: [
+            const PhotoTagItem(id: '1', name: 'Garden'),
+            PhotoTagItem(id: '2', name: 'A very long tag name ' * 4),
+          ],
           onChanged: (_) {},
           onAddFolder: () {},
           error: 'A collection needs at least one rule.',
@@ -214,6 +222,52 @@ void main() {
     expect(changes, isEmpty);
   });
 
+  testWidgets('tag chips choose the account\'s own tags by id', (tester) async {
+    final changes = <CollectionRulesValue>[];
+    await pumpAt(
+      tester,
+      _Host(
+        initial: const CollectionRulesValue(tagIds: ['1', '9']),
+        changes: changes,
+        tags: const [
+          PhotoTagItem(id: '1', name: 'Garden'),
+          PhotoTagItem(id: '2', name: 'Mom'),
+          PhotoTagItem(id: '3', name: 'Theirs', ownerName: 'guest'),
+        ],
+      ),
+    );
+    expect(find.byKey(const ValueKey('collection_tags')), findsOneWidget);
+    expect(find.byKey(const ValueKey('collection_tag_3')), findsNothing);
+    final garden = find.byKey(const ValueKey('collection_tag_1'));
+    expect(tester.widget<FilterChip>(garden).selected, isTrue);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('collection_tag_2')));
+    await tester.tap(find.byKey(const ValueKey('collection_tag_2')));
+    await tester.pump();
+    expect(changes.last.tagIds, ['1', '9', '2']);
+
+    await tester.tap(garden);
+    await tester.pump();
+    expect(changes.last.tagIds, ['9', '2']);
+    expect(changes.last.isEmpty, isFalse);
+  });
+
+  testWidgets('says there are no tags yet when the account has none', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: CollectionRulesForm(
+          value: const CollectionRulesValue(),
+          onChanged: (_) {},
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('collection_tags_empty')), findsOneWidget);
+    expect(find.byKey(const ValueKey('collection_tags')), findsNothing);
+  });
+
   testWidgets('leaves Add folder out without onAddFolder', (tester) async {
     await pumpAt(
       tester,
@@ -230,6 +284,7 @@ void main() {
   test('an empty value has no rule; a range end is a rule', () {
     expect(const CollectionRulesValue().isEmpty, isTrue);
     expect(CollectionRulesValue(from: DateTime(2024)).isEmpty, isFalse);
+    expect(const CollectionRulesValue(tagIds: ['1']).isEmpty, isFalse);
     expect(
       CollectionRulesValue(from: DateTime(2024)).withFrom(null),
       const CollectionRulesValue(),

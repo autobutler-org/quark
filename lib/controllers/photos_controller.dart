@@ -1365,6 +1365,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     return id == null ? null : albumById(id);
   }
 
+  /// Whether any collection in the album tree chooses photos by tag (#4541).
+  bool get hasTagRuleCollection {
+    bool has(List<PhotoAlbum> albums) => albums.any(
+      (album) => (album.rules?.tags.isNotEmpty ?? false) || has(album.children),
+    );
+    return has(_albums);
+  }
+
   /// The showing album's own sub-albums in [albums] order, for the top of
   /// its view (#2591), or none for All photos.
   List<AlbumItem> get subAlbums {

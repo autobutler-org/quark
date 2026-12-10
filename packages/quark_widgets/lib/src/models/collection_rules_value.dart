@@ -63,6 +63,7 @@ class CollectionRulesValue {
     this.favoritesOnly = false,
     this.fileTypes = const [],
     this.namePatterns = const [],
+    this.tagIds = const [],
   });
 
   /// Whether one rule is enough; otherwise every rule has to match.
@@ -93,6 +94,10 @@ class CollectionRulesValue {
   /// File-name patterns: text the name contains, or a glob with `*`.
   final List<String> namePatterns;
 
+  /// The `PhotoTagItem.id`s of the account's own tags a photo can carry,
+  /// any one of them.
+  final List<String> tagIds;
+
   /// Whether no rule is set, which a collection cannot be saved with.
   bool get isEmpty =>
       from == null &&
@@ -101,7 +106,8 @@ class CollectionRulesValue {
       folderNames.isEmpty &&
       !favoritesOnly &&
       fileTypes.isEmpty &&
-      namePatterns.isEmpty;
+      namePatterns.isEmpty &&
+      tagIds.isEmpty;
 
   /// A copy with the fields given changed. [from] and [to] are changed by
   /// [withFrom] and [withTo], since null is a value for them.
@@ -113,6 +119,7 @@ class CollectionRulesValue {
     bool? favoritesOnly,
     List<String>? fileTypes,
     List<String>? namePatterns,
+    List<String>? tagIds,
   }) => CollectionRulesValue(
     matchAny: matchAny ?? this.matchAny,
     dateField: dateField ?? this.dateField,
@@ -123,6 +130,7 @@ class CollectionRulesValue {
     favoritesOnly: favoritesOnly ?? this.favoritesOnly,
     fileTypes: fileTypes ?? this.fileTypes,
     namePatterns: namePatterns ?? this.namePatterns,
+    tagIds: tagIds ?? this.tagIds,
   );
 
   /// A copy starting its range on [day], or open at the start for null.
@@ -142,6 +150,7 @@ class CollectionRulesValue {
         favoritesOnly: favoritesOnly,
         fileTypes: fileTypes,
         namePatterns: namePatterns,
+        tagIds: tagIds,
       );
 
   @override
@@ -155,7 +164,8 @@ class CollectionRulesValue {
       listEquals(other.folderNames, folderNames) &&
       other.favoritesOnly == favoritesOnly &&
       listEquals(other.fileTypes, fileTypes) &&
-      listEquals(other.namePatterns, namePatterns);
+      listEquals(other.namePatterns, namePatterns) &&
+      listEquals(other.tagIds, tagIds);
 
   @override
   int get hashCode => Object.hash(
@@ -168,5 +178,6 @@ class CollectionRulesValue {
     favoritesOnly,
     Object.hashAll(fileTypes),
     Object.hashAll(namePatterns),
+    Object.hashAll(tagIds),
   );
 }

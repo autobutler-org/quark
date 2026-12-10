@@ -206,7 +206,10 @@ account's own label; `title` is the publisher's title. `folder` is the one label
 under. `feed_entries` holds items once a feed is read; this migration only creates the table.
 
 A rule-based collection (#3570) is a `photo_albums` row whose `rules` column holds its rules as JSON: a date
-range, folders, folder names, favorites, file types and file-name patterns. Its members are not stored. Each
+range, folders, folder names, favorites, the account's own tags, file types and file-name patterns. The tag rule
+(#4541) stores tag ids, not names, so renaming a tag needs no rewrite of any rule, and a deleted tag's id matches
+nothing until the rules are next saved, which drops it along with any id that is not the account's. A listing
+reads only the owner's `photo_tag_items`, so another account's tag on the same photo never counts. Its members are not stored. Each
 listing works them out from the photo library, so a collection never moves or copies a file and shows only what
 the account can open. The Screenshots and Documents presets set `smart_type` too, which keeps one of each per
 account. `photo_album_exclusions` holds the photos taken out of a collection by hand, by drive and path, and

@@ -2,13 +2,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Holds the rules [CollectionRulesForm] hands back, the way a dialog would,
-/// and adds a made-up folder when "Add folder" is tapped.
+/// adds a made-up folder when "Add folder" is tapped, and offers [tags] to
+/// the tag rule.
 class CollectionRulesFormDemo extends StatefulWidget {
   /// Creates the demo starting from [initial], reporting through [log].
   const CollectionRulesFormDemo({
     required this.initial,
     required this.log,
     this.error,
+    this.tags = const [],
     super.key,
   });
 
@@ -20,6 +22,9 @@ class CollectionRulesFormDemo extends StatefulWidget {
 
   /// Passed through to [CollectionRulesForm.error].
   final String? error;
+
+  /// Passed through to [CollectionRulesForm.tags].
+  final List<PhotoTagItem> tags;
 
   @override
   State<CollectionRulesFormDemo> createState() =>
@@ -36,6 +41,7 @@ class _CollectionRulesFormDemoState extends State<CollectionRulesFormDemo> {
       child: CollectionRulesForm(
         value: _rules,
         error: widget.error,
+        tags: widget.tags,
         onChanged: (next) {
           widget.log('CollectionRulesForm.onChanged');
           setState(() => _rules = next);

@@ -18347,6 +18347,13 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "tags": {
+                    "description": "Tags keeps the photos carrying one of these of the account's own tags\n(#4541), by tag id, so a renamed tag stays in the rule and a deleted one\nmatches nothing. Saving the rules drops an id that is not the account's.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 }
             }
         },

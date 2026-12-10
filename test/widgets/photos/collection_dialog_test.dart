@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/photos/collection_dialog.dart';
+import 'package:quark_widgets/quark_widgets.dart' show PhotoTagItem;
 
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
@@ -14,6 +15,7 @@ void main() {
     CollectionRules? initial,
     Future<List<CollectionExclusion>> Function()? loadExclusions,
     Future<void> Function(CollectionExclusion photo)? onRestore,
+    List<PhotoTagItem> tags = const [],
     Size size = const Size(1280, 800),
   }) async {
     setViewport(tester, size);
@@ -30,6 +32,7 @@ void main() {
                   loadExclusions: loadExclusions,
                   onRestore: onRestore,
                   isNameTaken: (name) => name == 'Trips',
+                  tags: tags,
                 ),
               ),
               child: const Text('open'),
@@ -118,5 +121,23 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('collection_save')));
     await tester.pumpAndSettle();
     expect(results.single!.rules.fileTypes, ['png']);
+  });
+
+  testWidgets('the tag rule offers the account\'s tags and saves their ids '
+      '(#4541)', (tester) async {
+    final results = await open(
+      tester,
+      initial: const CollectionRules(tags: [1]),
+      tags: const [
+        PhotoTagItem(id: '1', name: 'Garden'),
+        PhotoTagItem(id: '2', name: 'Mom'),
+      ],
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('collection_tag_2')));
+    await tester.tap(find.byKey(const ValueKey('collection_tag_2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('collection_save')));
+    await tester.pumpAndSettle();
+    expect(results.single!.rules.tags, [1, 2]);
   });
 }

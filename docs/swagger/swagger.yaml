@@ -1270,6 +1270,14 @@ definitions:
         items:
           type: string
         type: array
+      tags:
+        description: |-
+          Tags keeps the photos carrying one of these of the account's own tags
+          (#4541), by tag id, so a renamed tag stays in the rule and a deleted one
+          matches nothing. Saving the rules drops an id that is not the account's.
+        items:
+          type: integer
+        type: array
     type: object
   docpropsutil.Properties:
     properties:

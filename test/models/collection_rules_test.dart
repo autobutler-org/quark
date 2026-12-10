@@ -15,6 +15,7 @@ void main() {
       'favorites': true,
       'fileTypes': ['png'],
       'namePatterns': ['Screenshot*'],
+      'tags': [4, 9],
     };
     final rules = CollectionRules.fromJson(json);
     expect(rules.matchAny, isTrue);
@@ -23,6 +24,7 @@ void main() {
     expect(rules.folders, [
       const PhotoFolderRule(serial: 'USB1', path: 'DCIM'),
     ]);
+    expect(rules.tags, [4, 9]);
     expect(rules.toJson(), json);
   });
 
@@ -53,5 +55,21 @@ void main() {
       'relPath': 'a/b.png',
     });
     expect(photo.id, 'USB1:a/b.png');
+  });
+
+  test('keepingTags strips deleted ids and keeps other rules (#4541)', () {
+    final rules = CollectionRules(
+      matchAny: true,
+      favorites: true,
+      fileTypes: const ['png'],
+      tags: const [1, 2, 3],
+    );
+    expect(identical(rules.keepingTags(const [1, 2, 3, 4]), rules), isTrue);
+
+    final kept = rules.keepingTags(const [2, 4]);
+    expect(kept.matchAny, isTrue);
+    expect(kept.favorites, isTrue);
+    expect(kept.fileTypes, ['png']);
+    expect(kept.tags, [2]);
   });
 }
