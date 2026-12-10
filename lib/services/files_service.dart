@@ -8,6 +8,7 @@ import 'package:quark/models/duplicate_group.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_export.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_storage_usage.dart';
@@ -167,8 +168,10 @@ class FilesService with AuthenticatedService {
   /// Fetches a paginated list of photos from the dedicated photos endpoint.
   ///
   /// Returns a [PaginatedPhotosResponse] with photos, total count, offset, and
-  /// limit. [q] is a file-name substring; a blank one lists the library. The
-  /// total is the match count either way (#3523). [addedWithinDays] keeps the
+  /// limit. [filter] narrows it (#3567): to the caller's favorites, to photos
+  /// carrying every one of its tags, and to file names containing its `q`. An
+  /// empty one lists the library. The total is the match count either way
+  /// (#3523). [addedWithinDays] keeps the
   /// photos added in that many days, for Recently added (#4180), and the
   /// total counts those.
   ///
@@ -186,7 +189,7 @@ class FilesService with AuthenticatedService {
     String? serial,
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
-    String? q,
+    PhotoFilter filter = PhotoFilter.none,
     int? addedWithinDays,
     PhotoMark? collection,
   }) => _getPhotoPage(
@@ -195,7 +198,7 @@ class FilesService with AuthenticatedService {
     sort: sort.apiValue,
     order: order.apiValue,
     serial: serial,
-    q: q,
+    filter: filter,
     addedWithinDays: addedWithinDays,
     collection: collection,
   );
@@ -235,12 +238,14 @@ class FilesService with AuthenticatedService {
 
   /// How many photos each month of the library holds, in the order
   /// [getPhotos] pages it in [sort] and [order] (#4494), with months cut in
-  /// this device's time zone. [sort] has to be a date sort.
+  /// this device's time zone. [sort] has to be a date sort. [filter] narrows
+  /// the count the way it narrows [getPhotos].
   ///
   /// api: GET /api/v0/photos/timeline
   static Future<PhotoTimelineResponse> getPhotoTimeline({
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
+    PhotoFilter filter = PhotoFilter.none,
   }) async {
     final uri = apiBaseUri
         .resolve('/api/v0/photos/timeline')
@@ -252,6 +257,7 @@ class FilesService with AuthenticatedService {
             // As getPhotos lists them, so the counts line up with its pages.
             'includeVideos': 'true',
             'stacks': 'true',
+            ...filter.queryParameters,
           },
         );
     final response = await instance.authenticatedGet(uri);
@@ -275,7 +281,7 @@ class FilesService with AuthenticatedService {
     required String sort,
     required String order,
     String? serial,
-    String? q,
+    PhotoFilter filter = PhotoFilter.none,
     int? addedWithinDays,
     PhotoMark? collection,
   }) async {
@@ -293,10 +299,8 @@ class FilesService with AuthenticatedService {
     if (serialValue.isNotEmpty) {
       querySegments.add('serial=${Uri.encodeQueryComponent(serialValue)}');
     }
-    final query = q?.trim() ?? '';
-    if (query.isNotEmpty) {
-      querySegments.add('q=${Uri.encodeQueryComponent(query)}');
-    }
+    final filterQuery = Uri(queryParameters: filter.queryParameters).query;
+    if (filterQuery.isNotEmpty) querySegments.add(filterQuery);
     if (addedWithinDays != null) {
       querySegments.add('addedWithinDays=$addedWithinDays');
     }

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/router.dart';
@@ -57,6 +58,7 @@ void main() {
           id, {
           sort = PhotoSortField.taken,
           order = PhotoSortOrder.desc,
+          PhotoFilter filter = PhotoFilter.none,
         }) async =>
             DemoPhotosService.listAlbumItems(id, sort: sort, order: order),
     searchFiles: null,

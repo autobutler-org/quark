@@ -9,6 +9,7 @@ import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/slideshow_page.dart';
@@ -39,11 +40,13 @@ PhotosController _controller(
         String? serial,
         PhotoSortField sort = PhotoSortField.added,
         PhotoSortOrder order = PhotoSortOrder.desc,
-        String? q,
+        PhotoFilter filter = PhotoFilter.none,
       }) async {
         final names = [
           for (final name in ['0.jpg', '1.jpg', '2.jpg', '3.mp4'])
-            if (q == null || q.isEmpty || name.contains(q)) name,
+            if ((filter.q.isEmpty || name.contains(filter.q)) &&
+                (!filter.favorites || favorites.contains('sd1:camera/$name')))
+              name,
         ];
         return wire.PaginatedPhotosResponse(
           photos: [
@@ -76,6 +79,7 @@ PhotosController _controller(
         albumId, {
         PhotoSortField sort = PhotoSortField.added,
         PhotoSortOrder order = PhotoSortOrder.desc,
+        PhotoFilter filter = PhotoFilter.none,
       }) async => [
         for (final (i, path) in [
           'camera/2.jpg',

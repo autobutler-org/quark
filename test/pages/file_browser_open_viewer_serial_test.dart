@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/audio_player_page.dart';
 import 'package:quark/pages/file_browser_page.dart';
@@ -252,7 +253,7 @@ void main() {
             String? serial,
             PhotoSortField sort = PhotoSortField.added,
             PhotoSortOrder order = PhotoSortOrder.desc,
-            String? q,
+            PhotoFilter filter = PhotoFilter.none,
           }) async => wire.PaginatedPhotosResponse(
             photos: [
               wire.PhotoItem(

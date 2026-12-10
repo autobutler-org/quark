@@ -10,6 +10,7 @@ import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/pages/photos_page.dart';
@@ -49,7 +50,7 @@ PhotosController _makeController({
           String? serial,
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
-          String? q,
+          PhotoFilter filter = PhotoFilter.none,
         }) async {
           final gate = pageGates?[offset ~/ PhotosController.pageSize];
           if (gate != null) await gate.future;
@@ -74,6 +75,7 @@ PhotosController _makeController({
         ({
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
+          PhotoFilter filter = PhotoFilter.none,
         }) async {
           final months = <({int year, int month, int count})>[];
           for (var i = 0; i < total; i++) {
@@ -97,7 +99,12 @@ PhotosController _makeController({
     listFavoriteKeys: () async => <String>{},
     listAlbums: ({bool tree = true}) async => albums,
     listAlbumItems:
-        (id, {sort = PhotoSortField.added, order = PhotoSortOrder.desc}) async {
+        (
+          id, {
+          sort = PhotoSortField.added,
+          order = PhotoSortOrder.desc,
+          filter = PhotoFilter.none,
+        }) async {
           if (albumItemsError != null) throw albumItemsError;
           return const [];
         },

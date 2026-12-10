@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/kept_album.dart';
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/services/album_service.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/kept_albums_store.dart';
@@ -75,6 +76,34 @@ void main() {
     final items = await AlbumService.listAlbumItems(7);
 
     expect(items.map((item) => item.relPath), ['trip/a.jpg']);
+  });
+
+  // #3567: the kept copy cannot tell which photos are starred or tagged.
+  test(
+    'offline, a filtered kept album fails rather than list unfiltered',
+    () async {
+      goOffline();
+
+      await expectLater(
+        AlbumService.listAlbumItems(7, filter: const PhotoFilter(tagIds: [1])),
+        throwsA(isA<http.ClientException>()),
+      );
+    },
+  );
+
+  test('the filter reaches the album items listing', () async {
+    answer(200, <Object>[]);
+
+    await AlbumService.listAlbumItems(
+      7,
+      filter: const PhotoFilter(favorites: true, tagIds: [2], q: 'beach'),
+    );
+
+    final url = requests.single.url;
+    expect(url.path, '/api/v0/albums/7/items');
+    expect(url.queryParametersAll['tag'], ['2']);
+    expect(url.queryParameters['favorite'], 'true');
+    expect(url.queryParameters['q'], 'beach');
   });
 
   tearDown(() => KeptAlbumsStore.loaded = const []);

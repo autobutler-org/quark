@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/models/paginated_photos_response.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/services/app_settings.dart';
@@ -53,7 +54,7 @@ void main() {
             String? serial,
             sort = PhotoSortField.added,
             order = PhotoSortOrder.desc,
-            String? q,
+            PhotoFilter filter = PhotoFilter.none,
           }) async {
             final left = pending[photos.clamp(0, pending.length - 1)];
             photos++;

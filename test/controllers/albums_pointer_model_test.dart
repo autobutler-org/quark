@@ -6,6 +6,7 @@ import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -55,7 +56,7 @@ class _PointerQuark {
           int limit = 50,
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
-          String? q,
+          PhotoFilter filter = PhotoFilter.none,
         }) async => wire.PaginatedPhotosResponse(
           photos: const [],
           total: 0,
@@ -69,7 +70,7 @@ class _PointerQuark {
           String? serial,
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
-          String? q,
+          PhotoFilter filter = PhotoFilter.none,
         }) async => wire.PaginatedPhotosResponse(
           photos: [
             for (final path in _sorted(files, sort, order))
@@ -118,6 +119,7 @@ class _PointerQuark {
           albumId, {
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
+          PhotoFilter filter = PhotoFilter.none,
         }) async => [
           for (final (i, path) in _sorted(
             pointers[albumId]!,

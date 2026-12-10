@@ -1628,7 +1628,11 @@ class PhotosPageState extends State<PhotosPage>
                         ? () => _addPhotosTo(album.toAlbumItem())
                         : null,
                   );
-            final isLoading = isInitialLoad || c.albumLoading || c.isSearching;
+            final isLoading =
+                isInitialLoad ||
+                c.albumLoading ||
+                c.isSearching ||
+                c.isRelisting;
             // Unreachable has its own view in the empty state.
             final error = searchError != null
                 ? Errors.message(searchError, 'search your photos')

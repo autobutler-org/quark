@@ -5,6 +5,7 @@ import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/router.dart';
@@ -285,9 +286,9 @@ class _Library {
           String? serial,
           PhotoSortField sort = PhotoSortField.added,
           PhotoSortOrder order = PhotoSortOrder.desc,
-          String? q,
+          PhotoFilter filter = PhotoFilter.none,
         }) async {
-          final query = q?.trim() ?? '';
+          final query = filter.q.trim();
           pages.add((offset: offset, q: query.isEmpty ? null : query));
           if (query.isNotEmpty) {
             queries.add(query);

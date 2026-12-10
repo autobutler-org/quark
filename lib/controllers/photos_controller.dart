@@ -16,6 +16,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/montage_photo.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/models/photo_visibility.dart';
@@ -128,6 +129,12 @@ class SelectionOutcome {
 /// a time, and the total is the match count (#3523). An album's items and the
 /// device's photos are all on hand and are filtered here.
 ///
+/// A [PhotoFilter] ([setFilter], #3567) narrows the library, Recently added,
+/// the open album and the search to the account's favorites and tags on the
+/// Quark, and a change of it lists them again in the same sort. The
+/// Favorites tab lists the library through `favorite=true`, so it pages over
+/// every favorite rather than the pages already loaded.
+///
 /// Recently added ([showSmartAlbum], #4180) is the library narrowed to the
 /// photos added in the last [recentlyAddedDays] days, in the grid's own sort,
 /// paged like the library; its count shows in the sidebar. Recently deleted
@@ -144,7 +151,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           String? serial,
           PhotoSortField sort,
           PhotoSortOrder order,
-          String? q,
+          PhotoFilter filter,
         })
         getPhotos =
         FilesService.getPhotos,
@@ -153,13 +160,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           int limit,
           PhotoSortField sort,
           PhotoSortOrder order,
-          String? q,
+          PhotoFilter filter,
         })
         getRecentPhotos =
         PhotosController.recentPhotos,
     Future<PhotoTimelineResponse> Function({
           PhotoSortField sort,
           PhotoSortOrder order,
+          PhotoFilter filter,
         })
         getPhotoTimeline =
         FilesService.getPhotoTimeline,
@@ -230,6 +238,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           int albumId, {
           PhotoSortField sort,
           PhotoSortOrder order,
+          PhotoFilter filter,
         })
         listAlbumItems =
         AlbumService.listAlbumItems,
@@ -367,6 +376,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     final cached = _listCache.photos(sort: _sortField, order: _sortOrder);
     if (cached == null) return;
     _slotQuark(cached.total, [(offset: 0, photos: cached.photos)]);
+    _libraryTotal = cached.total;
+    _libraryTotalFilter = PhotoFilter.none;
     _quarkSort = (_sortField, _sortOrder);
     _pendingDates = cached.pendingDates;
     _quarkLoaded = true;
@@ -389,13 +400,13 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           limit = 50,
           sort = PhotoSortField.added,
           order = PhotoSortOrder.desc,
-          q,
+          filter = PhotoFilter.none,
         }) => DemoPhotosService.getPhotos(
           offset: offset,
           limit: limit,
           sort: sort,
           order: order,
-          q: q,
+          filter: filter,
         ),
     getPhotoTimeline: DemoPhotosService.getPhotoTimeline,
     activeHost: DemoPhotosService.activeHost,
@@ -414,9 +425,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           id, {
           sort = PhotoSortField.taken,
           order = PhotoSortOrder.desc,
-        }) async =>
-            DemoPhotosService.listAlbumItems(id, sort: sort, order: order),
-    // Search goes through getPhotos, which filters the sample names (#3523).
+          filter = PhotoFilter.none,
+        }) async => DemoPhotosService.listAlbumItems(
+          id,
+          sort: sort,
+          order: order,
+          filter: filter,
+        ),
+    // Search and the filters go through getPhotos, which narrows the samples
+    // on the device (#3523, #3567).
     // The files search stays capped at 500 and is not asked (#2758).
     searchFiles: null,
     // Upload still asks for the devices when tapped; loading does not.
@@ -440,13 +457,13 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     int limit = pageSize,
     PhotoSortField sort = PhotoSortField.added,
     PhotoSortOrder order = PhotoSortOrder.desc,
-    String? q,
+    PhotoFilter filter = PhotoFilter.none,
   }) => FilesService.getPhotos(
     offset: offset,
     limit: limit,
     sort: sort,
     order: order,
-    q: q,
+    filter: filter,
     addedWithinDays: recentlyAddedDays,
   );
 
@@ -467,7 +484,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     String? serial,
     PhotoSortField sort,
     PhotoSortOrder order,
-    String? q,
+    PhotoFilter filter,
   })
   _getPhotos;
   final Future<wire.PaginatedPhotosResponse> Function({
@@ -475,12 +492,13 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     int limit,
     PhotoSortField sort,
     PhotoSortOrder order,
-    String? q,
+    PhotoFilter filter,
   })
   _getRecentPhotos;
   final Future<PhotoTimelineResponse> Function({
     PhotoSortField sort,
     PhotoSortOrder order,
+    PhotoFilter filter,
   })
   _getPhotoTimeline;
   final Future<List<AssetEntity>> Function() _loadDeviceAssets;
@@ -533,6 +551,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     int albumId, {
     PhotoSortField sort,
     PhotoSortOrder order,
+    PhotoFilter filter,
   })
   _listAlbumItems;
   final Future<List<StorageDevice>> Function() _listDevices;
@@ -642,6 +661,12 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   (PhotoSortField, PhotoSortOrder)? _quarkSort;
   int _quarkTotal = 0;
 
+  /// How many photos the library holds under [_filter] alone, which the
+  /// Quark category counts while the Favorites tab narrows [_quark] further,
+  /// and the filter that count was measured for.
+  int _libraryTotal = 0;
+  PhotoFilter? _libraryTotalFilter;
+
   /// How many library photos the Quark had still to date at the last page,
   /// under the taken sort (#3356). While above zero, [refresh] sets
   /// [_datesTimer] to relist the photos, and each relist that sees it drop
@@ -661,6 +686,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   int _generation = 0;
 
   PhotoCategory _category = PhotoCategory.quark;
+
+  /// What the account narrowed every listing to: its favorites and its tags
+  /// (#3567). The file name search is [_query], kept apart so typing does not
+  /// list everything again.
+  PhotoFilter _filter = PhotoFilter.none;
+
+  /// Whether a change of [_filter] or of the Favorites tab has emptied the
+  /// grid and its listing has yet to answer.
+  bool _relisting = false;
   bool _categoriesExpanded = false;
   int _columns = PhotoGridConfig.defaultColumns;
   bool _isUploading = false;
@@ -874,9 +908,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// is off.
   ///
   /// The library's months come from the Quark, so they cover pages not
-  /// loaded yet; an album, the device's photos and Favorites are loaded
-  /// whole and counted here. All photos is the library's months followed by
-  /// the device's, the order the grid shows them in.
+  /// loaded yet, Favorites' too (#3567); an album and the device's photos
+  /// are loaded whole and counted here. All photos is the library's months
+  /// followed by the device's, the order the grid shows them in.
   List<PhotoTimelineMonth> get timeline {
     if (!_timelineAllowed) return const [];
     final visible = _visible();
@@ -926,9 +960,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         !_showsAlbum &&
         !_showsRecent &&
         quarkMonths != null &&
-        (_isWeb ||
-            _category == PhotoCategory.quark ||
-            _category == PhotoCategory.all);
+        (_isWeb || _category != PhotoCategory.mobile);
     final rest = library ? visible.skip(_quark.length) : visible;
     final months = <({int year, int month, int count})>[
       ...?(library ? quarkMonths : null),
@@ -1026,7 +1058,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     final quarkTotal = matched?.total ?? _quarkTotal;
     // The web shows Quark photos whatever the category.
     return _category == PhotoCategory.all && !_isWeb
-        ? quarkTotal + _matching(_mobile).length
+        ? quarkTotal + _deviceMatches.length
         : quarkTotal;
   }
 
@@ -1043,13 +1075,19 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// Every category with its count, for the category picker.
   List<PhotoCategoryEntry> get categories {
     // The server's total covers pages not fetched yet; until it is known,
-    // count what has arrived.
-    final quarkCount = _quarkLoaded ? _quarkTotal : _quark.length;
+    // count what has arrived. Under the Favorites tab the listing is the
+    // favorites, so the library keeps the count it had before.
+    final quarkCount = _favoritesTab
+        ? _libraryTotal
+        : _quarkLoaded
+        ? _quarkTotal
+        : _quark.length;
+    final deviceCount = _narrowsToQuark ? 0 : _mobile.length;
     return [
       PhotoCategoryEntry(
         id: PhotoCategory.all.name,
         label: 'All',
-        count: quarkCount + _mobile.length,
+        count: quarkCount + deviceCount,
         icon: QuarkIcons.photo_library,
       ),
       PhotoCategoryEntry(
@@ -1061,7 +1099,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       PhotoCategoryEntry(
         id: PhotoCategory.mobile.name,
         label: 'Mobile',
-        count: _mobile.length,
+        count: deviceCount,
         icon: QuarkIcons.smartphone,
       ),
       PhotoCategoryEntry(
@@ -1088,6 +1126,38 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// The file name search the grid is narrowed to, or empty for none.
   String get searchQuery => _query;
 
+  /// What the grid is narrowed to (#3567): the account's favorites, its
+  /// tags, and [searchQuery] as `q`. The Favorites tab is a category, not
+  /// part of this.
+  PhotoFilter get filter => _filter.copyWith(q: _query);
+
+  /// Whether the grid is waiting on its listing after [setFilter] or the
+  /// Favorites tab changed what it lists, rather than showing an empty one.
+  bool get isRelisting => _relisting;
+
+  /// Narrows the grid to [filter] (#3567). A change of favorites or tags
+  /// empties the grid and lists the library, Recently added, the open album
+  /// and any search again under it, in the sort already chosen; one of `q`
+  /// alone is [setSearchQuery]. Device photos have no Quark record, so they
+  /// cannot be starred or tagged, and either filter shows Quark photos only.
+  Future<void> setFilter(PhotoFilter filter) async {
+    final narrowing = PhotoFilter(
+      favorites: filter.favorites,
+      tagIds: filter.tagIds,
+    );
+    if (narrowing == _filter) {
+      setSearchQuery(filter.q);
+      return;
+    }
+    _filter = narrowing;
+    _query = filter.q.trim();
+    _putRecent(null, _sortField, _sortOrder);
+    _albumItems = null;
+    _albumItemsSort = null;
+    _albumError = null;
+    await _relistLibrary();
+  }
+
   /// Whether the grid is waiting on the Quark to answer for [searchQuery].
   bool get isSearching => _searchPending && _showsQuarkMatches;
 
@@ -1108,9 +1178,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// match count (#3523).
   bool get hasMore {
     if (_showsAlbum || _showsDeleted) return false;
-    if (!_showsRecent &&
-        _category != PhotoCategory.quark &&
-        _category != PhotoCategory.all) {
+    if (!_showsRecent && !_isWeb && _category == PhotoCategory.mobile) {
       return false;
     }
     if (_query.isNotEmpty) {
@@ -1361,10 +1429,27 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     final scope = _listCache.scope;
     final sort = _sortField;
     final order = _sortOrder;
+    final filter = _filter;
 
     final Future<_QuarkPage?> quark = noHost
         ? Future.value()
         : _loadedQuarkPhotos(sort, order);
+    final Future<int?> libraryTotal =
+        !noHost &&
+            _favoritesTab &&
+            !filter.favorites &&
+            _libraryTotalFilter != filter
+        ? _getPhotos(
+            offset: 0,
+            limit: 1,
+            sort: sort,
+            order: order,
+            filter: filter,
+          ).then<int?>(
+            (response) => response.total,
+            onError: (Object _) => null,
+          )
+        : Future.value();
     final Future<_RecentPage?> recent = noHost
         ? Future.value()
         : _loadedRecentPhotos(sort, order);
@@ -1392,6 +1477,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     }
 
     final quarkPage = await quark;
+    final countedTotal = await libraryTotal;
     final recentPage = await recent;
     final mobilePhotos = await mobile;
     final favoriteKeys = await favorites;
@@ -1413,18 +1499,17 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     if (quarkPage == null) {
       // No host is a different state with its own UI, so nothing left over
       // from the host that was just removed may outlive it.
-      _quark = const [];
-      _quarkPages.clear();
-      _failedQuarkPages.clear();
-      _quarkTimeline = null;
-      _quarkTotal = 0;
-      _pendingDates = 0;
-      _folderFilter = false;
-      _quarkLoaded = false;
-      _quarkUnreachable = false;
+      _dropQuark();
+      _libraryTotal = 0;
+      _libraryTotalFilter = null;
     } else if (error == null || _quark.isEmpty || _quarkSort != (sort, order)) {
       _putQuark(quarkPage, sort, order, cache: sameScope);
     }
+    if (countedTotal != null) {
+      _libraryTotal = countedTotal;
+      _libraryTotalFilter = filter;
+    }
+    _relisting = false;
     _putRecent(recentPage, sort, order);
     // While the Quark is still reading capture dates, ask again so the grid
     // re-sections once they land (#3356). A Quark that did not answer is left
@@ -1477,6 +1562,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   }) {
     final error = page.error;
     _slotQuark(page.total, page.runs);
+    if (_listingFilter == _filter) {
+      _libraryTotal = page.total;
+      _libraryTotalFilter = error == null ? _filter : null;
+    }
     // A failed listing keeps the months of the photos it keeps.
     if (error == null || _quarkSort != (sort, order)) {
       _quarkTimeline = page.months;
@@ -1487,7 +1576,12 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _quarkLoaded = true;
     _quarkUnreachable = error != null && isQuarkUnreachableError(error);
     final first = page.runs.firstOrNull;
-    if (error == null && cache && first != null && first.offset == 0) {
+    // The cache is the whole library's, which a filtered listing is not.
+    if (error == null &&
+        cache &&
+        _listingFilter.isEmpty &&
+        first != null &&
+        first.offset == 0) {
       _listCache.putPhotos(
         first.photos,
         total: page.total,
@@ -1523,6 +1617,38 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _recentSort = (sort, order);
     _recentTotal = page.total;
     _recentLoaded = error == null;
+  }
+
+  /// Forgets every slot of the library, its months and what its last
+  /// listing said.
+  void _dropQuark() {
+    _quark = const [];
+    _quarkPages.clear();
+    _failedQuarkPages.clear();
+    _quarkTimeline = null;
+    _quarkSort = null;
+    _quarkTotal = 0;
+    _pendingDates = 0;
+    _folderFilter = false;
+    _quarkLoaded = false;
+    _quarkUnreachable = false;
+  }
+
+  /// Lists the library again under [_listingFilter], which has just changed
+  /// (#3567). What the last filter listed goes at once, so it never shows
+  /// under the new one's name; the sort stays. A search asks again under it
+  /// too, as part of the refresh.
+  Future<void> _relistLibrary() {
+    _dropQuark();
+    _relisting = _activeHost() != null;
+    _searchRequest++;
+    _searchTimer?.cancel();
+    _searchResults = null;
+    _searchError = null;
+    _searchPending =
+        _query.isNotEmpty && _activeHost() != null && !_showsDeleted;
+    notifyListeners();
+    return refresh();
   }
 
   /// Lays the library out as [total] slots, filled from [runs] and a
@@ -1588,14 +1714,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
               limit: pageSize,
               sort: _sortField,
               order: _sortOrder,
-              q: query,
+              filter: _filter.copyWith(q: query),
             )
           : await _getPhotos(
               offset: loaded,
               limit: pageSize,
               sort: _sortField,
               order: _sortOrder,
-              q: query,
+              filter: _listingFilter.copyWith(q: query),
             );
       if (generation != _generation || isDisposed) return;
       final page = response.photos.map(_Photo.fromWire);
@@ -1639,6 +1765,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         limit: pageSize,
         sort: sort,
         order: order,
+        filter: _filter,
       );
       if (generation != _generation || isDisposed) return;
       if (_recentSort != (sort, order)) return;
@@ -1737,6 +1864,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         limit: pageSize,
         sort: sort,
         order: order,
+        filter: _listingFilter,
       );
       if (generation != _generation || isDisposed) return;
       if (_quarkSort != (sort, order)) return;
@@ -1766,6 +1894,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       }
     }
     if (totalChanged && generation == _generation && !isDisposed) {
+      _libraryTotalFilter = null;
       unawaited(refresh());
     }
   }
@@ -1842,9 +1971,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     PhotoSortOrder order,
   ) async {
     final pages = _quarkSort == (sort, order) ? {..._quarkPages, 0} : {0};
+    final filter = _listingFilter;
     Future<PhotoTimelineResponse?> askTimeline() => sort == PhotoSortField.name
         ? Future.value()
-        : _getPhotoTimeline(sort: sort, order: order).then(
+        : _getPhotoTimeline(sort: sort, order: order, filter: filter).then(
             (months) => months,
             onError: (Object e) {
               debugPrint('[photos_controller.dart] Error loading timeline: $e');
@@ -1868,6 +1998,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
             limit: math.min(maxListing, want - photos.length),
             sort: sort,
             order: order,
+            filter: filter,
           );
           photos.addAll(response.photos);
         } while (response.photos.isNotEmpty &&
@@ -1919,6 +2050,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           limit: math.min(maxListing, want - photos.length),
           sort: sort,
           order: order,
+          filter: _filter,
         );
         photos.addAll(response.photos);
       } while (response.photos.isNotEmpty &&
@@ -2003,17 +2135,31 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     if (_showsRecent) return _quarkMatches(_recent);
     final quark = _quarkMatches(_quark);
     if (_isWeb) return quark;
-    final mobile = _matching(_mobile);
+    // The Quark lists Favorites itself (#3567); device photos cannot be
+    // starred.
     return switch (_category) {
-      PhotoCategory.quark => quark,
-      PhotoCategory.mobile => mobile,
-      PhotoCategory.all => [...quark, ...mobile],
-      PhotoCategory.favorites => [
-        for (final photo in [...quark, ...mobile])
-          if (_favoriteKeys.contains(photo.id)) photo,
-      ],
+      PhotoCategory.quark || PhotoCategory.favorites => quark,
+      PhotoCategory.mobile => _deviceMatches,
+      PhotoCategory.all => [...quark, ..._deviceMatches],
     };
   }
+
+  /// The device's photos matching [_query], or none while a favorites or
+  /// tag filter is on: they have no Quark record to carry either (#3567).
+  List<_Photo> get _deviceMatches =>
+      _narrowsToQuark ? const [] : _matching(_mobile);
+
+  /// Whether [_filter] asks for something only a Quark photo can have.
+  bool get _narrowsToQuark => _filter.favorites || _filter.tagIds.isNotEmpty;
+
+  /// Whether the Favorites tab narrows the library's listing.
+  bool get _favoritesTab => !_isWeb && _category == PhotoCategory.favorites;
+
+  /// What the library is listed through: [_filter], and the account's
+  /// favorites under the Favorites tab, which pages through the whole
+  /// library that way rather than through the pages already loaded.
+  PhotoFilter get _listingFilter =>
+      _favoritesTab ? _filter.copyWith(favorites: true) : _filter;
 
   /// What the grid draws, in order: [_visible] with each run of a stack's
   /// photos folded into one tile showing its pick (#4184). An open stack is
@@ -2194,14 +2340,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     try {
       final response = recent
           ? await _getRecentPhotos(
-              q: query,
+              filter: _filter.copyWith(q: query),
               offset: 0,
               limit: pageSize,
               sort: _sortField,
               order: _sortOrder,
             )
           : await _getPhotos(
-              q: query,
+              filter: _listingFilter.copyWith(q: query),
               offset: 0,
               limit: pageSize,
               sort: _sortField,
@@ -2227,10 +2373,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
-  /// Shows [category], and folds the category picker away.
-  void selectCategory(PhotoCategory category) {
+  /// Shows [category], and folds the category picker away. Going into or
+  /// out of Favorites lists the library again, since the Quark lists the
+  /// favorites (#3567).
+  Future<void> selectCategory(PhotoCategory category) async {
+    final listing = _listingFilter;
     _category = category;
     _categoriesExpanded = false;
+    if (_listingFilter != listing) return _relistLibrary();
     notifyListeners();
   }
 
@@ -2269,8 +2419,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   }
 
   /// Flips whether the Quark photo [id] is a favorite, then reloads the album
-  /// tree so the Favorites album's count follows. Device photos cannot be
-  /// favorited and are ignored. Throws what the Quark threw.
+  /// tree so the Favorites album's count follows, and the grid too when it
+  /// lists favorites. Device photos cannot be favorited and are ignored.
+  /// Throws what the Quark threw.
   Future<void> toggleFavorite(String id) async {
     final photo = _byId(id);
     final relPath = photo?.relPath;
@@ -2286,8 +2437,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     }
     _setFavorite(id, isFavorite);
     notifyListeners();
-    await loadAlbums();
+    await _reloadForFavorites();
   }
+
+  /// Reloads what a change of stars leaves stale: the album tree, for the
+  /// Favorites album's count, or everything when the grid lists favorites,
+  /// which the Quark narrowed to the stars it had (#3567).
+  Future<void> _reloadForFavorites() =>
+      _listingFilter.favorites ? refresh() : loadAlbums();
 
   /// Whether the grid folds bursts and RAW+JPEG pairs into one tile (#4184).
   bool get stacking => _stacking;
@@ -2363,10 +2520,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// selection is headed for that album, and the grid switches to All photos
   /// to pick from until the selection is added or canceled. The photos
   /// already in that album are marked and cannot be picked
-  /// ([albumMemberIds]): from the album's items when it was showing, else
-  /// from the Quark.
+  /// ([albumMemberIds]): from the album's items when it was showing unfiltered,
+  /// else from the Quark.
   void enterSelectionMode({AlbumItem? addingTo}) {
-    final showing = addingTo != null && addingTo.id == _albumId
+    final showing =
+        addingTo != null && addingTo.id == _albumId && _filter.isEmpty
         ? _albumItems
         : null;
     // Photos are picked for an album from All photos.
@@ -2661,7 +2819,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _albumId = id;
     _albumItems = null;
     _albumError = null;
-    final kept = id == null
+    final kept = id == null || !_filter.isEmpty
         ? null
         : _albumsCache.items(id, sort: _sortField, order: _sortOrder);
     if (kept != null) _showAlbumItems(kept, (_sortField, _sortOrder));
@@ -2800,6 +2958,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       path.relPath,
       serial: path.serial.isEmpty ? null : path.serial,
     );
+    _libraryTotalFilter = null;
     await refresh();
     return copy.split('/').last;
   }
@@ -2817,6 +2976,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     );
     // Any album may have held it.
     _albumsCache.dropItems();
+    _libraryTotalFilter = null;
     await refresh();
   }
 
@@ -2831,7 +2991,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// [selectionAllFavorites] (or [favorite] is false), takes them all out
   /// (#4154). A photo already in the wanted state is left alone, so a mixed
   /// selection is never toggled blindly. Reloads the album tree once at the
-  /// end, so the Favorites count follows.
+  /// end, so the Favorites count follows, and the grid when it lists
+  /// favorites.
   Future<SelectionOutcome> favoriteSelected({bool? favorite}) {
     final want = favorite ?? !selectionAllFavorites;
     return _actOnSelection(
@@ -2859,7 +3020,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           if (album.isFavorites) _albumsCache.dropItems(album.id);
         }
         notifyListeners();
-        await loadAlbums();
+        await _reloadForFavorites();
       },
     );
   }
@@ -2897,7 +3058,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         serial: (photo.serial ?? '').isEmpty ? null : photo.serial,
       );
     }),
-    reload: refresh,
+    reload: () async {
+      _libraryTotalFilter = null;
+      await refresh();
+    },
   );
 
   /// The account's photo edit presets, for Apply preset (#4205).
@@ -2953,6 +3117,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     reload: () async {
       // Any album may have held them.
       _albumsCache.dropItems();
+      _libraryTotalFilter = null;
       await refresh();
     },
   );
@@ -3007,6 +3172,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
             if (!gone.contains(photo.id)) photo,
         ];
         _quarkTotal = math.max(0, _quarkTotal - gone.length);
+        _libraryTotal = math.max(0, _libraryTotal - gone.length);
+        _libraryTotalFilter = null;
         if (_recent.isNotEmpty) {
           final kept = [
             for (final photo in _recent)
@@ -3229,11 +3396,18 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     // left mid-request is not kept for the one that replaced it.
     final scope = _albumsCache.scope;
     final sort = (_sortField, _sortOrder);
+    final filter = _filter;
     try {
-      final items = await _listAlbumItems(id, sort: sort.$1, order: sort.$2);
+      final items = await _listAlbumItems(
+        id,
+        sort: sort.$1,
+        order: sort.$2,
+        filter: filter,
+      );
       if (request != _albumRequest || isDisposed) return;
       _showAlbumItems(items, sort);
-      if (scope == _albumsCache.scope) {
+      // The cache is the whole album's, which a filtered listing is not.
+      if (scope == _albumsCache.scope && filter.isEmpty) {
         _albumsCache.putItems(id, items, sort: sort.$1, order: sort.$2);
       }
     } catch (e) {

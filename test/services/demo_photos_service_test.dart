@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/demo_photos_service.dart';
@@ -67,11 +68,15 @@ void main() {
   );
 
   test('getPhotos matches a file name before paging (#3523)', () async {
-    final lake = await DemoPhotosService.getPhotos(q: ' Lake ');
+    final lake = await DemoPhotosService.getPhotos(
+      filter: const PhotoFilter(q: ' Lake '),
+    );
     expect(lake.photos.map((p) => p.fileName), ['mountain-lake.jpg']);
     expect(lake.total, 1);
 
-    final blank = await DemoPhotosService.getPhotos(q: '   ');
+    final blank = await DemoPhotosService.getPhotos(
+      filter: const PhotoFilter(q: '   '),
+    );
     expect(blank.total, photos.length);
 
     final allNames = [
@@ -81,7 +86,7 @@ void main() {
     expect(allNames.length, greaterThan(2));
 
     final first = await DemoPhotosService.getPhotos(
-      q: 'a',
+      filter: const PhotoFilter(q: 'a'),
       sort: PhotoSortField.name,
       order: PhotoSortOrder.asc,
       offset: 0,
@@ -92,7 +97,7 @@ void main() {
     expect(first.photos.map((p) => p.fileName), allNames.take(2));
 
     final next = await DemoPhotosService.getPhotos(
-      q: 'A',
+      filter: const PhotoFilter(q: 'A'),
       sort: PhotoSortField.name,
       order: PhotoSortOrder.asc,
       offset: 2,
@@ -100,6 +105,57 @@ void main() {
     );
     expect(next.total, allNames.length);
     expect(next.photos.map((p) => p.fileName), allNames.skip(2).take(2));
+  });
+
+  // #3567: Demo mode's stars and tags narrow the samples on the device.
+  test('the sample stars and tags filter the library and albums', () async {
+    final water = (await DemoPhotosService.listTags()).firstWhere(
+      (tag) => tag.name == 'water',
+    );
+    final byTag = PhotoFilter(tagIds: [water.id]);
+
+    final tagged = await DemoPhotosService.getPhotos(filter: byTag);
+    expect(tagged.total, water.count);
+
+    final narrowed = await DemoPhotosService.getPhotos(
+      filter: byTag.copyWith(favorites: true, q: 'LAKE'),
+    );
+    expect(narrowed.photos.map((p) => p.fileName), ['mountain-lake.jpg']);
+
+    final months = await DemoPhotosService.getPhotoTimeline(filter: byTag);
+    expect(months.total, water.count);
+
+    final hiking = DemoPhotosService.listAlbumItems(
+      DemoPhotosService.hikingAlbumId,
+      filter: byTag,
+    );
+    expect(hiking.map((item) => item.relPath), [
+      '${DemoPhotosService.assetDir}/mountain-lake.jpg',
+    ]);
+  });
+
+  test('a tag applied in Demo mode filters at once', () async {
+    final coffee = photos.firstWhere((p) => p.fileName == 'coffee.jpg');
+    final target = (
+      serial: DemoPhotosService.deviceSerial,
+      relPath: coffee.relPath,
+    );
+
+    final applied = await DemoPhotosService.applyTags(
+      [target],
+      add: ['Morning'],
+    );
+    final id = applied.tags.single.id;
+    addTearDown(() => DemoPhotosService.deleteTag(id));
+    final byTag = PhotoFilter(tagIds: [id]);
+
+    final listed = await DemoPhotosService.getPhotos(filter: byTag);
+    expect(listed.photos.map((p) => p.fileName), ['coffee.jpg']);
+    final onPhoto = await DemoPhotosService.listTagsOnPhoto(target);
+    expect(onPhoto.map((tag) => tag.name), ['Morning']);
+
+    await DemoPhotosService.applyTags([target], remove: [id]);
+    expect((await DemoPhotosService.getPhotos(filter: byTag)).total, 0);
   });
 
   test('getPhotos honors an explicit sort and order (#2509)', () async {
