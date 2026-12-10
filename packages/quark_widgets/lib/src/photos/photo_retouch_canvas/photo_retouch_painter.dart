@@ -7,8 +7,9 @@ import '../../models/photo_retouch.dart';
 
 /// Paints the retouch editor's photo, the outline of every region on it and
 /// the path of every clone stroke, the selected one bolder, the shape or
-/// stroke being drawn, and a ring at the clone source that moves with the
-/// brush while a stroke is painted.
+/// stroke being drawn, a ring at the clone source that moves with the
+/// brush while a stroke is painted, and a ring where the selected clone or
+/// heal stroke copies from, joined to the stroke's start.
 class PhotoRetouchPainter extends CustomPainter {
   /// Creates the painter.
   const PhotoRetouchPainter({
@@ -21,6 +22,8 @@ class PhotoRetouchPainter extends CustomPainter {
     required this.lineColor,
     this.source,
     this.brushSize = 0,
+    this.selectedSource,
+    this.selectedBrushSize = 0,
   });
 
   /// The photo, already retouched.
@@ -49,6 +52,14 @@ class PhotoRetouchPainter extends CustomPainter {
 
   /// The clone brush's diameter as a fraction of the photo's long side.
   final double brushSize;
+
+  /// Where the selected stroke copies from, in fractions of the photo, or
+  /// null when no stroke is selected.
+  final Offset? selectedSource;
+
+  /// The selected stroke's brush diameter as a fraction of the photo's long
+  /// side.
+  final double selectedBrushSize;
 
   Offset _place(Offset f) =>
       rect.topLeft + Offset(f.dx * rect.width, f.dy * rect.height);
@@ -135,6 +146,37 @@ class PhotoRetouchPainter extends CustomPainter {
             ..strokeWidth = 1.5,
         );
     }
+    final picked = selectedSource, i = selected;
+    if (picked != null && i != null && i < regions.length) {
+      final ring = Rect.fromCircle(
+        center: _place(picked),
+        radius: math.max(
+          selectedBrushSize * math.max(rect.width, rect.height) / 2,
+          4,
+        ),
+      );
+      final link = Path()
+        ..moveTo(
+          _place(regions[i].points.first).dx,
+          _place(regions[i].points.first).dy,
+        )
+        ..lineTo(ring.center.dx, ring.center.dy);
+      canvas
+        ..drawPath(link, shadow..strokeWidth = 3)
+        ..drawPath(
+          link,
+          line
+            ..color = lineColor
+            ..strokeWidth = 1.5,
+        )
+        ..drawOval(ring, shadow..strokeWidth = 5)
+        ..drawOval(
+          ring,
+          line
+            ..color = lineColor
+            ..strokeWidth = 3,
+        );
+    }
     if (drawing.length >= 2) {
       final path = _outline(drawingShape, drawing);
       canvas
@@ -158,5 +200,7 @@ class PhotoRetouchPainter extends CustomPainter {
       old.drawingShape != drawingShape ||
       old.source != source ||
       old.brushSize != brushSize ||
+      old.selectedSource != selectedSource ||
+      old.selectedBrushSize != selectedBrushSize ||
       old.lineColor != lineColor;
 }

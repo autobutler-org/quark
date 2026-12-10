@@ -173,9 +173,9 @@ type retouchEdit struct {
 
 // retouchRegion is one region a person drew.
 type retouchRegion struct {
-	// Effect redEye takes an ellipse and ignores Strength. Effect clone
-	// takes a stroke, a Brush and an Offset, and ignores Strength.
-	Effect string `json:"effect" enums:"blur,pixelate,redEye,clone"`
+	// Effect redEye takes an ellipse and ignores Strength. Effects clone
+	// and heal take a stroke, a Brush and an Offset, and ignore Strength.
+	Effect string `json:"effect" enums:"blur,pixelate,redEye,clone,heal"`
 	Shape  string `json:"shape" enums:"rectangle,ellipse,freehand,stroke"`
 	// Points are two opposite corners of a rectangle or an ellipse, a
 	// freehand outline, or the path of a stroke, in fractions of the upright
@@ -184,14 +184,16 @@ type retouchRegion struct {
 	// Strength runs from 0, the floor that keeps what is hidden unreadable,
 	// to 1.
 	Strength float64 `json:"strength" minimum:"0" maximum:"1"`
-	// Brush paints a clone's stroke.
+	// Brush paints a clone's or a heal's stroke.
 	Brush *retouchBrush `json:"brush,omitempty"`
-	// Offset is, for a clone, where its pixels come from relative to where
-	// they land, in fractions of the upright photo, -1 to 1 each way.
+	// Offset is, for a clone or a heal, where its pixels come from relative
+	// to where they land, in fractions of the upright photo, -1 to 1 each
+	// way. The editor finds a heal's by patch matching; the Quark uses it as
+	// sent.
 	Offset *retouchPoint `json:"offset,omitempty"`
 }
 
-// retouchBrush is the round brush a clone paints with.
+// retouchBrush is the round brush a clone or a heal paints with.
 type retouchBrush struct {
 	// Size is the diameter as a fraction of the photo's long side.
 	Size float64 `json:"size" minimum:"0" maximum:"0.25"`

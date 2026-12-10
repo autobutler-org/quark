@@ -8,10 +8,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The retouch editor (#4207): draw rectangles, ellipses or freehand areas
 /// on a photo to blur or pixelate them, to hide a face or a house number
 /// before sharing, circles around eyes to take out the red of a flash
-/// (#4512), or paint clone strokes that copy one place of the photo over
-/// another (#4513), then **Save** over the photo or **Save as copy**. Every
-/// area and stroke is a step of undo and redo, and a tapped one can be
-/// removed.
+/// (#4512), paint clone strokes that copy one place of the photo over
+/// another (#4513), or brush over a spot to heal it from a nearby patch
+/// (#4514), then **Save** over the photo or **Save as copy**. Every area and
+/// stroke is a step of undo and redo, and a tapped one can be removed; a
+/// tapped clone or heal shows where it copies from, which a drag moves.
 ///
 /// It is a drill-down from the photo viewer, pushed over it. It pops with
 /// the path of the file that holds the edit, or null when nothing was saved.
@@ -98,10 +99,13 @@ class _PhotoRetouchPageState extends State<PhotoRetouchPage> {
                       shape: controller.shape,
                       onRegionDrawn: controller.addRegion,
                       onRegionTapped: controller.select,
-                      source: controller.source,
+                      source: controller.effect.picksSource
+                          ? controller.source
+                          : null,
                       brushSize: controller.brush.size,
                       pickingSource: controller.isPickingSource,
                       onSourcePicked: controller.setSource,
+                      onSourceMoved: controller.moveSelectedSource,
                     ),
                   ),
                   Flexible(

@@ -39,6 +39,8 @@ void main() {
     Offset? source,
     bool pickingSource = false,
     ValueChanged<Offset>? onSourcePicked,
+    int? selected,
+    ValueChanged<Offset>? onSourceMoved,
   }) => PhotoRetouchCanvas(
     image: image,
     error: error,
@@ -50,6 +52,8 @@ void main() {
     brushSize: 0.1,
     pickingSource: pickingSource,
     onSourcePicked: onSourcePicked,
+    selected: selected,
+    onSourceMoved: onSourceMoved,
   );
 
   testWidgets('shows a loader until the photo is decoded', (tester) async {
@@ -273,4 +277,98 @@ void main() {
     await tester.tapAt(rect.center + Offset(0, photoHeight * 0.2));
     expect(tapped, [0, null]);
   });
+
+  testBothViewports("a drag from a selected heal's source ring moves it", (
+    tester,
+    size,
+  ) async {
+    const heal = PhotoRetouchRegion(
+      effect: PhotoRetouchEffect.heal,
+      shape: PhotoRetouchShape.stroke,
+      points: [Offset(0.5, 0.5)],
+      brush: PhotoRetouchBrush(size: 0.1),
+      offset: Offset(0.2, 0),
+    );
+    final moved = <Offset>[];
+    final drawn = <List<Offset>>[];
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        regions: const [heal],
+        selected: 0,
+        shape: PhotoRetouchShape.stroke,
+        onDrawn: drawn.add,
+        onSourceMoved: moved.add,
+      ),
+      size: size,
+    );
+    final rect = tester.getRect(find.byKey(canvas));
+    final photoWidth = math.min(rect.width - 32, (rect.height - 32) * 1.5);
+    // The ring sits a fifth of the photo's width right of the heal.
+    final ring = rect.center + Offset(photoWidth * 0.2, 0);
+    final gesture = await tester.startGesture(ring);
+    for (var i = 0; i < 4; i++) {
+      await gesture.moveBy(Offset(0, photoWidth / 1.5 * 0.05));
+    }
+    await gesture.up();
+    await tester.pump();
+    expect(drawn, isEmpty, reason: 'moving the ring paints nothing');
+    expect(moved.single.dx, closeTo(0.2, 0.01));
+    expect(moved.single.dy, closeTo(0.2, 0.02));
+
+    // A drag away from the ring paints a stroke as before.
+    await tester.dragFrom(
+      rect.center - Offset(photoWidth * 0.2, 0),
+      const Offset(30, 10),
+    );
+    expect(drawn, hasLength(1));
+    expect(moved, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'changing selected mid-source-drag cancels moving and skips onSourceMoved',
+    (tester) async {
+      const heal = PhotoRetouchRegion(
+        effect: PhotoRetouchEffect.heal,
+        shape: PhotoRetouchShape.stroke,
+        points: [Offset(0.5, 0.5)],
+        brush: PhotoRetouchBrush(size: 0.1),
+        offset: Offset(0.2, 0),
+      );
+      final moved = <Offset>[];
+      await pumpAt(
+        tester,
+        build(
+          image: photo,
+          regions: const [heal],
+          selected: 0,
+          shape: PhotoRetouchShape.stroke,
+          onSourceMoved: moved.add,
+        ),
+      );
+      final rect = tester.getRect(find.byKey(canvas));
+      final photoWidth = math.min(rect.width - 32, (rect.height - 32) * 1.5);
+      final ring = rect.center + Offset(photoWidth * 0.2, 0);
+      final gesture = await tester.startGesture(ring);
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+
+      await pumpAt(
+        tester,
+        build(
+          image: photo,
+          regions: const [heal],
+          shape: PhotoRetouchShape.stroke,
+          onSourceMoved: moved.add,
+        ),
+      );
+      await gesture.moveBy(const Offset(0, 20));
+      await gesture.up();
+      await tester.pump();
+
+      expect(moved, isEmpty);
+    },
+  );
 }

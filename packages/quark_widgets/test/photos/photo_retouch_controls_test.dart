@@ -181,4 +181,40 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testBothViewports('heal shows the brush and no source button', (
+    tester,
+    size,
+  ) async {
+    final picked = <PhotoRetouchEffect>[];
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: PhotoRetouchControls(
+          effect: PhotoRetouchEffect.heal,
+          shape: PhotoRetouchShape.stroke,
+          strength: 0.5,
+          onEffectChanged: picked.add,
+          onShapeChanged: (_) {},
+          onStrengthChanged: (_) {},
+          brush: const PhotoRetouchBrush(),
+          onBrushChanged: (_) {},
+          onPickSource: () {},
+        ),
+      ),
+      size: size,
+    );
+    expect(
+      find.byKey(const ValueKey('photo_retouch_pick_source')),
+      findsNothing,
+    );
+    expect(find.byType(SegmentedButton<PhotoRetouchShape>), findsNothing);
+    for (final key in ['size', 'hardness', 'opacity']) {
+      expect(find.byKey(ValueKey('photo_retouch_brush_$key')), findsOneWidget);
+    }
+    expect(find.textContaining('heal it from a nearby patch'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('photo_retouch_effect_clone')));
+    expect(picked, [PhotoRetouchEffect.clone]);
+    expect(tester.takeException(), isNull);
+  });
 }

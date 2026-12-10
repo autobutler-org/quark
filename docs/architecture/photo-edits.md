@@ -8,7 +8,7 @@ serves it.
 
 This page describes what each editing tool calls when the person is done, the render pipeline a tool that renders on
 the Quark goes through, the tools built on it (light and color, #4204, perspective and lens correction, #4206, and
-blur, pixelate, red eye and the clone stamp, #4207, #4512 and #4513), and the viewer's **Revert to original** and **Download original**, which work on any photo
+blur, pixelate, red eye, the clone stamp and spot heal, #4207, #4512, #4513 and #4514), and the viewer's **Revert to original** and **Download original**, which work on any photo
 an edit was saved over.
 
 ## What is stored, and where
@@ -166,13 +166,14 @@ full render shrunk.
   page) is the decided source; it is #4510.
 - A JPEG's EXIF pixel dimensions are copied as they were, so after a crop they describe the photo before it.
 
-## Retouch: blur, pixelate, red eye and clone
+## Retouch: blur, pixelate, red eye, clone and heal
 
 `POST /photos/edit/retouch` (#4207) hides regions a person draws, to share a photo without a face or a house number,
 takes the red out of eyes lit by a flash inside circles a person draws around them (#4512), and paints pixels copied
-from one place over another with a round brush, the clone stamp (#4513). The viewer opens it from **More › Retouch**.
-The edit is a list of regions, each a rectangle, an ellipse or a freehand outline in fractions of the upright
-photo, with an effect and a strength, or a clone stroke, applied in order. `pkg/util/photoretouchutil` renders it and
+from one place over another with a round brush, the clone stamp (#4513), or heals a spot from a nearby patch
+(#4514). The viewer opens it from **More › Retouch**. The edit is a list of regions, each a rectangle, an ellipse or
+a freehand outline in fractions of the upright photo, with an effect and a strength, or a clone or heal stroke,
+applied in order. `pkg/util/photoretouchutil` renders it and
 `quark_widgets`' `PhotoRetouchRenderer` previews it with the same integer math, held to the same bytes by
 `pkg/util/photoretouchutil/testdata/vectors.json`.
 
@@ -194,6 +195,19 @@ photo, with an effect and a strength, or a clone stroke, applied in order. `pkg/
   product rounded on its own so Go (which may fuse a multiply and an add) and Dart agree. The source is the photo as
   the regions before the stroke left it, never the stroke itself, so a stroke over its own source does not smear. A
   pixel whose source is off the photo keeps its value.
+- **Heal** (`heal`) is a clone stroke whose copy is moved to the spot's colors. Its ring is the pixels farther than
+  the brush's radius from the path and nearer than the radius plus half of it (at least 2 pixels). The shift is the
+  mean red, green and blue of that ring less the mean of the same ring `offset` away, over the ring pixels with both
+  on the photo, as the regions before the heal left them, rounded; each copied pixel gets it added, kept from 0 to
+  255 (to its alpha in Go's premultiplied pixels), and blends in with the brush's feathered weight as a clone does.
+  The editor picks the `offset` when the stroke ends, by classic patch matching on the preview as the steps before
+  it leave it (`PhotoRetouchRenderer.findHealOffset`): the sum of squared differences between the spot's ring,
+  thinned to 512 pixels, and the ring at each candidate offset, on a grid at most 48 a side and a quarter of the brush
+  apart or closer, in a window twice the ring's size around the spot. A candidate's ring box has to clear the spot's
+  and lie on the photo. Ties go to the nearer offset, then to the first in rows from the top, so the search is
+  deterministic. The offset travels in the request, so the Quark never searches, and the preview and the save use
+  the same patch. A selected clone or heal draws a ring where it copies from; dragging the ring moves the source as
+  a step of its own. No AI, no learned model, no generative fill.
 - **The floor.** A region's blur standard deviation is at least 0.4% of the photo's long side and an eighth of the
   region's short side; a block is at least 0.8% of the long side and a sixth of the short side. A face or a line of
   text drawn around closely comes out as a smear or a few flat blocks, whatever its size. Strength raises that up to
@@ -203,11 +217,13 @@ photo, with an effect and a strength, or a clone stroke, applied in order. `pkg/
   A clone's source can be anywhere in the photo, so it is not a halo: the first band a stroke reaches renders the
   stroke's whole source area, with the regions before it applied, into a buffer of its own and keeps it for the
   bands after (up to 4M pixels across all strokes, past which each band renders only the part it needs). A stroke
-  touches only the bands under its brush.
+  touches only the bands under its brush. A heal's shift needs its whole ring, so before the first band renders,
+  each heal, in order, sums its ring and the ring offset away 256 rows at a time, each band rendered with the
+  regions before it on a buffer of its own; every band then adds the same shift.
 - **One decode at a time.** The save takes an IO semaphore decode slot, as light and color does, since it decodes the
   whole photo.
-- **Undo, redo and removal** live in the editor (`PhotoRetouchController`): each region drawn and each removal is a
-  step, and only the regions as they stand are sent on save.
+- **Undo, redo and removal** live in the editor (`PhotoRetouchController`): each region drawn, each removal and each
+  source moved is a step, and only the regions as they stand are sent on save.
 - **Redaction and the original.** Save keeps the unedited photo in `.quark-originals`, which anyone who can read the
   folder can download. The editor says so under the tools: share the photo as it shows, never **Download original**.
 

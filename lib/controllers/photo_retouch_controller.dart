@@ -26,6 +26,16 @@ typedef RenderRetouchFn =
 typedef PixelsToImageFn =
     Future<ui.Image> Function(Uint8List rgba, int width, int height);
 
+/// Finds where a heal along [points] with [brush] copies from, on [photo]
+/// as [before] leaves it, or null when no patch fits.
+typedef FindHealOffsetFn =
+    Future<ui.Offset?> Function(
+      PhotoPixels photo,
+      List<PhotoRetouchRegion> before,
+      List<ui.Offset> points,
+      PhotoRetouchBrush brush,
+    );
+
 typedef SavePhotoRetouchFn =
     Future<String> Function(
       String relPath,
@@ -50,15 +60,18 @@ class PhotoPixels {
   final int height;
 }
 
-/// State behind the retouch editor (#4207, #4512, #4513): the photo's
-/// preview, the regions drawn and clone strokes painted on it with their undo
-/// history, which one is selected, the settings for the next one, the place
-/// a clone copies from, and the save.
+/// State behind the retouch editor (#4207, #4512, #4513, #4514): the photo's
+/// preview, the regions drawn and clone and heal strokes painted on it with
+/// their undo history, which one is selected, the settings for the next one,
+/// the place a clone copies from, and the save.
 ///
-/// Every region or stroke added and every removal is a step in the history,
-/// so undo and redo walk them one at a time. A clone stroke copies from the
-/// picked source: its offset is the source less the stroke's first point, so
-/// every stroke starts copying at the source. The preview is the screen-sized upright
+/// Every region or stroke added, every removal and every source moved is a
+/// step in the history, so undo and redo walk them one at a time. A clone
+/// stroke copies from the picked source: its offset is the source less the
+/// stroke's first point, so every stroke starts copying at the source. A heal
+/// stroke finds its own, by patch matching on the preview as the steps
+/// before it leave it ([findHealOffset]); the offset it finds travels in the
+/// save, so the Quark never searches. The preview is the screen-sized upright
 /// one the viewer shows first; regions are in fractions of the photo, so
 /// the Quark finds them in the same place on the full photo, and it renders
 /// the save with the same math the preview is drawn with
@@ -71,6 +84,7 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
     this.decode = decodePhotoPixels,
     this.render = renderRetouchInBackground,
     this.toImage = pixelsToImage,
+    this.findHealOffset = findHealOffsetInBackground,
     this.saveRetouch = FilesService.savePhotoRetouch,
   });
 
@@ -84,6 +98,7 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
   final DecodePhotoPixelsFn decode;
   final RenderRetouchFn render;
   final PixelsToImageFn toImage;
+  final FindHealOffsetFn findHealOffset;
   final SavePhotoRetouchFn saveRetouch;
 
   /// The extensions of the formats the Quark can decode to edit
@@ -120,6 +135,7 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
   bool _pickingSource = false;
   bool _isSaving = false;
   int _renders = 0;
+  int _historyGeneration = 0;
 
   /// The preview as retouched, null until the photo loads.
   ui.Image? get preview => _rendered ?? _photo?.image;
@@ -154,7 +170,7 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
   /// Whether the next tap on the photo picks the [source]: when clone is the
   /// effect and there is none yet, or after [pickSource].
   bool get isPickingSource =>
-      _effect.hasBrush && (_pickingSource || _source == null);
+      _effect.picksSource && (_pickingSource || _source == null);
 
   /// Whether a save is running.
   bool get isSaving => _isSaving;
@@ -202,10 +218,15 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
 
   /// Adds a region of the current effect, shape and strength, outlined by
   /// [points] in fractions of the photo, or for clone a stroke along them
-  /// with the current brush, copying from the [source]. A stroke with no
-  /// source picked adds nothing.
+  /// with the current brush, copying from the [source]. A clone stroke with
+  /// no source picked adds nothing. A heal stroke is added once
+  /// [findHealOffset] finds its patch, and not at all when none fits.
   void addRegion(List<ui.Offset> points) {
     if (regions.length >= PhotoRetouchRegion.maxRegions) return;
+    if (_effect == PhotoRetouchEffect.heal) {
+      unawaited(_addHeal(points));
+      return;
+    }
     final source = _source;
     final clone = _effect.hasBrush;
     if (clone && source == null) return;
@@ -220,6 +241,39 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
         offset: clone ? source! - points.first : null,
       ),
     ]);
+  }
+
+  Future<void> _addHeal(List<ui.Offset> points) async {
+    final photo = _photo;
+    if (photo == null) return;
+    final brush = _brush;
+    final gen = _historyGeneration;
+    final offset = await findHealOffset(photo, regions, points, brush);
+    if (isDisposed ||
+        gen != _historyGeneration ||
+        offset == null ||
+        regions.length >= PhotoRetouchRegion.maxRegions) {
+      return;
+    }
+    _push([
+      ...regions,
+      PhotoRetouchRegion(
+        effect: PhotoRetouchEffect.heal,
+        shape: PhotoRetouchShape.stroke,
+        points: points,
+        brush: brush,
+        offset: offset,
+      ),
+    ]);
+  }
+
+  /// Moves where the selected clone or heal stroke copies from to
+  /// [offset], in fractions of the photo, as a step of its own. The stroke
+  /// stays selected.
+  void moveSelectedSource(ui.Offset offset) {
+    final index = _selected;
+    if (index == null || regions[index].offset == null) return;
+    _push([...regions]..[index] = regions[index].withOffset(offset), index);
   }
 
   /// Makes the next tap on the photo pick the place a clone copies from.
@@ -287,16 +341,18 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
-  void _push(List<PhotoRetouchRegion> next) {
+  /// Makes [next] a step, with the region at [select] selected after it.
+  void _push(List<PhotoRetouchRegion> next, [int? select]) {
     _history
       ..removeRange(_step + 1, _history.length)
       ..add(List.unmodifiable(next));
     _step++;
-    _changed();
+    _changed(select);
   }
 
-  void _changed() {
-    _selected = null;
+  void _changed([int? select]) {
+    _historyGeneration++;
+    _selected = select;
     notifyListeners();
     unawaited(_render());
   }
@@ -380,6 +436,40 @@ Future<Uint8List> renderRetouchInBackground(
 
 Uint8List _renderJob((Uint8List, int, int, List<PhotoRetouchRegion>) job) =>
     PhotoRetouchRenderer.render(job.$1, job.$2, job.$3, job.$4);
+
+/// Renders [before] on [photo]'s pixels and finds a heal's patch on them,
+/// off the UI thread where the platform has one.
+Future<ui.Offset?> findHealOffsetInBackground(
+  PhotoPixels photo,
+  List<PhotoRetouchRegion> before,
+  List<ui.Offset> points,
+  PhotoRetouchBrush brush,
+) => compute(_findHealJob, (
+  photo.rgba,
+  photo.width,
+  photo.height,
+  before,
+  points,
+  brush,
+));
+
+ui.Offset? _findHealJob(
+  (
+    Uint8List,
+    int,
+    int,
+    List<PhotoRetouchRegion>,
+    List<ui.Offset>,
+    PhotoRetouchBrush,
+  )
+  job,
+) {
+  final (rgba, w, h, before, points, brush) = job;
+  final pixels = before.isEmpty
+      ? rgba
+      : PhotoRetouchRenderer.render(rgba, w, h, before);
+  return PhotoRetouchRenderer.findHealOffset(pixels, w, h, points, brush);
+}
 
 /// Turns straight RGBA [rgba] into an image.
 Future<ui.Image> pixelsToImage(Uint8List rgba, int width, int height) {

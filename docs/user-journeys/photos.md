@@ -1653,6 +1653,49 @@ a blemish, a stray wire) next to plain background. The person can change the fol
 
 ---
 
+### JN-PH-066: Heal a spot from a nearby patch
+
+**Preconditions:** JN-PH-001, with a JPEG or PNG photo on the Quark that has a small spot (a speck of dust on the
+sky, a pimple on a cheek) on a smooth area whose brightness changes across the photo. The person can change the
+folder it is in.
+
+**Steps:**
+
+1. Open the photo in the viewer.
+2. Open **More** and choose **Retouch**.
+3. Pick **Heal**.
+4. Drag **Size** until the brush is a little wider than the spot.
+5. Brush over the spot with one short drag.
+6. Tap the heal, then drag the ring that appears to another patch of the smooth area.
+7. Tap **Undo**, then **Redo**.
+8. Tap the heal, then **Remove**, then **Undo**.
+9. Tap **Save**.
+
+**Expected result:**
+
+- With **Heal** picked, the shapes, the **Strength** slider and **Pick source** are gone; the **Size**, **Hardness**
+  and **Opacity** sliders show, and the hint says to brush over a spot.
+- When the drag ends, the spot is gone: it is painted over from a patch nearby whose surroundings look most like the
+  spot's, with its colors shifted to match the area around the spot, so no lighter or darker patch shows. The edge
+  blends into what was there, and nothing outside the brush changes.
+- Tapping the heal draws its path in the theme color and a ring where its patch comes from, joined to the path.
+  Dragging the ring takes the patch from there instead, as a step of its own, and the heal stays picked.
+- Each heal and each move of its ring is one step: Undo takes back the last and Redo puts it back. **Remove** takes
+  the picked heal out.
+- After **Save** the viewer shows the photo healed exactly as the editor showed it, and **More › Revert to original**
+  puts back the photo exactly as it was.
+
+**Notes:**
+
+- The patch is found by comparing the ring of pixels around the spot with rings nearby; nothing is detected,
+  generated or sent anywhere. Brushing again over the same spot finds the same patch.
+- A spot so large that no patch of its size fits beside it on the photo adds nothing.
+- **Save as copy**, the formats that can be saved over, and what the saved JPEG keeps are as in JN-PH-049. Heals,
+  clone strokes, red eye circles and blur or pixelate areas can be made in the same session, and each works on what
+  the ones before it left.
+
+---
+
 ### JN-PH-054: Straighten a photo's perspective and lens
 
 **Preconditions:** JN-PH-001, with a JPEG or PNG photo of a building taken looking up, so its sides lean in toward

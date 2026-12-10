@@ -4,9 +4,12 @@
 // is shared, and it takes the red out of eyes lit by a flash inside an
 // ellipse drawn around each (#4512), and it paints pixels copied from
 // another place in the photo over a blemish with a round brush, the clone
-// stamp (#4513). It is classic image processing only, a Gaussian blur made of
-// three box blurs, block averages, a per-pixel red threshold and a feathered
-// copy, with no detection of any kind. The blur and the blocks
+// stamp (#4513), and it heals a spot from a nearby patch, a clone whose copy
+// is shifted to the colors around the spot (#4514). It is classic image
+// processing only, a Gaussian blur made of three box blurs, block averages, a
+// per-pixel red threshold, a feathered copy and a mean shift, with no
+// detection of any kind; the editor picks a heal's patch by sum of squared
+// differences and sends the offset it found. The blur and the blocks
 // have a floor, set from the photo's size and the region's, so what they hide
 // cannot be read back from the saved file.
 //
@@ -49,6 +52,12 @@ const (
 	// EffectClone paints pixels copied from Offset away along a stroke, with
 	// a round Brush. It takes a stroke and ignores the strength.
 	EffectClone Effect = "clone"
+	// EffectHeal paints a spot over like EffectClone, and shifts what it
+	// copies by the difference between the mean color of the ring around the
+	// stroke and that of the ring around its source, so the patch takes on
+	// the spot's surroundings. It takes a stroke, a Brush and an Offset, and
+	// ignores the strength.
+	EffectHeal Effect = "heal"
 )
 
 // Shape is how a region's points outline it.
@@ -64,7 +73,7 @@ const (
 	// order. Where it crosses itself, the even-odd rule decides.
 	ShapeFreehand Shape = "freehand"
 	// ShapeStroke is the open path through the region's points, in order,
-	// painted with the region's brush. Only a clone takes it.
+	// painted with the region's brush. Only a clone and a heal take it.
 	ShapeStroke Shape = "stroke"
 )
 
@@ -92,11 +101,12 @@ type Region struct {
 	// Strength runs from 0, the floor that keeps what is hidden unreadable,
 	// to 1, four times as strong.
 	Strength float64 `json:"strength"`
-	// Brush paints a stroke. Only a clone has one.
+	// Brush paints a stroke. Only a clone and a heal have one.
 	Brush *Brush `json:"brush,omitempty"`
-	// Offset is, for a clone, where its pixels come from relative to where
-	// they land, as fractions of the upright width and height: a pixel at p
-	// copies the one at p + Offset. Only a clone has one.
+	// Offset is, for a clone or a heal, where its pixels come from relative
+	// to where they land, as fractions of the upright width and height: a
+	// pixel at p copies the one at p + Offset. Only a clone and a heal have
+	// one. The editor finds a heal's; the Quark never searches.
 	Offset *Point `json:"offset,omitempty"`
 }
 
@@ -119,7 +129,8 @@ type Brush struct {
 const MaxBrushSize = 0.25
 
 // Retouch is one retouch edit: its regions, applied in order, so a later one
-// works on what the earlier ones left, and a clone copies from it too.
+// works on what the earlier ones left, and a clone or a heal copies from it
+// too.
 type Retouch struct {
 	Regions []Region `json:"regions"`
 }

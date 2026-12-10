@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/quark_loader.dart';
@@ -20,7 +21,10 @@ import 'photo_retouch_canvas/photo_retouch_painter.dart';
 /// While [pickingSource], a tap instead tells [onSourcePicked] where on the
 /// photo a clone copies from, and a drag draws nothing. The [source] is
 /// marked with a ring the brush's size, which follows the brush while a
-/// stroke is painted. The regions, which one is selected and the photo as
+/// stroke is painted. A selected clone or heal stroke (#4514) shows a ring
+/// where it copies from; a drag that starts on that ring moves it, and
+/// [onSourceMoved] hears the stroke's new offset when the drag ends. The
+/// regions, which one is selected and the photo as
 /// retouched are the caller's: [image] is drawn as given, and [regions] are
 /// only outlined on it.
 ///
@@ -53,6 +57,7 @@ class PhotoRetouchCanvas extends StatefulWidget {
     this.brushSize = PhotoRetouchBrush.defaultSize,
     this.pickingSource = false,
     this.onSourcePicked,
+    this.onSourceMoved,
     super.key,
   });
 
@@ -62,6 +67,10 @@ class PhotoRetouchCanvas extends StatefulWidget {
   /// The least a drawn rectangle or ellipse spans on screen, each way, to
   /// count as a region rather than a slip.
   static const minDrawn = 6.0;
+
+  /// The least radius on screen a selected stroke's source ring answers a
+  /// drag within, so a small brush's ring can still be grabbed.
+  static const minGrab = 16.0;
 
   /// The photo as retouched, decoded, or null while it loads.
   final ui.Image? image;
@@ -99,12 +108,39 @@ class PhotoRetouchCanvas extends StatefulWidget {
   /// [pickingSource].
   final ValueChanged<Offset>? onSourcePicked;
 
+  /// Called with the selected stroke's new offset, in fractions of the
+  /// photo, when its source ring is dragged somewhere else. Null leaves the
+  /// ring where it is.
+  final ValueChanged<Offset>? onSourceMoved;
+
   @override
   State<PhotoRetouchCanvas> createState() => _PhotoRetouchCanvasState();
 }
 
 class _PhotoRetouchCanvasState extends State<PhotoRetouchCanvas> {
   List<Offset> _drawing = const [];
+
+  /// While the selected stroke's source ring is dragged: its offset as the
+  /// drag has it, and where the drag started, in fractions of the photo.
+  Offset? _moving;
+  Offset _grabbed = Offset.zero;
+
+  @override
+  void didUpdateWidget(covariant PhotoRetouchCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected != oldWidget.selected ||
+        widget.regions != oldWidget.regions) {
+      _moving = null;
+    }
+  }
+
+  /// The selected region, when it is a stroke with a source to move.
+  PhotoRetouchRegion? get _selectedStroke {
+    final i = widget.selected;
+    if (i == null || i >= widget.regions.length) return null;
+    final region = widget.regions[i];
+    return region.offset == null || region.brush == null ? null : region;
+  }
 
   Offset _fraction(Offset local, Rect rect) => Offset(
     ((local.dx - rect.left) / rect.width).clamp(0.0, 1.0),
@@ -117,10 +153,44 @@ class _PhotoRetouchCanvasState extends State<PhotoRetouchCanvas> {
 
   void _start(Offset local, Rect rect) {
     if (widget.pickingSource) return;
+    final stroke = _selectedStroke;
+    if (stroke != null && widget.onSourceMoved != null) {
+      final at =
+          rect.topLeft +
+          Offset(
+            stroke.source!.dx * rect.width,
+            stroke.source!.dy * rect.height,
+          );
+      final grab = math.max(
+        stroke.brush!.size * math.max(rect.width, rect.height) / 2,
+        PhotoRetouchCanvas.minGrab,
+      );
+      if ((local - at).distance <= grab) {
+        setState(() {
+          _moving = stroke.offset;
+          _grabbed = _fraction(local, rect);
+        });
+        return;
+      }
+    }
     setState(() => _drawing = [_fraction(local, rect)]);
   }
 
   void _move(Offset local, Rect rect) {
+    final stroke = _selectedStroke;
+    if (_moving != null && stroke != null) {
+      // The source stays on the photo, so the offset stays one the Quark
+      // takes.
+      final first = stroke.points.first;
+      final to = stroke.source! + (_fraction(local, rect) - _grabbed);
+      setState(
+        () => _moving = Offset(
+          to.dx.clamp(0.0, 1.0) - first.dx,
+          to.dy.clamp(0.0, 1.0) - first.dy,
+        ),
+      );
+      return;
+    }
     if (_drawing.isEmpty) return;
     final p = _fraction(local, rect);
     setState(() {
@@ -140,6 +210,12 @@ class _PhotoRetouchCanvasState extends State<PhotoRetouchCanvas> {
   }
 
   void _end(Rect rect) {
+    final moved = _moving;
+    if (moved != null) {
+      setState(() => _moving = null);
+      if (moved != _selectedStroke?.offset) widget.onSourceMoved?.call(moved);
+      return;
+    }
     final points = _drawing;
     setState(() => _drawing = const []);
     if (points.isEmpty) return;
@@ -224,6 +300,7 @@ class _PhotoRetouchCanvasState extends State<PhotoRetouchCanvas> {
       );
     }
     final imageSize = Size(image.width.toDouble(), image.height.toDouble());
+    final stroke = _selectedStroke;
     return LayoutBuilder(
       key: const ValueKey('photo_retouch_canvas'),
       builder: (context, constraints) {
@@ -239,11 +316,17 @@ class _PhotoRetouchCanvasState extends State<PhotoRetouchCanvas> {
         );
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
+          // A drag starts where the finger went down, so a grab of a source
+          // ring lands on the ring and a shape starts where it was aimed.
+          dragStartBehavior: DragStartBehavior.down,
           onTapUp: (d) => _tap(d.localPosition, rect),
           onPanStart: (d) => _start(d.localPosition, rect),
           onPanUpdate: (d) => _move(d.localPosition, rect),
           onPanEnd: (_) => _end(rect),
-          onPanCancel: () => setState(() => _drawing = const []),
+          onPanCancel: () => setState(() {
+            _drawing = const [];
+            _moving = null;
+          }),
           child: CustomPaint(
             size: Size(constraints.maxWidth, constraints.maxHeight),
             painter: PhotoRetouchPainter(
@@ -255,6 +338,10 @@ class _PhotoRetouchCanvasState extends State<PhotoRetouchCanvas> {
               drawingShape: widget.shape,
               source: widget.source,
               brushSize: widget.brushSize,
+              selectedSource: stroke == null
+                  ? null
+                  : stroke.points.first + (_moving ?? stroke.offset!),
+              selectedBrushSize: stroke?.brush?.size ?? 0,
               lineColor: tokens.primary,
             ),
           ),

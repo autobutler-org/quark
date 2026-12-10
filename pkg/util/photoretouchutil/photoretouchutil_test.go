@@ -81,6 +81,140 @@ func cloneStroke(brush Brush, offX, offY float64, points ...Point) Region {
 	return Region{Effect: EffectClone, Shape: ShapeStroke, Points: points, Brush: &brush, Offset: &Point{offX, offY}}
 }
 
+func healStroke(brush Brush, offX, offY float64, points ...Point) Region {
+	r := cloneStroke(brush, offX, offY, points...)
+	r.Effect = EffectHeal
+	return r
+}
+
+// background is a smooth photo, a gradient each way, standing in for skin
+// or sky: a heal's patch from elsewhere on it is brighter or darker than the
+// spot's surroundings by a fixed amount.
+func background(w, h int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetRGBA(x, y, color.RGBA{R: uint8(60 + x/2), G: uint8(100 + y/3), B: uint8(140 + (x+y)/4), A: 255})
+		}
+	}
+	return img
+}
+
+// TestHealBlendsASpotIntoTheBackground plants a dark spot of radius 6 on a
+// gradient and heals it from a patch 30 pixels right and 10 down, which is
+// brighter. Every pixel under the brush lands within 2 levels of the clean
+// background, the tolerance of the gradient's own rounding, where a clone
+// from the same patch would be 15 levels off, and nothing outside the
+// brush's footprint changes.
+func TestHealBlendsASpotIntoTheBackground(t *testing.T) {
+	const w, h = 160, 120
+	clean := background(w, h)
+	spotted := background(w, h)
+	const cx, cy = 60, 50
+	for y := range h {
+		for x := range w {
+			if dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy; dx*dx+dy*dy < 36 {
+				spotted.SetRGBA(x, y, color.RGBA{R: 20, G: 15, B: 10, A: 255})
+			}
+		}
+	}
+	// A radius of 12 pixels, at full weight to 7.2: past the spot's edge.
+	brush := Brush{Size: 24.0 / w, Hardness: 0.6, Opacity: 1}
+	at := Point{cx / float64(w), cy / float64(h)}
+	healed := render(t, spotted, Retouch{Regions: []Region{healStroke(brush, 30.0/w, 10.0/h, at)}})
+	cloned := render(t, spotted, Retouch{Regions: []Region{cloneStroke(brush, 30.0/w, 10.0/h, at)}})
+
+	worstClone := 0
+	for y := range h {
+		for x := range w {
+			dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy
+			got, want := healed.RGBAAt(x, y), clean.RGBAAt(x, y)
+			if dx*dx+dy*dy >= 144 {
+				if got != spotted.RGBAAt(x, y) {
+					t.Fatalf("pixel (%d, %d) outside the brush = %v, want it unchanged", x, y, got)
+				}
+				continue
+			}
+			c := cloned.RGBAAt(x, y)
+			for ch, pair := range [][3]uint8{{got.R, want.R, c.R}, {got.G, want.G, c.G}, {got.B, want.B, c.B}} {
+				if d := int(pair[0]) - int(pair[1]); d < -2 || d > 2 {
+					t.Fatalf("pixel (%d, %d) channel %d = %d, want %d within 2", x, y, ch, pair[0], pair[1])
+				}
+				if dx*dx+dy*dy < 36 {
+					worstClone = max(worstClone, int(pair[2])-int(pair[1]), int(pair[1])-int(pair[2]))
+				}
+			}
+		}
+	}
+	if worstClone < 10 {
+		t.Fatalf("a clone from the same patch is at most %d levels off; the test needs a patch that differs", worstClone)
+	}
+}
+
+// TestHealBandsMatchOneWholeRender checks the tiling with heals: one heals
+// next to a blur, so its ring is read through the blur, and one heals over a
+// clone. Band by band equals one whole render, with the ring read a few rows
+// at a time and whole, and with clone sources kept and not.
+func TestHealBandsMatchOneWholeRender(t *testing.T) {
+	const w, h = 160, 220
+	src := pattern(w, h)
+	r := Retouch{Regions: []Region{
+		rect(EffectBlur, 0.05, 0.3, 0.5, 0.6, 0.5),
+		healStroke(Brush{Size: 0.12, Hardness: 0.3, Opacity: 1}, 0.3, -0.2, Point{0.2, 0.62}, Point{0.4, 0.75}),
+		cloneStroke(Brush{Size: 0.1, Hardness: 0.7, Opacity: 1}, 0.05, 0.02, Point{0.6, 0.4}, Point{0.8, 0.5}),
+		healStroke(Brush{Size: 0.08, Hardness: 0.5, Opacity: 0.8}, -0.4, 0.1, Point{0.7, 0.45}, Point{0.75, 0.48}),
+	}}
+	photo := decodeForTest(t, src)
+	whole := image.NewRGBA(image.Rect(0, 0, w, h))
+	prepare(context.Background(), photo, r).Renderer.Render(whole)
+	if bytes.Equal(whole.Pix, src.Pix) {
+		t.Fatal("the edit changed nothing")
+	}
+
+	origKeep, origRows := maxSourcePixels, healStatRows
+	t.Cleanup(func() { maxSourcePixels, healStatRows = origKeep, origRows })
+	for _, rows := range []int{origRows, 3} {
+		for _, keep := range []int64{origKeep, 0} {
+			maxSourcePixels, healStatRows = keep, rows
+			for _, band := range []image.Rectangle{image.Rect(0, 0, w, 7), image.Rect(0, 0, 9, h)} {
+				out := prepare(context.Background(), photo, r)
+				got := image.NewRGBA(whole.Rect)
+				for off := 0; ; off++ {
+					r := band.Add(image.Pt(band.Dx()*off*boolInt(band.Dx() < w), band.Dy()*off*boolInt(band.Dy() < h))).Intersect(whole.Rect)
+					if r.Empty() {
+						break
+					}
+					out.Renderer.Render(got.SubImage(r).(*image.RGBA))
+				}
+				if !bytes.Equal(got.Pix, whole.Pix) {
+					t.Fatalf("bands of %v, ring rows %d, keeping %d source pixels, differ from the whole render", band.Size(), rows, keep)
+				}
+			}
+		}
+	}
+}
+
+// TestHealCanceledWhilePrimingWritesNothing cancels before the ring is read:
+// the band is left as it was, and a later render with a live context primes
+// and heals.
+func TestHealCanceledWhilePrimingWritesNothing(t *testing.T) {
+	const w, h = 64, 48
+	src := pattern(w, h)
+	photo := decodeForTest(t, src)
+	r := Retouch{Regions: []Region{healStroke(Brush{Size: 0.2, Hardness: 0.5, Opacity: 1}, 0.4, 0, Point{0.3, 0.5})}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	dst := image.NewRGBA(src.Rect)
+	prepare(ctx, photo, r).Renderer.Render(dst)
+	if !bytes.Equal(dst.Pix, make([]byte, len(dst.Pix))) {
+		t.Fatal("a canceled render wrote pixels")
+	}
+	prepare(context.Background(), photo, r).Renderer.Render(dst)
+	if bytes.Equal(dst.Pix, src.Pix) {
+		t.Fatal("the heal changed nothing")
+	}
+}
+
 // TestCloneCopiesUnderTheBrushOnly paints a feathered clone stroke on the
 // shared pattern and checks every pixel against the copy worked out in
 // floating point, from the distance to the stroke: within one level under
@@ -222,7 +356,7 @@ func TestRedEyeOnlyTouchesRedPixelsInside(t *testing.T) {
 	pupil(150, 60)
 	region := redEyeAt(0.1, 0.2, 0.4, 0.8)
 	got := render(t, src, Retouch{Regions: []Region{region}})
-	o, _ := newOp(region, w, h, nil)
+	o, _ := newOp(region, w, h, nil, 0)
 	fixed, kept := 0, 0
 	for y := range h {
 		for x := range w {
@@ -298,7 +432,7 @@ func TestEffectsChangeNothingOutsideTheirShape(t *testing.T) {
 			region.Effect = effect
 			t.Run(string(effect)+"/"+string(region.Shape), func(t *testing.T) {
 				got := render(t, src, Retouch{Regions: []Region{region}})
-				o, _ := newOp(region, w, h, nil)
+				o, _ := newOp(region, w, h, nil, 0)
 				changed := 0
 				for y := range h {
 					for x := range w {
@@ -452,13 +586,17 @@ func TestValidate(t *testing.T) {
 		"far offset":   {Regions: []Region{cloneStroke(Brush{Size: 0.1}, 1.5, 0.1, ok.Points...)}},
 		"blur brush":   {Regions: []Region{{Effect: EffectBlur, Shape: ShapeRectangle, Points: ok.Points, Brush: &Brush{Size: 0.1}}}},
 		"no stroke":    {Regions: []Region{cloneStroke(Brush{Size: 0.1}, 0.1, 0.1)}},
+		"heal ellipse": {Regions: []Region{{Effect: EffectHeal, Shape: ShapeEllipse, Points: ok.Points, Brush: &Brush{Size: 0.1}, Offset: &Point{}}}},
+		"heal brush":   {Regions: []Region{{Effect: EffectHeal, Shape: ShapeStroke, Points: ok.Points, Offset: &Point{}}}},
+		"heal offset":  {Regions: []Region{healStroke(Brush{Size: 0.1}, 0.1, -1.5, ok.Points...)}},
 	} {
 		if err := r.Validate(); !errors.Is(err, ErrInvalidRetouch) {
 			t.Errorf("%s: Validate = %v, want ErrInvalidRetouch", name, err)
 		}
 	}
 	dab := cloneStroke(Brush{Size: 0.1, Hardness: 0.5, Opacity: 1}, -0.2, 0.3, Point{0.5, 0.5})
-	if err := (Retouch{Regions: []Region{ok, dab}}).Validate(); err != nil {
+	heal := healStroke(Brush{Size: 0.05, Hardness: 0.5, Opacity: 1}, 0.1, 0, Point{0.5, 0.5}, Point{0.52, 0.5})
+	if err := (Retouch{Regions: []Region{ok, dab, heal}}).Validate(); err != nil {
 		t.Errorf("Validate = %v", err)
 	}
 }
@@ -501,6 +639,16 @@ func vectorCases() []vectorCase {
 		}}},
 		{Name: "clone over its own path", Retouch: Retouch{Regions: []Region{
 			cloneStroke(Brush{Size: 0.15, Hardness: 0.5, Opacity: 1}, 0.04, 0.03, Point{0.2, 0.2}, Point{0.8, 0.3}, Point{0.5, 0.9}),
+		}}},
+		{Name: "heal feathered dab", Retouch: Retouch{Regions: []Region{
+			healStroke(Brush{Size: 0.2, Hardness: 0.4, Opacity: 1}, 0.35, 0.2, Point{0.3, 0.4}),
+		}}},
+		{Name: "heal stroke beside a blur", Retouch: Retouch{Regions: []Region{
+			rect(EffectBlur, 0, 0, 0.5, 0.45, 0.2),
+			healStroke(Brush{Size: 0.15, Hardness: 0.6, Opacity: 0.9}, 0.4, 0.1, Point{0.2, 0.55}, Point{0.4, 0.6}, Point{0.3, 0.7}),
+		}}},
+		{Name: "heal off the edge", Retouch: Retouch{Regions: []Region{
+			healStroke(Brush{Size: 0.25, Hardness: 0, Opacity: 0.7}, -0.3, -0.1, Point{0.5, 0.1}, Point{0.9, 0.05}),
 		}}},
 	}
 }
@@ -887,8 +1035,119 @@ func TestCloneAbortsDuringSegmentMaskOnCancel(t *testing.T) {
 	}
 	s := newStroke([]float64{32, 32}, []float64{0, 128}, &Brush{Size: 0.5, Hardness: 1, Opacity: 1}, w)
 	ctx := &cancelAfterContext{Context: context.Background(), limit: 2}
-	clone(ctx, buf, image.Rect(0, 0, 64, 128), src, nil, image.Rect(0, 0, w, h), image.Pt(64, 0), s)
+	clone(ctx, buf, image.Rect(0, 0, 64, 128), src, nil, image.Rect(0, 0, w, h), image.Pt(64, 0), s, [3]int{})
 	if !bytes.Equal(buf.Pix, before) {
 		t.Fatal("clone did not abort during segment mask loop when context canceled")
+	}
+}
+
+func TestHealChainedClonesOverBlurMatchesSequentialAndBands(t *testing.T) {
+	const w, h = 200, 100
+	src := pattern(w, h)
+	// High-contrast patch inside (0,0)-(40,40): white frame around a black
+	// center (8,8)-(32,32), so blurring (0,0)-(40,40) significantly raises
+	// the brightness of (8,8)-(32,32) and therefore Op 1, Op 2, and Op 3's
+	// heal shift.
+	for y := range 40 {
+		for x := range 40 {
+			if x >= 8 && x < 32 && y >= 8 && y < 32 {
+				src.SetRGBA(x, y, color.RGBA{A: 255})
+			} else {
+				src.SetRGBA(x, y, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+			}
+		}
+	}
+	r := Retouch{Regions: []Region{
+		// Op 0: blur at (0,0)-(40,40)
+		rect(EffectBlur, 0, 0, 40.0/w, 40.0/h, 1),
+		// Op 1: clone at (68,8)-(92,32) copying from (8,8)-(32,32)
+		cloneStroke(Brush{Size: 24.0 / w, Hardness: 1, Opacity: 1}, -60.0/w, 0, Point{80.0 / w, 20.0 / h}),
+		// Op 2: clone at (128,8)-(152,32) copying from (68,8)-(92,32)
+		cloneStroke(Brush{Size: 24.0 / w, Hardness: 1, Opacity: 1}, -60.0/w, 0, Point{140.0 / w, 20.0 / h}),
+		// Op 3: heal at (132,12)-(148,28) whose ring (128,8)-(152,32) overlaps Op 2
+		healStroke(Brush{Size: 16.0 / w, Hardness: 1, Opacity: 1}, 0, 40.0/h, Point{140.0 / w, 20.0 / h}),
+	}}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("Validate = %v", err)
+	}
+
+	// Sequential forward reference render: one op at a time so each op sees
+	// the exact output of all preceding ops without recursion.
+	ref := src
+	for _, region := range r.Regions {
+		p := decodeForTest(t, ref)
+		next := image.NewRGBA(src.Rect)
+		prepare(context.Background(), p, Retouch{Regions: []Region{region}}).Renderer.Render(next)
+		ref = next
+	}
+
+	photo := decodeForTest(t, src)
+	whole := image.NewRGBA(src.Rect)
+	prepare(context.Background(), photo, r).Renderer.Render(whole)
+	if !bytes.Equal(whole.Pix, ref.Pix) {
+		t.Fatal("whole render differs from sequential reference (heal shift did not see blurred Op 2)")
+	}
+
+	for _, band := range []image.Rectangle{image.Rect(0, 0, w, 7), image.Rect(0, 0, 9, h)} {
+		out := prepare(context.Background(), photo, r)
+		got := image.NewRGBA(whole.Rect)
+		for off := 0; ; off++ {
+			sub := band.Add(image.Pt(band.Dx()*off*boolInt(band.Dx() < w), band.Dy()*off*boolInt(band.Dy() < h))).Intersect(whole.Rect)
+			if sub.Empty() {
+				break
+			}
+			out.Renderer.Render(got.SubImage(sub).(*image.RGBA))
+		}
+		if !bytes.Equal(got.Pix, whole.Pix) {
+			t.Fatalf("bands of %v differ from whole render", band.Size())
+		}
+	}
+
+	// A depth-truncated rt.source call must not poison rt.sources[k].
+	out := prepare(context.Background(), photo, r)
+	rt := out.Renderer.(*retoucher)
+	if _, _, ok := rt.source(2, rt.ops[2].sourceArea); !ok {
+		t.Fatal("rt.source returned !ok")
+	}
+	if rt.sources[2] != nil {
+		t.Fatal("depth-truncated rt.source cached degraded buffer into rt.sources[2]")
+	}
+}
+
+func TestHealAbortsDuringRingMaskOnCancel(t *testing.T) {
+	const w, h = 128, 128
+	const numPoints = 256
+	xs, ys := make([]float64, numPoints), make([]float64, numPoints)
+	points := make([]Point, numPoints)
+	for i := range numPoints {
+		x := 16.0 + float64(i%32)*2
+		y := 16.0 + float64(i/32)*12
+		xs[i], ys[i] = x, y
+		points[i] = Point{X: x / w, Y: y / h}
+	}
+	s := newStroke(xs, ys, &Brush{Size: 0.1, Hardness: 0.5, Opacity: 1}, w)
+	inner, outer := s.ring()
+	band := image.Rect(0, 0, w, h)
+
+	ctx := &cancelAfterContext{Context: context.Background(), limit: 2}
+	if _, ok := ringMask(ctx, band, inner, outer, nil); ok {
+		t.Fatal("ringMask returned ok = true after context canceled")
+	}
+	if ctx.calls != 3 {
+		t.Fatalf("ringMask checked context %d times, want 3 (aborted promptly)", ctx.calls)
+	}
+
+	// End-to-end through Render on a multi-segment heal: canceling during
+	// ringMask aborts healShift and writes nothing into dst.
+	src := pattern(w, h)
+	photo := decodeForTest(t, src)
+	r := Retouch{Regions: []Region{
+		healStroke(Brush{Size: 0.1, Hardness: 0.5, Opacity: 1}, 0.25, 0, points...),
+	}}
+	renderCtx := &cancelAfterContext{Context: context.Background(), limit: 5}
+	dst := image.NewRGBA(src.Rect)
+	prepare(renderCtx, photo, r).Renderer.Render(dst)
+	if !bytes.Equal(dst.Pix, make([]byte, len(dst.Pix))) {
+		t.Fatal("Render wrote pixels after canceling during heal ringMask")
 	}
 }

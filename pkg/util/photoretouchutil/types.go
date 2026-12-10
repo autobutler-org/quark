@@ -36,6 +36,25 @@ const (
 	redEyeRatioDen = 2
 )
 
+// A heal matches its patch's color to the ring of pixels just outside its
+// brush: those farther than the brush's radius from the stroke's path and
+// nearer than the radius plus healRingShare of it, and at least healRingMin
+// pixels. The quark_widgets PhotoRetouchRenderer uses the same numbers.
+const (
+	healRingMin   = 2
+	healRingShare = 0.5
+	// ringMark and ringCovered are the non-zero states in ringMask's single
+	// reusable byte buffer (0 = unset, ringMark = in ring, ringCovered =
+	// covered by the brush).
+	ringMark    byte = 1
+	ringCovered byte = 2
+)
+
+// healStatRows bounds the rows of the ring a heal reads at a time to work out
+// its color shift, so a long stroke over a large photo is summed band by band.
+// A var so a test can make the bands small.
+var healStatRows = 256
+
 // blurPasses is how many box blurs make up the Gaussian blur.
 const blurPasses = 3
 
@@ -67,6 +86,15 @@ type op struct {
 	// sourceArea is, for a clone, the bounding box inside the photo that its
 	// stroke copies from. Empty for non-clones or off-photo clones.
 	sourceArea image.Rectangle
+	// ringArea is, for a heal, the bounding box of pixels whose centers can
+	// lie in its ring and whose offset source also lies in the photo.
+	ringArea image.Rectangle
+	// ringSourceArea is ringArea shifted by offset, inside the photo.
+	ringSourceArea image.Rectangle
+	// prime, when set, works out what the op needs from outside any one band
+	// (a heal's color shift) before the first band renders, with the ops
+	// before it already primed. It reports false when canceled.
+	prime func() bool
 	// apply sets the pixels of target, inside the region, in buf. buf holds
 	// target and whatever margin around it fits the working budget. scratch is
 	// bytes the effect may reuse from one call to the next.
@@ -95,11 +123,17 @@ type retoucher struct {
 	// sourceDepth tracks nested calls into source so uncached clones never
 	// recurse past depth 1.
 	sourceDepth int
+	// sourceTruncated records whether a nested call to source fell back to the
+	// raw photo due to sourceDepth > 0, so the outer call skips caching the
+	// degraded buffer in sources.
+	sourceTruncated bool
 	// sources holds, by op, the whole source area of a clone rendered as the
 	// ops before it leave it, while sourcePixels stays within
 	// maxSourcePixels.
 	sources      []*image.RGBA
 	sourcePixels int64
+	// primed is set once every op's prime has run.
+	primed bool
 }
 
 // maxSourcePixels bounds the clone sources a retoucher keeps from one band to

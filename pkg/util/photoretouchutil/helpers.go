@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"math"
 
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
@@ -18,18 +19,18 @@ func (region Region) validate() error {
 		if region.Shape != ShapeEllipse {
 			return fmt.Errorf("%s takes an %s", EffectRedEye, ShapeEllipse)
 		}
-	case EffectClone:
+	case EffectClone, EffectHeal:
 		if region.Shape != ShapeStroke {
-			return fmt.Errorf("%s takes a %s", EffectClone, ShapeStroke)
+			return fmt.Errorf("%s takes a %s", region.Effect, ShapeStroke)
 		}
-		if err := region.validateClone(); err != nil {
+		if err := region.validateBrush(); err != nil {
 			return err
 		}
 	default:
-		return fmt.Errorf("effect must be %s, %s, %s or %s", EffectBlur, EffectPixelate, EffectRedEye, EffectClone)
+		return fmt.Errorf("effect must be %s, %s, %s, %s or %s", EffectBlur, EffectPixelate, EffectRedEye, EffectClone, EffectHeal)
 	}
-	if region.Effect != EffectClone && (region.Brush != nil || region.Offset != nil) {
-		return fmt.Errorf("only %s takes a brush and an offset", EffectClone)
+	if !region.Effect.paints() && (region.Brush != nil || region.Offset != nil) {
+		return fmt.Errorf("only %s and %s take a brush and an offset", EffectClone, EffectHeal)
 	}
 	switch region.Shape {
 	case ShapeRectangle, ShapeEllipse:
@@ -41,8 +42,8 @@ func (region Region) validate() error {
 			return fmt.Errorf("a freehand shape takes 3 to %d points", MaxPoints)
 		}
 	case ShapeStroke:
-		if region.Effect != EffectClone {
-			return fmt.Errorf("only %s takes a %s", EffectClone, ShapeStroke)
+		if !region.Effect.paints() {
+			return fmt.Errorf("only %s and %s take a %s", EffectClone, EffectHeal, ShapeStroke)
 		}
 		if len(region.Points) < 1 || len(region.Points) > MaxPoints {
 			return fmt.Errorf("a stroke takes 1 to %d points", MaxPoints)
@@ -61,11 +62,18 @@ func (region Region) validate() error {
 	return nil
 }
 
-// validateClone reports whether a clone's brush and offset can be rendered.
-func (region Region) validateClone() error {
+// paints reports whether the effect paints a stroke with a brush, copying
+// from an offset: a clone or a heal.
+func (e Effect) paints() bool {
+	return e == EffectClone || e == EffectHeal
+}
+
+// validateBrush reports whether a clone's or a heal's brush and offset can be
+// rendered.
+func (region Region) validateBrush() error {
 	b, off := region.Brush, region.Offset
 	if b == nil || off == nil {
-		return fmt.Errorf("a %s takes a brush and an offset", EffectClone)
+		return fmt.Errorf("a %s takes a brush and an offset", region.Effect)
 	}
 	if math.IsNaN(b.Size) || b.Size <= 0 || b.Size > MaxBrushSize {
 		return fmt.Errorf("brush size must be above 0 and at most %v", MaxBrushSize)
@@ -91,15 +99,15 @@ func prepare(ctx context.Context, photo *photorenderutil.Photo, r Retouch) photo
 	rt := &retoucher{ctx: ctx, photo: photo, w: w, h: h}
 	widest := 0
 	for _, region := range r.Regions {
-		k := len(rt.ops)
-		source := func(buf *image.RGBA, target, area image.Rectangle, scratch *[]byte) (*image.RGBA, *photorenderutil.Photo, bool) {
-			return rt.cloneSource(k, buf, target, area, scratch)
-		}
-		if o, ok := newOp(region, w, h, source); ok {
+		if o, ok := newOp(region, w, h, rt, len(rt.ops)); ok {
 			rt.ops = append(rt.ops, o)
 			widest = max(widest, o.halo)
 			rt.dirty = rt.dirty.Union(o.bounds)
-			rt.fullNeed = rt.fullNeed.Union(o.bounds.Inset(-o.halo).Intersect(photoRect)).Union(o.sourceArea)
+			rt.fullNeed = rt.fullNeed.
+				Union(o.bounds.Inset(-o.halo).Intersect(photoRect)).
+				Union(o.sourceArea).
+				Union(o.ringArea).
+				Union(o.ringSourceArea)
 		}
 	}
 	rt.hasOverlap = opsOverlap(rt.ops, photoRect)
@@ -111,8 +119,9 @@ func prepare(ctx context.Context, photo *photorenderutil.Photo, r Retouch) photo
 	}
 }
 
-// opsOverlap reports whether any later op's halo or clone source reaches into
-// an earlier op's bounds, which causes dependencies to chain across bands.
+// opsOverlap reports whether any later op's halo, clone source, or heal rings
+// reach into an earlier op's bounds, which causes dependencies to chain across
+// bands.
 func opsOverlap(ops []op, photoRect image.Rectangle) bool {
 	for i := range ops {
 		for j := i + 1; j < len(ops); j++ {
@@ -122,16 +131,18 @@ func opsOverlap(ops []op, photoRect image.Rectangle) bool {
 			if ops[j].sourceArea.Overlaps(ops[i].bounds) {
 				return true
 			}
+			if ops[j].ringArea.Overlaps(ops[i].bounds) || ops[j].ringSourceArea.Overlaps(ops[i].bounds) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-// newOp fixes a region to a w × h photo. A region that covers no pixel's
-// center is no op. source gives a clone the photo as the regions before it
-// leave it, over the area asked for within the photo, or the raw photo when
-// no earlier op applies; ok is false when canceled.
-func newOp(region Region, w, h int, source func(buf *image.RGBA, target, area image.Rectangle, scratch *[]byte) (*image.RGBA, *photorenderutil.Photo, bool)) (op, bool) {
+// newOp fixes a region to a w × h photo as op k of rt. A region that covers
+// no pixel's center is no op. A clone or a heal reads the photo as the ops
+// before it leave it through rt; any other region does not use rt.
+func newOp(region Region, w, h int, rt *retoucher, k int) (op, bool) {
 	xs, ys := make([]float64, len(region.Points)), make([]float64, len(region.Points))
 	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	for i, p := range region.Points {
@@ -141,7 +152,7 @@ func newOp(region Region, w, h int, source func(buf *image.RGBA, target, area im
 	}
 	longSide := max(w, h)
 	var s stroke
-	if region.Effect == EffectClone {
+	if region.Effect.paints() {
 		s = newStroke(xs, ys, region.Brush, longSide)
 		minX, minY, maxX, maxY = minX-s.radius, minY-s.radius, maxX+s.radius, maxY+s.radius
 	}
@@ -173,21 +184,53 @@ func newOp(region Region, w, h int, source func(buf *image.RGBA, target, area im
 		o.apply = func(ctx context.Context, buf *image.RGBA, target image.Rectangle, _ *[]byte) {
 			redEye(ctx, buf, target, o.inside)
 		}
-	case EffectClone:
+	case EffectClone, EffectHeal:
 		o.offset = image.Pt(
 			int(math.Round(region.Offset.X*float64(w))),
 			int(math.Round(region.Offset.Y*float64(h))),
 		)
 		o.sourceArea = o.bounds.Add(o.offset).Intersect(photoRect)
 		o.inside = func(x, y int) bool { return s.weight(float64(x)+0.5, float64(y)+0.5) > 0 }
+		// shift stays zero for a clone. A heal works it out once, from the
+		// whole ring, so every band adds the same.
+		var shift [3]int
+		var shifted bool
+		if region.Effect == EffectHeal {
+			_, outer := s.ring()
+			o.ringArea = outer.reach(0, len(outer.xs)-1).Intersect(photoRect).Intersect(photoRect.Sub(o.offset))
+			o.ringSourceArea = o.ringArea.Add(o.offset).Intersect(photoRect)
+			o.prime = func() bool {
+				if shifted {
+					return true
+				}
+				var ok bool
+				shift, ok = rt.healShift(k, s, o.offset, o.ringArea, nil)
+				if ok {
+					shifted = true
+				}
+				return ok
+			}
+		}
 		o.apply = func(ctx context.Context, buf *image.RGBA, target image.Rectangle, scratch *[]byte) {
 			srcArea := target.Add(o.offset).Intersect(photoRect)
 			if srcArea.Empty() {
 				return
 			}
-			src, photo, ok := source(buf, target, srcArea, scratch)
+			if region.Effect == EffectHeal && !shifted {
+				var ok bool
+				if rt.ringsValidIn(k, buf, o.ringArea, o.ringSourceArea) {
+					shift, ok = rt.healShift(k, s, o.offset, o.ringArea, buf)
+				} else {
+					shift, ok = rt.healShift(k, s, o.offset, o.ringArea, nil)
+				}
+				if !ok {
+					return
+				}
+				shifted = true
+			}
+			src, photo, ok := rt.cloneSource(k, buf, target, srcArea, scratch)
 			if ok {
-				clone(ctx, buf, target, src, photo, photoRect, o.offset, s)
+				clone(ctx, buf, target, src, photo, photoRect, o.offset, s, shift)
 			}
 		}
 		return o, true
@@ -278,7 +321,8 @@ func (rt *retoucher) Render(dst *image.RGBA) {
 		rt.copyFromCached(dst)
 		return
 	}
-	if rt.hasOverlap && dst.Rect != image.Rect(0, 0, rt.w, rt.h) && pixelCount(rt.fullNeed) <= maxWorkingPixels {
+	photoRect := image.Rect(0, 0, rt.w, rt.h)
+	if rt.hasOverlap && dst.Rect != photoRect && pixelCount(rt.fullNeed) <= maxWorkingPixels {
 		buf := rgbaIn(rt.fullNeed, &rt.buf)
 		if !rt.fillPhoto(buf, rt.fullNeed) {
 			return
@@ -300,6 +344,14 @@ func (rt *retoucher) Render(dst *image.RGBA) {
 		rt.cached = buf
 		rt.copyFromCached(dst)
 		return
+	}
+	if dst.Rect != photoRect && !rt.primed {
+		for _, o := range rt.ops {
+			if o.prime != nil && !o.prime() {
+				return
+			}
+		}
+		rt.primed = true
 	}
 	buf := rt.renderArea(dst.Rect, len(rt.ops), &rt.buf)
 	if buf == nil {
@@ -394,11 +446,19 @@ func (rt *retoucher) source(k int, area image.Rectangle) (*image.RGBA, *photoren
 			return kept, nil, true
 		}
 	}
-	if rt.sourceDepth > 0 || !rt.priorOverlaps(k, area) {
+	if !rt.priorOverlaps(k, area) {
+		return nil, rt.photo, true
+	}
+	if rt.sourceDepth > 0 {
+		rt.sourceTruncated = true
 		return nil, rt.photo, true
 	}
 	rt.sourceDepth++
-	defer func() { rt.sourceDepth-- }()
+	rt.sourceTruncated = false
+	defer func() {
+		rt.sourceDepth--
+		rt.sourceTruncated = false
+	}()
 	whole := rt.ops[k].sourceArea
 	if pixelCount(whole) <= maxWorkingPixels && rt.sourcePixels+pixelCount(whole) <= maxSourcePixels {
 		var pix []byte
@@ -406,7 +466,7 @@ func (rt *retoucher) source(k int, area image.Rectangle) (*image.RGBA, *photoren
 		if img == nil {
 			return nil, nil, false
 		}
-		if rt.sourcePixels+pixelCount(img.Rect) <= maxSourcePixels {
+		if !rt.sourceTruncated && rt.sourcePixels+pixelCount(img.Rect) <= maxSourcePixels {
 			rt.sources[k] = img
 			rt.sourcePixels += pixelCount(img.Rect)
 		}
@@ -417,6 +477,129 @@ func (rt *retoucher) source(k int, area image.Rectangle) (*image.RGBA, *photoren
 		return nil, nil, false
 	}
 	return img, nil, true
+}
+
+// ringsValidIn reports whether buf already holds exact ops 0..k-1 over both a
+// heal's ring and its shifted ring.
+func (rt *retoucher) ringsValidIn(k int, buf *image.RGBA, ringArea, ringSourceArea image.Rectangle) bool {
+	valid := func(area image.Rectangle) bool {
+		return area.In(buf.Rect) && (area.In(rt.validRect) || !rt.priorOverlaps(k, area))
+	}
+	return valid(ringArea) && valid(ringSourceArea)
+}
+
+// healShift is what heal k adds to each channel it copies: the mean color of
+// the ring around its stroke s less the mean of the same ring offset away,
+// over the ring pixels that have both inside the photo, as the ops before k
+// leave them. When direct is non-nil, both ring sides are read from direct
+// (which already holds exact ops 0..k-1 over area and area+offset); otherwise
+// each band is rendered on its own buffer so it costs a band's memory however
+// large the stroke. ok is false when canceled.
+func (rt *retoucher) healShift(k int, s stroke, offset image.Point, area image.Rectangle, direct *image.RGBA) (shift [3]int, ok bool) {
+	if area.Empty() {
+		return shift, true
+	}
+	inner, outer := s.ring()
+	var sums [2][3]int64
+	var n int64
+	var pix []byte
+	var ring []byte
+	for y0 := area.Min.Y; y0 < area.Max.Y; y0 += healStatRows {
+		if rt.canceled() {
+			return shift, false
+		}
+		band := image.Rect(area.Min.X, y0, area.Max.X, min(y0+healStatRows, area.Max.Y))
+		ring, ok = ringMask(rt.ctx, band, inner, outer, ring)
+		if !ok {
+			return shift, false
+		}
+		for side, at := range [2]image.Point{{}, offset} {
+			view := band.Add(at)
+			img := direct
+			if img == nil {
+				if rt.priorOverlaps(k, view) {
+					if img = rt.renderArea(view, k, &pix); img == nil {
+						return shift, false
+					}
+				} else if rt.canceled() {
+					return shift, false
+				}
+			}
+			for y := band.Min.Y; y < band.Max.Y; y++ {
+				if y&63 == 0 && rt.canceled() {
+					return shift, false
+				}
+				for x := band.Min.X; x < band.Max.X; x++ {
+					if ring[(y-band.Min.Y)*band.Dx()+x-band.Min.X] != ringMark {
+						continue
+					}
+					var c color.RGBA
+					if img != nil {
+						c = img.RGBAAt(x+at.X, y+at.Y)
+					} else {
+						c = rt.photo.At(x+at.X, y+at.Y)
+					}
+					sums[side][0] += int64(c.R)
+					sums[side][1] += int64(c.G)
+					sums[side][2] += int64(c.B)
+					if side == 0 {
+						n++
+					}
+				}
+			}
+		}
+	}
+	if rt.canceled() {
+		return shift, false
+	}
+	if n > 0 {
+		for c := range shift {
+			shift[c] = int(math.Round(float64(sums[0][c]-sums[1][c]) / float64(n)))
+		}
+	}
+	return shift, true
+}
+
+// ringMask marks, for each pixel of band, whether its center lies in the
+// ring between inner and outer: nearer than outer's radius to the path and
+// not nearer than inner's. Each segment only visits the pixels outer can
+// reach. mask is reused when it is big enough (0 = unset, ringMark = in ring,
+// ringCovered = inside inner). ok is false when ctx is canceled.
+func ringMask(ctx context.Context, band image.Rectangle, inner, outer stroke, mask []byte) ([]byte, bool) {
+	n := band.Dx() * band.Dy()
+	if cap(mask) < n {
+		mask = make([]byte, n)
+	}
+	mask = mask[:n]
+	clear(mask)
+	innerR2 := inner.radius * inner.radius
+	outerR2 := outer.radius * outer.radius
+	for i := range max(len(outer.xs)-1, 1) {
+		if ctx != nil && i&63 == 0 && ctx.Err() != nil {
+			return mask, false
+		}
+		j := min(i+1, len(outer.xs)-1)
+		ax, ay, bx, by := outer.xs[i], outer.ys[i], outer.xs[j], outer.ys[j]
+		reach := outer.reach(i, j).Intersect(band)
+		for y := reach.Min.Y; y < reach.Max.Y; y++ {
+			if ctx != nil && y&63 == 0 && ctx.Err() != nil {
+				return mask, false
+			}
+			for x := reach.Min.X; x < reach.Max.X; x++ {
+				at := (y-band.Min.Y)*band.Dx() + x - band.Min.X
+				if mask[at] == ringCovered {
+					continue
+				}
+				d2 := segmentDistance2(float64(x)+0.5, float64(y)+0.5, ax, ay, bx, by)
+				if d2 < innerR2 {
+					mask[at] = ringCovered
+				} else if d2 < outerR2 {
+					mask[at] = ringMark
+				}
+			}
+		}
+	}
+	return mask, true
 }
 
 func (rt *retoucher) canceled() bool {
@@ -665,13 +848,7 @@ func (s stroke) weight(px, py float64) int {
 
 // segmentWeight is the brush's weight at (px, py) from the segment a to b.
 func (s stroke) segmentWeight(px, py, ax, ay, bx, by float64) int {
-	ex, ey := bx-ax, by-ay
-	t := 0.0
-	if l2 := float64(ex*ex) + float64(ey*ey); l2 > 0 {
-		t = min(max((float64((px-ax)*ex)+float64((py-ay)*ey))/l2, 0), 1)
-	}
-	qx, qy := px-(ax+float64(t*ex)), py-(ay+float64(t*ey))
-	d2 := float64(qx*qx) + float64(qy*qy)
+	d2 := segmentDistance2(px, py, ax, ay, bx, by)
 	if d2 >= s.radius*s.radius {
 		return 0
 	}
@@ -682,13 +859,51 @@ func (s stroke) segmentWeight(px, py, ax, ay, bx, by float64) int {
 	return int(math.Round(float64(s.opacity*alpha) * 256))
 }
 
+// segmentDistance2 is the square of the distance from (px, py) to the
+// segment a to b, each product rounded on its own as quark_widgets'
+// PhotoRetouchRenderer rounds it.
+func segmentDistance2(px, py, ax, ay, bx, by float64) float64 {
+	ex, ey := bx-ax, by-ay
+	t := 0.0
+	if l2 := float64(ex*ex) + float64(ey*ey); l2 > 0 {
+		t = min(max((float64((px-ax)*ex)+float64((py-ay)*ey))/l2, 0), 1)
+	}
+	qx, qy := px-(ax+float64(t*ex)), py-(ay+float64(t*ey))
+	return float64(qx*qx) + float64(qy*qy)
+}
+
+// ring is a heal's inner and outer edge: the stroke's path with its brush's
+// radius, and with the radius widened by healRingShare of it, at least
+// healRingMin pixels.
+func (s stroke) ring() (inner, outer stroke) {
+	inner = stroke{xs: s.xs, ys: s.ys, radius: s.radius}
+	outer = inner
+	outer.radius = s.radius + math.Max(healRingMin, healRingShare*s.radius)
+	return inner, outer
+}
+
+// reach is the box of pixels the stroke's brush can reach from its points i
+// to j: the whole path for 0 and the last point, one segment for i and i+1.
+func (s stroke) reach(i, j int) image.Rectangle {
+	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for p := i; p <= j; p++ {
+		minX, maxX = math.Min(minX, s.xs[p]), math.Max(maxX, s.xs[p])
+		minY, maxY = math.Min(minY, s.ys[p]), math.Max(maxY, s.ys[p])
+	}
+	return image.Rect(
+		int(math.Floor(minX-s.radius)), int(math.Floor(minY-s.radius)),
+		int(math.Ceil(maxX+s.radius)), int(math.Ceil(maxY+s.radius)),
+	)
+}
+
 // clone blends the pixels of target under the stroke toward the source
 // offset away, by the brush's weight: out = (dst·(256 − w) + src·w + 128) /
-// 256 per channel. When src is nil, pixels are read directly from photo within
-// photoRect. A pixel whose source lies outside src (or photoRect), which is
+// 256 per channel, the source's red, green and blue first moved by shift (a
+// heal's; zero for a clone) and kept between 0 and its alpha. When src is nil,
+// pixels are read directly from photo within photoRect. A pixel whose source lies outside src (or photoRect), which is
 // outside the photo, keeps its own. Each segment only visits the pixels its
 // brush can reach, and a pixel takes the most weight any segment gives it.
-func clone(ctx context.Context, buf *image.RGBA, target image.Rectangle, src *image.RGBA, photo *photorenderutil.Photo, photoRect image.Rectangle, offset image.Point, s stroke) {
+func clone(ctx context.Context, buf *image.RGBA, target image.Rectangle, src *image.RGBA, photo *photorenderutil.Photo, photoRect image.Rectangle, offset image.Point, s stroke, shift [3]int) {
 	tw := target.Dx()
 	mask := make([]uint16, tw*target.Dy())
 	segments := max(len(s.xs)-1, 1)
@@ -698,10 +913,7 @@ func clone(ctx context.Context, buf *image.RGBA, target image.Rectangle, src *im
 		}
 		j := min(i+1, len(s.xs)-1)
 		ax, ay, bx, by := s.xs[i], s.ys[i], s.xs[j], s.ys[j]
-		reach := image.Rect(
-			int(math.Floor(math.Min(ax, bx)-s.radius)), int(math.Floor(math.Min(ay, by)-s.radius)),
-			int(math.Ceil(math.Max(ax, bx)+s.radius)), int(math.Ceil(math.Max(ay, by)+s.radius)),
-		).Intersect(target)
+		reach := s.reach(i, j).Intersect(target)
 		for y := reach.Min.Y; y < reach.Max.Y; y++ {
 			if ctx != nil && y&63 == 0 && ctx.Err() != nil {
 				return
@@ -737,6 +949,9 @@ func clone(ctx context.Context, buf *image.RGBA, target image.Rectangle, src *im
 				}
 				c := photo.At(from.X, from.Y)
 				sr, sg, sb, sa = int(c.R), int(c.G), int(c.B), int(c.A)
+			}
+			if shift != [3]int{} {
+				sr, sg, sb = min(max(sr+shift[0], 0), sa), min(max(sg+shift[1], 0), sa), min(max(sb+shift[2], 0), sa)
 			}
 			d := buf.Pix[buf.PixOffset(x, y):]
 			d[0] = byte((int(d[0])*(256-q) + sr*q + 128) >> 8)
