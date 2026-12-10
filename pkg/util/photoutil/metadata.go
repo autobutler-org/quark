@@ -1,5 +1,7 @@
 package photoutil
 
+// cspell:ignore placeutil
+
 import (
 	"context"
 	"database/sql"
@@ -13,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
+	"github.com/autobutler-org/quark/pkg/util/placeutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -35,6 +38,10 @@ type ExifSummary struct {
 	FocalLength  *float64 `json:"focalLength,omitempty"`
 	Latitude     *float64 `json:"latitude,omitempty"`
 	Longitude    *float64 `json:"longitude,omitempty"`
+	// Place names where the photo was taken, "Paris, France": the nearest
+	// city or town to its GPS position, resolved on the Quark with no network
+	// call (#4334). Absent without a position or with none within reach.
+	Place *string `json:"place,omitempty"`
 }
 
 // AlbumRef is a minimal album reference for embedding in photo metadata.
@@ -397,6 +404,12 @@ func SummarizeExif(data *ExifData) *ExifSummary {
 		e.Latitude = &lat
 		e.Longitude = &lon
 		empty = false
+		if lat, lon, ok := ValidPosition(data); ok {
+			if place, ok := placeutil.Nearest(lat, lon); ok {
+				label := place.Label()
+				e.Place = &label
+			}
+		}
 	}
 
 	if empty {

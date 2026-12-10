@@ -11,8 +11,9 @@ import 'package:url_launcher/url_launcher.dart';
 /// The metadata sections shown in the photo viewer, shared by the desktop
 /// sidebar and the mobile drawer.
 ///
-/// A photo with a GPS position gets an "Open in Maps" row
-/// (`photo_info_open_in_maps`) under its coordinates.
+/// A photo with a GPS position shows the place the Quark named for it
+/// ("Paris, France", #4334), or its coordinates when no place lies near, and
+/// an "Open in Maps" row (`photo_info_open_in_maps`) under either.
 ///
 /// [tags], when given, is the photo's Tags section (#3567), last.
 ///
@@ -80,8 +81,9 @@ class MetadataContent {
             InfoRow(
               icon: QuarkIcons.location_on_outlined,
               value:
-                  '${exif!.latitude!.toStringAsFixed(5)}, '
-                  '${exif.longitude!.toStringAsFixed(5)}',
+                  exif!.place ??
+                  '${exif.latitude!.toStringAsFixed(5)}, '
+                      '${exif.longitude!.toStringAsFixed(5)}',
             ),
             InkWell(
               key: const ValueKey('photo_info_open_in_maps'),

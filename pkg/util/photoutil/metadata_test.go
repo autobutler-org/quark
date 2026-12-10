@@ -166,6 +166,35 @@ func TestSummarizeExif_WithGPS(t *testing.T) {
 	}
 }
 
+func TestSummarizeExif_WithGPS_NamesThePlace(t *testing.T) {
+	data := &photoutil.ExifData{HasGPS: true, Latitude: 48.8530, Longitude: 2.3499}
+	result := photoutil.SummarizeExif(data)
+	if result == nil || result.Place == nil {
+		t.Fatal("expected a place name")
+	}
+	if *result.Place != "Paris, France" {
+		t.Errorf("Place = %q, want %q", *result.Place, "Paris, France")
+	}
+}
+
+func TestSummarizeExif_NoFixOrFarAway_NoPlace(t *testing.T) {
+	for name, data := range map[string]*photoutil.ExifData{
+		// 0,0 is what a camera writes with no fix; it is not a place.
+		"no fix":    {HasGPS: true},
+		"mid-ocean": {HasGPS: true, Latitude: 0, Longitude: -140},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := photoutil.SummarizeExif(data)
+			if result == nil || result.Latitude == nil {
+				t.Fatal("expected the coordinates to stay")
+			}
+			if result.Place != nil {
+				t.Errorf("Place = %q, want none", *result.Place)
+			}
+		})
+	}
+}
+
 func TestSummarizeExif_GPSFalse_NoCoords(t *testing.T) {
 	data := &photoutil.ExifData{HasGPS: false, Latitude: 37.7, Longitude: -122.4}
 	result := photoutil.SummarizeExif(data)

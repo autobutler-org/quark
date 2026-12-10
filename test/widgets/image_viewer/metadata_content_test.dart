@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/widgets/image_viewer/metadata_content.dart';
 
+import '../../support/tap_target_guidelines.dart'
+    show narrowViewport, setViewport, wideViewport;
+
 /// #3364: the info panel showed a photo's location as "48.85660, 2.35220",
 /// text that went nowhere when tapped.
 void main() {
@@ -29,7 +32,9 @@ void main() {
     WidgetTester tester,
     PhotoExif? exif, {
     int? fileSize,
+    Size size = wideViewport,
   }) async {
+    setViewport(tester, size);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -78,6 +83,42 @@ void main() {
     expect(uri.host, 'www.google.com');
     expect(uri.queryParameters['query'], '48.8566,2.3522');
   });
+
+  // #4334: the Location row named no place, only coordinates.
+  for (final size in [narrowViewport, wideViewport]) {
+    final label = size == narrowViewport ? 'narrow' : 'wide';
+
+    testWidgets('a named place replaces the coordinates ($label)', (
+      tester,
+    ) async {
+      await pumpContent(
+        tester,
+        const PhotoExif(
+          latitude: 48.8566,
+          longitude: 2.3522,
+          place: 'Paris, France',
+        ),
+        size: size,
+      );
+      expect(find.text('Paris, France'), findsOneWidget);
+      expect(find.text('48.85660, 2.35220'), findsNothing);
+      expect(openInMaps, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('no place falls back to coordinates and maps ($label)', (
+      tester,
+    ) async {
+      await pumpContent(
+        tester,
+        const PhotoExif(latitude: 0.5, longitude: -140),
+        size: size,
+      );
+      expect(find.text('0.50000, -140.00000'), findsOneWidget);
+      expect(openInMaps, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('a photo without a position has no maps link', (tester) async {
     await pumpContent(tester, const PhotoExif(make: 'Google'));

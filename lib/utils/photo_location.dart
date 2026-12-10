@@ -32,8 +32,9 @@ String photoLocation(String relPath, {String? deviceName}) {
 /// A maps search for the GPS position a photo was taken at (#3364).
 ///
 /// A plain https link, so it works everywhere the app runs: a phone hands it
-/// to its maps app, a browser opens the maps page. The Quark cannot turn a
-/// position into a place name, so the search is for the coordinates.
+/// to its maps app, a browser opens the maps page. The search is for the
+/// coordinates, which pin the spot more exactly than the nearest town the
+/// Quark names (#4334).
 Uri photoMapUri(double latitude, double longitude) => Uri.https(
   'www.google.com',
   '/maps/search/',

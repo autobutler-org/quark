@@ -1066,6 +1066,12 @@ generate/backend/sqlc: ## Generate sqlc files for both engines, and the PostgreS
 generate/backend/swagger: ## Generate Swagger docs
 	swag init -g ./cmd/quark/main.go -o ./docs/swagger --parseInternal
 
+# Not part of generate/backend: it downloads its source, and the committed
+# table only changes when the script's pinned commit does.
+.PHONY: generate/backend/places
+generate/backend/places: ## Rebuild the offline place-name table from Natural Earth (downloads)
+	./scripts/generate-places.bash
+
 .PHONY: generate/frontend
 generate/frontend: generate/frontend/icons generate/frontend/quark-icons generate/frontend/sbom generate/frontend/widget-docs generate/frontend/api-explorer ## Generate frontend files
 
