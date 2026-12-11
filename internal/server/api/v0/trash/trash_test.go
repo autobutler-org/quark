@@ -18,25 +18,16 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
 	v0_trash "github.com/autobutler-org/quark/internal/server/api/v0/trash"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
-
-// fakeDetector reports one internal device mounted at a temp directory.
-type fakeDetector struct {
-	mountPoint string
-}
-
-func (f *fakeDetector) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Test Device", MountPoint: f.mountPoint, IsInternal: true}}, nil
-}
 
 type trashItem struct {
 	TrashName    string    `json:"trashName"`
@@ -72,43 +63,29 @@ type harness struct {
 // publish on.
 func newHarness(t *testing.T) harness {
 	t.Helper()
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	if err := os.MkdirAll(filesDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	bus := eventbus.New()
-	events, unsub := bus.Subscribe("trash-test")
-	t.Cleanup(unsub)
+	store := testkit.NewTempStorage(t)
+	bus, events := testkit.NewEventBus(t)
 	database := dbtest.NewDB(t)
-	svc := storageutil.NewStorageService(&fakeDetector{mountPoint: mountPoint})
-	files := vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, files); err != nil {
-		t.Fatal(err)
-	}
 	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(registry).
+		WithStorageService(store.Service).
+		WithVFSRegistry(store.Registry).
 		WithEventBus(bus).
 		WithDatabase(database)
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
 	system := accessutil.System
 	principal := &system
 	privateUnlocked := new(bool)
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *principal)
-		c = ctxutil.With(c, "privateUnlocked", *privateUnlocked)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_trash.NewRouter())
-	serverutil.RegisterRouterWithGroup(group, v0_files.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			c = ctxutil.With(c, "privateUnlocked", *privateUnlocked)
+			c.Next()
+		}),
+		testkit.WithRouter(v0_trash.NewRouter(), v0_files.NewRouter()),
+	)
 	return harness{
-		engine: engine, filesDir: filesDir, files: files,
+		engine: engine, filesDir: store.FilesPath, files: store.Files,
 		events: events, database: database, principal: principal,
 		privateUnlocked: privateUnlocked,
 	}

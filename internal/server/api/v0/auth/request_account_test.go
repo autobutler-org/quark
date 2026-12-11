@@ -3,19 +3,15 @@ package v0_auth_test
 import (
 	"context"
 	"net/http"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/gin-gonic/gin"
 )
 
 // TestRequestAccount_Endpoint drives POST /auth/request-account through each
@@ -23,20 +19,15 @@ import (
 // for a taken or invalid name, and refused once an admin turns requests off.
 // GET /auth/status reports the toggle as it changes.
 func TestRequestAccount_Endpoint(t *testing.T) {
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
+	testkit.ResetSettings(t)
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
-	bus := eventbus.New()
-	events, unsubscribe := bus.Subscribe("test")
-	t.Cleanup(unsubscribe)
+	bus, events := testkit.NewEventBus(t)
 	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(bus)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_auth.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_auth.NewRouter()),
+	)
 	post := func(username, authKey string) int {
 		t.Helper()
 		return postJSON(engine, "/api/v0/auth/request-account", map[string]string{"username": username, "authKey": authKey, "recoveryKey": dbtest.AuthKey(username + "-phrase")}).Code
@@ -54,9 +45,7 @@ func TestRequestAccount_Endpoint(t *testing.T) {
 		t.Errorf("status before setup = %v, want only setup=false", body)
 	}
 
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	if body := statusBody(); body["accessRequestsEnabled"] != true {
 		t.Errorf("status after setup = %v, want accessRequestsEnabled=true", body)
 	}

@@ -2,7 +2,6 @@ package v0_tags_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,22 +14,12 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_tags "github.com/autobutler-org/quark/internal/server/api/v0/tags"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
-
-// systemDevice is the internal drive at "/", whose files directory lives under
-// HOME.
-type systemDevice struct{}
-
-func (systemDevice) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Internal", MountPoint: "/", IsInternal: true}}, nil
-}
 
 type harness struct {
 	srv      *httptest.Server
@@ -65,49 +54,30 @@ type applied struct {
 // who can read shared/ and their own folder each. ?as= picks the caller.
 func newHarness(t *testing.T) harness {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	if _, err := storageutil.GetFilesDir(); err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewSystemStorage(t)
 	database := dbtest.NewDB(t)
-	ctx := context.Background()
 	users := map[string]int64{}
 	for _, name := range []string{"admin", "ann", "ben"} {
-		user, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: name, PasswordHash: "h", RecoveryPhraseHash: "r"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		users[name] = user.ID
+		users[name] = testkit.CreateUser(t, database, name).ID
 	}
 	for _, grant := range []struct{ user, path string }{{"ann", "shared"}, {"ann", "ann"}, {"ben", "shared"}, {"ben", "ben"}} {
-		if err := database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-			RelPath: grant.path,
-			UserID:  sql.NullInt64{Int64: users[grant.user], Valid: true},
-			Level:   accessutil.Read.String(),
-		}); err != nil {
-			t.Fatal(err)
-		}
+		testkit.GrantPathAccess(t, database, users[grant.user], grant.path, accessutil.Read)
 	}
-	bus := eventbus.New()
-	events, unsubscribe := bus.Subscribe("tags-integration-test")
-	t.Cleanup(unsubscribe)
+	bus, events := testkit.NewEventBus(t)
 	deps := deputil.NewDependencies().
-		WithStorageService(storageutil.NewStorageService(systemDevice{})).
+		WithStorageService(store.Service).
 		WithEventBus(bus).
 		WithDatabase(database)
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		as := c.Query("as")
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"})
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_tags.NewRouter())
-	srv := httptest.NewServer(engine)
-	t.Cleanup(srv.Close)
-	return harness{srv: srv, database: database, users: users, events: events}
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
+			as := c.Query("as")
+			return accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"}
+		}),
+		testkit.WithRouter(v0_tags.NewRouter()),
+	)
+	return harness{srv: testkit.NewServer(t, engine), database: database, users: users, events: events}
 }
 
 // expect sends a request as an account and fails unless it answers want. A

@@ -15,13 +15,11 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_admin "github.com/autobutler-org/quark/internal/server/api/v0/admin"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -47,44 +45,20 @@ func newAdminHarness(t *testing.T) adminHarness {
 	// own rather than the developer's.
 	t.Setenv("HOME", t.TempDir())
 	// The handlers read the Quark's settings, which need a database of their own.
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	testkit.ResetSettings(t)
 	// Creating and approving an account make a folder (#1908), and so do
 	// creating and renaming a group (#2016), all in the files namespace.
-	files := vfs.NewMemVFS("files")
+	registry, files := testkit.NewMemRegistry(t)
 	database := dbtest.NewDB(t)
-	ctx := context.Background()
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{
-		Database: database,
-		Username: "admin",
-		AuthKey:  dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret,
-		Files: files,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	admin, err := database.Queries.GetUserByUsername(ctx, "admin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bus := eventbus.New()
-	events, unsubscribe := bus.Subscribe("test")
-	t.Cleanup(unsubscribe)
-
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, files); err != nil {
-		t.Fatal(err)
-	}
+	admin, _ := testkit.CreateAdmin(t, database, "admin", "admin-password", files)
+	bus, events := testkit.NewEventBus(t)
 
 	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(bus).WithVFSRegistry(registry)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "username", "admin")
-		c = ctxutil.With(c, "userID", admin.ID)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_admin.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithUser(admin.ID, "admin"),
+		testkit.WithRouter(v0_admin.NewRouter()),
+	)
 	return adminHarness{database: database, engine: engine, events: events, adminID: admin.ID, files: files}
 }
 

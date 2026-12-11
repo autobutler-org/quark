@@ -11,10 +11,9 @@ import (
 	"time"
 
 	v0_admin "github.com/autobutler-org/quark/internal/server/api/v0/admin"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/repairutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/updateutil"
 
 	"github.com/gin-gonic/gin"
@@ -67,14 +66,10 @@ func assertConflict(t *testing.T, w *httptest.ResponseRecorder) {
 
 // newAdminEngine is the admin router over deps.
 func newAdminEngine(deps deputil.Dependencies) *gin.Engine {
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_admin.NewRouter())
-	return engine
+	return testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_admin.NewRouter()),
+	)
 }
 
 // newRepairEngine is the admin router over a fake host: service says whether
@@ -97,9 +92,7 @@ func newRepairEngine(t *testing.T, service repairutil.Reason, unit string) (*gin
 }
 
 func serveRepair(engine *gin.Engine, method string) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(method, "/api/v0/admin/repair", nil))
-	return w
+	return testkit.DoRequest(engine, method, "/api/v0/admin/repair", nil, "")
 }
 
 func TestGetRepairStatus(t *testing.T) {

@@ -11,11 +11,10 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_storage "github.com/autobutler-org/quark/internal/server/api/v0/storage"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -44,23 +43,14 @@ func newRestoreFilesEngine(t *testing.T, role string) *gin.Engine {
 	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
 	queue.Register(jobutil.RegisterParams{Kind: backup.RestoreKind, Handler: backup.NewRestoreHandler(backup.NewRestoreHandlerParams{Registry: reg})})
 	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(database).WithJobQueue(queue)
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_storage.NewAdminRouter())
-	return engine
+	return testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_storage.NewAdminRouter()),
+	)
 }
 
 func restoreFiles(engine *gin.Engine, body string) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/storage/devices/snapshot-backup/restore-files", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(engine, http.MethodPost, "/api/v0/storage/devices/snapshot-backup/restore-files", body)
 }
 
 func TestRestoreSnapshotFiles_QueuesTheRestore(t *testing.T) {

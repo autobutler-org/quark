@@ -17,12 +17,11 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_jobs "github.com/autobutler-org/quark/internal/server/api/v0/jobs"
 	v0_videos "github.com/autobutler-org/quark/internal/server/api/v0/videos"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/transcodeutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
@@ -31,16 +30,6 @@ import (
 )
 
 const testSerial = "test-serial"
-
-// fakeDetector reports one USB disk mounted at a temp directory. Requests carry
-// its serial, so the handler never falls back to the real system files dir.
-type fakeDetector struct {
-	mountPoint string
-}
-
-func (f *fakeDetector) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Test Disk", MountPoint: f.mountPoint, UsbInfo: fakeUsb{}}}, nil
-}
 
 // fakeUsb answers GetSerial, the only method a serial lookup calls. Any other
 // call panics on the nil embedded interface, which points straight here.
@@ -83,10 +72,10 @@ func newHarnessWithRemux(t *testing.T, remux transcodeutil.RemuxFunc) harness {
 	if err := os.MkdirAll(filesDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	bus := eventbus.New()
-	events, unsub := bus.Subscribe("videos-test")
-	t.Cleanup(unsub)
-	storage := storageutil.NewStorageService(&fakeDetector{mountPoint: mountPoint})
+	bus, events := testkit.NewEventBus(t)
+	storage := storageutil.NewStorageService(testkit.StaticDetector{
+		Devices: []storageutil.Device{{Name: "Test Disk", MountPoint: mountPoint, UsbInfo: fakeUsb{}}},
+	})
 	// The disk's namespace, as the server registers it on mount (#2639).
 	registry := vfs.NewRegistry()
 	if _, err := vfs.SyncDeviceNamespaces(vfs.SyncDeviceNamespacesParams{Registry: registry, Storage: storage}); err != nil {
@@ -110,15 +99,11 @@ func newHarnessWithRemux(t *testing.T, remux transcodeutil.RemuxFunc) harness {
 	system := accessutil.System
 	principal := &system
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_videos.NewRouter())
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_jobs.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
+		testkit.WithRouter(v0_videos.NewRouter(), v0_jobs.NewRouter()),
+	)
 	return harness{
 		engine: engine, filesDir: filesDir, dataDir: filepath.Dir(filesDir), registry: registry,
 		database: database, queue: queue, events: events, principal: principal,
@@ -126,11 +111,7 @@ func newHarnessWithRemux(t *testing.T, remux transcodeutil.RemuxFunc) harness {
 }
 
 func (h harness) post(body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/api/v0/videos/transcode", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/videos/transcode", body)
 }
 
 func (h harness) runWorker(t *testing.T) {

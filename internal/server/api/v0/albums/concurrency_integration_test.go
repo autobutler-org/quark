@@ -5,21 +5,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_albums "github.com/autobutler-org/quark/internal/server/api/v0/albums"
-	"github.com/autobutler-org/quark/internal/server/middleware"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
-	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/gin-gonic/gin"
 )
 
 // TestAlbums_ConcurrentClientsSurviveCanceledNeighbors is the short CI smoke
@@ -43,14 +37,7 @@ func TestAlbums_ConcurrentClientsSurviveCanceledNeighbors(t *testing.T) {
 	}
 	t.Cleanup(func() { database.Db.Close() })
 	ctx := context.Background()
-	setup, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret})
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin, err := database.Queries.GetUserByUsername(ctx, "admin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	admin, setup := testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	// Enough rows that a listing is still running when its client gives up.
 	for i := range 300 {
 		if _, err := albumutil.CreateAlbum(ctx, albumutil.CreateAlbumParams{UserID: admin.ID, Queries: database.Queries, Name: fmt.Sprintf("album-%d", i)}); err != nil {
@@ -59,16 +46,9 @@ func TestAlbums_ConcurrentClientsSurviveCanceledNeighbors(t *testing.T) {
 	}
 
 	deps := deputil.NewDependencies().WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	middleware.Use(engine, deps)
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_albums.NewRouter())
-	// Each request leaves a connected-device record running behind it. Once
-	// the server has closed, wait for those before the database closes and
-	// HOME is removed, or a late write races the TempDir cleanup (#2772).
-	t.Cleanup(deps.Background().Wait)
-	server := httptest.NewServer(engine)
-	t.Cleanup(server.Close)
+	// NewAuthEngine drains deps.Background() on cleanup before database and
+	// HOME close (#2772).
+	server := testkit.NewServer(t, testkit.NewAuthEngine(t, deps, v0_albums.NewRouter()))
 
 	list := func(ctx context.Context) (int, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/v0/albums", nil)

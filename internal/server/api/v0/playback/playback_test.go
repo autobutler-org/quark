@@ -1,36 +1,22 @@
 package v0_playback_test
 
 import (
-	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_playback "github.com/autobutler-org/quark/internal/server/api/v0/playback"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/playbackutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
-
-// systemDevice is the internal drive at "/", whose files directory is the one
-// storageutil.GetFilesDir resolves under HOME, served as the "files"
-// namespace.
-type systemDevice struct{}
-
-func (systemDevice) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Internal", MountPoint: "/", IsInternal: true}}, nil
-}
 
 // playbackHarness serves the playback routes over a real files directory and
 // a migrated database, acting as whoever principal names.
@@ -43,41 +29,20 @@ type playbackHarness struct {
 
 func newPlaybackHarness(t *testing.T) playbackHarness {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	if _, err := storageutil.GetFilesDir(); err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewSystemStorage(t)
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
-	founder, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "founder", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	user, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-		RelPath: "shared",
-		UserID:  sql.NullInt64{Int64: user.ID, Valid: true},
-		Level:   accessutil.Read.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	storage := storageutil.NewStorageService(systemDevice{})
-	files := vfs.NewStorageServiceVFS(storage, vfs.FilesNamespace(""))
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, files); err != nil {
-		t.Fatal(err)
-	}
+	founder := testkit.CreateUser(t, database, "founder")
+	user := testkit.CreateUser(t, database, "bob")
+	testkit.GrantPathAccess(t, database, user.ID, "shared", accessutil.Read)
 	for _, rel := range []string{"shared/clip.mp4", "private/clip.mp4"} {
-		if err := files.Write(ctx, rel, strings.NewReader("not really a video"), vfs.WriteOptions{}); err != nil {
+		if err := store.Files.Write(ctx, rel, strings.NewReader("not really a video"), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	deps := deputil.NewDependencies().
-		WithStorageService(storage).
-		WithVFSRegistry(registry).
+		WithStorageService(store.Service).
+		WithVFSRegistry(store.Registry).
 		WithMetadataStore(vfs.NewSQLiteMetadataStore(database.Db)).
 		WithDatabase(database)
 
@@ -87,25 +52,16 @@ func newPlaybackHarness(t *testing.T) playbackHarness {
 		user:      accessutil.Principal{UserID: user.ID},
 	}
 	*h.principal = h.founder
-	gin.SetMode(gin.TestMode)
-	h.engine = gin.New()
-	h.engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *h.principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(h.engine.Group("/api/v0"), v0_playback.NewRouter())
+	h.engine = testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *h.principal }),
+		testkit.WithRouter(v0_playback.NewRouter()),
+	)
 	return h
 }
 
 func (h playbackHarness) do(method, path, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
-	if body != "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(h.engine, method, path, body)
 }
 
 // state sends a request that has to succeed and decodes the state it answers

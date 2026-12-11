@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
@@ -47,37 +48,18 @@ func (f *fakeDetector) DetectDevices() ([]storageutil.Device, error) {
 // This avoids relying on HOME env var tricks and works across all platforms.
 func newTestEngine(t *testing.T) (*gin.Engine, string) {
 	t.Helper()
-
-	// Create a temp dir to act as the device mount point.
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	if err := os.MkdirAll(filesDir, 0755); err != nil {
-		t.Fatalf("failed to create files dir: %v", err)
-	}
-
-	// Build a deps with a fake StorageService so handlers get a real-looking
-	// device list pointing at our temp dir — no real device detection happens —
-	// and the files namespaces production registers over it.
-	svc := storageutil.NewStorageService(&fakeDetector{mountPoint: mountPoint})
+	store := testkit.NewTempStorage(t)
 	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(newFilesRegistry(t, svc)).
+		WithStorageService(store.Service).
+		WithVFSRegistry(store.Registry).
 		WithEventBus(eventbus.New()).
-		WithUploadSessions(newTestSessionStore(mountPoint))
-
-	// Inject deps so handlers can call deps.StorageService().GetManagedDevices().
-	return newEngineForDeps(deps), filesDir
+		WithUploadSessions(newTestSessionStore(store.MountPoint))
+	return newEngineForDeps(deps), store.FilesPath
 }
 
 // doRequest fires an HTTP request against the test engine.
 func doRequest(engine *gin.Engine, method, path string, body io.Reader, contentType string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, body)
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoRequest(engine, method, path, body, contentType)
 }
 
 // uploadFile uploads a file via multipart/form-data using the "files" field name

@@ -5,14 +5,12 @@ import (
 	"context"
 	"encoding/base64"
 	"net/http"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,12 +25,9 @@ func authKeyOf(fill byte) string {
 // "old-phrase", and whose salt secret lives in a temporary settings file.
 func newAuthKeyEngine(t *testing.T) (*gin.Engine, *db.DatabaseSqlc) {
 	t.Helper()
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	testkit.ResetSettings(t)
 	database := dbtest.NewDB(t)
-	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	if _, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{Username: "old", PasswordHash: dbtest.BcryptHash(t, "old-password"), RecoveryPhraseHash: dbtest.BcryptHash(t, "old-phrase")}); err != nil {
 		t.Fatal(err)
 	}

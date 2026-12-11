@@ -12,24 +12,14 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_music "github.com/autobutler-org/quark/internal/server/api/v0/music"
-	"github.com/autobutler-org/quark/internal/server/middleware"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
-
-// systemDevice is the internal drive at "/", whose files directory is the one
-// storageutil.GetFilesDir resolves under HOME.
-type systemDevice struct{}
-
-func (systemDevice) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Internal", MountPoint: "/", IsInternal: true}}, nil
-}
 
 // track is a library row to seed on the internal drive.
 type track struct {
@@ -63,30 +53,15 @@ type musicHarness struct {
 
 func newMusicHarness(t *testing.T) musicHarness {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	if _, err := storageutil.GetFilesDir(); err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewSystemStorage(t)
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
-	admin, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "admin", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	admin := testkit.CreateUser(t, database, "admin")
 	if _, err := database.Queries.PromoteToAdmin(ctx, "admin"); err != nil {
 		t.Fatal(err)
 	}
-	member, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "member", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-		RelPath: "shared",
-		UserID:  sql.NullInt64{Int64: member.ID, Valid: true},
-		Level:   accessutil.Read.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	member := testkit.CreateUser(t, database, "member")
+	testkit.GrantPathAccess(t, database, member.ID, "shared", accessutil.Read)
 	for _, tr := range library {
 		row := db.UpsertMusicTrackParams{
 			RelPath: tr.path, ScannerVersion: musicutil.ScannerVersion,
@@ -106,7 +81,7 @@ func newMusicHarness(t *testing.T) musicHarness {
 	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
 	queue.Register(jobutil.RegisterParams{Kind: musicutil.RescanKind, Handler: jobutil.Handler{}})
 	deps := deputil.NewDependencies().
-		WithStorageService(storageutil.NewStorageService(systemDevice{})).
+		WithStorageService(store.Service).
 		WithDatabase(database).
 		WithJobQueue(queue)
 
@@ -118,17 +93,16 @@ func newMusicHarness(t *testing.T) musicHarness {
 		member:    accessutil.Principal{UserID: member.ID},
 	}
 	h.as(h.admin)
-	gin.SetMode(gin.TestMode)
-	h.engine = gin.New()
-	h.engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *h.principal)
-		c = ctxutil.With(c, "username", *h.username)
-		c.Next()
-	})
-	group := h.engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_music.NewRouter())
-	serverutil.RegisterRouterWithGroup(group.Group("", middleware.RequireAdmin(deps)), v0_music.NewAdminRouter())
+	h.engine = testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *h.principal }),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			c = ctxutil.With(c, "username", *h.username)
+			c.Next()
+		}),
+		testkit.WithRouter(v0_music.NewRouter()),
+		testkit.WithAdminRouter(deps, v0_music.NewAdminRouter()),
+	)
 	return h
 }
 

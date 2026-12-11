@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"path"
 	"strings"
 	"testing"
@@ -15,24 +14,14 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_storage "github.com/autobutler-org/quark/internal/server/api/v0/storage"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/protectionutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
-
-// protectionDevices is the detector the protection handler reads paths from.
-type protectionDevices struct {
-	devices []storageutil.Device
-}
-
-func (d protectionDevices) DetectDevices() ([]storageutil.Device, error) {
-	return d.devices, nil
-}
 
 // serialUsb is a storage device whose only used method is GetSerial.
 type serialUsb struct {
@@ -63,22 +52,17 @@ func protectionEngine(t *testing.T, database *db.DatabaseSqlc, devices []storage
 	deps := deputil.NewDependencies().
 		WithDatabase(database).
 		WithVFSRegistry(reg).
-		WithStorageService(storageutil.NewStorageService(protectionDevices{devices: devices}))
+		WithStorageService(storageutil.NewStorageService(testkit.StaticDetector{Devices: devices}))
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_storage.NewRouter())
-	return engine
+	return testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_storage.NewRouter()),
+	)
 }
 
 func getProtectionBody(t *testing.T, engine *gin.Engine) []byte {
 	t.Helper()
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/storage/protection", nil))
+	w := testkit.DoGet(engine, "/api/v0/storage/protection")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /storage/protection = %d %s", w.Code, w.Body.String())
 	}

@@ -4,18 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_access "github.com/autobutler-org/quark/internal/server/api/v0/access"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/gin-gonic/gin"
 )
 
 // TestListPrincipals checks a non-admin gets every active account and every
@@ -26,11 +23,7 @@ func TestListPrincipals(t *testing.T) {
 	database := dbtest.NewDB(t)
 	ids := map[string]int64{}
 	for _, name := range []string{"carol", "bob", "off"} {
-		user, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: name, PasswordHash: "h", RecoveryPhraseHash: "r"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids[name] = user.ID
+		ids[name] = testkit.CreateUser(t, database, name).ID
 	}
 	if _, err := database.Queries.SetUserStatus(ctx, db.SetUserStatusParams{Username: "off", FromStatus: "active", ToStatus: "disabled"}); err != nil {
 		t.Fatal(err)
@@ -48,16 +41,12 @@ func TestListPrincipals(t *testing.T) {
 	}
 
 	deps := deputil.NewDependencies().WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.Principal{UserID: ids["bob"]})
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_access.NewRouter())
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/access/principals", nil))
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipal(accessutil.Principal{UserID: ids["bob"]}),
+		testkit.WithRouter(v0_access.NewRouter()),
+	)
+	w := testkit.DoGet(engine, "/api/v0/access/principals")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /access/principals = %d %s", w.Code, w.Body.String())
 	}

@@ -1,19 +1,17 @@
 package v0_settings_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	v0_settings "github.com/autobutler-org/quark/internal/server/api/v0/settings"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/remoteutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/gin-gonic/gin"
 )
@@ -22,38 +20,20 @@ import (
 // temp settings file via settingsutil.ResetForTesting.
 func newSettingsEngine(t *testing.T) *gin.Engine {
 	t.Helper()
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_settings.NewRouter())
-	return engine
+	testkit.ResetSettings(t)
+	return testkit.NewTestEngine(testkit.WithRouter(v0_settings.NewRouter()))
 }
 
 // newSettingsEngineWithAdmin adds the admin routes, which routes.go mounts
 // behind RequireAdmin, so they can be exercised directly.
 func newSettingsEngineWithAdmin(t *testing.T) *gin.Engine {
 	t.Helper()
-	engine := newSettingsEngine(t)
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_settings.NewAdminRouter())
-	return engine
+	testkit.ResetSettings(t)
+	return testkit.NewTestEngine(testkit.WithRouter(v0_settings.NewRouter(), v0_settings.NewAdminRouter()))
 }
 
 func doSettingsReq(engine *gin.Engine, method, path string, body []byte) *httptest.ResponseRecorder {
-	var reqBody *bytes.Reader
-	if body != nil {
-		reqBody = bytes.NewReader(body)
-	} else {
-		reqBody = bytes.NewReader(nil)
-	}
-	req := httptest.NewRequest(method, path, reqBody)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(engine, method, path, body)
 }
 
 // TestSettingsRoot_NotServed pins the removal of the automatic updates
@@ -215,12 +195,9 @@ func newAdminEngine(t *testing.T) *gin.Engine {
 		}
 	}
 	t.Setenv("HOME", t.TempDir())
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
+	testkit.ResetSettings(t)
 	t.Cleanup(func() { _ = remoteutil.Disable() })
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_settings.NewAdminRouter())
-	return engine
+	return testkit.NewTestEngine(testkit.WithRouter(v0_settings.NewAdminRouter()))
 }
 
 // TestEnableRemoteAccess_AsksServiceWithoutSecret verifies enable no longer

@@ -5,20 +5,17 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/cmd/quark/authkey"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
-	"github.com/autobutler-org/quark/internal/server/middleware"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/gin-gonic/gin"
 )
 
 // TestAuthKeyCommand_SignsInAScript is #2713's acceptance: the key
@@ -26,17 +23,11 @@ import (
 // middleware, is the key that Quark takes at /auth/login and as the password
 // of HTTP Basic, and the password itself is still refused.
 func TestAuthKeyCommand_SignsInAScript(t *testing.T) {
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	testkit.ResetSettings(t)
 	database := dbtest.NewDB(t)
 	deps := deputil.NewDependencies().WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	middleware.Use(engine, deps)
-	t.Cleanup(deps.Background().Wait)
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_auth.NewRouter())
-	quark := httptest.NewServer(engine)
-	t.Cleanup(quark.Close)
+	engine := testkit.NewAuthEngine(t, deps, v0_auth.NewRouter())
+	quark := testkit.NewServer(t, engine)
 
 	authKey := func() string {
 		t.Helper()

@@ -2,7 +2,6 @@ package v0_chat_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,15 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_chat "github.com/autobutler-org/quark/internal/server/api/v0/chat"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -38,33 +35,23 @@ func newHarness(t *testing.T) harness {
 	database := dbtest.NewDB(t)
 	users := map[string]int64{}
 	for _, name := range []string{"admin", "bob", "carol", "dave"} {
-		user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{Username: name, PasswordHash: "h", RecoveryPhraseHash: "r"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		users[name] = user.ID
+		users[name] = testkit.CreateUser(t, database, name).ID
 	}
 	var everyone int64
 	if err := database.Db.QueryRow(`SELECT id FROM groups WHERE name = 'everyone'`).Scan(&everyone); err != nil {
 		t.Fatal(err)
 	}
-	bus := eventbus.New()
-	events, unsub := bus.Subscribe("chat-integration-test")
-	t.Cleanup(unsub)
-
+	bus, events := testkit.NewEventBus(t)
 	deps := deputil.NewDependencies().WithEventBus(bus).WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		as := c.Query("as")
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"})
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_chat.NewRouter())
-	srv := httptest.NewServer(engine)
-	t.Cleanup(srv.Close)
-	return harness{srv: srv, users: users, everyone: everyone, events: events, deps: deps}
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
+			as := c.Query("as")
+			return accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"}
+		}),
+		testkit.WithRouter(v0_chat.NewRouter()),
+	)
+	return harness{srv: testkit.NewServer(t, engine), users: users, everyone: everyone, events: events, deps: deps}
 }
 
 func (h harness) do(t *testing.T, method, path, as, body string) (int, string) {

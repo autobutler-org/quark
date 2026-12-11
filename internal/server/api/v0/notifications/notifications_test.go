@@ -12,12 +12,12 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_notifications "github.com/autobutler-org/quark/internal/server/api/v0/notifications"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/notificationutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -57,28 +57,22 @@ type harness struct {
 func newHarness(t *testing.T) harness {
 	t.Helper()
 	database := dbtest.NewDB(t)
-	addUser := func(username string) int64 {
-		user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{Username: username, PasswordHash: "h", RecoveryPhraseHash: "r"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return user.ID
-	}
-	adminID, memberID := addUser("admin"), addUser("member")
+	adminID := testkit.CreateUser(t, database, "admin").ID
+	memberID := testkit.CreateUser(t, database, "member").ID
 	deps := deputil.NewDependencies().WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		switch c.GetHeader("X-Test-User") {
-		case "admin":
-			c = ctxutil.With(c, "principal", accessutil.Principal{UserID: adminID, IsAdmin: true})
-		case "member":
-			c = ctxutil.With(c, "principal", accessutil.Principal{UserID: memberID})
-		}
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_notifications.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			switch c.GetHeader("X-Test-User") {
+			case "admin":
+				c = ctxutil.With(c, "principal", accessutil.Principal{UserID: adminID, IsAdmin: true})
+			case "member":
+				c = ctxutil.With(c, "principal", accessutil.Principal{UserID: memberID})
+			}
+			c.Next()
+		}),
+		testkit.WithRouter(v0_notifications.NewRouter()),
+	)
 	return harness{engine: engine, queries: database.Queries, adminID: adminID, memberID: memberID}
 }
 

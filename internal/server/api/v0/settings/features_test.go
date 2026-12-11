@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,15 +12,12 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_settings "github.com/autobutler-org/quark/internal/server/api/v0/settings"
-	"github.com/autobutler-org/quark/internal/server/middleware"
-	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/featureflagutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -49,40 +45,31 @@ func (h featuresHarness) userID(t *testing.T, username string) string {
 func newFeaturesHarness(t *testing.T) featuresHarness {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	path := filepath.Join(t.TempDir(), "settings.json")
-	settingsutil.ResetForTesting(path)
+	path := testkit.ResetSettings(t)
 
 	database := dbtest.NewDB(t)
-	ctx := context.Background()
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{
-		Database: database, Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret, Files: vfs.NewMemVFS("files"),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	hash := dbtest.BcryptHash(t, "member-password")
-	if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "member", PasswordHash: hash, RecoveryPhraseHash: hash}); err != nil {
+	if _, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{Username: "member", PasswordHash: hash, RecoveryPhraseHash: hash}); err != nil {
 		t.Fatal(err)
 	}
 
-	bus := eventbus.New()
-	events, unsubscribe := bus.Subscribe("test")
-	t.Cleanup(unsubscribe)
+	bus, events := testkit.NewEventBus(t)
 	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(bus)
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "username", c.GetHeader("X-Test-User"))
-		// As requireAuth does: the id comes from the session's account.
-		if user, err := database.Queries.GetUserByUsername(c.Request.Context(), c.GetHeader("X-Test-User")); err == nil {
-			c = ctxutil.With(c, "userID", user.ID)
-		}
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_settings.NewRouter())
-	serverutil.RegisterRouterWithGroup(group.Group("", middleware.RequireAdmin(deps)), v0_settings.NewAdminRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			c = ctxutil.With(c, "username", c.GetHeader("X-Test-User"))
+			// As requireAuth does: the id comes from the session's account.
+			if user, err := database.Queries.GetUserByUsername(c.Request.Context(), c.GetHeader("X-Test-User")); err == nil {
+				c = ctxutil.With(c, "userID", user.ID)
+			}
+			c.Next()
+		}),
+		testkit.WithRouter(v0_settings.NewRouter()),
+		testkit.WithAdminRouter(deps, v0_settings.NewAdminRouter()),
+	)
 	return featuresHarness{engine: engine, events: events, path: path, database: database}
 }
 
