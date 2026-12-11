@@ -722,6 +722,10 @@ func (a *postgresQueries) GetPhotoTagByKey(ctx context.Context, arg GetPhotoTagB
 	return PhotoTag(row), err
 }
 
+func (a *postgresQueries) GetPinnedPhotoTakenAt(ctx context.Context, arg GetPinnedPhotoTakenAtParams) (sql.NullTime, error) {
+	return a.q.GetPinnedPhotoTakenAt(ctx, pgdb.GetPinnedPhotoTakenAtParams(arg))
+}
+
 func (a *postgresQueries) GetPlaybackState(ctx context.Context, arg GetPlaybackStateParams) (PlaybackState, error) {
 	row, err := a.q.GetPlaybackState(ctx, pgdb.GetPlaybackStateParams(arg))
 	return PlaybackState(row), err
@@ -1813,6 +1817,10 @@ func (a *postgresQueries) MovePhotoVisibility(ctx context.Context, arg MovePhoto
 
 func (a *postgresQueries) NewestPhotoBackupTakenAt(ctx context.Context, backupDeviceID int64) (sql.NullTime, error) {
 	return a.q.NewestPhotoBackupTakenAt(ctx, backupDeviceID)
+}
+
+func (a *postgresQueries) PinPhotoTakenAt(ctx context.Context, arg PinPhotoTakenAtParams) error {
+	return a.q.PinPhotoTakenAt(ctx, pgdb.PinPhotoTakenAtParams(arg))
 }
 
 func (a *postgresQueries) PromoteToAdmin(ctx context.Context, username string) (PromoteToAdminRow, error) {

@@ -22,6 +22,7 @@ import (
 	"github.com/autobutler-org/quark/internal/files"
 
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/takeout"
 
 	"github.com/autobutler-org/quark/internal/server/frame"
 	"github.com/autobutler-org/quark/internal/server/middleware"
@@ -158,6 +159,12 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		feeds.NewRouter(feeds.Deps{
 			Database: deps.Database,
 			EventBus: deps.EventBus,
+		}),
+		takeout.NewRouter(takeout.Deps{
+			Database:    deps.Database,
+			JobQueue:    deps.JobQueue,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
 		}),
 		photos.NewRouter(photos.Deps{
 			Database:     deps.Database,

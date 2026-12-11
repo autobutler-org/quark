@@ -444,29 +444,62 @@ func KnownHashes(params KnownHashesParams) ([]string,
 			continue
 		}
 		asked[hash] = true
-		// One query per hash: an IN-list over a parameter has no form both
-		// engines accept (see ListPhotosByContentHash).
-		rows, err := params.Queries.ListPhotosByContentHash(params.Ctx, sql.NullString{String: hash, Valid: true})
+		_, found, err := FindByContentHash(FindByContentHashParams{
+			Ctx: params.Ctx, Queries: params.Queries, Hash: hash, Access: params.Access, Exists: params.Exists,
+		})
 		if err != nil {
-			return nil, fmt.Errorf("failed to look up content hash: %w", err)
+			return nil, err
 		}
-		for _, row := range rows {
-			if storageutil.IsTrashPath(row.RelPath) ||
-				!params.Access.Check(row.DeviceSerial, row.RelPath, accessutil.Read).Readable {
-				continue
-			}
-			if params.Exists != nil && !params.Exists(row.DeviceSerial, row.RelPath) {
-				if err := params.Queries.DeletePhotoHash(params.Ctx, db.DeletePhotoHashParams(row)); err != nil {
-					log.Printf("quark: known hashes: drop hashes of missing %q (serial=%q): %v",
-						row.RelPath, row.DeviceSerial, err)
-				}
-				continue
-			}
+		if found {
 			known = append(known, hash)
-			break
 		}
 	}
 	return known, nil
+}
+
+// FindByContentHashParams names one content hash to look up.
+type FindByContentHashParams struct {
+	// Ctx bounds the database reads.
+	Ctx context.Context
+	// Queries reads the stored content hashes.
+	Queries db.Querier
+	// Hash is a SHA-256 content hash in lowercase hex.
+	Hash string
+	// Access decides which photos count, as in [KnownHashesParams].
+	Access accessutil.Access
+	// Exists reports whether a photo is still on disk, as in
+	// [KnownHashesParams]. Nil treats every photo as present.
+	Exists func(serial, relPath string) bool
+}
+
+// FindByContentHash finds a photo the caller can read whose content hash is
+// Hash, by the rules [KnownHashes] answers with: never one in the trash or one
+// no longer on disk, whose hashes are dropped. It returns the first such
+// photo in the order the hashes were stored, and whether there is one. A
+// Google Takeout import (#4446) uses it to put a photo the Quark already
+// holds into its albums instead of storing it twice.
+func FindByContentHash(params FindByContentHashParams) (DuplicatePhoto, bool, error) {
+	// One query per hash: an IN-list over a parameter has no form both
+	// engines accept (see ListPhotosByContentHash).
+	rows, err := params.Queries.ListPhotosByContentHash(params.Ctx, sql.NullString{String: params.Hash, Valid: true})
+	if err != nil {
+		return DuplicatePhoto{}, false, fmt.Errorf("failed to look up content hash: %w", err)
+	}
+	for _, row := range rows {
+		if storageutil.IsTrashPath(row.RelPath) ||
+			!params.Access.Check(row.DeviceSerial, row.RelPath, accessutil.Read).Readable {
+			continue
+		}
+		if params.Exists != nil && !params.Exists(row.DeviceSerial, row.RelPath) {
+			if err := params.Queries.DeletePhotoHash(params.Ctx, db.DeletePhotoHashParams(row)); err != nil {
+				log.Printf("quark: known hashes: drop hashes of missing %q (serial=%q): %v",
+					row.RelPath, row.DeviceSerial, err)
+			}
+			continue
+		}
+		return DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}, true, nil
+	}
+	return DuplicatePhoto{}, false, nil
 }
 
 // isSHA256Hex reports whether s is a SHA-256 written as 64 lowercase hex
