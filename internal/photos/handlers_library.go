@@ -9,6 +9,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
@@ -135,16 +136,22 @@ func (r *router) getPhotoTimeline(c *gin.Context) *serverutil.Response {
 
 // PhotoMetadataJSON is the full metadata response for a single photo.
 type PhotoMetadataJSON struct {
-	FileName           string       `json:"fileName"`
-	FileSize           int64        `json:"fileSize"`
-	MTime              int64        `json:"mtime"`
-	Width              int          `json:"width"`
-	Height             int          `json:"height"`
-	RotationQuarters   int64        `json:"rotationQuarters"`
-	IsFavorite         bool         `json:"isFavorite"`
-	Exif               *ExifSummary `json:"exif,omitempty"`
-	Albums             []AlbumRef   `json:"albums"`
-	LivePhotoVideoPath string       `json:"livePhotoVideoPath,omitempty"`
+	FileName         string       `json:"fileName"`
+	FileSize         int64        `json:"fileSize"`
+	MTime            int64        `json:"mtime"`
+	Width            int          `json:"width"`
+	Height           int          `json:"height"`
+	RotationQuarters int64        `json:"rotationQuarters"`
+	IsFavorite       bool         `json:"isFavorite"`
+	Exif             *ExifSummary `json:"exif,omitempty"`
+	// Date is the capture date in use, a person's correction when there is
+	// one, with the camera's own beside it. Absent for a photo with neither.
+	Date *TakenDateInfo `json:"date,omitempty"`
+	// CanEditDate says the caller may correct the date with POST
+	// /photos/date: they can write to the photo's folder.
+	CanEditDate        bool       `json:"canEditDate"`
+	Albums             []AlbumRef `json:"albums"`
+	LivePhotoVideoPath string     `json:"livePhotoVideoPath,omitempty"`
 	// OriginalPath is set once an edit has been saved over the photo: the
 	// path, on the same device, of the file it held before. It downloads
 	// through GET /files/download, and POST /photos/edit/revert puts it back.
@@ -221,6 +228,8 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 		Archived:           view.Archived(serial, relPath),
 		Private:            view.Private(serial, relPath),
 		Exif:               result.Exif,
+		Date:               result.Date,
+		CanEditDate:        access.Check(serial, relPath, accessutil.Write).Allowed,
 		Albums:             result.Albums,
 		LivePhotoVideoPath: result.LivePhotoVideoPath,
 		OriginalPath:       result.OriginalPath,
@@ -618,4 +627,118 @@ func (r *adminRouter) resumeIndex(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(result)
+}
+
+func (r *router) adjustPhotoDates(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	var req adjustPhotoDatesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
+	}
+	params := AdjustDatesParams{
+		Ctx:           c.Request.Context(),
+		Database:      r.deps.Database,
+		Registry:      r.deps.VFSRegistry,
+		Action:        req.Action,
+		Photos:        req.Photos,
+		ShiftSeconds:  req.ShiftSeconds,
+		OffsetMinutes: req.OffsetMinutes,
+	}
+	if req.Action == DateActionSet {
+		takenAt, err := time.Parse(time.RFC3339, req.TakenAt)
+		if err != nil {
+			return serverutil.BadRequest(fmt.Errorf("takenAt must be RFC 3339 with a time zone: %w", err))
+		}
+		params.TakenAt = takenAt
+	}
+	if req.Action == DateActionRestore {
+		previous, err := photoDateEdits(req.Previous)
+		if err != nil {
+			return serverutil.BadRequest(err)
+		}
+		params.Previous = previous
+	}
+
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	for _, photo := range datePhotos(params) {
+		if resp := apiutil.CheckAccess(access, photo.Serial, photo.RelPath, accessutil.Write, apiutil.ErrPhotoNotFound); resp != nil {
+			return resp
+		}
+		if _, resp := r.servableView(c, photo.Serial, photo.RelPath); resp != nil {
+			return resp
+		}
+	}
+
+	result, err := AdjustDates(params)
+	switch {
+	case errors.Is(err, ErrInvalidDateRequest):
+		return serverutil.BadRequest(err)
+	case err != nil:
+		return serverutil.InternalServerError(err)
+	}
+	if result.Changed > 0 && r.deps.EventBus != nil {
+		changed := make([]eventbus.PhotoPath, len(result.Changes))
+		for i, photo := range result.Changes {
+			changed[i] = eventbus.PhotoPath{Serial: photo.Serial, RelPath: accessutil.Canonical(photo.RelPath)}
+		}
+		r.deps.EventBus.Publish(eventbus.Event{
+			Kind: eventbus.EventPhotoDatesChanged,
+			Data: eventbus.PhotoDatesChanged{Photos: changed},
+		})
+	}
+	return serverutil.Ok().WithData(adjustPhotoDatesJSON(result))
+}
+
+// datePhotos is every photo a date change touches: the restored ones for
+// restore, the named ones otherwise.
+func datePhotos(params AdjustDatesParams) []PhotoRef {
+	if params.Action != DateActionRestore {
+		return params.Photos
+	}
+	photos := make([]PhotoRef, len(params.Previous))
+	for i, p := range params.Previous {
+		photos[i] = p.Photo
+	}
+	return photos
+}
+
+// photoDateEdits reads a restore request's previous list.
+func photoDateEdits(edits []PhotoDateEditJSON) ([]PhotoDateEdit, error) {
+	out := make([]PhotoDateEdit, len(edits))
+	for i, e := range edits {
+		out[i].Photo = PhotoRef{Serial: e.Serial, RelPath: e.RelPath}
+		if e.Edit == nil {
+			continue
+		}
+		takenAt, err := time.Parse(time.RFC3339, e.Edit.TakenAt)
+		if err != nil {
+			return nil, fmt.Errorf("previous takenAt of %q must be RFC 3339: %w", e.RelPath, err)
+		}
+		out[i].Edit = &PhotoDate{TakenAt: takenAt, OffsetMinutes: e.Edit.OffsetMinutes}
+	}
+	return out, nil
+}
+
+// adjustPhotoDatesJSON writes AdjustDates' result as the response.
+func adjustPhotoDatesJSON(result AdjustDatesResult) AdjustPhotoDatesJSON {
+	out := AdjustPhotoDatesJSON{
+		Changed:  result.Changed,
+		Skipped:  make([]SkippedPhotoJSON, len(result.Skipped)),
+		Previous: make([]PhotoDateEditJSON, len(result.Previous)),
+	}
+	for i, s := range result.Skipped {
+		out.Skipped[i] = SkippedPhotoJSON{Serial: s.Photo.Serial, RelPath: s.Photo.RelPath, Reason: s.Reason}
+	}
+	for i, p := range result.Previous {
+		out.Previous[i] = PhotoDateEditJSON{Serial: p.Photo.Serial, RelPath: p.Photo.RelPath}
+		if p.Edit != nil {
+			out.Previous[i].Edit = &PhotoDateJSON{TakenAt: FormatPhotoDate(*p.Edit), OffsetMinutes: p.Edit.OffsetMinutes}
+		}
+	}
+	return out
 }

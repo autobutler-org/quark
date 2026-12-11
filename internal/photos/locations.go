@@ -141,6 +141,10 @@ func Locations(params LocationsParams) (LocationsResult, error) {
 	if err != nil {
 		return LocationsResult{}, fmt.Errorf("list photo locations: %w", err)
 	}
+	taken, err := TakenDates(TakenDatesParams{Ctx: list.Ctx, Queries: list.Queries})
+	if err != nil {
+		return LocationsResult{}, err
+	}
 	states, err := list.Queries.ListPhotoHashStates(list.Ctx)
 	if err != nil {
 		return LocationsResult{}, fmt.Errorf("list photo hashes: %w", err)
@@ -169,8 +173,8 @@ func Locations(params LocationsParams) (LocationsResult, error) {
 			Serial: photo.Serial, RelPath: photo.RelPath, FileName: photo.FileName,
 			Lat: lat, Lon: lon, MTime: photo.MTime,
 		}
-		if row.TakenAt.Valid {
-			point.TakenAt = row.TakenAt.Time.Unix()
+		if at, ok := taken[key]; ok {
+			point.TakenAt = at.Unix()
 		}
 		result.Points = append(result.Points, point)
 	}

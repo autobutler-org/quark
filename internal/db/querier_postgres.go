@@ -429,6 +429,10 @@ func (a *postgresQueries) DeletePhotoBackupUploadsUnder(ctx context.Context, arg
 	return a.q.DeletePhotoBackupUploadsUnder(ctx, pgdb.DeletePhotoBackupUploadsUnderParams(arg))
 }
 
+func (a *postgresQueries) DeletePhotoDateOverride(ctx context.Context, arg DeletePhotoDateOverrideParams) error {
+	return a.q.DeletePhotoDateOverride(ctx, pgdb.DeletePhotoDateOverrideParams(arg))
+}
+
 func (a *postgresQueries) DeletePhotoFromAllAlbums(ctx context.Context, arg DeletePhotoFromAllAlbumsParams) error {
 	return a.q.DeletePhotoFromAllAlbums(ctx, pgdb.DeletePhotoFromAllAlbumsParams(arg))
 }
@@ -439,6 +443,10 @@ func (a *postgresQueries) DeletePhotoHash(ctx context.Context, arg DeletePhotoHa
 
 func (a *postgresQueries) DeletePhotoHashesUnder(ctx context.Context, arg DeletePhotoHashesUnderParams) error {
 	return a.q.DeletePhotoHashesUnder(ctx, pgdb.DeletePhotoHashesUnderParams(arg))
+}
+
+func (a *postgresQueries) DeletePhotoOverridesUnder(ctx context.Context, arg DeletePhotoOverridesUnderParams) error {
+	return a.q.DeletePhotoOverridesUnder(ctx, pgdb.DeletePhotoOverridesUnderParams(arg))
 }
 
 func (a *postgresQueries) DeletePhotoRotation(ctx context.Context, arg DeletePhotoRotationParams) error {
@@ -706,6 +714,11 @@ func (a *postgresQueries) GetMusicTrackScanState(ctx context.Context, arg GetMus
 func (a *postgresQueries) GetOldestActiveAdmin(ctx context.Context, id int64) (User, error) {
 	row, err := a.q.GetOldestActiveAdmin(ctx, id)
 	return User(row), err
+}
+
+func (a *postgresQueries) GetPhotoDateOverride(ctx context.Context, arg GetPhotoDateOverrideParams) (GetPhotoDateOverrideRow, error) {
+	row, err := a.q.GetPhotoDateOverride(ctx, pgdb.GetPhotoDateOverrideParams(arg))
+	return GetPhotoDateOverrideRow(row), err
 }
 
 func (a *postgresQueries) GetPhotoRotation(ctx context.Context, arg GetPhotoRotationParams) (int64, error) {
@@ -1530,6 +1543,18 @@ func (a *postgresQueries) ListPhotoBackupDevices(ctx context.Context, userID int
 	return items, nil
 }
 
+func (a *postgresQueries) ListPhotoDateOverrides(ctx context.Context) ([]ListPhotoDateOverridesRow, error) {
+	rows, err := a.q.ListPhotoDateOverrides(ctx)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListPhotoDateOverridesRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListPhotoDateOverridesRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error) {
 	rows, err := a.q.ListPhotoHashStates(ctx)
 	if err != nil || rows == nil {
@@ -1797,6 +1822,10 @@ func (a *postgresQueries) MovePathAccessTree(ctx context.Context, arg MovePathAc
 
 func (a *postgresQueries) MovePhotoBackupUploads(ctx context.Context, arg MovePhotoBackupUploadsParams) error {
 	return a.q.MovePhotoBackupUploads(ctx, pgdb.MovePhotoBackupUploadsParams(arg))
+}
+
+func (a *postgresQueries) MovePhotoOverrides(ctx context.Context, arg MovePhotoOverridesParams) error {
+	return a.q.MovePhotoOverrides(ctx, pgdb.MovePhotoOverridesParams(arg))
 }
 
 func (a *postgresQueries) MovePhotoRotations(ctx context.Context, arg MovePhotoRotationsParams) error {
@@ -2106,6 +2135,10 @@ func (a *postgresQueries) UpsertIndexedEntry(ctx context.Context, arg UpsertInde
 func (a *postgresQueries) UpsertMusicTrack(ctx context.Context, arg UpsertMusicTrackParams) (MusicTrack, error) {
 	row, err := a.q.UpsertMusicTrack(ctx, pgdb.UpsertMusicTrackParams(arg))
 	return MusicTrack(row), err
+}
+
+func (a *postgresQueries) UpsertPhotoDateOverride(ctx context.Context, arg UpsertPhotoDateOverrideParams) error {
+	return a.q.UpsertPhotoDateOverride(ctx, pgdb.UpsertPhotoDateOverrideParams(arg))
 }
 
 func (a *postgresQueries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error {

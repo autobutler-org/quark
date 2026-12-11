@@ -256,6 +256,10 @@ type Querier interface {
 	// DeletePhotoBackupUploadsUnder drops the record of a deleted path, and of
 	// everything under it when the path is a folder, for every device.
 	DeletePhotoBackupUploadsUnder(ctx context.Context, arg DeletePhotoBackupUploadsUnderParams) error
+	// DeletePhotoDateOverride is Revert to original. The date is the only thing
+	// the table holds today, so it drops the row; a later column makes this clear
+	// only the date columns.
+	DeletePhotoDateOverride(ctx context.Context, arg DeletePhotoDateOverrideParams) error
 	// DeletePhotoFromAllAlbums drops every album row for the path, and for
 	// everything under it when the path is a folder. substr rather than LIKE, so a
 	// '%' or '_' in a file name is not a wildcard.
@@ -265,6 +269,9 @@ type Querier interface {
 	// DeletePhotoHashesUnder drops the hashes of a deleted or moved path, and of
 	// everything under it when the path is a folder.
 	DeletePhotoHashesUnder(ctx context.Context, arg DeletePhotoHashesUnderParams) error
+	// DeletePhotoOverridesUnder drops the overrides of a deleted path, and of
+	// every photo under it when the path is a folder.
+	DeletePhotoOverridesUnder(ctx context.Context, arg DeletePhotoOverridesUnderParams) error
 	DeletePhotoRotation(ctx context.Context, arg DeletePhotoRotationParams) error
 	// DeletePhotoRotationsUnder drops the rotation of a deleted path, and of
 	// every photo under it when the path is a folder.
@@ -380,6 +387,10 @@ type Querier interface {
 	// GetOldestActiveAdmin is the longest-standing active admin other than one
 	// account: the heir of an account that deletes itself (#1909).
 	GetOldestActiveAdmin(ctx context.Context, id int64) (User, error)
+	// photo_overrides holds what a person corrected about a photo without
+	// touching its file (#4174). Anything that reads a capture date reads the
+	// override first: photoutil.TakenDates is where the two meet.
+	GetPhotoDateOverride(ctx context.Context, arg GetPhotoDateOverrideParams) (GetPhotoDateOverrideRow, error)
 	GetPhotoRotation(ctx context.Context, arg GetPhotoRotationParams) (int64, error)
 	GetPhotoTag(ctx context.Context, arg GetPhotoTagParams) (PhotoTag, error)
 	GetPhotoTagByKey(ctx context.Context, arg GetPhotoTagByKeyParams) (PhotoTag, error)
@@ -644,6 +655,9 @@ type Querier interface {
 	// The pending jobs, oldest first, for the dispatcher to pick from by lane.
 	ListPendingJobs(ctx context.Context) ([]ListPendingJobsRow, error)
 	ListPhotoBackupDevices(ctx context.Context, userID int64) ([]PhotoBackupDevice, error)
+	// ListPhotoDateOverrides returns every corrected capture date, for the
+	// date-taken sort and everything else that orders or groups by it.
+	ListPhotoDateOverrides(ctx context.Context) ([]ListPhotoDateOverridesRow, error)
 	// ListPhotoHashStates reports what is stored for every photo, for the
 	// backfill to find what is missing.
 	ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error)
@@ -772,6 +786,10 @@ type Querier interface {
 	// in MoveFavorites; DeletePhotoBackupUploadsUnder on the old path clears
 	// those leftovers.
 	MovePhotoBackupUploads(ctx context.Context, arg MovePhotoBackupUploadsParams) error
+	// MovePhotoOverrides points the overrides of a moved file or folder at its
+	// new path. The caller clears the destination with DeletePhotoOverridesUnder
+	// first, so no moved row collides with one already there.
+	MovePhotoOverrides(ctx context.Context, arg MovePhotoOverridesParams) error
 	// MovePhotoRotations points the rotations of a moved file or folder at its
 	// new path. The caller clears the destination with DeletePhotoRotationsUnder
 	// first, so no moved row collides with one already there.
@@ -974,6 +992,7 @@ type Querier interface {
 	// UpsertMusicTrack inserts a track or replaces the row already stored for
 	// that file. The id is stable across a replacement.
 	UpsertMusicTrack(ctx context.Context, arg UpsertMusicTrackParams) (MusicTrack, error)
+	UpsertPhotoDateOverride(ctx context.Context, arg UpsertPhotoDateOverrideParams) error
 	// UpsertPhotoHash stores a photo's hashes, and its capture date and GPS
 	// position when taken_checked says the EXIF was read. A write that did not
 	// read it keeps the date and position already stored. motion_video_bytes is

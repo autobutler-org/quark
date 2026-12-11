@@ -136,6 +136,7 @@ erDiagram
     photo_favorites { string device_serial  string rel_path }
     photo_visibility { int user_id  string device_serial  string rel_path  string state }
     photo_rotations { string device_serial  string rel_path  int rotation_quarters }
+    photo_overrides { string device_serial  string rel_path  datetime taken_at  int taken_offset_minutes }
     photo_hashes { string device_serial  string rel_path  string dhash  string content_hash }
     photo_backup_devices { int id  int user_id  string client_id  string platform  datetime last_upload_at }
     photo_backup_uploads { int backup_device_id  string device_serial  string rel_path }
@@ -185,6 +186,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `064_album_auto_add`   | `auto_add`, `auto_add_paused` on `photo_albums`; `auto_added` on `photo_album_items` (#3568) |
 | `066_music_search`     | PostgreSQL only: `music_search` text search configuration (`unaccent`) and GIN `tsvector` index on `music_tracks` (#4606); nothing on SQLite |
 | `067_file_index_trgm`  | PostgreSQL only: `pg_trgm` extension and GIN trigram index on `file_index.search_name` (#4606); nothing on SQLite |
+| `070_photo_overrides`  | `photo_overrides`: a photo's corrected capture date and time zone, kept beside its path; the file is never changed (#4174) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose

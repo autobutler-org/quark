@@ -709,3 +709,97 @@ func TestDeleteFilesForgetsCollectionExclusions(t *testing.T) {
 		t.Errorf("exclusions = %v, want %v", got, want)
 	}
 }
+
+// correctedDates lists the stored date corrections as "serial|path", sorted.
+func correctedDates(t *testing.T, q db.Querier) []string {
+	t.Helper()
+	rows, err := q.ListPhotoDateOverrides(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{}
+	for _, r := range rows {
+		keys = append(keys, r.DeviceSerial+"|"+r.RelPath)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// TestMoveAndDeleteCarryCorrectedDates: a photo's corrected capture date
+// follows it through a rename, a folder move and a move to another device,
+// and goes when the photo or its folder is deleted (#4174).
+func TestMoveAndDeleteCarryCorrectedDates(t *testing.T) {
+	const usb = "USB-4174"
+	ctx := context.Background()
+	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(usb))
+	registry := vfs.NewRegistry()
+	for serial, fsys := range map[string]vfs.VFS{"": internal, usb: drive} {
+		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths := []string{"a.jpg", "trip/c.jpg", "trips/e.jpg", "far.jpg", "gone.jpg"}
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	for _, p := range paths {
+		if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.UpsertPhotoDateOverride(ctx, db.UpsertPhotoDateOverrideParams{
+			RelPath: p, TakenAt: sql.NullTime{Time: time.Date(1994, 7, 1, 0, 0, 0, 0, time.UTC), Valid: true},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range []struct{ oldSerial, oldPath, newSerial, newPath string }{
+		{"", "a.jpg", "", "renamed.jpg"},
+		{"", "/trip", "", "2024/trip"},
+		{"", "far.jpg", usb, "moved/far.jpg"},
+	} {
+		if err := MoveFile(MoveFileParams{
+			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+			OldDeviceSerial: m.oldSerial, OldFilePath: m.oldPath, NewDeviceSerial: m.newSerial, NewFilePath: m.newPath,
+		}); err != nil {
+			t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
+		}
+	}
+	if got, want := correctedDates(t, q), []string{
+		"USB-4174|moved/far.jpg", "|2024/trip/c.jpg", "|gone.jpg", "|renamed.jpg", "|trips/e.jpg",
+	}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the moves = %v, want %v", got, want)
+	}
+
+	// The mem VFS keeps no trash, so the delete runs on a drive on disk.
+	const disk = "DISK-4174"
+	mountPoint := t.TempDir()
+	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
+	for _, p := range []string{"keep.jpg", "gone.jpg", "trip/b.jpg"} {
+		full := filepath.Join(filesDir, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.UpsertPhotoDateOverride(ctx, db.UpsertPhotoDateOverrideParams{
+			DeviceSerial: disk, RelPath: p, TakenAt: sql.NullTime{Time: time.Date(1994, 7, 1, 0, 0, 0, 0, time.UTC), Valid: true},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := DeleteFiles(DeleteFilesParams{
+		Registry: usbRegistry(t, mountPoint, disk), EventBus: eventbus.New(), Database: database,
+		RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: disk,
+	}); err != nil {
+		t.Fatalf("DeleteFiles: %v", err)
+	}
+	want := []string{"DISK-4174|keep.jpg", "USB-4174|moved/far.jpg", "|2024/trip/c.jpg", "|gone.jpg", "|renamed.jpg", "|trips/e.jpg"}
+	deadline := time.Now().Add(5 * time.Second)
+	for !reflect.DeepEqual(correctedDates(t, q), want) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := correctedDates(t, q); !reflect.DeepEqual(got, want) {
+		t.Errorf("after the delete = %v, want %v", got, want)
+	}
+}

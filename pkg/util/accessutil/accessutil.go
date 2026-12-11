@@ -637,6 +637,20 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		changed, ok := evt.Data.(eventbus.UploadSessionChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
 	}
+	if evt.Kind == eventbus.EventPhotoDatesChanged {
+		changed, ok := evt.Data.(eventbus.PhotoDatesChanged)
+		if !ok {
+			return FilterEventResult{}
+		}
+		visible := []eventbus.PhotoPath{}
+		for _, photo := range changed.Photos {
+			if access.Check(photo.Serial, photo.RelPath, Read).Readable {
+				visible = append(visible, photo)
+			}
+		}
+		evt.Data = eventbus.PhotoDatesChanged{Photos: visible}
+		return FilterEventResult{Event: evt, Deliver: len(visible) > 0}
+	}
 	if access.principal.IsAdmin {
 		return FilterEventResult{Event: evt, Deliver: true}
 	}

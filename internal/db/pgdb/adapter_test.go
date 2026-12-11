@@ -387,6 +387,62 @@ func exerciseQuerier(t *testing.T, conn *sql.DB) {
 	// one. Run them here so both engines stay in step until then.
 	exerciseMusic(ctx, t, q)
 	exerciseFileIndex(ctx, t, conn, q)
+	exercisePhotoOverrides(ctx, t, q)
+}
+
+// exercisePhotoOverrides runs the corrected capture date queries
+// (070_photo_overrides): an upsert that replaces, a nullable time zone, a
+// folder move that takes its photos' rows along, and a delete under a folder.
+func exercisePhotoOverrides(ctx context.Context, t *testing.T, q db.Querier) {
+	t.Helper()
+	taken := time.Date(1994, 7, 1, 10, 0, 0, 0, time.UTC)
+	for _, p := range []string{"Scans/a.jpg", "Scans/b.jpg", "Scans2/c.jpg"} {
+		if err := q.UpsertPhotoDateOverride(ctx, db.UpsertPhotoDateOverrideParams{
+			RelPath: p, TakenAt: sql.NullTime{Time: taken, Valid: true},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := q.UpsertPhotoDateOverride(ctx, db.UpsertPhotoDateOverrideParams{
+		RelPath: "Scans/a.jpg", TakenAt: sql.NullTime{Time: taken.Add(time.Hour), Valid: true},
+		TakenOffsetMinutes: sql.NullInt64{Int64: 120, Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := q.GetPhotoDateOverride(ctx, db.GetPhotoDateOverrideParams{RelPath: "Scans/a.jpg"})
+	if err != nil || !got.TakenAt.Time.Equal(taken.Add(time.Hour)) || got.TakenOffsetMinutes.Int64 != 120 {
+		t.Fatalf("GetPhotoDateOverride = %+v, %v, want 11:00 at +120", got, err)
+	}
+	if err := q.MovePhotoOverrides(ctx, db.MovePhotoOverridesParams{
+		OldRelPath: "Scans", NewDeviceSerial: "USB", NewRelPath: "Box",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	keys := func() []string {
+		t.Helper()
+		rows, err := q.ListPhotoDateOverrides(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, r := range rows {
+			out = append(out, r.DeviceSerial+"|"+r.RelPath)
+		}
+		sort.Strings(out)
+		return out
+	}
+	if got, want := keys(), []string{"USB|Box/a.jpg", "USB|Box/b.jpg", "|Scans2/c.jpg"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the move: %v, want %v", got, want)
+	}
+	if err := q.DeletePhotoOverridesUnder(ctx, db.DeletePhotoOverridesUnderParams{DeviceSerial: "USB", RelPath: "Box"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.DeletePhotoDateOverride(ctx, db.DeletePhotoDateOverrideParams{RelPath: "Scans2/c.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(); len(got) != 0 {
+		t.Fatalf("after the deletes: %v, want none", got)
+	}
 }
 
 // exerciseFileIndex runs the filename index's shared queries (046_file_index):

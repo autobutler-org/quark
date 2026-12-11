@@ -2,6 +2,7 @@ package accessutil_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -519,5 +520,43 @@ func TestFilterEventChatBranch(t *testing.T) {
 	}
 	if want := `{"kind":"chat_branch_changed","data":{"channelId":7,"messageId":3,"replyCount":0}}`; string(body) != want {
 		t.Errorf("event JSON = %s, want %s", body, want)
+	}
+}
+
+// TestFilterEventPhotoDatesChanged tells each account only of the photos it
+// can read, and nothing at all when it can read none of them (#4174).
+func TestFilterEventPhotoDatesChanged(t *testing.T) {
+	f := newFixture(t)
+	f.grant(t, f.userID, "", "Shared", accessutil.Read)
+	owner := f.load(t, accessutil.Principal{UserID: f.userID})
+	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
+	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
+	shared := eventbus.PhotoPath{RelPath: "Shared/a.jpg"}
+	private := eventbus.PhotoPath{RelPath: "Private/b.jpg"}
+	changed := eventbus.Event{
+		Kind: eventbus.EventPhotoDatesChanged,
+		Data: eventbus.PhotoDatesChanged{Photos: []eventbus.PhotoPath{shared, private}},
+	}
+	for _, tc := range []struct {
+		name   string
+		access accessutil.Access
+		want   []eventbus.PhotoPath
+	}{
+		{name: "shared reader", access: owner, want: []eventbus.PhotoPath{shared}},
+		{name: "admin", access: admin, want: []eventbus.PhotoPath{shared, private}},
+		{name: "another account", access: stranger},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: changed})
+			if got.Deliver != (len(tc.want) > 0) {
+				t.Fatalf("Deliver = %v, want %v", got.Deliver, len(tc.want) > 0)
+			}
+			if !got.Deliver {
+				return
+			}
+			if photos := got.Event.Data.(eventbus.PhotoDatesChanged).Photos; !reflect.DeepEqual(photos, tc.want) {
+				t.Errorf("Photos = %v, want %v", photos, tc.want)
+			}
+		})
 	}
 }

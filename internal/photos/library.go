@@ -80,20 +80,24 @@ func IsHEICFile(filePath string) bool {
 // ExifData holds extracted EXIF fields in a format-agnostic way.
 // Works for JPEG, HEIC/HEIF, PNG, WebP, TIFF, and RAW formats.
 type ExifData struct {
-	Orientation  int
-	DateTaken    *time.Time
-	Make         string
-	Model        string
-	LensModel    string
-	Aperture     float64
-	ShutterSpeed [2]int64 // numerator, denominator
-	ISO          int
-	FocalLength  float64
-	Latitude     float64
-	Longitude    float64
-	HasGPS       bool
-	Width        int
-	Height       int
+	Orientation int
+	DateTaken   *time.Time
+	// DateTakenOffset is the time zone the camera recorded DateTaken in,
+	// in minutes east of UTC, from OffsetTimeOriginal (or OffsetTime beside
+	// DateTime). Nil when the file does not say (#4174).
+	DateTakenOffset *int
+	Make            string
+	Model           string
+	LensModel       string
+	Aperture        float64
+	ShutterSpeed    [2]int64 // numerator, denominator
+	ISO             int
+	FocalLength     float64
+	Latitude        float64
+	Longitude       float64
+	HasGPS          bool
+	Width           int
+	Height          int
 	// GPano holds the Google Photo Sphere XMP tags a panorama or a 360 photo
 	// carries, zero-valued for a photo without them.
 	GPano GPano
@@ -437,11 +441,12 @@ type TakenDatesParams struct {
 	Queries db.Querier
 }
 
-// TakenDatesResult maps a photo, keyed by device serial and canonical path,
-// to its EXIF capture date.
-
-// TakenDates reads every capture date the photo scan has recorded (#2592).
-// A photo missing from the map has no date, or has not been read yet.
+// TakenDates maps every photo, keyed by device serial and canonical path,
+// to the capture date in use: what the photo scan recorded (#2592), with
+// every corrected date laid over it (#4174). It is the one place the two
+// meet, so the Taken sort, month headers, albums, collections, stacks and
+// exports all follow a correction. A photo missing from the map has no
+// date, or has not been read yet.
 func TakenDates(params TakenDatesParams) (map[DuplicatePhoto]time.Time,
 
 	error) {
@@ -453,6 +458,13 @@ func TakenDates(params TakenDatesParams) (map[DuplicatePhoto]time.Time,
 	for _, row := range rows {
 		key := DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}
 		dates[key] = row.TakenAt.Time
+	}
+	overrides, err := params.Queries.ListPhotoDateOverrides(params.Ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list corrected capture dates: %w", err)
+	}
+	for _, row := range overrides {
+		dates[DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}] = row.TakenAt.Time
 	}
 	return dates, nil
 }
