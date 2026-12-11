@@ -315,6 +315,39 @@ func exerciseQuerier(t *testing.T, conn *sql.DB) {
 		t.Fatalf("ListPhotoTagsOnPhoto: %+v", onPhoto)
 	}
 
+	// Photo location edits (#4175): a set position, a removed location, a
+	// reverted edit that stops being listed, and a folder move that carries
+	// its photos' edits.
+	at := func(v float64) sql.NullFloat64 { return sql.NullFloat64{Float64: v, Valid: true} }
+	state := func(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
+	must(q.SetPhotoLocationEdit(ctx, db.SetPhotoLocationEditParams{
+		RelPath: "e/1.jpg", LocationState: state("set"), Latitude: at(48.8566), Longitude: at(2.3522),
+		UpdatedBy: sql.NullInt64{Int64: user.ID, Valid: true},
+	}))
+	must(q.SetPhotoLocationEdit(ctx, db.SetPhotoLocationEditParams{RelPath: "e/sub/2.jpg", LocationState: state("removed")}))
+	must(q.SetPhotoLocationEdit(ctx, db.SetPhotoLocationEditParams{RelPath: "ef/3.jpg", LocationState: state("set"), Latitude: at(1), Longitude: at(2)}))
+	if err := q.SetPhotoLocationEdit(ctx, db.SetPhotoLocationEditParams{RelPath: "x.jpg", LocationState: state("moved")}); err == nil {
+		t.Fatal("a location_state other than set or removed was accepted")
+	}
+	must(q.RevertPhotoLocationEdit(ctx, db.RevertPhotoLocationEditParams{RelPath: "ef/3.jpg"}))
+	if _, err := q.GetPhotoLocationEdit(ctx, db.GetPhotoLocationEditParams{RelPath: "ef/3.jpg"}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("GetPhotoLocationEdit after the revert = %v, want sql.ErrNoRows", err)
+	}
+	must(q.MovePhotoEdits(ctx, db.MovePhotoEditsParams{NewRelPath: "f", OldRelPath: "e"}))
+	edits, err := q.ListPhotoLocationEdits(ctx)
+	must(err)
+	edited := map[string]db.ListPhotoLocationEditsRow{}
+	for _, row := range edits {
+		edited[row.RelPath] = row
+	}
+	if len(edited) != 2 || edited["f/1.jpg"].Latitude != at(48.8566) || edited["f/sub/2.jpg"].LocationState != "removed" {
+		t.Fatalf("ListPhotoLocationEdits after the move: %+v", edits)
+	}
+	must(q.DeletePhotoEditsUnder(ctx, db.DeletePhotoEditsUnderParams{RelPath: "f"}))
+	if edits, err := q.ListPhotoLocationEdits(ctx); err != nil || len(edits) != 0 {
+		t.Fatalf("ListPhotoLocationEdits after the delete = %+v, %v", edits, err)
+	}
+
 	// BOOLEAN columns, a boolean result, and NULLS FIRST ordering.
 	must(q.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{RelPath: "b/1.jpg"}))
 	must(q.SetPhotoTakenAt(ctx, db.SetPhotoTakenAtParams{TakenAt: sql.NullTime{Time: time.Now(), Valid: true}, RelPath: "b/1.jpg"}))

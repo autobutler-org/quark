@@ -105,6 +105,12 @@ func FinishDelete(params FinishDeleteParams) error {
 			}); err != nil {
 				log.Printf("quark: delete cleanup: remove rotation for %q (serial=%q): %v", p, serial, err)
 			}
+			if err := database.Queries.DeletePhotoEditsUnder(ctx, db.DeletePhotoEditsUnderParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove location edit for %q (serial=%q): %v", p, serial, err)
+			}
 			if err := database.Queries.DeletePhotoHashesUnder(ctx, db.DeletePhotoHashesUnderParams{
 				DeviceSerial: serial,
 				RelPath:      key,

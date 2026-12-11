@@ -256,6 +256,9 @@ type Querier interface {
 	// DeletePhotoBackupUploadsUnder drops the record of a deleted path, and of
 	// everything under it when the path is a folder, for every device.
 	DeletePhotoBackupUploadsUnder(ctx context.Context, arg DeletePhotoBackupUploadsUnderParams) error
+	// DeletePhotoEditsUnder drops the edits of a deleted path, and of every photo
+	// under it when the path is a folder.
+	DeletePhotoEditsUnder(ctx context.Context, arg DeletePhotoEditsUnderParams) error
 	// DeletePhotoFromAllAlbums drops every album row for the path, and for
 	// everything under it when the path is a folder. substr rather than LIKE, so a
 	// '%' or '_' in a file name is not a wildcard.
@@ -380,6 +383,9 @@ type Querier interface {
 	// GetOldestActiveAdmin is the longest-standing active admin other than one
 	// account: the heir of an account that deletes itself (#1909).
 	GetOldestActiveAdmin(ctx context.Context, id int64) (User, error)
+	// GetPhotoLocationEdit reads one photo's location edit, when it has one:
+	// location_state 'set' with a position, or 'removed' (#4175).
+	GetPhotoLocationEdit(ctx context.Context, arg GetPhotoLocationEditParams) (GetPhotoLocationEditRow, error)
 	GetPhotoRotation(ctx context.Context, arg GetPhotoRotationParams) (int64, error)
 	GetPhotoTag(ctx context.Context, arg GetPhotoTagParams) (PhotoTag, error)
 	GetPhotoTagByKey(ctx context.Context, arg GetPhotoTagByKeyParams) (PhotoTag, error)
@@ -647,6 +653,9 @@ type Querier interface {
 	// ListPhotoHashStates reports what is stored for every photo, for the
 	// backfill to find what is missing.
 	ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error)
+	// ListPhotoLocationEdits returns every location edit, for the Locations view
+	// to lay over the positions read from EXIF.
+	ListPhotoLocationEdits(ctx context.Context) ([]ListPhotoLocationEditsRow, error)
 	// ListPhotoLocations returns every GPS position known, for the Locations
 	// view (#3557). Callers drop the photos the account cannot read.
 	ListPhotoLocations(ctx context.Context) ([]ListPhotoLocationsRow, error)
@@ -772,6 +781,10 @@ type Querier interface {
 	// in MoveFavorites; DeletePhotoBackupUploadsUnder on the old path clears
 	// those leftovers.
 	MovePhotoBackupUploads(ctx context.Context, arg MovePhotoBackupUploadsParams) error
+	// MovePhotoEdits points the edits of a moved file or folder at its new path.
+	// The caller clears the destination with DeletePhotoEditsUnder first, so no
+	// moved row collides with one already there.
+	MovePhotoEdits(ctx context.Context, arg MovePhotoEditsParams) error
 	// MovePhotoRotations points the rotations of a moved file or folder at its
 	// new path. The caller clears the destination with DeletePhotoRotationsUnder
 	// first, so no moved row collides with one already there.
@@ -835,6 +848,11 @@ type Querier interface {
 	// The status guard makes a second, racing retry match no row. created_at is
 	// left alone.
 	RetryJob(ctx context.Context, arg RetryJobParams) (Job, error)
+	// RevertPhotoLocationEdit drops a photo's location edit, so the location in
+	// its EXIF applies again. Location is the only edit a row holds yet, so the
+	// row goes; once the date edit (#4174) joins, this clears the location
+	// columns and deletes only a row left with no edit.
+	RevertPhotoLocationEdit(ctx context.Context, arg RevertPhotoLocationEditParams) error
 	// For a reset that leaves the database standing (files or devices only): the
 	// other instances still have to drop what they hold for the wiped install.
 	// The id is made in Go (db.NewInstallID), so no engine needs a random-bytes
@@ -888,6 +906,9 @@ type Querier interface {
 	// SetPhotoBackupLibrary stores what a device said about its own photo
 	// library. All three are NULL for a device that cannot read it.
 	SetPhotoBackupLibrary(ctx context.Context, arg SetPhotoBackupLibraryParams) error
+	// SetPhotoLocationEdit records a photo's location edit: 'set' with a
+	// position, or 'removed' with NULL and NULL.
+	SetPhotoLocationEdit(ctx context.Context, arg SetPhotoLocationEditParams) error
 	// SetPhotoMotionVideo records the size of the video embedded in a photo whose
 	// hashes are already stored, 0 for a photo holding none (#3502).
 	SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error

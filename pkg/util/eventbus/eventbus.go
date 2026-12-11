@@ -166,6 +166,13 @@ const (
 	// Data is a PhotoTagsChanged; Path is empty. It reaches only that
 	// account's sessions, and only says "fetch GET /photos/tags again".
 	EventPhotoTagsChanged EventKind = "photo_tags_changed"
+
+	// EventPhotosChanged fires when a photo edit stored beside the photos
+	// changes them, such as a location set, removed or reverted by hand
+	// (#4175), once per request however many photos it changed. Data is a PhotosChanged; Path is empty. Each
+	// account hears it with only the photos it can read, and not at all when
+	// it can read none.
+	EventPhotosChanged EventKind = "photos_changed"
 )
 
 // HostnameChanged is the data of a hostname_changed event.
@@ -326,6 +333,19 @@ type VaultChanged struct {
 type PhotoTagsChanged struct {
 	// UserID is the account whose tags changed. It is never sent.
 	UserID int64 `json:"-"`
+}
+
+// PhotosChanged is the data of a photos_changed event.
+type PhotosChanged struct {
+	// Photos are the photos an edit changed.
+	Photos []PhotoRef `json:"photos"`
+}
+
+// PhotoRef names one photo: the device it is on, "" for the internal drive,
+// and its path there.
+type PhotoRef struct {
+	Serial  string `json:"serial"`
+	RelPath string `json:"relPath"`
 }
 
 // FeedChanged is the data of a feed_changed event. Like a vault event it
