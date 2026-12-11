@@ -163,6 +163,7 @@ events, so clients treat events as a hint to refresh and the REST endpoints as t
 | Vault      | `vault_changed`, delivered only to the account whose vault it is                          |
 | Feeds      | `feed_changed`, delivered only to the account whose subscription changed                  |
 | Photo tags | `photo_tags_changed`, delivered only to the account whose tags changed                    |
+| Photo edits | `photos_changed`, naming only the photos the account can read                   |
 | Accounts   | `account_changed`, `access_changed`                                                       |
 | Settings   | `feature_flag_changed`, `public_settings_changed`                                         |
 | Device     | `hostname_changed`                                                                        |

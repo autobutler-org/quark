@@ -2,6 +2,7 @@ package accessutil_test
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -519,5 +520,41 @@ func TestFilterEventChatBranch(t *testing.T) {
 	}
 	if want := `{"kind":"chat_branch_changed","data":{"channelId":7,"messageId":3,"replyCount":0}}`; string(body) != want {
 		t.Errorf("event JSON = %s, want %s", body, want)
+	}
+}
+
+// TestFilterEventPhotosChanged sends each account only the photos it
+// can read, and nothing when it can read none (#4175). An admin hears all.
+func TestFilterEventPhotosChanged(t *testing.T) {
+	f := newFixture(t)
+	f.grant(t, f.userID, "", "shared", accessutil.Read)
+	member := f.load(t, accessutil.Principal{UserID: f.userID})
+	stranger := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "carol")})
+	admin := f.load(t, accessutil.System)
+	all := []eventbus.PhotoRef{{RelPath: "shared/a.jpg"}, {RelPath: "private/b.jpg"}}
+	event := eventbus.Event{Kind: eventbus.EventPhotosChanged, Data: eventbus.PhotosChanged{Photos: all}}
+
+	for _, tc := range []struct {
+		name   string
+		access accessutil.Access
+		want   []eventbus.PhotoRef
+	}{
+		{"admin", admin, all},
+		{"member", member, all[:1]},
+		{"stranger", stranger, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: tc.access, Event: event})
+			if got.Deliver != (tc.want != nil) {
+				t.Fatalf("deliver = %v, want %v", got.Deliver, tc.want != nil)
+			}
+			if !got.Deliver {
+				return
+			}
+			data, _ := got.Event.Data.(eventbus.PhotosChanged)
+			if !slices.Equal(data.Photos, tc.want) {
+				t.Errorf("photos = %+v, want %+v", data.Photos, tc.want)
+			}
+		})
 	}
 }

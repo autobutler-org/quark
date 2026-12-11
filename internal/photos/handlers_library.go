@@ -135,16 +135,22 @@ func (r *router) getPhotoTimeline(c *gin.Context) *serverutil.Response {
 
 // PhotoMetadataJSON is the full metadata response for a single photo.
 type PhotoMetadataJSON struct {
-	FileName           string       `json:"fileName"`
-	FileSize           int64        `json:"fileSize"`
-	MTime              int64        `json:"mtime"`
-	Width              int          `json:"width"`
-	Height             int          `json:"height"`
-	RotationQuarters   int64        `json:"rotationQuarters"`
-	IsFavorite         bool         `json:"isFavorite"`
-	Exif               *ExifSummary `json:"exif,omitempty"`
-	Albums             []AlbumRef   `json:"albums"`
-	LivePhotoVideoPath string       `json:"livePhotoVideoPath,omitempty"`
+	FileName         string       `json:"fileName"`
+	FileSize         int64        `json:"fileSize"`
+	MTime            int64        `json:"mtime"`
+	Width            int          `json:"width"`
+	Height           int          `json:"height"`
+	RotationQuarters int64        `json:"rotationQuarters"`
+	IsFavorite       bool         `json:"isFavorite"`
+	Exif             *ExifSummary `json:"exif,omitempty"`
+	// LocationOverridden is true when exif's location was set or removed by
+	// hand with POST /photos/location rather than read from the file.
+	LocationOverridden bool `json:"locationOverridden,omitempty"`
+	// CanEditLocation is whether the caller may set, remove or revert the
+	// photo's location: they can write to it.
+	CanEditLocation    bool       `json:"canEditLocation"`
+	Albums             []AlbumRef `json:"albums"`
+	LivePhotoVideoPath string     `json:"livePhotoVideoPath,omitempty"`
 	// OriginalPath is set once an edit has been saved over the photo: the
 	// path, on the same device, of the file it held before. It downloads
 	// through GET /files/download, and POST /photos/edit/revert puts it back.
@@ -221,6 +227,8 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 		Archived:           view.Archived(serial, relPath),
 		Private:            view.Private(serial, relPath),
 		Exif:               result.Exif,
+		LocationOverridden: result.LocationOverridden,
+		CanEditLocation:    access.Check(serial, relPath, accessutil.Write).Allowed,
 		Albums:             result.Albums,
 		LivePhotoVideoPath: result.LivePhotoVideoPath,
 		OriginalPath:       result.OriginalPath,

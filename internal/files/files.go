@@ -188,6 +188,17 @@ func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSer
 	}); err != nil {
 		return err
 	}
+	// A location edit describes the photo too, so the moved one wins
+	// the same way (#4175).
+	if err := q.DeletePhotoEditsUnder(ctx, db.DeletePhotoEditsUnderParams{DeviceSerial: newSerial, RelPath: newPath}); err != nil {
+		return err
+	}
+	if err := q.MovePhotoEdits(ctx, db.MovePhotoEditsParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
 	// Hashes are dropped rather than carried: the next thumbnail at the new
 	// path computes them again, and a stale row would list a duplicate that
 	// is no longer there (#1666).
