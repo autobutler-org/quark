@@ -212,8 +212,8 @@ func assertNewSchema(t *testing.T, conn *sql.DB) {
 	if !hasColumn(t, conn, "users", "is_admin") {
 		t.Error("users.is_admin missing; 001_auth did not run")
 	}
-	if !hasTable(t, conn, "vfs_metadata") {
-		t.Error("vfs_metadata missing; 007_vfs did not run")
+	if !hasTable(t, conn, "playback_state") {
+		t.Error("playback_state missing; 069_playback_state did not run")
 	}
 }
 

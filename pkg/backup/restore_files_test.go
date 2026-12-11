@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // restoreFixture is a backup drive BACKUP-1 holding two runs, each a
@@ -36,9 +37,9 @@ func newRestoreFixture(t *testing.T) restoreFixture {
 		database: database,
 		registry: vfs.NewRegistry(),
 		queue:    jobutil.NewQueue(jobutil.NewQueueParams{Database: database}),
-		backup:   slashVFS{vfs.NewMemVFS(vfs.FilesNamespace("BACKUP-1"))},
-		internal: vfs.NewMemVFS(vfs.FilesNamespace("")),
-		usb:      vfs.NewMemVFS(vfs.FilesNamespace("USB-ABCDEFGH-1")),
+		backup:   slashVFS{vfstest.NewMemVFS(vfs.FilesNamespace("BACKUP-1"))},
+		internal: vfstest.NewMemVFS(vfs.FilesNamespace("")),
+		usb:      vfstest.NewMemVFS(vfs.FilesNamespace("USB-ABCDEFGH-1")),
 	}
 	for serial, fsys := range map[string]vfs.VFS{"BACKUP-1": f.backup, "": f.internal, "USB-ABCDEFGH-1": f.usb} {
 		if err := f.registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
@@ -192,7 +193,7 @@ func TestStartRestoreFiles_PutsAGoneDevicesFilesOnBuiltInStorage(t *testing.T) {
 
 func TestStartRestoreFiles_NothingToRestore(t *testing.T) {
 	f := newRestoreFixture(t)
-	empty := vfs.NewMemVFS(vfs.FilesNamespace("EMPTY"))
+	empty := vfstest.NewMemVFS(vfs.FilesNamespace("EMPTY"))
 	if err := f.registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("EMPTY")}, empty); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +206,7 @@ func TestStartRestoreFiles_NothingToRestore(t *testing.T) {
 	}
 
 	// Only a gone drive's folder, and built-in storage not chosen.
-	gone := vfs.NewMemVFS(vfs.FilesNamespace("GONE-ONLY"))
+	gone := vfstest.NewMemVFS(vfs.FilesNamespace("GONE-ONLY"))
 	if err := f.registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("GONE-ONLY")}, gone); err != nil {
 		t.Fatal(err)
 	}

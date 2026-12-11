@@ -214,7 +214,7 @@ func backfillPhoto(params BackfillHashesParams, photo DuplicatePhoto, dhash stri
 		return nil, err
 	}
 	defer release()
-	fsys, err := DeviceFS(params.Registry, photo.DeviceSerial)
+	fsys, err := vfs.FilesFS(params.Registry, photo.DeviceSerial)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +251,7 @@ func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated, p
 		return err
 	}
 	defer release()
-	fsys, err := DeviceFS(params.Registry, photo.DeviceSerial)
+	fsys, err := vfs.FilesFS(params.Registry, photo.DeviceSerial)
 	if err != nil {
 		return err
 	}

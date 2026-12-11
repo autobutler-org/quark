@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 func makeBackupDir(t *testing.T, files map[string]string) string {
@@ -22,7 +23,7 @@ func makeBackupDir(t *testing.T, files map[string]string) string {
 // localFS is a disk-backed files namespace over dir.
 func localFS(t *testing.T, dir string) vfs.VFS {
 	t.Helper()
-	fsys, err := vfs.NewLocalVFS(dir, vfs.FilesNamespace(""))
+	fsys, err := vfstest.NewLocalVFS(dir, vfs.FilesNamespace(""))
 	if err != nil {
 		t.Fatal(err)
 	}

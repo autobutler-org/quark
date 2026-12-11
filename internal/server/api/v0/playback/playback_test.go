@@ -48,10 +48,9 @@ func newPlaybackHarness(t *testing.T) playbackHarness {
 	h.engine = testkit.NewTestEngine(
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *h.principal }),
 		testkit.WithRouter(v0_playback.NewRouter(v0_playback.Deps{
-			Database:      database,
-			MetadataStore: vfs.NewSQLiteMetadataStore(database.Db),
-			Storage:       store.Service,
-			VFSRegistry:   store.Registry,
+			Database:    database,
+			Storage:     store.Service,
+			VFSRegistry: store.Registry,
 		})),
 	)
 	return h

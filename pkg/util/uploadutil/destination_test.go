@@ -93,9 +93,18 @@ func readDeviceFile(t *testing.T, filesDir, rel string) string {
 	return string(got)
 }
 
+func deviceFS(t *testing.T, dest uploadutil.Destination) vfs.VFS {
+	t.Helper()
+	fsys, err := vfs.FilesFS(dest.Registry, deviceSerial)
+	if err != nil {
+		t.Fatalf("the device has no files namespace: %v", err)
+	}
+	return fsys
+}
+
 func TestWriteMultipartToDeviceLandsInRootDir(t *testing.T) {
 	dest, filesDir := newDeviceDestination(t)
-	fsys := dest.FilesVFS(deviceSerial)
+	fsys := deviceFS(t, dest)
 	if fsys == nil {
 		t.Fatal("the device has no files namespace")
 	}
@@ -122,7 +131,7 @@ func TestWriteMultipartToDeviceRefusesATakenName(t *testing.T) {
 	writeDeviceFile(t, filesDir, "file.txt", "old")
 
 	result, err := uploadutil.WriteMultipartVFS(uploadutil.WriteMultipartParams{
-		Ctx: context.Background(), FS: dest.FilesVFS(deviceSerial), Reader: multipartBody(t, "new", "file.txt"),
+		Ctx: context.Background(), FS: deviceFS(t, dest), Reader: multipartBody(t, "new", "file.txt"),
 	})
 	if !errors.Is(err, vfs.ErrConflict) {
 		t.Fatalf("upload over a taken name returned %v, want vfs.ErrConflict", err)
@@ -147,7 +156,7 @@ func TestWriteMultipartToDeviceReportsWhatItWrote(t *testing.T) {
 	upload := func(overwrite bool) []uploadutil.UploadedFile {
 		t.Helper()
 		result, err := uploadutil.WriteMultipartVFS(uploadutil.WriteMultipartParams{
-			Ctx: context.Background(), FS: dest.FilesVFS(deviceSerial), Reader: multipartBody(t, "new", "file.txt"),
+			Ctx: context.Background(), FS: deviceFS(t, dest), Reader: multipartBody(t, "new", "file.txt"),
 			RootDir: "docs", Overwrite: overwrite, KeepBoth: !overwrite,
 		})
 		if err != nil {
@@ -176,7 +185,7 @@ func TestWriteMultipartToDeviceReportsWhatItWrote(t *testing.T) {
 // a "files" part with no file name, or no parts at all (#3618).
 func TestWriteMultipartWithoutAFilesPart(t *testing.T) {
 	dest, filesDir := newDeviceDestination(t)
-	fsys := dest.FilesVFS(deviceSerial)
+	fsys := deviceFS(t, dest)
 
 	bodies := []struct {
 		name  string
@@ -242,7 +251,7 @@ func TestWriteMultipartHandsSidecarsTheFilesSoFar(t *testing.T) {
 
 	var seen [][]uploadutil.UploadedFile
 	_, err := uploadutil.WriteMultipartVFS(uploadutil.WriteMultipartParams{
-		Ctx: context.Background(), FS: dest.FilesVFS(deviceSerial), Reader: multipart.NewReader(&buf, mw.Boundary()),
+		Ctx: context.Background(), FS: deviceFS(t, dest), Reader: multipart.NewReader(&buf, mw.Boundary()),
 		Sidecar: func(_ *multipart.Part, written []uploadutil.UploadedFile) {
 			seen = append(seen, append([]uploadutil.UploadedFile(nil), written...))
 		},
@@ -271,7 +280,7 @@ func TestWriteMultipartCutShortIsInvalidBody(t *testing.T) {
 	cut := bytes.NewReader(buf.Bytes()[:buf.Len()-8])
 
 	_, err = uploadutil.WriteMultipartVFS(uploadutil.WriteMultipartParams{
-		Ctx: context.Background(), FS: dest.FilesVFS(deviceSerial), Reader: multipart.NewReader(cut, mw.Boundary()),
+		Ctx: context.Background(), FS: deviceFS(t, dest), Reader: multipart.NewReader(cut, mw.Boundary()),
 	})
 	if !errors.Is(err, uploadutil.ErrInvalidBody) {
 		t.Fatalf("a cut-short body returned %v, want ErrInvalidBody", err)

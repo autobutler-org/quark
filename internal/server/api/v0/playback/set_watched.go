@@ -31,7 +31,7 @@ func (r *router) setWatched(c *gin.Context) *serverutil.Response {
 		return refusal
 	}
 	result, err := playbackutil.SetWatched(c.Request.Context(), playbackutil.SetWatchedParams{
-		Store:        t.store,
+		Queries:      t.queries,
 		UserID:       t.userID,
 		DeviceSerial: t.deviceSerial,
 		RelPath:      t.relPath,

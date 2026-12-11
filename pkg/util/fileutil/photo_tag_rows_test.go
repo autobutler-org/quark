@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // tagPhotos creates a tag for an account and puts it on each path.
@@ -52,7 +53,7 @@ func taggedKeys(t *testing.T, q db.Querier, userID int64) []string {
 // too, since a move is keyed by path.
 func TestMoveFileCarriesPhotoTags(t *testing.T) {
 	ctx := context.Background()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for _, p := range []string{"a.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"} {
 		if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)

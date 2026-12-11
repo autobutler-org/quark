@@ -20,6 +20,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // vectorsPath holds the mapping test vectors, which pin the formula
@@ -583,7 +584,7 @@ type saveFixture struct {
 func newSaveFixture(t *testing.T) *saveFixture {
 	t.Helper()
 	root := t.TempDir()
-	fsys, err := vfs.NewLocalVFS(root, "files")
+	fsys, err := vfstest.NewLocalVFS(root, "files")
 	if err != nil {
 		t.Fatal(err)
 	}

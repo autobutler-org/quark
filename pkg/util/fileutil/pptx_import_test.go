@@ -22,6 +22,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/pptxutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // pptxDeck is a two-slide deck whose slides show the same picture.
@@ -71,7 +72,7 @@ type importFixture struct {
 func newImportFixture(t *testing.T) importFixture {
 	t.Helper()
 	root := t.TempDir()
-	fsys, err := vfs.NewLocalVFS(root, "files")
+	fsys, err := vfstest.NewLocalVFS(root, "files")
 	if err != nil {
 		t.Fatal(err)
 	}

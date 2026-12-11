@@ -14,6 +14,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // flacWithCover is a short FLAC file embedding picture as its front cover,
@@ -53,7 +54,7 @@ func coverJPEG(t *testing.T) []byte {
 // the music library.
 func (h thumbnailHarness) writeTracks(t *testing.T, tracks map[string][]byte) {
 	t.Helper()
-	fsys, err := vfs.NewLocalVFS(h.filesDir, vfs.FilesNamespace(""))
+	fsys, err := vfstest.NewLocalVFS(h.filesDir, vfs.FilesNamespace(""))
 	if err != nil {
 		t.Fatal(err)
 	}

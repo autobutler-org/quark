@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/protectionutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -42,7 +43,7 @@ func protectionEngine(t *testing.T, database *db.DatabaseSqlc, devices []storage
 		}
 		fsys, ok := drives[serial]
 		if !ok {
-			fsys = vfs.NewMemVFS(vfs.FilesNamespace(serial))
+			fsys = vfstest.NewMemVFS(vfs.FilesNamespace(serial))
 		}
 		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
 			t.Fatal(err)
@@ -109,7 +110,7 @@ func putCopy(t *testing.T, drive vfs.VFS, source string, at time.Time) string {
 
 // memDrive is an empty files namespace for the drive serial.
 func memDrive(serial string) vfs.VFS {
-	return vfs.NewMemVFS(vfs.FilesNamespace(serial))
+	return vfstest.NewMemVFS(vfs.FilesNamespace(serial))
 }
 
 // internalDevice is built-in storage. Its detector name is not what the app calls it.

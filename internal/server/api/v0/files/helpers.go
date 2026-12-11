@@ -227,8 +227,11 @@ func (r *router) uploadDestination() uploadutil.Destination {
 // lives on the internal device only, so a save to a device addressed by
 // serial gets no hook.
 func (r *router) beforeSave(c *gin.Context, serial string) func(path string) {
-	fsys := r.uploadDestination().FilesVFS("")
-	if serial != "" || fsys == nil {
+	if serial != "" {
+		return nil
+	}
+	fsys, err := fileutil.FilesVFS(r.deps.VFSRegistry, "")
+	if err != nil {
 		return nil
 	}
 	return r.deps.FileVersions.BeforeSave(fileversionutil.BeforeSaveParams{

@@ -12,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,7 +22,7 @@ func newVFSTestEngine(t *testing.T) (*gin.Engine, string) {
 	t.Helper()
 
 	dir := t.TempDir()
-	localVFS, err := vfs.NewLocalVFS(dir, "files")
+	localVFS, err := vfstest.NewLocalVFS(dir, "files")
 	if err != nil {
 		t.Fatalf("NewLocalVFS: %v", err)
 	}

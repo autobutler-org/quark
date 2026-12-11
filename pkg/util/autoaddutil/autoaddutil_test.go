@@ -29,6 +29,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // internalDevice is the internal drive at "/".
@@ -41,7 +42,7 @@ func (internalDevice) DetectDevices() ([]storageutil.Device, error) {
 // fixture is an internal drive, a member who may read shared/, and an
 // ordinary album of theirs.
 type fixture struct {
-	mem      *vfs.MemVFS
+	mem      *vfstest.MemVFS
 	database *db.DatabaseSqlc
 	fill     autoaddutil.FillParams
 	owner    int64
@@ -52,7 +53,7 @@ func newFixture(t *testing.T, paths ...string) fixture {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	ctx := context.Background()
-	mem := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	mem := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	registry := vfs.NewRegistry()
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, mem); err != nil {
 		t.Fatal(err)

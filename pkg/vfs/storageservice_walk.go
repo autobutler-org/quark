@@ -12,11 +12,11 @@ import (
 // carry their own size, not their contents', which spares the subtree walk
 // per folder a single-level List pays. See [Walk].
 func (v *StorageServiceVFS) Walk(ctx context.Context, path string, visit WalkFunc) error {
-	dir, err := v.resolve(path)
+	filesDir, device, err := v.deviceFilesDir()
 	if err != nil {
 		return err
 	}
-	device, err := v.svc.FindManagedDeviceBySerial(v.serial)
+	dir, err := resolveIn(filesDir, path, false)
 	if err != nil {
 		return err
 	}

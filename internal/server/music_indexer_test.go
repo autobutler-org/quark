@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 const musicUSB = "USB-MUSIC"
@@ -69,7 +70,7 @@ func newMusicFixture(t *testing.T) *musicFixture {
 	devices := map[string]vfs.VFS{}
 	for _, serial := range []string{"", musicUSB} {
 		ns := vfs.FilesNamespace(serial)
-		devices[serial] = vfs.NewMemVFS(ns)
+		devices[serial] = vfstest.NewMemVFS(ns)
 		if err := registry.Register(vfs.Namespace{ID: ns}, devices[serial]); err != nil {
 			t.Fatal(err)
 		}

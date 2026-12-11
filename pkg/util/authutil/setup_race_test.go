@@ -9,7 +9,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // setupRaceRounds is how many fresh installs each engine races setup on.
@@ -33,7 +33,7 @@ func TestSetup_OnlyOneFoundingAdminUnderConcurrentRequests(t *testing.T) {
 				<-start
 				_, errs[i] = authutil.Setup(ctx, authutil.SetupParams{
 					Database:   database,
-					Files:      vfs.NewMemVFS("files"),
+					Files:      vfstest.NewMemVFS("files"),
 					Username:   fmt.Sprintf("founder%d", i),
 					AuthKey:    dbtest.AuthKey("long-enough"),
 					SaltSecret: dbtest.SaltSecret,

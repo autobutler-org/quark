@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // --- .qdoc / .qsheet / .qslide extraction ---
@@ -236,7 +237,7 @@ func TestBackfillTree_RerunUpdatesInPlace(t *testing.T) {
 func TestBackfillTree_MissingDirIsNotAnError(t *testing.T) {
 	db := newTestDB(t)
 	dir := filepath.Join(t.TempDir(), "absent")
-	fsys, err := vfs.NewLocalVFS(dir, "files")
+	fsys, err := vfstest.NewLocalVFS(dir, "files")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +257,7 @@ func TestBackfillTree_MissingDirIsNotAnError(t *testing.T) {
 // in-memory one indexes the same as the disk.
 func TestBackfillTree_MemVFS(t *testing.T) {
 	db := newTestDB(t)
-	mem := vfs.NewMemVFS("files:USB1")
+	mem := vfstest.NewMemVFS("files:USB1")
 	for p, content := range map[string]string{"a/notes.md": "delta", "b.jpg": "delta", ".trash/x.txt": "delta"} {
 		if err := mem.Write(context.Background(), p, strings.NewReader(content), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
@@ -283,7 +284,7 @@ func TestBackfillTree_MemVFS(t *testing.T) {
 // backfill indexes dir through a namespace rooted at it.
 func backfill(t *testing.T, db *sql.DB, serial, dir string) (BackfillResult, error) {
 	t.Helper()
-	fsys, err := vfs.NewLocalVFS(dir, "files")
+	fsys, err := vfstest.NewLocalVFS(dir, "files")
 	if err != nil {
 		t.Fatal(err)
 	}

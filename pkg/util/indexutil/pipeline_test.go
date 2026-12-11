@@ -11,6 +11,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // walkCountingVFS counts List calls on the root so tests can prove Pipeline
@@ -127,8 +128,8 @@ func writeMem(t *testing.T, fsys vfs.VFS, relPath, body string) {
 // false, and runs OnStartupComplete after file_index is populated.
 func TestPipelineStartupWalksEachDeviceOnce(t *testing.T) {
 	reg := vfs.NewRegistry()
-	internal := &walkCountingVFS{VFS: vfs.NewMemVFS(vfs.FilesNamespace(""))}
-	usb := &walkCountingVFS{VFS: vfs.NewMemVFS(vfs.FilesNamespace("USB1"))}
+	internal := &walkCountingVFS{VFS: vfstest.NewMemVFS(vfs.FilesNamespace(""))}
+	usb := &walkCountingVFS{VFS: vfstest.NewMemVFS(vfs.FilesNamespace("USB1"))}
 	writeMem(t, internal, "docs/note.txt", "hello")
 	writeMem(t, internal, "music/song.flac", "audio")
 	writeMem(t, internal, ".trash/ignored.txt", "trash")

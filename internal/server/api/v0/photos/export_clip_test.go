@@ -9,16 +9,17 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
-func seedFile(t *testing.T, mem *vfs.MemVFS, p, content string) {
+func seedFile(t *testing.T, mem *vfstest.MemVFS, p, content string) {
 	t.Helper()
 	if err := mem.Write(context.Background(), p, strings.NewReader(content), vfs.WriteOptions{}); err != nil {
 		t.Fatalf("seed %s: %v", p, err)
 	}
 }
 
-func readFile(t *testing.T, mem *vfs.MemVFS, p string) string {
+func readFile(t *testing.T, mem *vfstest.MemVFS, p string) string {
 	t.Helper()
 	f, err := mem.Open(context.Background(), p)
 	if err != nil {

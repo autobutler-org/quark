@@ -448,6 +448,16 @@ type PhotoVisibility struct {
 	CreatedAt    time.Time
 }
 
+type PlaybackState struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	PositionMs   int64
+	DurationMs   int64
+	Watched      bool
+	UpdatedAt    time.Time
+}
+
 type Session struct {
 	Token      string
 	UserID     int64
@@ -512,13 +522,4 @@ type VaultKey struct {
 	KdfParams         string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
-}
-
-type VfsMetadatum struct {
-	ID        int64
-	Namespace string
-	Path      string
-	Key       string
-	Value     string
-	UpdatedAt time.Time
 }

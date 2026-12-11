@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // memNamespaces registers each in-memory namespace as the files namespace of
@@ -30,9 +31,9 @@ func memNamespaces(t *testing.T, namespaces map[string]vfs.VFS) vfs.Registry {
 }
 
 // memWith returns a MemVFS holding files, keyed by path.
-func memWith(t *testing.T, serial string, files map[string]string) *vfs.MemVFS {
+func memWith(t *testing.T, serial string, files map[string]string) *vfstest.MemVFS {
 	t.Helper()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(serial))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(serial))
 	for p, content := range files {
 		if err := fsys.Write(t.Context(), p, strings.NewReader(content), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
@@ -61,7 +62,7 @@ func assertMemContent(t *testing.T, fsys vfs.VFS, p, want string) {
 // brokenVFS serves every file as a stream that fails partway through, the
 // way a drive unplugged mid-copy does.
 type brokenVFS struct {
-	*vfs.MemVFS
+	*vfstest.MemVFS
 }
 
 func (b brokenVFS) Open(ctx context.Context, p string) (vfs.File, error) {
@@ -92,7 +93,7 @@ func TestSyncWorker_UploadEventForAFolderMirrorsItsFiles(t *testing.T) {
 	if err := src.MkdirAll(t.Context(), "docs/sub"); err != nil {
 		t.Fatal(err)
 	}
-	dst := vfs.NewMemVFS(vfs.FilesNamespace(targetSerial))
+	dst := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial))
 	w := newSyncWorker(memNamespaces(t, map[string]vfs.VFS{"": src, targetSerial: dst}), targetSerial)
 
 	w.handleEvent(t.Context(), eventbus.Event{Kind: eventbus.EventUpload, Path: "docs"})
@@ -131,7 +132,7 @@ func TestSyncWorker_ResyncBetweenMemNamespaces(t *testing.T) {
 }
 
 func TestSyncWorker_MoveOnMemTarget(t *testing.T) {
-	src := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	src := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	dst := memWith(t, targetSerial, map[string]string{"old/f.txt": "f"})
 	w := newSyncWorker(memNamespaces(t, map[string]vfs.VFS{"": src, targetSerial: dst}), targetSerial)
 
@@ -189,7 +190,7 @@ func TestSyncWorker_InterruptedCopyLeavesNoPartialFile(t *testing.T) {
 func TestSnapshotBackup_BetweenMemNamespaces(t *testing.T) {
 	internal := memWith(t, "", map[string]string{"photos/a.jpg": "photo-a"})
 	usb := memWith(t, "USB-1", map[string]string{"docs/b.txt": "doc-b"})
-	target := vfs.NewMemVFS(vfs.FilesNamespace("BACKUP"))
+	target := vfstest.NewMemVFS(vfs.FilesNamespace("BACKUP"))
 	job := newJob("BACKUP")
 
 	err := SnapshotBackup(t.Context(), SnapshotBackupParams{
@@ -253,7 +254,7 @@ func TestSnapshotBackup_InterruptedCopyLeavesNoPartialFile(t *testing.T) {
 func TestVerifyBackup_UnattachedDeviceIsNotFound(t *testing.T) {
 	_, err := VerifyBackup(VerifyBackupParams{
 		Ctx:          t.Context(),
-		Registry:     memNamespaces(t, map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace(""))}),
+		Registry:     memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace(""))}),
 		DeviceSerial: "unplugged",
 	})
 	var notFound *fileutil.NotFoundError
@@ -276,7 +277,7 @@ func TestStartSnapshotBackup_UnattachedTargetIsNotManaged(t *testing.T) {
 	_, err := StartSnapshotBackup(StartSnapshotBackupParams{
 		Ctx:                ctx,
 		Queries:            queries,
-		Registry:           memNamespaces(t, map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace(""))}),
+		Registry:           memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace(""))}),
 		TargetDeviceSerial: serial,
 	})
 	if !errors.Is(err, ErrTargetNotManaged) {

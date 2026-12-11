@@ -9,6 +9,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // --- RoundTo ---
@@ -209,7 +210,7 @@ func TestSummarizeExif_GPSFalse_NoCoords(t *testing.T) {
 // memFS is a MemVFS holding an empty file at each path.
 func memFS(t *testing.T, paths ...string) vfs.VFS {
 	t.Helper()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for _, p := range paths {
 		if err := fsys.Write(context.Background(), p, strings.NewReader("fake"), vfs.WriteOptions{}); err != nil {
 			t.Fatalf("write %s: %v", p, err)

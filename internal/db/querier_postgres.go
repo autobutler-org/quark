@@ -461,6 +461,10 @@ func (a *postgresQueries) DeletePhotoVisibilityUnder(ctx context.Context, arg De
 	return a.q.DeletePhotoVisibilityUnder(ctx, pgdb.DeletePhotoVisibilityUnderParams(arg))
 }
 
+func (a *postgresQueries) DeletePlaybackState(ctx context.Context, arg DeletePlaybackStateParams) error {
+	return a.q.DeletePlaybackState(ctx, pgdb.DeletePlaybackStateParams(arg))
+}
+
 func (a *postgresQueries) DeleteSession(ctx context.Context, token string) error {
 	return a.q.DeleteSession(ctx, token)
 }
@@ -491,10 +495,6 @@ func (a *postgresQueries) DeleteUserPathAccess(ctx context.Context, arg DeleteUs
 
 func (a *postgresQueries) DeleteUserSessions(ctx context.Context, userID int64) error {
 	return a.q.DeleteUserSessions(ctx, userID)
-}
-
-func (a *postgresQueries) DeleteVFSMetadataKey(ctx context.Context, arg DeleteVFSMetadataKeyParams) error {
-	return a.q.DeleteVFSMetadataKey(ctx, pgdb.DeleteVFSMetadataKeyParams(arg))
 }
 
 func (a *postgresQueries) DeleteVaultItem(ctx context.Context, arg DeleteVaultItemParams) (int64, error) {
@@ -720,6 +720,11 @@ func (a *postgresQueries) GetPhotoTag(ctx context.Context, arg GetPhotoTagParams
 func (a *postgresQueries) GetPhotoTagByKey(ctx context.Context, arg GetPhotoTagByKeyParams) (PhotoTag, error) {
 	row, err := a.q.GetPhotoTagByKey(ctx, pgdb.GetPhotoTagByKeyParams(arg))
 	return PhotoTag(row), err
+}
+
+func (a *postgresQueries) GetPlaybackState(ctx context.Context, arg GetPlaybackStateParams) (PlaybackState, error) {
+	row, err := a.q.GetPlaybackState(ctx, pgdb.GetPlaybackStateParams(arg))
+	return PlaybackState(row), err
 }
 
 func (a *postgresQueries) GetPreviousChatMessageTime(ctx context.Context, arg GetPreviousChatMessageTimeParams) (time.Time, error) {
@@ -1733,26 +1738,6 @@ func (a *postgresQueries) ListUsers(ctx context.Context) ([]ListUsersRow, error)
 	return items, nil
 }
 
-func (a *postgresQueries) ListVFSMetadata(ctx context.Context, arg ListVFSMetadataParams) ([]ListVFSMetadataRow, error) {
-	rows, err := a.q.ListVFSMetadata(ctx, pgdb.ListVFSMetadataParams(arg))
-	if err != nil || rows == nil {
-		return nil, err
-	}
-	items := make([]ListVFSMetadataRow, len(rows))
-	for i, row := range rows {
-		items[i] = ListVFSMetadataRow(row)
-	}
-	return items, nil
-}
-
-func (a *postgresQueries) ListVFSMetadataPathsByKey(ctx context.Context, arg ListVFSMetadataPathsByKeyParams) ([]string, error) {
-	return a.q.ListVFSMetadataPathsByKey(ctx, pgdb.ListVFSMetadataPathsByKeyParams(arg))
-}
-
-func (a *postgresQueries) ListVFSMetadataPathsByKeyValue(ctx context.Context, arg ListVFSMetadataPathsByKeyValueParams) ([]string, error) {
-	return a.q.ListVFSMetadataPathsByKeyValue(ctx, pgdb.ListVFSMetadataPathsByKeyValueParams(arg))
-}
-
 func (a *postgresQueries) ListVaultItems(ctx context.Context, userID int64) ([]VaultItem, error) {
 	rows, err := a.q.ListVaultItems(ctx, userID)
 	if err != nil || rows == nil {
@@ -2131,11 +2116,11 @@ func (a *postgresQueries) UpsertPhotoRotation(ctx context.Context, arg UpsertPho
 	return a.q.UpsertPhotoRotation(ctx, pgdb.UpsertPhotoRotationParams(arg))
 }
 
+func (a *postgresQueries) UpsertPlaybackState(ctx context.Context, arg UpsertPlaybackStateParams) error {
+	return a.q.UpsertPlaybackState(ctx, pgdb.UpsertPlaybackStateParams(arg))
+}
+
 func (a *postgresQueries) UpsertUserChatKeys(ctx context.Context, arg UpsertUserChatKeysParams) (UserChatKey, error) {
 	row, err := a.q.UpsertUserChatKeys(ctx, pgdb.UpsertUserChatKeysParams(arg))
 	return UserChatKey(row), err
-}
-
-func (a *postgresQueries) UpsertVFSMetadata(ctx context.Context, arg UpsertVFSMetadataParams) error {
-	return a.q.UpsertVFSMetadata(ctx, pgdb.UpsertVFSMetadataParams(arg))
 }

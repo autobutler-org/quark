@@ -44,7 +44,7 @@ func (r *router) resolveTarget(c *gin.Context, deviceSerial, relPath string) (ta
 		return target{}, serverutil.InternalServerError(err)
 	}
 	return target{
-		store:        r.deps.MetadataStore,
+		queries:      r.deps.Database.Queries,
 		userID:       access.Principal().UserID,
 		deviceSerial: deviceSerial,
 		relPath:      relPath,

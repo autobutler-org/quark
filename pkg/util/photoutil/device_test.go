@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 const usbSerial = "USB-1"
@@ -25,7 +26,7 @@ func twoDevices(t *testing.T, internal, usb map[string]string) vfs.Registry {
 	t.Helper()
 	registry := vfs.NewRegistry()
 	for serial, files := range map[string]map[string]string{"": internal, usbSerial: usb} {
-		fsys := vfs.NewMemVFS(vfs.FilesNamespace(serial))
+		fsys := vfstest.NewMemVFS(vfs.FilesNamespace(serial))
 		for p, content := range files {
 			if err := fsys.Write(context.Background(), p, strings.NewReader(content), vfs.WriteOptions{}); err != nil {
 				t.Fatal(err)
@@ -147,11 +148,11 @@ func TestCopyPhoto_OnTheDevice(t *testing.T) {
 	if result.RelPath != "trip/a_copy_2.jpg" {
 		t.Errorf("copy = %q, want trip/a_copy_2.jpg", result.RelPath)
 	}
-	usb, _ := photoutil.DeviceFS(registry, usbSerial)
+	usb, _ := vfs.FilesFS(registry, usbSerial)
 	if got := readAll(t, usb, result.RelPath); got != "usb" {
 		t.Errorf("copy holds %q, want the usb photo", got)
 	}
-	internal, _ := photoutil.DeviceFS(registry, "")
+	internal, _ := vfs.FilesFS(registry, "")
 	if _, err := internal.Stat(context.Background(), result.RelPath); !errors.Is(err, vfs.ErrNotFound) {
 		t.Errorf("the copy landed on the internal drive too: %v", err)
 	}

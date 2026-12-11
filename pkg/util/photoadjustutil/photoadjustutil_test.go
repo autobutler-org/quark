@@ -21,6 +21,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // vectorFile is testdata/vectors.json: uniform photos, their adjustments,
@@ -99,9 +100,9 @@ func checkUniform(t *testing.T, path string, img image.Image, want [3]uint8, tol
 	}
 }
 
-func newFS(t *testing.T) *vfs.LocalVFS {
+func newFS(t *testing.T) *vfstest.LocalVFS {
 	t.Helper()
-	fsys, err := vfs.NewLocalVFS(t.TempDir(), "files")
+	fsys, err := vfstest.NewLocalVFS(t.TempDir(), "files")
 	if err != nil {
 		t.Fatal(err)
 	}

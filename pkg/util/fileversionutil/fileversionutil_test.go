@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/sidecarutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -511,8 +512,8 @@ func TestWatch_FollowsAMove(t *testing.T) {
 // Events are handed over directly so each step can be checked after it.
 func TestWatch_KeepsHistoryInTheTrashAndDropsItAfter(t *testing.T) {
 	f := newFixture(t)
-	params := WatchParams{Registry: f.registry}
-	handle := func(evt eventbus.Event) { f.store.handleEvent(params, evt) }
+	params := sidecarutil.WatchParams{Registry: f.registry}
+	handle := func(evt eventbus.Event) { f.store.sidecar.HandleEvent(params, evt) }
 
 	f.write(t, "dir/b.qslide", "B")
 	f.write(t, "dir/kept.qslide", "K")

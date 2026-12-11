@@ -19,7 +19,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/photoadjustutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -206,7 +205,7 @@ func applyOne(params ApplyParams, photo ApplyPhoto) (asCopy bool, err error) {
 	if asCopy && !canWrite(path.Dir(relPath)) {
 		return true, ErrReadOnly
 	}
-	fsys, err := photoutil.DeviceFS(params.Registry, photo.Serial)
+	fsys, err := vfs.FilesFS(params.Registry, photo.Serial)
 	if err != nil {
 		return asCopy, err
 	}

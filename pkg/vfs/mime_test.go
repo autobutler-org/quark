@@ -9,6 +9,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // TestMimeTypeForName_EveryImageExtension walks both of storageutil's image
@@ -47,11 +48,11 @@ func TestMimeType_SameInEveryNamespace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	local, err := vfs.NewLocalVFS(localRoot, "local")
+	local, err := vfstest.NewLocalVFS(localRoot, "local")
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem := vfs.NewMemVFS("mem")
+	mem := vfstest.NewMemVFS("mem")
 	if err := mem.Write(ctx, name, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}

@@ -1,10 +1,10 @@
 // Package playbackutil remembers how far each account has watched each video:
 // a resume position and a watched flag, one row per (user, device, path) in
-// the VFS metadata store under the key "playback.<user id>". Nothing here
-// reads the video itself; the player reports positions and durations.
+// the playback_state table. Nothing here reads the video itself; the player
+// reports positions and durations.
 //
 // State is keyed by path, so moving or renaming a video drops it: nothing
-// rewrites vfs_metadata on a move today.
+// rewrites playback_state on a move today.
 package playbackutil
 
 import (
@@ -12,7 +12,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/internal/db"
 )
 
 // WatchedThresholdPercent is how far into a video a saved position has to be,
@@ -40,7 +40,7 @@ type State struct {
 
 // GetParams names the account and the video whose state to read.
 type GetParams struct {
-	Store        vfs.MetadataStore
+	Queries      db.Querier
 	UserID       int64
 	DeviceSerial string
 	RelPath      string
@@ -53,7 +53,7 @@ type GetResult struct {
 
 // SaveParams is where an account's player has got to in a video.
 type SaveParams struct {
-	Store        vfs.MetadataStore
+	Queries      db.Querier
 	UserID       int64
 	DeviceSerial string
 	RelPath      string
@@ -68,7 +68,7 @@ type SaveResult struct {
 
 // SetWatchedParams marks a video watched or unwatched for an account.
 type SetWatchedParams struct {
-	Store        vfs.MetadataStore
+	Queries      db.Querier
 	UserID       int64
 	DeviceSerial string
 	RelPath      string
@@ -83,7 +83,7 @@ type SetWatchedResult struct {
 // Get returns an account's playback state for a video, the zero State when it
 // has none.
 func Get(ctx context.Context, params GetParams) (GetResult, error) {
-	state, err := load(ctx, params.Store, params.UserID, params.DeviceSerial, params.RelPath)
+	state, err := load(ctx, params.Queries, params.UserID, params.DeviceSerial, params.RelPath)
 	return GetResult{State: state}, err
 }
 
@@ -99,7 +99,7 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 	// ponytail: read-then-write without a transaction, so two racing saves from
 	// one account can lose the sticky watched flag; move to a single upsert if
 	// that ever shows up.
-	previous, err := load(ctx, params.Store, params.UserID, params.DeviceSerial, params.RelPath)
+	previous, err := load(ctx, params.Queries, params.UserID, params.DeviceSerial, params.RelPath)
 	if err != nil {
 		return SaveResult{}, err
 	}
@@ -108,23 +108,27 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 		state.Watched = true
 		state.PositionMs = 0
 	}
-	state, err = save(ctx, params.Store, params.UserID, params.DeviceSerial, params.RelPath, state)
+	state, err = save(ctx, params.Queries, params.UserID, params.DeviceSerial, params.RelPath, state)
 	return SaveResult{State: state}, err
 }
 
 // SetWatched marks a video watched, resetting its resume position and keeping
 // its stored duration, or unwatched, which forgets the state entirely.
 func SetWatched(ctx context.Context, params SetWatchedParams) (SetWatchedResult, error) {
-	namespace, relPath := vfs.FilesNamespace(params.DeviceSerial), cleanRelPath(params.RelPath)
+	relPath := cleanRelPath(params.RelPath)
 	if !params.Watched {
-		err := params.Store.DeleteKeys(ctx, namespace, relPath, []string{metadataKey(params.UserID)})
+		err := params.Queries.DeletePlaybackState(ctx, db.DeletePlaybackStateParams{
+			UserID:       params.UserID,
+			DeviceSerial: params.DeviceSerial,
+			RelPath:      relPath,
+		})
 		return SetWatchedResult{}, err
 	}
-	previous, err := load(ctx, params.Store, params.UserID, params.DeviceSerial, params.RelPath)
+	previous, err := load(ctx, params.Queries, params.UserID, params.DeviceSerial, params.RelPath)
 	if err != nil {
 		return SetWatchedResult{}, err
 	}
-	state, err := save(ctx, params.Store, params.UserID, params.DeviceSerial, params.RelPath,
+	state, err := save(ctx, params.Queries, params.UserID, params.DeviceSerial, params.RelPath,
 		State{DurationMs: previous.DurationMs, Watched: true})
 	return SetWatchedResult{State: state}, err
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 type fixture struct {
@@ -45,7 +46,7 @@ func newFixture(t *testing.T) fixture {
 		database: database,
 		registry: vfs.NewRegistry(),
 		bus:      eventbus.New(),
-		files:    vfs.NewMemVFS(vfs.FilesNamespace("")),
+		files:    vfstest.NewMemVFS(vfs.FilesNamespace("")),
 	}
 	if err := f.registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, f.files); err != nil {
 		t.Fatal(err)

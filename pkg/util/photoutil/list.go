@@ -448,7 +448,7 @@ func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary,
 		dir := DuplicatePhoto{DeviceSerial: photo.Serial, RelPath: path.Dir(photo.RelPath)}
 		marked, checked := markerCache[dir]
 		if !checked {
-			if fsys, fsErr := DeviceFS(params.Registry, photo.Serial); fsErr == nil {
+			if fsys, fsErr := vfs.FilesFS(params.Registry, photo.Serial); fsErr == nil {
 				marked = IsDocumentMedia(params.Ctx, fsys, photo.RelPath)
 			}
 			markerCache[dir] = marked
@@ -546,7 +546,7 @@ func projectionsOf(params ListPhotosParams) (map[DuplicatePhoto]string, error) {
 func adoptLegacyDocumentMedia(ctx context.Context, registry vfs.Registry, slides []DuplicatePhoto) map[DuplicatePhoto]bool {
 	adopted := map[DuplicatePhoto]bool{}
 	for _, slide := range slides {
-		fsys, err := DeviceFS(registry, slide.DeviceSerial)
+		fsys, err := vfs.FilesFS(registry, slide.DeviceSerial)
 		if err != nil {
 			continue
 		}
@@ -672,7 +672,7 @@ func fillTakenDates(params ListPhotosParams, photos []PhotoSummary) (int, error)
 // it does for any photo missing them, and so too when a thumbnail stored this
 // photo's hashes between the listing's read of the rows and this write.
 func recordTakenAt(params ListPhotosParams, photo DuplicatePhoto, stored bool) (sql.NullTime, error) {
-	fsys, err := DeviceFS(params.Registry, photo.DeviceSerial)
+	fsys, err := vfs.FilesFS(params.Registry, photo.DeviceSerial)
 	if err != nil {
 		return sql.NullTime{}, err
 	}
@@ -721,7 +721,7 @@ func fillDurations(params ListPhotosParams, page []PhotoSummary) {
 
 // probeDuration reads one video's length from its headers.
 func probeDuration(params ListPhotosParams, item PhotoSummary) (time.Duration, error) {
-	fsys, err := DeviceFS(params.Registry, item.Serial)
+	fsys, err := vfs.FilesFS(params.Registry, item.Serial)
 	if err != nil {
 		return 0, err
 	}

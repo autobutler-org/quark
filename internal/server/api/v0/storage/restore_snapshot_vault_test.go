@@ -28,6 +28,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -106,12 +107,12 @@ func newRestoreEngine(t *testing.T, live *db.DatabaseSqlc, driveDir string) rest
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", t.TempDir())
-	drive, err := vfs.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
+	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
 	if err != nil {
 		t.Fatal(err)
 	}
 	reg := vfs.NewRegistry()
-	for serial, fsys := range map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace("")), backupSerial: drive} {
+	for serial, fsys := range map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), backupSerial: drive} {
 		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
 			t.Fatal(err)
 		}
@@ -134,7 +135,7 @@ func newRestoreEngine(t *testing.T, live *db.DatabaseSqlc, driveDir string) rest
 // with no binding; [bindRun] adds one.
 func exportRun(t *testing.T, source *db.DatabaseSqlc, driveDir string) {
 	t.Helper()
-	drive, err := vfs.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
+	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +242,7 @@ func TestRestoreSnapshotVault_Refusals(t *testing.T) {
 
 	// A drive with a run that holds no vault backup, and one with no run.
 	emptyRun := t.TempDir()
-	emptyDrive, err := vfs.NewLocalVFS(emptyRun, vfs.FilesNamespace(backupSerial))
+	emptyDrive, err := vfstest.NewLocalVFS(emptyRun, vfs.FilesNamespace(backupSerial))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +359,7 @@ func TestRestoreSnapshotVault_RefusesARowOutsideTheValidationBounds(t *testing.T
 func TestRestoreSnapshotVault_RefusesAnotherQuarksSnapshot(t *testing.T) {
 	driveDir := t.TempDir()
 	source := vaultQuark(t, map[string]bool{"carol": true})
-	target, err := vfs.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
+	target, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
 	if err != nil {
 		t.Fatal(err)
 	}

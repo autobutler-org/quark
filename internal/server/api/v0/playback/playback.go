@@ -12,10 +12,9 @@ import (
 
 // Deps holds the dependencies required by the playback router.
 type Deps struct {
-	Database      *db.DatabaseSqlc
-	MetadataStore vfs.MetadataStore
-	Storage       *storageutil.StorageService
-	VFSRegistry   vfs.Registry
+	Database    *db.DatabaseSqlc
+	Storage     *storageutil.StorageService
+	VFSRegistry vfs.Registry
 }
 
 func NewRouter(deps Deps) serverutil.Router {

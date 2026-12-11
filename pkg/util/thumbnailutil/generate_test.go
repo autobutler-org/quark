@@ -19,12 +19,13 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // videoFixtures is the namespace of videoutil's tiny synthetic clips, 128x72.
 func videoFixtures(t *testing.T) vfs.VFS {
 	t.Helper()
-	fsys, err := vfs.NewLocalVFS(filepath.Join("..", "videoutil", "testdata"), vfs.FilesNamespace(""))
+	fsys, err := vfstest.NewLocalVFS(filepath.Join("..", "videoutil", "testdata"), vfs.FilesNamespace(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +274,7 @@ func TestGenerateDoesNotHashDocumentMedia(t *testing.T) {
 // memFS is a MemVFS holding files.
 func memFS(t *testing.T, files map[string][]byte) vfs.VFS {
 	t.Helper()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for p, data := range files {
 		if err := fsys.Write(context.Background(), p, bytes.NewReader(data), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)

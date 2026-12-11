@@ -157,7 +157,7 @@ func TestMigrationsApplyCleanly(t *testing.T) {
 		"file_content", "file_content_fts",
 		"file_index", "file_index_fts",
 		"music_tracks", "music_tracks_fts",
-		"vfs_metadata",
+		"playback_state",
 		"groups", "group_members", "path_access",
 		"calendars", "calendar_events",
 	}
@@ -173,14 +173,16 @@ func TestMigrationsApplyCleanly(t *testing.T) {
 		}
 	}
 
-	var droppedCount int
-	if err := conn.QueryRow(
-		`SELECT COUNT(*) FROM sqlite_master WHERE name = 'vfs_db_entries'`,
-	).Scan(&droppedCount); err != nil {
-		t.Fatalf("look up vfs_db_entries: %v", err)
-	}
-	if droppedCount != 0 {
-		t.Errorf("table vfs_db_entries still exists after migration")
+	for _, dropped := range []string{"vfs_db_entries", "vfs_metadata"} {
+		var droppedCount int
+		if err := conn.QueryRow(
+			`SELECT COUNT(*) FROM sqlite_master WHERE name = ?`, dropped,
+		).Scan(&droppedCount); err != nil {
+			t.Fatalf("look up %s: %v", dropped, err)
+		}
+		if droppedCount != 0 {
+			t.Errorf("table %s still exists after migration", dropped)
+		}
 	}
 
 	columns := map[string][]string{
@@ -1092,5 +1094,50 @@ INSERT INTO chat_channel_members (channel_id, user_id, permissions) VALUES (100,
 	}
 	if n := count(t, conn, `SELECT COUNT(*) FROM chat_channel_members WHERE permissions & 256 = 256`); n != 0 {
 		t.Errorf("%d rows keep mention_everyone after the down migration", n)
+	}
+}
+
+const playbackStateVersion = 69
+
+// TestPlaybackStateMigration checks that 069_playback_state copies playback.*
+// rows from vfs_metadata into playback_state (mapping files -> "" and
+// files:<serial> -> <serial>), skips non-playback keys, and drops vfs_metadata.
+func TestPlaybackStateMigration(t *testing.T) {
+	conn, m := migrateTo(t, playbackStateVersion-1)
+	if _, err := conn.Exec(`
+INSERT INTO vfs_metadata (namespace, path, key, value, updated_at) VALUES
+  ('files', 'videos/a.mp4', 'playback.7', '{"positionMs":12000,"durationMs":60000,"watched":false}', '2026-01-02 03:04:05'),
+  ('files:USB-1', 'movies/b.mp4', 'playback.42', '{"positionMs":0,"durationMs":90000,"watched":true}', '2026-01-03 04:05:06'),
+  ('files', 'videos/a.mp4', 'other.key', '{"foo":"bar"}', '2026-01-02 03:04:05'),
+  ('files', 'videos/a.mp4', 'playback.invalid', '{"positionMs":1}', '2026-01-02 03:04:05');
+`); err != nil {
+		t.Fatalf("seed vfs_metadata: %v", err)
+	}
+
+	if err := m.Migrate(playbackStateVersion); err != nil {
+		t.Fatalf("migrate to %d: %v", playbackStateVersion, err)
+	}
+
+	if n := count(t, conn, `SELECT COUNT(*) FROM playback_state`); n != 2 {
+		t.Fatalf("playback_state row count = %d, want 2", n)
+	}
+	if n := count(t, conn, `SELECT COUNT(*) FROM playback_state WHERE user_id = 7 AND device_serial = '' AND rel_path = 'videos/a.mp4' AND position_ms = 12000 AND duration_ms = 60000 AND watched = 0`); n != 1 {
+		t.Error("internal drive playback row did not migrate as expected")
+	}
+	if n := count(t, conn, `SELECT COUNT(*) FROM playback_state WHERE user_id = 42 AND device_serial = 'USB-1' AND rel_path = 'movies/b.mp4' AND position_ms = 0 AND duration_ms = 90000 AND watched = 1`); n != 1 {
+		t.Error("USB drive playback row did not migrate as expected")
+	}
+	if n := count(t, conn, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'vfs_metadata'`); n != 0 {
+		t.Error("vfs_metadata still exists after migration")
+	}
+
+	if err := m.Migrate(playbackStateVersion - 1); err != nil {
+		t.Fatalf("migrate down: %v", err)
+	}
+	if n := count(t, conn, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'playback_state'`); n != 0 {
+		t.Error("playback_state still exists after down migration")
+	}
+	if n := count(t, conn, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'vfs_metadata'`); n != 1 {
+		t.Error("vfs_metadata missing after down migration")
 	}
 }

@@ -16,9 +16,9 @@ import (
 	"io"
 	"log/slog"
 	"path"
-	"sync"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/sidecarutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -44,24 +44,27 @@ var (
 )
 
 // Store serializes the work on each photo's kept original. One Store serves
-// the whole server, from deputil.Dependencies.
+// the whole server, from server.Deps.
 type Store struct {
-	locks [lockStripes]sync.Mutex
-	// pending holds the folders, per device, a file was trashed from since
-	// startup: the only places a later permanent delete can orphan an original.
-	pendingMu sync.Mutex
-	pending   map[pendingDir]bool
+	sidecar *sidecarutil.Manager
 }
 
 // NewStore returns an empty Store. It starts nothing; Watch does.
 func NewStore() *Store {
-	return &Store{pending: make(map[pendingDir]bool)}
+	return &Store{
+		sidecar: sidecarutil.NewManager(sidecarutil.ManagerConfig{
+			DirName:       storageutil.OriginalsDirName,
+			Subscriber:    "photo-edits",
+			LogPrefix:     "photo edits",
+			SidecarIsFile: true,
+		}),
+	}
 }
 
 // OriginalPath is where the photo at p keeps its original once an edit has
 // been saved over it. It says nothing about whether one is kept; Original does.
 func OriginalPath(p string) string {
-	return path.Join(path.Dir(p), storageutil.OriginalsDirName, path.Base(p))
+	return sidecarutil.SidecarPath(storageutil.OriginalsDirName, p)
 }
 
 // OriginalParams asks whether a photo has a kept original.
@@ -142,7 +145,7 @@ func (s *Store) Save(params SaveParams) (SaveResult, error) {
 	if !format.names(p) {
 		return SaveResult{}, ErrFormatMismatch
 	}
-	unlock := s.lock(p)
+	unlock := s.sidecar.Lock(p)
 	defer unlock()
 
 	original := OriginalPath(p)
@@ -152,7 +155,7 @@ func (s *Store) Save(params SaveParams) (SaveResult, error) {
 	err = fsys.Copy(ctx, p, original, vfs.CopyOptions{IfNoneMatch: "*"})
 	kept := err == nil
 	if err != nil && !errors.Is(err, vfs.ErrConflict) {
-		removeIfEmpty(ctx, fsys, path.Dir(original))
+		sidecarutil.RemoveIfEmpty(ctx, fsys, path.Dir(original))
 		return SaveResult{}, notFound(err)
 	}
 	if err := fsys.Write(ctx, p, content, vfs.WriteOptions{}); err != nil {
@@ -160,7 +163,7 @@ func (s *Store) Save(params SaveParams) (SaveResult, error) {
 		// second copy of it and nothing else.
 		if kept {
 			_ = fsys.Delete(ctx, original, vfs.DeleteOptions{})
-			removeIfEmpty(ctx, fsys, path.Dir(original))
+			sidecarutil.RemoveIfEmpty(ctx, fsys, path.Dir(original))
 		}
 		return SaveResult{}, err
 	}
@@ -204,7 +207,7 @@ func (s *Store) SaveCopy(params SaveCopyParams) (SaveCopyResult, error) {
 	dir := path.Dir(p)
 	if params.DestDir != "" {
 		// The root cleans to "", which cleanPath refuses as a photo's path.
-		if dir = cleanDir(params.DestDir); dir != "" {
+		if dir = sidecarutil.CleanDir(params.DestDir); dir != "" {
 			if dir, err = cleanPath(dir); err != nil {
 				return SaveCopyResult{}, err
 			}
@@ -272,7 +275,7 @@ func (s *Store) Revert(params RevertParams) (RevertResult, error) {
 	if err != nil {
 		return RevertResult{}, err
 	}
-	unlock := s.lock(p)
+	unlock := s.sidecar.Lock(p)
 	defer unlock()
 
 	ctx, fsys := params.Ctx, params.FS
@@ -295,7 +298,7 @@ func (s *Store) Revert(params RevertParams) (RevertResult, error) {
 	if err := fsys.Delete(ctx, original, vfs.DeleteOptions{}); err != nil && !errors.Is(err, vfs.ErrNotFound) {
 		slog.Warn("photo edits: could not drop a reverted photo's original", "path", original, "err", err)
 	}
-	removeIfEmpty(ctx, fsys, path.Dir(original))
+	sidecarutil.RemoveIfEmpty(ctx, fsys, path.Dir(original))
 	publishChanged(params.Bus, params.Serial, p)
 	return RevertResult{}, nil
 }
@@ -320,36 +323,14 @@ type FollowResult struct {
 // replaced, and gives way. A folder needs nothing: its originals travel
 // inside it.
 func (s *Store) Follow(params FollowParams) (FollowResult, error) {
-	oldPath, err := cleanPath(params.OldPath)
-	if err != nil {
-		return FollowResult{}, err
-	}
-	newPath, err := cleanPath(params.NewPath)
-	if err != nil {
-		return FollowResult{}, err
-	}
-	if oldPath == newPath {
-		return FollowResult{}, nil
-	}
-	unlock := s.lock(oldPath, newPath)
-	defer unlock()
-
-	ctx, fsys := params.Ctx, params.FS
-	oldOriginal, newOriginal := OriginalPath(oldPath), OriginalPath(newPath)
-	if info, err := fsys.Stat(ctx, oldOriginal); err != nil || info.IsDir || exists(ctx, fsys, oldPath) {
-		return FollowResult{}, nil
-	}
-	if info, err := fsys.Stat(ctx, newPath); err != nil || info.IsDir {
-		return FollowResult{}, nil
-	}
-	if err := fsys.Delete(ctx, newOriginal, vfs.DeleteOptions{}); err != nil && !errors.Is(err, vfs.ErrNotFound) {
-		return FollowResult{}, err
-	}
-	if err := fsys.Move(ctx, oldOriginal, newOriginal); err != nil {
-		return FollowResult{}, err
-	}
-	removeIfEmpty(ctx, fsys, path.Dir(oldOriginal))
-	return FollowResult{Moved: true}, nil
+	moved, err := s.sidecar.Follow(sidecarutil.FollowParams{
+		Ctx:        params.Ctx,
+		FS:         params.FS,
+		OldPath:    params.OldPath,
+		NewPath:    params.NewPath,
+		ErrInvalid: ErrInvalidPath,
+	})
+	return FollowResult{Moved: moved}, err
 }
 
 // SweepParams removes the originals in one folder whose photo is gone for
@@ -373,37 +354,13 @@ type SweepResult struct {
 // Sweep removes every kept original in Dir whose photo neither exists nor
 // waits in the trash.
 func (s *Store) Sweep(params SweepParams) (SweepResult, error) {
-	var result SweepResult
-	ctx, fsys := params.Ctx, params.FS
-	originalsDir := path.Join(cleanDir(params.Dir), storageutil.OriginalsDirName)
-	entries, err := fsys.List(ctx, originalsDir, nil)
-	if err != nil {
-		if errors.Is(err, vfs.ErrNotFound) {
-			return result, nil
-		}
-		return result, err
-	}
-	for _, entry := range entries {
-		photo := path.Join(cleanDir(params.Dir), entry.Name)
-		if _, err := cleanPath(photo); err != nil {
-			continue
-		}
-		unlock := s.lock(photo)
-		gone := !exists(ctx, fsys, photo) && (params.Restorable == nil || !params.Restorable(photo))
-		var removeErr error
-		if gone {
-			removeErr = fsys.Delete(ctx, OriginalPath(photo), vfs.DeleteOptions{Recursive: true})
-		}
-		unlock()
-		if removeErr != nil && !errors.Is(removeErr, vfs.ErrNotFound) {
-			return result, removeErr
-		}
-		if gone {
-			result.Removed = append(result.Removed, photo)
-		}
-	}
-	removeIfEmpty(ctx, fsys, originalsDir)
-	return result, nil
+	removed, err := s.sidecar.Sweep(sidecarutil.SweepParams{
+		Ctx:        params.Ctx,
+		FS:         params.FS,
+		Dir:        params.Dir,
+		Restorable: params.Restorable,
+	})
+	return SweepResult{Removed: removed}, err
 }
 
 // WatchParams keeps originals beside their photos.
@@ -420,26 +377,8 @@ type WatchParams struct {
 // good, the folders a file was trashed from are swept. The subscription is
 // made before Watch returns, so no event published afterwards is missed.
 func (s *Store) Watch(params WatchParams) {
-	if s == nil || params.Bus == nil {
+	if s == nil {
 		return
 	}
-	ctx := params.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	events, unsub := params.Bus.Subscribe("photo-edits")
-	go func() {
-		defer unsub()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case evt, ok := <-events:
-				if !ok {
-					return
-				}
-				s.handleEvent(params, evt)
-			}
-		}
-	}()
+	s.sidecar.Watch(sidecarutil.WatchParams{Ctx: params.Ctx, Bus: params.Bus, Registry: params.Registry})
 }

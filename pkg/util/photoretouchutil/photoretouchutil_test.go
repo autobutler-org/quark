@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // pattern is the fixed test image the Go and Dart tests share: busy enough
@@ -818,7 +819,7 @@ func TestRenderAbortsOnCanceledContext(t *testing.T) {
 }
 
 func TestSaveAbortsOnCanceledContext(t *testing.T) {
-	fsys, err := vfs.NewLocalVFS(t.TempDir(), "files")
+	fsys, err := vfstest.NewLocalVFS(t.TempDir(), "files")
 	if err != nil {
 		t.Fatal(err)
 	}

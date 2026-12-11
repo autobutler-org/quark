@@ -30,6 +30,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -330,7 +331,7 @@ func TestPhotoApplyPresetJobRedactsPathsAndRefusesRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fsys, err := vfs.NewLocalVFS(filesDir, "files")
+	fsys, err := vfstest.NewLocalVFS(filesDir, "files")
 	if err != nil {
 		t.Fatal(err)
 	}

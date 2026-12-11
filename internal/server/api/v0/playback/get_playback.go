@@ -25,7 +25,7 @@ func (r *router) getPlayback(c *gin.Context) *serverutil.Response {
 		return refusal
 	}
 	result, err := playbackutil.Get(c.Request.Context(), playbackutil.GetParams{
-		Store:        t.store,
+		Queries:      t.queries,
 		UserID:       t.userID,
 		DeviceSerial: t.deviceSerial,
 		RelPath:      t.relPath,

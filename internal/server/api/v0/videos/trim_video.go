@@ -12,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -53,8 +54,8 @@ func (r *router) trimVideo(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 
-	fsys := r.filesVFS(req.Serial)
-	if fsys == nil {
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, req.Serial)
+	if err != nil {
 		return serverutil.NotFound(fmt.Errorf("video not found: %s", req.RelPath))
 	}
 	if isRoot(req.RelPath) {

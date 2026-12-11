@@ -11,6 +11,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // walkPaths walks root and returns every visited path relative to it, in visit order.
@@ -120,7 +121,7 @@ func TestWalkSkipsInternalNames(t *testing.T) {
 func TestFilesNamespaces(t *testing.T) {
 	registry := vfs.NewRegistry()
 	for _, id := range []string{vfs.FilesNamespace(""), vfs.FilesNamespace("A"), "photos"} {
-		if err := registry.Register(vfs.Namespace{ID: id}, vfs.NewMemVFS(id)); err != nil {
+		if err := registry.Register(vfs.Namespace{ID: id}, vfstest.NewMemVFS(id)); err != nil {
 			t.Fatal(err)
 		}
 	}

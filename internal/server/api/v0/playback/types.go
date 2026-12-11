@@ -1,8 +1,8 @@
 package v0_playback
 
 import (
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 type router struct {
@@ -20,7 +20,7 @@ func (r *router) Routes() []*serverutil.Route {
 // target is the video a request names, once the caller is known to be able to
 // read it and it is known to exist.
 type target struct {
-	store        vfs.MetadataStore
+	queries      db.Querier
 	userID       int64
 	deviceSerial string
 	relPath      string

@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // pngBytes stands in for an image part; nothing here decodes it.
@@ -42,7 +43,7 @@ func newDocumentFixture(t *testing.T, parts map[string]string) (string, vfs.Regi
 	t.Helper()
 	root := t.TempDir()
 	seedParts(t, root, "report.docx", parts)
-	fsys, err := vfs.NewLocalVFS(root, "files")
+	fsys, err := vfstest.NewLocalVFS(root, "files")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // putRecoveryKey sends PUT /auth/recovery-key as the caller.
@@ -72,7 +72,7 @@ func TestSetRecoveryKey_Rotation(t *testing.T) {
 	engine, database := newAuthKeyEngine(t)
 	queries := database.Queries
 	key := dbtest.AuthKey("original-password")
-	if _, err := authutil.CreateUser(context.Background(), authutil.CreateUserParams{Database: database, Username: "bob", AuthKey: key, SaltSecret: dbtest.SaltSecret, Files: vfs.NewMemVFS("files")}); err != nil {
+	if _, err := authutil.CreateUser(context.Background(), authutil.CreateUserParams{Database: database, Username: "bob", AuthKey: key, SaltSecret: dbtest.SaltSecret, Files: vfstest.NewMemVFS("files")}); err != nil {
 		t.Fatal(err)
 	}
 	bob := userByName(t, queries, "bob")

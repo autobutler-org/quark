@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs/internal/hostfs"
 )
 
 // serialSet builds a set from a slice for O(1) lookup.
@@ -166,40 +167,50 @@ func matchesFilter(fi FileInfo, filter *ListFilter) bool {
 	return true
 }
 
-// filesDir resolves the base directory for this namespace, preferring the
-// managed device's files directory over the default. Every operation in this
-// file resolves through it, so they all agree on where a path is. Only the
-// internal namespace has a default: a device namespace whose device is gone is
-// [ErrNotFound].
-func (v *StorageServiceVFS) filesDir() (string, error) {
+// deviceFilesDir resolves the base directory and managed device metadata for
+// this namespace in a single device lookup, preferring the managed device's
+// files directory over the default. Only the internal namespace has a default:
+// a device namespace whose device is gone is [ErrNotFound].
+func (v *StorageServiceVFS) deviceFilesDir() (string, *storageutil.ManagedDevice, error) {
 	device, err := v.svc.FindManagedDeviceBySerial(v.serial)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if device != nil && device.FilesDir != "" {
-		return device.FilesDir, nil
+		return device.FilesDir, device, nil
 	}
 	if v.serial != "" {
-		return "", ErrNotFound
+		return "", nil, ErrNotFound
 	}
-	return storageutil.GetFilesDir()
+	dir, err := storageutil.GetFilesDir()
+	return dir, device, err
+}
+
+// filesDir resolves the base directory for this namespace.
+func (v *StorageServiceVFS) filesDir() (string, error) {
+	dir, _, err := v.deviceFilesDir()
+	return dir, err
 }
 
 // Stat returns metadata for a single path. Only a path that does not exist
 // is [ErrNotFound]; a permission failure is [ErrPermissionDenied] (#2640). A
 // ".trash/..." path names something in the trash (see [Trasher]).
 func (v *StorageServiceVFS) Stat(_ context.Context, path string) (FileInfo, error) {
-	absPath, err := v.resolveRead(path)
+	filesDir, device, err := v.deviceFilesDir()
+	if err != nil {
+		return FileInfo{}, err
+	}
+	absPath, err := resolveIn(filesDir, path, true)
 	if err != nil {
 		return FileInfo{}, err
 	}
 	fi, err := os.Stat(absPath)
 	if err != nil {
-		return FileInfo{}, hostErr(err)
+		return FileInfo{}, hostfs.MapErr(err)
 	}
 	info := FileInfo{
 		Name:         fi.Name(),
-		Path:         cleanPath(path),
+		Path:         hostfs.CleanPath(path),
 		IsDir:        fi.IsDir(),
 		Size:         fi.Size(),
 		ModTime:      fi.ModTime(),
@@ -207,10 +218,7 @@ func (v *StorageServiceVFS) Stat(_ context.Context, path string) (FileInfo, erro
 		Namespace:    v.namespaceID,
 		DeviceSerial: v.serial,
 	}
-	// The device fields read the way List reports them, so a caller that
-	// stats a path it found elsewhere — a filename index hit — can show
-	// which device it is on (#2642).
-	if device, err := v.svc.FindManagedDeviceBySerial(v.serial); err == nil && device != nil {
+	if device != nil {
 		info.DeviceName = device.Name
 		info.DevicePath = device.DataDir
 	}
@@ -228,7 +236,7 @@ func (v *StorageServiceVFS) Open(_ context.Context, path string) (File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return hostOpen(absPath)
+	return hostfs.Open(absPath)
 }
 
 // Write writes a file into the files directory of the managed device that
@@ -246,7 +254,7 @@ func (v *StorageServiceVFS) Write(_ context.Context, path string, r io.Reader, o
 	if err != nil {
 		return err
 	}
-	return hostWrite(absPath, r, opts)
+	return hostfs.Write(absPath, r, opts.IfNoneMatch)
 }
 
 // MoveFileIn places the host file at srcAbs at path, renaming it rather than
@@ -256,7 +264,7 @@ func (v *StorageServiceVFS) MoveFileIn(ctx context.Context, srcAbs string, path 
 	if err != nil {
 		return err
 	}
-	return moveFileIn(srcAbs, absPath, opts, func(r io.Reader) error {
+	return hostfs.MoveFileIn(srcAbs, absPath, opts.IfNoneMatch, func(r io.Reader) error {
 		return v.Write(ctx, path, r, opts)
 	})
 }
@@ -268,7 +276,7 @@ func (v *StorageServiceVFS) SetModTime(_ context.Context, path string, modTime t
 	if err != nil {
 		return err
 	}
-	return hostSetModTime(absPath, modTime)
+	return hostfs.SetModTime(absPath, modTime)
 }
 
 // StagingDir returns tmp/<name> beside this namespace's files directory, on
@@ -279,7 +287,7 @@ func (v *StorageServiceVFS) StagingDir(_ context.Context, name string) (string, 
 	if err != nil {
 		return "", err
 	}
-	return hostStagingDir(filesDir, name)
+	return hostfs.StagingDir(filesDir, name)
 }
 
 // resolve turns a namespace path into the host path under this namespace's
@@ -288,10 +296,11 @@ func (v *StorageServiceVFS) StagingDir(_ context.Context, name string) (string, 
 // only through [Trasher]. A device namespace whose device is gone is
 // [ErrNotFound].
 func (v *StorageServiceVFS) resolve(path string) (string, error) {
-	if storageutil.IsTrashPath(cleanPath(path)) {
-		return "", ErrPermissionDenied
+	filesDir, err := v.filesDir()
+	if err != nil {
+		return "", err
 	}
-	return v.resolveRead(path)
+	return resolveIn(filesDir, path, false)
 }
 
 // resolveRead is resolve for an operation that only reads: a ".trash/..."
@@ -303,7 +312,15 @@ func (v *StorageServiceVFS) resolveRead(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if rel := cleanPath(path); storageutil.IsTrashPath(rel) {
+	return resolveIn(filesDir, path, true)
+}
+
+// resolveIn resolves path against an already-resolved filesDir.
+func resolveIn(filesDir, path string, allowTrash bool) (string, error) {
+	if rel := hostfs.CleanPath(path); storageutil.IsTrashPath(rel) {
+		if !allowTrash {
+			return "", ErrPermissionDenied
+		}
 		trashPath, err := joinTrashPath(filesDir, rel)
 		if err != nil {
 			return "", ErrPermissionDenied
@@ -323,14 +340,14 @@ func (v *StorageServiceVFS) resolveRead(path string) (string, error) {
 // [ErrNotEmpty] unless opts.Recursive is set, and the namespace root is
 // [ErrPermissionDenied].
 func (v *StorageServiceVFS) Delete(_ context.Context, path string, opts DeleteOptions) error {
-	if cleanPath(path) == "" {
+	if hostfs.CleanPath(path) == "" {
 		return ErrPermissionDenied
 	}
 	absPath, err := v.resolve(path)
 	if err != nil {
 		return err
 	}
-	return hostDelete(absPath, opts)
+	return hostfs.Delete(absPath, opts.Recursive)
 }
 
 // MkdirAll creates a directory (and parents) in the vault.
@@ -354,15 +371,19 @@ func (v *StorageServiceVFS) Move(_ context.Context, src, dst string) error {
 // Link makes dst a hard link to the file at src on this namespace's device.
 // See [Linker].
 func (v *StorageServiceVFS) Link(_ context.Context, src, dst string) error {
-	srcAbs, err := v.resolve(src)
+	filesDir, err := v.filesDir()
 	if err != nil {
 		return err
 	}
-	dstAbs, err := v.resolve(dst)
+	srcAbs, err := resolveIn(filesDir, src, false)
 	if err != nil {
 		return err
 	}
-	return hostLink(srcAbs, dstAbs)
+	dstAbs, err := resolveIn(filesDir, dst, false)
+	if err != nil {
+		return err
+	}
+	return hostfs.Link(srcAbs, dstAbs)
 }
 
 // FreeSpace is the bytes a write to this namespace's device can use. See
@@ -372,7 +393,7 @@ func (v *StorageServiceVFS) FreeSpace(ctx context.Context) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return hostFreeSpace(ctx, filesDir)
+	return hostfs.FreeSpace(ctx, filesDir)
 }
 
 // Copy copies the file at src to dst through Write. See [VFS.Copy].
@@ -401,7 +422,7 @@ func deviceFileInfoToVFS(f *storageutil.DeviceFileInfo, nsID, dirPath, relPath s
 	mimeType := MimeTypeForName(f.Name())
 	return FileInfo{
 		Name:      f.Name(),
-		Path:      cleanPath(filepath.Join(dirPath, relPath)),
+		Path:      hostfs.CleanPath(filepath.Join(dirPath, relPath)),
 		Size:      f.Size(),
 		IsDir:     f.IsDir(),
 		MimeType:  mimeType,

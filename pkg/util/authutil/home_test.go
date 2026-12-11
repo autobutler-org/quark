@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // homeOf is the path an account's home sits at under filesDir.
@@ -365,7 +366,7 @@ func assertNoHome(t *testing.T, filesDir, username string) {
 
 func TestSetup_FailedGrantRemovesItsHome(t *testing.T) {
 	database := newTestDB(t)
-	files := vfs.NewMemVFS("files")
+	files := vfstest.NewMemVFS("files")
 	refuseUserGrants(t, database)
 
 	_, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: files,
@@ -445,7 +446,7 @@ func TestApproveRequest_FailedGrantRemovesItsHome(t *testing.T) {
 // adopted one.
 func TestRemoveMadeFolder_KeepsWhatLandedInIt(t *testing.T) {
 	ctx := context.Background()
-	files := vfs.NewMemVFS("files")
+	files := vfstest.NewMemVFS("files")
 	for _, rel := range []string{"users/empty", "users/filled"} {
 		if made, err := authutil.MakeFolder(ctx, files, rel); err != nil || !made {
 			t.Fatalf("MakeFolder(%s) = %v, %v; want made", rel, made, err)
@@ -478,7 +479,7 @@ func TestInternalFiles_RefusesARegistryWithoutIt(t *testing.T) {
 	if _, err := authutil.InternalFiles(registry); err == nil {
 		t.Error("InternalFiles found a files namespace in an empty registry")
 	}
-	files := vfs.NewMemVFS("files")
+	files := vfstest.NewMemVFS("files")
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, files); err != nil {
 		t.Fatal(err)
 	}

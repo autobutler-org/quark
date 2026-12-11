@@ -20,6 +20,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // The store is tested here without an HTTP context on purpose: the offset
@@ -43,7 +44,7 @@ func newTestStore(t *testing.T) *uploadutil.SessionStore {
 
 func newTestDestination(t *testing.T) (uploadutil.Destination, vfs.VFS) {
 	t.Helper()
-	fsys := vfs.NewMemVFS("files")
+	fsys := vfstest.NewMemVFS("files")
 	registry := vfs.NewRegistry()
 	if err := registry.Register(vfs.Namespace{ID: "files"}, fsys); err != nil {
 		t.Fatalf("register files namespace: %v", err)
@@ -775,7 +776,7 @@ func stagedCount(t *testing.T, stagingDir string) int {
 func newLocalDestination(t *testing.T) (uploadutil.Destination, string) {
 	t.Helper()
 	root := t.TempDir()
-	fsys, err := vfs.NewLocalVFS(root, "files")
+	fsys, err := vfstest.NewLocalVFS(root, "files")
 	if err != nil {
 		t.Fatalf("NewLocalVFS: %v", err)
 	}
@@ -1149,7 +1150,7 @@ func TestCommitRunsBeforeOverwriteOnlyWhenReplacing(t *testing.T) {
 
 	store := newTestStore(t)
 	dest, root := newLocalDestination(t)
-	usb, err := vfs.NewLocalVFS(t.TempDir(), vfs.FilesNamespace("USB1"))
+	usb, err := vfstest.NewLocalVFS(t.TempDir(), vfs.FilesNamespace("USB1"))
 	if err != nil {
 		t.Fatalf("NewLocalVFS: %v", err)
 	}
@@ -1224,7 +1225,7 @@ func newUSBStaging(t *testing.T) usbStaging {
 	drive := &pluggableDrive{mountPoint: t.TempDir()}
 	svc := storageutil.NewStorageService(drive)
 	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: "files"}, vfs.NewMemVFS("files")); err != nil {
+	if err := registry.Register(vfs.Namespace{ID: "files"}, vfstest.NewMemVFS("files")); err != nil {
 		t.Fatalf("register files namespace: %v", err)
 	}
 	if _, err := vfs.SyncDeviceNamespaces(vfs.SyncDeviceNamespacesParams{Registry: registry, Storage: svc}); err != nil {

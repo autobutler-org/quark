@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 // TestExportClip_MotionPhoto: the video embedded in a motion photo is written
@@ -29,7 +30,7 @@ func TestExportClip_MotionPhoto(t *testing.T) {
 	}
 	params := backfillLibrary(t, photos)
 	const serial = "USB-PHOTOS"
-	fsys, err := photoutil.DeviceFS(params.Registry, serial)
+	fsys, err := vfs.FilesFS(params.Registry, serial)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func TestExportClip_UnreadableSidecarFallsBackToEmbedded(t *testing.T) {
 	}
 	params := backfillLibrary(t, photos)
 	const serial = "USB-PHOTOS"
-	fsys, err := photoutil.DeviceFS(params.Registry, serial)
+	fsys, err := vfs.FilesFS(params.Registry, serial)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,11 +23,12 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
-func newFiles(t *testing.T, homes ...string) *vfs.LocalVFS {
+func newFiles(t *testing.T, homes ...string) *vfstest.LocalVFS {
 	t.Helper()
-	fsys, err := vfs.NewLocalVFS(t.TempDir(), "files")
+	fsys, err := vfstest.NewLocalVFS(t.TempDir(), "files")
 	if err != nil {
 		t.Fatal(err)
 	}

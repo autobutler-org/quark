@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"hash/fnv"
 	"io"
 	"log/slog"
 	"path"
@@ -19,8 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/pkg/util/sidecarutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -43,25 +41,12 @@ func newID(now time.Time) (string, error) {
 	return now.UTC().Format(idStampLayout) + "-" + hex.EncodeToString(suffix[:]), nil
 }
 
-// cleanDir spells a folder one way: slash-separated, no leading slash, and ""
-// for the root.
-func cleanDir(p string) string {
-	return strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(p, "\\", "/")), "/")
-}
-
-// cleanPath is cleanDir for a file a store can sit beside. The root, and
-// anything inside Quark's own bookkeeping (the trash, a store), is refused.
 func cleanPath(p string) (string, error) {
-	clean := cleanDir(p)
-	if clean == "" || slices.ContainsFunc(strings.Split(clean, "/"), storageutil.IsInternalName) {
-		return "", ErrInvalidPath
-	}
-	return clean, nil
+	return sidecarutil.CleanPath(p, ErrInvalidPath)
 }
 
-// storeDir is where the file at p keeps its versions.
 func storeDir(p string) string {
-	return path.Join(path.Dir(p), storageutil.VersionsDirName, path.Base(p))
+	return sidecarutil.SidecarPath(storageutil.VersionsDirName, p)
 }
 
 func snapPath(dir, id string) string {
@@ -83,27 +68,6 @@ func checkSnapshotRequest(kind Kind, label string) (string, error) {
 		return "", ErrInvalidLabel
 	}
 	return label, nil
-}
-
-// lock takes the stripes the given files map to, in order, and returns the
-// unlock.
-func (s *Store) lock(files ...string) func() {
-	stripes := make([]int, 0, len(files))
-	for _, f := range files {
-		h := fnv.New32a()
-		_, _ = h.Write([]byte(storeDir(f)))
-		stripes = append(stripes, int(h.Sum32()%lockStripes))
-	}
-	slices.Sort(stripes)
-	stripes = slices.Compact(stripes)
-	for _, i := range stripes {
-		s.locks[i].Lock()
-	}
-	return func() {
-		for _, i := range slices.Backward(stripes) {
-			s.locks[i].Unlock()
-		}
-	}
 }
 
 // snapshotLocked is Snapshot with the file's lock held.
@@ -309,10 +273,10 @@ func findVersion(ctx context.Context, fsys vfs.VFS, dir, id string) (Version, er
 // with no versions is removed whole.
 func commit(ctx context.Context, fsys vfs.VFS, dir string, versions, removed []Version) error {
 	if len(versions) == 0 {
-		if err := removeAll(ctx, fsys, dir); err != nil {
+		if err := sidecarutil.RemoveAll(ctx, fsys, dir); err != nil {
 			return err
 		}
-		removeIfEmpty(ctx, fsys, path.Dir(dir))
+		sidecarutil.RemoveIfEmpty(ctx, fsys, path.Dir(dir))
 		return nil
 	}
 	body, err := json.Marshal(indexFile{Versions: versions})
@@ -335,7 +299,7 @@ func commit(ctx context.Context, fsys vfs.VFS, dir string, versions, removed []V
 		if entry.Name == indexName || indexOf(versions, strings.TrimSuffix(entry.Name, snapExt)) >= 0 {
 			continue
 		}
-		if err := removeAll(ctx, fsys, path.Join(dir, entry.Name)); err != nil {
+		if err := sidecarutil.RemoveAll(ctx, fsys, path.Join(dir, entry.Name)); err != nil {
 			return err
 		}
 	}
@@ -364,7 +328,7 @@ func mergeStore(ctx context.Context, fsys vfs.VFS, from, into string) error {
 	if err := commit(ctx, fsys, into, versions, nil); err != nil {
 		return err
 	}
-	return removeAll(ctx, fsys, from)
+	return sidecarutil.RemoveAll(ctx, fsys, from)
 }
 
 // hashFile is the SHA-256 of a file's content, streamed.
@@ -381,98 +345,6 @@ func hashFile(ctx context.Context, fsys vfs.VFS, p string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func exists(ctx context.Context, fsys vfs.VFS, p string) bool {
-	_, err := fsys.Stat(ctx, p)
-	return err == nil
-}
-
-func removeAll(ctx context.Context, fsys vfs.VFS, p string) error {
-	if err := fsys.Delete(ctx, p, vfs.DeleteOptions{Recursive: true}); err != nil && !errors.Is(err, vfs.ErrNotFound) {
-		return err
-	}
-	return nil
-}
-
-// removeIfEmpty removes a folder with nothing in it, so a file whose last
-// store went does not leave an empty .quark-versions behind.
-func removeIfEmpty(ctx context.Context, fsys vfs.VFS, dir string) {
-	if entries, err := fsys.List(ctx, dir, nil); err == nil && len(entries) == 0 {
-		_ = fsys.Delete(ctx, dir, vfs.DeleteOptions{Recursive: true})
-	}
-}
-
-// notFound turns the namespace's not-found into this package's, and leaves
-// every other error as it is.
 func notFound(err error) error {
-	if errors.Is(err, vfs.ErrNotFound) {
-		return ErrNotFound
-	}
-	return err
-}
-
-// handleEvent is Watch's reaction to one event on the internal device.
-func (s *Store) handleEvent(params WatchParams, evt eventbus.Event) {
-	if evt.DeviceSerial != "" {
-		return
-	}
-	fsys, err := fileutil.FilesVFS(params.Registry, "")
-	if err != nil {
-		return
-	}
-	ctx := context.Background()
-	switch evt.Kind {
-	case eventbus.EventMove:
-		if _, err := s.Follow(FollowParams{Ctx: ctx, FS: fsys, OldPath: evt.Path, NewPath: evt.NewPath}); err != nil &&
-			!errors.Is(err, ErrInvalidPath) {
-			slog.Warn("versions: could not move a store with its file", "from", evt.Path, "to", evt.NewPath, "err", err)
-		}
-	case eventbus.EventDelete:
-		if p, err := cleanPath(evt.Path); err == nil {
-			s.pendingMu.Lock()
-			s.pending[cleanDir(path.Dir(p))] = true
-			s.pendingMu.Unlock()
-		}
-	case eventbus.EventTrashChanged:
-		s.sweepPending(ctx, fsys)
-	}
-}
-
-// sweepPending sweeps every folder a file was trashed from, checking the
-// trash once for all of them. A folder is forgotten once it has no stores.
-func (s *Store) sweepPending(ctx context.Context, fsys vfs.VFS) {
-	trasher, ok := fsys.(vfs.Trasher)
-	if !ok {
-		return
-	}
-	s.pendingMu.Lock()
-	dirs := make([]string, 0, len(s.pending))
-	for dir := range s.pending {
-		dirs = append(dirs, dir)
-	}
-	s.pendingMu.Unlock()
-	if len(dirs) == 0 {
-		return
-	}
-	items, err := trasher.ListTrash(ctx)
-	if err != nil {
-		slog.Warn("versions: could not list the trash", "err", err)
-		return
-	}
-	restorable := make(map[string]bool, len(items))
-	for _, item := range items {
-		restorable[cleanDir(item.OriginalPath)] = true
-	}
-	for _, dir := range dirs {
-		if _, err := s.Sweep(SweepParams{
-			Ctx: ctx, FS: fsys, Dir: dir, Restorable: func(p string) bool { return restorable[p] },
-		}); err != nil {
-			slog.Warn("versions: could not sweep a folder", "dir", dir, "err", err)
-			continue
-		}
-		if !exists(ctx, fsys, path.Join(dir, storageutil.VersionsDirName)) {
-			s.pendingMu.Lock()
-			delete(s.pending, dir)
-			s.pendingMu.Unlock()
-		}
-	}
+	return sidecarutil.NotFound(err, ErrNotFound)
 }

@@ -56,7 +56,7 @@ type ExportClipResult struct {
 // [ErrNotAFolder], and a missing destination or a device with no namespace
 // [vfs.ErrNotFound].
 func ExportClip(params ExportClipParams) (ExportClipResult, error) {
-	fsys, err := DeviceFS(params.Registry, params.Serial)
+	fsys, err := vfs.FilesFS(params.Registry, params.Serial)
 	if err != nil {
 		return ExportClipResult{}, err
 	}

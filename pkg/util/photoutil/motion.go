@@ -179,7 +179,7 @@ type OpenMotionVideoResult struct {
 // [ErrNoMotionVideo], and one naming a video that is not there
 // [ErrMotionVideoMissing]. The caller closes Video.
 func OpenMotionVideo(params OpenMotionVideoParams) (OpenMotionVideoResult, error) {
-	fsys, err := DeviceFS(params.Registry, params.Serial)
+	fsys, err := vfs.FilesFS(params.Registry, params.Serial)
 	if err != nil {
 		return OpenMotionVideoResult{}, fmt.Errorf("%w: %s", storageutil.ErrPathNotFound, params.RelPath)
 	}

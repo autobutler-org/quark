@@ -20,13 +20,14 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // montageFS is an internal drive holding files, and its registry.
 func montageFS(t *testing.T, files map[string][]byte) (vfs.Registry, vfs.VFS) {
 	t.Helper()
 	registry := vfs.NewRegistry()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for p, content := range files {
 		if err := fsys.Write(context.Background(), p, bytes.NewReader(content), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)

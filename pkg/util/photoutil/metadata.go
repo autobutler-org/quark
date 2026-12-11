@@ -105,7 +105,7 @@ type MetadataResult struct {
 // escapes its files directory as [ErrInvalidRelPath], so callers can map both to
 // the right status code.
 func Metadata(params MetadataParams) (MetadataResult, error) {
-	fsys, err := DeviceFS(params.Registry, params.Serial)
+	fsys, err := vfs.FilesFS(params.Registry, params.Serial)
 	if err != nil {
 		return MetadataResult{}, fmt.Errorf("%w: %s", storageutil.ErrPathNotFound, params.RelPath)
 	}

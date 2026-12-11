@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -25,7 +26,7 @@ func newVerifyEngine(t *testing.T, backupDrive vfs.VFS) *gin.Engine {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	reg := vfs.NewRegistry()
-	namespaces := map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace(""))}
+	namespaces := map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace(""))}
 	if backupDrive != nil {
 		namespaces[backupSerial] = backupDrive
 	}
@@ -86,7 +87,7 @@ func verifyBody(engine *gin.Engine, body string) *httptest.ResponseRecorder {
 // The backup is read through the device's namespace, from the newest run
 // unless the body names one.
 func TestVerifySnapshotBackup_ReadsTheDeviceNamespace(t *testing.T) {
-	drive := vfs.NewMemVFS(vfs.FilesNamespace(backupSerial))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial))
 	putRun(t, drive, testRun, nil, map[string]string{"Built-in storage/a.txt": "aaa"})
 	engine := newVerifyEngine(t, drive)
 
@@ -124,7 +125,7 @@ func TestVerifySnapshotBackup_UnattachedDeviceIsNotFound(t *testing.T) {
 
 // A drive with no manifest has nothing to verify against: 400, as before.
 func TestVerifySnapshotBackup_NoManifestIsBadRequest(t *testing.T) {
-	drive := vfs.NewMemVFS(vfs.FilesNamespace(backupSerial))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial))
 	w := verify(newVerifyEngine(t, drive), backupSerial)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("verify without a manifest = %d %s, want 400", w.Code, w.Body.String())

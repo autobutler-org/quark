@@ -10,6 +10,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // driveCopies is DriveCopies, failing the test on an error.
@@ -27,7 +28,7 @@ func driveCopies(t *testing.T, queries db.Querier, registry vfs.Registry, serial
 func backupRegistry(t *testing.T, serial string, fsys vfs.VFS) vfs.Registry {
 	t.Helper()
 	reg := vfs.NewRegistry()
-	for s, f := range map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace("")), serial: fsys} {
+	for s, f := range map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), serial: fsys} {
 		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(s)}, f); err != nil {
 			t.Fatal(err)
 		}
@@ -41,7 +42,7 @@ func backupRegistry(t *testing.T, serial string, fsys vfs.VFS) vfs.Registry {
 func TestDriveCopies_AttachedReadsNewestRunPerDrive(t *testing.T) {
 	ctx := context.Background()
 	queries := dbtest.NewDB(t).Queries
-	drive := vfs.NewMemVFS(vfs.FilesNamespace("BK"))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
 	reg := backupRegistry(t, "BK", drive)
 	older := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	newer := older.Add(48 * time.Hour)
@@ -81,12 +82,12 @@ func TestDriveCopies_AttachedReadsNewestRunPerDrive(t *testing.T) {
 func TestDriveCopies_AwayUsesLastScan(t *testing.T) {
 	ctx := context.Background()
 	queries := dbtest.NewDB(t).Queries
-	away := backupRegistry(t, "OTHER", vfs.NewMemVFS(vfs.FilesNamespace("OTHER")))
+	away := backupRegistry(t, "OTHER", vfstest.NewMemVFS(vfs.FilesNamespace("OTHER")))
 	if got := driveCopies(t, queries, away, "BK"); len(got) != 0 {
 		t.Fatalf("never-scanned away drive = %+v, want no copies", got)
 	}
 
-	drive := vfs.NewMemVFS(vfs.FilesNamespace("BK"))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	putRun(t, drive, "2026-11-01 09.00", at, []ManifestDrive{{Folder: builtInFolder, Serial: "", Name: "Pi"}}, nil)
 	driveCopies(t, queries, backupRegistry(t, "BK", drive), "BK")
@@ -129,7 +130,7 @@ func (f failingBackupsVFS) List(ctx context.Context, p string, filter *vfs.ListF
 func TestDriveCopies_FailedScanUsesLastScan(t *testing.T) {
 	ctx := context.Background()
 	queries := dbtest.NewDB(t).Queries
-	drive := vfs.NewMemVFS(vfs.FilesNamespace("BK"))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	putRun(t, drive, "2026-11-01 09.00", at, []ManifestDrive{{Folder: builtInFolder, Serial: "", Name: "Pi"}}, nil)
 	driveCopies(t, queries, backupRegistry(t, "BK", drive), "BK")

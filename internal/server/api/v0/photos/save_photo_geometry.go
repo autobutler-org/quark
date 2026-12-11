@@ -3,8 +3,8 @@ package v0_photos
 import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/photogeometryutil"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -39,7 +39,7 @@ func (r *router) savePhotoGeometry(c *gin.Context) *serverutil.Response {
 	if refused != nil {
 		return refused
 	}
-	fsys, err := photoutil.DeviceFS(r.deps.VFSRegistry, req.Serial)
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, req.Serial)
 	if err != nil {
 		return photoEditError(err)
 	}

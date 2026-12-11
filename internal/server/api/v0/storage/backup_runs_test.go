@@ -18,6 +18,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -54,7 +55,7 @@ func newRunsEngine(t *testing.T, backupDrive vfs.VFS) runsEngine {
 		}
 	}
 	reg := vfs.NewRegistry()
-	namespaces := map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace(""))}
+	namespaces := map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace(""))}
 	if backupDrive != nil {
 		namespaces[backupSerial] = backupDrive
 	}
@@ -85,9 +86,9 @@ func (e runsEngine) delete(serial, run string) *httptest.ResponseRecorder {
 }
 
 // twoRunDrive holds an older and a newer complete run and a partial one.
-func twoRunDrive(t *testing.T) *vfs.MemVFS {
+func twoRunDrive(t *testing.T) *vfstest.MemVFS {
 	t.Helper()
-	drive := vfs.NewMemVFS(vfs.FilesNamespace(backupSerial))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial))
 	putRun(t, drive, "2026-11-01 09.00", []backup.ManifestDrive{{Folder: "Built-in storage", Name: "Pi"}},
 		map[string]string{"Built-in storage/a.txt": "aaa"})
 	putRun(t, drive, "2026-11-02 09.00", []backup.ManifestDrive{{Folder: "Built-in storage", Name: "Pi"}},

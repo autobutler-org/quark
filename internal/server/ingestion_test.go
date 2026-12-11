@@ -20,6 +20,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/searchutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // listCountingVFS counts root directory List calls to verify a single canonical
@@ -54,7 +55,7 @@ func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 	database := dbtest.NewDB(t)
 	bus := eventbus.New()
 	reg := vfs.NewRegistry()
-	mem := &listCountingVFS{VFS: vfs.NewMemVFS(vfs.FilesNamespace(""))}
+	mem := &listCountingVFS{VFS: vfstest.NewMemVFS(vfs.FilesNamespace(""))}
 	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, mem); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestSetupServices_GracefulShutdown(t *testing.T) {
 	bus := eventbus.New()
 	svc := storageutil.NewStorageService(staticNoopDetector{})
 	reg := vfs.NewRegistry()
-	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewMemVFS(vfs.FilesNamespace(""))); err != nil {
+	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfstest.NewMemVFS(vfs.FilesNamespace(""))); err != nil {
 		t.Fatal(err)
 	}
 

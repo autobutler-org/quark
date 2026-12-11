@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // --- ParsePagination ---
@@ -101,7 +102,7 @@ func TestParseOrder(t *testing.T) {
 // holding paths.
 func newPhotoRegistry(t *testing.T, paths ...string) vfs.Registry {
 	t.Helper()
-	mem := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	mem := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for _, p := range paths {
 		if err := mem.Write(context.Background(), p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
 			t.Fatalf("write %s: %v", p, err)

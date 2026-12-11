@@ -11,7 +11,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -131,7 +130,7 @@ func (w *Warmer) enqueuePath(ctx context.Context, serial, relPath string) {
 	if storageutil.IsTrashPath(relPath) {
 		return
 	}
-	fsys, err := photoutil.DeviceFS(w.params.Registry, serial)
+	fsys, err := vfs.FilesFS(w.params.Registry, serial)
 	if err != nil {
 		return
 	}
@@ -159,7 +158,7 @@ func (w *Warmer) enqueuePath(ctx context.Context, serial, relPath string) {
 // gone, or whose tier is already fresh, or that has a fresh client thumbnail
 // the tier is resized from, renders nothing.
 func (w *Warmer) warm(ctx context.Context, item WarmItem) (bool, error) {
-	fsys, err := photoutil.DeviceFS(w.params.Registry, item.Serial)
+	fsys, err := vfs.FilesFS(w.params.Registry, item.Serial)
 	if err != nil {
 		return false, nil
 	}

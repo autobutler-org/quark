@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/zipselectionutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/bep/imagemeta"
 	"github.com/gin-gonic/gin"
 )
@@ -30,7 +31,7 @@ import (
 func stripEngine(t *testing.T, viaToken bool) (*gin.Engine, string) {
 	t.Helper()
 	dir := t.TempDir()
-	localVFS, err := vfs.NewLocalVFS(dir, "files")
+	localVFS, err := vfstest.NewLocalVFS(dir, "files")
 	if err != nil {
 		t.Fatal(err)
 	}

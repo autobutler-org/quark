@@ -29,6 +29,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -457,7 +458,7 @@ func TestVisibility_PhotoExport(t *testing.T) {
 
 	// Cross-serial export carries the mark onto the destination device serial.
 	const usbSerial = "usb-export"
-	usbFS := vfs.NewMemVFS(vfs.FilesNamespace(usbSerial))
+	usbFS := vfstest.NewMemVFS(vfs.FilesNamespace(usbSerial))
 	if err := usbFS.MkdirAll(context.Background(), "out"); err != nil {
 		t.Fatal(err)
 	}

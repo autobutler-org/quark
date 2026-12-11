@@ -13,6 +13,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	_ "modernc.org/sqlite"
 )
 
@@ -128,7 +129,7 @@ func (failOpenVFS) Open(context.Context, string) (vfs.File, error) {
 func TestIndexFile(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)
-	mem := vfs.NewMemVFS("files")
+	mem := vfstest.NewMemVFS("files")
 	if err := mem.Write(ctx, "docs/plan.md", strings.NewReader("echo"), vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}

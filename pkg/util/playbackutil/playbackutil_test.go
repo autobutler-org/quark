@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/playbackutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 const (
@@ -17,24 +17,24 @@ const (
 	clip        = "videos/clip.mp4"
 )
 
-func newStore(t *testing.T) vfs.MetadataStore {
+func newQueries(t *testing.T) db.Querier {
 	t.Helper()
-	return vfs.NewSQLiteMetadataStore(dbtest.NewDB(t).Db)
+	return dbtest.NewDB(t).Queries
 }
 
-func get(t *testing.T, store vfs.MetadataStore, userID int64, relPath string) playbackutil.State {
+func get(t *testing.T, queries db.Querier, userID int64, relPath string) playbackutil.State {
 	t.Helper()
-	result, err := playbackutil.Get(context.Background(), playbackutil.GetParams{Store: store, UserID: userID, RelPath: relPath})
+	result, err := playbackutil.Get(context.Background(), playbackutil.GetParams{Queries: queries, UserID: userID, RelPath: relPath})
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	return result.State
 }
 
-func save(t *testing.T, store vfs.MetadataStore, userID int64, positionMs, durationMs int64) playbackutil.State {
+func save(t *testing.T, queries db.Querier, userID int64, positionMs, durationMs int64) playbackutil.State {
 	t.Helper()
 	result, err := playbackutil.Save(context.Background(), playbackutil.SaveParams{
-		Store: store, UserID: userID, RelPath: clip, PositionMs: positionMs, DurationMs: durationMs,
+		Queries: queries, UserID: userID, RelPath: clip, PositionMs: positionMs, DurationMs: durationMs,
 	})
 	if err != nil {
 		t.Fatalf("Save: %v", err)
@@ -42,10 +42,10 @@ func save(t *testing.T, store vfs.MetadataStore, userID int64, positionMs, durat
 	return result.State
 }
 
-func setWatched(t *testing.T, store vfs.MetadataStore, userID int64, watched bool) playbackutil.State {
+func setWatched(t *testing.T, queries db.Querier, userID int64, watched bool) playbackutil.State {
 	t.Helper()
 	result, err := playbackutil.SetWatched(context.Background(), playbackutil.SetWatchedParams{
-		Store: store, UserID: userID, RelPath: clip, Watched: watched,
+		Queries: queries, UserID: userID, RelPath: clip, Watched: watched,
 	})
 	if err != nil {
 		t.Fatalf("SetWatched: %v", err)
@@ -54,13 +54,13 @@ func setWatched(t *testing.T, store vfs.MetadataStore, userID int64, watched boo
 }
 
 func TestGet_NothingStoredIsZero(t *testing.T) {
-	if got := get(t, newStore(t), alice, clip); got != (playbackutil.State{}) {
+	if got := get(t, newQueries(t), alice, clip); got != (playbackutil.State{}) {
 		t.Errorf("Get with nothing stored = %+v, want the zero state", got)
 	}
 }
 
 func TestSaveThenGet_RestoresPosition(t *testing.T) {
-	store := newStore(t)
+	store := newQueries(t)
 	saved := save(t, store, alice, 30_000, 100_000)
 	if saved.PositionMs != 30_000 || saved.DurationMs != 100_000 || saved.Watched {
 		t.Errorf("Save = %+v, want position 30000 of 100000, unwatched", saved)
@@ -77,7 +77,7 @@ func TestSaveThenGet_RestoresPosition(t *testing.T) {
 }
 
 func TestSave_NearEndCountsAsWatched(t *testing.T) {
-	store := newStore(t)
+	store := newQueries(t)
 	if got := save(t, store, alice, 94_999, 100_000); got.Watched || got.PositionMs != 94_999 {
 		t.Errorf("just under the threshold = %+v, want unwatched at 94999", got)
 	}
@@ -91,13 +91,13 @@ func TestSave_NearEndCountsAsWatched(t *testing.T) {
 }
 
 func TestSave_UnknownDurationNeverCountsAsWatched(t *testing.T) {
-	if got := save(t, newStore(t), alice, 5_000, 0); got.Watched || got.PositionMs != 5_000 {
+	if got := save(t, newQueries(t), alice, 5_000, 0); got.Watched || got.PositionMs != 5_000 {
 		t.Errorf("Save with no duration = %+v, want unwatched at 5000", got)
 	}
 }
 
 func TestSave_WatchedIsSticky(t *testing.T) {
-	store := newStore(t)
+	store := newQueries(t)
 	save(t, store, alice, 99_000, 100_000)
 	got := save(t, store, alice, 40_000, 100_000)
 	if !got.Watched || got.PositionMs != 40_000 {
@@ -106,10 +106,10 @@ func TestSave_WatchedIsSticky(t *testing.T) {
 }
 
 func TestSave_NegativeIsInvalid(t *testing.T) {
-	store := newStore(t)
+	store := newQueries(t)
 	for _, params := range []playbackutil.SaveParams{
-		{Store: store, UserID: alice, RelPath: clip, PositionMs: -1, DurationMs: 100},
-		{Store: store, UserID: alice, RelPath: clip, PositionMs: 1, DurationMs: -100},
+		{Queries: store, UserID: alice, RelPath: clip, PositionMs: -1, DurationMs: 100},
+		{Queries: store, UserID: alice, RelPath: clip, PositionMs: 1, DurationMs: -100},
 	} {
 		if _, err := playbackutil.Save(context.Background(), params); !errors.Is(err, playbackutil.ErrInvalid) {
 			t.Errorf("Save(%d of %d) = %v, want ErrInvalid", params.PositionMs, params.DurationMs, err)
@@ -121,7 +121,7 @@ func TestSave_NegativeIsInvalid(t *testing.T) {
 }
 
 func TestSetWatched_TrueResetsPositionAndKeepsDuration(t *testing.T) {
-	store := newStore(t)
+	store := newQueries(t)
 	save(t, store, alice, 30_000, 100_000)
 	got := setWatched(t, store, alice, true)
 	if !got.Watched || got.PositionMs != 0 || got.DurationMs != 100_000 {
@@ -130,7 +130,7 @@ func TestSetWatched_TrueResetsPositionAndKeepsDuration(t *testing.T) {
 }
 
 func TestSetWatched_FalseClearsEverything(t *testing.T) {
-	store := newStore(t)
+	store := newQueries(t)
 	save(t, store, alice, 99_000, 100_000)
 	save(t, store, alice, 40_000, 100_000)
 	if got := setWatched(t, store, alice, false); got != (playbackutil.State{}) {
@@ -142,7 +142,7 @@ func TestSetWatched_FalseClearsEverything(t *testing.T) {
 }
 
 func TestState_IsPerUser(t *testing.T) {
-	store := newStore(t)
+	store := newQueries(t)
 	aliceState := save(t, store, alice, 30_000, 100_000)
 	if got := get(t, store, bob, clip); got != (playbackutil.State{}) {
 		t.Errorf("bob sees %+v of alice's state, want none", got)
@@ -155,10 +155,10 @@ func TestState_IsPerUser(t *testing.T) {
 }
 
 func TestState_IsPerDevice(t *testing.T) {
-	store := newStore(t)
+	store := newQueries(t)
 	save(t, store, alice, 30_000, 100_000)
 	result, err := playbackutil.Get(context.Background(), playbackutil.GetParams{
-		Store: store, UserID: alice, DeviceSerial: "USB1", RelPath: clip,
+		Queries: store, UserID: alice, DeviceSerial: "USB1", RelPath: clip,
 	})
 	if err != nil || result.State != (playbackutil.State{}) {
 		t.Errorf("same path on another device = %+v, %v, want the zero state", result.State, err)

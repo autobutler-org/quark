@@ -14,22 +14,11 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
-// FilesVFS returns the namespace holding the files of the device with this
-// serial, the internal drive for the empty one (#2639), or nil when no such
-// namespace is registered: the device is not attached, or the deployment has
-// no registry.
-func (d Destination) FilesVFS(serial string) vfs.VFS {
-	fsys, err := vfs.FilesFS(d.Registry, serial)
-	if err != nil {
-		return nil
-	}
-	return fsys
-}
-
 // Writable reports whether an upload for this serial has anywhere to go. A
 // session is worth opening only if the bytes it collects can eventually land.
 func (d Destination) Writable(serial string) bool {
-	return d.FilesVFS(serial) != nil
+	_, err := vfs.FilesFS(d.Registry, serial)
+	return err == nil
 }
 
 // WriteMultipartVFS streams every file part of a multipart body into the VFS
@@ -102,8 +91,8 @@ func (d Destination) WriteFile(params WriteFileParams) (WriteFileResult, error) 
 	// The client-supplied name never carries structure; rootDir does (#1603).
 	fileName := filepath.Base(params.FileName)
 
-	fsys := d.FilesVFS(params.Serial)
-	if fsys == nil {
+	fsys, err := vfs.FilesFS(d.Registry, params.Serial)
+	if err != nil {
 		return WriteFileResult{}, ErrNoDestination
 	}
 	written, err := writeToVFS(fsys, params, fileName)
@@ -179,11 +168,11 @@ func placeUnderFreeName(dir, fileName string, keepBoth bool, place func(p string
 // an upload: its namespace is unregistered, or the namespace answers that its
 // device is not attached.
 func (d Destination) gone(ctx context.Context, serial string) bool {
-	fsys := d.FilesVFS(serial)
-	if fsys == nil {
+	fsys, err := vfs.FilesFS(d.Registry, serial)
+	if err != nil {
 		return true
 	}
-	_, err := fsys.Stat(ctx, "")
+	_, err = fsys.Stat(ctx, "")
 	return errors.Is(err, vfs.ErrNotFound)
 }
 
@@ -191,10 +180,10 @@ func (d Destination) gone(ctx context.Context, serial string) bool {
 // session can be refused before its bytes are sent. Only a definite answer
 // counts: an upload that cannot tell goes ahead, and the commit decides.
 func (d Destination) taken(ctx context.Context, serial, rootDir, fileName string) bool {
-	fsys := d.FilesVFS(serial)
-	if fsys == nil {
+	fsys, err := vfs.FilesFS(d.Registry, serial)
+	if err != nil {
 		return false
 	}
-	_, err := fsys.Stat(ctx, path.Join(rootDir, fileName))
+	_, err = fsys.Stat(ctx, path.Join(rootDir, fileName))
 	return err == nil
 }

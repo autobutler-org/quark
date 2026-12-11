@@ -16,6 +16,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // --- ParseRecentLimit ---
@@ -45,8 +46,8 @@ func TestParseRecentLimit(t *testing.T) {
 // FilesVFS picks the namespace by serial, and never answers an unknown serial
 // with the internal drive (#2642).
 func TestFilesVFSLooksUpTheDevice(t *testing.T) {
-	internal := vfs.NewMemVFS(vfs.FilesNamespace(""))
-	usb := vfs.NewMemVFS(vfs.FilesNamespace("USB-1"))
+	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	usb := vfstest.NewMemVFS(vfs.FilesNamespace("USB-1"))
 	registry := registryWith(t, internal)
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("USB-1")}, usb); err != nil {
 		t.Fatal(err)
@@ -87,7 +88,7 @@ func TestJPEGFileName(t *testing.T) {
 // --- ListRecent, VFS path ---
 
 func TestListRecentThroughVFS(t *testing.T) {
-	fsys := vfs.NewMemVFS("files")
+	fsys := vfstest.NewMemVFS("files")
 	writeMem(t, fsys, "a.txt", "a")
 	writeMem(t, fsys, "docs/b.txt", "b")
 	writeMem(t, fsys, "docs/c.txt", "c")
@@ -121,7 +122,7 @@ func TestListRecentThroughVFS(t *testing.T) {
 // --- ListArchive, VFS path ---
 
 func TestListArchiveThroughVFS(t *testing.T) {
-	fsys := vfs.NewMemVFS("files")
+	fsys := vfstest.NewMemVFS("files")
 	writeMem(t, fsys, "bundle.zip", zipWith(t, map[string]string{
 		"top.txt":            "top",
 		"nested/inner.txt":   "inner",
@@ -177,7 +178,7 @@ func TestListArchiveThroughVFS(t *testing.T) {
 // The entries sit under one folder named after the archive, so extracting it
 // makes that folder instead of spilling the contents into the current one.
 func TestZipVFSDirWrapsEntriesInTheFolder(t *testing.T) {
-	fsys := vfs.NewMemVFS("files")
+	fsys := vfstest.NewMemVFS("files")
 	writeMem(t, fsys, "folder/one.txt", "one")
 	writeMem(t, fsys, "folder/sub/two.txt", "two")
 
@@ -201,7 +202,7 @@ func TestZipVFSDirWrapsEntriesInTheFolder(t *testing.T) {
 // base path spelled "/folder/" must still be trimmed off every entry rather
 // than nest the whole tree under the archive folder a second time (#2640).
 func TestZipVFSDirTrimsABasePathInAnySpelling(t *testing.T) {
-	fsys := vfs.NewMemVFS("files")
+	fsys := vfstest.NewMemVFS("files")
 	writeMem(t, fsys, "folder/one.txt", "one")
 
 	system, err := accessutil.Load(accessutil.LoadParams{Principal: accessutil.System})

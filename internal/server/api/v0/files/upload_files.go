@@ -5,6 +5,7 @@ import (
 
 	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -76,8 +77,8 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 	}
 	// Every device's files are a namespace of their own; a serial with none is
 	// not a device to upload to (#2643).
-	fsys := r.uploadDestination().FilesVFS(serial)
-	if fsys == nil {
+	fsys, err := fileutil.FilesVFS(r.deps.VFSRegistry, serial)
+	if err != nil {
 		return serverutil.NotFound(errNoDevice)
 	}
 	written, err := uploadutil.WriteMultipartVFS(uploadutil.WriteMultipartParams{

@@ -12,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/searchutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 const contentUSB = "USB-CONTENT"
@@ -34,7 +35,7 @@ func newContentFixture(t *testing.T) *contentFixture {
 	devices := map[string]vfs.VFS{}
 	for _, serial := range []string{"", contentUSB} {
 		ns := vfs.FilesNamespace(serial)
-		devices[serial] = vfs.NewMemVFS(ns)
+		devices[serial] = vfstest.NewMemVFS(ns)
 		if err := registry.Register(vfs.Namespace{ID: ns}, devices[serial]); err != nil {
 			t.Fatal(err)
 		}

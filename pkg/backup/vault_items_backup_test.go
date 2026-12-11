@@ -21,6 +21,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
@@ -344,7 +345,7 @@ func TestRestoreVault_ReadsTheBackupDrive(t *testing.T) {
 	addChatUsers(t, source, "alice")
 	seedVault(t, source, vaultOwner{"alice", randomBytes(t, 32), []string{"a", "b"}})
 	driveDir := t.TempDir()
-	drive, err := vfs.NewLocalVFS(driveDir, vfs.FilesNamespace("BACKUP-1"))
+	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace("BACKUP-1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +354,7 @@ func TestRestoreVault_ReadsTheBackupDrive(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg := vfs.NewRegistry()
-	for serial, fsys := range map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace("")), "BACKUP-1": drive} {
+	for serial, fsys := range map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BACKUP-1": drive} {
 		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
 			t.Fatal(err)
 		}

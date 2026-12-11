@@ -12,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/notificationutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // backedUp gives the drive serial the snapshot-backup role and one complete
@@ -23,7 +24,7 @@ func backedUp(t *testing.T, queries db.Querier, serial string, at time.Time) vfs
 	if err := queries.UpsertDeviceRole(ctx, db.UpsertDeviceRoleParams{DeviceSerial: serial, Role: "snapshot-backup"}); err != nil {
 		t.Fatal(err)
 	}
-	drive := vfs.NewMemVFS(vfs.FilesNamespace(serial))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(serial))
 	dir := path.Join(backup.BackupsDir, "2026-10-01 09.00")
 	if err := drive.MkdirAll(ctx, dir); err != nil {
 		t.Fatal(err)

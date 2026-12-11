@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 func sizedRuns(sizes ...int64) []Run {
@@ -60,7 +61,7 @@ func TestPlanPrune(t *testing.T) {
 // sizedDrive is a drive of capacity bytes whose free space is what its files
 // leave. It cannot link, so a run needs every byte it copies.
 type sizedDrive struct {
-	*vfs.MemVFS
+	*vfstest.MemVFS
 	capacity int64
 }
 
@@ -83,7 +84,7 @@ func usedBytes(ctx context.Context, fsys vfs.VFS) (int64, error) {
 // newSizedDrive holds three 100-byte runs, oldest first, and freeBytes more.
 func newSizedDrive(t *testing.T, freeBytes int64) sizedDrive {
 	t.Helper()
-	mem := vfs.NewMemVFS(vfs.FilesNamespace("BK"))
+	mem := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	for i, folder := range []string{"2026-11-01 09.00", "2026-11-02 09.00", "2026-11-03 09.00"} {
 		putRun(t, mem, folder, at.Add(time.Duration(i)*24*time.Hour), nil,
@@ -143,7 +144,7 @@ func TestSnapshotBackup_FailsWhenItCannotFit(t *testing.T) {
 
 // fixedFree is a disk-backed drive that reports free bytes free.
 type fixedFree struct {
-	*vfs.LocalVFS
+	*vfstest.LocalVFS
 	free uint64
 }
 
@@ -155,7 +156,7 @@ func TestSnapshotBackup_NeedsRoomOnlyForWhatItCopies(t *testing.T) {
 	src := makeSource(t, "Drive", "SER1", map[string]string{"big.bin": strings.Repeat("b", 1000)})
 	target := makeTarget(t)
 	snapshot(t, target.VFS, src)
-	tight := fixedFree{LocalVFS: target.VFS.(*vfs.LocalVFS), free: 10}
+	tight := fixedFree{LocalVFS: target.VFS.(*vfstest.LocalVFS), free: 10}
 
 	job := newJob("BK")
 	if err := SnapshotBackup(t.Context(), SnapshotBackupParams{Job: job}, []SourceDevice{src}, tight); err != nil {
@@ -216,7 +217,7 @@ func TestPrunable(t *testing.T) {
 // backing up: the oldest run, the only one holding drive A, stays, and the
 // older of the two runs holding B goes instead.
 func TestSnapshotBackup_KeepsEveryDrivesNewestCopy(t *testing.T) {
-	mem := vfs.NewMemVFS(vfs.FilesNamespace("BK"))
+	mem := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	for i, serial := range []string{"A", "", ""} {
 		folder := driveDirName("Drive "+serial, serial)
