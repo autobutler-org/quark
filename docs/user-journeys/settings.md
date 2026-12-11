@@ -873,3 +873,35 @@ installed service (`sudo quark install`), or in a container with a restart polic
 - These settings are kept on the phone, separately for each Quark and each account on it, so signing in as someone
   else on the same phone starts with backup off.
 - Turning backup off stops future runs. Nothing already on the Quark is removed.
+
+---
+
+### JN-ST-041: Choose the photo map for your account, and its default for everyone
+
+**Preconditions:** Logged in (JN-AUTH-002). For the last two steps, as an admin.
+
+**Steps:**
+
+1. Navigate to `/settings/general` and find **Photo map**.
+2. Turn **Show photos on a map** off, then on.
+3. Pick **Map from my own tile server**, type an address with `{z}`, `{x}` and `{y}` in it, and tap **Save**.
+4. Sign in as the same account on another device and open **Photo map** there.
+5. As an admin, under **For everyone on this Quark**, turn **Show photos on a map by default** off.
+6. As an admin, turn **Offer maps from OpenStreetMap** off.
+
+**Expected result:**
+
+- After step 2's off, Photos has no **Locations** in its bar or library sidebar and the viewer's info panel has no map
+  preview, at once and with no map tile fetched. On again brings them back.
+- Step 3's **Save** stays off until the address starts with http or https and holds all three placeholders. The map
+  draws from this Quark's own tiles until a server address is saved.
+- Step 4 shows the choices from steps 2 and 3: they belong to the account, not the device.
+- After step 5, an account that never turned the map on or off itself has no map; one that chose keeps its choice.
+- After step 6, **Map from OpenStreetMap** is shown but cannot be picked, and an account that had picked it draws from
+  this Quark's own tiles instead.
+
+**Notes:**
+
+- Both defaults are on until an admin changes them. Another device picks up a changed default the next time it
+  signs in or reconnects.
+- A member sees only their own choices; the defaults are not shown to them.

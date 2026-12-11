@@ -1,10 +1,15 @@
+import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/models/photo_metadata.dart';
+import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/photo_location.dart';
 import 'package:quark/widgets/image_viewer/info_row.dart';
 import 'package:quark/widgets/image_viewer/section.dart';
+import 'package:quark/widgets/photo_locations/photo_map_preview.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -13,7 +18,10 @@ import 'package:url_launcher/url_launcher.dart';
 ///
 /// A photo with a GPS position shows the place the Quark named for it
 /// ("Paris, France", #4334), or its coordinates when no place lies near, and
-/// an "Open in Maps" row (`photo_info_open_in_maps`) under either.
+/// an "Open in Maps" row (`photo_info_open_in_maps`) under either, which
+/// hands the position to a maps site only when tapped. While the photo map is
+/// on (#4277), a small map preview (`photo_map_preview`) sits above them and
+/// opens the Locations view centered there (#3557).
 ///
 /// [tags], when given, is the photo's Tags section (#3567), last.
 ///
@@ -74,10 +82,35 @@ class MetadataContent {
     }
 
     if (exif?.hasLocation == true) {
+      final settings = AppSettings.instance;
       sections.add(
         Section(
           title: 'Location',
           children: [
+            // Follows the photo map setting live (#4277): off, the preview
+            // is gone and no tile is fetched.
+            ListenableBuilder(
+              listenable: Listenable.merge([
+                settings.photoMapEnabled,
+                settings.photoMapTiles,
+                settings.photoMapCustomTileUrl,
+              ]),
+              builder: (context, _) => !settings.photoMapEnabled.value
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: PhotoMapPreview(
+                        latitude: exif!.latitude!,
+                        longitude: exif.longitude!,
+                        tiles: settings.photoMapTiles.value,
+                        customTileUrl: settings.photoMapCustomTileUrl.value,
+                        onOpen: () => context.push(
+                          AppRoutes.photoLocations,
+                          extra: LatLng(exif.latitude!, exif.longitude!),
+                        ),
+                      ),
+                    ),
+            ),
             InfoRow(
               icon: QuarkIcons.location_on_outlined,
               value:

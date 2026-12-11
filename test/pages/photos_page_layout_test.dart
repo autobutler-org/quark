@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/pages/photos_page.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/photos/photos_bar_bottom.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -72,6 +73,28 @@ void main() {
         reason: 'compact -> desktop must not throw',
       );
     });
+  });
+
+  // #3557, #4277: Locations sits in the library sidebar and the bar, and both
+  // go the moment the photo map is turned off for the account.
+  testWidgets('desktop: Locations follows the photo map setting', (
+    tester,
+  ) async {
+    final enabled = AppSettings.instance.photoMapEnabled;
+    addTearDown(() => enabled.value = true);
+    final link = find.byKey(const ValueKey('photo_collection_link_locations'));
+    final chip = find.byKey(const ValueKey('photos_locations'));
+
+    enabled.value = true;
+    await pumpPhotos(tester, desktopSize);
+    expect(link, findsOneWidget);
+    expect(chip, findsOneWidget);
+
+    enabled.value = false;
+    await tester.pump();
+    expect(link, findsNothing);
+    expect(chip, findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   // The library sidebar resizes and hides on a wide window, its state is kept

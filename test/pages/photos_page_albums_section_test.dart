@@ -105,6 +105,9 @@ void main() {
       'sort and the grid, through a refresh', (tester) async {
     final controller = sampleLibrary();
     await pumpSidebar(tester, controller, size: desktop);
+    // The sidebar scrolls; Locations (#3557) sits above the albums.
+    await tester.ensureVisible(home);
+    await settle(tester);
     await tester.tap(home);
     await settle(tester);
     controller.toggleAlbumExpanded(DemoPhotosService.homeAlbumId);
