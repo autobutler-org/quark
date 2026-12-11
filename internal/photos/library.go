@@ -1,5 +1,7 @@
 package photos
 
+// cspell:ignore IPTC Lightroom
+
 import (
 	"cmp"
 	"context"
@@ -100,6 +102,12 @@ type ExifData struct {
 	// GPano holds the Google Photo Sphere XMP tags a panorama or a 360 photo
 	// carries, zero-valued for a photo without them.
 	GPano GPano
+	// Caption is the description the file carries (#4176): XMP
+	// dc:description, else IPTC Caption-Abstract, else EXIF
+	// ImageDescription, the order Lightroom and Apple Photos keep them in
+	// sync. A camera's placeholder ("OLYMPUS DIGITAL CAMERA") is not one.
+	// Empty without one.
+	Caption string
 }
 
 // GPano is the part of the Google Photo Sphere XMP schema (the GPano
@@ -341,8 +349,9 @@ type ListPhotosParams struct {
 	// which are panoramas. Nil sorts SortTaken by the date added alone and
 	// marks no motion photo and no panorama.
 	Queries db.Querier
-	// Query keeps the photos whose file name contains it, ignoring case.
-	// Blank keeps every photo. Total counts the matches, so a caller pages
+	// Query keeps the photos whose file name, caption, or one of the
+	// caller's own tags contains it, ignoring case ([SearchText]). Blank
+	// keeps every photo. Total counts the matches, so a caller pages
 	// the whole result with Offset and Limit (#3523).
 	Query string
 	// Offset and Limit page the sorted result.
@@ -571,7 +580,7 @@ func sortPhotos(photos []PhotoSummary, sortBy, order string) {
 // ListPhotos returns one page of the photo library, sorted by Sort and Order.
 // The library is every image and every video but a Live Photo's companion,
 // when IncludeVideos asks for them (#3428). The pictures a PowerPoint import copied into the folder beside its .qslide
-// are the presentation's, and are left out, and so is whatever Folders keeps out. Query narrows the page to photos whose file name contains that text, and
+// are the presentation's, and are left out, and so is whatever Folders keeps out. Query narrows the page to photos whose file name, caption or tag contains that text, and
 // Total counts those matches. AddedSince narrows it the same way to the photos added since then.
 //
 // With an Index the library is read from memory, so paging through the grid
@@ -645,7 +654,7 @@ func sortedLibrary(params ListPhotosParams) (photos []PhotoSummary, pending int,
 
 // libraryItems is every photo, and every video when params.IncludeVideos asks
 // for them, that ListPhotos lists, unsorted and unpaged: the files the caller
-// can read and whose name matches params.Query, less a Live Photo's companion
+// can read and that match params.Query, less a Live Photo's companion
 // video and the pictures a presentation import copied out of a deck.
 // withCompanions keeps a Live Photo's companion video too, as a video of its
 // own: it is not listed, but it takes space all the same (#4189).
@@ -658,7 +667,14 @@ func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary,
 	slideMedia := map[DuplicatePhoto]bool{}
 	var slides []DuplicatePhoto
 	var candidates []PhotoSummary
-	err := eachLibraryFile(params, func(fi vfs.FileInfo) {
+	search, err := SearchText(SearchTextParams{
+		Ctx: params.Ctx, Queries: params.Queries,
+		UserID: params.Access.Principal().UserID, Query: params.Query,
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = eachLibraryFile(params, func(fi vfs.FileInfo) {
 		serial := fi.DeviceSerial
 		isVideo := strings.HasPrefix(fi.MimeType, "video/")
 		if isVideo {
@@ -677,7 +693,7 @@ func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary,
 			!params.Folders.Keeps(serial, fi.Path) ||
 			!params.Access.Check(serial, fi.Path, accessutil.Read).Readable ||
 			!params.Visibility.InCollection(params.Collection, serial, fi.Path) ||
-			!NameMatches(fi.Name, params.Query) ||
+			!search.Matches(serial, fi.Path) ||
 			(!params.AddedSince.IsZero() && fi.ModTime.Before(params.AddedSince)) {
 			return
 		}
@@ -1864,9 +1880,9 @@ type BackfillHashesResult struct {
 // alone. A complete row whose capture date was never read — every row a
 // device stored before #2592 — has its EXIF read, and nothing re-hashed; so
 // has one never looked at for an embedded video (#3502) or read for its
-// projection (#4505) or its media kinds (#4178). Every video but a Live
-// Photo's companion gains a row with no hashes, holding the media kinds its
-// container header gives it, slow motion among them. Photos only used to be hashed when their thumbnail was generated,
+// projection (#4505), its media kinds (#4178) or its caption (#4176). Every
+// video but a Live Photo's companion gains a row with no hashes, holding the
+// media kinds its container header gives it, slow motion among them. Photos only used to be hashed when their thumbnail was generated,
 // and never by content, so a library whose thumbnails were already cached had
 // nothing for [ListDuplicates] to group (#1666). It is idempotent: once
 // everything is hashed a run costs one library listing and one query, and a
@@ -1899,6 +1915,7 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 	motionChecked := map[DuplicatePhoto]bool{}
 	projected := map[DuplicatePhoto]bool{}
 	kindsRead := map[DuplicatePhoto]bool{}
+	captioned := map[DuplicatePhoto]bool{}
 	knownDHash := map[DuplicatePhoto]string{}
 	for _, row := range rows {
 		key := DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}
@@ -1907,6 +1924,7 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 		motionChecked[key] = row.MotionChecked
 		projected[key] = row.ProjectionChecked && row.KindsChecked
 		kindsRead[key] = row.KindsChecked
+		captioned[key] = row.CaptionChecked
 		knownDHash[key] = row.Dhash.String
 	}
 
@@ -1934,14 +1952,14 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 		if dated[key] {
 			datesRead++
 		}
-		if !complete[key] || !dated[key] || !motionChecked[key] || !projected[key] {
+		if !complete[key] || !dated[key] || !motionChecked[key] || !projected[key] || !captioned[key] {
 			todo = append(todo, key)
 		}
 	}
 	params.Control.begin(total, hashed, datesRead)
 	publishIndexChanged(params.EventBus)
 	result := BackfillHashesResult{Scanned: scanned}
-	err = backfillPhotos(params, todo, complete, dated, projected, knownDHash, &result)
+	err = backfillPhotos(params, todo, complete, dated, projected, captioned, knownDHash, &result)
 	if err == nil {
 		err = backfillVideos(params, videos, &result)
 	}
@@ -1959,7 +1977,7 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 // one, and counts what happened in result.
 func backfillPhotos(
 	params BackfillHashesParams, todo []DuplicatePhoto,
-	complete, dated, projected map[DuplicatePhoto]bool, knownDHash map[DuplicatePhoto]string,
+	complete, dated, projected, captioned map[DuplicatePhoto]bool, knownDHash map[DuplicatePhoto]string,
 	result *BackfillHashesResult,
 ) error {
 	for _, key := range todo {
@@ -1972,7 +1990,7 @@ func backfillPhotos(
 		failure := ""
 		hashedNow, datedNow := false, false
 		if complete[key] {
-			err = backfillHeaders(params, key, dated[key], projected[key])
+			err = backfillHeaders(params, key, headerState{dated: dated[key], projected: projected[key], captioned: captioned[key]})
 			datedNow = err == nil && !dated[key]
 		} else {
 			var decodeErr error
@@ -2060,12 +2078,11 @@ func backfillPhoto(params BackfillHashesParams, photo DuplicatePhoto, dhash stri
 }
 
 // backfillHeaders reads what one already-hashed photo's headers hold, under
-// the IO semaphore: its capture date and GPS position, unless dated says that
-// was read before, its projection and media kinds, unless projected says the
-// same, and the
-// size of a video embedded in it. Only the EXIF header and the file's trailer
-// are read, not the whole file.
-func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated, projected bool) error {
+// the IO semaphore: its capture date and GPS position, its projection and
+// media kinds, and its caption, each unless state says it was read before,
+// and the size of a video embedded in it. Only the EXIF header and the file's
+// trailer are read, not the whole file.
+func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, state headerState) error {
 	release, err := acquireBackfillSlot(params)
 	if err != nil {
 		return err
@@ -2080,17 +2097,17 @@ func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated, p
 		return err
 	}
 	defer f.Close()
-	if !dated || !projected {
+	if !state.dated || !state.projected || !state.captioned {
 		facts, err := readExifFacts(f, photo.RelPath)
 		if err != nil {
 			return err
 		}
-		if !dated {
+		if !state.dated {
 			if err := params.Queries.SetPhotoTakenAt(params.Ctx, facts.setParams(photo)); err != nil {
 				return err
 			}
 		}
-		if !projected {
+		if !state.projected {
 			if err := params.Queries.SetPhotoProjection(params.Ctx, db.SetPhotoProjectionParams{
 				Projection:   sql.NullString{String: facts.projection, Valid: true},
 				DeviceSerial: photo.DeviceSerial, RelPath: photo.RelPath,
@@ -2100,6 +2117,14 @@ func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated, p
 			if err := params.Queries.SetPhotoMediaKinds(params.Ctx, db.SetPhotoMediaKindsParams{
 				MediaKinds:   sql.NullInt64{Int64: int64(facts.kinds), Valid: true},
 				DeviceSerial: photo.DeviceSerial, RelPath: photo.RelPath,
+			}); err != nil {
+				return err
+			}
+		}
+		if !state.captioned {
+			if err := params.Queries.SetPhotoEmbeddedCaption(params.Ctx, db.SetPhotoEmbeddedCaptionParams{
+				EmbeddedCaption: sql.NullString{String: facts.caption, Valid: true},
+				DeviceSerial:    photo.DeviceSerial, RelPath: photo.RelPath,
 			}); err != nil {
 				return err
 			}

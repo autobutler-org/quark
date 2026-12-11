@@ -429,6 +429,14 @@ func (a *postgresQueries) DeletePhotoBackupUploadsUnder(ctx context.Context, arg
 	return a.q.DeletePhotoBackupUploadsUnder(ctx, pgdb.DeletePhotoBackupUploadsUnderParams(arg))
 }
 
+func (a *postgresQueries) DeletePhotoCaption(ctx context.Context, arg DeletePhotoCaptionParams) error {
+	return a.q.DeletePhotoCaption(ctx, pgdb.DeletePhotoCaptionParams(arg))
+}
+
+func (a *postgresQueries) DeletePhotoCaptionsUnder(ctx context.Context, arg DeletePhotoCaptionsUnderParams) error {
+	return a.q.DeletePhotoCaptionsUnder(ctx, pgdb.DeletePhotoCaptionsUnderParams(arg))
+}
+
 func (a *postgresQueries) DeletePhotoEditsUnder(ctx context.Context, arg DeletePhotoEditsUnderParams) error {
 	return a.q.DeletePhotoEditsUnder(ctx, pgdb.DeletePhotoEditsUnderParams(arg))
 }
@@ -720,6 +728,10 @@ func (a *postgresQueries) GetMusicTrackScanState(ctx context.Context, arg GetMus
 func (a *postgresQueries) GetOldestActiveAdmin(ctx context.Context, id int64) (User, error) {
 	row, err := a.q.GetOldestActiveAdmin(ctx, id)
 	return User(row), err
+}
+
+func (a *postgresQueries) GetPhotoCaption(ctx context.Context, arg GetPhotoCaptionParams) (string, error) {
+	return a.q.GetPhotoCaption(ctx, pgdb.GetPhotoCaptionParams(arg))
 }
 
 func (a *postgresQueries) GetPhotoLocationEdit(ctx context.Context, arg GetPhotoLocationEditParams) (GetPhotoLocationEditRow, error) {
@@ -1553,6 +1565,18 @@ func (a *postgresQueries) ListPhotoBackupDevices(ctx context.Context, userID int
 	return items, nil
 }
 
+func (a *postgresQueries) ListPhotoCaptionTexts(ctx context.Context) ([]ListPhotoCaptionTextsRow, error) {
+	rows, err := a.q.ListPhotoCaptionTexts(ctx)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListPhotoCaptionTextsRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListPhotoCaptionTextsRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error) {
 	rows, err := a.q.ListPhotoHashStates(ctx)
 	if err != nil || rows == nil {
@@ -1846,6 +1870,10 @@ func (a *postgresQueries) MovePhotoBackupUploads(ctx context.Context, arg MovePh
 	return a.q.MovePhotoBackupUploads(ctx, pgdb.MovePhotoBackupUploadsParams(arg))
 }
 
+func (a *postgresQueries) MovePhotoCaptions(ctx context.Context, arg MovePhotoCaptionsParams) error {
+	return a.q.MovePhotoCaptions(ctx, pgdb.MovePhotoCaptionsParams(arg))
+}
+
 func (a *postgresQueries) MovePhotoEdits(ctx context.Context, arg MovePhotoEditsParams) error {
 	return a.q.MovePhotoEdits(ctx, pgdb.MovePhotoEditsParams(arg))
 }
@@ -2043,6 +2071,10 @@ func (a *postgresQueries) SetPhotoBackupLibrary(ctx context.Context, arg SetPhot
 	return a.q.SetPhotoBackupLibrary(ctx, pgdb.SetPhotoBackupLibraryParams(arg))
 }
 
+func (a *postgresQueries) SetPhotoEmbeddedCaption(ctx context.Context, arg SetPhotoEmbeddedCaptionParams) error {
+	return a.q.SetPhotoEmbeddedCaption(ctx, pgdb.SetPhotoEmbeddedCaptionParams(arg))
+}
+
 func (a *postgresQueries) SetPhotoLocationEdit(ctx context.Context, arg SetPhotoLocationEditParams) error {
 	return a.q.SetPhotoLocationEdit(ctx, pgdb.SetPhotoLocationEditParams(arg))
 }
@@ -2182,6 +2214,10 @@ func (a *postgresQueries) UpsertIndexedEntry(ctx context.Context, arg UpsertInde
 func (a *postgresQueries) UpsertMusicTrack(ctx context.Context, arg UpsertMusicTrackParams) (MusicTrack, error) {
 	row, err := a.q.UpsertMusicTrack(ctx, pgdb.UpsertMusicTrackParams(arg))
 	return MusicTrack(row), err
+}
+
+func (a *postgresQueries) UpsertPhotoCaption(ctx context.Context, arg UpsertPhotoCaptionParams) error {
+	return a.q.UpsertPhotoCaption(ctx, pgdb.UpsertPhotoCaptionParams(arg))
 }
 
 func (a *postgresQueries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error {

@@ -11,11 +11,13 @@ package db
 // photo_album_items.auto_added, albums that fill themselves (#3568).
 // Version 7 added photo_albums.cover_item_id and
 // photo_album_items.sort_position, an album's cover and custom order (#4194).
-const LibraryBackupVersion = 7
+// Version 8 added photo_captions, the captions typed onto photos (#4176).
+const LibraryBackupVersion = 8
 
 // LibraryBackupSchemaDDL is the schema of the library backup file pkg/backup
 // writes beside a snapshot (#4214), library_backup.db: each account's albums
-// and collections, favorites, archive and private marks, tags, settings, and
+// and collections, favorites, archive and private marks, tags, the captions
+// typed onto photos, settings, and
 // which of its devices have copied photos. Like
 // ChatBackupSchemaDDL it is a transport format:
 // each table has the live table's columns in the live table's order and none
@@ -33,7 +35,7 @@ const LibraryBackupVersion = 7
 // version bump, the table list and a restore step in pkg/backup.
 // TestEveryTableIsClassified there fails until the table is placed.
 const LibraryBackupSchemaDDL = `
-PRAGMA user_version = 7;
+PRAGMA user_version = 8;
 
 CREATE TABLE users (
     id       INTEGER PRIMARY KEY,
@@ -103,6 +105,14 @@ CREATE TABLE photo_tag_items (
     device_serial TEXT NOT NULL,
     rel_path      TEXT NOT NULL,
     added_at      DATETIME NOT NULL
+);
+
+CREATE TABLE photo_captions (
+    id            INTEGER PRIMARY KEY,
+    device_serial TEXT NOT NULL,
+    rel_path      TEXT NOT NULL,
+    caption       TEXT NOT NULL,
+    updated_at    DATETIME NOT NULL
 );
 
 CREATE TABLE user_settings (
