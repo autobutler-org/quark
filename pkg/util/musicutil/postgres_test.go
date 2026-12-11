@@ -96,8 +96,8 @@ func TestMusicOnPostgres(t *testing.T) {
 		return out
 	}
 
-	if got := search("ann", false); len(got) != 3 {
-		t.Errorf("PostgreSQL admin search ann = %v, want the three Ann tracks", got)
+	if got := search("ann", false); len(got) != 6 {
+		t.Errorf("PostgreSQL admin search ann = %v, want the six Ann tracks from libraryTracks and mixedCaseTracks", got)
 	}
 	if got := search("ann", true); len(got) != 2 {
 		t.Errorf("PostgreSQL member search ann = %v, want only the two shared Ann tracks", got)
