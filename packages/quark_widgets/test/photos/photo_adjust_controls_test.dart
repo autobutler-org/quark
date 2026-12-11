@@ -38,6 +38,7 @@ void main() {
         findsOneWidget,
       );
     }
+    expect(find.byKey(const ValueKey('photo_hsl_band_purple')), findsOneWidget);
     expect(find.text('+25'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -231,5 +232,34 @@ void main() {
     await tester.tapAt(box.topLeft + Offset(box.width / 2, box.height * 0.3));
     expect(changed!.curve(PhotoChannel.blue).points, hasLength(3));
     expect(changed!.curve(PhotoChannel.rgb), PhotoCurve.identity);
+  });
+
+  testWidgets('the color panel shifts the band shown and picks another', (
+    tester,
+  ) async {
+    PhotoAdjustments? changed;
+    PhotoColorBand? picked;
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: PhotoAdjustControls(
+          adjustments: const PhotoAdjustments(),
+          onChanged: (value) => changed = value,
+          hslBand: PhotoColorBand.orange,
+          onHslBandChanged: (band) => picked = band,
+        ),
+      ),
+      size: const Size(1280, 2400),
+    );
+
+    final slider = find.byKey(const ValueKey('photo_hsl_hue'));
+    await tester.tapAt(tester.getTopLeft(slider) + const Offset(2, 12));
+    expect(changed!.hsl(PhotoColorBand.orange), const PhotoHsl(hue: -1));
+    expect(changed!.toJson()['hsl'], {
+      'orange': {'hue': -1.0, 'saturation': 0.0, 'luminance': 0.0},
+    });
+
+    await tester.tap(find.byKey(const ValueKey('photo_hsl_band_green')));
+    expect(picked, PhotoColorBand.green);
   });
 }

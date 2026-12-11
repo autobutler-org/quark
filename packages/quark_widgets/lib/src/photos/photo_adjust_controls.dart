@@ -1,23 +1,27 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/photo_adjustments.dart';
+import '../models/photo_color_bands.dart';
 import '../models/photo_tone_channels.dart';
 import '../theme/quark_tokens.dart';
 import 'photo_adjust_controls/photo_adjust_slider.dart';
 import 'photo_adjust_controls/photo_channel_choice.dart';
 import 'photo_adjust_controls/photo_levels_panel.dart';
 import 'photo_curve_editor.dart';
+import 'photo_hsl_panel.dart';
 
 /// The adjustment panels of the photo editor: highlights, shadows, whites,
 /// blacks and local contrast under **Light**, vibrance and tint under
 /// **Color**, each from -100 to 100 around 0 (#4204); and under **Levels**
 /// and **Curves** (#4536), a channel picker (RGB, Red, Green, Blue) over
 /// that channel's black point, white point and gamma, or its curve in a
-/// [PhotoCurveEditor].
+/// [PhotoCurveEditor]; and under **Color by hue** (#4537), a
+/// [PhotoHslPanel] of eight color bands.
 ///
 /// The adjustments are the caller's: [adjustments] in, [onChanged] out with
 /// the whole new set as a slider or a curve moves. So is the channel each
-/// panel shows: [channels] in, [onChannelChanged] out. **Reset** sets
+/// panel shows: [channels] in, [onChannelChanged] out; and the band the
+/// color panel shows: [hslBand] in, [onHslBandChanged] out. **Reset** sets
 /// everything back through [onChanged], and shows only while something is
 /// set. The widget lays out its rows in a column and does not scroll; the
 /// caller puts it in a scroll view when the room is short.
@@ -27,7 +31,9 @@ import 'photo_curve_editor.dart';
 /// heading, `photo_adjust_reset`, `photo_adjust_channel_<group>_<channel>`
 /// on each channel (for example `photo_adjust_channel_levels_red`),
 /// `photo_levels_black`, `photo_levels_white` and `photo_levels_gamma`, and
-/// the [PhotoCurveEditor]'s `photo_curve_editor` and `photo_curve_point_<i>`.
+/// the [PhotoCurveEditor]'s `photo_curve_editor` and `photo_curve_point_<i>`,
+/// and the [PhotoHslPanel]'s `photo_hsl_band_<band>`, `photo_hsl_band_label`,
+/// `photo_hsl_hue`, `photo_hsl_saturation` and `photo_hsl_luminance`.
 ///
 /// ```dart
 /// PhotoAdjustControls(
@@ -35,6 +41,8 @@ import 'photo_curve_editor.dart';
 ///   onChanged: controller.setAdjustments,
 ///   channels: controller.channels,
 ///   onChannelChanged: controller.setChannel,
+///   hslBand: controller.hslBand,
+///   onHslBandChanged: controller.setHslBand,
 /// );
 /// ```
 class PhotoAdjustControls extends StatelessWidget {
@@ -45,6 +53,8 @@ class PhotoAdjustControls extends StatelessWidget {
     this.onChangeEnd,
     this.channels = const {},
     this.onChannelChanged,
+    this.hslBand = PhotoColorBand.red,
+    this.onHslBandChanged,
     super.key,
   });
 
@@ -66,6 +76,13 @@ class PhotoAdjustControls extends StatelessWidget {
   /// panels on [channels].
   final void Function(PhotoAdjustmentGroup group, PhotoChannel channel)?
   onChannelChanged;
+
+  /// The band the color panel shows.
+  final PhotoColorBand hslBand;
+
+  /// Called with the band picked in the color panel. Null leaves the panel
+  /// on [hslBand].
+  final ValueChanged<PhotoColorBand>? onHslBandChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -133,6 +150,18 @@ class PhotoAdjustControls extends StatelessWidget {
                   onChangeEnd: onChangeEnd,
                 ),
             ],
+            if (group == PhotoAdjustmentGroup.hsl)
+              PhotoHslPanel(
+                values: {
+                  for (final band in PhotoColorBand.values)
+                    band: adjustments.hsl(band),
+                },
+                band: hslBand,
+                onBandChanged: (band) => onHslBandChanged?.call(band),
+                onChanged: (band, hsl) =>
+                    onChanged(adjustments.withHsl(band, hsl)),
+                onChangeEnd: onChangeEnd,
+              ),
           ],
         ],
       ),

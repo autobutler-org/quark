@@ -6,8 +6,9 @@ import 'package:quark/utils/photo_edit_dialogs.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The photo adjustments editor: highlights, shadows, whites, blacks, local
-/// contrast, vibrance and tint (#4204), and levels and curves for RGB or
-/// each channel (#4536), previewed as the Quark will render them, then
+/// contrast, vibrance and tint (#4204), levels and curves for RGB or each
+/// channel (#4536), and the hue, saturation and luminance of eight color
+/// bands (#4537), previewed as the Quark will render them, then
 /// **Save** over the photo or **Save as copy**.
 ///
 /// Around the sliders sit the workflow tools (#4205): the account's presets,
@@ -172,6 +173,8 @@ class _PhotoAdjustPageState extends State<PhotoAdjustPage> {
                               onChangeEnd: controller.endAdjusting,
                               channels: controller.channels,
                               onChannelChanged: controller.setChannel,
+                              hslBand: controller.hslBand,
+                              onHslBandChanged: controller.setHslBand,
                             ),
                             PhotoEditHistoryList(
                               steps: controller.historyLabels,

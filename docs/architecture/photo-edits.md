@@ -1,6 +1,6 @@
 # Photo edits: Save, Save as copy and Revert
 
-<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip -->
+<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip hexcone smoothstep colorsys -->
 
 Every photo editing tool finishes the same way (#4163): the person chooses **Save**, which applies the edit to the
 photo, or **Save as copy**, which writes it as a new photo. A saved edit is a real, rendered image file. The Quark
@@ -9,7 +9,7 @@ edit without knowing one was made. `pkg/util/photoeditutil` holds the logic, and
 serves it.
 
 This page describes what each editing tool calls when the person is done, the render pipeline a tool that renders on
-the Quark goes through, the tools built on it (light and color, #4204, levels and curves, #4536, perspective and lens correction, #4206, and
+the Quark goes through, the tools built on it (light and color, #4204, levels and curves, #4536, hue, saturation and luminance by color, #4537, perspective and lens correction, #4206, and
 blur, pixelate, red eye, the clone stamp and spot heal, #4207, #4512, #4513 and #4514), and the viewer's **Revert to original** and **Download original**, which work on any photo
 an edit was saved over.
 
@@ -95,6 +95,7 @@ Each channel is sRGB-encoded, from 0 to 1, and transparent pixels pass through. 
    1 + vibrance × (1 − S), S being its largest channel minus its smallest, and clamps it.
 
 6. **Levels, then curves** (#4536) map each channel on its own through its channel curve, below.
+7. **Color bands** (#4537) shift the hue, saturation and lightness of each band of hue, below.
 
 ### Levels and curves (#4536)
 
@@ -122,13 +123,41 @@ The editor shows one channel of each at a time, picked above its panel, and draw
 (`PhotoCurve` in `quark_widgets`), so the line on screen is the one the photo goes through. The Quark answers
 400 for a level or curve that breaks these rules.
 
+### Hue, saturation and luminance by color (#4537)
+
+The same request carries `hsl`, with any of eight bands: `red`, `orange`, `yellow`, `green`, `aqua`, `blue`,
+`purple` and `magenta`. Each is `{hue, saturation, luminance}`, every one from -1 to 1, 0 changing nothing; the
+Quark answers 400 outside that. They apply last, after levels and curves, to the color as step 6 leaves it.
+
+- **Bands.** The bands are centered at red 0°, orange 30°, yellow 60°, green 120°, aqua 180°, blue 240°, purple
+  270° and magenta 300°, and red again at 360°. The bands are narrower where the eye tells hues apart more finely
+  (red to yellow, blue to magenta).
+- **HSL.** The color becomes hue H in degrees, saturation S and lightness L by the usual hexcone formulas: with
+  max and min its largest and smallest channels and C = max − min, L = (max + min) / 2 and
+  S = C / (1 − |2L − 1|). A color with C = 0, a gray, is left as it is.
+- **Blend.** H falls between two neighboring centers c₀ ≤ H < c₁, t = (H − c₀) / (c₁ − c₀) of the way. The weight
+  of c₁'s band is w = t² (3 − 2t) (smoothstep) and of c₀'s band 1 − w, so a color at a center takes only that
+  band, the weights always add to 1, and the falloff from one center reaches 0 at its neighbors with no seam.
+  Between magenta and red, c₀ is 300° and c₁ 360°.
+- **Near grays.** Every blended shift is multiplied by g = min(1, C / 0.25): full strength from a chroma of 0.25
+  (64 of 255) up, falling in proportion to nothing at gray, since a near gray's hue is mostly noise.
+- **Shifts.** With dh, ds and dl the blended, weighted shifts: H turns by 30° × dh, wrapping around 360°;
+  S becomes S × (1 + ds), clamped to 0 to 1, so -1 turns the band gray and 1 doubles its saturation; and L moves
+  0.5 × dl of the way to 1 when dl is above 0, and 0.5 × |dl| of the way to 0 below. The color is turned back
+  from HSL to RGB and each channel clamped to 0 to 1.
+
+The editor shows one band at a time, picked from eight swatches above its three sliders. Presets carry the bands
+with everything else.
+
 ### Preview and test vectors
 
 A preview pixel is the average of the photo pixels it covers, adjusted, so it differs from the full render
 averaged down only where the adjustment bends sharply inside one preview pixel.
 `pkg/util/photoadjustutil/testdata/vectors.json` holds test vectors: a uniform photo, its settings and the color
 it must become within 1 of 255, worked out from the formula above by a separate implementation (the levels and
-curves ones with NumPy and SciPy's `PchipInterpolator`), for every channel's level and curve. The tests run each
+curves ones with NumPy and SciPy's `PchipInterpolator`, the color band ones with Python's `colorsys`), for every
+channel's level and curve, every color band, colors between two bands and across magenta and red, and a gray that
+must not move. The tests run each
 through the save and the preview, and compare a scaled-down preview of a varied photo with its full render.
 
 A 50 MP JPEG save peaked at 143 MiB of heap above what the process held before it (the decoded photo is most of
@@ -270,7 +299,7 @@ preview of the photo as the session opened, which the editor draws first anyway.
 renders the edit into the file, so the next session starts from the saved photo, and **Revert to original** still
 brings back the kept original.
 
-**A preset** is a name and a set of the light and color values, levels and curves above, nothing else: no crop,
+**A preset** is a name and a set of the light and color values, levels, curves and color bands above, nothing else: no crop,
 geometry, retouch or markup. An account's presets are one JSON file, `users/<username>/.quark-photo-presets.json`, in its home on the
 internal drive, rather than rows in a table (`AGENTS.md`, "Minimizing Database Usage"). The per-account settings
 row was not used because a new account starts from a copy of an admin's settings (#1914), which would hand it the

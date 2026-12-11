@@ -77,6 +77,30 @@ void main() {
       expect(c.historyLabels, ['Start', 'Whites +30', 'Whites +40']);
     });
 
+    test('names color band steps after their band', () {
+      final c = controller();
+      for (final v in [0.1, 0.2]) {
+        c.setAdjustments(
+          c.adjustments.withHsl(PhotoColorBand.blue, PhotoHsl(luminance: -v)),
+        );
+      }
+      c.endAdjusting();
+      c.setAdjustments(
+        c.adjustments.withHsl(
+          PhotoColorBand.green,
+          const PhotoHsl(saturation: -1),
+        ),
+      );
+      c.endAdjusting();
+      c.setHslBand(PhotoColorBand.green);
+
+      expect(c.historyLabels, ['Start', 'HSL Blue', 'HSL Green']);
+      expect(c.hslBand, PhotoColorBand.green);
+      c.undo();
+      expect(c.adjustments.hsl(PhotoColorBand.green), const PhotoHsl());
+      expect(c.adjustments.hsl(PhotoColorBand.blue).luminance, -0.2);
+    });
+
     test('names levels and curve steps after their channel', () {
       final c = controller();
       var curve = PhotoCurve.identity.withPoint(const Offset(0.5, 0.52));

@@ -2280,6 +2280,7 @@ final List<GalleryEntry> registry = [
         0.3,
       );
       var channels = const <PhotoAdjustmentGroup, PhotoChannel>{};
+      var hslBand = PhotoColorBand.red;
       return StatefulBuilder(
         builder: (context, setState) => PhotoAdjustControls(
           adjustments: adjustments,
@@ -2292,6 +2293,11 @@ final List<GalleryEntry> registry = [
           onChannelChanged: (group, channel) {
             log('PhotoAdjustControls.onChannelChanged($group, $channel)');
             setState(() => channels = {...channels, group: channel});
+          },
+          hslBand: hslBand,
+          onHslBandChanged: (band) {
+            log('PhotoAdjustControls.onHslBandChanged($band)');
+            setState(() => hslBand = band);
           },
         ),
       );
@@ -2316,6 +2322,33 @@ final List<GalleryEntry> registry = [
             setState(() => curve = value);
           },
           onChangeEnd: () => log('PhotoCurveEditor.onChangeEnd'),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'PhotoHslPanel',
+    group: 'Photos',
+    build: (context, log) {
+      // Blue skies deepened, greens turned a little toward yellow.
+      var values = const {
+        PhotoColorBand.blue: PhotoHsl(saturation: 0.3, luminance: -0.4),
+        PhotoColorBand.green: PhotoHsl(hue: -0.2),
+      };
+      var band = PhotoColorBand.blue;
+      return StatefulBuilder(
+        builder: (context, setState) => PhotoHslPanel(
+          values: values,
+          band: band,
+          onBandChanged: (value) {
+            log('PhotoHslPanel.onBandChanged($value)');
+            setState(() => band = value);
+          },
+          onChanged: (b, hsl) {
+            log('PhotoHslPanel.onChanged($b, ${hsl.toJson()})');
+            setState(() => values = {...values, b: hsl});
+          },
+          onChangeEnd: () => log('PhotoHslPanel.onChangeEnd'),
         ),
       );
     },

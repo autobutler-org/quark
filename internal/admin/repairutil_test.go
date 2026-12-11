@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/updateutil"
 )
@@ -95,13 +96,21 @@ func TestRepairRestarts(t *testing.T) {
 // A repair is a restart, so it takes the guard an update holds: a second
 // restart, repair or update while one is pending is refused (#4019).
 func TestRepairRefusesWhileRestartPending(t *testing.T) {
-	t.Cleanup(updateutil.SetRestartExitForTest(func(int) {}))
+	exited := make(chan struct{})
+	t.Cleanup(updateutil.SetRestartExitForTest(func(int) { close(exited) }))
 	if err := updateutil.ScheduleRestart(); err != nil {
 		t.Fatal(err)
 	}
 	system := fakeSystem(ReasonNone, writeUnit(t, currentUnit), updateutil.ScheduleRestart)
 	if err := Repair(RepairParams{System: system}); !errors.Is(err, updateutil.ErrUpdateInProgress) {
 		t.Fatalf("Repair err = %v, want ErrUpdateInProgress", err)
+	}
+	// The scheduled restart reads its exit in the background; wait for it to
+	// land on the stub, or it can run after cleanup restores os.Exit.
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the scheduled restart never exited")
 	}
 }
 

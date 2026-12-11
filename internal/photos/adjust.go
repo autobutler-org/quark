@@ -35,9 +35,10 @@ func (a Adjustments) validate() error {
 	return nil
 }
 
-// sliders are the light and color sliders, each with its JSON name.
+// sliders are the light and color sliders and every band's hue, saturation
+// and luminance, each with its JSON name.
 func (a Adjustments) sliders() []namedValue {
-	return []namedValue{
+	s := []namedValue{
 		{"highlights", a.Highlights},
 		{"shadows", a.Shadows},
 		{"whites", a.Whites},
@@ -45,6 +46,29 @@ func (a Adjustments) sliders() []namedValue {
 		{"localContrast", a.LocalContrast},
 		{"vibrance", a.Vibrance},
 		{"tint", a.Tint},
+	}
+	for _, b := range a.HSL.bands() {
+		s = append(s,
+			namedValue{"hsl." + b.name + ".hue", b.band.Hue},
+			namedValue{"hsl." + b.name + ".saturation", b.band.Saturation},
+			namedValue{"hsl." + b.name + ".luminance", b.band.Luminance},
+		)
+	}
+	return s
+}
+
+// bands are the eight color bands in the order of bandCenters, each with
+// its JSON name.
+func (h HSL) bands() [8]namedBand {
+	return [8]namedBand{
+		{"red", h.Red},
+		{"orange", h.Orange},
+		{"yellow", h.Yellow},
+		{"green", h.Green},
+		{"aqua", h.Aqua},
+		{"blue", h.Blue},
+		{"purple", h.Purple},
+		{"magenta", h.Magenta},
 	}
 }
 
@@ -174,6 +198,10 @@ func boxAverage(p *LoadedPhoto, x0, x1, y0, y1 int) color.RGBA {
 // save does.
 func newAdjuster(p *LoadedPhoto, adj Adjustments, w, h int, sample func(x, y int) color.RGBA) *adjuster {
 	a := &adjuster{adj: adj, curve: toneCurve(adj), channel: channelCurves(adj), w: w, h: h, sample: sample}
+	for i, b := range adj.HSL.bands() {
+		a.bands[i] = b.band
+		a.hsl = a.hsl || b.band != ColorBand{}
+	}
 	if adj.LocalContrast != 0 {
 		a.mask = buildMask(p)
 	}
@@ -218,6 +246,7 @@ func (a *adjuster) pixel(c color.RGBA, m float64) color.RGBA {
 //  5. Vibrance moves each channel away from the luminance by a factor of
 //     1 + vibrance·(1 − s), s being the color's max minus min channel.
 //  6. Levels, then curves, map each channel through its channel curve.
+//  7. The color bands shift the color's hue, saturation and lightness.
 func (a *adjuster) apply(r, g, b, m float64) (float64, float64, float64) {
 	adj := a.adj
 	r, g, b = r*(1+tintShift*adj.Tint), g*(1-tintShift*adj.Tint), b*(1+tintShift*adj.Tint)
@@ -249,7 +278,84 @@ func (a *adjuster) apply(r, g, b, m float64) (float64, float64, float64) {
 	if t := a.channel[2]; t != nil {
 		b = lookup(t, b)
 	}
+
+	if a.hsl {
+		r, g, b = a.shiftBands(r, g, b)
+	}
 	return r, g, b
+}
+
+// shiftBands is step 7: the color, its channels from 0 to 1, as HSL, its
+// hue H in degrees between band centers c₀ and c₁, t = (H − c₀) / (c₁ − c₀)
+// of the way from one to the other. The shifts are the two bands' blended
+// by w = t²(3 − 2t), c₀'s by 1 − w and c₁'s by w, each scaled by
+// g = min(1, C / 0.25), C being the color's chroma, its largest channel
+// minus its smallest, so a gray moves not at all and a near gray little.
+// Hue turns by 30°·hue, saturation becomes S·(1 + sat), and lightness moves
+// lum·0.5 of the way to 1, or to 0 below 0, each shift already scaled by g.
+func (a *adjuster) shiftBands(r, g, b float64) (float64, float64, float64) {
+	hi, lo := max(r, g, b), min(r, g, b)
+	c := hi - lo
+	if c == 0 {
+		return r, g, b
+	}
+	var h float64
+	switch hi {
+	case r:
+		h = 60 * math.Mod((g-b)/c+6, 6)
+	case g:
+		h = 60 * ((b-r)/c + 2)
+	default:
+		h = 60 * ((r-g)/c + 4)
+	}
+	l := (hi + lo) / 2
+	s := clamp01(c / (1 - math.Abs(2*l-1)))
+
+	i := 0
+	for i < len(a.bands)-1 && h >= bandCenters[i+1] {
+		i++
+	}
+	t := (h - bandCenters[i]) / (bandCenters[i+1] - bandCenters[i])
+	w := t * t * (3 - 2*t)
+	b0, b1 := a.bands[i], a.bands[(i+1)%len(a.bands)]
+	strength := min(1, c/fullChroma)
+	blend := func(v0, v1 float64) float64 { return strength * (v0*(1-w) + v1*w) }
+	dh := blend(b0.Hue, b1.Hue)
+	ds := blend(b0.Saturation, b1.Saturation)
+	dl := blend(b0.Luminance, b1.Luminance)
+
+	h = math.Mod(h+hueShift*dh+360, 360)
+	s = clamp01(s * (1 + ds))
+	if dl > 0 {
+		l += bandLumShift * dl * (1 - l)
+	} else {
+		l += bandLumShift * dl * l
+	}
+	return hslToRGB(h, s, l)
+}
+
+// hslToRGB is the color of hue h in degrees, saturation s and lightness l,
+// each channel from 0 to 1.
+func hslToRGB(h, s, l float64) (float64, float64, float64) {
+	c := (1 - math.Abs(2*l-1)) * s
+	x := c * (1 - math.Abs(math.Mod(h/60, 2)-1))
+	var r, g, b float64
+	switch {
+	case h < 60:
+		r, g = c, x
+	case h < 120:
+		r, g = x, c
+	case h < 180:
+		g, b = c, x
+	case h < 240:
+		g, b = x, c
+	case h < 300:
+		r, b = x, c
+	default:
+		r, b = c, x
+	}
+	m := l - c/2
+	return clamp01(r + m), clamp01(g + m), clamp01(b + m)
 }
 
 // channelCurves tabulates, for red, green and blue, the channel curve at
@@ -495,8 +601,8 @@ func to8(v float64) uint8 { return uint8(math.Round(clamp01(v) * 255)) }
 // not one, or a save with nothing to apply.
 var ErrInvalidAdjustments error = serverutil.NewHttpError(http.StatusBadRequest, "invalid photo adjustments")
 
-// Adjustments are the light and color sliders, each from -1 to 1, and the
-// levels and curves. The zero value changes nothing.
+// Adjustments are the light and color sliders, each from -1 to 1, the
+// levels and curves, and the color bands. The zero value changes nothing.
 type Adjustments struct {
 	// Highlights brightens (above 0) or recovers (below 0) the bright tones,
 	// most strongly at two-thirds luminance.
@@ -521,6 +627,38 @@ type Adjustments struct {
 	Levels Levels `json:"levels,omitzero"`
 	// Curves map each channel through a curve the person drew.
 	Curves Curves `json:"curves,omitzero"`
+	// HSL shifts the hue, saturation and luminance of each of eight color
+	// bands.
+	HSL HSL `json:"hsl,omitzero"`
+}
+
+// HSL is a ColorBand for each of the eight bands of hue (#4537), centered at
+// red 0°, orange 30°, yellow 60°, green 120°, aqua 180°, blue 240°, purple
+// 270° and magenta 300°. A pixel takes a smooth blend of the two bands its
+// hue falls between.
+type HSL struct {
+	Red     ColorBand `json:"red,omitzero"`
+	Orange  ColorBand `json:"orange,omitzero"`
+	Yellow  ColorBand `json:"yellow,omitzero"`
+	Green   ColorBand `json:"green,omitzero"`
+	Aqua    ColorBand `json:"aqua,omitzero"`
+	Blue    ColorBand `json:"blue,omitzero"`
+	Purple  ColorBand `json:"purple,omitzero"`
+	Magenta ColorBand `json:"magenta,omitzero"`
+}
+
+// ColorBand is the shift of one band of hue, each from -1 to 1, 0 changing
+// nothing.
+type ColorBand struct {
+	// Hue turns the band's colors by up to 30° toward the next band, above 0,
+	// or the one before it, below 0.
+	Hue float64 `json:"hue"`
+	// Saturation scales the band's saturation by 1 + saturation, so -1 turns
+	// it gray.
+	Saturation float64 `json:"saturation"`
+	// Luminance moves the band's lightness up to halfway to white, above 0,
+	// or to black, below 0.
+	Luminance float64 `json:"luminance"`
 }
 
 // Levels are a Level for the three channels together and one for each. A
@@ -585,7 +723,8 @@ func (a Adjustments) IsIdentity() bool {
 	return true
 }
 
-// Validate reports whether every slider is a number from -1 to 1, every
+// Validate reports whether every slider and every band's hue, saturation
+// and luminance is a number from -1 to 1, every
 // level has its black point below its white point and a gamma from MinGamma
 // to MaxGamma, and every curve has 2 to MaxCurvePoints points from 0 to 1
 // whose x strictly rises, or none.
@@ -719,7 +858,20 @@ const (
 	maskBlurRadius = 5
 	// previewQuality is the JPEG quality of a preview.
 	previewQuality = 85
+	// hueShift is how far, in degrees, a band's hue ±1 turns its colors.
+	hueShift = 30
+	// bandLumShift is how far a band's luminance ±1 moves its lightness of
+	// the way to white or black.
+	bandLumShift = 0.5
+	// fullChroma is the chroma, largest channel minus smallest, from which
+	// the color bands shift a color at full strength; below it, toward gray,
+	// they shift it less in proportion.
+	fullChroma = 0.25
 )
+
+// bandCenters are the hues, in degrees, the eight color bands are centered
+// at, red to magenta, and red again at 360° to close the circle.
+var bandCenters = [9]float64{0, 30, 60, 120, 180, 240, 270, 300, 360}
 
 // mask is the local contrast mask: the photo's upright luminance averaged
 // onto a w × h grid and blurred.
@@ -737,6 +889,10 @@ type adjuster struct {
 	// together, at curveSteps+1 evenly spaced values; nil for a channel they
 	// leave alone.
 	channel [3][]float64
+	// bands are the eight color bands, red to magenta; hsl is whether any
+	// of them changes anything.
+	bands [8]ColorBand
+	hsl   bool
 	// mask is nil when local contrast is 0.
 	mask *mask
 	// w and h are the output's upright size.
@@ -757,6 +913,12 @@ type channelAdjustments struct {
 	name  string
 	level *Level
 	curve []CurvePoint
+}
+
+// namedBand is a color band and its JSON name.
+type namedBand struct {
+	name string
+	band ColorBand
 }
 
 // monotoneCurve is a monotone cubic through points x, y with slope m at

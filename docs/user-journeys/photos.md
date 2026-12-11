@@ -1454,8 +1454,8 @@ Quark.
   they match. Each preview decodes the whole photo on the Quark, so a large photo can take a second or two to update.
 - A photo the Quark cannot decode (a camera RAW file, or a HEIC on a Quark without a HEIC decoder) says it cannot
   be shown instead of a blank editor.
-- Levels and curves are JN-PH-071. Per-color hue, saturation and luminance, sharpening, noise reduction,
-  vignette and grain are not offered yet.
+- Levels and curves are JN-PH-071, and per-color hue, saturation and luminance JN-PH-072. Sharpening, noise
+  reduction, vignette and grain are not offered yet.
 
 ---
 
@@ -1496,6 +1496,41 @@ darkest parts gray rather than black.
 - Levels run after the light and color sliders, and curves after levels, each channel's own before the RGB one.
   The curve is a monotone cubic (PCHIP); `docs/architecture/photo-edits.md` writes out every formula.
 - A preset (JN-PH-061) saves levels and curves along with the sliders.
+
+---
+
+### JN-PH-072: Change one color's hue, saturation and luminance
+
+**Preconditions:** JN-PH-052, with a JPEG photo on the Quark in a folder you can write to that shows blue sky, green
+leaves and a gray or white wall.
+
+**Steps:**
+
+1. Open the JPEG, open **More options**, and choose **Adjust light and color**.
+2. Scroll to **Color by hue**. Tap the blue swatch and drag **Luminance** to the left and **Saturation** to the
+   right.
+3. Tap the green swatch and drag **Hue** to the left, then drag **Saturation** all the way to the left.
+4. Tap the blue swatch again.
+5. Tap **Save**, then open **More options** and choose **Revert to original**.
+
+**Expected result:**
+
+- **Color by hue** shows eight swatches (red, orange, yellow, green, aqua, blue, purple, magenta) with the picked
+  one ringed and named, over **Hue**, **Saturation** and **Luminance** sliders, each from -100 to 100 at 0.
+- Darkening and saturating blue deepens the sky and leaves the leaves and the wall alone. Turning green's hue to
+  the left moves the leaves toward yellow; its saturation at -100 turns them gray. The gray wall does not change
+  color whatever the bands are set to.
+- Going back to blue shows its sliders where you left them; a swatch with a band set shows a dot.
+- The preview updates a moment after each change. Undo steps back one change at a time, "HSL Blue" then
+  "HSL Green".
+- **Save** writes the photo as the preview showed it, and **Revert to original** brings back the original byte
+  for byte.
+
+**Notes:**
+
+- The bands run after levels and curves. A color between two bands' centers takes a smooth blend of both, and
+  near-gray colors move less; `docs/architecture/photo-edits.md` writes out the band centers and the formula.
+- A preset (JN-PH-061) saves the color bands along with the sliders, levels and curves.
 
 ---
 
@@ -2042,7 +2077,7 @@ account.
 
 **Notes:**
 
-- A preset holds the light and color sliders, levels and curves only. Per-color HSL, detail, crop, geometry,
+- A preset holds the light and color sliders, levels, curves and color bands only. Detail, crop, geometry,
   retouch and markup are not part of one.
 - History lasts for the editing session. After **Save** the saved photo is where the next session starts, and
   **Revert to original** still works.

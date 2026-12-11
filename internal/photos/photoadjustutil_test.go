@@ -185,12 +185,20 @@ func scene(w, h int) *image.RGBA {
 // pixels, and the save averages adjusted ones, so they differ only where
 // the adjustment bends sharply inside one preview pixel: at the scene's
 // edge from dark to bright, which levels and curves that steepen the
-// middle tones make a little sharper still.
+// middle tones, or color bands that pull the hues either side of it apart,
+// make a little sharper still.
 func TestPreviewShowsWhatTheSaveWrites(t *testing.T) {
 	light := Adjustments{Highlights: -0.5, Shadows: 0.7, Whites: 0.3, Blacks: -0.4, LocalContrast: 0.8, Vibrance: 0.5, Tint: -0.2}
 	all := light
 	all.Levels = Levels{RGB: &Level{Black: 0.05, White: 0.95, Gamma: 1.2}, Blue: &Level{Black: 0, White: 0.9, Gamma: 0.9}}
 	all.Curves = Curves{RGB: []CurvePoint{{0, 0}, {0.25, 0.2}, {0.75, 0.8}, {1, 1}}, Red: []CurvePoint{{0, 0.05}, {1, 0.95}}}
+	hsl := light
+	hsl.HSL = HSL{
+		Red:    ColorBand{Hue: 0.6, Saturation: -0.4, Luminance: 0.3},
+		Orange: ColorBand{Saturation: 0.8},
+		Green:  ColorBand{Hue: -1, Luminance: -0.5},
+		Blue:   ColorBand{Saturation: 1, Luminance: 0.6},
+	}
 	const w, h, side = 400, 300, 100
 	p := decodePhoto(t, adjustEncodePNG(t, scene(w, h)), "a.png")
 	for _, tc := range []struct {
@@ -200,6 +208,7 @@ func TestPreviewShowsWhatTheSaveWrites(t *testing.T) {
 	}{
 		{"light and color", light, 12},
 		{"with levels and curves", all, 24},
+		{"with color bands", hsl, 24},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			full := adjustRender(prepareFull(p, tc.adj))
@@ -366,6 +375,9 @@ func TestInvalidAdjustmentsAreRefused(t *testing.T) {
 		{Curves: Curves{Green: []CurvePoint{{0, 0}, {0.6, 0.4}, {0.4, 0.6}, {1, 1}}}},
 		{Curves: Curves{Blue: []CurvePoint{{0, 0}, {1, 1.5}}}},
 		{Curves: Curves{RGB: seventeenPoints()}},
+		{HSL: HSL{Aqua: ColorBand{Hue: 1.01}}},
+		{HSL: HSL{Purple: ColorBand{Saturation: -2}}},
+		{HSL: HSL{Magenta: ColorBand{Luminance: math.NaN()}}},
 	} {
 		if err := adj.Validate(); !errors.Is(err, ErrInvalidAdjustments) {
 			t.Fatalf("%+v: Validate = %v", adj, err)
@@ -411,6 +423,50 @@ func TestAdjustmentsReadLevelsAndCurvesAsTheRequestSendsThem(t *testing.T) {
 	}
 	if bytes.Contains(out, []byte("levels")) || bytes.Contains(out, []byte("curves")) {
 		t.Fatalf("adjustments without levels or curves wrote %s", out)
+	}
+}
+
+func TestAdjustmentsReadColorBandsAsTheRequestSendsThem(t *testing.T) {
+	var adj Adjustments
+	if err := json.Unmarshal([]byte(`{"hsl":{"aqua":{"hue":0.2,"saturation":-0.5,"luminance":1}}}`), &adj); err != nil {
+		t.Fatal(err)
+	}
+	if adj.HSL.Aqua != (ColorBand{0.2, -0.5, 1}) || adj.IsIdentity() || adj.Validate() != nil {
+		t.Fatalf("decoded %+v", adj)
+	}
+	out, err := json.Marshal(Adjustments{Tint: 0.1, HSL: HSL{Blue: ColorBand{Hue: 0.5}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"hsl":{"blue":{"hue":0.5,"saturation":0,"luminance":0}}`; !bytes.Contains(out, []byte(want)) {
+		t.Fatalf("wrote %s, want it to hold %s", out, want)
+	}
+	if out, _ = json.Marshal(Adjustments{Tint: 0.1}); bytes.Contains(out, []byte("hsl")) {
+		t.Fatalf("adjustments without color bands wrote %s", out)
+	}
+}
+
+// TestColorBandsBlendSmoothlyAroundTheCircle turns a fully saturated color
+// around the hue circle a tenth of a degree at a time, with every band set
+// differently, and checks that no step jumps: the blend between two bands
+// has no seams at their centers or where magenta meets red.
+func TestColorBandsBlendSmoothlyAroundTheCircle(t *testing.T) {
+	adj := Adjustments{HSL: HSL{
+		Red: ColorBand{1, -1, 1}, Orange: ColorBand{-1, 1, -1}, Yellow: ColorBand{0.5, 0, 0.5},
+		Green: ColorBand{-0.5, 0.5, 0}, Aqua: ColorBand{1, 1, -1}, Blue: ColorBand{-1, -1, 1},
+		Purple: ColorBand{0, 0.7, -0.7}, Magenta: ColorBand{0.8, -0.3, 0.2},
+	}}
+	a := &adjuster{}
+	for i, b := range adj.HSL.bands() {
+		a.bands[i] = b.band
+	}
+	pr, pg, pb := a.shiftBands(hslToRGB(0, 1, 0.5))
+	for k := 1; k <= 3600; k++ {
+		r, g, b := a.shiftBands(hslToRGB(math.Mod(float64(k)/10, 360), 1, 0.5))
+		if d := max(math.Abs(r-pr), math.Abs(g-pg), math.Abs(b-pb)); d > 0.03 {
+			t.Fatalf("at %g° the color jumps by %g", float64(k)/10, d)
+		}
+		pr, pg, pb = r, g, b
 	}
 }
 
