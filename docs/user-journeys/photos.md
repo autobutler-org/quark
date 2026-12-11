@@ -2259,3 +2259,48 @@ turned on in Settings (JN-ST-040), with some photos or videos on the phone not b
 - "Waiting on iCloud" is known once a run this session has found the original only in iCloud; until then such an
   item reads "Waiting".
 - Albums are not touched.
+
+---
+
+### JN-PH-072: Browse photos by kind of media
+
+**Preconditions:** The library holds a video, a Live Photo, a screenshot, a camera RAW file, a panorama, a selfie
+taken on an iPhone's front camera, and a video recorded in slow motion (120 frames per second or more).
+
+**Steps:**
+
+1. Open Photos. On a phone, open the library picker.
+2. Find the **Media types** section, below **Archive** and **Private** and above the albums.
+3. Choose **Screenshots**.
+4. Choose **Filter**, turn on **Favorites**, and close the sheet.
+5. Choose **Slow motion**, then **All photos**.
+
+**Expected result:**
+
+- The section lists **Videos**, **Live Photos**, **Screenshots**, **RAW**, **Panoramas**, **Selfies** and **Slow
+  motion**, each with how many it holds. A kind with nothing in it has no row, and with none the section is not
+  shown at all.
+- After step 3 the grid lists only screenshots, in the chosen sort, under the title **Screenshots**, and the row is
+  highlighted in place of **All photos**. A phone's picker closes.
+- Step 4 narrows the screenshots to the favorite ones; **Clear all** on the chips keeps the view.
+- **Slow motion** lists only the slow-motion videos. **All photos** goes back to the whole library.
+
+**Notes:**
+
+- Nothing is recognized from the picture. Each kind comes from the file's name, type and headers:
+  - **Videos**: a video file, other than a Live Photo's companion clip.
+  - **Live Photos**: a photo with its companion video beside it, or a motion photo.
+  - **Screenshots**: a file named like `Screenshot_…` or `Screen Shot …`, or in a `Screenshots` folder (the same
+    clues as the **Screenshots** collection preset, JN-PH-048), an iOS screenshot's EXIF comment, or a PNG with no
+    camera in its headers and a screen's shape.
+  - **RAW**: a camera RAW file (JN-PH-017 lists them).
+  - **Panoramas**: the photos the grid badges as a panorama or 360 photo.
+  - **Selfies**: a photo whose lens is named as a front camera. iPhones write that; many Android phones write no
+    lens, so their selfies are not found.
+  - **Slow motion**: a video whose container says 120 frames per second or more.
+- The library index (the background pass behind duplicate detection) reads each file's headers once. Until it
+  reaches a file, that file counts only under the kinds its name and type give it, and the section reads **Still
+  sorting some photos**.
+- Only photos you can read are counted or listed. Device photos have no kinds on the Quark; choosing a view while
+  **Showing** is **Mobile** moves the phone to **Quark**.
+- A view is not in the URL, like **Recently added**.

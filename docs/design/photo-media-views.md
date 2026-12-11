@@ -1,8 +1,8 @@
 # Photo media type views
 
-**Status: Proposed.** Nothing here is built. Covers #4178 (ready-made views by kind of media: videos, Live
-Photos, screenshots, RAW, panoramas, selfies, slow motion). The open questions at the end need the owner's answer
-before the ticket is ready to work.
+**Status: Built** (#4178), backend and app in one pull request. The owner delegated the open questions; each
+choice and its reason is under [Decisions](#decisions). Covers ready-made views by kind of media: videos, Live
+Photos, screenshots, RAW, panoramas, selfies, slow motion.
 
 ## The problem
 
@@ -16,23 +16,22 @@ it has something in it. They are fixed views, not rules the person writes. #3570
 **Screenshots** preset and #3500 (cleanup review) also looks for screenshots, so "screenshot" has to mean the same
 thing in all three places.
 
-## What exists today
+## What existed before
 
-- **Listing.** `photoutil.ListPhotos` (`pkg/util/photoutil/list.go`) walks the library, through the in-memory file
+- **Listing.** `photos.ListPhotos` (`internal/photos/library.go`) walks the library, through the in-memory file
   index when one is built, and keeps `image/*` files. With `IncludeVideos` it lists videos too, each with
-  `IsVideo` and `DurationMs` (#3428). The backend half of #3428 has landed. The app does not pass
-  `includeVideos=true` yet, so videos still do not show in Photos, and JN-PH-017 still says video files are not
-  photos.
-- **Live Photos.** The same walk pairs `IMG_1.HEIC` with `IMG_1.MOV` and sets `HasLiveVideo`. The companion clip is
-  never listed on its own.
-- **Headers.** `ExifData` (`pkg/util/photoutil/photoutil.go`) has `LensModel`, `Width` and `Height`. It does not
-  read XMP `GPano` tags or EXIF `UserComment`. `videoutil.ProbeSource` already returns a video's `Framerate` from
-  its container header, with no decoding.
-- **The library index.** `photo_hashes` holds one row per library photo: hashes, `taken_at` and `taken_checked`
-  (migration 020). It is a **cache** of what the file says. The backfill (`backfill.go`) fills it in the
-  background, and a move or delete drops the row. Videos have no row today.
-- **Sidebar.** `PhotoLibrarySidebar` and `PhotoCategoryList` in `packages/quark_widgets/lib/src/photos/`. An album
-  is opened by URL, `/photos?album=<link>`.
+  `IsVideo` and `DurationMs` (#3428), and the app already asks for them, so videos sit in the main timeline.
+- **Live Photos.** The same walk pairs `IMG_1.HEIC` with `IMG_1.MOV` and sets `HasLiveVideo`, and a motion photo
+  with the clip inside it sets it too (#3502). The companion clip is never listed on its own.
+- **Headers.** `ExifData` (`internal/photos/library.go`) has `LensModel`, `Width`, `Height` and the `GPano`
+  tags. `videos.ProbeSource` returns a video's `Framerate` from its container header, with no decoding.
+- **Panoramas.** `DetectProjection` (#4505) marks a panorama or a 360 photo from its `GPano` tags or its aspect
+  ratio, and the backfill stores it in `photo_hashes.projection` for the grid's badge.
+- **The library index.** `photo_hashes` holds one row per library photo: hashes, `taken_at`, `taken_checked`,
+  `motion_video_bytes` and `projection`. It is a **cache** of what the file says. The backfill (`BackfillHashes` in `internal/photos/library.go`)
+  fills it in the background, and a move or delete drops the row.
+- **Sidebar.** `PhotoLibrarySidebar` in `packages/quark_widgets/lib/src/photos/`, shown as the wide layout's pane
+  and in a phone's library sheet (`PhotoLibrarySheet`).
 
 ## How each view decides
 
@@ -43,118 +42,83 @@ Every rule reads only the file name, the file type, and headers. Nothing is reco
 | **Videos** | file type `video/*`, not a Live Photo's companion | no |
 | **Live Photos** | `HasLiveVideo` | no |
 | **RAW** | `storageutil.IsRawImageExtension`, the RAW list Quark already keeps | no |
-| **Screenshots** | the file name says so (`Screenshot`, `Screen Shot`, `Screenshot_`), **or** a PNG whose size matches a phone screen, **or** iOS's `UserComment` "Screenshot" | name: no; size and comment: yes |
-| **Panoramas** | XMP `GPano` tags, **or** the long side at least twice the short side and wider than 4,000 pixels | yes |
+| **Screenshots** | the file name or a folder says so (the Screenshots preset's clues), **or** iOS's `UserComment` "Screenshot", **or** a PNG with no camera `Make`/`Model` whose long side over its short side is 1.6 to 2.34 and whose short side is at least 640 pixels | name and folder: no; comment and size: yes |
+| **Panoramas** | `DetectProjection` finds a panorama or a 360 photo: `GPano` tags, or wider than 2.5:1 once turned upright | yes |
 | **Selfies** | `LensModel` names a front camera ("front camera", "FaceTime") | yes |
 | **Slow motion** | a video whose container says 120 frames per second or more | yes (video header) |
 
-Two notes on the rules:
-
-- **Panoramas** use the long side over the short side, so a panorama shot holding the phone upright counts too. The
-  4,000-pixel floor keeps a cropped banner image or a wide screenshot out.
-- **Selfies** are the weakest rule. iPhones write "front camera" into `LensModel`; many Android phones write nothing
-  there. The view would show iPhone selfies and miss most Android ones. See Open questions.
-
 ### One matcher, three callers
 
-The rules live in one place, `photoutil.MediaKinds(name, mimeType, exif) MediaKind`, returning a bit set. #3570's
-Screenshots preset and #3500's cleanup queue call the same function, so a screenshot is the same file everywhere.
-The function takes values already read, never a path, so it is a pure function with a table test per rule.
+The rules live in one place, `photos.MediaKinds(MediaFacts) MediaKind`, returning a bit set
+(`internal/photos/media_kinds.go`). It takes values already read, never a path to open, so it is a pure
+function with a table test per rule over real fixture bytes. The screenshot name and folder clues
+(`photos.ScreenshotNamePatterns`, `ScreenshotFolderNames`) and the glob and folder matchers moved there from
+the collections code in `internal/albums`, whose **Screenshots** preset now starts from them, so a screenshot is the same file in the preset
+and the view. #3500's cleanup queue calls `MediaKinds` when it is built.
 
 ## Where the kinds are stored
 
-The ticket requires that opening a view does not decode every file. Four of the seven kinds need only the name and
-type, which the listing walk already has in memory. The other three need a header read once per file.
+A `media_kinds` column on `photo_hashes` (migration `070_photo_media_kinds`, `INTEGER` on SQLite and `BIGINT` on
+PostgreSQL), the `MediaKind` bit set, NULL until the file has been read:
 
-### Option A: a `media_kinds` column on `photo_hashes` (recommended)
-
-Add one integer column, a bit set, to the existing table, filled by the backfill pass that already reads each
-photo's EXIF for `taken_at`. Videos gain a row too, with null hashes, so the backfill can store the slow-motion bit
-from `ProbeSource`. Kinds that need no header (Videos, Live Photos, RAW, a screenshot by name) are computed by the
-walk itself and never stored, so a rename is right the moment it happens.
-
-- **For:** no new table. The kinds are derived from the file, so they belong in a cache that can be dropped and
-  re-read, which is exactly what `photo_hashes` is. The move and delete bookkeeping already exists. A count per
-  kind is one `GROUP BY` filtered by the photos the walk kept.
-- **Against:** video rows in a table named for photo hashes. Duplicate detection reads only rows with a hash, so
-  the video rows do not disturb it, but the implementing PR adds a test that says so. A migration clears
-  `taken_checked` so the backfill reads every photo once more.
-
-### Option B: a separate `photo_media_kinds` table
-
-The same bit set in a table of its own, keyed by `(device_serial, rel_path)`.
-
-- **For:** keeps `photo_hashes` about images.
-- **Against:** a second table with the same key, the same lifetime and the same move and delete code as
-  `photo_hashes`, for one integer. AGENTS.md says to add tables only as a last resort, and this is not one.
-
-### Option C: nothing stored, read headers on demand
-
-Compute every kind during the walk, reading headers for the three that need them.
-
-- **Against:** the ticket rules it out. A library of 50,000 photos would read 50,000 headers to open
-  **Panoramas**.
+- `readExifFacts` computes it wherever the EXIF is already read: the hashing backfill (`StorePhotoHashes`), the
+  header-only pass (`backfillHeaders`), and the taken-date sort reading a fresh upload (`recordTakenAt`). A row
+  whose `projection` or `media_kinds` is NULL has its headers read once more, so every existing photo is sorted on
+  the first pass after the upgrade without rehashing.
+- `BackfillHashes` now lists videos too and gives each video (not a Live Photo's companion) a row with no hashes,
+  holding the kinds its container's frame rate gives it. Videos are not counted in `Scanned` or the index status,
+  which are about photos. Duplicate detection reads only rows with a hash, and
+  `TestMediaKinds_StoredListedAndCounted` checks the video rows stay out of it.
+- The listing ORs what the walk knows (name, type, Live Photo flag) with the stored bits, so a view is a filter
+  over values in memory and one query, never a header read.
 
 ## API
 
 - **`GET /api/v0/photos?kind=<kind>`** filters the existing listing: `videos`, `live`, `screenshots`, `raw`,
-  `panoramas`, `selfies`, `slow-motion`. Sort, paging, search (`q`) and the access filter work unchanged. `kind=videos`
-  and `kind=slow-motion` imply `includeVideos=true`.
-- **`GET /api/v0/photos/kinds`** returns a count per kind for the calling account, counting only photos it can
-  read. The sidebar lists the kinds with a count above zero. A photo whose headers are not read yet is not counted
-  under a header kind; the response carries `pending`, as `pendingDates` does today, so the app can say the views
-  are still filling in.
-- Swagger annotations and `/// api:` tags as usual. The listing gains a query parameter and a new route, which per
-  AGENTS.md ships as a stack: backend first, frontend above it.
+  `panoramas`, `selfies`, `slow-motion`. Sort, paging, search (`q`), tags, favorites and the access filter work
+  unchanged. `kind=videos` and `kind=slow-motion` list videos whatever `includeVideos` says. An unknown kind is a
+  400. `GET /photos/timeline` takes it too, since it shares the listing's parameters.
+- **`GET /api/v0/photos/kinds`** returns `{counts, pending}`: a count per kind for the calling account, counting
+  only what it can read in its library (folders setting and `collection` apply), and how many files have not had
+  their headers read. A file not read yet counts only under the kinds its name and type give it.
 
 ## Frontend
 
-- **Sidebar.** A **Media types** section under the albums, built as a new package widget, `PhotoMediaTypeList`
-  (keys `photo_media_type_<kind>`), fed the counts from the controller. It follows the albums list's collapse
-  behavior (JN-PH-025).
-- **Phone.** The same entries go in the library picker in the bar, under their own heading.
-- **URL.** A view is `/photos?view=<kind>`, beside `?album=`, so reload and a shared link keep it.
-- **Copy.** The labels are the ones above: **Videos**, **Live Photos**, **Screenshots**, **RAW**, **Panoramas**,
-  **Selfies**, **Slow motion**. RAW is the word camera owners use; it stays. While headers are still being read,
-  the section shows "Still sorting some photos" under the heading.
-- **Videos in the grid.** A video tile shows its length, and opening it plays it, which #3428 brings.
+- **Sidebar.** `PhotoMediaTypeList` (keys `photo_media_type_<kind>`, `photo_media_type_pending`) in a new
+  `mediaTypes` slot of `PhotoLibrarySidebar`, below Archive and Private and above the albums. Its rows are the
+  sidebar's own `AlbumSidebarViewTile`, so they look like **All photos** and **Recently added**. It draws nothing
+  when every count is zero. While `pending` is above zero it reads "Still sorting some photos".
+- **Phone.** The library sheet shows the same sidebar, so the section is there with no extra code.
+- **State.** The view is `PhotoFilter.kind`, the filter that already narrows the library by tag and favorite
+  (#3567): the library listing, its paging, the timeline and the search all send `kind=` with no new code path.
+  `PhotosController.showMediaType` sets it, and leaves a smart album; opening an album, a smart album or **All
+  photos** clears it. The grid's title reads the view's label.
+- **Copy.** **Videos**, **Live Photos**, **Screenshots**, **RAW**, **Panoramas**, **Selfies**, **Slow motion**.
 
-## Videos in Photos at all
+## Decisions
 
-The ticket's first decision. **Recommendation: videos join the main timeline**, as on every phone. The backend is
-ready (#3428); the app needs to pass `includeVideos=true`, show a duration on the tile, and open the video player.
-JN-PH-017 then changes to say that a dropped video uploads too. That is #3428's frontend work, and **Videos** and
-**Slow motion** stack on it. If the owner wants videos kept out of the timeline, the **Videos** view still works,
-and is then the only place they show.
+The owner delegated these; each is the simplest option that satisfies the ticket.
+
+1. **Videos join the main timeline.** Already true: the app has asked for `includeVideos=true` since #3428's
+   frontend landed, so nothing changed here. **Videos** and **Slow motion** are filters over that same listing.
+2. **A column on `photo_hashes`, with video rows in it, not a new table.** `photo_hashes` is already the one
+   derived row per file with the move and delete bookkeeping; a second table with the same key and lifetime for one
+   integer is what AGENTS.md calls a last resort.
+3. **Selfies ship with the lens rule**, iPhones and Macs only in practice, and the row hides when nothing matches,
+   which on an Android-only household is always. Leaving it out would drop one of the ticket's seven views for a
+   rule that is right whenever it fires.
+4. **A panorama is what the grid's badge already calls one** (`DetectProjection`, #4505: `GPano` tags or wider
+   than 2.5:1), not the proposed 2:1 and 4,000 pixels. The badge shipped after this doc was written; one rule
+   means the view and the badge never disagree. 360 photos count as panoramas.
+5. **A screenshot by size alone counts only for a PNG**, and only one with no camera named in its headers and a
+   screen's shape (16:10 to 21:9, short side 640 pixels or more). A JPEG at a phone's size is more often a saved
+   picture. A list of exact phone resolutions would need upkeep with every new phone.
+6. **No section collapse, and no `?view=` URL.** **Recently added**, the closest existing view, has neither, and
+   seven rows at most do not need folding. A view in the URL would be a second page-to-controller sync path beside
+   `?album=`; it can come later for smart albums and media types together.
 
 ## Stacking
 
-- **After #3428's frontend** (videos in the grid), unless the owner keeps videos out of the timeline. The matcher
-  and the storage do not wait on it; only **Videos** and **Slow motion** in the sidebar do.
-- **On the existing backfill** (`BackfillHashes`, `backfillTakenAt` in `backfill.go`), which gains one more value to
-  store per photo. No other photo index work has to land first.
-- **Under #3570 and #3500.** Their Screenshots preset and cleanup queue call `MediaKinds` rather than writing their
-  own rules, so whichever of them is built after the matcher ticket reuses it.
-
-## Proposed tickets
-
-Each is one reviewable PR.
-
-1. **backend: the media kind matcher.** `photoutil.MediaKinds`, `ExifData` gains `UserComment` and the `GPano`
-   flag, table tests with fixture files for every rule. No storage, no route. **Difficulty: standard.**
-2. **backend: store and serve kinds.** Migration pair adding `media_kinds` to `photo_hashes` on SQLite and
-   PostgreSQL, video rows from the backfill with the frame rate, `kind=` on the listing, `GET /photos/kinds`, Go
-   tests on both engines. **Difficulty: standard.**
-3. **frontend: Media types in the sidebar.** `PhotoMediaTypeList` with tests at 360x640 and 1280x800 and a
-   gallery entry, the controller and the `?view=` route, the phone picker entries, and a new journey in
-   `docs/user-journeys/photos.md`. Stacked on 2. **Difficulty: standard.**
-
-## Open questions for the owner
-
-1. **Proposed: videos join the main timeline.** Confirm, or keep them only in the **Videos** view.
-2. **Proposed: a column on `photo_hashes`**, with video rows in it, rather than a new table. Confirm.
-3. **Proposed: ship Selfies with the iPhone-only rule**, and hide the view when nothing matches, which on an
-   Android-only household is always. The alternative is to leave Selfies out until a better signal turns up.
-4. **Proposed: a panorama is 2:1 or wider and over 4,000 pixels on its long side.** Confirm the threshold.
-5. **Proposed: a screenshot by size alone** counts only for PNGs. A JPEG at exactly a phone's screen size is more
-   often a saved image than a screenshot. Confirm.
+Shipped as one pull request in two commits, backend then app, rather than the three tickets first proposed: the
+matcher, the storage and the routes are one reviewable backend change, and the app change is a widget, a filter
+field and a controller method.

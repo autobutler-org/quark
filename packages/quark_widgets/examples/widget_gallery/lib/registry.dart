@@ -3615,6 +3615,26 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoMediaTypeList',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      width: 280,
+      child: PhotoMediaTypeList(
+        counts: const {
+          PhotoMediaType.videos: 128,
+          PhotoMediaType.live: 54,
+          PhotoMediaType.screenshots: 311,
+          PhotoMediaType.panoramas: 6,
+          PhotoMediaType.selfies: 0,
+          PhotoMediaType.slowMotion: 3,
+        },
+        selected: PhotoMediaType.screenshots,
+        isPending: true,
+        onSelected: (type) => log('PhotoMediaTypeList.onSelected(${type.id})'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoCollectionNotice',
     group: 'Photos',
     build: (context, log) => const Column(
@@ -3674,6 +3694,11 @@ final List<GalleryEntry> registry = [
         collections: PhotoCollectionLinks(
           onArchive: () => log('PhotoCollectionLinks.onArchive'),
           onPrivate: () => log('PhotoCollectionLinks.onPrivate'),
+        ),
+        mediaTypes: PhotoMediaTypeList(
+          counts: const {PhotoMediaType.videos: 12, PhotoMediaType.raw: 40},
+          onSelected: (type) =>
+              log('PhotoMediaTypeList.onSelected(${type.id})'),
         ),
         albums: AlbumSidebarDemo(
           albums: _galleryAlbumList,

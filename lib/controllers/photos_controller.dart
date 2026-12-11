@@ -17,6 +17,7 @@ import 'package:quark/models/montage_photo.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_filter.dart';
+import 'package:quark/models/photo_media_type_counts.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/models/photo_visibility.dart';
@@ -140,6 +141,10 @@ class SelectionOutcome {
 /// paged like the library; its count shows in the sidebar. Recently deleted
 /// is the trash's, so it only marks the sidebar row here.
 ///
+/// A media type view ([showMediaType], #4178) is the library narrowed to one
+/// kind of media through [filter]'s `kind`, and [mediaTypeCounts] says which
+/// views the sidebar lists.
+///
 /// Service calls arrive as function parameters defaulting to the real static
 /// methods, so a test passes fakes without a mocking library.
 class PhotosController extends ChangeNotifier with SafeNotifier {
@@ -171,6 +176,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         })
         getPhotoTimeline =
         FilesService.getPhotoTimeline,
+    Future<PhotoMediaTypeCounts> Function() getMediaTypeCounts =
+        FilesService.getMediaTypeCounts,
     Future<List<AssetEntity>> Function() loadDeviceAssets =
         PhotosController.deviceAssets,
     String? Function() activeHost = PhotosController._appActiveHost,
@@ -321,6 +328,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   }) : _getPhotos = getPhotos,
        _getRecentPhotos = getRecentPhotos,
        _getPhotoTimeline = getPhotoTimeline,
+       _getMediaTypeCounts = getMediaTypeCounts,
        _loadDeviceAssets = loadDeviceAssets,
        _activeHost = activeHost,
        _listFavoriteKeys = listFavoriteKeys,
@@ -409,6 +417,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           filter: filter,
         ),
     getPhotoTimeline: DemoPhotosService.getPhotoTimeline,
+    // The samples have no kinds on a Quark, so the section stays out.
+    getMediaTypeCounts: () async => PhotoMediaTypeCounts.empty,
     activeHost: DemoPhotosService.activeHost,
     listFavoriteKeys: DemoPhotosService.listFavoriteKeys,
     toggleFavorite: DemoPhotosService.toggleFavorite,
@@ -495,6 +505,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     PhotoFilter filter,
   })
   _getRecentPhotos;
+  final Future<PhotoMediaTypeCounts> Function() _getMediaTypeCounts;
   final Future<PhotoTimelineResponse> Function({
     PhotoSortField sort,
     PhotoSortOrder order,
@@ -750,6 +761,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// The smart album the sidebar has selected, or null for All photos or an
   /// album (#4180).
   SmartAlbum? _smartAlbum;
+  PhotoMediaTypeCounts _mediaTypeCounts = PhotoMediaTypeCounts.empty;
 
   /// The Recently added pages loaded so far, in [_recentSort], and how many
   /// the Quark counts in all. Loaded on every refresh, for the sidebar's
@@ -1144,6 +1156,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     final narrowing = PhotoFilter(
       favorites: filter.favorites,
       tagIds: filter.tagIds,
+      kind: filter.kind,
     );
     if (narrowing == _filter) {
       setSearchQuery(filter.q);
@@ -1343,6 +1356,13 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// The smart album selected, or null for All photos or an album (#4180).
   SmartAlbum? get smartAlbum => _smartAlbum;
 
+  /// How many of the library's photos and videos are each kind of media, for
+  /// the Media types section (#4178). Empty with no Quark.
+  PhotoMediaTypeCounts get mediaTypeCounts => _mediaTypeCounts;
+
+  /// The media type view showing, or null for none (#4178).
+  PhotoMediaType? get mediaType => _filter.kind;
+
   /// How many photos Recently added holds, for its sidebar row, or null
   /// before the Quark has said.
   int? get recentlyAddedCount => _recentLoaded ? _recentTotal : null;
@@ -1474,6 +1494,17 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     // Off to the side: it only decides whether Upload offers a choice of
     // device, so the grid never waits on it, and a listing that fails keeps
     // the last count.
+    // Off to the side too: only the sidebar's Media types section reads it,
+    // and one that fails keeps the last counts.
+    if (!noHost) {
+      unawaited(
+        _getMediaTypeCounts().then((counts) {
+          if (generation != _generation || isDisposed) return;
+          _mediaTypeCounts = counts;
+          notifyListeners();
+        }, onError: (Object _) {}),
+      );
+    }
     if (!noHost && _countDevices) {
       unawaited(
         _listDevices().then((devices) {
@@ -1510,6 +1541,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       _dropQuark();
       _libraryTotal = 0;
       _libraryTotalFilter = null;
+      _mediaTypeCounts = PhotoMediaTypeCounts.empty;
     } else if (error == null || _quark.isEmpty || _quarkSort != (sort, order)) {
       _putQuark(quarkPage, sort, order, cache: sameScope);
     }
@@ -2158,7 +2190,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       _narrowsToQuark ? const [] : _matching(_mobile);
 
   /// Whether [_filter] asks for something only a Quark photo can have.
-  bool get _narrowsToQuark => _filter.favorites || _filter.tagIds.isNotEmpty;
+  bool get _narrowsToQuark =>
+      _filter.favorites || _filter.tagIds.isNotEmpty || _filter.kind != null;
 
   /// Whether the Favorites tab narrows the library's listing.
   bool get _favoritesTab => !_isWeb && _category == PhotoCategory.favorites;
@@ -2891,6 +2924,24 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     }
     if (wasRecent != _showsRecent) _restartSearch();
     notifyListeners();
+  }
+
+  /// Shows the library narrowed to [type] of media (#4178), or leaves the
+  /// view for the whole library for null. A view is a filter on the library
+  /// listing, like a tag: it pages, sorts and searches the same way, and the
+  /// Quark works out which photos belong from what it stored. Opening one
+  /// leaves a smart album, and moves a phone off its device photos, which
+  /// have no kinds on the Quark. The page moves the URL off an album first.
+  Future<void> showMediaType(PhotoMediaType? type) async {
+    if (type != null) {
+      showSmartAlbum(null);
+      if (_category == PhotoCategory.mobile) _category = PhotoCategory.quark;
+    }
+    if (type == _filter.kind) {
+      notifyListeners();
+      return;
+    }
+    await setFilter(filter.withKind(type));
   }
 
   /// Takes the photo [id] out of the showing album, then reloads the tree so
