@@ -520,10 +520,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_probe_agent
-      sha256: f480d145289694a583dcb922c850a28ace9c857bda68855bfdb4cea86add543c
+      sha256: e3192287ae1dea077adaaf1d4fdb77c3d6d6dc308a7429c3691d33198f5abdc5
       url: "https://pub.dev"
     source: hosted
-    version: "0.34.0"
+    version: "0.35.0"
   flutter_quill:
     dependency: "direct main"
     description:
@@ -1845,4 +1845,4 @@ packages:
     version: "3.1.4"
 sdks:
   dart: ">=3.13.0 <4.0.0"
-  flutter: "3.50.2"
+  flutter: "3.50.3"
