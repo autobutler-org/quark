@@ -38,7 +38,7 @@ VALUES
 ON CONFLICT (album_id, device_serial, rel_path) DO UPDATE
 SET
     added_at = photo_album_items.added_at -- no-op; keeps RETURNING from returning nothing
-RETURNING id, album_id, device_serial, rel_path, added_at, auto_added
+RETURNING id, album_id, device_serial, rel_path, added_at, auto_added, sort_position
 `
 
 type AddPhotoToAlbumParams struct {
@@ -57,6 +57,7 @@ func (q *Queries) AddPhotoToAlbum(ctx context.Context, arg AddPhotoToAlbumParams
 		&i.RelPath,
 		&i.AddedAt,
 		&i.AutoAdded,
+		&i.SortPosition,
 	)
 	return i, err
 }
@@ -112,7 +113,7 @@ WHERE
     id = $1
     AND user_id = CAST($2 AS BIGINT)
     AND rules IS NOT NULL
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
 type ConvertCollectionToAlbumParams struct {
@@ -136,6 +137,7 @@ func (q *Queries) ConvertCollectionToAlbum(ctx context.Context, arg ConvertColle
 		&i.Rules,
 		&i.AutoAdd,
 		&i.AutoAddPaused,
+		&i.CoverItemID,
 	)
 	return i, err
 }
@@ -193,7 +195,7 @@ VALUES
         $2,
         CAST($3 AS BIGINT)
     )
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
 type CreateAlbumParams struct {
@@ -216,6 +218,7 @@ func (q *Queries) CreateAlbum(ctx context.Context, arg CreateAlbumParams) (Photo
 		&i.Rules,
 		&i.AutoAdd,
 		&i.AutoAddPaused,
+		&i.CoverItemID,
 	)
 	return i, err
 }
@@ -231,7 +234,7 @@ VALUES
         $4,
         $5
     )
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
 type CreateCollectionParams struct {
@@ -266,6 +269,7 @@ func (q *Queries) CreateCollection(ctx context.Context, arg CreateCollectionPara
 		&i.Rules,
 		&i.AutoAdd,
 		&i.AutoAddPaused,
+		&i.CoverItemID,
 	)
 	return i, err
 }
@@ -346,7 +350,7 @@ func (q *Queries) DeletePhotoFromAllAlbums(ctx context.Context, arg DeletePhotoF
 
 const getAlbum = `-- name: GetAlbum :one
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 FROM
     photo_albums
 WHERE
@@ -378,13 +382,14 @@ func (q *Queries) GetAlbum(ctx context.Context, arg GetAlbumParams) (PhotoAlbum,
 		&i.Rules,
 		&i.AutoAdd,
 		&i.AutoAddPaused,
+		&i.CoverItemID,
 	)
 	return i, err
 }
 
 const getAlbumBySmartType = `-- name: GetAlbumBySmartType :one
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 FROM
     photo_albums
 WHERE
@@ -414,6 +419,85 @@ func (q *Queries) GetAlbumBySmartType(ctx context.Context, arg GetAlbumBySmartTy
 		&i.Rules,
 		&i.AutoAdd,
 		&i.AutoAddPaused,
+		&i.CoverItemID,
+	)
+	return i, err
+}
+
+const getAlbumCoverItem = `-- name: GetAlbumCoverItem :one
+SELECT
+    id, album_id, device_serial, rel_path, added_at, auto_added, sort_position
+FROM
+    photo_album_items
+WHERE
+    album_id = $1
+ORDER BY
+    CASE
+        WHEN id = (
+            SELECT
+                pa.cover_item_id
+            FROM
+                photo_albums pa
+            WHERE
+                pa.id = photo_album_items.album_id
+        ) THEN 0
+        ELSE 1
+    END,
+    added_at DESC,
+    id DESC
+LIMIT
+    1
+`
+
+// GetAlbumCoverItem is the item an album shows as its cover: the one
+// cover_item_id names while the album still holds it, else the photo added
+// last (#4194).
+func (q *Queries) GetAlbumCoverItem(ctx context.Context, albumID int64) (PhotoAlbumItem, error) {
+	row := q.db.QueryRowContext(ctx, getAlbumCoverItem, albumID)
+	var i PhotoAlbumItem
+	err := row.Scan(
+		&i.ID,
+		&i.AlbumID,
+		&i.DeviceSerial,
+		&i.RelPath,
+		&i.AddedAt,
+		&i.AutoAdded,
+		&i.SortPosition,
+	)
+	return i, err
+}
+
+const getAlbumItem = `-- name: GetAlbumItem :one
+SELECT
+    id, album_id, device_serial, rel_path, added_at, auto_added, sort_position
+FROM
+    photo_album_items
+WHERE
+    album_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
+LIMIT
+    1
+`
+
+type GetAlbumItemParams struct {
+	AlbumID      int64
+	DeviceSerial string
+	RelPath      string
+}
+
+// GetAlbumItem finds one photo's row in an album, for a cover to point at.
+func (q *Queries) GetAlbumItem(ctx context.Context, arg GetAlbumItemParams) (PhotoAlbumItem, error) {
+	row := q.db.QueryRowContext(ctx, getAlbumItem, arg.AlbumID, arg.DeviceSerial, arg.RelPath)
+	var i PhotoAlbumItem
+	err := row.Scan(
+		&i.ID,
+		&i.AlbumID,
+		&i.DeviceSerial,
+		&i.RelPath,
+		&i.AddedAt,
+		&i.AutoAdded,
+		&i.SortPosition,
 	)
 	return i, err
 }
@@ -461,7 +545,7 @@ func (q *Queries) ListAlbumExclusions(ctx context.Context, albumID int64) ([]Pho
 
 const listAlbumItems = `-- name: ListAlbumItems :many
 SELECT
-    id, album_id, device_serial, rel_path, added_at, auto_added
+    id, album_id, device_serial, rel_path, added_at, auto_added, sort_position
 FROM
     photo_album_items
 WHERE
@@ -486,6 +570,7 @@ func (q *Queries) ListAlbumItems(ctx context.Context, albumID int64) ([]PhotoAlb
 			&i.RelPath,
 			&i.AddedAt,
 			&i.AutoAdded,
+			&i.SortPosition,
 		); err != nil {
 			return nil, err
 		}
@@ -554,7 +639,7 @@ func (q *Queries) ListAlbumItemsAt(ctx context.Context, arg ListAlbumItemsAtPara
 
 const listAlbums = `-- name: ListAlbums :many
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 FROM
     photo_albums
 WHERE
@@ -584,6 +669,7 @@ func (q *Queries) ListAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, e
 			&i.Rules,
 			&i.AutoAdd,
 			&i.AutoAddPaused,
+			&i.CoverItemID,
 		); err != nil {
 			return nil, err
 		}
@@ -600,7 +686,7 @@ func (q *Queries) ListAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, e
 
 const listAlbumsContainingPhoto = `-- name: ListAlbumsContainingPhoto :many
 SELECT
-    pa.id, pa.name, pa.parent_id, pa.created_at, pa.updated_at, pa.smart_type, pa.user_id, pa.rules, pa.auto_add, pa.auto_add_paused
+    pa.id, pa.name, pa.parent_id, pa.created_at, pa.updated_at, pa.smart_type, pa.user_id, pa.rules, pa.auto_add, pa.auto_add_paused, pa.cover_item_id
 FROM
     photo_albums pa
     JOIN photo_album_items pai ON pa.id = pai.album_id
@@ -639,6 +725,7 @@ func (q *Queries) ListAlbumsContainingPhoto(ctx context.Context, arg ListAlbumsC
 			&i.Rules,
 			&i.AutoAdd,
 			&i.AutoAddPaused,
+			&i.CoverItemID,
 		); err != nil {
 			return nil, err
 		}
@@ -655,7 +742,7 @@ func (q *Queries) ListAlbumsContainingPhoto(ctx context.Context, arg ListAlbumsC
 
 const listAutoAddAlbums = `-- name: ListAutoAddAlbums :many
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 FROM
     photo_albums
 WHERE
@@ -687,6 +774,7 @@ func (q *Queries) ListAutoAddAlbums(ctx context.Context) ([]PhotoAlbum, error) {
 			&i.Rules,
 			&i.AutoAdd,
 			&i.AutoAddPaused,
+			&i.CoverItemID,
 		); err != nil {
 			return nil, err
 		}
@@ -703,7 +791,7 @@ func (q *Queries) ListAutoAddAlbums(ctx context.Context) ([]PhotoAlbum, error) {
 
 const listChildAlbums = `-- name: ListChildAlbums :many
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 FROM
     photo_albums
 WHERE
@@ -732,6 +820,7 @@ func (q *Queries) ListChildAlbums(ctx context.Context, parentID sql.NullInt64) (
 			&i.Rules,
 			&i.AutoAdd,
 			&i.AutoAddPaused,
+			&i.CoverItemID,
 		); err != nil {
 			return nil, err
 		}
@@ -748,7 +837,7 @@ func (q *Queries) ListChildAlbums(ctx context.Context, parentID sql.NullInt64) (
 
 const listRootAlbums = `-- name: ListRootAlbums :many
 SELECT
-    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+    id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 FROM
     photo_albums
 WHERE
@@ -778,6 +867,7 @@ func (q *Queries) ListRootAlbums(ctx context.Context, userID int64) ([]PhotoAlbu
 			&i.Rules,
 			&i.AutoAdd,
 			&i.AutoAddPaused,
+			&i.CoverItemID,
 		); err != nil {
 			return nil, err
 		}
@@ -800,7 +890,7 @@ SET
 WHERE
     id = $2
     AND user_id = CAST($3 AS BIGINT)
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
 type MoveAlbumParams struct {
@@ -823,6 +913,7 @@ func (q *Queries) MoveAlbum(ctx context.Context, arg MoveAlbumParams) (PhotoAlbu
 		&i.Rules,
 		&i.AutoAdd,
 		&i.AutoAddPaused,
+		&i.CoverItemID,
 	)
 	return i, err
 }
@@ -962,7 +1053,7 @@ SET
 WHERE
     id = $2
     AND user_id = CAST($3 AS BIGINT)
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
 type RenameAlbumParams struct {
@@ -985,6 +1076,7 @@ func (q *Queries) RenameAlbum(ctx context.Context, arg RenameAlbumParams) (Photo
 		&i.Rules,
 		&i.AutoAdd,
 		&i.AutoAddPaused,
+		&i.CoverItemID,
 	)
 	return i, err
 }
@@ -1000,7 +1092,7 @@ WHERE
     AND user_id = CAST($4 AS BIGINT)
     AND rules IS NULL
     AND smart_type IS NULL
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
 type SetAlbumAutoAddParams struct {
@@ -1032,8 +1124,67 @@ func (q *Queries) SetAlbumAutoAdd(ctx context.Context, arg SetAlbumAutoAddParams
 		&i.Rules,
 		&i.AutoAdd,
 		&i.AutoAddPaused,
+		&i.CoverItemID,
 	)
 	return i, err
+}
+
+const setAlbumCover = `-- name: SetAlbumCover :one
+UPDATE photo_albums
+SET
+    cover_item_id = $1,
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+WHERE
+    id = $2
+    AND user_id = CAST($3 AS BIGINT)
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
+`
+
+type SetAlbumCoverParams struct {
+	CoverItemID sql.NullInt64
+	ID          int64
+	UserID      int64
+}
+
+// SetAlbumCover points an album's cover at one of its items (#4194).
+func (q *Queries) SetAlbumCover(ctx context.Context, arg SetAlbumCoverParams) (PhotoAlbum, error) {
+	row := q.db.QueryRowContext(ctx, setAlbumCover, arg.CoverItemID, arg.ID, arg.UserID)
+	var i PhotoAlbum
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ParentID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SmartType,
+		&i.UserID,
+		&i.Rules,
+		&i.AutoAdd,
+		&i.AutoAddPaused,
+		&i.CoverItemID,
+	)
+	return i, err
+}
+
+const setAlbumItemPosition = `-- name: SetAlbumItemPosition :exec
+UPDATE photo_album_items
+SET
+    sort_position = $1
+WHERE
+    id = $2
+    AND album_id = $3
+`
+
+type SetAlbumItemPositionParams struct {
+	SortPosition sql.NullInt64
+	ID           int64
+	AlbumID      int64
+}
+
+// SetAlbumItemPosition places one item in its album's custom order (#4194).
+func (q *Queries) SetAlbumItemPosition(ctx context.Context, arg SetAlbumItemPositionParams) error {
+	_, err := q.db.ExecContext(ctx, setAlbumItemPosition, arg.SortPosition, arg.ID, arg.AlbumID)
+	return err
 }
 
 const setAlbumRules = `-- name: SetAlbumRules :one
@@ -1045,7 +1196,7 @@ WHERE
     id = $2
     AND user_id = CAST($3 AS BIGINT)
     AND rules IS NOT NULL
-RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused
+RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
 type SetAlbumRulesParams struct {
@@ -1071,6 +1222,7 @@ func (q *Queries) SetAlbumRules(ctx context.Context, arg SetAlbumRulesParams) (P
 		&i.Rules,
 		&i.AutoAdd,
 		&i.AutoAddPaused,
+		&i.CoverItemID,
 	)
 	return i, err
 }

@@ -9,7 +9,9 @@ package db
 // photo_tag_items, the tags each account typed onto its photos (#3567).
 // Version 6 added photo_albums.auto_add and auto_add_paused and
 // photo_album_items.auto_added, albums that fill themselves (#3568).
-const LibraryBackupVersion = 6
+// Version 7 added photo_albums.cover_item_id and
+// photo_album_items.sort_position, an album's cover and custom order (#4194).
+const LibraryBackupVersion = 7
 
 // LibraryBackupSchemaDDL is the schema of the library backup file pkg/backup
 // writes beside a snapshot (#4214), library_backup.db: each account's albums
@@ -31,7 +33,7 @@ const LibraryBackupVersion = 6
 // version bump, the table list and a restore step in pkg/backup.
 // TestEveryTableIsClassified there fails until the table is placed.
 const LibraryBackupSchemaDDL = `
-PRAGMA user_version = 6;
+PRAGMA user_version = 7;
 
 CREATE TABLE users (
     id       INTEGER PRIMARY KEY,
@@ -48,7 +50,8 @@ CREATE TABLE photo_albums (
     user_id    INTEGER,
     rules      TEXT,
     auto_add        TEXT,
-    auto_add_paused BOOLEAN NOT NULL
+    auto_add_paused BOOLEAN NOT NULL,
+    cover_item_id   INTEGER
 );
 
 CREATE TABLE photo_album_items (
@@ -57,7 +60,8 @@ CREATE TABLE photo_album_items (
     device_serial TEXT NOT NULL,
     rel_path      TEXT NOT NULL,
     added_at      DATETIME NOT NULL,
-    auto_added    BOOLEAN NOT NULL
+    auto_added    BOOLEAN NOT NULL,
+    sort_position INTEGER
 );
 
 CREATE TABLE photo_album_exclusions (
