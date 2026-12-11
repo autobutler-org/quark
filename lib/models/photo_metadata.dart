@@ -135,8 +135,8 @@ class PhotoProjection {
   }
 }
 
-/// What the Quark knows about one photo: its EXIF data, the albums it is in,
-/// its saved rotation, whether it is a Live Photo or a motion photo, whether
+/// What the Quark knows about one photo: its EXIF data, its caption, the
+/// albums it is in, its saved rotation, whether it is a Live Photo or a motion photo, whether
 /// it is HDR, whether it is a panorama or a 360 photo, whether an edit
 /// was saved over it, and whether the signed-in account archived it or made
 /// it private.
@@ -184,6 +184,18 @@ class PhotoMetadata {
   /// (#3499).
   final bool isPrivate;
 
+  /// The caption typed onto the photo in Quark (#4176), empty for none. It
+  /// belongs to the photo: every account that can open it sees the same one.
+  final String caption;
+
+  /// The caption the file itself carries, written by a camera or a photo
+  /// editor, empty for none. The photo shows it while [caption] is empty.
+  final String embeddedCaption;
+
+  /// Whether the signed-in account may change [caption], which needs write
+  /// access to the photo.
+  final bool canEditCaption;
+
   const PhotoMetadata({
     required this.fileName,
     required this.fileSize,
@@ -201,7 +213,37 @@ class PhotoMetadata {
     this.projection,
     this.archived = false,
     this.isPrivate = false,
+    this.caption = '',
+    this.embeddedCaption = '',
+    this.canEditCaption = false,
   });
+
+  /// The caption the photo shows: the typed one, or else the file's own.
+  String get shownCaption => caption.isNotEmpty ? caption : embeddedCaption;
+
+  /// This metadata with [caption] as the typed caption, for a save that
+  /// succeeded.
+  PhotoMetadata withCaption(String caption) => PhotoMetadata(
+    fileName: fileName,
+    fileSize: fileSize,
+    mtime: mtime,
+    width: width,
+    height: height,
+    rotationQuarters: rotationQuarters,
+    isFavorite: isFavorite,
+    exif: exif,
+    albums: albums,
+    livePhotoVideoPath: livePhotoVideoPath,
+    originalPath: originalPath,
+    motionVideo: motionVideo,
+    hdr: hdr,
+    projection: projection,
+    archived: archived,
+    isPrivate: isPrivate,
+    caption: caption,
+    embeddedCaption: embeddedCaption,
+    canEditCaption: canEditCaption,
+  );
 
   /// Whether an edit was saved over this photo, so it can be reverted.
   bool get isEdited => originalPath != null;
@@ -242,5 +284,8 @@ class PhotoMetadata {
         : null,
     archived: (json['archived'] as bool?) ?? false,
     isPrivate: (json['private'] as bool?) ?? false,
+    caption: (json['caption'] as String?) ?? '',
+    embeddedCaption: (json['embeddedCaption'] as String?) ?? '',
+    canEditCaption: (json['canEditCaption'] as bool?) ?? false,
   );
 }

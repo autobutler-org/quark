@@ -1,6 +1,6 @@
 # Photos Journeys
 
-<!-- cspell:ignore PCHIP -->
+<!-- cspell:ignore PCHIP Lightroom -->
 
 Covers the Photos page (`/photos`), including Quark photos, mobile device photos, albums, and favorites.
 
@@ -278,17 +278,35 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 
 ---
 
-### JN-PH-013: View photo metadata
+### JN-PH-013: View photo metadata and its caption
 
 **Preconditions:** A Quark photo is open in the image viewer.
 
 **Steps:**
 
 1. Open the info panel or tap the info icon.
+2. Type a caption in the **Caption** field at the top of the panel, and press Enter or click away.
 
 **Expected result:**
 
 - Metadata is shown: filename, date, dimensions, size, etc.
+- The **Caption** section comes first. A caption the file already carries, written by a camera, Lightroom, Apple
+  Photos or a Google Takeout export, shows in the empty field, marked **From the file**, without anyone typing it.
+- The caption is saved when the field loses focus or Enter is pressed, never on each key. A typed caption replaces
+  the file's in the panel and in search; clearing the field removes it, and the file's caption shows again. The
+  photo file itself is never changed.
+- A caption belongs to the photo, not the account: everyone who can open the photo sees the same one, in every
+  album that holds it. An account that can only read the photo sees the caption as text, with no field; a photo
+  with no caption shows no Caption section to that account.
+- Moving or renaming the photo keeps its caption; deleting it removes the caption.
+
+**Notes:**
+
+- GET /photos/metadata carries `caption`, `embeddedCaption` and `canEditCaption`; PUT /photos/caption saves one,
+  needs write access to the photo, and takes at most 2,000 characters (#4176).
+- The file's caption is read once by the background index pass and kept with the photo's other indexed facts, so
+  search never opens a file.
+- While typing in the caption field, the viewer's keyboard shortcuts are off.
 
 ---
 
@@ -559,23 +577,26 @@ added outside Quark shows up once its thumbnail loads or after the next restart.
 
 ---
 
-### JN-PH-023: Search photos by file name
+### JN-PH-023: Search photos by file name, caption or tag
 
 **Preconditions:** Photos are visible in the grid (JN-PH-001), an album (JN-PH-012), or a category tab.
 
 **Steps:**
 
 1. Tap **Search** (the magnifying glass) in the app bar. A search field opens under the bar, ready to type in.
-2. Type part of a file name.
+2. Type part of a file name, a word of a caption (JN-PH-013), or part of one of your tags.
 3. Tap the **✕** at the end of the field, or press Escape, to leave the search.
 
 **Expected result:**
 
-- The grid narrows as you type to the photos whose file name contains the text, ignoring case. What is already
-  loaded narrows at once; a moment after typing pauses, the Quark answers with the first page of matches, and
-  scrolling loads the next pages until every match is shown.
-- The search applies to whatever the grid shows: All photos, a category tab, or the album that is open. An album
-  and the Mobile tab are filtered on the device, since everything in them is already loaded.
+- The grid narrows as you type to the photos whose file name, caption or one of your own tags contains the text,
+  ignoring case. What is already loaded narrows at once by file name; a moment after typing pauses, the Quark
+  answers with the first page of matches, and scrolling loads the next pages until every match is shown. The tile
+  does not say which of the three matched.
+- The search applies to whatever the grid shows: All photos, a category tab, or the album that is open. An open
+  album asks the Quark for its matching items too, since only the Quark knows the captions. The Mobile tab is
+  filtered on the device by name, since device photos have no captions or tags on the Quark.
+- A photo you cannot open is never found, whatever its caption says. Another account's tags never match.
 - The matches keep the chosen sort order (JN-PH-018). The Quark orders them, including by capture date under
   **Taken**. Changing the sort asks for the matches again in that order.
 - When nothing matches, the grid reads **No photos match "…"**. When the Quark cannot be asked, it says the search
@@ -584,8 +605,9 @@ added outside Quark shows up once its thumbnail loads or after the next restart.
 
 **Notes:**
 
-- Only file names are searched. Searching by capture date, camera or other metadata is deferred (#2059).
-- GET /photos takes `q`, a file name substring, and pages every match: each page's total is the match count.
+- File names, captions (the typed one, or else the file's own) and your own tags are searched (#4176). Searching by
+  capture date, camera or other metadata is deferred (#2059).
+- GET /photos and GET /albums/{id}/items take `q` and page every match: each page's total is the match count.
   The app follows those pages, so a search is not cut off at 500 (#3523).
 - A device photo is matched by its title, which iOS does not always report.
 - Demo mode searches the sample library on the device.
@@ -2187,7 +2209,7 @@ one of them (a shared folder).
 
 - Only your own tags filter. Device photos have no tags or favorites on the Quark, so a filter shows Quark photos
   only.
-- The file name search (JN-PH-023) is the one other filter today. Date, camera and place filters (#3496) will join
+- The search (JN-PH-023), by file name, caption and tag, is the one other filter today. Date, camera and place filters (#3496) will join
   the same sheet.
 - Demo mode filters its sample library by its sample tags on the device.
 

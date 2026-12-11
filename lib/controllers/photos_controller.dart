@@ -782,6 +782,12 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// What the grid is narrowed to, trimmed; empty shows everything.
   String _query = '';
 
+  /// The search the open album's items were listed with (#4176): the Quark
+  /// matched them by caption and tag as well as name, so they are shown as
+  /// they arrived. Empty when they are the whole album, which a search
+  /// narrows here by name until the Quark answers.
+  String _albumItemsQuery = '';
+
   /// The Quark's matches for a query: the pages loaded so far, in the order
   /// the photos list sent. They outlive a change of query until the new
   /// answer lands, narrowed here meanwhile, so typing never blanks the grid.
@@ -2139,7 +2145,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   static String? _appActiveHost() => AppSettings.instance.activeHost;
 
   List<_Photo> _visible() {
-    if (_showsAlbum) return _matching(_albumItems ?? const []);
+    if (_showsAlbum) {
+      final items = _albumItems ?? const <_Photo>[];
+      return _albumItemsQuery.isEmpty ? _matching(items) : items;
+    }
     if (_showsRecent) return _quarkMatches(_recent);
     final quark = _quarkMatches(_quark);
     if (_isWeb) return quark;
@@ -2302,12 +2311,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     super.dispose();
   }
 
-  /// Narrows the grid to photos whose file name contains [text], or shows
-  /// everything again when it is blank (#2059).
+  /// Narrows the grid to photos whose file name, caption or one of the
+  /// account's tags contains [text], or shows everything again when it is
+  /// blank (#2059, #4176).
   ///
-  /// What is on hand narrows at once. The library's matches are then asked
-  /// of the photos list, once typing has paused for the search delay: the
-  /// first page is shown, and scrolling loads the rest (#3523).
+  /// What is on hand narrows at once, by file name. The library's matches
+  /// are then asked of the photos list, once typing has paused for the
+  /// search delay: the first page is shown, and scrolling loads the rest
+  /// (#3523). An open album asks for its items again with the text, since
+  /// only the Quark knows the captions.
   void setSearchQuery(String text) {
     final query = text.trim();
     if (query == _query) return;
@@ -2317,8 +2329,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _searchTimer?.cancel();
     if (query.isEmpty) _searchResults = null;
     _searchPending =
-        query.isNotEmpty && _activeHost() != null && !_showsDeleted;
-    if (_searchPending) _searchTimer = Timer(_searchDelay, _search);
+        query.isNotEmpty &&
+        _activeHost() != null &&
+        !_showsDeleted &&
+        !_showsAlbum;
+    if (_searchPending) {
+      _searchTimer = Timer(_searchDelay, _search);
+    } else if (_showsAlbum && _albumItemsQuery != query) {
+      _searchTimer = Timer(_searchDelay, () => unawaited(_loadAlbumItems()));
+    }
     notifyListeners();
   }
 
@@ -3404,7 +3423,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     // left mid-request is not kept for the one that replaced it.
     final scope = _albumsCache.scope;
     final sort = (_sortField, _sortOrder);
-    final filter = _filter;
+    final query = _query;
+    final filter = _filter.copyWith(q: query);
     try {
       final items = await _listAlbumItems(
         id,
@@ -3413,7 +3433,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         filter: filter,
       );
       if (request != _albumRequest || isDisposed) return;
-      _showAlbumItems(items, sort);
+      _showAlbumItems(items, sort, query: query);
       // The cache is the whole album's, which a filtered listing is not.
       if (scope == _albumsCache.scope && filter.isEmpty) {
         _albumsCache.putItems(id, items, sort: sort.$1, order: sort.$2);
@@ -3429,13 +3449,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
-  /// Puts [items], which arrived in [sort], in the grid as the showing
-  /// album's.
+  /// Puts [items], which arrived in [sort] and matching [query], in the
+  /// grid as the showing album's.
   void _showAlbumItems(
     List<PhotoAlbumItem> items,
-    (PhotoSortField, PhotoSortOrder) sort,
-  ) {
+    (PhotoSortField, PhotoSortOrder) sort, {
+    String query = '',
+  }) {
     _albumItems = items.map(_Photo.fromAlbumItem).toList(growable: false);
+    _albumItemsQuery = query;
     _albumItemsSort = sort;
     _albumError = null;
   }

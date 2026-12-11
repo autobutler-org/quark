@@ -1601,7 +1601,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['albums'],
     summary: 'List photos in an album',
-    description: 'Returns the photo items (pointers) the caller can read in one of the caller\'s albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file\'s modification time as addedAt. q keeps the items whose file name contains that text, ignoring case; tag keeps the ones that carry every listed tag of the caller\'s own, and favorite=true the caller\'s favorites. Each applies after the access check and before sorting.',
+    description: 'Returns the photo items (pointers) the caller can read in one of the caller\'s albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file\'s modification time as addedAt. q keeps the items whose file name, caption or one of the caller\'s own tags contains that text, ignoring case; tag keeps the ones that carry every listed tag of the caller\'s own, and favorite=true the caller\'s favorites. Each applies after the access check and before sorting.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -1632,7 +1632,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'q',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'File name substring to keep, ignoring case. Blank lists every item',
+        description: 'Text to keep the items whose file name, caption or tag of the caller\'s contains, ignoring case. Blank lists every item',
       ),
       ApiParameter(
         name: 'tag',
@@ -7296,7 +7296,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'List photos',
-    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller\'s own, and favorite=true keeps the caller\'s favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account\'s tags never filter.',
+    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name, caption (the typed one, or the one the file carries) or one of the caller\'s own tags contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller\'s own, and favorite=true keeps the caller\'s favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account\'s tags never filter.',
     parameters: [
       ApiParameter(
         name: 'offset',
@@ -7338,7 +7338,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'q',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'File name substring to keep, ignoring case. Blank lists the whole library',
+        description: 'Text to keep the photos whose file name, caption or tag of the caller\'s contains, ignoring case. Blank lists the whole library',
       ),
       ApiParameter(
         name: 'collection',
@@ -7600,6 +7600,52 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['PhotoBackupService.recordUploads'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/photos/caption',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Save the caption of a photo',
+    description: 'Keeps a caption typed onto a photo (#4176), trimmed; a blank caption removes it, and the caption the file carries shows again. A caption belongs to the photo, not the account: everyone who can open the photo sees it, and saving needs write access on the photo. The file is never changed. At most 2000 characters.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Caption request',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_SavePhotoCaptionRequest.json"],"format":"uri","readOnly":true,"type":"string"},"caption":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath","serial","caption"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoCaptionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"caption":{"type":"string"}},"required":["caption"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.savePhotoCaption'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -8795,7 +8841,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get metadata for a single photo',
-    description: 'Returns EXIF, file info, the caller\'s own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.',
+    description: 'Returns EXIF, file info, the caller\'s own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1. caption is the caption typed onto the photo in Quark and embeddedCaption the one its file carries, shown while caption is empty; both are the photo\'s, the same for every account. canEditCaption says whether the caller may change it, which needs write access.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -8815,7 +8861,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoMetadataJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"archived":{"type":"boolean"},"exif":{"additionalProperties":false,"properties":{"aperture":{"format":"double","type":"number"},"dateTaken":{"type":"string"},"focalLength":{"format":"double","type":"number"},"iso":{"format":"int64","type":"integer"},"latitude":{"format":"double","type":"number"},"lens":{"type":"string"},"longitude":{"format":"double","type":"number"},"make":{"type":"string"},"model":{"type":"string"},"place":{"type":"string"},"shutterSpeed":{"type":"string"}},"type":"object"},"fileName":{"type":"string"},"fileSize":{"format":"int64","type":"integer"},"hdr":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"motionVideo":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"reason":{"enum":["missing","damaged","unsupported_format"],"type":"string"},"size":{"format":"int64","type":"integer"},"videoCodec":{"type":"string"}},"required":["size"],"type":"object"},"mtime":{"format":"int64","type":"integer"},"originalPath":{"type":"string"},"private":{"type":"boolean"},"projection":{"additionalProperties":false,"properties":{"coverBottom":{"format":"double","type":"number"},"coverTop":{"format":"double","type":"number"},"kind":{"enum":["panorama","sphere"],"type":"string"}},"required":["kind","coverTop","coverBottom"],"type":"object"},"rotationQuarters":{"format":"int64","type":"integer"},"width":{"format":"int64","type":"integer"}},"required":["fileName","fileSize","mtime","width","height","rotationQuarters","isFavorite","albums","archived","private"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoMetadataJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"archived":{"type":"boolean"},"canEditCaption":{"type":"boolean"},"caption":{"type":"string"},"embeddedCaption":{"type":"string"},"exif":{"additionalProperties":false,"properties":{"aperture":{"format":"double","type":"number"},"dateTaken":{"type":"string"},"focalLength":{"format":"double","type":"number"},"iso":{"format":"int64","type":"integer"},"latitude":{"format":"double","type":"number"},"lens":{"type":"string"},"longitude":{"format":"double","type":"number"},"make":{"type":"string"},"model":{"type":"string"},"place":{"type":"string"},"shutterSpeed":{"type":"string"}},"type":"object"},"fileName":{"type":"string"},"fileSize":{"format":"int64","type":"integer"},"hdr":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"motionVideo":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"reason":{"enum":["missing","damaged","unsupported_format"],"type":"string"},"size":{"format":"int64","type":"integer"},"videoCodec":{"type":"string"}},"required":["size"],"type":"object"},"mtime":{"format":"int64","type":"integer"},"originalPath":{"type":"string"},"private":{"type":"boolean"},"projection":{"additionalProperties":false,"properties":{"coverBottom":{"format":"double","type":"number"},"coverTop":{"format":"double","type":"number"},"kind":{"enum":["panorama","sphere"],"type":"string"}},"required":["kind","coverTop","coverBottom"],"type":"object"},"rotationQuarters":{"format":"int64","type":"integer"},"width":{"format":"int64","type":"integer"}},"required":["fileName","fileSize","mtime","width","height","rotationQuarters","isFavorite","albums","archived","private","canEditCaption"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -9541,7 +9587,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'q',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'File name substring to keep, ignoring case. Blank counts the whole library',
+        description: 'Text to keep the photos whose file name, caption or tag of the caller\'s contains, ignoring case. Blank counts the whole library',
       ),
       ApiParameter(
         name: 'collection',
