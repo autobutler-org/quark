@@ -7,10 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/live_photo_controller.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
+import 'package:quark/controllers/photo_dates_controller.dart';
 import 'package:quark/controllers/photo_tags_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_date.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/models/photo_tag.dart';
 import 'package:quark/models/save_to_phone.dart';
@@ -52,6 +54,7 @@ import 'package:quark/pages/photo_geometry_page.dart';
 import 'package:quark/pages/photo_retouch_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:quark/widgets/photos/date/photo_date_edit_dialog.dart';
 import 'package:quark/widgets/photos/album_picker_sheet.dart';
 import 'package:quark/widgets/photos/photo_tag_sheet.dart';
 import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
@@ -282,6 +285,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   late final PhotoTagsController _tags =
       widget.photoTags ?? PhotoTagsController();
 
+  /// Corrects the capture date of the photo on screen, and undoes it
+  /// (#4174).
+  final PhotoDatesController _dates = PhotoDatesController();
+
   // Whether a panorama or a 360 photo is shown as its plain image rather
   // than looked around in (#4192). Every photo opens looking around.
   bool _viewFlat = false;
@@ -432,6 +439,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     _tags
       ..removeListener(_onTagsChanged)
       ..dispose();
+    _dates.dispose();
     _zoomController.removeListener(_onZoomChanged);
     _zoomController.dispose();
     _pageController.dispose();
@@ -762,6 +770,54 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     )) {
       _listChanged = true;
     }
+  }
+
+  /// Opens Edit date and time on the photo on screen (#4174), applies what
+  /// was chosen on the Quark, and offers Undo. The file is never changed. A
+  /// change marks the list behind the viewer for a refresh, since the photo
+  /// may sort into another month.
+  Future<void> _editDate() async {
+    final target = _tagTarget;
+    final meta = _metadata;
+    if (target == null || meta == null) return;
+    final action = await PhotoDateEditDialog.show(
+      context,
+      date: meta.date,
+      fallback: meta.mtime,
+    );
+    if (action == null || !mounted) return;
+    final result = await _dates.apply([target], action);
+    if (!mounted) return;
+    if (result == null) {
+      showMessage(context, Errors.message(_dates.error, 'change the date'));
+      return;
+    }
+    if (result.changed == 0) return;
+    _listChanged = true;
+    await _loadMetadataForCurrent();
+    if (!mounted) return;
+    showMessage(
+      context,
+      action.kind == PhotoDateActionKind.revert
+          ? "Showing the camera's date again"
+          : 'Date changed',
+      action: SnackBarAction(
+        key: const ValueKey('photo_date_undo'),
+        label: 'Undo',
+        onPressed: _undoDate,
+      ),
+    );
+  }
+
+  /// Puts back the date the last edit replaced.
+  Future<void> _undoDate() async {
+    final result = await _dates.undo();
+    if (!mounted) return;
+    if (result == null) {
+      showMessage(context, Errors.message(_dates.error, 'undo the change'));
+      return;
+    }
+    await _loadMetadataForCurrent();
   }
 
   Future<void> _loadMetadataForCurrent() async {
@@ -1432,6 +1488,12 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                 : Errors.photoTag(photoTagError, "load the photo's tags"),
             onEdit: _editTags,
           );
+    // Only someone who can write to the photo's folder may correct its date;
+    // a reader sees it with no edit (#4174).
+    final editDate =
+        _isQuarkPhoto && (metadata?.canEditDate ?? false) && !_dates.busy
+        ? _editDate
+        : null;
     final moreMenu = ImageViewerMoreMenu(
       includeBarActions: !isDesktop,
       relPath: _currentRelPath,
@@ -1627,6 +1689,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   loading: _metadataLoading,
                   onAlbumTap: _navigateToAlbum,
                   tags: tags,
+                  onEditDate: editDate,
                 )
               : MobileBody(
                   photoArea: clickablePhoto,
@@ -1638,6 +1701,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   loading: _metadataLoading,
                   onAlbumTap: _navigateToAlbum,
                   tags: tags,
+                  onEditDate: editDate,
                 ),
         ),
       ),

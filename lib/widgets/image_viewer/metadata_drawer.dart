@@ -24,6 +24,10 @@ class MetadataDrawer extends StatelessWidget {
   /// with no Quark path, which cannot carry any.
   final Widget? tags;
 
+  /// Opens the date editor (#4174); null leaves the Edit row out, for a
+  /// photo the account can only read.
+  final VoidCallback? onEditDate;
+
   /// Called as the handle is dragged, with how far it moved down, in logical
   /// pixels; negative is up.
   final ValueChanged<double> onHandleDrag;
@@ -41,6 +45,7 @@ class MetadataDrawer extends StatelessWidget {
     required this.loading,
     required this.onAlbumTap,
     this.tags,
+    this.onEditDate,
     required this.onHandleDrag,
     required this.onHandleDragEnd,
   });
@@ -93,6 +98,7 @@ class MetadataDrawer extends StatelessWidget {
                   loading: loading,
                   onAlbumTap: onAlbumTap,
                   tags: tags,
+                  onEditDate: onEditDate,
                 ),
               ),
             ),
