@@ -93,6 +93,9 @@ void main() {
     );
 
     await tester.ensureVisible(find.byKey(reset));
+    // The scroll lands on the next frame; Maintenance is taller than the
+    // viewport since the offline map joined it (#4278).
+    await tester.pump();
     await tester.tap(find.byKey(reset));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

@@ -128,6 +128,12 @@ abstract final class Errors {
       'Remote access is off on your Quark. An admin can turn it on in '
       'Settings.';
 
+  /// The Quark could not reach the catalog of offline maps (#4278): its
+  /// internet connection, or the site the maps come from, is down.
+  static const String mapCatalogUnreachable =
+      "Your Quark couldn't reach the map download site. Check its internet "
+      'connection and try again.';
+
   /// The Quark answered a pairing with 503: it is still connecting its own
   /// remote access, and the phone asks again on its own (#3776).
   static const String quarkRemoteAccessNotConnected =
