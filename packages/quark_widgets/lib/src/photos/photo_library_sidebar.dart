@@ -5,7 +5,8 @@ import '../theme/quark_tokens.dart';
 
 /// The sidebar of a photo library: an optional tile-size control, an
 /// optional category picker, optional [collections] (the archive and the
-/// private collection, #4487), and an album list underneath.
+/// private collection, #4487), optional [mediaTypes] (#4178), and an album
+/// list underneath.
 ///
 /// Built to sit in a [QuarkSplitView] pane, and it asks that widget which
 /// shape to take rather than being told, so nothing upstream has to know the
@@ -25,6 +26,7 @@ import '../theme/quark_tokens.dart';
 ///   sizeControl: PhotoColumnsSlider(...),
 ///   categories: PhotoCategoryList(...),
 ///   collections: PhotoCollectionLinks(...),
+///   mediaTypes: PhotoMediaTypeList(...),
 ///   albums: AlbumSidebar(...),
 /// );
 /// ```
@@ -35,6 +37,7 @@ class PhotoLibrarySidebar extends StatelessWidget {
     this.sizeControl,
     this.categories,
     this.collections,
+    this.mediaTypes,
     super.key,
   });
 
@@ -51,6 +54,11 @@ class PhotoLibrarySidebar extends StatelessWidget {
   /// categories, or null for none: usually a `PhotoCollectionLinks`.
   final Widget? collections;
 
+  /// The views by kind of media, between the collections and the albums, or
+  /// null for none: usually a `PhotoMediaTypeList`, which draws nothing when
+  /// the library holds none of its kinds.
+  final Widget? mediaTypes;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -59,6 +67,7 @@ class PhotoLibrarySidebar extends StatelessWidget {
     final sizeControl = this.sizeControl;
     final categories = this.categories;
     final collections = this.collections;
+    final mediaTypes = this.mediaTypes;
 
     // Material, not a colored Container: the list tiles inside paint their
     // background and ink on the nearest Material ancestor, and a plain
@@ -85,6 +94,7 @@ class PhotoLibrarySidebar extends StatelessWidget {
                 categories != null ||
                 collections != null)
               SizedBox(height: tokens.spacingMd),
+            ?mediaTypes,
             if (compact) albums else Expanded(child: albums),
           ],
         ),

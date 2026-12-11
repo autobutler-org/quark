@@ -32,6 +32,7 @@ void main() {
     bool withSectionToggle = false,
     bool withSmartAlbums = false,
     SmartAlbum? selectedSmartAlbum,
+    bool showsOtherView = false,
     List<String>? events,
   }) {
     void record(String e) => events?.add(e);
@@ -41,6 +42,7 @@ void main() {
       error: error,
       shrinkWrap: shrinkWrap,
       selectedAlbumId: selectedAlbumId,
+      showsOtherView: showsOtherView,
       expandedIds: const {2},
       onAlbumSelected: (a) => record('select:${a.id}'),
       onToggleExpanded: (id) => record('toggle:$id'),
@@ -312,6 +314,18 @@ void main() {
     await tester.pump();
 
     expect(events, ['all']);
+  });
+
+  testWidgets('leaves All photos plain while another view shows', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      bounded(sidebar(withAllPhotos: true, showsOtherView: true)),
+    );
+
+    expect(rowTint(tester, find.byKey(_allPhotos)), isNull);
+    expect(labelWeight(tester, 'All photos'), FontWeight.normal);
   });
 
   testWidgets('highlights All photos when no album is selected', (

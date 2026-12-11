@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/photo_filter.dart';
+import 'package:quark_widgets/quark_widgets.dart' show PhotoMediaType;
 
 /// The photo listing filter (#3567): which query parameters it sends, and
 /// how a tag is added and dropped.
@@ -70,5 +71,24 @@ void main() {
       filter.keepingTags([1, 2]),
       const PhotoFilter(favorites: true, tagIds: [1]),
     );
+  });
+
+  test('asks for one kind of media, and keeps it through the filter bar', () {
+    const filter = PhotoFilter(
+      favorites: true,
+      q: 'x',
+      kind: PhotoMediaType.slowMotion,
+    );
+
+    expect(filter.queryParameters['kind'], 'slow-motion');
+    expect(filter.isEmpty, isFalse);
+    expect(const PhotoFilter(kind: PhotoMediaType.raw).isEmpty, isFalse);
+    expect(filter.copyWith(favorites: false).kind, PhotoMediaType.slowMotion);
+    expect(
+      filter.withoutNarrowing,
+      const PhotoFilter(q: 'x', kind: PhotoMediaType.slowMotion),
+    );
+    expect(filter.withKind(null).queryParameters.containsKey('kind'), isFalse);
+    expect(filter == filter.withKind(PhotoMediaType.raw), isFalse);
   });
 }

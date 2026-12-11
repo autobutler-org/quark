@@ -6,7 +6,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The Photos page's library navigation: the package's
 /// [PhotoLibrarySidebar] fed from a [PhotosController], with All photos, the
 /// categories, the links to the archive and the private collection
-/// ([onOpenCollection], #4487), the album tree, and Recently added and
+/// ([onOpenCollection], #4487), the media type views ([onShowMediaType],
+/// #4178) that hold something, the album tree, and Recently added and
 /// Recently deleted under the system albums (#4180).
 ///
 /// A wide window shows it as the split view's pane, with the grid-size
@@ -42,6 +43,7 @@ class PhotoLibraryNav extends StatelessWidget {
     this.onOpenCollection,
     this.sizeControl,
     this.onShowSmartAlbum,
+    this.onShowMediaType,
     this.showsRecentlyDeleted = false,
     this.recentlyDeletedCount,
     super.key,
@@ -76,6 +78,10 @@ class PhotoLibraryNav extends StatelessWidget {
 
   /// Shows a smart album. Null leaves their rows out.
   final ValueChanged<SmartAlbum>? onShowSmartAlbum;
+
+  /// Shows a media type view, before [onPicked]. Null leaves the Media types
+  /// section out.
+  final ValueChanged<PhotoMediaType>? onShowMediaType;
 
   /// Whether Recently deleted has a row; Recently added always does, given
   /// [onShowSmartAlbum].
@@ -118,12 +124,24 @@ class PhotoLibraryNav extends StatelessWidget {
               onArchive: () => _open(PhotoMark.archived),
               onPrivate: () => _open(PhotoMark.private),
             ),
+      mediaTypes: onShowMediaType == null
+          ? null
+          : PhotoMediaTypeList(
+              counts: c.mediaTypeCounts.counts,
+              selected: c.mediaType,
+              isPending: c.mediaTypeCounts.pending > 0,
+              onSelected: (type) {
+                onShowMediaType!(type);
+                onPicked?.call();
+              },
+            ),
       albums: AlbumSidebar(
         albums: c.albums,
         isLoading: c.albumsLoading,
         expandedIds: c.expandedAlbumIds,
         shrinkWrap: QuarkSplitView.isCollapsed(context),
         selectedAlbumId: c.selectedAlbumId,
+        showsOtherView: c.mediaType != null,
         onAllPhotosSelected: () => _show(null),
         smartAlbums: [
           SmartAlbum.recentlyAdded,

@@ -508,6 +508,27 @@ class QuarkIcons {
   /// Look along a panorama. Outlined.
   static const IconData panorama = Icons.panorama_outlined;
 
+  // Media types in Photos (#4178), each the glyph of its view's row.
+
+  /// The Videos view. Outlined.
+  static const IconData videocam_outlined = Icons.videocam_outlined;
+
+  /// The Live Photos view. Outlined.
+  static const IconData motion_photos_on_outlined =
+      Icons.motion_photos_on_outlined;
+
+  /// The Screenshots view. Outlined.
+  static const IconData screenshot_outlined = Icons.screenshot_outlined;
+
+  /// The RAW view. Filled; Material has no outlined form.
+  static const IconData raw_on = Icons.raw_on;
+
+  /// The Selfies view. Outlined.
+  static const IconData face_outlined = Icons.face_outlined;
+
+  /// The Slow motion view. Filled; Material has no outlined form.
+  static const IconData slow_motion_video = Icons.slow_motion_video;
+
   /// The photo library. Outlined.
   static const IconData photo_library = Icons.photo_library_outlined;
   static const IconData photo_album_outlined = Icons.photo_album_outlined;
