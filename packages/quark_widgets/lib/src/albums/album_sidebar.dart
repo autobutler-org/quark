@@ -46,6 +46,9 @@ import 'album_tree_tile.dart';
 /// offering every [AlbumSort] with [sort] checked. The widget never reorders
 /// [albums] itself: the caller applies the choice and passes the list back in.
 ///
+/// Give it [coverBuilder] and each user album with a cover shows it in place
+/// of its glyph (#4194); system albums and collections keep theirs.
+///
 /// Give it [onToggleSection] and the "Albums" label becomes a button with a
 /// chevron that folds the whole section down to its header. Whether it is
 /// folded is the caller's state, [isSectionExpanded] in and [onToggleSection]
@@ -61,8 +64,8 @@ import 'album_tree_tile.dart';
 /// `album_sidebar_all_photos` on the "All photos" row,
 /// `album_sidebar_<SmartAlbum.id>` on each smart album's row
 /// (`album_sidebar_recently_added`), and every album row's
-/// own `album_tile_<id>`, `album_expand_<id>`, and `album_menu_<id>` from
-/// [AlbumTreeTile].
+/// own `album_tile_<id>`, `album_expand_<id>`, `album_menu_<id>` and
+/// `album_cover_<id>` from [AlbumTreeTile].
 ///
 /// ```dart
 /// AlbumSidebar(
@@ -108,6 +111,7 @@ class AlbumSidebar extends StatelessWidget {
     this.shrinkWrap = false,
     this.isSectionExpanded = true,
     this.onToggleSection,
+    this.coverBuilder,
     super.key,
   });
 
@@ -186,6 +190,10 @@ class AlbumSidebar extends StatelessWidget {
   /// with no chevron.
   final VoidCallback? onToggleSection;
 
+  /// Builds the cover photo of an album with an [AlbumItem.coverId]. Null
+  /// shows every album's glyph.
+  final Widget Function(BuildContext context, AlbumItem album)? coverBuilder;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -237,6 +245,7 @@ class AlbumSidebar extends StatelessWidget {
           onSelected: onAlbumSelected,
           onToggleExpanded: onToggleExpanded,
           onMenu: album.isSystem ? null : onAlbumMenu,
+          coverBuilder: coverBuilder,
           systemIcon: album.isCollection
               ? QuarkIcons.filter_active
               : album.isSystem

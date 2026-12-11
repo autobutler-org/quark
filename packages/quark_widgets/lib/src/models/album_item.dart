@@ -16,6 +16,7 @@ class AlbumItem {
     this.isSystem = false,
     this.isFavorites = false,
     this.isCollection = false,
+    this.coverId,
     this.children = const [],
   });
 
@@ -41,6 +42,12 @@ class AlbumItem {
   /// Whether this is a rule-based collection, whose rules choose its photos:
   /// it gets its own glyph, keeps its menu, and takes no photos by hand.
   final bool isCollection;
+
+  /// The photo the album shows as its cover, as the caller identifies it,
+  /// or null for none: the widget draws the album's glyph instead. A widget
+  /// given a cover builder asks it for the picture; this is what tells it
+  /// whether to ask, and what changes when the cover does.
+  final String? coverId;
 
   /// Sub-albums, rendered under this one when it is expanded.
   final List<AlbumItem> children;
@@ -79,6 +86,7 @@ class AlbumItem {
           other.isSystem == isSystem &&
           other.isFavorites == isFavorites &&
           other.isCollection == isCollection &&
+          other.coverId == coverId &&
           listEquals(other.children, children);
 
   @override
@@ -90,6 +98,7 @@ class AlbumItem {
     isSystem,
     isFavorites,
     isCollection,
+    coverId,
     Object.hashAll(children),
   );
 }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/models/photo_visibility.dart';
+import 'package:quark/widgets/photos/photo_thumbnail.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Photos page's library navigation: the package's
@@ -147,6 +148,9 @@ class PhotoLibraryNav extends StatelessWidget {
         onAlbumMenu: onAlbumMenu,
         sort: c.albumSort,
         onSortChanged: c.setAlbumSort,
+        // Called only for an album with a cover, which has a URL.
+        coverBuilder: (context, album) =>
+            PhotoThumbnail(url: c.albumCoverUrl(album.id)),
         isSectionExpanded: c.albumsSectionExpanded,
         onToggleSection: c.toggleAlbumsSectionExpanded,
       ),

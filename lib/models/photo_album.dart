@@ -21,6 +21,11 @@ class PhotoAlbum {
   final DateTime createdAt;
   final DateTime updatedAt;
   final int itemCount;
+
+  /// The photo the album shows as its cover (#4194): the one the account
+  /// chose while the album holds it, else the photo added last. Null for an
+  /// album with no photo to show, and for a collection.
+  final ({String deviceSerial, String relPath})? cover;
   final List<PhotoAlbum> children;
 
   const PhotoAlbum({
@@ -34,6 +39,7 @@ class PhotoAlbum {
     required this.createdAt,
     required this.updatedAt,
     required this.itemCount,
+    this.cover,
     this.children = const [],
   });
 
@@ -52,6 +58,10 @@ class PhotoAlbum {
   /// hand: a system album or a collection.
   bool get fillsItself => isSystemAlbum || isCollection;
 
+  /// Whether the account chooses this album's cover and its order (#4194):
+  /// an ordinary album, not Favorites, the inbox or a collection.
+  bool get isArrangeable => !fillsItself;
+
   factory PhotoAlbum.fromJson(Map<String, dynamic> json) {
     return PhotoAlbum(
       id: json['id'] as int,
@@ -68,6 +78,13 @@ class PhotoAlbum {
       createdAt: DateTime.parse(json['createdAt'] as String),
       updatedAt: DateTime.parse(json['updatedAt'] as String),
       itemCount: json['itemCount'] as int? ?? 0,
+      cover: switch (json['cover']) {
+        {'deviceSerial': final String serial, 'relPath': final String path} => (
+          deviceSerial: serial,
+          relPath: path,
+        ),
+        _ => null,
+      },
       children:
           (json['children'] as List<dynamic>?)
               ?.map((c) => PhotoAlbum.fromJson(c as Map<String, dynamic>))

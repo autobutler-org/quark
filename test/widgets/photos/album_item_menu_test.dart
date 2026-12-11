@@ -15,6 +15,7 @@ void main() {
   final add = find.byKey(const ValueKey('album_item_action_add'));
   final unfavorite = find.byKey(const ValueKey('album_item_action_unfavorite'));
   final remove = find.byKey(const ValueKey('album_item_action_remove'));
+  final cover = find.byKey(const ValueKey('album_item_action_cover'));
 
   /// A tile wired the way the photos page wires an album photo.
   Future<void> pumpTile(
@@ -41,6 +42,7 @@ void main() {
                   onLongPress: () => events.add('long'),
                   onMenu: (position) => AlbumItemMenu(
                     onAddToAnotherAlbum: () => events.add('add'),
+                    onMakeCover: systemAlbum ? null : () => events.add('cover'),
                     onRemoveFromFavorites: favorites
                         ? () => events.add('unfavorite')
                         : null,
@@ -107,6 +109,23 @@ void main() {
       expect(add, findsOneWidget);
       expect(unfavorite, findsOneWidget);
       expect(remove, findsNothing);
+      expect(cover, findsNothing);
+    });
+
+    testWidgets('a user album offers Make cover photo (#4194) ($label)', (
+      tester,
+    ) async {
+      final events = <String>[];
+      await pumpTile(tester, size: size, events: events);
+
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Make cover photo'), findsOneWidget);
+
+      await tester.tap(cover);
+      await tester.pumpAndSettle();
+      expect(events, ['cover']);
     });
   }
 }

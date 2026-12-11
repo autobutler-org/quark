@@ -10,7 +10,12 @@ enum PhotoSortField {
   added('added'),
 
   /// Filename, case-insensitive.
-  name('name');
+  name('name'),
+
+  /// An album's own order, the one its photos were dragged into (#4194).
+  /// Only an ordinary album has one, and only while it is showing: the
+  /// library never sorts by it, and its direction is ignored.
+  custom('custom');
 
   const PhotoSortField(this.apiValue);
 

@@ -263,6 +263,14 @@ class DemoPhotosService {
     required String relPath,
   }) => _refuse();
 
+  static Future<PhotoAlbum> setAlbumCover(
+    int albumId, {
+    required String deviceSerial,
+    required String relPath,
+  }) => _refuse();
+
+  static Future<void> reorderAlbum(int albumId, List<int> itemIds) => _refuse();
+
   static Future<Uint8List> loadBytes(String relPath) async {
     final data = await rootBundle.load(relPath);
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
@@ -334,6 +342,8 @@ class DemoPhotosService {
         ).toLowerCase().compareTo(name(b).toLowerCase()),
         PhotoSortField.added => addedTime(a).compareTo(addedTime(b)),
         PhotoSortField.taken => takenTime(a).compareTo(takenTime(b)),
+        // Demo mode saves no order, so an album keeps the one it came in.
+        PhotoSortField.custom => 0,
       };
       return ascending ? cmp : -cmp;
     });

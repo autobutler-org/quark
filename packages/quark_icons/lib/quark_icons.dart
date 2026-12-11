@@ -703,6 +703,13 @@ class QuarkIcons {
   /// as the chat channel's [tag] hash.
   static const IconData photo_tag = Icons.sell_outlined;
 
+  /// An album's own order, the one its photos were dragged into (#4194). The
+  /// grip a dragged thing is held by.
+  static const IconData custom_order = Icons.drag_indicator;
+
+  /// Make a photo its album's cover (#4194). Outlined, a framed landscape.
+  static const IconData album_cover = Icons.wallpaper_outlined;
+
   /// The filters narrowing a list. Three lines of shrinking width.
   static const IconData filter = Icons.filter_list_rounded;
 
