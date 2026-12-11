@@ -9270,7 +9270,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Matches the query against title, artist, album artist, album and genre, best ranked first, and returns only tracks the caller can read. The snippet is tag text with the matched terms in \u003cb\u003e…\u003c/b\u003e; escape it before rendering it as HTML. Answers 501 when the database is PostgreSQL (#2958).",
+                "description": "Matches the query against title, artist, album artist, album and genre, best ranked first, and returns only tracks the caller can read. The snippet is tag text with the matched terms in \u003cb\u003e…\u003c/b\u003e; escape it before rendering it as HTML.",
                 "produces": [
                     "application/json"
                 ],
@@ -9308,12 +9308,6 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/serverutil.Response"
-                        }
-                    },
-                    "501": {
-                        "description": "Not Implemented",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
@@ -14352,12 +14346,6 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
-                    },
-                    "501": {
-                        "description": "the Quark runs on PostgreSQL",
-                        "schema": {
-                            "$ref": "#/definitions/serverutil.Response"
-                        }
                     }
                 }
             }
@@ -14520,12 +14508,6 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }
-                    },
-                    "501": {
-                        "description": "the Quark runs on PostgreSQL",
-                        "schema": {
-                            "$ref": "#/definitions/serverutil.Response"
-                        }
                     }
                 }
             }
@@ -14616,12 +14598,6 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/serverutil.Response"
-                        }
-                    },
-                    "501": {
-                        "description": "the Quark runs on PostgreSQL",
                         "schema": {
                             "$ref": "#/definitions/serverutil.Response"
                         }

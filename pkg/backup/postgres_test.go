@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -23,34 +24,135 @@ func postgresDatabase(t *testing.T) *db.DatabaseSqlc {
 	return database
 }
 
-// expectBackedUpSeparately fails unless err is the refusal the chat and vault
-// backups give on PostgreSQL, where the database's own backups carry them.
-func expectBackedUpSeparately(t *testing.T, what string, err error) {
-	t.Helper()
-	if !errors.Is(err, ErrDatabaseBackedUpSeparately) {
-		t.Errorf("%s = %v, want ErrDatabaseBackedUpSeparately", what, err)
-	}
-}
-
-// The chat and vault backups attach a SQLite file to the live connection. On
-// PostgreSQL the operator's database backups carry those rows, so each says
-// so and writes nothing, and a snapshot is not refused for it: it gets as far
-// as it does on SQLite.
-func TestChatAndVaultBackupOnPostgresAreRefused(t *testing.T) {
+// TestExportAndImportPostgresRoundTrip dumps a PostgreSQL database with
+// pg_dump, mutates the live rows, restores with pg_restore, and verifies the
+// original state is back.
+func TestExportAndImportPostgresRoundTrip(t *testing.T) {
 	database := postgresDatabase(t)
 	ctx := context.Background()
 	dir := t.TempDir()
 
-	_, err := ExportChat(ctx, database.Db, dir)
-	expectBackedUpSeparately(t, "ExportChat", err)
-	_, err = ImportChat(ctx, database.Db, dir)
-	expectBackedUpSeparately(t, "ImportChat", err)
-	_, err = ExportVault(ctx, database.Db, dir)
-	expectBackedUpSeparately(t, "ExportVault", err)
-	_, err = ImportVault(ctx, database.Db, dir)
-	expectBackedUpSeparately(t, "ImportVault", err)
-	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
-		t.Errorf("the refused backups left %v in the target directory (%v)", left, err)
+	if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{
+		Username: "ada", PasswordHash: "h", RecoveryPhraseHash: "r",
+	}); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+
+	dumpPath, err := ExportPostgres(ctx, database.Db, dir)
+	if err != nil {
+		t.Fatalf("ExportPostgres: %v", err)
+	}
+	if info, err := os.Stat(dumpPath); err != nil || info.Size() == 0 {
+		t.Fatalf("expected non-empty dump at %s: %v", dumpPath, err)
+	}
+
+	if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{
+		Username: "ephemeral", PasswordHash: "h", RecoveryPhraseHash: "r",
+	}); err != nil {
+		t.Fatalf("CreateUser ephemeral: %v", err)
+	}
+
+	if err := ImportPostgres(ctx, database.Db, dir); err != nil {
+		t.Fatalf("ImportPostgres: %v", err)
+	}
+
+	if _, err := database.Queries.GetUserByUsername(ctx, "ada"); err != nil {
+		t.Errorf("expected ada after restore: %v", err)
+	}
+	if _, err := database.Queries.GetUserByUsername(ctx, "ephemeral"); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("expected ephemeral gone after restore, got err=%v", err)
+	}
+}
+
+// TestTableBackupsOnPostgresRoundTrip verifies ExportVault/ImportVault,
+// ExportChat/ImportChat, and ExportLibrary/ImportLibrary work on PostgreSQL
+// via pg_dump/pg_restore and enforce emptiness checks before restoring.
+func TestTableBackupsOnPostgresRoundTrip(t *testing.T) {
+	database := postgresDatabase(t)
+	ctx := context.Background()
+
+	user, err := database.Queries.CreateUser(ctx, db.CreateUserParams{
+		Username: "ada", PasswordHash: "h", RecoveryPhraseHash: "r",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+
+	// Vault round-trip.
+	vaultDir := t.TempDir()
+	if _, err := database.Queries.CreateVaultKey(ctx, db.CreateVaultKeyParams{
+		UserID: user.ID, WrappedByPassword: []byte("wp"), SaltPw: []byte("sp"), KdfParams: `{"m":64}`,
+	}); err != nil {
+		t.Fatalf("CreateVaultKey: %v", err)
+	}
+	if _, err := database.Queries.CreateVaultItem(ctx, db.CreateVaultItemParams{
+		UserID: user.ID, Ciphertext: []byte("ct"), Nonce: []byte("nn"), FormatVersion: 1,
+	}); err != nil {
+		t.Fatalf("CreateVaultItem: %v", err)
+	}
+	if _, err := ExportVault(ctx, database.Db, vaultDir); err != nil {
+		t.Fatalf("ExportVault: %v", err)
+	}
+	if _, err := ImportVault(ctx, database.Db, vaultDir); !errors.Is(err, ErrVaultNotEmpty) {
+		t.Errorf("ImportVault into non-empty vault = %v, want ErrVaultNotEmpty", err)
+	}
+	if _, err := database.Db.ExecContext(ctx, `DELETE FROM vault_items; DELETE FROM vault_keys;`); err != nil {
+		t.Fatal(err)
+	}
+	vaultRes, err := ImportVault(ctx, database.Db, vaultDir)
+	if err != nil {
+		t.Fatalf("ImportVault: %v", err)
+	}
+	if vaultRes.Accounts != 1 || vaultRes.Items != 1 {
+		t.Errorf("ImportVault = %+v, want 1 account and 1 item", vaultRes)
+	}
+
+	// Library round-trip.
+	libDir := t.TempDir()
+	if _, err := database.Queries.CreateAlbum(ctx, db.CreateAlbumParams{
+		Name: "Summer", UserID: user.ID,
+	}); err != nil {
+		t.Fatalf("CreateAlbum: %v", err)
+	}
+	if _, err := ExportLibrary(ctx, database.Db, libDir); err != nil {
+		t.Fatalf("ExportLibrary: %v", err)
+	}
+	if _, err := ImportLibrary(ctx, database.Db, libDir); !errors.Is(err, ErrLibraryNotEmpty) {
+		t.Errorf("ImportLibrary into non-empty library = %v, want ErrLibraryNotEmpty", err)
+	}
+	if _, err := database.Db.ExecContext(ctx, `DELETE FROM photo_albums;`); err != nil {
+		t.Fatal(err)
+	}
+	libRes, err := ImportLibrary(ctx, database.Db, libDir)
+	if err != nil {
+		t.Fatalf("ImportLibrary: %v", err)
+	}
+	if libRes.Albums != 1 {
+		t.Errorf("ImportLibrary = %+v, want 1 album", libRes)
+	}
+
+	// Chat round-trip.
+	chatDir := t.TempDir()
+	if _, err := database.Queries.CreateChatChannel(ctx, db.CreateChatChannelParams{
+		Name: "random", CreatedBy: sql.NullInt64{Int64: user.ID, Valid: true},
+	}); err != nil {
+		t.Fatalf("CreateChatChannel: %v", err)
+	}
+	if _, err := ExportChat(ctx, database.Db, chatDir); err != nil {
+		t.Fatalf("ExportChat: %v", err)
+	}
+	if _, err := ImportChat(ctx, database.Db, chatDir); !errors.Is(err, ErrChatNotEmpty) {
+		t.Errorf("ImportChat into non-empty chat = %v, want ErrChatNotEmpty", err)
+	}
+	if _, err := database.Db.ExecContext(ctx, `DELETE FROM chat_channels WHERE is_default = 0;`); err != nil {
+		t.Fatal(err)
+	}
+	chatRes, err := ImportChat(ctx, database.Db, chatDir)
+	if err != nil {
+		t.Fatalf("ImportChat: %v", err)
+	}
+	if chatRes.Channels < 2 {
+		t.Errorf("ImportChat = %+v, want at least 2 channels", chatRes)
 	}
 
 	for backend, d := range map[string]*db.DatabaseSqlc{"PostgreSQL": database, "SQLite": dbtest.NewDB(t)} {
@@ -62,26 +164,10 @@ func TestChatAndVaultBackupOnPostgresAreRefused(t *testing.T) {
 	}
 }
 
-// The library backup is refused on PostgreSQL as the chat's and the vault's
-// are (#4214), and writes nothing.
-func TestLibraryBackupOnPostgresIsRefused(t *testing.T) {
-	database := postgresDatabase(t)
-	ctx := context.Background()
-	dir := t.TempDir()
-
-	_, err := ExportLibrary(ctx, database.Db, dir)
-	expectBackedUpSeparately(t, "ExportLibrary", err)
-	_, err = ImportLibrary(ctx, database.Db, dir)
-	expectBackedUpSeparately(t, "ImportLibrary", err)
-	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
-		t.Errorf("the refused backup left %v in the target directory (%v)", left, err)
-	}
-}
-
-// A snapshot of a PostgreSQL-backed Quark is the files and the manifest: no
-// chat or vault file is written beside them in the run. A source file of the
-// same name inside a device directory is copied as any other.
-func TestSnapshotBackupOnPostgresHoldsFilesOnly(t *testing.T) {
+// TestSnapshotBackupOnPostgresIncludesDatabaseDump verifies a snapshot on a
+// PostgreSQL-backed Quark writes postgres_backup.dump beside the files,
+// records it in the integrity manifest, and does not write SQLite table files.
+func TestSnapshotBackupOnPostgresIncludesDatabaseDump(t *testing.T) {
 	database := postgresDatabase(t)
 	src := makeSource(t, "Drive A", "SERIAL-A", map[string]string{"a.txt": "a", backupChatFilename: "mine"})
 	target := makeTarget(t)
@@ -95,22 +181,23 @@ func TestSnapshotBackupOnPostgresHoldsFilesOnly(t *testing.T) {
 	}
 
 	dir := runHostDir(t, target)
+	if info, err := os.Stat(filepath.Join(dir, backupPostgresFilename)); err != nil || info.Size() == 0 {
+		t.Fatalf("expected non-empty %s in snapshot run: %v", backupPostgresFilename, err)
+	}
 	for _, name := range []string{backupChatFilename, backupVaultFilename, backupLibraryFilename} {
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
-			t.Errorf("the snapshot wrote %s (%v)", name, err)
+			t.Errorf("the snapshot wrote SQLite file %s (%v)", name, err)
 		}
 	}
 	manifest, err := ReadManifest(context.Background(), target, runDir(onlyRun(t, target).Folder))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.Files) != 2 {
-		t.Errorf("the manifest covers %v, want the two source files", manifest.Files)
+	if _, ok := manifest.Files[backupPostgresFilename]; !ok {
+		t.Errorf("the manifest does not cover %s: %v", backupPostgresFilename, manifest.Files)
 	}
-	for _, name := range []string{backupChatFilename, backupVaultFilename, backupLibraryFilename} {
-		if _, ok := manifest.Files[name]; ok {
-			t.Errorf("the manifest lists %s", name)
-		}
+	if len(manifest.Files) != 3 {
+		t.Errorf("the manifest covers %v, want the two source files plus %s", manifest.Files, backupPostgresFilename)
 	}
 	if _, err := os.Stat(filepath.Join(dir, driveDirName(src.Name, src.Serial), backupChatFilename)); err != nil {
 		t.Errorf("the device directory's %s is gone: %v", backupChatFilename, err)

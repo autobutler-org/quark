@@ -198,6 +198,17 @@ type RestoreVaultParams struct {
 // reads the same fields [RestoreVault] does.
 type RestoreChatParams = RestoreVaultParams
 
+// RestorePostgresParams asks for the PostgreSQL dump a snapshot wrote to a
+// drive. It reads the same fields [RestoreVault] does.
+type RestorePostgresParams = RestoreVaultParams
+
+// PostgresImportResult reports what [RestorePostgres] restored.
+type PostgresImportResult struct {
+	// Run is the run [RestorePostgres] read the dump from, a folder under
+	// backups/.
+	Run string `json:"run,omitempty"`
+}
+
 // ChatImportResult reports what [ImportChat] restored.
 type ChatImportResult struct {
 	Channels int `json:"channels"`
@@ -249,9 +260,9 @@ type SnapshotBackupParams struct {
 	// saves nothing.
 	Save     func(job *BackupJob)
 	EventBus *eventbus.Bus
-	// LiveDB is the live database whose chat, vault and library tables are
-	// exported beside the files. Nil, or a PostgreSQL database, skips the
-	// exports.
+	// LiveDB is the live database exported beside the files: chat, vault and
+	// library SQLite files on SQLite, or a custom-format pg_dump on PostgreSQL.
+	// Nil skips the database export.
 	LiveDB      *sql.DB
 	IOSemaphore *iosemutil.Semaphore // throttles file copies to yield to interactive requests
 	// Queries holds the target's run cache, rewritten after a prune and

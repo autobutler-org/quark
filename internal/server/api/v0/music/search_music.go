@@ -11,7 +11,7 @@ import (
 
 // searchMusic godoc
 // @Summary Search the music library
-// @Description Matches the query against title, artist, album artist, album and genre, best ranked first, and returns only tracks the caller can read. The snippet is tag text with the matched terms in <b>…</b>; escape it before rendering it as HTML. Answers 501 when the database is PostgreSQL (#2958).
+// @Description Matches the query against title, artist, album artist, album and genre, best ranked first, and returns only tracks the caller can read. The snippet is tag text with the matched terms in <b>…</b>; escape it before rendering it as HTML.
 // @Tags music
 // @Produce json
 // @Param q query string true "Search text; FTS5 column filters such as artist:nina pass through"
@@ -19,7 +19,6 @@ import (
 // @Success 200 {object} SearchResponse
 // @Failure 400 {object} serverutil.Response "Bad Request"
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Failure 501 {object} serverutil.Response "Not Implemented"
 // @Security BearerAuth
 // @Router /music/search [get]
 func searchMusic(c *gin.Context) *serverutil.Response {

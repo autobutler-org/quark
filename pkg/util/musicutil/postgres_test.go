@@ -3,9 +3,9 @@ package musicutil_test
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -13,9 +13,8 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
 )
 
-// TestMusicOnPostgres runs the scan and every browse query on PostgreSQL,
-// where they are shared sqlc queries, and checks they agree with SQLite.
-// Search is FTS5: it is refused by name until #2958.
+// TestMusicOnPostgres runs the scan, every browse query, and full-text search
+// on PostgreSQL and checks they agree with SQLite.
 func TestMusicOnPostgres(t *testing.T) {
 	database, err := db.ConnectToPostgres(dbtest.PostgresURL(t))
 	if err != nil {
@@ -72,13 +71,54 @@ func TestMusicOnPostgres(t *testing.T) {
 			t.Errorf("%s: PostgreSQL %+v\nSQLite     %+v", name, got, want)
 		}
 	}
+	// Full-text music search runs natively on PostgreSQL (066_music_search)
+	// and matches SQLite across tags, access grants, column filters and
+	// accent folding.
+	seed(t, database.Db, track{path: "shared/cafe/1.flac", title: "Café Song", artist: "Dee", album: "Cafés", genre: "Pop"})
+	shared := memberAccess(t, database, "shared")
+	search := func(query string, member bool) []string {
+		t.Helper()
+		access := admin
+		if member {
+			access = shared
+		}
+		got, err := musicutil.Search(musicutil.SearchParams{Ctx: ctx, DB: database.Db, Access: access, Query: query})
+		if err != nil {
+			t.Fatalf("Search(%q) on PostgreSQL: %v", query, err)
+		}
+		out := []string{}
+		for _, r := range got.Results {
+			out = append(out, r.Track.Title)
+			if !strings.Contains(r.Snippet, "<b>") {
+				t.Errorf("PostgreSQL snippet %q has no highlighted match", r.Snippet)
+			}
+		}
+		return out
+	}
+
+	if got := search("ann", false); len(got) != 3 {
+		t.Errorf("PostgreSQL admin search ann = %v, want the three Ann tracks", got)
+	}
+	if got := search("ann", true); len(got) != 2 {
+		t.Errorf("PostgreSQL member search ann = %v, want only the two shared Ann tracks", got)
+	}
+	if got := search("secret", true); len(got) != 0 {
+		t.Errorf("PostgreSQL member search secret = %v, want nothing from the private folder", got)
+	}
+	if got := search("genre:jazz", false); len(got) != 1 || got[0] != "Gamma" {
+		t.Errorf("PostgreSQL search genre:jazz = %v, want [Gamma]", got)
+	}
+	if got := search("cafe", true); len(got) != 1 || got[0] != "Café Song" {
+		t.Errorf("PostgreSQL search cafe = %v, want the accented track", got)
+	}
+	if got := search(`odd "quote`, false); len(got) != 0 {
+		t.Errorf("PostgreSQL search with a stray quote = %v, want no matches and no error", got)
+	}
+
 	if _, err := musicutil.MovePath(musicutil.MovePathParams{Ctx: ctx, DB: database.Db, Serial: usbSerial, OldPath: "shared", NewPath: "moved"}); err != nil {
 		t.Errorf("MovePath: %v", err)
 	}
-
-	_, err = musicutil.Search(musicutil.SearchParams{Ctx: ctx, DB: database.Db, Access: admin, Query: "ann"})
-	var unsupported *db.UnsupportedError
-	if !errors.As(err, &unsupported) || unsupported.Issue != 2958 {
-		t.Errorf("Search = %v, want a *db.UnsupportedError naming #2958", err)
+	if got := search("cafe", false); len(got) != 1 || got[0] != "Café Song" {
+		t.Errorf("PostgreSQL search cafe after MovePath = %v, want [Café Song]", got)
 	}
 }

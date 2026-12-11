@@ -222,6 +222,24 @@ func TestPostgresMigrationsRunDownAndUpAgain(t *testing.T) {
 	migrate(t, conn, "up")
 }
 
+// TestPostgresSearchIndexesPresent verifies that PostgreSQL migrations install
+// the GIN indexes backing music search (066_music_search) and trigram filename
+// search (067_file_index_trgm).
+func TestPostgresSearchIndexesPresent(t *testing.T) {
+	conn := openPostgres(t)
+	for _, index := range []string{"idx_music_tracks_search_vector", "idx_file_index_search_name_trgm"} {
+		var count int
+		if err := conn.QueryRow(
+			`SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1`, index,
+		).Scan(&count); err != nil {
+			t.Fatalf("inspect index %s: %v", index, err)
+		}
+		if count != 1 {
+			t.Errorf("PostgreSQL index %s missing (count=%d)", index, count)
+		}
+	}
+}
+
 // The functions the migrations define under SQLite's names: the forms the
 // shared queries use, and a refusal for a form they do not implement.
 func TestSQLiteNamedFunctions(t *testing.T) {

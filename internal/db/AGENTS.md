@@ -8,10 +8,9 @@ numbered; [`sql/queries/AGENTS.md`](../../sql/queries/AGENTS.md) covers the quer
 This file sits in `internal/db/` and not beside the migrations because `database.go` embeds the whole
 `migrations/` directory into the binary. Nothing but migrations goes in there.
 
-> **Status.** The server runs on either engine, chosen at startup. Music search and a few other features are
-> SQLite-only for now:
-> [`docs/architecture/data.md`](../../docs/architecture/data.md#what-does-not-work-on-postgresql-yet) lists
-> them.
+> **Status.** The server runs on either engine, chosen at startup. Full-text content search, music search,
+> trigram filename search, and snapshot backups all work on both SQLite and PostgreSQL
+> ([`docs/architecture/data.md`](../../docs/architecture/data.md#the-postgresql-backend)).
 
 ## One schema, written once per engine
 
@@ -40,9 +39,10 @@ The PostgreSQL set is a sibling directory, not `migrations/postgres/`: the embed
   `TestPostgresMigrationsRunDownAndUpAgain` runs the PostgreSQL set down and up again.
 - **Not in the PostgreSQL schema:** `file_content_fts` and its triggers, and `music_tracks_fts` and its
   triggers. Both are FTS5. Content search's counterpart is `file_content.search_vector`, a generated
-  `tsvector` with a GIN index (`041_content_search`), the one column only one schema has; music search has
-  none yet. The `file_content` and `music_tracks` tables themselves are in both schemas, because the
-  generated queries write to them.
+  `tsvector` with a GIN index (`041_content_search`), the one column only one schema has; music search's
+  counterpart is the `music_search` configuration and expression GIN index (`066_music_search`). The
+  `file_content` and `music_tracks` tables themselves are in both schemas, because the generated queries write
+  to them.
 
 sqlc reads an engine's migrations as that engine's schema, so the column types chosen here decide the Go
 types sqlc generates.
@@ -101,12 +101,10 @@ engine behind it can change without touching a caller.
 - **Nothing outside this package branches on the engine.** `db.BackendOf(sqlDB)` reads it from the driver
   the pool was opened with, and `NewQueries` and `InTx` are its callers. Code that finds itself wanting to
   branch on it needs a query both engines accept, or a per-engine query, instead.
-- **The one thing a caller may do is refuse.** A feature built on raw SQL only SQLite accepts starts with
-  `db.RequireSQLite(sqlDB, "<Feature>", <issue>)` and returns its `*db.UnsupportedError`, which `serverutil`
-  answers as `501`. Today that is music search. A feature that needs one raw statement per engine keeps both
-  here instead, as `db.SearchContent` does for content search. The chat, vault and library backups refuse PostgreSQL
-  by design rather than for now: they return `backup.ErrDatabaseBackedUpSeparately`, because the operator's
-  PostgreSQL backups carry those rows, and a snapshot backup leaves all three files out.
+- **A feature that needs one raw statement per engine keeps both here**, as `db.SearchContent`,
+  `db.SearchMusicTracks` and `db.SearchIndexedFiles` do. `db.RequireSQLite` remains available as a guard if a
+  future feature is temporarily SQLite-only. On PostgreSQL, snapshot backups and table exports/imports use
+  `pg_dump` and `pg_restore` (`pkg/backup/postgres_backup.go`).
 - **An error inside `db.InTx` ends the transaction.** On PostgreSQL a failed statement aborts it and every
   later statement is refused, where SQLite carries on. Return the error, a unique violation included
   (`sqlutil.IsUniqueConstraintErr` recognizes both engines'), and never continue past one.

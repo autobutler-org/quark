@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -117,4 +118,18 @@ func queriesFor(backend Backend, conn DBTX) Querier {
 		return &postgresQueries{q: pgdb.New(conn)}
 	}
 	return New(conn)
+}
+
+// marshalStringList encodes a string slice as a JSON array for PostgreSQL
+// queries that expand a list with jsonb_array_elements_text instead of
+// pq.Array. Empty and nil slices both become "[]", which expands to zero rows.
+func marshalStringList(values []string) string {
+	if len(values) == 0 {
+		return "[]"
+	}
+	encoded, err := json.Marshal(values)
+	if err != nil {
+		return "[]"
+	}
+	return string(encoded)
 }

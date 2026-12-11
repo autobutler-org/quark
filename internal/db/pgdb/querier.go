@@ -582,7 +582,11 @@ type Querier interface {
 	// parameter has no form both accept (rule 15 in sql/queries/AGENTS.md). This
 	// is the PostgreSQL form and sql/queries/sqlite/jobs_sqlite.sql the SQLite
 	// one: change both together.
-	ListJobs(ctx context.Context, kinds []string) ([]Job, error)
+	//
+	// Kinds travels as a JSON array in TEXT rather than TEXT[] so sqlc's
+	// database/sql backend does not import github.com/lib/pq for pq.Array;
+	// postgresQueries encodes []string to JSON before calling pgdb.
+	ListJobs(ctx context.Context, kinds string) ([]Job, error)
 	// ListMotionPhotos returns every photo known to hold an embedded video, for
 	// the listing to badge.
 	ListMotionPhotos(ctx context.Context) ([]ListMotionPhotosRow, error)

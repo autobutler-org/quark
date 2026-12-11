@@ -252,10 +252,8 @@ func writeRun(
 		}
 	}
 
-	// Phase 3: the chat, vault and library exports. None needs a password, so
-	// every snapshot of a SQLite-backed Quark carries all three. On
-	// PostgreSQL the database's own backups carry them, and the run is the
-	// files and the manifest.
+	// Phase 3: export the database beside the files — chat, vault and library
+	// SQLite files on SQLite, or a custom-format pg_dump on PostgreSQL.
 	if params.LiveDB != nil {
 		if err := exportTablesTo(ctx, params, target, partial); err != nil {
 			return time.Time{}, err
@@ -357,13 +355,10 @@ func scanTree(ctx context.Context, fsys vfs.VFS, linked func(vfs.FileInfo) bool)
 	return
 }
 
-// exportTablesTo writes the chat, vault and library exports into dir on the
-// target, each bound to this Quark by a MAC beside it (#4010). On PostgreSQL
-// it writes none: the database's own backups carry them.
+// exportTablesTo writes the database backup into dir on the target, bound to
+// this Quark by a MAC beside it (#4010). On SQLite it writes the chat, vault
+// and library exports; on PostgreSQL it writes a custom-format pg_dump.
 func exportTablesTo(ctx context.Context, params SnapshotBackupParams, target vfs.VFS, dir string) error {
-	if db.BackendOf(params.LiveDB) == db.Postgres {
-		return nil
-	}
 	hostPath, err := hostDir(ctx, target, dir)
 	if err != nil {
 		return err
@@ -374,6 +369,12 @@ func exportTablesTo(ctx context.Context, params SnapshotBackupParams, target vfs
 		if key, err = bindingKey(ctx, params.Queries); err != nil {
 			return err
 		}
+	}
+	if db.BackendOf(params.LiveDB) == db.Postgres {
+		if _, err := exportPostgresDump(ctx, params.LiveDB, hostPath, backupPostgresFilename, nil, key); err != nil {
+			return fmt.Errorf("export %s: %w", backupPostgresFilename, err)
+		}
+		return nil
 	}
 	for _, b := range tableBackups {
 		if _, err := b.export(ctx, params.LiveDB, hostPath, key); err != nil {

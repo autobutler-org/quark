@@ -45,11 +45,10 @@ is left as it was. It also refuses a server older than PostgreSQL 14, or one run
 `synchronous_commit` off ([Durability](durability.md#postgresql)). The URL carries a password, so the log names
 the host, database and user and nothing else.
 
-Only the main schema moves. Files stay on disk. The `chat_backup.db`, `vault_items_backup.db` and
-`library_backup.db` a SQLite install's snapshot writes stay SQLite files; on PostgreSQL no such file is written,
-and the chat, the vault, albums and favorites are backed up with the rest of the database by the operator's PostgreSQL backups
-([Backup](backup.md#on-postgresql)). Code above `internal/db` holds a `db.Querier` and does not know which engine
-answers it.
+Only the main schema moves. Files stay on disk. On SQLite, a snapshot writes `chat_backup.db`,
+`vault_items_backup.db` and `library_backup.db`; on PostgreSQL, a snapshot writes a custom-format `pg_dump`
+(`postgres_backup.dump`) beside the files and restores via `pg_restore` (#4606). Code above `internal/db` holds a
+`db.Querier` and does not know which engine answers it.
 
 ### What does not work on PostgreSQL yet
 
@@ -59,15 +58,16 @@ leaves the rest of the server serving.
 
 | Feature                                                          | On PostgreSQL today                                                                                      | Issue |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----- |
-| Music search                                                     | No route yet. `music_tracks` is shared; FTS5 `music_tracks_fts` is SQLite only, like content search      | #2958 |
 | Choosing the backend from the admin settings                     | Environment variables only                                                                               | #2961 |
 | More than one instance on one database                           | Not refused and not safe. See [Running Quark in a Container](../container.md)                            | #2964 |
 | The backend test suites                                          | Run on SQLite whatever `DB_BACKEND` says, except `make test/db/postgres`                                 | #2960 |
 
 What does work that might be expected not to: moving an existing install's data from SQLite with
 `quark move-to-postgres` ([Moving to PostgreSQL](postgres-move.md)), starting a new install on either backend
-from one on either backend with `quark bundle` ([Moving a whole Quark](bundle.md)), the per-account vault itself, a snapshot backup (the files and
-the manifest; the database is the operator's to back up), `/health`'s check that the database answers, and the
+from one on either backend with `quark bundle` ([Moving a whole Quark](bundle.md)), the per-account vault itself,
+music search (`066_music_search`, `unaccent` + GIN `tsvector`), indexed trigram filename search
+(`067_file_index_trgm`, `pg_trgm` GIN), snapshot backups with `pg_dump`/`pg_restore` (`postgres_backup.dump`),
+`/health`'s check that the database answers, and the
 factory reset an admin asks for (`db.ResetDatabase`), which on PostgreSQL drops
 and re-runs the migrations in one transaction and keeps the same tables SQLite's does.
 
@@ -88,10 +88,10 @@ and re-runs the migrations in one transaction and keeps the same tables SQLite's
   (`chatutil.keepingAnOwner`) take a row lock as their transaction's first statement, a no-op `UPDATE`, so the
   second request waits for the first and counts what it left (#3171). A job lane's limit (`ClaimJob`) is still
   open, and is tracked with the rest of the multi-instance work in #2964.
-- **Filename search reads every name.** SQLite answers a query of three or more characters from
-  `file_index_fts`, a trigram index; PostgreSQL has no such index yet and reads `file_index` in order until it
-  has a page, so a rare name costs a scan of the device's rows. Both return the same files in the same order
-  (`exerciseFileIndex` in `internal/db/pgdb/adapter_test.go`). `pg_trgm` is the index to add.
+- **Filename search uses `pg_trgm`.** SQLite answers a query of three or more characters from `file_index_fts`,
+  an FTS5 trigram table; PostgreSQL answers it from `idx_file_index_search_name_trgm`, a `pg_trgm` GIN index
+  (`067_file_index_trgm`). Both return the same files in the same order (`exerciseFileIndex` in
+  `internal/db/pgdb/adapter_test.go`).
 - **Content search ranks by another formula.** Both engines find the same files for the same words
   (`TestContentSearchMatchesOnBothEngines` holds them to it): plain text is one phrase, stemmed the English way
   on both (`porter` on SQLite, the `english` configuration on PostgreSQL), and quotes, `OR`, `AND` and `NOT`
@@ -183,6 +183,8 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `057_photo_backup_devices` | `photo_backup_devices`, `photo_backup_uploads`                        |
 | `063_photo_tags`       | `photo_tags`, `photo_tag_items`                                         |
 | `064_album_auto_add`   | `auto_add`, `auto_add_paused` on `photo_albums`; `auto_added` on `photo_album_items` (#3568) |
+| `066_music_search`     | PostgreSQL only: `music_search` text search configuration (`unaccent`) and GIN `tsvector` index on `music_tracks` (#4606); nothing on SQLite |
+| `067_file_index_trgm`  | PostgreSQL only: `pg_trgm` extension and GIN trigram index on `file_index.search_name` (#4606); nothing on SQLite |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
