@@ -420,6 +420,46 @@ class AlbumService with AuthenticatedService {
     _changes.add(albumId);
   }
 
+  /// Makes the photo at [relPath] on [deviceSerial] the cover of [albumId]
+  /// (#4194), and answers the album with it.
+  ///
+  /// api: PUT /api/v0/albums/{id}/cover
+  static Future<PhotoAlbum> setAlbumCover(
+    int albumId, {
+    required String deviceSerial,
+    required String relPath,
+  }) async {
+    final response = await instance.authenticatedPut(
+      _apiUri('/albums/$albumId/cover'),
+      headers: {'Content-Type': 'application/json'},
+      body: json.encode({'deviceSerial': deviceSerial, 'relPath': relPath}),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'Failed to set the album cover');
+    }
+    AlbumsCache.instance.dropAlbums();
+    _changes.add(albumId);
+    return PhotoAlbum.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Saves [itemIds], album item ids, as the custom order of [albumId]
+  /// (#4194). An item left out keeps its place.
+  ///
+  /// api: PUT /api/v0/albums/{id}/order
+  static Future<void> reorderAlbum(int albumId, List<int> itemIds) async {
+    final response = await instance.authenticatedPut(
+      _apiUri('/albums/$albumId/order'),
+      headers: {'Content-Type': 'application/json'},
+      body: json.encode({'itemIds': itemIds}),
+    );
+    if (response.statusCode != 204) {
+      throw ApiException(response.statusCode, 'Failed to save the order');
+    }
+    AlbumsCache.instance.dropItems(albumId);
+  }
+
   /// Queues an export of [albumIds], each with its sub-albums, or of the
   /// whole library when [library] is true, into a new folder the Quark makes
   /// inside [folder] on the drive [deviceSerial] (empty is the internal

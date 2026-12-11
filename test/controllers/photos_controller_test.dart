@@ -170,6 +170,9 @@ class _FakeQuark {
   };
   Object? albumItemsError;
 
+  /// Whether the Quark refuses to save an album's order (#4194).
+  bool failReorder = false;
+
   /// Whether each album's count is the number of its files, the way the
   /// Quark counts, rather than what [albums] says.
   bool countFiles = false;
@@ -317,6 +320,8 @@ class _FakeQuark {
                 PhotoSortField.taken => (takenOf(a) ?? mtimeOf(a)).compareTo(
                   takenOf(b) ?? mtimeOf(b),
                 ),
+                // The library never sorts by an album's own order.
+                PhotoSortField.custom => 0,
               };
               return sign * cmp;
             });
@@ -477,6 +482,16 @@ class _FakeQuark {
           if (failing.contains(relPath)) throw const ApiException(500);
           albumFiles[albumId]?.remove(relPath);
         },
+    setAlbumCover: (albumId, {required deviceSerial, required relPath}) async {
+      calls.add('cover($albumId, $relPath)');
+      return albums.firstWhere((a) => a.id == albumId);
+    },
+    reorderAlbum: (albumId, itemIds) async {
+      calls.add('order($albumId, $itemIds)');
+      if (failReorder) throw const ApiException(500);
+      final files = albumFiles[albumId]!;
+      albumFiles[albumId] = [for (final id in itemIds) files[id]];
+    },
     listAlbumItems:
         (
           albumId, {
@@ -610,6 +625,153 @@ void main() {
     AppSettings.instance.stackPhotos.value = true;
     AppSettings.instance.unstackedPhotoStacks.value = const {};
     AppSettings.instance.photoStackPicks.value = const {};
+    AppSettings.instance.customOrderAlbums.value = const {};
+  });
+
+  group('album cover and custom order (#4194)', () {
+    List<String> ids(PhotosController c) => [for (final p in c.photos) p.id];
+
+    test('makes a photo the cover and reloads the tree', () async {
+      final quark = _FakeQuark();
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.showAlbum(1);
+      quark.calls.clear();
+
+      await controller.makeCover('sd1:camera/1.jpg');
+
+      expect(quark.calls, ['cover(1, camera/1.jpg)', 'listAlbums']);
+    });
+
+    test('only an ordinary album can be arranged', () async {
+      final quark = _FakeQuark();
+      final controller = quark.controller();
+      await controller.refresh();
+
+      await controller.showAlbum(1);
+      expect(controller.canArrange, isTrue);
+      await controller.showAlbum(3);
+      expect(controller.canArrange, isFalse);
+      await controller.showCustomOrder();
+      expect(controller.customOrder, isFalse);
+    });
+
+    test(
+      'Custom asks for the album in its order, with no month headers',
+      () async {
+        final quark = _FakeQuark()
+          ..albumFiles = {
+            1: ['camera/1.jpg', 'camera/2.jpg'],
+          };
+        final controller = quark.controller();
+        await controller.refresh();
+        await controller.showAlbum(1);
+        expect(controller.photoSections, isNotNull);
+
+        await controller.showCustomOrder();
+
+        expect(controller.customOrder, isTrue);
+        expect(quark.lastAlbumItemsSort, PhotoSortField.custom);
+        expect(controller.photoSections, isNull);
+        expect(controller.showsTimeline, isFalse);
+        // The library's own sort is untouched.
+        expect(controller.sortField, PhotoSortField.added);
+      },
+    );
+
+    test('another sort leaves Custom, and Custom comes back', () async {
+      final quark = _FakeQuark();
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.showAlbum(1);
+      await controller.showCustomOrder();
+
+      // The same field and order the grid already had still leaves Custom.
+      await controller.setSort(PhotoSortField.added, PhotoSortOrder.desc);
+      expect(controller.customOrder, isFalse);
+      expect(quark.lastAlbumItemsSort, PhotoSortField.added);
+
+      await controller.setSort(PhotoSortField.taken, PhotoSortOrder.desc);
+      expect(quark.lastAlbumItemsSort, PhotoSortField.taken);
+
+      await controller.showCustomOrder();
+      expect(quark.lastAlbumItemsSort, PhotoSortField.custom);
+    });
+
+    test('Custom is the album\'s alone', () async {
+      final quark = _FakeQuark()
+        ..albums = [_album(1, 'Trips'), _album(4, 'Beach')]
+        ..albumFiles = {
+          1: ['camera/1.jpg'],
+          4: ['camera/2.jpg'],
+        };
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.showAlbum(1);
+      await controller.showCustomOrder();
+
+      await controller.showAlbum(4);
+      expect(controller.customOrder, isFalse);
+      expect(quark.lastAlbumItemsSort, PhotoSortField.added);
+      await controller.showAlbum(null);
+      expect(controller.customOrder, isFalse);
+      expect(quark.lastPhotosSort, PhotoSortField.added);
+    });
+
+    test('moving a photo shows at once and saves the order', () async {
+      final quark = _FakeQuark()
+        ..albumFiles = {
+          1: ['camera/1.jpg', 'camera/2.jpg', 'camera/3.jpg'],
+        };
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.showAlbum(1);
+      await controller.showCustomOrder();
+      quark.calls.clear();
+
+      await controller.movePhoto('sd1:camera/3.jpg', 'sd1:camera/1.jpg');
+
+      expect(ids(controller), [
+        'sd1:camera/3.jpg',
+        'sd1:camera/1.jpg',
+        'sd1:camera/2.jpg',
+      ]);
+      expect(quark.calls, ['order(1, [2, 0, 1])']);
+    });
+
+    test('a move the Quark refuses goes back', () async {
+      final quark = _FakeQuark()
+        ..albumFiles = {
+          1: ['camera/1.jpg', 'camera/2.jpg'],
+        }
+        ..failReorder = true;
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.showAlbum(1);
+      await controller.showCustomOrder();
+
+      await expectLater(
+        controller.movePhoto('sd1:camera/2.jpg', 'sd1:camera/1.jpg'),
+        throwsA(isA<ApiException>()),
+      );
+
+      expect(ids(controller), ['sd1:camera/1.jpg', 'sd1:camera/2.jpg']);
+    });
+
+    test('outside Custom a move does nothing', () async {
+      final quark = _FakeQuark()
+        ..albumFiles = {
+          1: ['camera/1.jpg', 'camera/2.jpg'],
+        };
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.showAlbum(1);
+      quark.calls.clear();
+
+      await controller.movePhoto('sd1:camera/2.jpg', 'sd1:camera/1.jpg');
+
+      expect(quark.calls, isEmpty);
+    });
   });
 
   group('refresh', () {

@@ -27,6 +27,7 @@ void main() {
     bool withMenu = false,
     IconData? systemIcon,
     List<Offset>? positions,
+    bool withCovers = false,
   }) {
     void record(String e) => events?.add(e);
     return pumpAt(
@@ -40,6 +41,12 @@ void main() {
             selectedAlbumId: selectedAlbumId,
             expandedIds: expandedIds,
             systemIcon: systemIcon,
+            coverBuilder: withCovers
+                ? (context, album) => ColoredBox(
+                    key: ValueKey('picture_${album.id}'),
+                    color: Colors.teal,
+                  )
+                : null,
             onSelected: (a) => record('select:${a.id}'),
             onToggleExpanded: (id) => record('toggle:$id'),
             onMenu: withMenu
@@ -268,5 +275,49 @@ void main() {
       greaterThanOrEqualTo(48),
     );
     await expectTapTargetGuidelines(tester);
+  });
+
+  testBothViewports('shows each album cover in place of its glyph (#4194)', (
+    tester,
+    size,
+  ) async {
+    await pumpTile(
+      tester,
+      size: size,
+      withCovers: true,
+      expandedIds: const {1},
+      album: const AlbumItem(
+        id: 1,
+        name: 'Trips',
+        coverId: 'dev:a.jpg',
+        children: [
+          AlbumItem(id: 2, name: 'Iceland', parentId: 1, coverId: 'dev:b.jpg'),
+          AlbumItem(id: 3, name: 'Japan', parentId: 1),
+        ],
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('picture_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('picture_2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('album_cover_3')), findsNothing);
+    // Japan has no cover yet, so it keeps the album glyph.
+    expect(find.byIcon(QuarkIcons.photo_album_outlined), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('album_cover_1'))),
+      const Size(24, 24),
+    );
+  });
+
+  testWidgets('a system icon wins over a cover', (tester) async {
+    await pumpTile(
+      tester,
+      withCovers: true,
+      systemIcon: QuarkIcons.star,
+      album: const AlbumItem(id: 1, name: 'Favorites', coverId: 'dev:a.jpg'),
+    );
+
+    expect(find.byKey(const ValueKey('album_cover_1')), findsNothing);
+    expect(find.byIcon(QuarkIcons.star), findsOneWidget);
   });
 }

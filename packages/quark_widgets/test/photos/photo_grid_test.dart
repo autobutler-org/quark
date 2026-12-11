@@ -27,6 +27,7 @@ void main() {
     bool withMenu = false,
     List<PhotoGridSection>? sections,
     ScrollController? controller,
+    bool withReorder = false,
   }) {
     void record(String e) => events?.add(e);
     return pumpAt(
@@ -51,6 +52,9 @@ void main() {
             onLongPress: (i) => record('long:$i'),
             onDoubleTap: (i) => record('double:$i'),
             onMenu: withMenu ? (i, _) => record('menu:$i') : null,
+            onReorder: withReorder
+                ? (from, to) => record('reorder:$from>$to')
+                : null,
           ),
         ],
       ),
@@ -757,5 +761,92 @@ void main() {
         }
       });
     }
+  });
+
+  group('reorder (#4194)', () {
+    const tileA = ValueKey('photo_tile_a');
+    const tileC = ValueKey('photo_tile_c');
+
+    testWidgets('a mouse drags a photo onto another at once', (tester) async {
+      final events = <String>[];
+      await pumpGrid(tester, events: events, withReorder: true);
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(tileA)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(24, 0));
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(find.byKey(tileC)));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(events, ['reorder:0>2']);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('a finger holds a photo first, then drags it', (tester) async {
+      final events = <String>[];
+      await pumpGrid(tester, events: events, withReorder: true, withMenu: true);
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(tileC)),
+      );
+      // Past the 300ms hold that picks a photo up, short of a long press.
+      await tester.pump(const Duration(milliseconds: 350));
+      await gesture.moveTo(tester.getCenter(find.byKey(tileA)));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      // The hold picked the photo up: no menu opened and nothing selected.
+      expect(events, ['reorder:2>0']);
+    }, variant: TargetPlatformVariant.mobile());
+
+    testWidgets('a swipe that does not wait moves nothing', (tester) async {
+      final events = <String>[];
+      await pumpGrid(tester, events: events, withReorder: true);
+
+      await tester.dragFrom(
+        tester.getCenter(find.byKey(tileC)),
+        tester.getCenter(find.byKey(tileA)) -
+            tester.getCenter(find.byKey(tileC)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(events.where((e) => e.startsWith('reorder')), isEmpty);
+    }, variant: TargetPlatformVariant.mobile());
+
+    testWidgets('dropping a photo on itself moves nothing', (tester) async {
+      final events = <String>[];
+      await pumpGrid(tester, events: events, withReorder: true);
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(tileA)),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await gesture.moveBy(const Offset(4, 4));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(events.where((e) => e.startsWith('reorder')), isEmpty);
+    });
+
+    testBothViewports('nothing is draggable while selecting', (
+      tester,
+      size,
+    ) async {
+      await pumpGrid(
+        tester,
+        size: size,
+        withReorder: true,
+        selectionMode: true,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(LongPressDraggable<int>), findsNothing);
+      expect(find.byType(Draggable<int>), findsNothing);
+    });
   });
 }

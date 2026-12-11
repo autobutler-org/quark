@@ -34,6 +34,7 @@ void main() {
     SmartAlbum? selectedSmartAlbum,
     bool showsOtherView = false,
     List<String>? events,
+    bool withCovers = false,
   }) {
     void record(String e) => events?.add(e);
     return AlbumSidebar(
@@ -58,6 +59,12 @@ void main() {
       selectedSmartAlbum: selectedSmartAlbum,
       onSmartAlbumSelected: withSmartAlbums
           ? (smart) => record('smart:${smart.id}')
+          : null,
+      coverBuilder: withCovers
+          ? (context, album) => ColoredBox(
+              key: ValueKey('picture_${album.id}'),
+              color: Colors.teal,
+            )
           : null,
     );
   }
@@ -709,5 +716,48 @@ void main() {
       expect(find.byKey(recentlyAdded), findsNothing);
       expect(find.text('Trips'), findsOneWidget);
     });
+  });
+
+  testBothViewports('shows user album covers, not system ones (#4194)', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      bounded(
+        sidebar(
+          withCovers: true,
+          albums: const [
+            AlbumItem(
+              id: 1,
+              name: 'Favorites',
+              isSystem: true,
+              isFavorites: true,
+              coverId: 'dev:f.jpg',
+            ),
+            AlbumItem(
+              id: 2,
+              name: 'Trips',
+              coverId: 'dev:a.jpg',
+              children: [
+                AlbumItem(
+                  id: 3,
+                  name: 'Iceland',
+                  parentId: 2,
+                  coverId: 'dev:b.jpg',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      size: size,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('picture_2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('picture_3')), findsOneWidget);
+    expect(find.byKey(const ValueKey('picture_1')), findsNothing);
+    expect(find.byIcon(QuarkIcons.star), findsOneWidget);
   });
 }

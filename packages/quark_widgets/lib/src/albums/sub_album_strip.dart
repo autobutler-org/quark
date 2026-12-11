@@ -16,8 +16,11 @@ import 'sub_album_strip/sub_album_card.dart';
 /// A sliver so it can share a scroll view with the grid under it: put it in
 /// `QuarkSplitView.slivers` ahead of `PhotoGrid`.
 ///
-/// Key prefixes: `sub_album_strip` on the strip, and `sub_album_<id>` on each
-/// card.
+/// Give it [coverBuilder] and a sub-album with a cover shows it on its card
+/// in place of its glyph (#4194).
+///
+/// Key prefixes: `sub_album_strip` on the strip, `sub_album_<id>` on each
+/// card, and `album_cover_<id>` on a card's cover.
 ///
 /// ```dart
 /// SubAlbumStrip(
@@ -30,6 +33,7 @@ class SubAlbumStrip extends StatelessWidget {
   const SubAlbumStrip({
     required this.albums,
     required this.onSelected,
+    this.coverBuilder,
     super.key,
   });
 
@@ -38,6 +42,10 @@ class SubAlbumStrip extends StatelessWidget {
 
   /// Called with the sub-album whose card was tapped.
   final ValueChanged<AlbumItem> onSelected;
+
+  /// Builds the cover photo of a sub-album with an [AlbumItem.coverId].
+  /// Null shows every card's glyph.
+  final Widget Function(BuildContext context, AlbumItem album)? coverBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -68,7 +76,11 @@ class SubAlbumStrip extends StatelessWidget {
               runSpacing: tokens.spacingSm,
               children: [
                 for (final album in albums)
-                  SubAlbumCard(album: album, onTap: () => onSelected(album)),
+                  SubAlbumCard(
+                    album: album,
+                    onTap: () => onSelected(album),
+                    coverBuilder: coverBuilder,
+                  ),
               ],
             ),
           ],
