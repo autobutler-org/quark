@@ -3,6 +3,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/services/slides_service.dart';
+import 'package:quark/services/takeout_import_service.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/phone_backup_config.dart';
@@ -160,6 +161,11 @@ class FileMenu {
           SaveToPhoneController.isAvailable &&
           PhoneBackupConfig.isBackupFolder(path))
         entry(FileMenuAction.restoreToPhone, 'Restore to this phone'),
+      if (menuActions.contains(FileMenuAction.importGooglePhotos) &&
+          !inArchive &&
+          !item.isDir &&
+          TakeoutImportService.isTakeoutExport(item.name))
+        entry(FileMenuAction.importGooglePhotos, 'Import into Photos'),
       if (menuActions.contains(FileMenuAction.navigateToFolder) &&
           isSearchMode &&
           onNavigateToFolder != null)
