@@ -43,6 +43,10 @@ class MobileBody extends StatelessWidget {
   /// change the photo's location.
   final VoidCallback? onEditLocation;
 
+  /// Opens the date editor (#4174); null leaves the Edit row out, for a
+  /// photo the account can only read.
+  final VoidCallback? onEditDate;
+
   const MobileBody({
     super.key,
     required this.photoArea,
@@ -56,6 +60,7 @@ class MobileBody extends StatelessWidget {
     this.caption,
     this.tags,
     this.onEditLocation,
+    this.onEditDate,
   });
 
   @override
@@ -81,6 +86,7 @@ class MobileBody extends StatelessWidget {
               caption: caption,
               tags: tags,
               onEditLocation: onEditLocation,
+              onEditDate: onEditDate,
               onHandleDrag: _dragBy,
               onHandleDragEnd: _settle,
             ),

@@ -2161,6 +2161,7 @@ final List<GalleryEntry> registry = [
           onExport: () => log('PhotoSelectionBar.onExport'),
           onTag: () => log('PhotoSelectionBar.onTag'),
           onLocation: () => log('PhotoSelectionBar.onLocation'),
+          onAdjustDate: () => log('PhotoSelectionBar.onAdjustDate'),
           onSlideshow: () => log('PhotoSelectionBar.onSlideshow'),
           onCopy: () => log('PhotoSelectionBar.onCopy'),
           onCollage: () => log('PhotoSelectionBar.onCollage'),

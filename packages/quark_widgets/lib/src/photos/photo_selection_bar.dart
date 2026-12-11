@@ -30,6 +30,9 @@ import '../theme/quark_tokens.dart';
 /// Tag… (#3567) opens the caller's tag editor for the selection, and
 /// Location… (#4175) the caller's location editor.
 ///
+/// Adjust date… (#4174) opens the caller's date editor, which shifts, sets
+/// or changes the time zone of the selection's capture dates.
+///
 /// Make a collage and Make an animated GIF (#4190) are passed only while
 /// the selection holds a number of photos each can take.
 ///
@@ -40,6 +43,7 @@ import '../theme/quark_tokens.dart';
 /// `photo_selection_favorite`, `photo_selection_download`,
 /// `photo_selection_save_to_phone`, `photo_selection_export`,
 /// `photo_selection_tag`, `photo_selection_location`,
+/// `photo_selection_adjust_date`,
 /// `photo_selection_share`, `photo_selection_copy`,
 /// `photo_selection_collage`, `photo_selection_animation`,
 /// `photo_selection_archive`, `photo_selection_private`,
@@ -68,6 +72,7 @@ class PhotoSelectionBar extends StatelessWidget {
     this.onExport,
     this.onTag,
     this.onLocation,
+    this.onAdjustDate,
     this.onShare,
     this.onCopy,
     this.onCollage,
@@ -125,6 +130,10 @@ class PhotoSelectionBar extends StatelessWidget {
   /// Opens the location editor for the selection, to set, remove or revert
   /// where the photos were taken (#4175). Null leaves the action out.
   final VoidCallback? onLocation;
+
+  /// Opens the date editor for the selection (#4174). Null leaves the
+  /// action out.
+  final VoidCallback? onAdjustDate;
 
   /// Opens the share sheet for the selection. Null leaves the action out.
   final VoidCallback? onShare;
@@ -234,6 +243,13 @@ class PhotoSelectionBar extends StatelessWidget {
               icon: QuarkIcons.location_on_outlined,
               label: 'Location…',
               onPressed: onLocation,
+            ),
+          if (onAdjustDate case final onAdjustDate?)
+            (
+              key: 'photo_selection_adjust_date',
+              icon: QuarkIcons.calendar_today_outlined,
+              label: 'Adjust date…',
+              onPressed: onAdjustDate,
             ),
           if (onShare case final onShare?)
             (
