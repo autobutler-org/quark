@@ -541,4 +541,94 @@ void main() {
       expect(revokeOf(tester, 'user_2'), isNotNull);
     });
   });
+
+  group('send a copy', () {
+    testWidgets('is left out without onSendCopy', (tester) async {
+      await pumpInSheet(tester, sheet());
+
+      expect(key('share_send_copy'), findsNothing);
+      expect(find.text('Outside this Quark'), findsNothing);
+    });
+
+    testBothViewports('comes first, and reports the button bounds', (
+      tester,
+      size,
+    ) async {
+      final origins = <Rect>[];
+      await pumpInSheet(
+        tester,
+        ShareSheet(
+          grants: grants,
+          principals: principals,
+          canManage: true,
+          onSendCopy: origins.add,
+        ),
+        size: size,
+      );
+
+      expect(find.text('Outside this Quark'), findsOneWidget);
+      expect(key('share_send_copy_help'), findsOneWidget);
+      expect(
+        tester.getTopLeft(key('share_send_copy')).dy,
+        lessThan(tester.getTopLeft(find.text('Who has access')).dy),
+      );
+      await tapKey(tester, 'share_send_copy');
+
+      expect(origins, [tester.getRect(key('share_send_copy'))]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('shows even while access loads or failed to load', (
+      tester,
+    ) async {
+      await pumpInSheet(
+        tester,
+        ShareSheet(
+          grants: const [],
+          principals: principals,
+          isLoading: true,
+          onSendCopy: (_) {},
+        ),
+      );
+      expect(key('share_send_copy'), findsOneWidget);
+
+      await pumpInSheet(
+        tester,
+        ShareSheet(
+          grants: const [],
+          principals: principals,
+          error: 'Only the owner or an admin can change sharing.',
+          onSendCopy: (_) {},
+        ),
+      );
+      expect(key('share_send_copy'), findsOneWidget);
+    });
+
+    testWidgets('ignores taps and shows progress while sending', (
+      tester,
+    ) async {
+      final origins = <Rect>[];
+      await pumpInSheet(
+        tester,
+        ShareSheet(
+          grants: grants,
+          principals: principals,
+          onSendCopy: origins.add,
+          isSendingCopy: true,
+        ),
+      );
+
+      await tester.tap(key('share_send_copy'));
+      await tester.pump();
+
+      expect(origins, isEmpty);
+      expect(
+        find.descendant(
+          of: key('share_send_copy'),
+          matching: find.byType(QuarkLoader),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
 }

@@ -6,6 +6,7 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_jpeg_download.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:share_plus/share_plus.dart';
 
 Future<void> _pumpAndDownload(
   WidgetTester tester,
@@ -208,6 +209,85 @@ void main() {
         () async => (savedAt: null, fileName: 'IMG_0001.jpg', converted: true),
       );
       expect(find.byType(SnackBar), findsNothing);
+    });
+  });
+
+  group('sendFileCopy', () {
+    late List<ShareParams> shared;
+    late List<String> downloads;
+
+    void fake({bool locationKept = false, Object? failure}) {
+      shared = [];
+      downloads = [];
+      downloadCopyToSend = (path, {serial, required fileName}) async {
+        if (failure != null) throw failure;
+        downloads.add('$serial:$path:$fileName');
+        return (savedAt: '/tmp/x/$fileName', locationKept: locationKept);
+      };
+      shareThroughSystem = (params) async {
+        shared.add(params);
+        return const ShareResult('', ShareResultStatus.success);
+      };
+      addTearDown(() {
+        downloadCopyToSend = FilesService.downloadForSending;
+        shareThroughSystem = SharePlus.instance.share;
+      });
+    }
+
+    Future<Object?> send({
+      Rect origin = const Rect.fromLTWH(10, 20, 30, 40),
+      bool confirm = true,
+      List<String>? asked,
+    }) => sendFileCopy(
+      path: 'Photos/a.heic',
+      serial: 'usb1',
+      name: 'a.heic',
+      origin: origin,
+      confirmKeepLocation: () async {
+        asked?.add('asked');
+        return confirm;
+      },
+    );
+
+    test('hands the downloaded file to the share menu at the button', () async {
+      fake();
+      final asked = <String>[];
+
+      expect(await send(asked: asked), isNull);
+
+      expect(downloads, ['usb1:Photos/a.heic:a.heic']);
+      expect(asked, isEmpty);
+      expect(shared.single.files!.single.path, '/tmp/x/a.heic');
+      expect(
+        shared.single.sharePositionOrigin,
+        const Rect.fromLTWH(10, 20, 30, 40),
+      );
+    });
+
+    test('anchors nowhere when the button had no bounds', () async {
+      fake();
+      await send(origin: Rect.zero);
+      expect(shared.single.sharePositionOrigin, isNull);
+    });
+
+    test('a kept location sends only once confirmed', () async {
+      fake(locationKept: true);
+      final asked = <String>[];
+
+      expect(await send(confirm: false, asked: asked), isNull);
+      expect(asked, ['asked']);
+      expect(shared, isEmpty);
+
+      expect(await send(asked: asked), isNull);
+      expect(shared, hasLength(1));
+    });
+
+    test('a failed download comes back and shares nothing', () async {
+      final failure = Exception('download');
+      fake(failure: failure);
+
+      expect(await send(), same(failure));
+      expect(shared, isEmpty);
     });
   });
 }
