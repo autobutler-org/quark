@@ -225,8 +225,9 @@ VALUES (sqlc.arg(name), '', '1970-01-01 00:00:00')
 ### 15. An IN-list over a parameter cannot be shared
 
 `sqlc.slice` exists for SQLite and MySQL only and generates wrong code on PostgreSQL by design
-([sqlc-dev/sqlc#2565](https://github.com/sqlc-dev/sqlc/issues/2565)); PostgreSQL's form,
-`= ANY(sqlc.arg(x)::TEXT[])`, needs arrays, which SQLite does not have. This is the one construct with no
+([sqlc-dev/sqlc#2565](https://github.com/sqlc-dev/sqlc/issues/2565)); PostgreSQL's form uses
+`jsonb_array_elements_text(CAST(CAST(sqlc.arg(x) AS TEXT) AS JSONB))` (encoded from `[]string` by
+`postgresQueries` so `pgdb` does not depend on `github.com/lib/pq`). This is the one construct with no
 shared form, so such a query is a [per-engine query](#per-engine-queries).
 
 ### 16. A SQLite function needs a PostgreSQL function of the same name

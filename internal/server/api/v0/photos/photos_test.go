@@ -1,7 +1,6 @@
 package v0_photos_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -11,10 +10,8 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -22,42 +19,21 @@ import (
 func newPhotosEngine(t *testing.T, reg vfs.Registry) *gin.Engine {
 	t.Helper()
 	deps := deputil.NewDependencies().WithVFSRegistry(reg)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_photos.NewRouter())
-	return engine
+	return testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_photos.NewRouter()),
+	)
 }
 
 func newPhotosEngineWithNS(t *testing.T) (*gin.Engine, *vfs.MemVFS) {
 	t.Helper()
-	reg := vfs.NewRegistry()
-	mem := vfs.NewMemVFS("files")
-	if err := reg.Register(vfs.Namespace{ID: "files", Description: "files"}, mem); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
+	reg, mem := testkit.NewMemRegistry(t)
 	return newPhotosEngine(t, reg), mem
 }
 
 func doPhotosReq(engine *gin.Engine, method, path string, body []byte) *httptest.ResponseRecorder {
-	var b *bytes.Reader
-	if body != nil {
-		b = bytes.NewReader(body)
-	} else {
-		b = bytes.NewReader(nil)
-	}
-	req := httptest.NewRequest(method, path, b)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(engine, method, path, body)
 }
 
 // TestCopyPhoto_VFS_CopiesFile verifies POST /photos/copy duplicates a file
@@ -186,13 +162,11 @@ func TestDevicePhoto_ReadAndCopiedOnItsDevice(t *testing.T) {
 	_ = usb.Write(ctx, "a.jpg", strings.NewReader("usb photo"), vfs.WriteOptions{})
 	_ = usb.Write(ctx, "a.mov", strings.NewReader("live"), vfs.WriteOptions{})
 	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(dbtest.NewDB(t))
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_photos.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_photos.NewRouter()),
+	)
 
 	body, _ := json.Marshal(map[string]string{"relPath": "a.jpg", "serial": serial})
 	w := doPhotosReq(engine, http.MethodPost, "/api/v0/photos/copy", body)

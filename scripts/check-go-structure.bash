@@ -153,6 +153,8 @@ OS_FILE_ALLOWED=(
     "pkg/util/authutil/"
     # The chat, vault and library exports and imports are SQLite files outside the user's files.
     "pkg/backup/table_backup.go"
+    # PostgreSQL pg_dump/pg_restore exports and imports live beside the snapshot files.
+    "pkg/backup/postgres_backup.go"
     # When the last snapshot backup completed is in the database; this imports,
     # then retires, the file an older Quark kept in the data directory.
     "pkg/backup/last_snapshot.go"

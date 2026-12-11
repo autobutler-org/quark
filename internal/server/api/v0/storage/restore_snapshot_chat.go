@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
-	"net/http"
 
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
@@ -37,7 +36,6 @@ import (
 // @Failure 426 {object} serverutil.Response "password is a raw password: the app is too old"
 // @Failure 429 {object} serverutil.Response
 // @Failure 500 {object} serverutil.Response
-// @Failure 501 {object} serverutil.Response "the Quark runs on PostgreSQL"
 // @Security BearerAuth
 // @Router /storage/devices/snapshot-backup/restore-chat [post]
 func restoreSnapshotChat(c *gin.Context) *serverutil.Response {
@@ -82,8 +80,6 @@ func restoreSnapshotChat(c *gin.Context) *serverutil.Response {
 	case errors.Is(err, backup.ErrChatBackupVersion), errors.Is(err, backup.ErrChatRestoreRoleRequired),
 		errors.Is(err, backup.ErrBackupNotFromThisQuark):
 		return serverutil.BadRequest(err)
-	case errors.Is(err, backup.ErrDatabaseBackedUpSeparately):
-		return serverutil.NewResponse().WithStatusCode(http.StatusNotImplemented).WithError(err)
 	case err != nil:
 		return serverutil.InternalServerError(err)
 	}

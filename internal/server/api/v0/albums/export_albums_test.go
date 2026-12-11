@@ -13,14 +13,13 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_albums "github.com/autobutler-org/quark/internal/server/api/v0/albums"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -32,10 +31,7 @@ func TestExportAlbums(t *testing.T) {
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
 	q := database.Queries
-	user, err := q.CreateUser(ctx, db.CreateUserParams{Username: "grandma", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, database, "grandma")
 	if err := q.SetUserAdmin(ctx, db.SetUserAdminParams{Username: user.Username, IsAdmin: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -65,21 +61,14 @@ func TestExportAlbums(t *testing.T) {
 	})})
 	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(database).WithJobQueue(queue).WithEventBus(eventbus.New())
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
 	principal := accessutil.Principal{UserID: user.ID, IsAdmin: true}
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_albums.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
+		testkit.WithRouter(v0_albums.NewRouter()),
+	)
 	serve := func(method, url, body string) *httptest.ResponseRecorder {
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(method, url, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		engine.ServeHTTP(w, req)
-		return w
+		return testkit.DoJSON(engine, method, url, body)
 	}
 
 	for body, want := range map[string]int{

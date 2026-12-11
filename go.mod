@@ -1,6 +1,6 @@
 module github.com/autobutler-org/quark
 
-go 1.27.4
+go 1.27.5
 
 // node_modules holds npm tooling (cspell, fantasticon). One of its transitive
 // packages ships Go source, which would otherwise join this module.
@@ -20,10 +20,8 @@ require (
 	github.com/golang-migrate/migrate/v4 v4.20.1
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/lib/pq v1.12.3
 	github.com/mholt/archiver/v4 v4.0.0-alpha.9
 	github.com/nwaples/rardecode/v2 v2.4.6
-	github.com/richardlehane/mscfb v1.0.10
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
@@ -123,7 +121,6 @@ require (
 	github.com/quic-go/quic-go v0.61.0 // indirect
 	github.com/rcarmo/go-264 v0.0.0-20260918175710-241fd4164612 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	github.com/richardlehane/msoleps v1.0.3 // indirect
 	github.com/safchain/ethtool v0.7.0 // indirect
 	github.com/sorairolake/lzip-go v0.3.5 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect

@@ -17,11 +17,10 @@ import (
 	"testing"
 
 	v0_users "github.com/autobutler-org/quark/internal/server/api/v0/users"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
@@ -42,26 +41,18 @@ type harness struct {
 func newHarness(t *testing.T) harness {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	bus := eventbus.New()
-	events, unsubscribe := bus.Subscribe("test")
-	t.Cleanup(unsubscribe)
+	bus, events := testkit.NewEventBus(t)
 	deps := deputil.NewDependencies().WithEventBus(bus)
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "userID", int64(callerID))
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_users.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithUser(callerID, ""),
+		testkit.WithRouter(v0_users.NewRouter()),
+	)
 	return harness{engine: engine, events: events, dataDir: storageutil.GetDataDir()}
 }
 
 func (h harness) do(req *http.Request) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.Serve(h.engine, req)
 }
 
 func (h harness) upload(t *testing.T, body []byte) *httptest.ResponseRecorder {

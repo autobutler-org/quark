@@ -11,24 +11,17 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/gin-gonic/gin"
 )
 
 // TestGetMetadata_Projection: GET /photos/metadata says a panorama is one,
 // and leaves projection out for a flat photo (#4192).
 func TestGetMetadata_Projection(t *testing.T) {
 	ctx := context.Background()
-	reg := vfs.NewRegistry()
-	mem := vfs.NewMemVFS(vfs.FilesNamespace(""))
-	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, mem); err != nil {
-		t.Fatal(err)
-	}
+	reg, mem := testkit.NewMemRegistry(t)
 	for name, size := range map[string]image.Rectangle{
 		"pano.jpg": image.Rect(0, 0, 120, 20),
 		"flat.jpg": image.Rect(0, 0, 40, 30),
@@ -42,14 +35,11 @@ func TestGetMetadata_Projection(t *testing.T) {
 		}
 	}
 	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(dbtest.NewDB(t))
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_photos.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_photos.NewRouter()),
+	)
 
 	metadata := func(relPath string) v0_photos.PhotoMetadataJSON {
 		t.Helper()

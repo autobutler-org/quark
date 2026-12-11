@@ -2,7 +2,6 @@ package v0_devices_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,49 +11,29 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_devices "github.com/autobutler-org/quark/internal/server/api/v0/devices"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
-	_ "modernc.org/sqlite"
 )
 
-func newDevicesTestDB(t *testing.T) (*sql.DB, db.Querier) {
+func newDevicesEngine(t *testing.T) (*gin.Engine, db.Querier) {
 	t.Helper()
 	database := dbtest.NewDB(t)
-	return database.Db, database.Queries
-}
-
-func newDevicesEngine(t *testing.T, sqlDB *sql.DB, queries db.Querier) *gin.Engine {
-	t.Helper()
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_devices.NewRouter())
-	// routes.go mounts this one behind RequireAdmin.
-	serverutil.RegisterRouterWithGroup(group, v0_devices.NewAdminRouter())
-	return engine
-}
-
-func doDeviceReq(engine *gin.Engine, method, path string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, nil)
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	deps := deputil.NewDependencies().WithDatabase(database)
+	// routes.go mounts NewAdminRouter behind RequireAdmin.
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_devices.NewRouter(), v0_devices.NewAdminRouter()),
+	)
+	return engine, database.Queries
 }
 
 // TestListDevices_Empty verifies GET /devices returns an empty array when no
 // devices have been recorded.
 func TestListDevices_Empty(t *testing.T) {
-	sqlDB, queries := newDevicesTestDB(t)
-	engine := newDevicesEngine(t, sqlDB, queries)
+	engine, _ := newDevicesEngine(t)
 
-	w := doDeviceReq(engine, http.MethodGet, "/api/v0/devices")
+	w := testkit.DoGet(engine, "/api/v0/devices")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /devices returned %d: %s", w.Code, w.Body.String())
 	}
@@ -71,8 +50,7 @@ func TestListDevices_Empty(t *testing.T) {
 // TestListDevices_ReturnsUpsertedDevices verifies that devices upserted into
 // the DB appear in GET /devices.
 func TestListDevices_ReturnsUpsertedDevices(t *testing.T) {
-	sqlDB, queries := newDevicesTestDB(t)
-	engine := newDevicesEngine(t, sqlDB, queries)
+	engine, queries := newDevicesEngine(t)
 	ctx := context.Background()
 
 	_, err := queries.UpsertConnectedDevice(ctx, db.UpsertConnectedDeviceParams{
@@ -83,7 +61,7 @@ func TestListDevices_ReturnsUpsertedDevices(t *testing.T) {
 		t.Fatalf("UpsertConnectedDevice: %v", err)
 	}
 
-	w := doDeviceReq(engine, http.MethodGet, "/api/v0/devices")
+	w := testkit.DoGet(engine, "/api/v0/devices")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /devices returned %d: %s", w.Code, w.Body.String())
 	}
@@ -103,8 +81,7 @@ func TestListDevices_ReturnsUpsertedDevices(t *testing.T) {
 // TestDeleteDevice_RemovesEntry verifies DELETE /devices/:id removes the
 // device so it no longer appears in the listing.
 func TestDeleteDevice_RemovesEntry(t *testing.T) {
-	sqlDB, queries := newDevicesTestDB(t)
-	engine := newDevicesEngine(t, sqlDB, queries)
+	engine, queries := newDevicesEngine(t)
 	ctx := context.Background()
 
 	device, err := queries.UpsertConnectedDevice(ctx, db.UpsertConnectedDeviceParams{
@@ -115,14 +92,13 @@ func TestDeleteDevice_RemovesEntry(t *testing.T) {
 		t.Fatalf("UpsertConnectedDevice: %v", err)
 	}
 
-	w := doDeviceReq(engine, http.MethodDelete,
-		fmt.Sprintf("/api/v0/devices/%d", device.ID))
+	w := testkit.DoRequest(engine, http.MethodDelete, fmt.Sprintf("/api/v0/devices/%d", device.ID), nil, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("DELETE returned %d: %s", w.Code, w.Body.String())
 	}
 
 	// Verify gone from listing.
-	w2 := doDeviceReq(engine, http.MethodGet, "/api/v0/devices")
+	w2 := testkit.DoGet(engine, "/api/v0/devices")
 	var devices []v0_devices.ConnectedDeviceJSON
 	json.Unmarshal(w2.Body.Bytes(), &devices)
 	if len(devices) != 0 {
@@ -133,10 +109,9 @@ func TestDeleteDevice_RemovesEntry(t *testing.T) {
 // TestDeleteDevice_InvalidID verifies DELETE /devices/:id returns 400 for a
 // non-integer ID.
 func TestDeleteDevice_InvalidID(t *testing.T) {
-	sqlDB, queries := newDevicesTestDB(t)
-	engine := newDevicesEngine(t, sqlDB, queries)
+	engine, _ := newDevicesEngine(t)
 
-	w := doDeviceReq(engine, http.MethodDelete, "/api/v0/devices/not-a-number")
+	w := testkit.DoRequest(engine, http.MethodDelete, "/api/v0/devices/not-a-number", nil, "")
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected 400, got %d: %s", w.Code, w.Body.String())
 	}
@@ -145,8 +120,7 @@ func TestDeleteDevice_InvalidID(t *testing.T) {
 // TestListDevices_RequestCountIncrementsOnUpsert verifies that re-upserting
 // the same IP+agent increments the request count.
 func TestListDevices_RequestCountIncrementsOnUpsert(t *testing.T) {
-	sqlDB, queries := newDevicesTestDB(t)
-	engine := newDevicesEngine(t, sqlDB, queries)
+	engine, queries := newDevicesEngine(t)
 	ctx := context.Background()
 
 	params := db.UpsertConnectedDeviceParams{
@@ -157,7 +131,7 @@ func TestListDevices_RequestCountIncrementsOnUpsert(t *testing.T) {
 	queries.UpsertConnectedDevice(ctx, params)
 	queries.UpsertConnectedDevice(ctx, params)
 
-	w := doDeviceReq(engine, http.MethodGet, "/api/v0/devices")
+	w := testkit.DoGet(engine, "/api/v0/devices")
 	var devices []v0_devices.ConnectedDeviceJSON
 	json.Unmarshal(w.Body.Bytes(), &devices)
 	if len(devices) != 1 {
@@ -172,8 +146,7 @@ func TestListDevices_RequestCountIncrementsOnUpsert(t *testing.T) {
 // on the row whose IP address and User-Agent match the request, and on no
 // other: the same browser seen from another address is a different row.
 func TestListDevices_MarksCallersRowCurrent(t *testing.T) {
-	sqlDB, queries := newDevicesTestDB(t)
-	engine := newDevicesEngine(t, sqlDB, queries)
+	engine, queries := newDevicesEngine(t)
 	ctx := context.Background()
 
 	const userAgent = "Mozilla/5.0 (this browser)"

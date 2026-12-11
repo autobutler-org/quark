@@ -10,32 +10,22 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/gin-gonic/gin"
 )
 
 // TestListPhotos_CarriesRotation: each photo carries its saved rotation, the
 // half of the thumbnail version a client cannot get from the mtime (#4217).
 func TestListPhotos_CarriesRotation(t *testing.T) {
-	reg := vfs.NewRegistry()
-	mem := vfs.NewMemVFS("files")
-	if err := reg.Register(vfs.Namespace{ID: "files", Description: "files"}, mem); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
+	reg, mem := testkit.NewMemRegistry(t)
 	database := dbtest.NewDB(t)
 	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_photos.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_photos.NewRouter()),
+	)
 
 	ctx := context.Background()
 	for _, name := range []string{"plain.jpg", "turned.jpg"} {

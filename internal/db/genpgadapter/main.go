@@ -30,6 +30,7 @@ import (
 
 const (
 	srcDir  = "internal/db"
+	pgDir   = "internal/db/pgdb"
 	outFile = "internal/db/querier_postgres.go"
 	usage   = `Usage: go run ./internal/db/genpgadapter
 
@@ -102,7 +103,12 @@ func run() error {
 		return fmt.Errorf("%s has no Querier interface; run `make generate/backend/sqlc`, which generates it first", srcDir)
 	}
 
-	g := generator{fileSet: fileSet, structs: structs}
+	pgStructs, pgMethods, err := parsePackage(fileSet, pgDir)
+	if err != nil {
+		return err
+	}
+
+	g := generator{fileSet: fileSet, structs: structs, pgStructs: pgStructs, pgMethods: pgMethods}
 	methods := querier.Methods.List
 	sort.Slice(methods, func(i, j int) bool { return methods[i].Names[0].Name < methods[j].Names[0].Name })
 	var body bytes.Buffer
@@ -134,8 +140,87 @@ func run() error {
 }
 
 type generator struct {
-	fileSet *token.FileSet
-	structs map[string]*ast.StructType
+	fileSet   *token.FileSet
+	structs   map[string]*ast.StructType
+	pgStructs map[string]*ast.StructType
+	pgMethods map[string]*ast.FuncType
+}
+
+func parsePackage(fileSet *token.FileSet, dir string) (map[string]*ast.StructType, map[string]*ast.FuncType, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("cannot read %s (%w); run `make generate/backend/sqlc`", dir, err)
+	}
+	structs := map[string]*ast.StructType{}
+	methods := map[string]*ast.FuncType{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fileSet, filepath.Join(dir, name), nil, 0)
+		if err != nil {
+			return nil, nil, fmt.Errorf("cannot parse %s/%s: %w", dir, name, err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			spec, ok := n.(*ast.TypeSpec)
+			if !ok {
+				return true
+			}
+			switch t := spec.Type.(type) {
+			case *ast.StructType:
+				structs[spec.Name.Name] = t
+			case *ast.InterfaceType:
+				if spec.Name.Name == "Querier" {
+					for _, m := range t.Methods.List {
+						if ft, ok := m.Type.(*ast.FuncType); ok && len(m.Names) > 0 {
+							methods[m.Names[0].Name] = ft
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+	return structs, methods, nil
+}
+
+// isStringSliceToString reports whether a []string type in db maps to a JSON-encoded string in pgdb.
+func (g *generator) isStringSliceToString(dbType, pgType ast.Expr) bool {
+	return pgType != nil && g.src(dbType) == "[]string" && g.src(pgType) == "string"
+}
+
+func (g *generator) pgFieldType(structName, fieldName string) ast.Expr {
+	st := g.pgStructs[structName]
+	if st == nil {
+		return nil
+	}
+	for _, f := range st.Fields.List {
+		for _, fn := range f.Names {
+			if fn.Name == fieldName {
+				return f.Type
+			}
+		}
+	}
+	return nil
+}
+
+func (g *generator) pgParamTypes(methodName string) []ast.Expr {
+	fn := g.pgMethods[methodName]
+	if fn == nil {
+		return nil
+	}
+	var out []ast.Expr
+	for _, p := range fn.Params.List {
+		count := len(p.Names)
+		if count == 0 {
+			count = 1
+		}
+		for range count {
+			out = append(out, p.Type)
+		}
+	}
+	return out
 }
 
 // local reports the name of a type declared in package db: a bare exported identifier.
@@ -153,11 +238,17 @@ func (g *generator) src(t ast.Expr) string {
 	return b.String()
 }
 
-// nested reports whether a struct has a field whose type is package-local, which rules out a plain conversion.
+// nested reports whether a struct cannot use a plain type conversion: either
+// it embeds a package-local struct, or a []string field maps to a JSON string in pgdb.
 func (g *generator) nested(name string) bool {
 	for _, f := range g.structs[name].Fields.List {
 		if _, ok := local(f.Type); ok {
 			return true
+		}
+		for _, fn := range f.Names {
+			if g.isStringSliceToString(f.Type, g.pgFieldType(name, fn.Name)) {
+				return true
+			}
 		}
 	}
 	return false
@@ -180,6 +271,8 @@ func (g *generator) convert(name, expr string, toDB bool) string {
 			value := expr + "." + fn.Name
 			if inner, ok := local(f.Type); ok {
 				value = g.convert(inner, value, toDB)
+			} else if !toDB && g.isStringSliceToString(f.Type, g.pgFieldType(name, fn.Name)) {
+				value = fmt.Sprintf("marshalStringList(%s)", value)
 			}
 			fmt.Fprintf(&b, "%s: %s, ", fn.Name, value)
 		}
@@ -189,12 +282,21 @@ func (g *generator) convert(name, expr string, toDB bool) string {
 }
 
 func (g *generator) method(w *bytes.Buffer, name string, fn *ast.FuncType) {
+	pgParams := g.pgParamTypes(name)
 	var params, args []string
+	paramIdx := 0
 	for _, p := range fn.Params.List {
 		for _, pn := range p.Names {
 			params = append(params, pn.Name+" "+g.src(p.Type))
+			var pgType ast.Expr
+			if paramIdx < len(pgParams) {
+				pgType = pgParams[paramIdx]
+			}
+			paramIdx++
 			if typeName, ok := local(p.Type); ok {
 				args = append(args, g.convert(typeName, pn.Name, false))
+			} else if g.isStringSliceToString(p.Type, pgType) {
+				args = append(args, fmt.Sprintf("marshalStringList(%s)", pn.Name))
 			} else {
 				args = append(args, pn.Name)
 			}

@@ -22,23 +22,12 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_thumbnails "github.com/autobutler-org/quark/internal/server/api/v0/thumbnails"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
-
-// fakeDetector reports one internal device mounted at a temp directory.
-type fakeDetector struct {
-	mountPoint string
-}
-
-func (f *fakeDetector) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Test Device", MountPoint: f.mountPoint, IsInternal: true}}, nil
-}
 
 // newThumbnailEngine builds the thumbnails router over a temp HOME, so the
 // thumbnail cache and default files directory stay inside the test. With
@@ -49,38 +38,32 @@ func newThumbnailEngine(t *testing.T, withVFS bool) (*gin.Engine, string, *db.Da
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 
-	mountPoint := t.TempDir()
+	store := testkit.NewTempStorage(t)
 	database := dbtest.NewDB(t)
-	svc := storageutil.NewStorageService(&fakeDetector{mountPoint: mountPoint})
-	deps := deputil.NewDependencies().WithDatabase(database).WithStorageService(svc)
+	deps := deputil.NewDependencies().WithDatabase(database).WithStorageService(store.Service)
 
-	dir, err := storageutil.GetFilesDirForDevice(mountPoint)
-	if err != nil {
-		t.Fatalf("GetFilesDirForDevice: %v", err)
-	}
-	var files vfs.VFS = vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))
+	dir := store.FilesPath
+	reg := store.Registry
 	if withVFS {
 		dir = t.TempDir()
-		if files, err = vfs.NewLocalVFS(dir, vfs.FilesNamespace("")); err != nil {
+		local, err := vfs.NewLocalVFS(dir, vfs.FilesNamespace(""))
+		if err != nil {
 			t.Fatalf("NewLocalVFS: %v", err)
 		}
-	}
-	reg := vfs.NewRegistry()
-	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, files); err != nil {
-		t.Fatalf("Register: %v", err)
+		reg = vfs.NewRegistry()
+		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, local); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
 	}
 	deps = deps.WithVFSRegistry(reg)
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		// These tests are about serving, not access, so they act as an admin
-		// (#1904). access_integration_test.go covers a non-admin.
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_thumbnails.NewRouter())
+	// These tests are about serving, not access, so they act as an admin
+	// (#1904). access_integration_test.go covers a non-admin.
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_thumbnails.NewRouter()),
+	)
 	return engine, dir, database
 }
 
@@ -290,14 +273,11 @@ func TestGetThumbnail_DeviceFile(t *testing.T) {
 	}
 	database := dbtest.NewDB(t)
 	deps := deputil.NewDependencies().WithDatabase(database).WithVFSRegistry(reg)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_thumbnails.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_thumbnails.NewRouter()),
+	)
 
 	expectSmallPNG(t, get(engine, "/api/v0/thumbnails/trip/red.png?size=sm&serial="+serial))
 	rows, err := database.Queries.ListNearDuplicates(ctx)

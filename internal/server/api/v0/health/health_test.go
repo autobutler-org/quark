@@ -3,47 +3,33 @@ package v0_health_test
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_health "github.com/autobutler-org/quark/internal/server/api/v0/health"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/healthutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
 
 // newHealthEngine creates a gin engine with the health routes registered.
 // Uses healthutil.Register() which attaches to the default no-op OTel provider —
 // safe for unit tests and avoids real process monitoring.
-func newHealthEngine(t *testing.T, middleware ...gin.HandlerFunc) *gin.Engine {
+func newHealthEngine(t *testing.T, opts ...testkit.EngineOption) *gin.Engine {
 	t.Helper()
 	collector, err := healthutil.Register()
 	if err != nil {
 		t.Fatalf("healthutil.Register() failed: %v", err)
 	}
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(middleware...)
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_health.NewRouter(collector))
-	return engine
-}
-
-func doGet(engine *gin.Engine, path string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodGet, path, nil)
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.NewTestEngine(append(opts, testkit.WithRouter(v0_health.NewRouter(collector)))...)
 }
 
 // TestGetHealth_Returns200 verifies that GET /health returns 200 with a valid JSON body.
 func TestGetHealth_Returns200(t *testing.T) {
 	engine := newHealthEngine(t)
-	w := doGet(engine, "/api/v0/health")
+	w := testkit.DoGet(engine, "/api/v0/health")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -52,7 +38,7 @@ func TestGetHealth_Returns200(t *testing.T) {
 // TestGetHealth_BodyShape verifies the response contains the expected top-level fields.
 func TestGetHealth_BodyShape(t *testing.T) {
 	engine := newHealthEngine(t)
-	w := doGet(engine, "/api/v0/health")
+	w := testkit.DoGet(engine, "/api/v0/health")
 
 	var body map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
@@ -76,7 +62,7 @@ func TestGetHealth_BodyShape(t *testing.T) {
 // never null — important for Flutter client parsing.
 func TestGetHealth_AlertsIsArray(t *testing.T) {
 	engine := newHealthEngine(t)
-	w := doGet(engine, "/api/v0/health")
+	w := testkit.DoGet(engine, "/api/v0/health")
 
 	var body struct {
 		Alerts []any `json:"alerts"`
@@ -92,7 +78,7 @@ func TestGetHealth_AlertsIsArray(t *testing.T) {
 // TestGetHealth_CPUCorePercentsIsArray verifies cpuCorePercents is always a JSON array.
 func TestGetHealth_CPUCorePercentsIsArray(t *testing.T) {
 	engine := newHealthEngine(t)
-	w := doGet(engine, "/api/v0/health")
+	w := testkit.DoGet(engine, "/api/v0/health")
 
 	var body struct {
 		CPUCorePercents []float64 `json:"cpuCorePercents"`
@@ -113,7 +99,7 @@ func TestGetHealth_CPUCorePercentsIsArray(t *testing.T) {
 // TestGetHealth_HostnamePresent verifies that hostname is a non-empty string.
 func TestGetHealth_HostnamePresent(t *testing.T) {
 	engine := newHealthEngine(t)
-	w := doGet(engine, "/api/v0/health")
+	w := testkit.DoGet(engine, "/api/v0/health")
 
 	var body struct {
 		Hostname string `json:"hostname"`
@@ -143,16 +129,13 @@ func TestGetHealth_ReportsTheDatabase(t *testing.T) {
 				database.Db.Close()
 			}
 			deps := deputil.NewDependencies().WithDatabase(database)
-			engine := newHealthEngine(t, func(c *gin.Context) {
-				c = ctxutil.With(c, "deps", deps)
-				c.Next()
-			})
+			engine := newHealthEngine(t, testkit.WithDeps(deps))
 
 			var body struct {
 				Healthy bool     `json:"healthy"`
 				Alerts  []string `json:"alerts"`
 			}
-			if err := json.Unmarshal(doGet(engine, "/api/v0/health").Body.Bytes(), &body); err != nil {
+			if err := json.Unmarshal(testkit.DoGet(engine, "/api/v0/health").Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
 			if got := slices.Contains(body.Alerts, alert); got != tc.closed {

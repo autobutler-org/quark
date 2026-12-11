@@ -2,28 +2,17 @@ package v0_thumbnails_test
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	v0_thumbnails "github.com/autobutler-org/quark/internal/server/api/v0/thumbnails"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
-
-// noDevices reports no external devices, so every serial falls back to the
-// internal files directory.
-type noDevices struct{}
-
-func (noDevices) DetectDevices() ([]storageutil.Device, error) {
-	return nil, nil
-}
 
 // TestGetThumbnail_PathEscapingFilesDir asks for an image that sits next to the
 // files directory rather than inside it. The fallback path must refuse it with
@@ -40,21 +29,18 @@ func TestGetThumbnail_PathEscapingFilesDir(t *testing.T) {
 		}
 	}
 
-	svc := storageutil.NewStorageService(noDevices{})
+	svc := storageutil.NewStorageService(testkit.StaticDetector{})
 	registry := vfs.NewRegistry()
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
 		t.Fatal(err)
 	}
 	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(gin.Recovery())
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_thumbnails.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithMiddleware(gin.Recovery()),
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_thumbnails.NewRouter()),
+	)
 
 	for _, path := range []string{
 		"/api/v0/thumbnails/../secret.jpg",
@@ -63,8 +49,7 @@ func TestGetThumbnail_PathEscapingFilesDir(t *testing.T) {
 		"/api/v0/thumbnails/%2e%2e/secret.jpg",
 	} {
 		t.Run(path, func(t *testing.T) {
-			w := httptest.NewRecorder()
-			engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			w := testkit.DoGet(engine, path)
 			if w.Code != http.StatusNotFound {
 				t.Fatalf("GET %s = %d, want 404: %s", path, w.Code, w.Body.String())
 			}

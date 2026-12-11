@@ -1,72 +1,41 @@
 package v0_favorites_test
 
 import (
-	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_favorites "github.com/autobutler-org/quark/internal/server/api/v0/favorites"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
-	_ "modernc.org/sqlite"
 )
 
-func newFavoritesTestDB(t *testing.T) (*sql.DB, db.Querier) {
+func newFavoritesEngine(t *testing.T) *gin.Engine {
 	t.Helper()
 	database := dbtest.NewDB(t)
-	return database.Db, database.Queries
-}
-
-func newFavoritesEngine(t *testing.T, sqlDB *sql.DB, queries db.Querier) *gin.Engine {
-	t.Helper()
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	founder, err := queries.CreateUser(context.Background(), db.CreateUserParams{Username: "founder", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.Principal{UserID: founder.ID, IsAdmin: true})
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_favorites.NewRouter())
-	return engine
+	founder := testkit.CreateUser(t, database, "founder")
+	deps := deputil.NewDependencies().WithDatabase(database)
+	return testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipal(accessutil.Principal{UserID: founder.ID, IsAdmin: true}),
+		testkit.WithRouter(v0_favorites.NewRouter()),
+	)
 }
 
 func doFavReq(engine *gin.Engine, method, path string, body []byte) *httptest.ResponseRecorder {
-	var r *bytes.Reader
-	if body != nil {
-		r = bytes.NewReader(body)
-	} else {
-		r = bytes.NewReader(nil)
-	}
-	req := httptest.NewRequest(method, path, r)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(engine, method, path, body)
 }
 
 // TestToggleFavorite_MissingRelPath verifies POST /photos/favorite returns 400
 // when relPath is absent.
 func TestToggleFavorite_MissingRelPath(t *testing.T) {
-	sqlDB, queries := newFavoritesTestDB(t)
-	engine := newFavoritesEngine(t, sqlDB, queries)
+	engine := newFavoritesEngine(t)
 
 	body, _ := json.Marshal(map[string]string{"deviceSerial": "DEV-001"})
 	w := doFavReq(engine, http.MethodPost, "/api/v0/photos/favorite", body)
@@ -78,8 +47,7 @@ func TestToggleFavorite_MissingRelPath(t *testing.T) {
 // TestIsFavorite_FalseWhenNotFavorited verifies GET /photos/favorite returns
 // isFavorite=false for a photo that hasn't been toggled.
 func TestIsFavorite_FalseWhenNotFavorited(t *testing.T) {
-	sqlDB, queries := newFavoritesTestDB(t)
-	engine := newFavoritesEngine(t, sqlDB, queries)
+	engine := newFavoritesEngine(t)
 
 	w := doFavReq(engine, http.MethodGet,
 		"/api/v0/photos/favorite?relPath=photos%2Funknown.jpg&serial=DEV-001", nil)
@@ -98,8 +66,7 @@ func TestIsFavorite_FalseWhenNotFavorited(t *testing.T) {
 // TestIsFavorite_TrueAfterToggle verifies GET /photos/favorite returns true
 // after the photo has been toggled.
 func TestIsFavorite_TrueAfterToggle(t *testing.T) {
-	sqlDB, queries := newFavoritesTestDB(t)
-	engine := newFavoritesEngine(t, sqlDB, queries)
+	engine := newFavoritesEngine(t)
 
 	// Add via toggle.
 	body, _ := json.Marshal(map[string]string{
@@ -125,8 +92,7 @@ func TestIsFavorite_TrueAfterToggle(t *testing.T) {
 // TestIsFavorite_MissingRelPath verifies GET /photos/favorite returns 400
 // when relPath query param is absent.
 func TestIsFavorite_MissingRelPath(t *testing.T) {
-	sqlDB, queries := newFavoritesTestDB(t)
-	engine := newFavoritesEngine(t, sqlDB, queries)
+	engine := newFavoritesEngine(t)
 
 	w := doFavReq(engine, http.MethodGet, "/api/v0/photos/favorite", nil)
 	if w.Code != http.StatusBadRequest {
@@ -137,8 +103,7 @@ func TestIsFavorite_MissingRelPath(t *testing.T) {
 // TestListFavorites_Empty verifies GET /photos/favorites returns an empty
 // slice when no photos are favorited.
 func TestListFavorites_Empty(t *testing.T) {
-	sqlDB, queries := newFavoritesTestDB(t)
-	engine := newFavoritesEngine(t, sqlDB, queries)
+	engine := newFavoritesEngine(t)
 
 	w := doFavReq(engine, http.MethodGet, "/api/v0/photos/favorites", nil)
 	if w.Code != http.StatusOK {
@@ -154,8 +119,7 @@ func TestListFavorites_Empty(t *testing.T) {
 // TestListFavorites_IncludesAddedPhoto verifies GET /photos/favorites returns
 // photos that have been toggled as favorites.
 func TestListFavorites_IncludesAddedPhoto(t *testing.T) {
-	sqlDB, queries := newFavoritesTestDB(t)
-	engine := newFavoritesEngine(t, sqlDB, queries)
+	engine := newFavoritesEngine(t)
 
 	body, _ := json.Marshal(map[string]string{
 		"relPath": "photos/mountain.jpg", "deviceSerial": "DEV-003",
@@ -184,26 +148,20 @@ func TestListFavorites_IncludesAddedPhoto(t *testing.T) {
 // Favorites album. Both are admins, whose access bypass covers files only
 // (#1912).
 func TestFavorites_PerUser(t *testing.T) {
-	sqlDB, q := newFavoritesTestDB(t)
+	database := dbtest.NewDB(t)
+	q := database.Queries
 	ctx := context.Background()
-	ids := map[string]int64{}
-	for _, name := range []string{"ann", "ben"} {
-		user, err := q.CreateUser(ctx, db.CreateUserParams{Username: name, PasswordHash: "h", RecoveryPhraseHash: "r"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids[name] = user.ID
+	ids := map[string]int64{
+		"ann": testkit.CreateUser(t, database, "ann").ID,
+		"ben": testkit.CreateUser(t, database, "ben").ID,
 	}
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: q})
+	deps := deputil.NewDependencies().WithDatabase(database)
 	principal := accessutil.Principal{}
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_favorites.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
+		testkit.WithRouter(v0_favorites.NewRouter()),
+	)
 
 	as := func(name string) { principal = accessutil.Principal{UserID: ids[name], IsAdmin: true} }
 	toggle := func() {

@@ -1,0 +1,4 @@
+-- Nothing to do on SQLite. Filename search here is file_index_fts, which
+-- 046_file_index created. This migration is PostgreSQL's 067, which adds a
+-- pg_trgm GIN index on file_index.search_name (#4606); the number is taken on
+-- both engines so a number means the same change on both.

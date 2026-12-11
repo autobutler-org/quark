@@ -8,20 +8,15 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/gin-gonic/gin"
 )
 
 // TestGetAuthStatus_ReportsCaller checks that GET /auth/status tells an
@@ -32,23 +27,16 @@ import (
 // no word count (#3183).
 func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
+	testkit.ResetSettings(t)
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
-	founder, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret})
-	if err != nil {
-		t.Fatalf("authutil.Setup: %v", err)
-	}
+	founderRow, founder := testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	createRecoverableUser(t, database.Queries, "bob", "apple-bread-cloud-delta-eagle-flame")
 	bob, err := authutil.Login(ctx, database.Queries, authutil.LoginParams{Username: "bob", AuthKey: dbtest.AuthKey("original-password")})
 	if err != nil {
 		t.Fatalf("login bob: %v", err)
 	}
 
-	founderRow, err := database.Queries.GetUserByUsername(ctx, "admin")
-	if err != nil {
-		t.Fatal(err)
-	}
 	bobRow, err := database.Queries.GetUserByUsername(ctx, "bob")
 	if err != nil {
 		t.Fatal(err)
@@ -65,13 +53,10 @@ func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 	bobAvatar := float64(saved.UpdatedAt.UnixMilli())
 
 	deps := deputil.NewDependencies().WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_auth.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_auth.NewRouter()),
+	)
 
 	status := func(t *testing.T, prepare func(*http.Request)) map[string]any {
 		t.Helper()

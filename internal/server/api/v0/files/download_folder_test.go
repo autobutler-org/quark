@@ -12,9 +12,8 @@ import (
 	"testing"
 
 	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
@@ -110,15 +109,15 @@ func TestDownloadFolder_MarksAnInterruptedZip(t *testing.T) {
 	}
 
 	var interrupted bool
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-		interrupted, _ = ctxutil.Get[bool](c, "downloadInterrupted")
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_files.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			c.Next()
+			interrupted, _ = ctxutil.Get[bool](c, "downloadInterrupted")
+		}),
+		testkit.WithRouter(v0_files.NewRouter()),
+	)
 	request := func() *http.Request {
 		return httptest.NewRequest(http.MethodGet, "/api/v0/files/download?filePath=big", nil)
 	}

@@ -8,13 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -25,38 +21,21 @@ func newVFSTestEngine(t *testing.T) (*gin.Engine, string) {
 	t.Helper()
 
 	dir := t.TempDir()
-
 	localVFS, err := vfs.NewLocalVFS(dir, "files")
 	if err != nil {
 		t.Fatalf("NewLocalVFS: %v", err)
 	}
-
 	reg := vfs.NewRegistry()
 	if err := reg.Register(vfs.Namespace{ID: "files"}, localVFS); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	if err := os.MkdirAll(filesDir, 0755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	svc := storageutil.NewStorageService(&fakeDetector{mountPoint: mountPoint})
+	store := testkit.NewTempStorage(t)
 	deps := deputil.NewDependencies().
-		WithStorageService(svc).
+		WithStorageService(store.Service).
 		WithEventBus(eventbus.New()).
 		WithVFSRegistry(reg)
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_files.NewRouter())
-	return engine, dir
+	return newEngineForDeps(deps), dir
 }
 
 // TestDownload_RangeRequest verifies that the VFS download path honours HTTP

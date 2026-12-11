@@ -9,10 +9,8 @@ import (
 	"testing"
 
 	v0_books "github.com/autobutler-org/quark/internal/server/api/v0/books"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -22,46 +20,18 @@ import (
 // It points HOME at a temp dir so GetFilesDir() resolves to a controlled location.
 func newBooksEngine(t *testing.T) (*gin.Engine, string) {
 	t.Helper()
-
-	// Redirect the data directory to a temp location. The layout under HOME is
-	// platform-specific, so ask storageutil for the path rather than hardcoding
-	// it — GetFilesDir also creates the directory.
-	t.Setenv("HOME", t.TempDir())
-	filesDir, err := storageutil.GetFilesDir()
-	if err != nil {
-		t.Fatalf("failed to resolve files dir: %v", err)
-	}
-
-	deps := deputil.NewDependencies().WithVFSRegistry(internalRegistry(t))
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_books.NewRouter())
-	return engine, filesDir
-}
-
-// internalRegistry holds the internal drive's files namespace, the one the
-// books walk reads, over the files directory under HOME.
-func internalRegistry(t *testing.T) vfs.Registry {
-	t.Helper()
-	svc := storageutil.NewStorageService(systemDevice{})
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
-		t.Fatal(err)
-	}
-	return registry
+	store := testkit.NewSystemStorage(t)
+	deps := deputil.NewDependencies().WithVFSRegistry(store.Registry)
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_books.NewRouter()),
+	)
+	return engine, store.FilesPath
 }
 
 func doGet(engine *gin.Engine, path string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodGet, path, nil)
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoGet(engine, path)
 }
 
 // TestListBooks_WithEpub verifies that an .epub file in the files directory
@@ -112,14 +82,6 @@ type serialUsb struct {
 
 func (u serialUsb) GetSerial() string { return u.serial }
 
-type driveDetector struct {
-	devices []storageutil.Device
-}
-
-func (d driveDetector) DetectDevices() ([]storageutil.Device, error) {
-	return d.devices, nil
-}
-
 // A PDF on a USB drive is a book too, and its entry names that drive. A
 // non-book on the same drive is not (#3712).
 func TestListBooks_SecondNamespace(t *testing.T) {
@@ -134,7 +96,7 @@ func TestListBooks_SecondNamespace(t *testing.T) {
 
 	usbMount := t.TempDir()
 	const serial = "STICK"
-	svc := storageutil.NewStorageService(driveDetector{devices: []storageutil.Device{
+	svc := storageutil.NewStorageService(testkit.StaticDetector{Devices: []storageutil.Device{
 		{Name: "Internal", MountPoint: "/", IsInternal: true},
 		{Name: "USB", MountPoint: usbMount, UsbInfo: serialUsb{serial: serial}},
 	}})
@@ -161,14 +123,11 @@ func TestListBooks_SecondNamespace(t *testing.T) {
 	}
 
 	deps := deputil.NewDependencies().WithVFSRegistry(registry).WithStorageService(svc)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_books.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_books.NewRouter()),
+	)
 
 	w := doGet(engine, "/api/v0/books")
 	if w.Code != http.StatusOK {
@@ -200,15 +159,12 @@ func TestListBooks_SecondNamespace(t *testing.T) {
 
 // A server with no internal files namespace is misconfigured: 500, not a panic.
 func TestListBooks_NoNamespace(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
 	deps := deputil.NewDependencies().WithVFSRegistry(vfs.NewRegistry())
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_books.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_books.NewRouter()),
+	)
 
 	if w := doGet(engine, "/api/v0/books"); w.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", w.Code)

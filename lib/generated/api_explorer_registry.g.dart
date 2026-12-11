@@ -7146,7 +7146,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['music'],
     summary: 'Search the music library',
-    description: 'Matches the query against title, artist, album artist, album and genre, best ranked first, and returns only tracks the caller can read. The snippet is tag text with the matched terms in <b>…</b>; escape it before rendering it as HTML. Answers 501 when the database is PostgreSQL (#2958).',
+    description: 'Matches the query against title, artist, album artist, album and genre, best ranked first, and returns only tracks the caller can read. The snippet is tag text with the matched terms in <b>…</b>; escape it before rendering it as HTML.',
     parameters: [
       ApiParameter(
         name: 'q',
@@ -7176,11 +7176,6 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '500',
         description: 'Internal Server Error',
-        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
-      ),
-      ApiResponse(
-        status: '501',
-        description: 'Not Implemented',
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],
@@ -10975,11 +10970,6 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'Internal Server Error',
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
-      ApiResponse(
-        status: '501',
-        description: 'the Quark runs on PostgreSQL',
-        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
-      ),
     ],
     callers: ['StorageService.restoreSnapshotChat'],
   ),
@@ -11102,11 +11092,6 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'Internal Server Error',
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
-      ApiResponse(
-        status: '501',
-        description: 'the Quark runs on PostgreSQL',
-        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
-      ),
     ],
     callers: ['StorageService.restoreSnapshotLibrary'],
   ),
@@ -11176,11 +11161,6 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '500',
         description: 'Internal Server Error',
-        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
-      ),
-      ApiResponse(
-        status: '501',
-        description: 'the Quark runs on PostgreSQL',
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],

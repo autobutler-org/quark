@@ -1346,7 +1346,7 @@ func (a *postgresQueries) ListIndexedSerials(ctx context.Context) ([]string, err
 }
 
 func (a *postgresQueries) ListJobs(ctx context.Context, kinds []string) ([]Job, error) {
-	rows, err := a.q.ListJobs(ctx, kinds)
+	rows, err := a.q.ListJobs(ctx, marshalStringList(kinds))
 	if err != nil || rows == nil {
 		return nil, err
 	}
@@ -1698,7 +1698,7 @@ func (a *postgresQueries) ListUntaggedAnonymousChatPollAnswers(ctx context.Conte
 }
 
 func (a *postgresQueries) ListUserJobs(ctx context.Context, arg ListUserJobsParams) ([]Job, error) {
-	rows, err := a.q.ListUserJobs(ctx, pgdb.ListUserJobsParams(arg))
+	rows, err := a.q.ListUserJobs(ctx, pgdb.ListUserJobsParams{UserID: arg.UserID, Kinds: marshalStringList(arg.Kinds)})
 	if err != nil || rows == nil {
 		return nil, err
 	}

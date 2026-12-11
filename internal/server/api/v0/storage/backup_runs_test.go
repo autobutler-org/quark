@@ -14,11 +14,10 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_storage "github.com/autobutler-org/quark/internal/server/api/v0/storage"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -65,34 +64,22 @@ func newRunsEngine(t *testing.T, backupDrive vfs.VFS) runsEngine {
 			t.Fatal(err)
 		}
 	}
-	bus := eventbus.New()
-	events, unsubscribe := bus.Subscribe("test")
-	t.Cleanup(unsubscribe)
+	bus, events := testkit.NewEventBus(t)
 	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(database).WithEventBus(bus)
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_storage.NewAdminRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_storage.NewAdminRouter()),
+	)
 	return runsEngine{Engine: engine, database: database, deps: deps, events: events}
 }
 
 func (e runsEngine) list(query string) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v0/storage/devices/snapshot-backup/runs"+query, nil))
-	return w
+	return testkit.DoGet(e.Engine, "/api/v0/storage/devices/snapshot-backup/runs"+query)
 }
 
 func (e runsEngine) delete(serial, run string) *httptest.ResponseRecorder {
-	body, _ := json.Marshal(map[string]string{"deviceSerial": serial, "run": run})
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodDelete, "/api/v0/storage/devices/snapshot-backup/runs", strings.NewReader(string(body)))
-	req.Header.Set("Content-Type", "application/json")
-	e.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(e.Engine, http.MethodDelete, "/api/v0/storage/devices/snapshot-backup/runs",
+		map[string]string{"deviceSerial": serial, "run": run})
 }
 
 // twoRunDrive holds an older and a newer complete run and a partial one.

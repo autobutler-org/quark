@@ -12,16 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
-	"github.com/autobutler-org/quark/internal/server/middleware"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -30,27 +28,24 @@ import (
 // routes.go does, with requests coming from *username.
 func newIndexEngine(t *testing.T, username *string) (*gin.Engine, deputil.Dependencies) {
 	t.Helper()
-	ctx := context.Background()
 	database := dbtest.NewDB(t)
-	for _, name := range []string{"admin", "member"} {
-		if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: name, PasswordHash: "h", RecoveryPhraseHash: "r"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := database.Queries.PromoteToAdmin(ctx, "admin"); err != nil {
+	testkit.CreateUser(t, database, "admin")
+	testkit.CreateUser(t, database, "member")
+	if _, err := database.Queries.PromoteToAdmin(context.Background(), "admin"); err != nil {
 		t.Fatal(err)
 	}
 	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(eventbus.New())
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.Principal{IsAdmin: *username == "admin"})
-		c = ctxutil.With(c, "username", *username)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group.Group("", middleware.RequireAdmin(deps)), v0_photos.NewAdminRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal {
+			return accessutil.Principal{IsAdmin: *username == "admin"}
+		}),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			c = ctxutil.With(c, "username", *username)
+			c.Next()
+		}),
+		testkit.WithAdminRouter(deps, v0_photos.NewAdminRouter()),
+	)
 	return engine, deps
 }
 

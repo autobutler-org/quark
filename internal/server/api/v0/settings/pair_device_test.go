@@ -4,15 +4,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	v0_settings "github.com/autobutler-org/quark/internal/server/api/v0/settings"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/remoteutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/gin-gonic/gin"
 )
@@ -30,7 +29,7 @@ func newPairEngine(t *testing.T, username string) *gin.Engine {
 // username read from each request, so one engine can serve several accounts.
 func newPairEngineWith(t *testing.T, deps deputil.Dependencies, username func(*gin.Context) string) *gin.Engine {
 	t.Helper()
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
+	testkit.ResetSettings(t)
 	if err := settingsutil.SetRemoteAccess(true); err != nil {
 		t.Fatal(err)
 	}
@@ -40,17 +39,16 @@ func newPairEngineWith(t *testing.T, deps deputil.Dependencies, username func(*g
 	t.Cleanup(remoteutil.SetStatusForTesting(remoteutil.StatusResult{Connected: true, RemoteURL: "http://100.64.0.7:80"}))
 	t.Setenv("QUARK_HEADSCALE_URL", "")
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		if name := username(c); name != "" {
-			c = ctxutil.With(c, "username", name)
-		}
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_settings.NewRouter())
-	return engine
+	return testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			if name := username(c); name != "" {
+				c = ctxutil.With(c, "username", name)
+			}
+			c.Next()
+		}),
+		testkit.WithRouter(v0_settings.NewRouter()),
+	)
 }
 
 // fakeProvisioner stands in for cmd/provisioning in pair mode and counts the

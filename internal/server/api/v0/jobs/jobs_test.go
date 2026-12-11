@@ -13,12 +13,10 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_jobs "github.com/autobutler-org/quark/internal/server/api/v0/jobs"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -73,23 +71,16 @@ func newHarness(t *testing.T) harness {
 	}})
 	queue.Register(jobutil.RegisterParams{Kind: otherKind, Handler: jobutil.Handler{Run: handler.run}})
 	deps := deputil.NewDependencies().WithJobQueue(queue)
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_jobs.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_jobs.NewRouter()),
+	)
 	return harness{engine: engine, queue: queue, handler: handler}
 }
 
 func (h harness) do(method, path string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, nil)
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoRequest(h.engine, method, path, nil, "")
 }
 
 func (h harness) enqueue(t *testing.T, name string, params any) jobutil.Job {

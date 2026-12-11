@@ -15,9 +15,8 @@ import (
 	"testing"
 
 	v0_ssh "github.com/autobutler-org/quark/internal/server/api/v0/ssh"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sshutil"
 
 	"github.com/gin-gonic/gin"
@@ -50,22 +49,15 @@ func newSSHHarness(t *testing.T, reason sshutil.Reason) sshHarness {
 		AuthorizedKeysPath: filepath.Join(t.TempDir(), ".ssh", "authorized_keys"),
 	}
 	deps := deputil.NewDependencies().WithSSHSystem(system)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_ssh.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_ssh.NewRouter()),
+	)
 	return sshHarness{engine: engine, calls: calls}
 }
 
 func (h sshHarness) do(method, path, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(h.engine, method, path, body)
 }
 
 type statusBody struct {

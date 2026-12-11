@@ -17,7 +17,7 @@ import (
 	"time"
 
 	v0_version "github.com/autobutler-org/quark/internal/server/api/v0/version"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/updateutil"
 
 	"github.com/gin-gonic/gin"
@@ -25,29 +25,8 @@ import (
 
 func newVersionEngine(t *testing.T) *gin.Engine {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_version.NewRouter())
-	// routes.go mounts this one behind RequireAdmin.
-	serverutil.RegisterRouterWithGroup(group, v0_version.NewAdminRouter())
-	return engine
-}
-
-func doVersionReq(engine *gin.Engine, method, path string, body string) *httptest.ResponseRecorder {
-	var r *strings.Reader
-	if body != "" {
-		r = strings.NewReader(body)
-	} else {
-		r = strings.NewReader("")
-	}
-	req := httptest.NewRequest(method, path, r)
-	if body != "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	// routes.go mounts NewAdminRouter behind RequireAdmin.
+	return testkit.NewTestEngine(testkit.WithRouter(v0_version.NewRouter(), v0_version.NewAdminRouter()))
 }
 
 // TestGetInstalledVersion_ResponseShape verifies the response contains the
@@ -55,7 +34,7 @@ func doVersionReq(engine *gin.Engine, method, path string, body string) *httptes
 func TestGetInstalledVersion_ResponseShape(t *testing.T) {
 	engine := newVersionEngine(t)
 
-	w := doVersionReq(engine, http.MethodGet, "/api/v0/version", "")
+	w := testkit.DoGet(engine, "/api/v0/version")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /version returned %d", w.Code)
 	}
@@ -73,7 +52,7 @@ func TestGetInstalledVersion_ResponseShape(t *testing.T) {
 func TestGetSbom_ResponseShape(t *testing.T) {
 	engine := newVersionEngine(t)
 
-	w := doVersionReq(engine, http.MethodGet, "/api/v0/sbom", "")
+	w := testkit.DoGet(engine, "/api/v0/sbom")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /sbom returned %d", w.Code)
 	}
@@ -91,7 +70,7 @@ func TestGetSbom_ResponseShape(t *testing.T) {
 func TestDoUpdate_MissingVersionReturns400(t *testing.T) {
 	engine := newVersionEngine(t)
 
-	w := doVersionReq(engine, http.MethodPost, "/api/v0/version/update", `{}`)
+	w := testkit.DoJSON(engine, http.MethodPost, "/api/v0/version/update", `{}`)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected 400 for missing version, got %d: %s", w.Code, w.Body.String())
 	}
@@ -102,7 +81,7 @@ func TestDoUpdate_MissingVersionReturns400(t *testing.T) {
 func TestDoUpdate_InvalidBodyReturns400(t *testing.T) {
 	engine := newVersionEngine(t)
 
-	w := doVersionReq(engine, http.MethodPost, "/api/v0/version/update", `{{{not json`)
+	w := testkit.DoJSON(engine, http.MethodPost, "/api/v0/version/update", `{{{not json`)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected 400 for invalid JSON, got %d: %s", w.Code, w.Body.String())
 	}
@@ -162,7 +141,7 @@ func TestDoUpdate_DockerInstallSchedulesOneRestart(t *testing.T) {
 
 	engine := newVersionEngine(t)
 
-	missing := doVersionReq(engine, http.MethodPost, "/api/v0/version/update", `{"version":"v0.0.1"}`)
+	missing := testkit.DoJSON(engine, http.MethodPost, "/api/v0/version/update", `{"version":"v0.0.1"}`)
 	if missing.Code != http.StatusInternalServerError {
 		t.Fatalf("missing release returned %d, want 500: %s", missing.Code, missing.Body.String())
 	}
@@ -170,7 +149,7 @@ func TestDoUpdate_DockerInstallSchedulesOneRestart(t *testing.T) {
 		t.Fatalf("a missing release was counted as a download: %d", archiveDownloads.Load())
 	}
 
-	first := doVersionReq(engine, http.MethodPost, "/api/v0/version/update", `{"version":"`+version+`"}`)
+	first := testkit.DoJSON(engine, http.MethodPost, "/api/v0/version/update", `{"version":"`+version+`"}`)
 	if first.Code != http.StatusOK {
 		t.Fatalf("update returned %d, want 200: %s", first.Code, first.Body.String())
 	}
@@ -186,7 +165,7 @@ func TestDoUpdate_DockerInstallSchedulesOneRestart(t *testing.T) {
 		t.Fatalf("installed binary = %q, want %q", installed, payload)
 	}
 
-	second := doVersionReq(engine, http.MethodPost, "/api/v0/version/update", `{"version":"`+version+`"}`)
+	second := testkit.DoJSON(engine, http.MethodPost, "/api/v0/version/update", `{"version":"`+version+`"}`)
 	if second.Code != http.StatusConflict {
 		t.Fatalf("second update returned %d, want 409: %s", second.Code, second.Body.String())
 	}

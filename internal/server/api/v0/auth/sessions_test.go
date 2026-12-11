@@ -2,7 +2,6 @@ package v0_auth_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,21 +11,11 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
-	_ "modernc.org/sqlite"
 )
-
-// newAuthTestDB opens a database carrying the real migration set.
-func newAuthTestDB(t *testing.T) (*sql.DB, db.Querier) {
-	t.Helper()
-	database := dbtest.NewDB(t)
-	return database.Db, database.Queries
-}
 
 // newSessionsTestEngine creates a gin engine with auth routes and a test user+session.
 // The session Setup created is put on the context as the caller's own, the way
@@ -34,50 +23,20 @@ func newAuthTestDB(t *testing.T) (*sql.DB, db.Querier) {
 // of the created test user.
 func newSessionsTestEngine(t *testing.T) (*gin.Engine, db.Querier, int64) {
 	t.Helper()
-	sqlDB, queries := newAuthTestDB(t)
-
-	// Setup a test user via authutil so password hashing is correct.
-	ctx := context.Background()
-	setup, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
-		Username: "testuser",
-		AuthKey:  dbtest.AuthKey("TestPassword123!"), SaltSecret: dbtest.SaltSecret,
-	})
-	if err != nil {
-		t.Fatalf("authutil.Setup: %v", err)
-	}
-
-	// Fetch the created user to get their ID.
-	user, err := queries.GetUserByUsername(ctx, "testuser")
-	if err != nil {
-		t.Fatalf("GetUserByUsername: %v", err)
-	}
-	userID := user.ID
-	sessionID := authutil.SessionID(setup.SessionToken)
-
-	// Inject deps into gin context.
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{
-		Db:      sqlDB,
-		Queries: queries,
-	})
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "userID", userID)
-		c = ctxutil.With(c, "sessionID", sessionID)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_auth.NewRouter())
-	return engine, queries, userID
+	database := dbtest.NewDB(t)
+	user, setup := testkit.CreateAdmin(t, database, "testuser", "TestPassword123!", nil)
+	deps := deputil.NewDependencies().WithDatabase(database)
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithUser(user.ID, ""),
+		testkit.WithSession(authutil.SessionID(setup.SessionToken), ""),
+		testkit.WithRouter(v0_auth.NewRouter()),
+	)
+	return engine, database.Queries, user.ID
 }
 
 func doAuthRequest(engine *gin.Engine, method, path string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, nil)
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoRequest(engine, method, path, nil, "")
 }
 
 // TestListSessions_ReturnsSessions verifies GET /auth/sessions returns the
@@ -127,24 +86,16 @@ func TestListSessions_ReturnsSessions(t *testing.T) {
 // TestListSessions_EmptyWhenNoActiveSessions verifies GET /auth/sessions
 // returns an empty array (not null) when no non-expired sessions exist.
 func TestListSessions_EmptyWhenNoActiveSessions(t *testing.T) {
-	sqlDB, queries := newAuthTestDB(t)
+	database := dbtest.NewDB(t)
 	// No sessions created — userID 999 will have none.
 	const userID int64 = 999
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{
-		Db:      sqlDB,
-		Queries: queries,
-	})
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "userID", userID)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_auth.NewRouter())
+	deps := deputil.NewDependencies().WithDatabase(database)
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithUser(userID, ""),
+		testkit.WithRouter(v0_auth.NewRouter()),
+	)
 
 	w := doAuthRequest(engine, http.MethodGet, "/api/v0/auth/sessions")
 	if w.Code != http.StatusOK {

@@ -3,7 +3,6 @@ package backup
 import (
 	"context"
 	"crypto/hkdf"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -72,6 +71,13 @@ type tableBackup struct {
 	// before the commit. An error refuses the restore and rolls it back; what
 	// it returns comes back as the restore's report.
 	settle func(ctx context.Context, conn *sql.Conn) (restoreReport, error)
+	// pgClear, when non-empty, clears seeded rows on PostgreSQL before
+	// pg_restore loads table data (for example, the seeded default chat server
+	// or empty system Favorites albums).
+	pgClear string
+	// pgSettle, when set, runs on PostgreSQL after pg_restore and sequence
+	// advancement to collect the restore report.
+	pgSettle func(ctx context.Context, liveDB *sql.DB) (restoreReport, error)
 }
 
 // restoreReport is what a backup's settle reports about a restore.
@@ -101,38 +107,18 @@ func (b tableBackup) schema() string {
 	return strings.TrimSuffix(b.filename, ".db")
 }
 
-// ErrDatabaseBackedUpSeparately is what the chat, vault and library backups
-// answer on a PostgreSQL-backed Quark. There all three are rows in the
-// operator's database, and the operator's PostgreSQL backups (pg_dump, a
-// managed service's snapshots) carry them; a SQLite copy beside the files
-// would be a second, older copy nobody restores from (#2963).
-var ErrDatabaseBackedUpSeparately = errors.New(
-	"on PostgreSQL the chat, the vault, albums and favorites are backed up with the database, by the operator's PostgreSQL backups, not by Quark")
-
-// require turns away a live database the backup cannot attach a file to. The
-// copy is SQLite's ATTACH DATABASE on the live connection. This check stands
-// in for db.RequireSQLite in front of that SQLite-only SQL: on PostgreSQL the
-// refusal is by design, not a feature still to come.
-func (b tableBackup) require(liveDB *sql.DB) error {
-	if db.BackendOf(liveDB) == db.Postgres {
-		return fmt.Errorf("%s: %w", b.feature, ErrDatabaseBackedUpSeparately)
-	}
-	return nil
-}
-
 // export writes the backup of liveDB into targetDir and returns its path.
 //
-// The file is built under a temp name of its own and renamed into place, so a
-// failed export leaves the previous backup whole and two exports never share a
-// temp (#3084).
+// On SQLite it builds a standalone SQLite file under a temp name and renames
+// it into place. On PostgreSQL it runs pg_dump in custom format for b's tables.
 //
 // A key binds the file to this Quark: its MAC goes beside it, under
 // [bindingSuffix], and [tableBackup.checkBinding] reads it back (#4010).
 // With no key the file is unbound, which no restore from a drive takes, and
 // any binding an earlier export left is removed.
 func (b tableBackup) export(ctx context.Context, liveDB *sql.DB, targetDir string, key []byte) (string, error) {
-	if err := b.require(liveDB); err != nil {
-		return "", err
+	if db.BackendOf(liveDB) == db.Postgres {
+		return exportPostgresDump(ctx, liveDB, targetDir, b.pgFilename(), b.tables, key)
 	}
 	dbPath := filepath.Join(targetDir, b.filename)
 	tmpPath := filepath.Join(targetDir, storageutil.WriteTempPrefix+rand.Text()+"-"+b.filename)
@@ -231,8 +217,8 @@ func (b tableBackup) copyTables(ctx context.Context, liveDB *sql.DB, backupPath 
 // up by username on this Quark through temp.restore_users. A step treats an
 // account that is not here as the live schema treats a deleted one.
 func (b tableBackup) restore(ctx context.Context, liveDB *sql.DB, backupDir string) (map[string]int64, []string, restoreReport, error) {
-	if err := b.require(liveDB); err != nil {
-		return nil, nil, restoreReport{}, err
+	if db.BackendOf(liveDB) == db.Postgres {
+		return b.restorePostgres(ctx, liveDB, backupDir)
 	}
 	dbPath, err := filepath.Abs(filepath.Join(backupDir, b.filename))
 	if err != nil {
@@ -405,47 +391,10 @@ func bindingKey(ctx context.Context, queries db.Querier) ([]byte, error) {
 	return hkdf.Key(sha256.New, secret, nil, bindingKeyInfo, sha256.Size)
 }
 
-// fileMAC is the binding MAC of the file at path, read as a stream.
-func (b tableBackup) fileMAC(key []byte, path string) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(b.filename + "\x00"))
-	if _, err := io.Copy(mac, f); err != nil {
-		return nil, err
-	}
-	return mac.Sum(nil), nil
-}
-
 // writeBinding puts the MAC of the file at filePath, under key, in targetDir,
 // through a temp name and a rename. A nil key removes the binding instead.
 func (b tableBackup) writeBinding(key []byte, filePath, targetDir string) error {
-	macPath := filepath.Join(targetDir, b.filename+bindingSuffix)
-	if key == nil {
-		if err := os.Remove(macPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove the old %s binding: %w", b.filename, err)
-		}
-		return nil
-	}
-	sum, err := b.fileMAC(key, filePath)
-	if err != nil {
-		return fmt.Errorf("bind %s: %w", b.filename, err)
-	}
-	tmpPath := filepath.Join(targetDir, storageutil.WriteTempPrefix+rand.Text()+"-"+b.filename+bindingSuffix)
-	defer os.Remove(tmpPath)
-	if err := os.WriteFile(tmpPath, []byte(hex.EncodeToString(sum)), 0o600); err != nil {
-		return fmt.Errorf("bind %s: %w", b.filename, err)
-	}
-	if err := storageutil.SyncFile(tmpPath); err != nil {
-		return fmt.Errorf("flush the %s binding: %w", b.filename, err)
-	}
-	if err := os.Rename(tmpPath, macPath); err != nil {
-		return fmt.Errorf("replace the %s binding: %w", b.filename, err)
-	}
-	return nil
+	return writeFileBinding(key, b.filename, filePath, targetDir)
 }
 
 // ErrBackupNotFromThisQuark reports a chat, vault or library backup file this
@@ -460,32 +409,7 @@ var ErrBackupNotFromThisQuark = errors.New("this Quark did not write this backup
 // any drive, so a record of the drives written to cannot tell a planted file
 // from an old snapshot. A missing file is left to the restore, which names it.
 func (b tableBackup) checkBinding(ctx context.Context, queries db.Querier, backupDir string) error {
-	dbPath := filepath.Join(backupDir, b.filename)
-	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	// Bounded: a MAC is 64 hex characters, and the drive is not trusted.
-	want, err := readBinding(filepath.Join(backupDir, b.filename+bindingSuffix))
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w: %s has no binding, and this Quark binds every snapshot it writes",
-			ErrBackupNotFromThisQuark, b.filename)
-	}
-	if err != nil {
-		return fmt.Errorf("read the %s binding on device: %w", b.filename, err)
-	}
-	key, err := bindingKey(ctx, queries)
-	if err != nil {
-		return err
-	}
-	got, err := b.fileMAC(key, dbPath)
-	if err != nil {
-		return fmt.Errorf("check the %s binding on device: %w", b.filename, err)
-	}
-	if !hmac.Equal(got, want) {
-		return fmt.Errorf("%w: %s was written by another Quark, or changed after the snapshot wrote it",
-			ErrBackupNotFromThisQuark, b.filename)
-	}
-	return nil
+	return checkFileBinding(ctx, queries, backupDir, b.filename)
 }
 
 // fromDrive finds the run a restore of b reads from, on the drive
@@ -517,7 +441,15 @@ func (b tableBackup) fromDrive(params RestoreVaultParams) (Run, string, error) {
 	if err != nil {
 		return Run{}, "", err
 	}
-	if err := b.checkBinding(params.Ctx, params.Queries, dir); err != nil {
+	bindingFile := b.filename
+	if db.BackendOf(params.LiveDB) == db.Postgres {
+		if resolved, _, err := b.resolvePostgresDump(dir); err == nil {
+			bindingFile = resolved
+		} else {
+			bindingFile = b.pgFilename()
+		}
+	}
+	if err := checkFileBinding(params.Ctx, params.Queries, dir, bindingFile); err != nil {
 		return Run{}, "", err
 	}
 	return run, dir, nil

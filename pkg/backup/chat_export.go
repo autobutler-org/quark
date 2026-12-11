@@ -49,15 +49,16 @@ var chatBackup = tableBackup{
 		    OR EXISTS (SELECT 1 FROM main.chat_channels WHERE is_default = 0)`,
 	errOccupied: ErrChatNotEmpty,
 	steps:       chatRestoreSteps,
+	pgClear:     `DELETE FROM chat_servers`,
 }
 
-// ExportChat writes the chat tables of liveDB to chat_backup.db in targetDir
-// and returns its path (#2428). It asks for no password: message bodies,
-// reactions, poll answers and channel keys are ciphertext the Quark cannot open, and the
-// rest is public keys, so the copy is as private as the database it came from.
+// ExportChat writes the chat tables of liveDB to chat_backup.db (SQLite) or
+// chat_backup.dump (PostgreSQL) in targetDir and returns its path (#2428,
+// #4606). It asks for no password: message bodies, reactions, poll answers and
+// channel keys are ciphertext the Quark cannot open, and the rest is public
+// keys, so the copy is as private as the database it came from.
 //
-// A failed export leaves the previous backup whole, and a PostgreSQL-backed
-// Quark gets [ErrDatabaseBackedUpSeparately] and nothing written.
+// A failed export leaves the previous backup whole.
 func ExportChat(ctx context.Context, liveDB *sql.DB, targetDir string) (string, error) {
 	return chatBackup.export(ctx, liveDB, targetDir, nil)
 }
