@@ -188,6 +188,17 @@ func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSer
 	}); err != nil {
 		return err
 	}
+	// A corrected capture date describes the photo, like its rotation, so
+	// the moved one wins in the same way (#4174).
+	if err := q.DeletePhotoOverridesUnder(ctx, db.DeletePhotoOverridesUnderParams{DeviceSerial: newSerial, RelPath: newPath}); err != nil {
+		return err
+	}
+	if err := q.MovePhotoOverrides(ctx, db.MovePhotoOverridesParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
 	// Hashes are dropped rather than carried: the next thumbnail at the new
 	// path computes them again, and a stale row would list a duplicate that
 	// is no longer there (#1666).

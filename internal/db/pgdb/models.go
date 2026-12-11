@@ -400,6 +400,14 @@ type PhotoHash struct {
 	Projection       sql.NullString
 }
 
+type PhotoOverride struct {
+	DeviceSerial       string
+	RelPath            string
+	TakenAt            sql.NullTime
+	TakenOffsetMinutes sql.NullInt64
+	UpdatedAt          time.Time
+}
+
 type PhotoRotation struct {
 	ID               int64
 	DeviceSerial     string

@@ -7709,6 +7709,52 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.copyPhoto'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/date',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Correct, shift or revert the capture date of photos',
+    description: 'Changes when one or more photos (at most 5000) count as taken, without touching their files (#4174). The correction is kept beside the photo and wins wherever a capture date is used: the Taken sort, month headers, albums, the map and exports. action set gives every photo takenAt, the first photo exactly and each later one a second more so they keep their order; shift moves each photo\'s date by shiftSeconds and keeps the gaps between them; zone says the photos were taken in offsetMinutes, keeping the moment and moving the clock time shown; revert drops the correction so the camera\'s date shows again; restore puts back previous from an earlier response, which is Undo. A photo with no date to shift is skipped with reason no_date. The date describes the photo, so everyone who can open it sees the correction, and every photo must be one the caller can write to: one the caller cannot read is a 404 and one it can only read is a 403, and either changes nothing. The changes land together or not at all. Publishes one photo_dates_changed event.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The action, its value and the photos',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_AdjustPhotoDatesRequest.json"],"format":"uri","readOnly":true,"type":"string"},"action":{"enum":["set","shift","zone","revert","restore"],"type":"string"},"offsetMinutes":{"format":"int64","maximum":840,"minimum":-840,"type":"integer"},"photos":{"items":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"type":["array","null"]},"previous":{"items":{"additionalProperties":false,"properties":{"edit":{"additionalProperties":false,"properties":{"offsetMinutes":{"format":"int64","type":"integer"},"takenAt":{"type":"string"}},"required":["takenAt"],"type":"object"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath","edit"],"type":"object"},"type":["array","null"]},"shiftSeconds":{"format":"int64","type":"integer"},"takenAt":{"type":"string"}},"required":["action","photos","takenAt","shiftSeconds","offsetMinutes","previous"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_AdjustPhotoDatesJSON.json"],"format":"uri","readOnly":true,"type":"string"},"changed":{"format":"int64","type":"integer"},"previous":{"items":{"additionalProperties":false,"properties":{"edit":{"additionalProperties":false,"properties":{"offsetMinutes":{"format":"int64","type":"integer"},"takenAt":{"type":"string"}},"required":["takenAt"],"type":"object"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath","edit"],"type":"object"},"type":["array","null"]},"skipped":{"items":{"additionalProperties":false,"properties":{"reason":{"enum":["no_date"],"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath","reason"],"type":"object"},"type":["array","null"]}},"required":["changed","skipped","previous"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PhotoDatesService.adjust'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/photos/duplicates',
     inSwagger: true,
@@ -8795,7 +8841,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get metadata for a single photo',
-    description: 'Returns EXIF, file info, the caller\'s own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.',
+    description: 'Returns EXIF, file info, the caller\'s own favorite state, archive and private marks and album membership, the capture date in use (a correction when one was made, with the camera\'s date beside it) and whether the caller may correct it, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -8815,7 +8861,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoMetadataJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"archived":{"type":"boolean"},"exif":{"additionalProperties":false,"properties":{"aperture":{"format":"double","type":"number"},"dateTaken":{"type":"string"},"focalLength":{"format":"double","type":"number"},"iso":{"format":"int64","type":"integer"},"latitude":{"format":"double","type":"number"},"lens":{"type":"string"},"longitude":{"format":"double","type":"number"},"make":{"type":"string"},"model":{"type":"string"},"place":{"type":"string"},"shutterSpeed":{"type":"string"}},"type":"object"},"fileName":{"type":"string"},"fileSize":{"format":"int64","type":"integer"},"hdr":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"motionVideo":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"reason":{"enum":["missing","damaged","unsupported_format"],"type":"string"},"size":{"format":"int64","type":"integer"},"videoCodec":{"type":"string"}},"required":["size"],"type":"object"},"mtime":{"format":"int64","type":"integer"},"originalPath":{"type":"string"},"private":{"type":"boolean"},"projection":{"additionalProperties":false,"properties":{"coverBottom":{"format":"double","type":"number"},"coverTop":{"format":"double","type":"number"},"kind":{"enum":["panorama","sphere"],"type":"string"}},"required":["kind","coverTop","coverBottom"],"type":"object"},"rotationQuarters":{"format":"int64","type":"integer"},"width":{"format":"int64","type":"integer"}},"required":["fileName","fileSize","mtime","width","height","rotationQuarters","isFavorite","albums","archived","private"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoMetadataJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"archived":{"type":"boolean"},"canEditDate":{"type":"boolean"},"date":{"additionalProperties":false,"properties":{"edited":{"type":"boolean"},"offsetMinutes":{"format":"int64","type":"integer"},"originalOffsetMinutes":{"format":"int64","type":"integer"},"originalTakenAt":{"type":"string"},"takenAt":{"type":"string"}},"required":["takenAt","edited"],"type":"object"},"exif":{"additionalProperties":false,"properties":{"aperture":{"format":"double","type":"number"},"dateTaken":{"type":"string"},"focalLength":{"format":"double","type":"number"},"iso":{"format":"int64","type":"integer"},"latitude":{"format":"double","type":"number"},"lens":{"type":"string"},"longitude":{"format":"double","type":"number"},"make":{"type":"string"},"model":{"type":"string"},"place":{"type":"string"},"shutterSpeed":{"type":"string"}},"type":"object"},"fileName":{"type":"string"},"fileSize":{"format":"int64","type":"integer"},"hdr":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"motionVideo":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"reason":{"enum":["missing","damaged","unsupported_format"],"type":"string"},"size":{"format":"int64","type":"integer"},"videoCodec":{"type":"string"}},"required":["size"],"type":"object"},"mtime":{"format":"int64","type":"integer"},"originalPath":{"type":"string"},"private":{"type":"boolean"},"projection":{"additionalProperties":false,"properties":{"coverBottom":{"format":"double","type":"number"},"coverTop":{"format":"double","type":"number"},"kind":{"enum":["panorama","sphere"],"type":"string"}},"required":["kind","coverTop","coverBottom"],"type":"object"},"rotationQuarters":{"format":"int64","type":"integer"},"width":{"format":"int64","type":"integer"}},"required":["fileName","fileSize","mtime","width","height","rotationQuarters","isFavorite","canEditDate","albums","archived","private"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',

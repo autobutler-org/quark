@@ -2259,3 +2259,43 @@ turned on in Settings (JN-ST-040), with some photos or videos on the phone not b
 - "Waiting on iCloud" is known once a run this session has found the original only in iCloud; until then such an
   item reads "Waiting".
 - Albums are not touched.
+
+---
+
+### JN-PH-072: Fix when a photo was taken
+
+**Preconditions:** Logged in (JN-AUTH-002), Demo mode off, with write access to a folder holding photos: one whose
+camera clock was an hour off, a few from a trip whose camera stayed on home time, and a few scanned prints with no
+date.
+
+**Steps:**
+
+1. Open the photo whose clock was off and open the info panel (JN-PH-013). Under **Date & Time** choose **Edit date
+   and time**, move the time an hour back, and choose **Save**.
+2. Choose **Undo** in the message that follows.
+3. In All photos, select the trip photos (JN-PH-027) and choose **Adjust date…** (under **More** on a phone).
+   Choose **Time zone**, pick where they were taken, and apply.
+4. Select the scanned prints, choose **Adjust date…**, choose **Set one date**, pick a day in summer 1994, and apply.
+5. Open one of the prints, choose **Edit date and time**, then **Revert to original**.
+6. Open a photo in a folder you can only read, and open its info panel.
+
+**Expected result:**
+
+- After step 1 the panel shows the new date and time, on the clock where the photo was taken when its time zone is
+  known ("14:02 · UTC+1"), with "Camera said 15:02" beneath it. The photo moves to its new place under the Taken sort
+  and into the right month.
+- Step 2 puts the date back as it was.
+- After step 3 the trip photos keep the moments they were taken and show the clock of the zone picked; the gaps
+  between them do not change. Open grids reload once, not once per photo.
+- After step 4 the prints sort together in July 1994, in the order they were selected, a second apart. A shift
+  leaves a photo with no date at all alone and says how many it skipped.
+- After step 5 the print shows the date it had before, or the file date with "Estimated from file date" if it never
+  had one.
+- In step 6 the date shows with no **Edit date and time**.
+
+**Notes:**
+
+- The photo file is never changed: the correction is kept beside the photo on the Quark, so everyone who can open
+  the photo sees it, and only someone who can write to its folder can make it.
+- A correction moves and renames with the photo, and goes when the photo is deleted.
+- Writing the corrected date into a downloaded or exported copy is not built yet.

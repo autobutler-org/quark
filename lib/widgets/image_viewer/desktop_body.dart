@@ -42,6 +42,10 @@ class DesktopBody extends StatelessWidget {
   /// with no Quark path, which cannot carry any.
   final Widget? tags;
 
+  /// Opens the date editor (#4174); null leaves the Edit row out, for a
+  /// photo the account can only read.
+  final VoidCallback? onEditDate;
+
   const DesktopBody({
     super.key,
     required this.photoArea,
@@ -55,6 +59,7 @@ class DesktopBody extends StatelessWidget {
     required this.loading,
     required this.onAlbumTap,
     this.tags,
+    this.onEditDate,
   });
 
   @override
@@ -78,6 +83,7 @@ class DesktopBody extends StatelessWidget {
             loading: loading,
             onAlbumTap: onAlbumTap,
             tags: tags,
+            onEditDate: onEditDate,
           ),
         ),
       ],

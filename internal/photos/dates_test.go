@@ -1,0 +1,282 @@
+package photos_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"testing"
+	"time"
+
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
+)
+
+// offsetExifJPEG is photoJPEG with an EXIF segment holding DateTimeOriginal
+// and OffsetTimeOriginal, as a phone writes them.
+func offsetExifJPEG(t *testing.T, seed int, taken, offset string) []byte {
+	t.Helper()
+	// TIFF header; IFD0 holding only the pointer to the Exif IFD; the Exif IFD
+	// holding DateTimeOriginal and OffsetTimeOriginal (both ASCII); then the
+	// two strings.
+	const ifd0, exifIFD = 8, 8 + 18
+	const dateOffset = exifIFD + 2 + 2*12 + 4
+	date := append([]byte(taken), 0)
+	zone := append([]byte(offset), 0)
+	tiff := new(bytes.Buffer)
+	for _, v := range []any{
+		[]byte("II"), uint16(42), uint32(ifd0),
+		uint16(1), uint16(0x8769), uint16(4), uint32(1), uint32(exifIFD), uint32(0),
+		uint16(2),
+		uint16(0x9003), uint16(2), uint32(len(date)), uint32(dateOffset),
+		uint16(0x9011), uint16(2), uint32(len(zone)), uint32(dateOffset + len(date)),
+		uint32(0),
+		date, zone,
+	} {
+		_ = binary.Write(tiff, binary.LittleEndian, v)
+	}
+	payload := append([]byte("Exif\x00\x00"), tiff.Bytes()...)
+	segment := []byte{0xFF, 0xE1, 0, 0}
+	binary.BigEndian.PutUint16(segment[2:], uint16(len(payload)+2))
+	segment = append(segment, payload...)
+	plain := photoJPEG(t, seed)
+	return append(append(append([]byte{}, plain[:2]...), segment...), plain[2:]...)
+}
+
+// dateLibrary is an internal drive holding files, its registry and a
+// database, the way AdjustDates is called.
+func dateLibrary(t *testing.T, files map[string][]byte) (vfs.Registry, vfs.VFS, *db.DatabaseSqlc) {
+	t.Helper()
+	registry := vfs.NewRegistry()
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	for p, content := range files {
+		if err := fsys.Write(context.Background(), p, bytes.NewReader(content), vfs.WriteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
+		t.Fatal(err)
+	}
+	return registry, fsys, dbtest.NewDB(t)
+}
+
+// fileSum is the SHA-256 of a file in fsys.
+func fileSum(t *testing.T, fsys vfs.VFS, p string) [32]byte {
+	t.Helper()
+	f, err := fsys.Open(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		t.Fatal(err)
+	}
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum
+}
+
+// takenDate is the date TakenDates gives a photo on the internal drive.
+func takenDate(t *testing.T, q db.Querier, p string) (time.Time, bool) {
+	t.Helper()
+	taken, err := photos.TakenDates(photos.TakenDatesParams{Ctx: context.Background(), Queries: q})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, ok := taken[photos.DuplicatePhoto{RelPath: p}]
+	return at, ok
+}
+
+// TestAdjustDates_ShiftKeepsGapsAndRevertBringsBackTheCamera: shifting 200
+// photos by an hour moves each by exactly an hour, the Taken sort follows,
+// the files stay byte for byte the same, Undo puts every date back, and
+// Revert to original shows the camera's date again (#4174).
+func TestAdjustDates_ShiftKeepsGapsAndRevertBringsBackTheCamera(t *testing.T) {
+	ctx := context.Background()
+	start := time.Date(2024, 5, 14, 13, 0, 0, 0, time.UTC)
+	files := map[string][]byte{}
+	var refs []photos.PhotoRef
+	for i := range 200 {
+		p := fmt.Sprintf("Trip/%03d.jpg", i)
+		local := start.Add(time.Duration(i) * time.Minute).Format("2006:01:02 15:04:05")
+		files[p] = offsetExifJPEG(t, i, local, "+00:00")
+		refs = append(refs, photos.PhotoRef{RelPath: p})
+	}
+	registry, fsys, database := dateLibrary(t, files)
+	before := map[string][32]byte{}
+	for p := range files {
+		before[p] = fileSum(t, fsys, p)
+	}
+
+	shifted, err := photos.AdjustDates(photos.AdjustDatesParams{
+		Ctx: ctx, Database: database, Registry: registry,
+		Action: photos.DateActionShift, Photos: refs, ShiftSeconds: 3600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shifted.Changed != 200 || len(shifted.Previous) != 200 || len(shifted.Skipped) != 0 {
+		t.Fatalf("shift = %d changed, %d previous, %v skipped; want 200, 200, none",
+			shifted.Changed, len(shifted.Previous), shifted.Skipped)
+	}
+	for i, photo := range refs {
+		want := start.Add(time.Duration(i)*time.Minute + time.Hour)
+		if at, ok := takenDate(t, database.Queries, photo.RelPath); !ok || !at.Equal(want) {
+			t.Fatalf("%s after the shift = %v, want %v", photo.RelPath, at, want)
+		}
+	}
+	for p, sum := range before {
+		if fileSum(t, fsys, p) != sum {
+			t.Fatalf("%s changed on disk", p)
+		}
+	}
+
+	// Undo: the previous list, sent back, puts every photo as it was.
+	undone, err := photos.AdjustDates(photos.AdjustDatesParams{
+		Ctx: ctx, Database: database, Registry: registry,
+		Action: photos.DateActionRestore, Previous: shifted.Previous,
+	})
+	if err != nil || undone.Changed != 200 {
+		t.Fatalf("restore = %d changed, %v; want 200", undone.Changed, err)
+	}
+	if _, ok := takenDate(t, database.Queries, refs[0].RelPath); ok {
+		t.Fatal("after Undo a correction is still stored")
+	}
+
+	// Shift again, then Revert to original.
+	if _, err := photos.AdjustDates(photos.AdjustDatesParams{
+		Ctx: ctx, Database: database, Registry: registry,
+		Action: photos.DateActionShift, Photos: refs[:1], ShiftSeconds: -86400,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Queries.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{
+		RelPath: refs[0].RelPath, TakenAt: sql.NullTime{Time: start, Valid: true}, TakenChecked: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if at, _ := takenDate(t, database.Queries, refs[0].RelPath); !at.Equal(start.Add(-24 * time.Hour)) {
+		t.Fatalf("the correction does not win over the camera's date: %v", at)
+	}
+	reverted, err := photos.AdjustDates(photos.AdjustDatesParams{
+		Ctx: ctx, Database: database, Registry: registry,
+		Action: photos.DateActionRevert, Photos: refs[:2],
+	})
+	if err != nil || reverted.Changed != 1 {
+		t.Fatalf("revert = %d changed, %v; want 1 (the other had no correction)", reverted.Changed, err)
+	}
+	if at, _ := takenDate(t, database.Queries, refs[0].RelPath); !at.Equal(start) {
+		t.Fatalf("after revert = %v, want the camera's %v", at, start)
+	}
+}
+
+// TestAdjustDates_SetZoneAndNoDate: set gives one date and keeps the chosen
+// order a second apart; zone keeps the moment and changes the zone; a photo
+// with no date is skipped by a shift.
+func TestAdjustDates_SetZoneAndNoDate(t *testing.T) {
+	ctx := context.Background()
+	registry, _, database := dateLibrary(t, map[string][]byte{
+		"a.jpg":     offsetExifJPEG(t, 1, "2024:05:14 14:02:00", "+02:00"),
+		"scan1.jpg": photoJPEG(t, 2),
+		"scan2.jpg": photoJPEG(t, 3),
+	})
+	adjust := func(params photos.AdjustDatesParams) photos.AdjustDatesResult {
+		t.Helper()
+		params.Ctx, params.Database, params.Registry = ctx, database, registry
+		result, err := photos.AdjustDates(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	scans := []photos.PhotoRef{{RelPath: "scan2.jpg"}, {RelPath: "scan1.jpg"}}
+
+	shifted := adjust(photos.AdjustDatesParams{Action: photos.DateActionShift, Photos: scans, ShiftSeconds: 60})
+	if shifted.Changed != 0 || len(shifted.Skipped) != 2 || shifted.Skipped[0].Reason != photos.SkipNoDate {
+		t.Fatalf("shifting undated scans = %+v, want both skipped as no_date", shifted)
+	}
+
+	summer := time.Date(1994, 7, 1, 12, 0, 0, 0, time.FixedZone("", 2*3600))
+	adjust(photos.AdjustDatesParams{Action: photos.DateActionSet, Photos: scans, TakenAt: summer})
+	first, _ := takenDate(t, database.Queries, "scan2.jpg")
+	second, _ := takenDate(t, database.Queries, "scan1.jpg")
+	if !first.Equal(summer) || !second.Equal(summer.Add(time.Second)) {
+		t.Fatalf("set = %v, %v; want %v and a second later", first, second, summer)
+	}
+	if got, err := photos.DateOverride(ctx, database.Queries, "", "scan1.jpg"); err != nil || *got.OffsetMinutes != 120 {
+		t.Fatalf("set's zone = %+v, %v; want +120", got, err)
+	}
+
+	// The camera said 14:02 at +02:00, 12:02 UTC. Taken at UTC-5 instead,
+	// the moment stays and the clock shown reads 07:02.
+	adjust(photos.AdjustDatesParams{Action: photos.DateActionZone, Photos: []photos.PhotoRef{{RelPath: "a.jpg"}}, OffsetMinutes: -300})
+	got, err := photos.DateOverride(ctx, database.Queries, "", "a.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "2024-05-14T07:02:00-05:00"; photos.FormatPhotoDate(*got) != want {
+		t.Fatalf("zone = %s, want %s", photos.FormatPhotoDate(*got), want)
+	}
+}
+
+// TestAdjustDates_RejectsBadRequests: what can never succeed is
+// ErrInvalidDateRequest and changes nothing.
+func TestAdjustDates_RejectsBadRequests(t *testing.T) {
+	registry, _, database := dateLibrary(t, map[string][]byte{"a.jpg": photoJPEG(t, 1)})
+	one := []photos.PhotoRef{{RelPath: "a.jpg"}}
+	tooMany := make([]photos.PhotoRef, photos.MaxDatePhotos+1)
+	for i := range tooMany {
+		tooMany[i] = photos.PhotoRef{RelPath: fmt.Sprintf("%d.jpg", i)}
+	}
+	for name, params := range map[string]photos.AdjustDatesParams{
+		"unknown action": {Action: "move", Photos: one},
+		"no photos":      {Action: photos.DateActionRevert},
+		"too many":       {Action: photos.DateActionRevert, Photos: tooMany},
+		"no shift":       {Action: photos.DateActionShift, Photos: one},
+		"no date":        {Action: photos.DateActionSet, Photos: one},
+		"zone too far":   {Action: photos.DateActionZone, Photos: one, OffsetMinutes: 15 * 60},
+		"no path":        {Action: photos.DateActionRevert, Photos: []photos.PhotoRef{{RelPath: "/"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			params.Ctx, params.Database, params.Registry = context.Background(), database, registry
+			if _, err := photos.AdjustDates(params); !errors.Is(err, photos.ErrInvalidDateRequest) {
+				t.Fatalf("AdjustDates = %v, want ErrInvalidDateRequest", err)
+			}
+		})
+	}
+}
+
+// TestDecodeExif_ReadsOffsetTimeOriginal: the zone a phone records beside the
+// date is kept, so the info panel can show the photo's own clock (#4174).
+func TestDecodeExif_ReadsOffsetTimeOriginal(t *testing.T) {
+	data, err := photos.DecodeExif(bytes.NewReader(offsetExifJPEG(t, 1, "2024:05:14 14:02:00", "-04:30")), photos.ImageFormatFromPath("a.jpg"))
+	if err != nil || data == nil || data.DateTaken == nil || data.DateTakenOffset == nil {
+		t.Fatalf("DecodeExif = %+v, %v", data, err)
+	}
+	if *data.DateTakenOffset != -270 || !data.DateTaken.Equal(time.Date(2024, 5, 14, 18, 32, 0, 0, time.UTC)) {
+		t.Fatalf("date = %v at %d, want 18:32 UTC at -270", data.DateTaken, *data.DateTakenOffset)
+	}
+}
+
+// TestParseOffset reads the offsets EXIF writes and refuses the rest.
+func TestParseOffset(t *testing.T) {
+	for in, want := range map[string]*int{
+		"+02:00": ptr(120), "-04:30": ptr(-270), "+0545": ptr(345), "Z": ptr(0), "+14:00": ptr(840),
+		"+15:00": nil, "02:00": nil, "+2": nil, "+02:61": nil, "": nil, "   ": nil,
+	} {
+		got := photos.ParseOffset(in)
+		if (got == nil) != (want == nil) || (got != nil && *got != *want) {
+			t.Errorf("ParseOffset(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+func ptr(v int) *int { return &v }

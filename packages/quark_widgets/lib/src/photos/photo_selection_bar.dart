@@ -29,6 +29,9 @@ import '../theme/quark_tokens.dart';
 ///
 /// Tag… (#3567) opens the caller's tag editor for the selection.
 ///
+/// Adjust date… (#4174) opens the caller's date editor, which shifts, sets
+/// or changes the time zone of the selection's capture dates.
+///
 /// Make a collage and Make an animated GIF (#4190) are passed only while
 /// the selection holds a number of photos each can take.
 ///
@@ -38,7 +41,7 @@ import '../theme/quark_tokens.dart';
 /// Key prefixes: `photo_selection_add_to_album`, `photo_selection_slideshow`,
 /// `photo_selection_favorite`, `photo_selection_download`,
 /// `photo_selection_save_to_phone`, `photo_selection_export`,
-/// `photo_selection_tag`,
+/// `photo_selection_tag`, `photo_selection_adjust_date`,
 /// `photo_selection_share`, `photo_selection_copy`,
 /// `photo_selection_collage`, `photo_selection_animation`,
 /// `photo_selection_archive`, `photo_selection_private`,
@@ -66,6 +69,7 @@ class PhotoSelectionBar extends StatelessWidget {
     this.onSaveToPhone,
     this.onExport,
     this.onTag,
+    this.onAdjustDate,
     this.onShare,
     this.onCopy,
     this.onCollage,
@@ -119,6 +123,10 @@ class PhotoSelectionBar extends StatelessWidget {
   /// Opens the tag editor for the selection (#3567). Null leaves the action
   /// out.
   final VoidCallback? onTag;
+
+  /// Opens the date editor for the selection (#4174). Null leaves the
+  /// action out.
+  final VoidCallback? onAdjustDate;
 
   /// Opens the share sheet for the selection. Null leaves the action out.
   final VoidCallback? onShare;
@@ -221,6 +229,13 @@ class PhotoSelectionBar extends StatelessWidget {
               icon: QuarkIcons.photo_tag,
               label: 'Tag…',
               onPressed: onTag,
+            ),
+          if (onAdjustDate case final onAdjustDate?)
+            (
+              key: 'photo_selection_adjust_date',
+              icon: QuarkIcons.calendar_today_outlined,
+              label: 'Adjust date…',
+              onPressed: onAdjustDate,
             ),
           if (onShare case final onShare?)
             (
@@ -330,8 +345,11 @@ class PhotoSelectionBar extends StatelessWidget {
                     ),
                   ),
                 ),
+                // On a wide bar the count needs far less than a third of
+                // the row, and every action is an icon, so the actions get
+                // more of it; collapsed, the count keeps room to be read.
                 Flexible(
-                  flex: 2,
+                  flex: collapsed ? 2 : 4,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

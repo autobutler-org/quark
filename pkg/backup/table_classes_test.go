@@ -80,6 +80,7 @@ var tableClasses = map[string]string{
 	"schema_migrations":        "golang-migrate's bookkeeping",
 	"sqlite_sequence":          "SQLite's bookkeeping",
 	"photo_rotations":          "one per photo, not per account; not in a snapshot yet (#2627)",
+	"photo_overrides":          "one per photo, not per account; not in a snapshot yet (#2627)",
 	"calendars":                "not in a snapshot yet (#2627)",
 	"calendar_events":          "not in a snapshot yet (#2627)",
 	"feeds":                    "not in a snapshot yet (#2627)",

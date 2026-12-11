@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/utils/kept_albums_text.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
+import 'package:quark/controllers/photo_dates_controller.dart';
 import 'package:quark/controllers/photo_tags_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/recently_deleted_controller.dart';
@@ -40,6 +41,7 @@ import 'package:quark/services/photo_jpeg_download.dart'
     show downloadsAsJpeg, offersJpegDownload, otherFormatDownloadLabel;
 import 'package:quark/utils/overlay_history.dart';
 import 'package:quark/utils/photo_grid_config.dart';
+import 'package:quark/utils/photo_date_copy.dart';
 import 'package:quark/utils/photo_mark_copy.dart';
 import 'package:quark/utils/trash_config.dart';
 import 'package:quark/utils/quark_widget_items.dart';
@@ -53,6 +55,7 @@ import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/photos/library_photo_menu.dart';
 import 'package:quark/widgets/photos/album_item_menu.dart';
 import 'package:quark/widgets/photos/album_name_dialog.dart';
+import 'package:quark/widgets/photos/date/adjust_photo_dates_dialog.dart';
 import 'package:quark/widgets/photos/auto_add_dialog.dart';
 import 'package:quark/widgets/photos/collection_dialog.dart';
 import 'package:quark/widgets/photos/convert_collection_dialog.dart';
@@ -148,6 +151,9 @@ class PhotosPageState extends State<PhotosPage>
   late final PhotoTagsController _tags =
       widget.photoTags ??
       (_demo ? PhotoTagsController.demo() : PhotoTagsController());
+
+  /// Corrects the capture dates of the selection, and undoes it (#4174).
+  final PhotoDatesController _dates = PhotoDatesController();
 
   /// Every controller the page rebuilds for.
   late final Listenable _listenable = Listenable.merge([
@@ -340,6 +346,7 @@ class PhotosPageState extends State<PhotosPage>
     _controller.dispose();
     _deleted.dispose();
     _tags.dispose();
+    _dates.dispose();
     super.dispose();
   }
 
@@ -947,6 +954,45 @@ class PhotosPageState extends State<PhotosPage>
     if (!mounted) return;
     _reportSelection(outcome, (photos) => 'move $photos to the trash');
     if (!_demo && outcome.done > 0) await _deleted.refresh();
+  }
+
+  /// Opens Adjust date on the selection (#4174): shift its dates, say which
+  /// time zone it was taken in, or give it one date. The Quark applies it in
+  /// one request and its `photo_dates_changed` event reloads the grid; the
+  /// snack bar offers Undo.
+  Future<void> _adjustSelectionDates() async {
+    final photos = _controller.selectedQuarkPhotos;
+    if (photos.isEmpty) return;
+    final action = await AdjustPhotoDatesDialog.show(
+      context,
+      count: photos.length,
+    );
+    if (action == null || !mounted) return;
+    final result = await _dates.apply(photos, action);
+    if (!mounted) return;
+    if (result == null) {
+      showMessage(context, Errors.message(_dates.error, 'change the dates'));
+      return;
+    }
+    _controller.exitSelectionMode();
+    showMessage(
+      context,
+      PhotoDateCopy.done(result),
+      action: result.changed == 0
+          ? null
+          : SnackBarAction(
+              key: const ValueKey('photo_dates_undo'),
+              label: 'Undo',
+              onPressed: _undoSelectionDates,
+            ),
+    );
+  }
+
+  /// Puts back the dates the last Adjust date replaced.
+  Future<void> _undoSelectionDates() async {
+    if (await _dates.undo() == null && mounted) {
+      showMessage(context, Errors.message(_dates.error, 'undo the change'));
+    }
   }
 
   /// Archives the selection, or moves it into the private collection,
@@ -1883,6 +1929,7 @@ class PhotosPageState extends State<PhotosPage>
                           : _saveSelectionToPhone,
                       onExport: _demo ? null : _exportSelection,
                       onTag: _tagSelection,
+                      onAdjustDate: _demo ? null : _adjustSelectionDates,
                       // The share sheet takes one path.
                       onShare: _demo || selectedIds.length != 1
                           ? null

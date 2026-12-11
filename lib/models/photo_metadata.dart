@@ -1,3 +1,5 @@
+import 'package:quark/models/photo_date.dart';
+
 class PhotoExif {
   final DateTime? dateTaken;
   final String? make;
@@ -56,6 +58,43 @@ class PhotoExif {
       focalLength != null;
 
   bool get hasLocation => latitude != null && longitude != null;
+}
+
+/// The capture date a photo is shown and sorted by, as the Quark reports it
+/// (#4174): a person's correction when there is one, with the camera's own
+/// beside it.
+class PhotoTakenDate {
+  /// The date in use.
+  final PhotoDateValue current;
+
+  /// Whether [current] is a correction rather than the camera's date.
+  final bool edited;
+
+  /// The date the file records, when [edited]; null when it records none.
+  final PhotoDateValue? original;
+
+  const PhotoTakenDate({
+    required this.current,
+    this.edited = false,
+    this.original,
+  });
+
+  /// Reads the Quark's `date`, or null for one that does not parse.
+  static PhotoTakenDate? fromJson(Map<String, dynamic> json) {
+    final current = PhotoDateValue.fromJson(json);
+    if (current == null) return null;
+    final originalAt = json['originalTakenAt'] as String?;
+    return PhotoTakenDate(
+      current: current,
+      edited: json['edited'] as bool? ?? false,
+      original: originalAt == null
+          ? null
+          : PhotoDateValue.fromJson({
+              'takenAt': originalAt,
+              'offsetMinutes': json['originalOffsetMinutes'],
+            }),
+    );
+  }
 }
 
 class AlbumRef {
@@ -154,6 +193,15 @@ class PhotoMetadata {
   final bool isFavorite;
 
   final PhotoExif? exif;
+
+  /// The capture date in use and, when corrected, the camera's (#4174).
+  /// Null for a photo with neither.
+  final PhotoTakenDate? date;
+
+  /// Whether the signed-in account may correct the date: it can write to the
+  /// photo's folder.
+  final bool canEditDate;
+
   final List<AlbumRef> albums;
 
   /// Relative path to a companion video (Live Photo). Null if not a Live Photo.
@@ -193,6 +241,8 @@ class PhotoMetadata {
     this.rotationQuarters = 0,
     this.isFavorite = false,
     this.exif,
+    this.date,
+    this.canEditDate = false,
     required this.albums,
     this.livePhotoVideoPath,
     this.originalPath,
@@ -228,6 +278,10 @@ class PhotoMetadata {
     exif: json['exif'] != null
         ? PhotoExif.fromJson(json['exif'] as Map<String, dynamic>)
         : null,
+    date: json['date'] is Map<String, dynamic>
+        ? PhotoTakenDate.fromJson(json['date'] as Map<String, dynamic>)
+        : null,
+    canEditDate: (json['canEditDate'] as bool?) ?? false,
     albums: (json['albums'] as List<dynamic>)
         .map((e) => AlbumRef.fromJson(e as Map<String, dynamic>))
         .toList(),

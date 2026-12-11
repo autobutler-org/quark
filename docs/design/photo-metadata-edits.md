@@ -1,6 +1,9 @@
 # Photo date and location edits
 
-**Status: Proposed.** Nothing here is built. Covers #4174 (fix a photo's date, time and time zone) and #4175
+**Status: date half built (#4174); location half proposed (#4175).** The date half follows Option A as the
+table `photo_overrides` (the name the ticket used, so it is not confused with #4163's saved pixel edits), with
+`POST /api/v0/photos/date`, `photo_dates_changed`, and the Undo and Revert described here. It shipped as one PR
+with the backend and frontend in separate commits. Writing the date into an exported copy is deferred. Covers #4174 (fix a photo's date, time and time zone) and #4175
 (edit or remove a photo's location without touching the file). The open questions at the end need the owner's
 answer before either ticket is ready to work.
 
