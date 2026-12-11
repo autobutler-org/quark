@@ -154,6 +154,8 @@ class PhotosPageState extends State<PhotosPage>
     _controller,
     _deleted,
     _tags,
+    // Locations comes and goes with the photo map setting (#4277).
+    AppSettings.instance.photoMapEnabled,
   ]);
 
   /// Guards [_openPhoto], so a second tap while the bytes are still
@@ -1076,8 +1078,16 @@ class PhotosPageState extends State<PhotosPage>
       showsRecentlyDeleted: !_demo,
       recentlyDeletedCount: _deleted.count,
       onOpenCollection: _demo ? null : _openCollection,
+      onOpenLocations: _openLocations,
     );
   }
+
+  /// Opens the Locations view (#3557), or null while it is not offered: in
+  /// Demo mode, and while the photo map is off for this account (#4277).
+  VoidCallback? get _openLocations =>
+      _demo || !AppSettings.instance.photoMapEnabled.value
+      ? null
+      : () => context.go(AppRoutes.photoLocations);
 
   /// Opens the archive or the private collection (#4487), drill-downs of
   /// their own.
@@ -1852,6 +1862,7 @@ class PhotosPageState extends State<PhotosPage>
                             : null,
                         onFilter: !showingDeleted && phone ? _openFilter : null,
                         filterActive: narrowed,
+                        onLocations: _openLocations,
                         onPickLibrary: compact ? _openLibraryPicker : null,
                         onGridSize: compact ? _openGridSize : null,
                       ),
@@ -2025,6 +2036,7 @@ class PhotosPageState extends State<PhotosPage>
                             showsRecentlyDeleted: !_demo,
                             recentlyDeletedCount: _deleted.count,
                             onOpenCollection: _demo ? null : _openCollection,
+                            onOpenLocations: _openLocations,
                             sizeControl: PhotoColumnsSlider(
                               columns: c.columns,
                               minColumns: columnBounds.min,

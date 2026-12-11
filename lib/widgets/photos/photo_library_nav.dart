@@ -6,7 +6,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The Photos page's library navigation: the package's
 /// [PhotoLibrarySidebar] fed from a [PhotosController], with All photos, the
 /// categories, the links to the archive and the private collection
-/// ([onOpenCollection], #4487), the album tree, and Recently added and
+/// ([onOpenCollection], #4487) and to Locations ([onOpenLocations], #3557),
+/// the album tree, and Recently added and
 /// Recently deleted under the system albums (#4180).
 ///
 /// A wide window shows it as the split view's pane, with the grid-size
@@ -40,6 +41,7 @@ class PhotoLibraryNav extends StatelessWidget {
     this.onCreateCollection,
     this.onPicked,
     this.onOpenCollection,
+    this.onOpenLocations,
     this.sizeControl,
     this.onShowSmartAlbum,
     this.showsRecentlyDeleted = false,
@@ -70,6 +72,11 @@ class PhotoLibraryNav extends StatelessWidget {
   /// Opens the archive or the private collection, after [onPicked]. Null
   /// leaves both links out, for a library the Quark does not hold.
   final ValueChanged<PhotoMark>? onOpenCollection;
+
+  /// Opens the Locations view, the library on a map, after [onPicked]. Null
+  /// leaves its link out, as while the photo map is off. Shown only beside
+  /// the collections, so only with [onOpenCollection].
+  final VoidCallback? onOpenLocations;
 
   /// The grid-size control at the top, or null for none.
   final Widget? sizeControl;
@@ -117,6 +124,12 @@ class PhotoLibraryNav extends StatelessWidget {
           : PhotoCollectionLinks(
               onArchive: () => _open(PhotoMark.archived),
               onPrivate: () => _open(PhotoMark.private),
+              onLocations: onOpenLocations == null
+                  ? null
+                  : () {
+                      onPicked?.call();
+                      onOpenLocations!();
+                    },
             ),
       albums: AlbumSidebar(
         albums: c.albums,

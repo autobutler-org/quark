@@ -15,6 +15,7 @@ void main() {
     double textScale = 1,
     bool phoneTools = false,
     bool slideshow = false,
+    bool locations = false,
   }) async {
     final taps = <String>[];
     setViewport(tester, size);
@@ -37,6 +38,7 @@ void main() {
                 onStorage: () => taps.add('storage'),
                 onExport: () => taps.add('export'),
                 onSlideshow: slideshow ? () => taps.add('slideshow') : null,
+                onLocations: locations ? () => taps.add('locations') : null,
                 onPickLibrary: phoneTools ? () => taps.add('picker') : null,
                 onGridSize: phoneTools ? () => taps.add('grid size') : null,
               ),
@@ -111,6 +113,33 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('photos_menu_backup')));
     await tester.pumpAndSettle();
     expect(taps, ['backup']);
+  });
+
+  // #3557: Locations is a labeled control at every width, and is left out
+  // when the page passes nothing, as while the photo map is off (#4277).
+  testWidgets('Locations is a chip wide and a Tools item on a phone', (
+    tester,
+  ) async {
+    final chip = find.byKey(const ValueKey('photos_locations'));
+    await pump(tester, wideViewport);
+    expect(chip, findsNothing);
+
+    var taps = await pump(tester, wideViewport, locations: true);
+    expect(
+      find.descendant(of: chip, matching: find.text('Locations')),
+      findsOneWidget,
+    );
+    await tester.tap(chip);
+    expect(taps, ['locations']);
+
+    taps = await pump(tester, narrowViewport, locations: true);
+    expect(chip, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('app_bar_bottom_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('photos_menu_locations')));
+    await tester.pumpAndSettle();
+    expect(taps, ['locations']);
+    expect(tester.takeException(), isNull);
   });
 
   for (final size in const [narrowViewport, wideViewport]) {

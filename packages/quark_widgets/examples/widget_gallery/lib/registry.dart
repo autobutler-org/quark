@@ -3611,6 +3611,7 @@ final List<GalleryEntry> registry = [
       child: PhotoCollectionLinks(
         onArchive: () => log('PhotoCollectionLinks.onArchive'),
         onPrivate: () => log('PhotoCollectionLinks.onPrivate'),
+        onLocations: () => log('PhotoCollectionLinks.onLocations'),
       ),
     ),
   ),
@@ -4769,6 +4770,42 @@ final List<GalleryEntry> registry = [
           log('DownloadPrivacySetting.onRemoveLocationChanged($on)'),
       onRemoveCameraChanged: (on) =>
           log('DownloadPrivacySetting.onRemoveCameraChanged($on)'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoMapSetting',
+    group: 'Settings',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PhotoMapSetting(
+          enabled: true,
+          tiles: PhotoMapTileSource.quark,
+          openStreetMapAllowed: false,
+          onEnabledChanged: (on) =>
+              log('PhotoMapSetting.onEnabledChanged($on)'),
+          onTilesChanged: (source) =>
+              log('PhotoMapSetting.onTilesChanged(${source.name})'),
+          onCustomTileUrlSaved: (url) =>
+              log('PhotoMapSetting.onCustomTileUrlSaved($url)'),
+        ),
+        // An admin, with a household tile server chosen.
+        PhotoMapSetting(
+          enabled: true,
+          tiles: PhotoMapTileSource.custom,
+          customTileUrl: 'https://tiles.example/{z}/{x}/{y}.png',
+          onEnabledChanged: (on) =>
+              log('PhotoMapSetting.onEnabledChanged($on)'),
+          onTilesChanged: (source) =>
+              log('PhotoMapSetting.onTilesChanged(${source.name})'),
+          onCustomTileUrlSaved: (url) =>
+              log('PhotoMapSetting.onCustomTileUrlSaved($url)'),
+          onDefaultEnabledChanged: (on) =>
+              log('PhotoMapSetting.onDefaultEnabledChanged($on)'),
+          onOpenStreetMapAllowedChanged: (on) =>
+              log('PhotoMapSetting.onOpenStreetMapAllowedChanged($on)'),
+        ),
+      ],
     ),
   ),
   GalleryEntry(

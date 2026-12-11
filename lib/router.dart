@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/trash_item.dart';
@@ -27,6 +28,7 @@ import 'package:quark/pages/photo_duplicates_page.dart';
 import 'package:quark/pages/photo_storage_page.dart';
 import 'package:quark/pages/photo_collection_page.dart';
 import 'package:quark/models/photo_visibility.dart';
+import 'package:quark/pages/photo_locations_page.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/plaintext_editor_page.dart';
 import 'package:quark/pages/recover_page.dart';
@@ -98,6 +100,11 @@ class AppRoutes {
   /// The signed-in account's private photos, behind its password, a
   /// drill-down from Photos (#4487).
   static const photoPrivate = '/photos/private';
+
+  /// Where the photos were taken, on a map (#3557), a drill-down from Photos.
+  /// A position to center on travels as the route's `extra`, never in the
+  /// URL.
+  static const photoLocations = '/photos/locations';
 
   /// The query parameter naming the album the Photos page shows.
   static const photosAlbumParam = 'album';
@@ -818,6 +825,11 @@ final router = GoRouter(
           path: 'private',
           builder: (context, state) =>
               const PhotoCollectionPage(collection: PhotoMark.private),
+        ),
+        GoRoute(
+          path: 'locations',
+          builder: (context, state) =>
+              PhotoLocationsPage(focus: state.extra as LatLng?),
         ),
       ],
     ),

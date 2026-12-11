@@ -22,6 +22,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// the page passes [onUploadToDevice] there and "Upload to a device" joins
 /// the tools: the chip's second half, which picks the drive.
 ///
+/// Locations (#3557) sits beside Duplicates, chip and menu item alike, and
+/// opens the library on a map.
+///
 /// [onStorage] adds "Storage", which shows where the photo and video space
 /// went and the biggest items (#4189).
 ///
@@ -37,10 +40,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// with the tools.
 ///
 /// Key prefixes: `photos_library_picker` on the title chip,
-/// `photos_duplicates`, `photos_backup`, `photos_storage`, `photos_export`,
-/// `photos_slideshow`, `photos_filter` and `photos_grid_size` on the tool
-/// chips,
-/// `app_bar_bottom_menu` on the menu, and `photos_menu_duplicates`,
+/// `photos_duplicates`, `photos_locations`, `photos_backup`,
+/// `photos_storage`, `photos_export`, `photos_slideshow`, `photos_filter` and
+/// `photos_grid_size` on the tool chips, `app_bar_bottom_menu` on the menu,
+/// and `photos_menu_duplicates`, `photos_menu_locations`,
 /// `photos_menu_backup`, `photos_menu_storage`, `photos_menu_export`,
 /// `photos_menu_slideshow`, `photos_menu_filter`, `photos_menu_grid_size` and
 /// `photos_menu_upload_to_device` on its items.
@@ -55,6 +58,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     this.onSlideshow,
     this.onFilter,
     this.filterActive = false,
+    this.onLocations,
     this.onPickLibrary,
     this.onGridSize,
     this.onUploadToDevice,
@@ -91,6 +95,10 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// selected.
   final bool filterActive;
 
+  /// Opens the Locations view, the library on a map (#3557). Null leaves
+  /// Locations out: Demo mode, or the photo map turned off in Settings.
+  final VoidCallback? onLocations;
+
   /// Opens the library picker: All photos, the categories and the albums.
   /// Null renders [title] as plain text.
   final VoidCallback? onPickLibrary;
@@ -111,6 +119,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
       "Check which devices' photos are safely on the Quark";
   static const _storageTooltip = 'See what takes the most space';
   static const _exportTooltip = 'Copy albums or the library out as files';
+  static const _locationsTooltip = 'See where your photos were taken';
 
   @override
   Size get preferredSize => const Size.fromHeight(QuarkAppBarBottom.height);
@@ -124,6 +133,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     final onExport = this.onExport;
     final onSlideshow = this.onSlideshow;
     final onFilter = this.onFilter;
+    final onLocations = this.onLocations;
     final onPickLibrary = this.onPickLibrary;
     final onGridSize = this.onGridSize;
     final onUploadToDevice = this.onUploadToDevice;
@@ -181,6 +191,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             tooltip: _duplicatesTooltip,
             keepLabel: true,
             onPressed: onDuplicates,
+          ),
+        if (onLocations != null)
+          QuarkBarChip(
+            key: const ValueKey('photos_locations'),
+            icon: QuarkIcons.map,
+            label: 'Locations',
+            tooltip: _locationsTooltip,
+            keepLabel: true,
+            onPressed: onLocations,
           ),
         if (onBackup != null)
           QuarkBarChip(
@@ -255,6 +274,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             child: quarkMenuLabel(
               leading: const Icon(QuarkIcons.content_copy),
               label: const Text('Duplicates'),
+            ),
+          ),
+        if (onLocations != null)
+          MenuItemButton(
+            key: const ValueKey('photos_menu_locations'),
+            onPressed: onLocations,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.map),
+              label: const Text('Locations'),
             ),
           ),
         if (onBackup != null)
