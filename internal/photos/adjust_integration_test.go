@@ -138,6 +138,9 @@ func TestPhotoAdjust_Refusals(t *testing.T) {
 		{"curve of 17 points", "/api/v0/photos/edit/adjust/preview", map[string]any{"relPath": "shared/a.jpg", "adjustments": map[string]any{
 			"curves": map[string]any{"blue": seventeenPoints()},
 		}}, http.StatusBadRequest},
+		{"color band out of range", "/api/v0/photos/edit/adjust", map[string]any{"relPath": "shared/a.jpg", "mode": "copy", "adjustments": map[string]any{
+			"hsl": map[string]any{"aqua": map[string]any{"hue": 0, "saturation": 1.5, "luminance": 0}},
+		}}, http.StatusBadRequest},
 	} {
 		if w := h.do(http.MethodPost, tc.path, adjustBody(t, tc.body)); w.Code != tc.want {
 			t.Errorf("%s = %d %s, want %d", tc.name, w.Code, w.Body.String(), tc.want)

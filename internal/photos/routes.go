@@ -205,8 +205,8 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:          []int{400, 403, 404, 409, 415, 422, 500},
 	},
 	"POST /photos/edit/adjust": {
-		Summary:         "Adjust a photo's light, color, levels and curves, and save it over the photo or as a copy",
-		Description:     "The Quark renders highlights, shadows, whites, blacks, local contrast, vibrance and tint, each from -1 to 1, and levels and curves for the three channels together and for red, green and blue (a curve is 2 to 16 points from 0 to 1 whose x strictly rises), from the photo itself at full size, a band of rows at a time, by the formula POST /photos/edit/adjust/preview draws with. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG. Adjustments that are all 0 are 400.",
+		Summary:         "Adjust a photo's light, color, levels, curves and color bands, and save it over the photo or as a copy",
+		Description:     "The Quark renders highlights, shadows, whites, blacks, local contrast, vibrance and tint, each from -1 to 1, and levels and curves for the three channels together and for red, green and blue (a curve is 2 to 16 points from 0 to 1 whose x strictly rises), and the hue, saturation and luminance, each from -1 to 1, of eight color bands (red, orange, yellow, green, aqua, blue, purple, magenta), from the photo itself at full size, a band of rows at a time, by the formula POST /photos/edit/adjust/preview draws with. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG. Adjustments that are all 0 are 400.",
 		Tags:            []string{"photos"},
 		Request:         savePhotoAdjustmentsRequest{},
 		RequestRequired: true,
@@ -226,8 +226,8 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:          []int{400, 403, 404, 500},
 	},
 	"POST /photos/edit/adjust/preview": {
-		Summary:         "Draw a small copy of a photo with light, color, levels and curves adjustments",
-		Description:     "The editor's preview: the photo, upright, no larger than maxSide on its long side, with the adjustments, levels and curves included, applied by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the photo as it is. Needs read access on the photo.",
+		Summary:         "Draw a small copy of a photo with light, color, levels, curves and color band adjustments",
+		Description:     "The editor's preview: the photo, upright, no larger than maxSide on its long side, with the adjustments, levels, curves and color bands included, applied by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the photo as it is. Needs read access on the photo.",
 		Tags:            []string{"photos"},
 		Request:         previewPhotoAdjustmentsRequest{},
 		RequestRequired: true,
@@ -402,7 +402,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /photos/presets": {
 		Summary:         "Save the editor's adjustments as a named preset",
-		Description:     "Saves light and color adjustments, each from -1 to 1, with any levels and curves (#4536), under a name of 1 to 64 characters that none of the caller's other presets has, ignoring case (#4205). Adjustments that are all 0 are 400. An account keeps at most 200 presets.",
+		Description:     "Saves light and color adjustments, each from -1 to 1, with any levels and curves (#4536) and color bands (#4537), under a name of 1 to 64 characters that none of the caller's other presets has, ignoring case (#4205). Adjustments that are all 0 are 400. An account keeps at most 200 presets.",
 		Tags:            []string{"photos"},
 		Request:         createPhotoPresetRequest{},
 		RequestRequired: true,
