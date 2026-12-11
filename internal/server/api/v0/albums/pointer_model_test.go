@@ -16,16 +16,14 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_albums "github.com/autobutler-org/quark/internal/server/api/v0/albums"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -48,49 +46,30 @@ type pointerFixture struct {
 
 func newPointerFixture(t *testing.T, files ...string) *pointerFixture {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	if _, err := storageutil.GetFilesDir(); err != nil {
-		t.Fatal(err)
-	}
-	storage := storageutil.NewStorageService(systemDevice{})
-	registry := vfs.NewRegistry()
-	namespace := vfs.FilesNamespace("")
-	if err := registry.Register(vfs.Namespace{ID: namespace}, vfs.NewStorageServiceVFS(storage, namespace)); err != nil {
-		t.Fatal(err)
-	}
-	fsys, err := fileutil.FilesVFS(registry, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewSystemStorage(t)
 	f := &pointerFixture{
 		t:        t,
 		ctx:      context.Background(),
 		database: dbtest.NewDB(t),
-		registry: registry,
-		fsys:     fsys,
+		registry: store.Registry,
+		fsys:     store.Files,
 	}
 	for _, p := range files {
 		f.write(p, p)
 	}
-	user, err := f.database.Queries.CreateUser(f.ctx, db.CreateUserParams{Username: "founder", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, f.database, "founder")
 	f.owner = user.ID
 	f.principal = &accessutil.Principal{UserID: user.ID, IsAdmin: true}
 
 	deps := deputil.NewDependencies().
-		WithStorageService(storage).
-		WithVFSRegistry(registry).
+		WithStorageService(store.Service).
+		WithVFSRegistry(store.Registry).
 		WithDatabase(f.database)
-	gin.SetMode(gin.TestMode)
-	f.engine = gin.New()
-	f.engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *f.principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(f.engine.Group("/api/v0"), v0_albums.NewRouter())
+	f.engine = testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *f.principal }),
+		testkit.WithRouter(v0_albums.NewRouter()),
+	)
 	return f
 }
 

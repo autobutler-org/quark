@@ -10,11 +10,10 @@ import (
 	"testing"
 
 	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -23,21 +22,18 @@ import (
 // viaToken marks the request the way requireAuth does when a download token
 // authenticated it.
 func newDownloadTokenEngine(deps deputil.Dependencies, username string, viaToken bool) *gin.Engine {
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		if username != "" {
-			c = ctxutil.With(c, "username", username)
-		}
-		if viaToken {
-			c = ctxutil.With(c, "downloadToken", true)
-		}
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_files.NewRouter())
-	return engine
+	return testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithUser(0, username),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			if viaToken {
+				c = ctxutil.With(c, "downloadToken", true)
+			}
+			c.Next()
+		}),
+		testkit.WithRouter(v0_files.NewRouter()),
+	)
 }
 
 func TestCreateDownloadToken_IssuesATokenForThePath(t *testing.T) {

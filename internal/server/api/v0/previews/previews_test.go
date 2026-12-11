@@ -6,8 +6,6 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
-	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -17,16 +15,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_previews "github.com/autobutler-org/quark/internal/server/api/v0/previews"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -46,12 +40,6 @@ const pictureBody = `<w:p><w:r><w:t>Quarterly report</w:t></w:r></w:p>` +
 	`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:blipFill>` +
 	`<a:blip r:embed="rImg"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
 
-type fakeDetector struct{ mountPoint string }
-
-func (f fakeDetector) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Test Device", MountPoint: f.mountPoint, IsInternal: true}}, nil
-}
-
 // harness is the previews router over a real files directory and a migrated
 // database, signed in as a non-admin who can read "shared" and nothing else.
 type harness struct {
@@ -62,44 +50,21 @@ type harness struct {
 func newHarness(t *testing.T) harness {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	if err := os.MkdirAll(filesDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	svc := storageutil.NewStorageService(fakeDetector{mountPoint: mountPoint})
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: "files"}, vfs.NewStorageServiceVFS(svc, "files")); err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewTempStorage(t)
 	database := dbtest.NewDB(t)
-	user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-		Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
-		RelPath: accessutil.Canonical("shared"),
-		UserID:  sql.NullInt64{Int64: user.ID, Valid: true},
-		Level:   accessutil.Read.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, database, "bob")
+	testkit.GrantPathAccess(t, database, user.ID, "shared", accessutil.Read)
 	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(registry).
+		WithStorageService(store.Service).
+		WithVFSRegistry(store.Registry).
 		WithDatabase(database)
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.Principal{UserID: user.ID})
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_previews.NewRouter())
-	return harness{engine: engine, filesDir: filesDir}
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipal(accessutil.Principal{UserID: user.ID}),
+		testkit.WithRouter(v0_previews.NewRouter()),
+	)
+	return harness{engine: engine, filesDir: store.FilesPath}
 }
 
 // writeDocx packages body as a DOCX at rel, with the picture pictureBody

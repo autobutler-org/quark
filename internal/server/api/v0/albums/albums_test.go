@@ -1,7 +1,6 @@
 package v0_albums
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -14,13 +13,11 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
-	_ "modernc.org/sqlite"
 )
 
 // --- buildTree (pure function, no DB needed) ---
@@ -311,23 +308,16 @@ func newAlbumEngine(t *testing.T) (*gin.Engine, db.Querier, int64) {
 	database := dbtest.NewDB(t)
 	owner := newOwner(t, database.Queries)
 	deps := deputil.NewDependencies().WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.Principal{UserID: owner, IsAdmin: true})
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipal(accessutil.Principal{UserID: owner, IsAdmin: true}),
+		testkit.WithRouter(NewRouter()),
+	)
 	return engine, database.Queries, owner
 }
 
 func doAlbumReq(engine *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(engine, method, path, body)
 }
 
 // TestSystemAlbumGuards checks that every album mutation refuses the Favorites
@@ -482,24 +472,17 @@ func TestAlbums_PerUser(t *testing.T) {
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	ctx := context.Background()
-	ids := map[string]int64{}
-	for _, name := range []string{"ann", "ben"} {
-		user, err := q.CreateUser(ctx, db.CreateUserParams{Username: name, PasswordHash: "h", RecoveryPhraseHash: "r"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids[name] = user.ID
+	ids := map[string]int64{
+		"ann": testkit.CreateUser(t, database, "ann").ID,
+		"ben": testkit.CreateUser(t, database, "ben").ID,
 	}
 	deps := deputil.NewDependencies().WithDatabase(database)
 	principal := accessutil.Principal{}
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
+		testkit.WithRouter(NewRouter()),
+	)
 
 	as := func(name string) { principal = accessutil.Principal{UserID: ids[name], IsAdmin: true} }
 	create := func(body string) AlbumJSON {

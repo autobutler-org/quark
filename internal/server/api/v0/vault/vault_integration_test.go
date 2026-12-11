@@ -2,7 +2,6 @@ package v0_vault_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -12,15 +11,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_vault "github.com/autobutler-org/quark/internal/server/api/v0/vault"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
 	"github.com/gin-gonic/gin"
 )
@@ -38,34 +35,23 @@ func newHarness(t *testing.T) harness {
 	database := dbtest.NewDB(t)
 	users := map[string]int64{}
 	for _, name := range []string{"admin", "bob", "carol"} {
-		hash, err := authutil.HashKey(dbtest.AuthKey(name + "-password"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{Username: name, AuthKeyHash: hash, RecoveryPhraseHash: "r"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		users[name] = user.ID
+		users[name] = testkit.CreateUserWithAuthKey(t, database, name, name+"-password").ID
 	}
-	bus := eventbus.New()
-	events, unsubscribe := bus.Subscribe("vault-integration-test")
-	t.Cleanup(unsubscribe)
-
+	bus, events := testkit.NewEventBus(t)
 	deps := deputil.NewDependencies().WithEventBus(bus).WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		as := c.Query("as")
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"})
-		c = ctxutil.With(c, "username", as)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_vault.NewRouter())
-	srv := httptest.NewServer(engine)
-	t.Cleanup(srv.Close)
-	return harness{srv: srv, users: users, events: events}
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
+			as := c.Query("as")
+			return accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"}
+		}),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			c = ctxutil.With(c, "username", c.Query("as"))
+			c.Next()
+		}),
+		testkit.WithRouter(v0_vault.NewRouter()),
+	)
+	return harness{srv: testkit.NewServer(t, engine), users: users, events: events}
 }
 
 // expect sends body to path as the named account, fails unless the answer is

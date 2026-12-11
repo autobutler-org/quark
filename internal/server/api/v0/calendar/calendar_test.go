@@ -2,65 +2,44 @@ package v0_calendar
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
-	_ "modernc.org/sqlite"
 )
 
 // newCalendarEngine serves the calendar router to a signed-in member, "member",
 // who is not an admin, and returns the bus the handlers publish to.
 func newCalendarEngine(t *testing.T) (*gin.Engine, <-chan eventbus.Event) {
 	t.Helper()
-	bus := eventbus.New()
-	events, unsubscribe := bus.Subscribe("test")
-	t.Cleanup(unsubscribe)
+	bus, events := testkit.NewEventBus(t)
 	database := dbtest.NewDB(t)
-	member, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{Username: "member", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatalf("CreateUser: %v", err)
-	}
+	member := testkit.CreateUser(t, database, "member")
 	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(bus)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.Principal{UserID: member.ID})
-		c = ctxutil.With(c, "sessionToken", "tok")
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipal(accessutil.Principal{UserID: member.ID}),
+		testkit.WithSession("", "tok"),
+		testkit.WithRouter(NewRouter()),
+	)
 	return engine, events
 }
 
 func do(engine *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(engine, method, path, body)
 }
 
 func decode[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 	t.Helper()
-	var v T
-	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
-		t.Fatalf("decode %s: %v", w.Body.String(), err)
-	}
-	return v
+	return testkit.DecodeJSON[T](t, w)
 }
 
 // heard reports whether the bus carried a calendar change for id.
@@ -216,25 +195,15 @@ func TestEventBindErrors(t *testing.T) {
 
 func TestEventOwnerFields(t *testing.T) {
 	database := dbtest.NewDB(t)
-	ctx := context.Background()
-	maya, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "maya", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatalf("CreateUser: %v", err)
-	}
-	sam, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "sam", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatalf("CreateUser: %v", err)
-	}
+	maya := testkit.CreateUser(t, database, "maya")
+	sam := testkit.CreateUser(t, database, "sam")
 	engineAs := func(id int64) *gin.Engine {
 		deps := deputil.NewDependencies().WithDatabase(database)
-		engine := gin.New()
-		engine.Use(func(c *gin.Context) {
-			c = ctxutil.With(c, "deps", deps)
-			c = ctxutil.With(c, "principal", accessutil.Principal{UserID: id})
-			c.Next()
-		})
-		serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), NewRouter())
-		return engine
+		return testkit.NewTestEngine(
+			testkit.WithDeps(deps),
+			testkit.WithPrincipal(accessutil.Principal{UserID: id}),
+			testkit.WithRouter(NewRouter()),
+		)
 	}
 
 	if w := do(engineAs(maya.ID), http.MethodPost, "/api/v0/calendar/events", vet); w.Code != http.StatusCreated {

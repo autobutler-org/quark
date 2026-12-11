@@ -12,11 +12,10 @@ import (
 	"testing"
 
 	v0_hostname "github.com/autobutler-org/quark/internal/server/api/v0/hostname"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -59,26 +58,17 @@ func newHostnameHarness(t *testing.T, reason hostnameutil.Reason, advertised str
 		},
 		RefreshCertificate: func() error { return nil },
 	}
-	bus := eventbus.New()
-	events, unsubscribe := bus.Subscribe("test")
-	t.Cleanup(unsubscribe)
+	bus, events := testkit.NewEventBus(t)
 	deps := deputil.NewDependencies().WithHostnameSystem(system).WithEventBus(bus)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_hostname.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_hostname.NewRouter()),
+	)
 	return hostnameHarness{engine: engine, calls: calls, events: events}
 }
 
 func (h hostnameHarness) do(method, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, "/api/v0/hostname", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h.engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(h.engine, method, "/api/v0/hostname", body)
 }
 
 // published drains the hostname_changed events so far.

@@ -12,11 +12,7 @@ import (
 	"testing"
 	"time"
 
-	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -72,15 +68,7 @@ func newZipLimitEngine(t *testing.T, serial string) (*gin.Engine, *downloadutil.
 		t.Fatal(err)
 	}
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_files.NewRouter())
-	return engine, slots
+	return newEngineForDeps(deps), slots
 }
 
 // startStalledZip starts a folder download whose client stops reading, and

@@ -3,15 +3,12 @@ package v0_auth_test
 import (
 	"context"
 	"net/http"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -20,28 +17,19 @@ import (
 // namespace, when registry holds one, is where the founder's home goes.
 func newSetupEngine(t *testing.T, registry vfs.Registry) *gin.Engine {
 	t.Helper()
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	testkit.ResetSettings(t)
 	deps := deputil.NewDependencies().WithDatabase(dbtest.NewDB(t)).WithVFSRegistry(registry)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_auth.NewRouter())
-	return engine
+	return testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_auth.NewRouter()),
+	)
 }
 
 // TestSetupAuth_MakesTheFounderAHomeInTheFilesNamespace checks setup makes
 // the founding admin's home through the files namespace, not a directory it
 // looked up on its own (#2648).
 func TestSetupAuth_MakesTheFounderAHomeInTheFilesNamespace(t *testing.T) {
-	files := vfs.NewMemVFS("files")
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, files); err != nil {
-		t.Fatal(err)
-	}
+	registry, files := testkit.NewMemRegistry(t)
 	engine := newSetupEngine(t, registry)
 
 	w := postJSON(engine, "/api/v0/auth/setup", map[string]string{"username": "owner", "authKey": dbtest.AuthKey("long-enough")})

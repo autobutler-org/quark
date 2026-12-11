@@ -11,13 +11,11 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/gin-gonic/gin"
 )
 
 // putRecoveryKey sends PUT /auth/recovery-key as the caller.
@@ -36,27 +34,17 @@ func putAs(t *testing.T, database *db.DatabaseSqlc, caller db.User, path string,
 // putAsSession is putAs from the session whose raw token is session.
 func putAsSession(t *testing.T, database *db.DatabaseSqlc, caller db.User, session, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
-	deps := deputil.NewDependencies().WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		if caller.ID != 0 {
-			c = ctxutil.With(c, "userID", caller.ID)
-			c = ctxutil.With(c, "username", caller.Username)
-		}
-		if session != "" {
-			c = ctxutil.With(c, "sessionID", authutil.SessionID(session))
-		}
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_auth.NewRouter())
-	raw, _ := json.Marshal(body)
-	req := httptest.NewRequest(http.MethodPut, path, bytes.NewReader(raw))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	opts := []testkit.EngineOption{
+		testkit.WithDeps(deputil.NewDependencies().WithDatabase(database)),
+		testkit.WithRouter(v0_auth.NewRouter()),
+	}
+	if caller.ID != 0 {
+		opts = append(opts, testkit.WithUser(caller.ID, caller.Username))
+	}
+	if session != "" {
+		opts = append(opts, testkit.WithSession(authutil.SessionID(session), ""))
+	}
+	return testkit.DoJSON(testkit.NewTestEngine(opts...), http.MethodPut, path, body)
 }
 
 func chatKeysOf(fill byte) chatutil.Keys {

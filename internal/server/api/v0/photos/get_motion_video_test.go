@@ -15,13 +15,10 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/gin-gonic/gin"
 )
 
 // TestMotionVideo_MetadataAndRangedPlayback: a motion photo's metadata
@@ -41,20 +38,13 @@ func TestMotionVideo_MetadataAndRangedPlayback(t *testing.T) {
 	still = append(still, 0xFF, 0xDA, 0, 2, 1, 2, 3, 0xFF, 0xD9)
 	motion := append(append([]byte{}, still...), clip...)
 
-	reg := vfs.NewRegistry()
-	mem := vfs.NewMemVFS("files")
-	if err := reg.Register(vfs.Namespace{ID: "files", Description: "files"}, mem); err != nil {
-		t.Fatal(err)
-	}
+	reg, mem := testkit.NewMemRegistry(t)
 	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(dbtest.NewDB(t))
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_photos.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_photos.NewRouter()),
+	)
 	for name, data := range map[string][]byte{"MVIMG_1.jpg": motion, "shared.jpg": still, "plain.jpg": still[len(xmp)+6:]} {
 		if err := mem.Write(context.Background(), "/"+name, bytes.NewReader(data), vfs.WriteOptions{ContentType: "image/jpeg"}); err != nil {
 			t.Fatal(err)

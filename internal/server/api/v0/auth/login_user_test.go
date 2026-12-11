@@ -1,22 +1,17 @@
 package v0_auth_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -26,41 +21,25 @@ import (
 // lives in a temporary settings file.
 func newPublicAuthEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 	t.Helper()
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	testkit.ResetSettings(t)
 	deps := deputil.NewDependencies().WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_auth.NewRouter())
-	return engine
+	return testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithRouter(v0_auth.NewRouter()),
+	)
 }
 
 func postJSON(engine *gin.Engine, path string, body any) *httptest.ResponseRecorder {
-	raw, _ := json.Marshal(body)
-	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
-	return w
+	return testkit.DoJSON(engine, http.MethodPost, path, body)
 }
 
 func getPath(engine *gin.Engine, path string) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-	return w
+	return testkit.DoGet(engine, path)
 }
 
 func decodeBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
-	var body map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode %q: %v", w.Body.String(), err)
-	}
-	return body
+	return testkit.DecodeJSON[map[string]any](t, w)
 }
 
 func setUserStatus(t *testing.T, queries db.Querier, username, from, to string) {
@@ -76,9 +55,7 @@ func setUserStatus(t *testing.T, queries db.Querier, username, from, to string) 
 // founding admin signs in exactly as before.
 func TestLoginUser_StatusRefusals(t *testing.T) {
 	database := dbtest.NewDB(t)
-	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	createRecoverableUser(t, database.Queries, "waiting", "apple-bread-cloud-delta-eagle-flame")
 	setUserStatus(t, database.Queries, "waiting", authutil.StatusActive, authutil.StatusPending)
 	createRecoverableUser(t, database.Queries, "off", "apple-bread-cloud-delta-eagle-flame")
@@ -119,9 +96,7 @@ func TestLoginUser_StatusRefusals(t *testing.T) {
 // account is 403 with its status, the same shape login uses.
 func TestRecoverAccount_StatusRefusal(t *testing.T) {
 	database := dbtest.NewDB(t)
-	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	const phrase = "apple-bread-cloud-delta-eagle-flame"
 	createRecoverableUser(t, database.Queries, "waiting", phrase)
 	setUserStatus(t, database.Queries, "waiting", authutil.StatusActive, authutil.StatusPending)

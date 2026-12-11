@@ -9,14 +9,10 @@ import (
 	"testing"
 
 	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -41,29 +37,13 @@ func newStorageVFSTestEngine(t *testing.T) (*gin.Engine, string) {
 // of it that drifts.
 func newStorageVFSDeps(t *testing.T) (deputil.Dependencies, string) {
 	t.Helper()
-
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	if err := os.MkdirAll(filesDir, 0755); err != nil {
-		t.Fatalf("failed to create files dir: %v", err)
-	}
-
-	svc := storageutil.NewStorageService(&fakeDetector{mountPoint: mountPoint})
-	registry := vfs.NewRegistry()
-	if err := registry.Register(
-		vfs.Namespace{ID: "files", Description: "Primary vault file store (files)"},
-		vfs.NewStorageServiceVFS(svc, "files"),
-	); err != nil {
-		t.Fatalf("failed to register files namespace: %v", err)
-	}
-
+	store := testkit.NewTempStorage(t)
 	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(registry).
+		WithStorageService(store.Service).
+		WithVFSRegistry(store.Registry).
 		WithEventBus(eventbus.New()).
-		WithUploadSessions(newTestSessionStore(mountPoint))
-
-	return deps, filesDir
+		WithUploadSessions(newTestSessionStore(store.MountPoint))
+	return deps, store.FilesPath
 }
 
 // newTestSessionStore stages chunked uploads under the test's own mount point.
@@ -77,16 +57,11 @@ func newTestSessionStore(mountPoint string) *uploadutil.SessionStore {
 
 // newEngineForDeps registers the files routes against a given dependency graph.
 func newEngineForDeps(deps deputil.Dependencies) *gin.Engine {
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.System)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_files.NewRouter())
-	return engine
+	return testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithSystemPrincipal(),
+		testkit.WithRouter(v0_files.NewRouter()),
+	)
 }
 
 func writeFixture(t *testing.T, filesDir, rel string) {

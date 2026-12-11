@@ -19,23 +19,15 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
 	v0_versions "github.com/autobutler-org/quark/internal/server/api/v0/versions"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
-
-type fakeDetector struct{ mountPoint string }
-
-func (d fakeDetector) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Disk", MountPoint: d.mountPoint, IsInternal: true}}, nil
-}
 
 // harness is the versions and files routers over a real files directory, the
 // production StorageService-backed VFS and a migrated database, acting as one
@@ -52,42 +44,23 @@ type harness struct {
 
 func newHarness(t *testing.T, admin bool) harness {
 	t.Helper()
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	if err := os.MkdirAll(filesDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	svc := storageutil.NewStorageService(fakeDetector{mountPoint: mountPoint})
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: "files"}, vfs.NewStorageServiceVFS(svc, "files")); err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewTempStorage(t)
 	database := dbtest.NewDB(t)
-	user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-		Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, database, "bob")
 	principal := &accessutil.Principal{UserID: user.ID, IsAdmin: admin}
 	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(registry).
+		WithStorageService(store.Service).
+		WithVFSRegistry(store.Registry).
 		WithEventBus(eventbus.New()).
 		WithDatabase(database)
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *principal)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_versions.NewRouter())
-	serverutil.RegisterRouterWithGroup(group, v0_files.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithDeps(deps),
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
+		testkit.WithRouter(v0_versions.NewRouter(), v0_files.NewRouter()),
+	)
 	return harness{
-		engine: engine, deps: deps, svc: svc, filesDir: filesDir,
+		engine: engine, deps: deps, svc: store.Service, filesDir: store.FilesPath,
 		database: database, userID: user.ID, principal: principal,
 	}
 }

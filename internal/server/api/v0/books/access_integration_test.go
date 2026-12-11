@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_books "github.com/autobutler-org/quark/internal/server/api/v0/books"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
@@ -54,9 +55,14 @@ func TestListBooks_Access(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	svc := storageutil.NewStorageService(systemDevice{})
+	registry := vfs.NewRegistry()
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
+		t.Fatal(err)
+	}
 	deps := deputil.NewDependencies().
-		WithStorageService(storageutil.NewStorageService(systemDevice{})).
-		WithVFSRegistry(internalRegistry(t)).
+		WithStorageService(svc).
+		WithVFSRegistry(registry).
 		WithDatabase(database)
 	principal := accessutil.System
 
@@ -114,7 +120,7 @@ func TestListBooks_AccessOnSecondNamespace(t *testing.T) {
 	}
 	usbMount := t.TempDir()
 	const serial = "STICK"
-	svc := storageutil.NewStorageService(driveDetector{devices: []storageutil.Device{
+	svc := storageutil.NewStorageService(testkit.StaticDetector{Devices: []storageutil.Device{
 		{Name: "Internal", MountPoint: "/", IsInternal: true},
 		{Name: "USB", MountPoint: usbMount, UsbInfo: serialUsb{serial: serial}},
 	}})
