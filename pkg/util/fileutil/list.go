@@ -216,14 +216,12 @@ type ListByTypeParams struct {
 	Visibility visibilityutil.View
 	// FileType is the type every returned file matches.
 	FileType storageutil.FileType
-	// Cache keeps the walk between requests. Nil walks every time.
-	Cache *ByTypeCache
 	// MirrorSerial is the default-storage drive live sync copies the internal
 	// drive onto, empty when no external drive holds the role. A file there
 	// at the same path as one on the internal drive is that file's mirror,
 	// and is left out so each document is listed once (#3338).
 	MirrorSerial string
-	// Index answers the listing from memory when one has been built; nil
+	// Index answers the listing from file_index when one has been built; nil
 	// walks the VFS.
 	Index *indexutil.FileIndex
 }
@@ -233,24 +231,14 @@ type ListByTypeResult struct {
 	Files []FileNode
 }
 
-// ListByType returns every file whose type matches, sorted newest-first. With a
-// Cache, the walk is shared between requests until the file tree changes.
+// ListByType returns every file whose type matches, sorted newest-first.
 func ListByType(params ListByTypeParams) (ListByTypeResult, error) {
-	key := byTypeKey(params.FileType, params.Serials, params.Registry)
-	files, gen, ok := params.Cache.get(key)
-	if !ok {
-		var err error
-		files, err = listAllFiles(params.Ctx, params.Registry, params.Index, params.Serials, func(fi vfs.FileInfo) bool {
-			return storageutil.DetermineFileTypeFromPath(fi.Path) == params.FileType
-		})
-		if err != nil {
-			return ListByTypeResult{}, err
-		}
-		params.Cache.put(key, gen, files)
+	files, err := listAllFiles(params.Ctx, params.Registry, params.Index, params.Serials, func(fi vfs.FileInfo) bool {
+		return storageutil.DetermineFileTypeFromPath(fi.Path) == params.FileType
+	})
+	if err != nil {
+		return ListByTypeResult{}, err
 	}
-	// readableNewestFirst filters and sorts in place, so it gets a copy of
-	// what the cache holds.
-	files = append(make([]FileNode, 0, len(files)), files...)
 	files = readableNewestFirst(params.Access, params.Visibility, files, 0)
 	return ListByTypeResult{Files: withoutMirrorCopies(files, params.MirrorSerial)}, nil
 }

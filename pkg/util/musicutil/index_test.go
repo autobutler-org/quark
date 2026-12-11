@@ -312,3 +312,54 @@ func TestDeletePathAndDropDevice(t *testing.T) {
 		t.Errorf("%d rows after dropping the device, want 0", n)
 	}
 }
+
+// TestDeviceScan_IncrementalAndPrunesUnseen drives DeviceScan directly without
+// its own walk, proving it skips unchanged files, re-reads changed ones, and
+// drops rows the caller never visited.
+func TestDeviceScan_IncrementalAndPrunesUnseen(t *testing.T) {
+	database := newDB(t)
+	fsys := memFS(t, map[string][]byte{
+		"keep.flac": tagged("Keep", "A", "Alb", "Jazz", 1),
+		"edit.flac": tagged("Before", "A", "Alb", "Jazz", 2),
+		"gone.flac": tagged("Gone", "A", "Alb", "Jazz", 3),
+	})
+	backfill(t, database, fsys)
+	write(t, fsys, "edit.flac", tagged("After", "A", "Alb", "Jazz", 2))
+	write(t, fsys, "new.flac", tagged("New", "A", "Alb", "Jazz", 4))
+	fsys.opened = nil
+
+	ctx := context.Background()
+	scan, err := musicutil.NewDeviceScan(musicutil.DeviceScanParams{
+		Ctx: ctx, DB: database.Db, FS: fsys, Serial: usbSerial,
+	})
+	if err != nil {
+		t.Fatalf("NewDeviceScan: %v", err)
+	}
+	for _, p := range []string{"keep.flac", "edit.flac", "new.flac"} {
+		fi, err := fsys.Stat(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := scan.Visit(ctx, fi); err != nil {
+			t.Fatalf("Visit(%q): %v", p, err)
+		}
+	}
+	res, err := scan.Finish(ctx, true)
+	if err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	if res.Scanned != 3 || res.Unchanged != 1 || res.Indexed != 2 || res.Deleted != 1 {
+		t.Fatalf("result = %+v, want scanned=3 unchanged=1 indexed=2 deleted=1", res)
+	}
+	slices.Sort(fsys.opened)
+	if !slices.Equal(fsys.opened, []string{"edit.flac", "new.flac"}) {
+		t.Errorf("opened = %v, want [edit.flac new.flac]", fsys.opened)
+	}
+	got := rows(t, database.Db)
+	if got[usbSerial+":keep.flac"].Title != "Keep" ||
+		got[usbSerial+":edit.flac"].Title != "After" ||
+		got[usbSerial+":new.flac"].Title != "New" ||
+		len(got) != 3 {
+		t.Errorf("rows = %v, want keep/edit(After)/new only", got)
+	}
+}

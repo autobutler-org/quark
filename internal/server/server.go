@@ -12,8 +12,10 @@ import (
 	"log"
 	"maps"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,11 +29,9 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/autoaddutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
 	"github.com/autobutler-org/quark/pkg/util/grouputil"
 	"github.com/autobutler-org/quark/pkg/util/healthutil"
-	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
@@ -42,7 +42,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/resetutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/util/thumbnailutil"
 	"github.com/autobutler-org/quark/pkg/util/tlsutil"
 	"github.com/autobutler-org/quark/pkg/util/transcodeutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
@@ -56,18 +55,86 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-// setupServices starts the background services. The returned func stops the
-// job worker and waits for it, so a job interrupted by shutdown cleans up and
-// is back in the queue before the process exits.
-func setupServices(deps *Deps) (*backup.SyncWorker, func(), error) {
+const shutdownTimeout = 10 * time.Second
+
+// serviceRuntime owns the root context and WaitGroup for every background
+// worker started by setupServices so shutdown cancels and drains them cleanly.
+type serviceRuntime struct {
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	syncWorker *backup.SyncWorker
+	ingestion  *ingestionSystem
+	deps       *Deps
+}
+
+func (r *serviceRuntime) goLoop(fn func()) {
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		fn()
+	}()
+}
+
+// stop cancels the service context, stops non-context services, and waits up
+// to timeout for every tracked background goroutine to finish. It reports
+// whether all workers drained before timeout.
+func (r *serviceRuntime) stop(timeout time.Duration) bool {
+	if r == nil {
+		return true
+	}
+	r.cancel()
+	if r.ingestion != nil {
+		r.ingestion.stop()
+	}
+	if r.syncWorker != nil {
+		r.syncWorker.Stop()
+	}
+	if r.deps != nil && r.deps.UploadSessions != nil {
+		_ = r.deps.UploadSessions.Close()
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.wg.Wait()
+		if r.deps != nil {
+			r.deps.Background.Wait()
+		}
+	}()
+	if timeout <= 0 {
+		<-done
+		return true
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		log.Printf("[server] timed out after %s waiting for background workers to stop", timeout)
+		return false
+	}
+}
+
+// setupServices starts all background services under parentCtx. Calling stop on
+// the returned runtime cancels every worker and waits for them to drain.
+func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, error) {
 	if err := storageutil.SetupFilesDir(); err != nil {
-		return nil, nil, fmt.Errorf("failed to setup files directory: %w", err)
+		return nil, fmt.Errorf("failed to setup files directory: %w", err)
 	}
-	if err := importLegacyState(deps); err != nil {
-		return nil, nil, err
+	ctx, cancel := context.WithCancel(parentCtx)
+	if err := importLegacyState(ctx, deps); err != nil {
+		cancel()
+		return nil, err
 	}
-	repairHomes(deps)
-	tagAnonymousPollAnswers(deps)
+	repairHomes(ctx, deps)
+	tagAnonymousPollAnswers(ctx, deps)
+
+	// Build the unified file ingestion pipeline (file_index + content FTS,
+	// music, photo hashes/EXIF, and royalty-free thumbnail warming) before
+	// starting the job queue so music_rescan is registered first.
+	ingestion := newIngestion(deps)
+
 	jobs := deps.JobQueue
 	jobs.Register(jobutil.RegisterParams{
 		Kind: transcodeutil.Kind,
@@ -127,20 +194,8 @@ func setupServices(deps *Deps) (*backup.SyncWorker, func(), error) {
 			IOSemaphore: deps.IOSemaphore.For(iosemutil.Decode),
 		}),
 	})
-	// The music indexer's rescan is a job, so it registers before the queue
-	// runs; its event loop starts beside the content indexer below.
-	music := newMusicIndexer(deps)
-	jobs.Register(jobutil.RegisterParams{Kind: musicRescanKind, Handler: music.rescanHandler()})
-	jobsCtx, cancelJobs := context.WithCancel(context.Background())
-	jobsDone := make(chan struct{})
-	go func() {
-		defer close(jobsDone)
-		jobs.Run(jobsCtx)
-	}()
-	stopJobs := func() {
-		cancelJobs()
-		<-jobsDone
-	}
+	jobs.Register(jobutil.RegisterParams{Kind: musicRescanKind, Handler: ingestion.music.rescanHandler()})
+
 	syncWorker := backup.NewSyncWorker(backup.SyncWorkerParams{
 		Bus:         deps.EventBus,
 		Registry:    deps.VFSRegistry,
@@ -149,103 +204,72 @@ func setupServices(deps *Deps) (*backup.SyncWorker, func(), error) {
 	})
 	syncWorker.Start()
 
-	// Bring the file index in line with the disk and start watching for
-	// changes, off the path to binding the listener: until the walk is done,
-	// searches answer from what the database already holds (#2956). All
-	// event-dispatch logic lives in FileIndex.BuildAndWatch.
-	idx := indexutil.NewFileIndex(deps.Database)
-	go idx.BuildAndWatch(indexutil.BuildAndWatchParams{
-		Bus: deps.EventBus, Registry: deps.VFSRegistry, Storage: deps.StorageService,
-	})
-	deps.FileIndex = idx
+	rt := &serviceRuntime{
+		cancel:     cancel,
+		syncWorker: syncWorker,
+		ingestion:  ingestion,
+		deps:       deps,
+	}
 
-	// Keep the Docs and Sheets listings between requests until a file event
-	// says the tree changed (#1780).
-	byType := fileutil.NewByTypeCache()
-	byType.Watch(deps.EventBus)
-	deps.ByTypeCache = byType
+	rt.goLoop(func() { jobs.Run(ctx) })
+	ingestion.start(ctx, rt.goLoop)
 
 	// Keep each file's version history beside it as it is moved, and drop it
 	// once the file leaves the trash for good (#1173).
 	deps.FileVersions.Watch(fileversionutil.WatchParams{
-		Bus: deps.EventBus, Registry: deps.VFSRegistry,
+		Ctx: ctx, Bus: deps.EventBus, Registry: deps.VFSRegistry,
 	})
 
 	// Keep each edited photo's original beside it as the photo is moved, and
 	// drop it once the photo leaves the trash for good (#4163).
 	deps.PhotoEdits.Watch(photoeditutil.WatchParams{
-		Bus: deps.EventBus, Registry: deps.VFSRegistry,
+		Ctx: ctx, Bus: deps.EventBus, Registry: deps.VFSRegistry,
 	})
 
 	// Fill the albums with an auto-add rule as photos arrive (#3568).
-	go autoaddutil.Watch(autoaddutil.WatchParams{
-		Bus: deps.EventBus,
-		Fill: autoaddutil.FillParams{
-			Ctx: context.Background(), Database: deps.Database, Storage: deps.StorageService,
-			Registry: deps.VFSRegistry, Index: idx,
-		},
+	rt.goLoop(func() {
+		autoaddutil.Watch(autoaddutil.WatchParams{
+			Bus: deps.EventBus,
+			Fill: autoaddutil.FillParams{
+				Ctx: ctx, Database: deps.Database, Storage: deps.StorageService,
+				Registry: deps.VFSRegistry, Index: deps.FileIndex,
+			},
+		})
 	})
-
-	// Start the FTS5 content indexer — indexes uploaded text files and
-	// removes entries for deleted/moved files.
-	go startContentIndexer(deps)
-
-	// Keep the music library in step with the file tree, and announce its
-	// changes as music_library_changed (#2982).
-	go music.run(deps)
 
 	// Tell chat key holders when a group or account change leaves a member
 	// waiting for a channel key (#2417).
-	go chatutil.WatchKeyNeeds(chatutil.WatchKeyNeedsParams{
-		Ctx: context.Background(), Database: deps.Database, EventBus: deps.EventBus,
+	rt.goLoop(func() {
+		chatutil.WatchKeyNeeds(chatutil.WatchKeyNeedsParams{
+			Ctx: ctx, Database: deps.Database, EventBus: deps.EventBus,
+		})
 	})
 
-	// Index files that were already on disk. The event-driven indexer above
-	// only sees writes that happen while it is running, so without this pass
-	// existing documents are never searchable.
-	go backfillContentIndex(deps)
-
-	// Generate each new photo's grid thumbnail before a client asks for it,
-	// one at a time and yielding the decode slots to requests (#4219).
-	warmer := thumbnailutil.NewWarmer(thumbnailutil.WarmerParams{
-		Queries: deps.Database.Queries, Registry: deps.VFSRegistry, IOSemaphore: deps.IOSemaphore,
-	})
-	go warmer.Run(context.Background())
-	warmer.Watch(context.Background(), deps.EventBus)
-
-	// Hash the library photos duplicate detection has no hashes for, one at a
-	// time under the IO semaphore, and then queue every photo's thumbnail.
-	go backfillPhotoHashes(deps, warmer)
-
-	go usbDeviceMonitor(deps)
+	rt.goLoop(func() { usbDeviceMonitor(ctx, deps) })
 
 	// The periodic tasks below each run once per interval across every
 	// instance on the database, not once per instance (#2966): an instance
 	// that starts inside another's interval skips its turn.
 
 	// Purge expired sessions every 24 hours. (#1330)
-	// GetSession already filters on expires_at, so stale rows are not a security
-	// issue — but they accumulate forever otherwise on a busy instance.
-	go func() {
+	rt.goLoop(func() {
 		purge := func() {
 			if db := deps.Database; db != nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				defer cancel()
-				if err := authutil.PurgeExpiredSessions(ctx, db.Queries); err != nil {
+				taskCtx, taskCancel := context.WithTimeout(ctx, 10*time.Second)
+				defer taskCancel()
+				if err := authutil.PurgeExpiredSessions(taskCtx, db.Queries); err != nil && ctx.Err() == nil {
 					log.Printf("[auth] expired session purge failed: %v", err)
 				}
 			}
 		}
-		workerutil.RunPeriodically(context.Background(), workerutil.RunPeriodicallyParams{
+		workerutil.RunPeriodically(ctx, workerutil.RunPeriodicallyParams{
 			Queries: deps.Database.Queries, Name: "session-purge", Interval: 24 * time.Hour, Run: purge,
 		})
-	}()
+	})
 
 	// Delete trashed items older than storageutil.TrashRetentionDays, hourly,
-	// on every device namespace in the registry
-	// (#1814, #2641). The purge publishes trash_changed for each device it
-	// touched.
-	go func() {
+	// on every device namespace in the registry (#1814, #2641).
+	rt.goLoop(func() {
 		purge := func() {
 			res, err := trashutil.PurgeExpired(trashutil.PurgeExpiredParams{
 				Registry: deps.VFSRegistry,
@@ -257,12 +281,12 @@ func setupServices(deps *Deps) (*backup.SyncWorker, func(), error) {
 			// Rows go with what the sweep deleted for good (#1905).
 			for _, removed := range res.Removed {
 				if _, rowErr := accessutil.DeleteRows(accessutil.DeleteRowsParams{
-					Ctx:          context.Background(),
+					Ctx:          ctx,
 					Database:     deps.Database,
 					EventBus:     deps.EventBus,
 					DeviceSerial: removed.DeviceSerial,
 					Paths:        []string{removed.Path},
-				}); rowErr != nil {
+				}); rowErr != nil && ctx.Err() == nil {
 					log.Printf("[trash] could not delete access rows for %s: %v", removed.Path, rowErr)
 				}
 			}
@@ -270,64 +294,77 @@ func setupServices(deps *Deps) (*backup.SyncWorker, func(), error) {
 				log.Printf("[trash] purged %d expired item(s)", res.Purged)
 			}
 		}
-		workerutil.RunPeriodically(context.Background(), workerutil.RunPeriodicallyParams{
+		workerutil.RunPeriodically(ctx, workerutil.RunPeriodicallyParams{
 			Queries: deps.Database.Queries, Name: "trash-purge", Interval: time.Hour, Run: purge,
 		})
-	}()
+	})
 
 	// Prune connected devices and finished jobs past their caps and max ages,
 	// hourly (#2756).
-	go func() {
+	rt.goLoop(func() {
 		prune := func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			if res, err := deviceutil.PruneConnectedDevices(ctx, deviceutil.PruneConnectedDevicesParams{Database: deps.Database}); err != nil {
+			taskCtx, taskCancel := context.WithTimeout(ctx, 30*time.Second)
+			defer taskCancel()
+			if res, err := deviceutil.PruneConnectedDevices(taskCtx, deviceutil.PruneConnectedDevicesParams{Database: deps.Database}); err != nil && ctx.Err() == nil {
 				log.Printf("[devices] connected device prune failed: %v", err)
 			} else if res.Removed > 0 {
 				log.Printf("[devices] pruned %d connected device(s)", res.Removed)
 			}
-			if res, err := jobs.Prune(ctx, jobutil.PruneParams{}); err != nil {
+			if res, err := jobs.Prune(taskCtx, jobutil.PruneParams{}); err != nil && ctx.Err() == nil {
 				log.Printf("[jobs] finished job prune failed: %v", err)
 			} else if res.Removed > 0 {
 				log.Printf("[jobs] pruned %d finished job(s)", res.Removed)
 			}
 		}
-		workerutil.RunPeriodically(context.Background(), workerutil.RunPeriodicallyParams{
+		workerutil.RunPeriodically(ctx, workerutil.RunPeriodicallyParams{
 			Queries: deps.Database.Queries, Name: "device-and-job-prune", Interval: time.Hour, Run: prune,
 		})
-	}()
+	})
 
 	// Start the scheduled backups that are due (#3984): every 15 minutes, and
 	// whenever the device set changes, so an overdue backup drive starts
-	// within one USB poll of being plugged in. This listener is registered
-	// after the VFS namespace sync, so the drive's namespace is there. Two
-	// triggers at once queue one backup: the jobs table allows one per target.
+	// within one USB poll of being plugged in.
 	startDueBackups := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
+		taskCtx, taskCancel := context.WithTimeout(ctx, time.Minute)
+		defer taskCancel()
 		if _, err := backup.StartDueBackups(backup.StartDueBackupsParams{
-			Ctx: ctx, Queries: deps.Database.Queries, Registry: deps.VFSRegistry,
+			Ctx: taskCtx, Queries: deps.Database.Queries, Registry: deps.VFSRegistry,
 			Queue: jobs, Storage: deps.StorageService,
-		}); err != nil {
+		}); err != nil && ctx.Err() == nil {
 			log.Printf("[backup] start scheduled backups: %v", err)
 		}
 	}
 	if svc := deps.StorageService; svc != nil {
-		svc.OnDevicesChanged(func() { go startDueBackups() })
+		backupDue := make(chan struct{}, 1)
+		svc.OnDevicesChanged(func() {
+			select {
+			case backupDue <- struct{}{}:
+			default:
+			}
+		})
+		rt.goLoop(func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-backupDue:
+					startDueBackups()
+				}
+			}
+		})
 	}
-	go workerutil.RunPeriodically(context.Background(), workerutil.RunPeriodicallyParams{
-		Queries: deps.Database.Queries, Name: "backup-schedule", Interval: 15 * time.Minute, Run: startDueBackups,
+	rt.goLoop(func() {
+		workerutil.RunPeriodically(ctx, workerutil.RunPeriodicallyParams{
+			Queries: deps.Database.Queries, Name: "backup-schedule", Interval: 15 * time.Minute, Run: startDueBackups,
+		})
 	})
 
-	// Give the resumable upload sessions their heartbeat. The store itself is
-	// built in NewDeps so every dependency graph has one, but only a real
-	// server should be running a goroutine over it — an abandoned chunked
-	// upload leaks its staged bytes until this sweeps them (#1629).
+	// Give the resumable upload sessions their heartbeat (#1629).
 	if sessions := deps.UploadSessions; sessions != nil {
-		sessions.StartSweeper(context.Background(), uploadutil.DefaultSweepInterval)
+		sessions.StartSweeper(ctx, uploadutil.DefaultSweepInterval)
 	}
 
-	return syncWorker, stopJobs, nil
+	return rt, nil
 }
 
 // repairHomes gives any account that has no home one, at every startup
@@ -336,7 +373,7 @@ func setupServices(deps *Deps) (*backup.SyncWorker, func(), error) {
 // is what makes such an account usable again. It then gives every group,
 // everyone included, its folder the same way (#2016). Both are idempotent, so
 // a Quark with nothing to repair pays one query for each.
-func repairHomes(deps *Deps) {
+func repairHomes(parentCtx context.Context, deps *Deps) {
 	database := deps.Database
 	if database == nil {
 		return
@@ -346,7 +383,7 @@ func repairHomes(deps *Deps) {
 		log.Printf("[auth] cannot repair homes: %v", err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
 	defer cancel()
 	result, err := authutil.RepairHomes(ctx, authutil.RepairHomesParams{
 		Database: database,
@@ -377,8 +414,7 @@ func repairHomes(deps *Deps) {
 // account's own settings (#3083). Each import retires its file, so on every
 // later start this finds nothing. Both are tried, so one that fails does not
 // hold the other back.
-func importLegacyState(deps *Deps) error {
-	ctx := context.Background()
+func importLegacyState(ctx context.Context, deps *Deps) error {
 	queries := deps.Database.Queries
 	dataDir := storageutil.GetDataDir()
 	_, historyErr := requestlogutil.Import(ctx, requestlogutil.ImportParams{Queries: queries, DataDir: dataDir})
@@ -393,9 +429,9 @@ func importLegacyState(deps *Deps) error {
 // stored before migration 052 for its voter tag (#3942). The key is in the
 // data directory, so no migration can. Once done, each later start finds
 // nothing; one that fails is logged and tried again on the next start.
-func tagAnonymousPollAnswers(deps *Deps) {
+func tagAnonymousPollAnswers(ctx context.Context, deps *Deps) {
 	result, err := chatutil.TagAnonymousPollAnswers(chatutil.TagAnonymousPollAnswersParams{
-		Ctx: context.Background(), Queries: deps.Database.Queries, DataDir: storageutil.GetDataDir(),
+		Ctx: ctx, Queries: deps.Database.Queries, DataDir: storageutil.GetDataDir(),
 	})
 	if result.Tagged+result.Dropped > 0 {
 		log.Printf("[chat] gave %d anonymous poll answer(s) voter tags in place of account ids, and dropped %d superseded",
@@ -425,7 +461,7 @@ func clearDataTmp(when string) {
 // devices changes any other way — a drive pulled out, or on macOS a volume
 // the OS mounted — it invalidates the device cache, which re-syncs the VFS
 // device namespaces (#2639, #3957).
-func usbDeviceMonitor(deps *Deps) {
+func usbDeviceMonitor(ctx context.Context, deps *Deps) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
@@ -439,7 +475,12 @@ func usbDeviceMonitor(deps *Deps) {
 	// The serials mounted at the last tick; nil until the first one.
 	var mounted map[string]bool
 
-	for range ticker.C {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 		devices, err := storageutil.MonitorUsbDevices()
 		if err != nil {
 			if err.Error() != lastErr {
@@ -656,11 +697,16 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		return fmt.Errorf("failed to initialize system collector: %w", err)
 	}
 
+	// Root signal-canceled context shared across all background workers,
+	// watchers, periodic maintenance loops, and the HTTP listener.
+	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stopSignals()
+
 	// Before anything is built on the install: a factory reset, served by this
 	// instance or by another on the same database, restarts this process, so
 	// no cache, index or cached "setup is done" outlives the
 	// install it was built for (#3085).
-	if _, err := resetutil.Watch(context.Background(), resetutil.WatchParams{
+	if _, err := resetutil.Watch(ctx, resetutil.WatchParams{
 		Queries: deps.Database.Queries,
 		OnReset: func() {
 			log.Println("[server] this install was factory reset; restarting")
@@ -670,13 +716,20 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		return fmt.Errorf("failed to watch for a factory reset: %w", err)
 	}
 
-	syncWorker, stopJobs, err := setupServices(deps)
+	rt, err := setupServices(ctx, deps)
 	if err != nil {
 		return fmt.Errorf("failed to setup services: %w", err)
+	}
+	shutdownAll := func() {
+		stopSignals()
+		rt.stop(shutdownTimeout)
+		deps.Remote.Stop()
+		clearDataTmp("shutdown")
 	}
 
 	router, err := newEngine()
 	if err != nil {
+		shutdownAll()
 		return err
 	}
 
@@ -704,6 +757,9 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// up the server's own listener.
 	if deps.Settings.GetRemoteAccess() {
 		go func() {
+			if ctx.Err() != nil {
+				return
+			}
 			if err := deps.Remote.EnsureStarted(portNum, !opts.Insecure, func() (string, error) {
 				result, err := provisionutil.Enroll(deps.Settings)
 				return result.AuthKey, err
@@ -713,40 +769,23 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		}()
 	}
 
-	// Graceful shutdown: stop tsnet and telemetry on SIGINT/SIGTERM.
-	go func() {
-		quit := make(chan os.Signal, 1)
-		signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-		<-quit
-		log.Println("[server] shutting down...")
-		syncWorker.Stop()
-		stopJobs()
-		deps.Remote.Stop()
-		// os.Exit skips the sweeper's own shutdown, so staged partial uploads
-		// are dropped here or they outlive the process.
-		if sessions := deps.UploadSessions; sessions != nil {
-			_ = sessions.Close()
-		}
-		clearDataTmp("shutdown")
-		os.Exit(0)
-	}()
-
 	// IMPORTANT: middleware.Use MUST be called before setupRoutes.
 	// policies is shared by pointer and populated as setupRoutes mounts routers.
 	policies := serverutil.NewRoutePolicies()
 	middleware.Use(router, deps.MiddlewareConfig(policies))
 	if err := setupRoutes(router, systemCollector, deps, policies); err != nil {
+		shutdownAll()
 		return fmt.Errorf("failed to set up routes: %w", err)
 	}
 	setupSwagger(router)
 
+	var srv *http.Server
+	var serve func() error
 	if opts.Insecure {
 		log.Println("[server] WARNING: TLS disabled — running in insecure HTTP mode")
-		srv := serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{Handler: router.Handler()})
+		srv = serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{Handler: router.Handler()})
 		srv.Addr = fmt.Sprintf(":%s", port)
-		if err := srv.ListenAndServe(); err != nil {
-			return err
-		}
+		serve = srv.ListenAndServe
 	} else {
 		// TLS 1.3 minimum. Go negotiates X25519MLKEM768 hybrid PQC key
 		// exchange in TLS 1.3 sessions with no extra configuration.
@@ -758,21 +797,44 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		addr := fmt.Sprintf(":%s", port)
 		ln, err := net.Listen("tcp", addr)
 		if err != nil {
+			shutdownAll()
 			return fmt.Errorf("failed to bind TLS listener on %s: %w", addr, err)
 		}
 		// ServeTLS with empty paths takes the certificate from TLSConfig, and
 		// NewHTTPServer offers h2 there, so a browser multiplexes its
 		// requests over one connection instead of opening six (#2755).
-		srv := serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{
+		srv = serverutil.NewHTTPServer(serverutil.NewHTTPServerParams{
 			Handler:   router.Handler(),
 			TLSConfig: tlsCfg,
 		})
 
 		log.Printf("[server] TLS 1.3+ and HTTP/2 enabled — cert: %s", certFile)
-		if err := srv.ServeTLS(ln, "", ""); err != nil {
-			return err
-		}
+		serve = func() error { return srv.ServeTLS(ln, "", "") }
 	}
 
-	return nil
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- serve()
+	}()
+
+	select {
+	case <-ctx.Done():
+		log.Println("[server] shutting down...")
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancelShutdown()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("[server] HTTP shutdown: %v", err)
+		}
+		if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("[server] HTTP server exit: %v", err)
+		}
+		shutdownAll()
+		return nil
+	case err := <-serveErr:
+		shutdownAll()
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
 }

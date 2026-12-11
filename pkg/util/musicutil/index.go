@@ -103,80 +103,111 @@ func findFolderCover(ctx context.Context, fsys vfs.VFS, folder string) folderCov
 	return folderCover{name: best.Name, key: hex.EncodeToString(h.Sum(nil))}
 }
 
-func backfillDevice(params BackfillDeviceParams) (BackfillDeviceResult, error) {
-	var result BackfillDeviceResult
-	if params.FS == nil {
-		return result, nil
+func newDeviceScan(params DeviceScanParams) (*DeviceScan, error) {
+	scan := &DeviceScan{
+		db:       params.DB,
+		fsys:     params.FS,
+		serial:   params.Serial,
+		progress: params.Progress,
+		unseen:   map[string]scanState{},
+		covers:   &folderCovers{},
 	}
-	ctx := params.Ctx
-	q := db.NewQueries(params.DB)
-	stored, err := q.ListMusicTrackScanStates(ctx, params.Serial)
+	if params.FS == nil {
+		return scan, nil
+	}
+	stored, err := db.NewQueries(params.DB).ListMusicTrackScanStates(params.Ctx, params.Serial)
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 	// unseen starts as every stored row and loses each one the walk reaches.
-	unseen := make(map[string]scanState, len(stored))
+	scan.unseen = make(map[string]scanState, len(stored))
 	for _, row := range stored {
-		unseen[row.RelPath] = scanState{size: row.Size, mtime: row.Mtime, version: row.ScannerVersion}
+		scan.unseen[row.RelPath] = scanState{size: row.Size, mtime: row.Mtime, version: row.ScannerVersion}
 	}
+	return scan, nil
+}
 
-	covers := &folderCovers{}
-	walkErr := vfs.Walk(ctx, params.FS, "", func(fi vfs.FileInfo) error {
-		relPath := accessutil.Canonical(fi.Path)
-		if fi.IsDir {
-			// A row at a path that is now a folder is stale. Drop it before
-			// the walk reaches what is inside, which keeps its own rows.
-			if _, ok := unseen[relPath]; ok {
-				delete(unseen, relPath)
-				if err := q.DeleteMusicTrack(ctx, db.DeleteMusicTrackParams{Serial: params.Serial, RelPath: relPath}); err != nil {
-					return err
-				}
-				result.Deleted++
+func (s *DeviceScan) visit(ctx context.Context, fi vfs.FileInfo) error {
+	if s.fsys == nil {
+		return nil
+	}
+	relPath := accessutil.Canonical(fi.Path)
+	if fi.IsDir {
+		// A row at a path that is now a folder is stale. Drop it before
+		// the walk reaches what is inside, which keeps its own rows.
+		if _, ok := s.unseen[relPath]; ok {
+			delete(s.unseen, relPath)
+			if err := db.NewQueries(s.db).DeleteMusicTrack(ctx, db.DeleteMusicTrackParams{
+				Serial: s.serial, RelPath: relPath,
+			}); err != nil {
+				return err
 			}
-			return nil
-		}
-		if !indexable(relPath) {
-			return nil
-		}
-		result.Scanned++
-		state, known := unseen[relPath]
-		delete(unseen, relPath)
-		if known && state == (scanState{size: fi.Size, mtime: fi.ModTime.Unix(), version: ScannerVersion}) {
-			result.Unchanged++
-		} else {
-			fileCtx, cancel := context.WithTimeout(ctx, FileTimeout)
-			indexed, err := indexFile(fileCtx, params.DB, params.FS, params.Serial, relPath, fi, covers)
-			cancel()
-			switch {
-			case err != nil:
-				result.Failed++
-			case indexed.TagsUnreadable:
-				result.Indexed++
-				result.Unreadable++
-			default:
-				result.Indexed++
-			}
-		}
-		if params.Progress != nil {
-			params.Progress(result)
+			s.result.Deleted++
 		}
 		return nil
+	}
+	if !indexable(relPath) {
+		return nil
+	}
+	s.result.Scanned++
+	state, known := s.unseen[relPath]
+	delete(s.unseen, relPath)
+	if known && state == (scanState{size: fi.Size, mtime: fi.ModTime.Unix(), version: ScannerVersion}) {
+		s.result.Unchanged++
+	} else {
+		fileCtx, cancel := context.WithTimeout(ctx, FileTimeout)
+		indexed, err := indexFile(fileCtx, s.db, s.fsys, s.serial, relPath, fi, s.covers)
+		cancel()
+		switch {
+		case err != nil:
+			s.result.Failed++
+		case indexed.TagsUnreadable:
+			s.result.Indexed++
+			s.result.Unreadable++
+		default:
+			s.result.Indexed++
+		}
+	}
+	if s.progress != nil {
+		s.progress(s.result)
+	}
+	return nil
+}
+
+func (s *DeviceScan) finish(ctx context.Context, completed bool) (BackfillDeviceResult, error) {
+	if !completed || s.fsys == nil {
+		return s.result, nil
+	}
+	q := db.NewQueries(s.db)
+	for relPath := range s.unseen {
+		if err := q.DeleteMusicTrack(ctx, db.DeleteMusicTrackParams{Serial: s.serial, RelPath: relPath}); err != nil {
+			return s.result, err
+		}
+		s.result.Deleted++
+	}
+	return s.result, nil
+}
+
+func backfillDevice(params BackfillDeviceParams) (BackfillDeviceResult, error) {
+	if params.FS == nil {
+		return BackfillDeviceResult{}, nil
+	}
+	scan, err := newDeviceScan(DeviceScanParams(params))
+	if err != nil {
+		return BackfillDeviceResult{}, err
+	}
+	walkErr := vfs.Walk(params.Ctx, params.FS, "", func(fi vfs.FileInfo) error {
+		return scan.visit(params.Ctx, fi)
 	})
 	switch {
 	case errors.Is(walkErr, vfs.ErrNotFound):
 		// A device that is not mounted keeps its rows; DropDevice is how a
 		// drive that went away loses them.
-		return result, nil
+		return scan.result, nil
 	case walkErr != nil:
-		return result, fmt.Errorf("music backfill of serial %q: %w", params.Serial, walkErr)
+		return scan.result, fmt.Errorf("music backfill of serial %q: %w", params.Serial, walkErr)
 	}
-	for relPath := range unseen {
-		if err := q.DeleteMusicTrack(ctx, db.DeleteMusicTrackParams{Serial: params.Serial, RelPath: relPath}); err != nil {
-			return result, err
-		}
-		result.Deleted++
-	}
-	return result, nil
+	return scan.finish(params.Ctx, true)
 }
 
 func deletePath(params DeletePathParams) error {

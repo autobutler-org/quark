@@ -183,6 +183,46 @@ func BackfillDevice(params BackfillDeviceParams) (BackfillDeviceResult, error) {
 	return backfillDevice(params)
 }
 
+// DeviceScanParams configures an incremental per-device scan fed by an
+// external walker (such as the unified file ingestion pipeline).
+type DeviceScanParams struct {
+	Ctx      context.Context
+	DB       *sql.DB
+	FS       vfs.VFS
+	Serial   string
+	Progress func(BackfillDeviceResult)
+}
+
+// DeviceScan tracks one device's incremental music scan across entries visited
+// by a caller's walk, skipping unchanged tracks and pruning unseen rows when
+// [DeviceScan.Finish] runs after a complete walk.
+type DeviceScan struct {
+	db       *sql.DB
+	fsys     vfs.VFS
+	serial   string
+	progress func(BackfillDeviceResult)
+	unseen   map[string]scanState
+	covers   *folderCovers
+	result   BackfillDeviceResult
+}
+
+// NewDeviceScan preloads the device's existing scan states so Visit can skip
+// unchanged audio files without opening them.
+func NewDeviceScan(params DeviceScanParams) (*DeviceScan, error) {
+	return newDeviceScan(params)
+}
+
+// Visit processes one directory or file discovered by the caller's walk.
+func (s *DeviceScan) Visit(ctx context.Context, fi vfs.FileInfo) error {
+	return s.visit(ctx, fi)
+}
+
+// Finish prunes rows for tracks not seen during the walk when completed is
+// true, and returns the accumulated counts.
+func (s *DeviceScan) Finish(ctx context.Context, completed bool) (BackfillDeviceResult, error) {
+	return s.finish(ctx, completed)
+}
+
 // DeletePathParams names a deleted file or folder.
 type DeletePathParams struct {
 	Ctx     context.Context

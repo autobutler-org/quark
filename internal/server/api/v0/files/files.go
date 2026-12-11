@@ -57,7 +57,6 @@ type ImportWarningJSON struct {
 
 // Deps holds the dependencies for the /api/v0/files router.
 type Deps struct {
-	ByTypeCache    *fileutil.ByTypeCache
 	Database       *db.DatabaseSqlc
 	DownloadTokens *downloadutil.TokenStore
 	EventBus       *eventbus.Bus

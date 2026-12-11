@@ -4,13 +4,18 @@ package bookutil
 import (
 	"context"
 
+	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
-// FindBooksParams names the namespace to search for books.
+// FindBooksParams names the namespace or file index to search for books.
 type FindBooksParams struct {
-	// FS is the files namespace to walk, the whole of it.
+	// FS is the files namespace to walk when Index is nil.
 	FS vfs.VFS
+	// Index answers from file_index when non-nil instead of walking FS.
+	Index *indexutil.FileIndex
+	// Serial identifies the device when querying Index (empty for the internal drive).
+	Serial string
 }
 
 // FindBooksResult is every book found, in walk order.

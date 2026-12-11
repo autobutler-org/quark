@@ -86,6 +86,7 @@ func setupRouters(engine *gin.Engine, systemCollector *healthutil.Collector, dep
 		}),
 		v0_books.NewRouter(v0_books.Deps{
 			Database:    deps.Database,
+			FileIndex:   deps.FileIndex,
 			Storage:     deps.StorageService,
 			VFSRegistry: deps.VFSRegistry,
 		}),
@@ -99,7 +100,6 @@ func setupRouters(engine *gin.Engine, systemCollector *healthutil.Collector, dep
 			EventBus:        deps.EventBus,
 		}),
 		v0_files.NewRouter(v0_files.Deps{
-			ByTypeCache:    deps.ByTypeCache,
 			Database:       deps.Database,
 			DownloadTokens: deps.DownloadTokens,
 			EventBus:       deps.EventBus,
