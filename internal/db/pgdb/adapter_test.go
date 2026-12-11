@@ -342,6 +342,37 @@ func exerciseQuerier(t *testing.T, conn *sql.DB) {
 		t.Fatalf("ListAlbums did not put the root album first: %+v", albums)
 	}
 
+	// An album's cover and custom order (#4194): with no cover chosen the
+	// photo added last stands in, a chosen one wins while the album holds
+	// it, and an item keeps the place it was given.
+	cover, err := q.GetAlbumCoverItem(ctx, album.ID)
+	must(err)
+	if cover.RelPath != "ab/3.jpg" {
+		t.Fatalf("GetAlbumCoverItem with none chosen = %q, want ab/3.jpg", cover.RelPath)
+	}
+	chosen, err := q.GetAlbumItem(ctx, db.GetAlbumItemParams{AlbumID: album.ID, RelPath: "b/1.jpg"})
+	must(err)
+	covered, err := q.SetAlbumCover(ctx, db.SetAlbumCoverParams{
+		CoverItemID: sql.NullInt64{Int64: chosen.ID, Valid: true}, ID: album.ID, UserID: user.ID,
+	})
+	must(err)
+	if covered.CoverItemID.Int64 != chosen.ID {
+		t.Fatalf("SetAlbumCover = %+v, want cover %d", covered, chosen.ID)
+	}
+	if cover, err = q.GetAlbumCoverItem(ctx, album.ID); err != nil || cover.ID != chosen.ID {
+		t.Fatalf("GetAlbumCoverItem = %+v, %v, want b/1.jpg", cover, err)
+	}
+	must(q.SetAlbumItemPosition(ctx, db.SetAlbumItemPositionParams{
+		SortPosition: sql.NullInt64{Int64: 7, Valid: true}, ID: chosen.ID, AlbumID: album.ID,
+	}))
+	if placed, err := q.GetAlbumItem(ctx, db.GetAlbumItemParams{AlbumID: album.ID, RelPath: "b/1.jpg"}); err != nil || placed.SortPosition.Int64 != 7 {
+		t.Fatalf("SetAlbumItemPosition left %+v, %v, want position 7", placed, err)
+	}
+	must(q.RemovePhotoFromAlbum(ctx, db.RemovePhotoFromAlbumParams{AlbumID: album.ID, RelPath: "b/1.jpg"}))
+	if cover, err = q.GetAlbumCoverItem(ctx, album.ID); err != nil || cover.RelPath != "ab/3.jpg" {
+		t.Fatalf("GetAlbumCoverItem after the cover left = %+v, %v, want ab/3.jpg", cover, err)
+	}
+
 	// Two owners of one folder come back in the order they were granted, on
 	// both engines: accessutil names the first as the folder's owner. Bob is
 	// granted first and sorts after Ada by name and by id, so neither order

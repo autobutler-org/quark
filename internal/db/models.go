@@ -354,6 +354,7 @@ type PhotoAlbum struct {
 	Rules         sql.NullString
 	AutoAdd       sql.NullString
 	AutoAddPaused bool
+	CoverItemID   sql.NullInt64
 }
 
 type PhotoAlbumExclusion struct {
@@ -371,6 +372,7 @@ type PhotoAlbumItem struct {
 	RelPath      string
 	AddedAt      time.Time
 	AutoAdded    bool
+	SortPosition sql.NullInt64
 }
 
 type PhotoBackupDevice struct {

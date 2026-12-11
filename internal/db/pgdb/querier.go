@@ -336,6 +336,12 @@ type Querier interface {
 	GetAlbum(ctx context.Context, arg GetAlbumParams) (PhotoAlbum, error)
 	// GetAlbumBySmartType finds the account's album started from one preset.
 	GetAlbumBySmartType(ctx context.Context, arg GetAlbumBySmartTypeParams) (PhotoAlbum, error)
+	// GetAlbumCoverItem is the item an album shows as its cover: the one
+	// cover_item_id names while the album still holds it, else the photo added
+	// last (#4194).
+	GetAlbumCoverItem(ctx context.Context, albumID int64) (PhotoAlbumItem, error)
+	// GetAlbumItem finds one photo's row in an album, for a cover to point at.
+	GetAlbumItem(ctx context.Context, arg GetAlbumItemParams) (PhotoAlbumItem, error)
 	GetAllDeviceNames(ctx context.Context) ([]GetAllDeviceNamesRow, error)
 	GetAllDeviceRoles(ctx context.Context) ([]GetAllDeviceRolesRow, error)
 	// Reads carry the owner's username, empty for an event with no owner (#2544).
@@ -845,6 +851,10 @@ type Querier interface {
 	// album's auto-add rule (#3568). A collection is left alone: its rules already
 	// choose everything it holds.
 	SetAlbumAutoAdd(ctx context.Context, arg SetAlbumAutoAddParams) (PhotoAlbum, error)
+	// SetAlbumCover points an album's cover at one of its items (#4194).
+	SetAlbumCover(ctx context.Context, arg SetAlbumCoverParams) (PhotoAlbum, error)
+	// SetAlbumItemPosition places one item in its album's custom order (#4194).
+	SetAlbumItemPosition(ctx context.Context, arg SetAlbumItemPositionParams) error
 	// SetAlbumRules replaces a collection's rules. An album without rules is an
 	// ordinary one and is left alone, so no hand-picked album turns into a
 	// collection here.

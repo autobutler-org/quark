@@ -4,6 +4,7 @@ package albums
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/favorites"
 	"github.com/autobutler-org/quark/internal/photos"
@@ -27,7 +28,15 @@ var (
 	ErrNameConflict error = serverutil.NewHttpError(http.StatusConflict, "an album with that name already exists here")
 	// ErrNameHasSlash reports a name containing '/', the album path separator.
 	ErrNameHasSlash error = serverutil.NewHttpError(http.StatusBadRequest, "album names cannot contain /")
+	// ErrNotInAlbum reports a photo the album does not hold, or cannot be
+	// read by the caller, named as its cover or in its order.
+	ErrNotInAlbum error = serverutil.NewHttpError(http.StatusBadRequest, "that photo is not in this album")
 )
+
+// SortCustom orders an album's items by the order the account dragged them
+// into (#4194), for ListItemsParams.Sort. It is an album's alone: the
+// library has no custom order.
+const SortCustom = "custom"
 
 // CreateAlbumParams creates a user album.
 type CreateAlbumParams struct {
@@ -72,42 +81,144 @@ type MoveAlbumParams struct {
 
 // MoveAlbumResult carries the moved album.
 
-// CountItemsParams counts the items of one album that a caller can see.
+// CountItemsParams counts the items of one album that a caller can see, and
+// finds its cover among them.
 type CountItemsParams struct {
 	Queries db.Querier
 	// Access leaves out the items the caller cannot read (#1904).
 	Access  accessutil.Access
 	AlbumID int64
+	// CoverItemID is the album's chosen cover, if any (#4194).
+	CoverItemID sql.NullInt64
 	// Visibility leaves out the caller's private photos (#3499). The zero
 	// View leaves out nothing.
 	Visibility visibilityutil.View
 }
 
-// CountItemsResult carries the count.
-
 // CountItems counts an album's items the caller can read, so an album they can
 // see does not reveal how many photos it holds that they cannot, nor count
-// the caller's own private photos. An admin with no private photo of their
-// own is counted with one COUNT query, as before.
-func CountItems(ctx context.Context, params CountItemsParams) (int64,
-
-	error) {
+// the caller's own private photos, and finds the cover among them: the chosen
+// one while the album holds it and the caller can read it, else the photo
+// added last (#4194). The cover is nil for an album with none the caller can
+// read. An admin with no private photo of their own is counted with one COUNT
+// query and one cover query.
+func CountItems(ctx context.Context, params CountItemsParams) (int64, *db.PhotoAlbumItem, error) {
 	if params.Access.Principal().IsAdmin && !params.Visibility.HasPrivate() {
 		count, err := params.Queries.CountAlbumItems(ctx, params.AlbumID)
-		return count, err
+		if err != nil || count == 0 {
+			return count, nil, err
+		}
+		cover, err := params.Queries.GetAlbumCoverItem(ctx, params.AlbumID)
+		return count, &cover, err
 	}
 	items, err := params.Queries.ListAlbumItems(ctx, params.AlbumID)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	var count int64
+	var cover *db.PhotoAlbumItem
 	for _, item := range items {
-		if params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable &&
-			params.Visibility.InAlbums(item.DeviceSerial, item.RelPath) {
-			count++
+		if !params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable ||
+			!params.Visibility.InAlbums(item.DeviceSerial, item.RelPath) {
+			continue
+		}
+		count++
+		// ListAlbumItems is newest first, so the first readable item is the
+		// default cover; the chosen one replaces it wherever it sits.
+		if cover == nil || item.ID == params.CoverItemID.Int64 && params.CoverItemID.Valid {
+			cover = &item
 		}
 	}
-	return count, nil
+	return count, cover, nil
+}
+
+// SetCoverParams makes one of an album's photos its cover (#4194).
+type SetCoverParams struct {
+	Queries db.Querier
+	// Access refuses a photo the caller cannot read.
+	Access accessutil.Access
+	// UserID owns the album. Another account's album is missing.
+	UserID       int64
+	AlbumID      int64
+	DeviceSerial string
+	RelPath      string
+}
+
+// SetCover points an album's cover at one of its photos and returns the
+// album. A photo the album does not hold, or the caller cannot read, is
+// ErrNotInAlbum; a missing album, or another account's, wraps sql.ErrNoRows.
+func SetCover(ctx context.Context, params SetCoverParams) (db.PhotoAlbum, error) {
+	if !params.Access.Check(params.DeviceSerial, params.RelPath, accessutil.Read).Readable {
+		return db.PhotoAlbum{}, ErrNotInAlbum
+	}
+	if _, err := params.Queries.GetAlbum(ctx, db.GetAlbumParams{ID: params.AlbumID, UserID: params.UserID}); err != nil {
+		return db.PhotoAlbum{}, err
+	}
+	item, err := params.Queries.GetAlbumItem(ctx, db.GetAlbumItemParams{
+		AlbumID:      params.AlbumID,
+		DeviceSerial: params.DeviceSerial,
+		RelPath:      params.RelPath,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.PhotoAlbum{}, ErrNotInAlbum
+	}
+	if err != nil {
+		return db.PhotoAlbum{}, err
+	}
+	return params.Queries.SetAlbumCover(ctx, db.SetAlbumCoverParams{
+		CoverItemID: sql.NullInt64{Int64: item.ID, Valid: true},
+		ID:          params.AlbumID,
+		UserID:      params.UserID,
+	})
+}
+
+// ReorderParams moves an album's items into a new custom order (#4194).
+type ReorderParams struct {
+	// Database runs the whole order in one transaction, so two devices
+	// reordering at once leave one order or the other, never a mix.
+	Database *db.DatabaseSqlc
+	// Access and Visibility are the caller's: ItemIDs can only name the items
+	// they can see.
+	Access     accessutil.Access
+	Visibility visibilityutil.View
+	AlbumID    int64
+	// ItemIDs are album items the caller sees, each once, in the order they
+	// want them: usually every item the album shows them.
+	ItemIDs []int64
+}
+
+// Reorder writes a custom order for an album; ListItems reads it back. The
+// items ItemIDs names take the order it gives them, in the places they held
+// between them; every other item keeps its own place, so a photo the caller
+// cannot see, or one added on another device since they loaded the album,
+// does not move. Every item then carries a position, so a photo added later
+// goes at the end. ItemIDs naming an item twice, or one the caller cannot
+// see, is ErrNotInAlbum. The caller checks the album is theirs.
+func Reorder(ctx context.Context, params ReorderParams) error {
+	return db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		items, err := q.ListAlbumItems(ctx, params.AlbumID)
+		if err != nil {
+			return err
+		}
+		sortItems(items, SortCustom, "", nil)
+		order, err := reorder(items, params.ItemIDs, func(item db.PhotoAlbumItem) bool {
+			return params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable &&
+				params.Visibility.InAlbums(item.DeviceSerial, item.RelPath)
+		})
+		if err != nil {
+			return err
+		}
+		for position, id := range order {
+			if err := q.SetAlbumItemPosition(ctx, db.SetAlbumItemPositionParams{
+				SortPosition: sql.NullInt64{Int64: int64(position), Valid: true},
+				ID:           id,
+				AlbumID:      params.AlbumID,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // ListItemsParams lists one album's items in the caller's chosen order.
@@ -116,9 +227,9 @@ type ListItemsParams struct {
 	// Access leaves out the items the caller cannot read (#1904).
 	Access  accessutil.Access
 	AlbumID int64
-	// Sort is photoutil.SortAdded (default), photoutil.SortName or
-	// photoutil.SortTaken; Order is photoutil.OrderDesc (default) or
-	// photoutil.OrderAsc (#2509, #2592).
+	// Sort is photos.SortAdded (default), photos.SortName, photos.SortTaken
+	// or SortCustom; Order is photos.OrderDesc (default) or photos.OrderAsc
+	// (#2509, #2592), and SortCustom ignores it (#4194).
 	Sort  string
 	Order string
 	// Visibility leaves out the caller's private photos; their archived ones
@@ -152,7 +263,8 @@ type ListItemsResult struct {
 // each item's RelPath base name case-insensitively; an added-date sort uses
 // the SQL query's own added_at DESC order, reversed in Go for ascending. A
 // taken-date sort orders by the photo's capture date, standing in the time it
-// joined the album for a photo without one.
+// joined the album for a photo without one. A custom sort orders by the
+// places Reorder gave the items, and the photos added since go at the end.
 func ListItems(ctx context.Context, params ListItemsParams) (ListItemsResult, error) {
 	items, err := params.Queries.ListAlbumItems(ctx, params.AlbumID)
 	if err != nil {
@@ -321,7 +433,25 @@ func nameConflictOr(err error) error {
 // added_at DESC order ListAlbumItems already returns for a zero-value or
 // unrecognized sortBy/order (#2509). photoutil.SortTaken orders by takenAt,
 // keyed by item ID, standing in added_at for an item missing from it.
+// SortCustom orders by sort_position, the items never placed after the rest
+// in the order they were added, and ignores order (#4194).
 func sortItems(items []db.PhotoAlbumItem, sortBy, order string, takenAt map[int64]time.Time) {
+	if sortBy == SortCustom {
+		sort.SliceStable(items, func(i, j int) bool {
+			pi, pj := items[i].SortPosition, items[j].SortPosition
+			if pi.Valid != pj.Valid {
+				return pi.Valid
+			}
+			if pi.Valid && pi.Int64 != pj.Int64 {
+				return pi.Int64 < pj.Int64
+			}
+			if !items[i].AddedAt.Equal(items[j].AddedAt) {
+				return items[i].AddedAt.Before(items[j].AddedAt)
+			}
+			return items[i].ID < items[j].ID
+		})
+		return
+	}
 	ascending := order == photos.OrderAsc
 	if sortBy == photos.SortName {
 		sort.Slice(items, func(i, j int) bool {
@@ -385,4 +515,38 @@ func stackItems(ctx context.Context, queries db.Querier, result *ListItemsResult
 	}
 	result.Items = photos.OrderStacks(result.Items, key, stacks)
 	return nil
+}
+
+// reorder returns every id of items, which are in their current custom
+// order, in the new one: the items wanted names take the order it gives them,
+// in the places they held among items, and the rest stay where they are.
+// wanted naming an item twice, or one visible says the caller cannot see, is
+// ErrNotInAlbum.
+func reorder(items []db.PhotoAlbumItem, wanted []int64, visible func(db.PhotoAlbumItem) bool) ([]int64, error) {
+	seen := make(map[int64]bool, len(items))
+	for _, item := range items {
+		if visible(item) {
+			seen[item.ID] = false
+		}
+	}
+	moving := make(map[int64]bool, len(wanted))
+	for _, id := range wanted {
+		placed, ok := seen[id]
+		if !ok || placed {
+			return nil, ErrNotInAlbum
+		}
+		seen[id] = true
+		moving[id] = true
+	}
+	order := make([]int64, 0, len(items))
+	next := 0
+	for _, item := range items {
+		if moving[item.ID] {
+			order = append(order, wanted[next])
+			next++
+		} else {
+			order = append(order, item.ID)
+		}
+	}
+	return order, nil
 }
