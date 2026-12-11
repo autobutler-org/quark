@@ -18,6 +18,7 @@ import 'widgets/framed_viewport.dart';
 import 'widgets/model_viewer_demo.dart';
 import 'widgets/password_strength_demo.dart';
 import 'widgets/photo_geometry_demo.dart';
+import 'widgets/photo_markup_demo.dart';
 import 'widgets/photo_retouch_demo.dart';
 import 'widgets/photo_timeline_demo.dart';
 import 'widgets/poll_editor_demo.dart';
@@ -2513,6 +2514,40 @@ final List<GalleryEntry> registry = [
           onToolChanged: (t) => log('PhotoGeometryControls.onToolChanged $t'),
           onChanged: (g) =>
               log('PhotoGeometryControls.onChanged ${g.toJson()}'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoMarkupCanvas',
+    group: 'Photos',
+    // The canvas and the controls together: draw with each tool, erase a
+    // mark, undo and redo.
+    build: (context, log) => PhotoMarkupDemo(log: log),
+  ),
+  GalleryEntry(
+    name: 'PhotoMarkupControls',
+    group: 'Photos',
+    build: (context, log) => Column(
+      children: [
+        PhotoMarkupControls(
+          tool: PhotoMarkupTool.highlighter,
+          color: PhotoMarkupMark.palette[1],
+          width: 0.02,
+          onToolChanged: (t) => log('PhotoMarkupControls.onToolChanged $t'),
+          onColorChanged: (c) => log('PhotoMarkupControls.onColorChanged $c'),
+          onWidthChanged: (w) => log('PhotoMarkupControls.onWidthChanged $w'),
+          onUndo: () => log('PhotoMarkupControls.onUndo'),
+        ),
+        const SizedBox(height: 16),
+        // The eraser: no color or width.
+        PhotoMarkupControls(
+          tool: PhotoMarkupTool.eraser,
+          color: PhotoMarkupMark.palette.first,
+          width: PhotoMarkupMark.defaultWidth,
+          onToolChanged: (t) => log('PhotoMarkupControls.onToolChanged $t'),
+          onColorChanged: (c) => log('PhotoMarkupControls.onColorChanged $c'),
+          onWidthChanged: (w) => log('PhotoMarkupControls.onWidthChanged $w'),
         ),
       ],
     ),

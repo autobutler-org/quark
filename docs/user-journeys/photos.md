@@ -1742,6 +1742,42 @@ folder it is in.
 
 ---
 
+### JN-PH-072: Draw on a photo with markup
+
+**Preconditions:** JN-PH-001, with a JPEG or PNG photo on the Quark. The person can change the folder it is in.
+
+**Steps:**
+
+1. Open the photo in the viewer.
+2. Open **More** and choose **Markup**.
+3. With **Pen** picked, draw a line on the photo with a finger, a stylus or the mouse.
+4. Pick **Highlighter** and a yellow swatch, and drag across part of the photo, crossing back over the line.
+5. Pick **Arrow** and drag from empty space to something in the photo.
+6. Pick **Rectangle**, then **Ellipse**, and drag across something each time. Move **Width** before one of them.
+7. Pick **Eraser** and tap the rectangle.
+8. Tap **Undo**, then **Redo**.
+9. Tap **Save**.
+
+**Expected result:**
+
+- Each mark appears as it is drawn, in the color and width picked: the pen line solid, the highlighter see-through
+  and no darker where it crosses itself, the arrow with a head at the end the drag finished, and the rectangle and
+  ellipse as outlines.
+- With **Eraser** picked, the swatches and **Width** are gone, and tapping a mark takes the whole mark away.
+- Each mark drawn and each mark erased is one step: Undo takes back the last and Redo puts it back.
+- After **Save** the viewer shows the photo with the marks exactly where the editor showed them, and
+  **More › Revert to original** puts back the photo exactly as it was.
+- **Save as copy** instead leaves the photo as it was and adds `<name> (edited).<ext>` beside it with the marks drawn
+  in.
+
+**Notes:**
+
+- Nothing is recognized: a rough circle stays a rough line, and handwriting stays a drawing.
+- Text boxes, a saved signature, pen pressure, and reopening a saved markup to change its marks are not there yet.
+- **Save as copy**, the formats that can be saved over, and what the saved JPEG keeps are as in JN-PH-049.
+
+---
+
 ### JN-PH-054: Straighten a photo's perspective and lens
 
 **Preconditions:** JN-PH-001, with a JPEG or PNG photo of a building taken looking up, so its sides lean in toward

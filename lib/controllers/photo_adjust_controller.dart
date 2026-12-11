@@ -5,6 +5,7 @@ import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_preset_service.dart';
 import 'package:quark/utils/photo_edit_config.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark/utils/photo_edit_formats.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 typedef PreviewPhotoAdjustmentsFn =
@@ -75,10 +76,6 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
 
   /// The name of the step the session opens with.
   static const startLabel = 'Start';
-
-  /// The extensions of the formats the Quark can save an edit over: the
-  /// ones it encodes, JPEG and PNG. Any other photo is saved as a copy.
-  static const _savesOver = {'jpg', 'jpeg', 'jpe', 'jfif', 'png'};
 
   PhotoAdjustments _adjustments = const PhotoAdjustments();
   Map<PhotoAdjustmentGroup, PhotoChannel> _channels = const {};
@@ -154,11 +151,7 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
 
   /// Whether the edit can be saved over the photo, rather than only as a
   /// copy.
-  bool get canSaveOver {
-    final dot = relPath.lastIndexOf('.');
-    return dot >= 0 &&
-        _savesOver.contains(relPath.substring(dot + 1).toLowerCase());
-  }
+  bool get canSaveOver => PhotoEditFormats.canSaveOver(relPath);
 
   /// Asks for the first preview: the photo as it is.
   Future<void> load() => _refreshPreview();
