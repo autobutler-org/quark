@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,9 +17,9 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 	_ "modernc.org/sqlite"
@@ -31,33 +32,32 @@ func newMiddlewareTestDB(t *testing.T) (*sql.DB, db.Querier) {
 }
 
 // newMiddlewareEngine creates a minimal gin engine with the middleware stack
-// applied and a single /api/v0/protected GET that returns 200 when reached.
-func newMiddlewareEngine(t *testing.T, deps deputil.Dependencies) *gin.Engine {
+// applied and test routes declaring their own policies.
+func newMiddlewareEngine(t *testing.T, cfg middleware.Config) (*gin.Engine, *serverutil.RoutePolicies) {
 	t.Helper()
+	if cfg.Background == nil {
+		cfg.Background = &sync.WaitGroup{}
+	}
+	if cfg.Policies == nil {
+		cfg.Policies = serverutil.NewRoutePolicies()
+	}
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	middleware.Use(engine, deps)
+	middleware.Use(engine, cfg)
 	// The device record outlives the request; it has to land before the
 	// test's database closes and its TempDir is removed (#2772).
-	t.Cleanup(deps.Background().Wait)
-	engine.GET("/api/v0/protected", func(c *gin.Context) {
-		c.Status(http.StatusOK)
-	})
+	t.Cleanup(cfg.Background.Wait)
+
+	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+	api := engine.Group("/api/v0")
+	cfg.Policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/protected", ok))
 	// /api/v0/events is the canonical path for ?token= query-param auth (WebSocket).
-	engine.GET("/api/v0/events", func(c *gin.Context) {
-		c.Status(http.StatusOK)
-	})
+	cfg.Policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/events", ok, serverutil.WithQueryToken()))
 	// Thumbnails also accept ?token= — Image.network() cannot set headers.
-	engine.GET("/api/v0/thumbnails/*filePath", func(c *gin.Context) {
-		c.Status(http.StatusOK)
-	})
-	engine.GET("/api/v0/auth/status", func(c *gin.Context) {
-		c.Status(http.StatusOK)
-	})
-	engine.GET("/non-api/page", func(c *gin.Context) {
-		c.Status(http.StatusOK)
-	})
-	return engine
+	cfg.Policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/thumbnails/*filePath", ok, serverutil.WithQueryToken()))
+	cfg.Policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/auth/status", ok, serverutil.WithAuthExempt()))
+	engine.GET("/non-api/page", ok)
+	return engine, cfg.Policies
 }
 
 func doMiddlewareReq(engine *gin.Engine, req *http.Request) *httptest.ResponseRecorder {
@@ -71,13 +71,13 @@ func doMiddlewareReq(engine *gin.Engine, req *http.Request) *httptest.ResponseRe
 // row is written and nothing is left to touch the database (#2772).
 func TestTrackDevice_BackgroundAwaitsTheRecord(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	var bg sync.WaitGroup
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Background: &bg})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v0/auth/status", nil)
 	req.Header.Set("User-Agent", "track-device-test")
 	doMiddlewareReq(engine, req)
-	deps.Background().Wait()
+	bg.Wait()
 
 	var devices int
 	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM connected_devices WHERE user_agent = 'track-device-test'`).Scan(&devices); err != nil {
@@ -93,15 +93,15 @@ func TestTrackDevice_BackgroundAwaitsTheRecord(t *testing.T) {
 // another device still gets its own row.
 func TestTrackDevice_CoalescesWritesPerDevice(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	var bg sync.WaitGroup
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Background: &bg})
 
 	for _, ua := range []string{"coalesce-a", "coalesce-a", "coalesce-a", "coalesce-b"} {
 		req := httptest.NewRequest(http.MethodGet, "/api/v0/auth/status", nil)
 		req.Header.Set("User-Agent", ua)
 		doMiddlewareReq(engine, req)
 	}
-	deps.Background().Wait()
+	bg.Wait()
 
 	for ua, want := range map[string]int{"coalesce-a": 1, "coalesce-b": 1} {
 		var writes int
@@ -117,9 +117,7 @@ func TestTrackDevice_CoalescesWritesPerDevice(t *testing.T) {
 // TestRequireAuth_NoDatabaseReturns503 verifies that when no database is
 // configured, API routes return 503 (fail closed).
 func TestRequireAuth_NoDatabaseReturns503(t *testing.T) {
-	// Deps with no database set.
-	deps := deputil.NewDependencies()
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
 	w := doMiddlewareReq(engine, req)
@@ -132,13 +130,10 @@ func TestRequireAuth_NoDatabaseReturns503(t *testing.T) {
 // do not require authentication even with a configured DB.
 func TestRequireAuth_ExemptPathsPassThrough(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	for _, path := range []string{
 		"/api/v0/auth/status",
-		// setup/login/recover aren't registered in the test engine so we only
-		// test /auth/status which is registered above.
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		w := doMiddlewareReq(engine, req)
@@ -152,8 +147,7 @@ func TestRequireAuth_ExemptPathsPassThrough(t *testing.T) {
 // auth entirely (e.g. static assets served by the Flutter web app).
 func TestRequireAuth_NonAPIPathPassesThrough(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	req := httptest.NewRequest(http.MethodGet, "/non-api/page", nil)
 	w := doMiddlewareReq(engine, req)
@@ -169,9 +163,7 @@ func TestRequireAuth_NonAPIPathPassesThrough(t *testing.T) {
 // accessible before setup is complete (the setup wizard must be reachable).
 func TestRequireAuth_SetupNotCompletePassesThrough(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
-	// No users created → setup not complete.
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
 	w := doMiddlewareReq(engine, req)
@@ -193,8 +185,7 @@ func TestRequireAuth_UnauthorizedAfterSetup(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
 	w := doMiddlewareReq(engine, req)
@@ -216,8 +207,7 @@ func TestRequireAuth_BearerTokenGrantsAccess(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
 	req.Header.Set("Authorization", "Bearer "+result.SessionToken)
@@ -240,8 +230,7 @@ func TestRequireAuth_CookieGrantsAccess(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
 	req.AddCookie(&http.Cookie{Name: "session", Value: result.SessionToken})
@@ -264,10 +253,8 @@ func TestRequireAuth_QueryTokenGrantsAccess(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
-	// Use /api/v0/events — the only path where ?token= query-param auth is permitted.
 	req := httptest.NewRequest(http.MethodGet,
 		"/api/v0/events?token="+result.SessionToken, nil)
 	w := doMiddlewareReq(engine, req)
@@ -277,10 +264,7 @@ func TestRequireAuth_QueryTokenGrantsAccess(t *testing.T) {
 }
 
 // TestRequireAuth_QueryTokenGrantsThumbnailAccess verifies ?token= auth works
-// for the thumbnails endpoint. Thumbnails are rendered via Image.network()
-// (an <img src=> under the hood), which cannot set an Authorization header, so
-// the query-param allowlist must cover them. Regression guard for the 401s
-// introduced when the allowlist landed in #1332.
+// for the thumbnails endpoint.
 func TestRequireAuth_QueryTokenGrantsThumbnailAccess(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
@@ -292,8 +276,7 @@ func TestRequireAuth_QueryTokenGrantsThumbnailAccess(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	req := httptest.NewRequest(http.MethodGet,
 		"/api/v0/thumbnails/butler.png?size=sm&token="+result.SessionToken, nil)
@@ -315,8 +298,7 @@ func TestRequireAuth_InvalidTokenReturns401(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
 	req.Header.Set("Authorization", "Bearer totally-fake-token-that-does-not-exist")
@@ -339,8 +321,7 @@ func TestRequireAuth_DisabledAccountReturns401(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	bearer := func() *http.Request {
 		req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
@@ -383,8 +364,7 @@ func TestRequireAuth_BasicAuthGrantsAccess(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
 	req.SetBasicAuth("admin", dbtest.AuthKey("SecurePass1!"))
@@ -429,11 +409,11 @@ func TestRequireAuth_SetsUserIDOnContext(t *testing.T) {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-
+	var bg sync.WaitGroup
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	middleware.Use(engine, deps)
+	middleware.Use(engine, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Background: &bg})
+	t.Cleanup(bg.Wait)
 	var (
 		gotID      int64
 		gotOK      bool
@@ -508,10 +488,11 @@ func TestRequireAuth_SetsPrincipalOnContext(t *testing.T) {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
+	var bg sync.WaitGroup
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	middleware.Use(engine, deps)
+	middleware.Use(engine, middleware.Config{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Background: &bg})
+	t.Cleanup(bg.Wait)
 	var (
 		got   accessutil.Principal
 		gotOK bool
@@ -565,8 +546,11 @@ func TestRequireAuth_DownloadTokenGrantsOneDownload(t *testing.T) {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	tokens := downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{})
+	engine, policies := newMiddlewareEngine(t, middleware.Config{
+		Database:       &db.DatabaseSqlc{Db: sqlDB, Queries: queries},
+		DownloadTokens: tokens,
+	})
 	var (
 		gotUser     string
 		gotViaToken bool
@@ -576,10 +560,11 @@ func TestRequireAuth_DownloadTokenGrantsOneDownload(t *testing.T) {
 		gotViaToken, _ = ctxutil.Get[bool](c, "downloadToken")
 		c.Status(http.StatusOK)
 	}
-	engine.GET("/api/v0/files/download", download)
-	engine.GET("/api/v0/files/download-archive-file", download)
+	api := engine.Group("/api/v0")
+	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/files/download", download, serverutil.WithDownloadToken()))
+	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/files/download-archive-file", download, serverutil.WithDownloadToken()))
 	issue := func() string {
-		result, err := deps.DownloadTokens().IssueToken(downloadutil.IssueTokenParams{
+		result, err := tokens.IssueToken(downloadutil.IssueTokenParams{
 			Username: "admin", UserID: user.ID, FilePath: "users/video.mp4",
 		})
 		if err != nil {
@@ -628,14 +613,17 @@ func TestRequireAuth_DownloadTokenAuthenticatesASelectionForm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	tokens := downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{})
+	engine, policies := newMiddlewareEngine(t, middleware.Config{
+		Database:       &db.DatabaseSqlc{Db: sqlDB, Queries: queries},
+		DownloadTokens: tokens,
+	})
 	var gotViaToken bool
-	engine.POST("/api/v0/files/download-selection", func(c *gin.Context) {
+	policies.RegisterRoute(engine.Group("/api/v0"), serverutil.NewRoute(http.MethodPost, "/files/download-selection", func(c *gin.Context) {
 		gotViaToken, _ = ctxutil.Get[bool](c, "downloadToken")
 		c.Status(http.StatusOK)
-	})
-	issued, err := deps.DownloadTokens().IssueToken(downloadutil.IssueTokenParams{
+	}, serverutil.WithDownloadToken()))
+	issued, err := tokens.IssueToken(downloadutil.IssueTokenParams{
 		Username: "admin", UserID: user.ID, FilePath: "selection:abc",
 	})
 	if err != nil {
@@ -649,7 +637,7 @@ func TestRequireAuth_DownloadTokenAuthenticatesASelectionForm(t *testing.T) {
 	if code := post("filePath=selection:other&downloadToken=" + issued.Token); code != http.StatusUnauthorized {
 		t.Errorf("another selection: got %d, want 401", code)
 	}
-	issued, err = deps.DownloadTokens().IssueToken(downloadutil.IssueTokenParams{
+	issued, err = tokens.IssueToken(downloadutil.IssueTokenParams{
 		Username: "admin", UserID: user.ID, FilePath: "selection:abc",
 	})
 	if err != nil {
@@ -682,13 +670,13 @@ func TestRequireAuth_DownloadTokenResumesAnInterruptedDownload(t *testing.T) {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	tokens := downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{})
+	engine, policies := newMiddlewareEngine(t, middleware.Config{
+		Database:       &db.DatabaseSqlc{Db: sqlDB, Queries: queries},
+		DownloadTokens: tokens,
+	})
 	content := []byte("0123456789")
-	// A request without Range stands in for a connection that dropped after
-	// four bytes; a Range request is served the way the download route
-	// serves a file.
-	engine.GET("/api/v0/files/download", func(c *gin.Context) {
+	policies.RegisterRoute(engine.Group("/api/v0"), serverutil.NewRoute(http.MethodGet, "/files/download", func(c *gin.Context) {
 		if c.GetHeader("Range") == "" {
 			c.Header("Accept-Ranges", "bytes")
 			c.Header("Content-Length", "10")
@@ -697,9 +685,9 @@ func TestRequireAuth_DownloadTokenResumesAnInterruptedDownload(t *testing.T) {
 			return
 		}
 		http.ServeContent(c.Writer, c.Request, "video.mp4", time.Time{}, bytes.NewReader(content))
-	})
+	}, serverutil.WithDownloadToken()))
 	issue := func() string {
-		result, err := deps.DownloadTokens().IssueToken(downloadutil.IssueTokenParams{
+		result, err := tokens.IssueToken(downloadutil.IssueTokenParams{
 			Username: "admin", UserID: user.ID, FilePath: "users/video.mp4",
 		})
 		if err != nil {
@@ -757,19 +745,20 @@ func TestRequireAuth_DownloadTokenRestartsAnInterruptedZip(t *testing.T) {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	tokens := downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{})
+	engine, policies := newMiddlewareEngine(t, middleware.Config{
+		Database:       &db.DatabaseSqlc{Db: sqlDB, Queries: queries},
+		DownloadTokens: tokens,
+	})
 	interrupt := true
-	// A zip: no Accept-Ranges, no Content-Length. The first response stands
-	// in for one whose client went away partway.
-	engine.GET("/api/v0/files/download", func(c *gin.Context) {
+	policies.RegisterRoute(engine.Group("/api/v0"), serverutil.NewRoute(http.MethodGet, "/files/download", func(c *gin.Context) {
 		c.Status(http.StatusOK)
 		_, _ = c.Writer.Write([]byte("PK"))
 		if interrupt {
 			ctxutil.With(c, "downloadInterrupted", true)
 		}
-	})
-	result, err := deps.DownloadTokens().IssueToken(downloadutil.IssueTokenParams{
+	}, serverutil.WithDownloadToken()))
+	result, err := tokens.IssueToken(downloadutil.IssueTokenParams{
 		Username: "admin", UserID: user.ID, FilePath: "users/big",
 	})
 	if err != nil {
@@ -814,15 +803,18 @@ func TestRequireAuth_LookupErrorReturns503(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	deps := deputil.NewDependencies().WithDatabase(&db.DatabaseSqlc{Db: sqlDB, Queries: queries})
-	engine := newMiddlewareEngine(t, deps)
+	var bg sync.WaitGroup
+	engine, _ := newMiddlewareEngine(t, middleware.Config{
+		Database:   &db.DatabaseSqlc{Db: sqlDB, Queries: queries},
+		Background: &bg,
+	})
 
 	get := func(prepare func(*http.Request)) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
 		prepare(req)
 		w := doMiddlewareReq(engine, req)
 		// The connected-device record lands before a table is hidden.
-		deps.Background().Wait()
+		bg.Wait()
 		return w
 	}
 	bearer := func(token string) func(*http.Request) {
@@ -909,7 +901,7 @@ func TestRequireAdmin_LookupErrorReturns503(t *testing.T) {
 		c = ctxutil.With(c, "username", c.Query("as"))
 		c.Next()
 	})
-	engine.GET("/admin", middleware.RequireAdmin(deputil.NewDependencies().WithDatabase(database)), func(c *gin.Context) {
+	engine.GET("/admin", middleware.RequireAdmin(database), func(c *gin.Context) {
 		c.Status(http.StatusOK)
 	})
 	get := func(username string) *httptest.ResponseRecorder {
@@ -948,9 +940,10 @@ func TestRequireAuth_BasicAuthLockout(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	deps := deputil.NewDependencies().WithDatabase(database).
-		WithLoginGuard(ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{PairThreshold: 2, BaseLockout: time.Minute}))
-	engine := newMiddlewareEngine(t, deps)
+	engine, _ := newMiddlewareEngine(t, middleware.Config{
+		Database:   database,
+		LoginGuard: ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{PairThreshold: 2, BaseLockout: time.Minute}),
+	})
 	basic := func(password string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/api/v0/protected", nil)
 		req.SetBasicAuth("admin", dbtest.AuthKey(password))

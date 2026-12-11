@@ -6,14 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -25,9 +24,8 @@ import (
 // account's session token.
 func newCookieEngine(t *testing.T) (*gin.Engine, string) {
 	t.Helper()
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
 	database := dbtest.NewDB(t)
+	settings := settingsutil.NewStore(database.Queries)
 	result, err := authutil.Setup(context.Background(), authutil.SetupParams{
 		Database: database, Files: vfs.NewMemVFS("files"),
 		Username: "admin", AuthKey: dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
@@ -35,16 +33,25 @@ func newCookieEngine(t *testing.T) (*gin.Engine, string) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	deps := deputil.NewDependencies().WithDatabase(database)
+	var bg sync.WaitGroup
+	policies := serverutil.NewRoutePolicies()
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	middleware.Use(engine, deps)
-	t.Cleanup(deps.Background().Wait)
+	middleware.Use(engine, middleware.Config{
+		Database:   database,
+		Background: &bg,
+		Policies:   policies,
+	})
+	t.Cleanup(bg.Wait)
 	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
-	engine.GET("/api/v0/protected", ok)
-	engine.POST("/api/v0/protected", ok)
-	engine.GET("/api/v0/events", ok)
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_auth.NewRouter())
+	api := engine.Group("/api/v0")
+	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/protected", ok))
+	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodPost, "/protected", ok))
+	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/events", ok, serverutil.WithQueryToken()))
+	policies.RegisterRouter(api, v0_auth.NewRouter(v0_auth.Deps{
+		Database: database,
+		Settings: settings,
+	}))
 	return engine, result.SessionToken
 }
 

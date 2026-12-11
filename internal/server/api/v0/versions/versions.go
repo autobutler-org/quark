@@ -4,8 +4,12 @@
 package v0_versions
 
 import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 // VersionJSON is one snapshot of a file. fileversionutil builds it; the alias
@@ -35,6 +39,19 @@ type RestoreJSON struct {
 	Backup VersionJSON `json:"backup"`
 }
 
-func NewRouter() serverutil.Router {
-	return &router{}
+// Deps holds the dependencies for the /api/v0/versions router.
+type Deps struct {
+	Database     *db.DatabaseSqlc
+	EventBus     *eventbus.Bus
+	FileVersions *fileversionutil.Store
+	Storage      *storageutil.StorageService
+	VFSRegistry  vfs.Registry
+}
+
+// NewRouter returns the router for /api/v0/versions.
+func NewRouter(deps Deps) serverutil.Router {
+	if deps.FileVersions == nil {
+		deps.FileVersions = fileversionutil.NewStore(fileversionutil.NewStoreParams{})
+	}
+	return &router{deps: deps}
 }

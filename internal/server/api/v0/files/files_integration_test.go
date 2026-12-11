@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
+	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -49,11 +49,12 @@ func (f *fakeDetector) DetectDevices() ([]storageutil.Device, error) {
 func newTestEngine(t *testing.T) (*gin.Engine, string) {
 	t.Helper()
 	store := testkit.NewTempStorage(t)
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithVFSRegistry(store.Registry).
-		WithEventBus(eventbus.New()).
-		WithUploadSessions(newTestSessionStore(store.MountPoint))
+	deps := v0_files.Deps{
+		EventBus:       eventbus.New(),
+		Storage:        store.Service,
+		UploadSessions: newTestSessionStore(store.MountPoint),
+		VFSRegistry:    store.Registry,
+	}
 	return newEngineForDeps(deps), store.FilesPath
 }
 

@@ -5,14 +5,16 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		getMetadataRoute,
-		trimVideoRoute,
-		transcodeVideoRoute,
-		listTranscodeFormatsRoute,
+		serverutil.ApiRoute("GET", "/videos/metadata", r.getMetadata),
+		serverutil.ApiRoute("POST", "/videos/trim", r.trimVideo),
+		serverutil.ApiRoute("POST", "/videos/transcode", r.transcodeVideo),
+		serverutil.ApiRoute("GET", "/videos/transcode/formats", r.listTranscodeFormats),
 	}
 }
 

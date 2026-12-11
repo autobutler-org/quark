@@ -10,7 +10,6 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -74,8 +73,11 @@ func newMusicFixture(t *testing.T) *musicFixture {
 		}
 	}
 	jobs := jobutil.NewQueue(jobutil.NewQueueParams{Database: database, EventBus: bus})
-	deps := deputil.NewDependencies().
-		WithDatabase(database).WithEventBus(bus).WithVFSRegistry(registry).WithJobQueue(jobs)
+	deps := NewDeps()
+	deps.Database = database
+	deps.EventBus = bus
+	deps.VFSRegistry = registry
+	deps.JobQueue = jobs
 	indexer := newMusicIndexer(deps)
 	indexer.changes.delay = 10 * time.Millisecond
 	indexer.settle = 10 * time.Millisecond
@@ -348,7 +350,7 @@ func TestMusicIndexerRunLoop(t *testing.T) {
 	f.indexer.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "old.flac", DeviceSerial: musicUSB})
 	f.nextLibraryChange(t)
 
-	go f.indexer.run(deputil.NewDependencies())
+	go f.indexer.run(NewDeps())
 	f.write(t, "", "Albums/a.flac", flacTrack("Alpha"))
 	// Wait for the subscription before publishing.
 	deadline := time.Now().Add(5 * time.Second)

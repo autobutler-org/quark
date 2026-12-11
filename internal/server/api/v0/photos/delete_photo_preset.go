@@ -1,8 +1,6 @@
 package v0_photos
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -20,21 +18,15 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/presets/{id} [delete]
-func deletePhotoPreset(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	files, username, refused := presetOwner(c, deps)
+func (r *router) deletePhotoPreset(c *gin.Context) *serverutil.Response {
+	files, username, refused := r.presetOwner(c)
 	if refused != nil {
 		return refused
 	}
-	if _, err := deps.PhotoPresets().Delete(photopresetutil.DeleteParams{
+	if _, err := r.deps.PhotoPresets.Delete(photopresetutil.DeleteParams{
 		Ctx: c.Request.Context(), Files: files, Username: username, ID: c.Param("id"),
 	}); err != nil {
 		return presetError(err)
 	}
 	return serverutil.Ok().WithStatusCode(204)
 }
-
-var deletePhotoPresetRoute = serverutil.ApiRoute("DELETE", "/photos/presets/:id", deletePhotoPreset)

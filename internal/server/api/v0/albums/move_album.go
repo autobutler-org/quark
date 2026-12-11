@@ -7,9 +7,8 @@ import (
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/gin-gonic/gin"
@@ -31,7 +30,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id}/move [patch]
-func moveAlbum(c *gin.Context) *serverutil.Response {
+func (r *router) moveAlbum(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return serverutil.BadRequest(errors.New("invalid album id"))
@@ -46,19 +45,14 @@ func moveAlbum(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("album cannot be its own parent"))
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
-	userID := callerID(c)
-	if resp := rejectSystemAlbum(c.Request.Context(), deps.Database().Queries, userID, id); resp != nil {
+	userID := v0.OptionalCallerID(c)
+	if resp := rejectSystemAlbum(c.Request.Context(), r.deps.Database.Queries, userID, id); resp != nil {
 		return resp
 	}
 
 	var parentID sql.NullInt64
 	if req.ParentID != nil {
-		parent, err := deps.Database().Queries.GetAlbum(context.Background(), db.GetAlbumParams{ID: *req.ParentID, UserID: userID})
+		parent, err := r.deps.Database.Queries.GetAlbum(context.Background(), db.GetAlbumParams{ID: *req.ParentID, UserID: userID})
 		if err != nil {
 			return serverutil.BadRequest(errors.New("parent album not found"))
 		}
@@ -69,7 +63,7 @@ func moveAlbum(c *gin.Context) *serverutil.Response {
 	}
 
 	result, err := albumutil.MoveAlbum(c.Request.Context(), albumutil.MoveAlbumParams{
-		Queries:  deps.Database().Queries,
+		Queries:  r.deps.Database.Queries,
 		UserID:   userID,
 		ID:       id,
 		ParentID: parentID,
@@ -78,15 +72,11 @@ func moveAlbum(c *gin.Context) *serverutil.Response {
 		return albumWriteError(err)
 	}
 
-	access, view, err := callerAccess(c, deps)
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
-	count := countItems(c, deps, access, view, result.Album)
+	count := r.countItems(c, access, view, result.Album)
 
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(toAlbumJSON(result.Album, count))
+	return serverutil.Ok().WithData(toAlbumJSON(result.Album, count))
 }
-
-var moveAlbumRoute = serverutil.ApiRoute(
-	"PATCH", "/albums/:id/move", moveAlbum,
-)

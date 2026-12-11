@@ -1,7 +1,10 @@
 package v0_chat
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/gin-gonic/gin"
@@ -19,14 +22,14 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/channels [get]
-func listChannels(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := requestContext(c)
-	if failed != nil {
-		return failed
+func (r *router) listChannels(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
+	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
 	result, err := chatutil.ListChannels(chatutil.ListChannelsParams{
 		Ctx:       c.Request.Context(),
-		Database:  deps.Database(),
+		Database:  r.deps.Database,
 		Principal: principal,
 		All:       c.Query("all") == "1",
 	})
@@ -35,5 +38,3 @@ func listChannels(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var listChannelsRoute = serverutil.ApiRoute("GET", "/chat/channels", listChannels)

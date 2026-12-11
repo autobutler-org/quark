@@ -7,18 +7,33 @@
 package v0_music
 
 import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
-func NewRouter() serverutil.Router {
-	return &router{}
+// Deps holds the dependencies used by the music router.
+type Deps struct {
+	Database *db.DatabaseSqlc
+	JobQueue *jobutil.Queue
+	Storage  *storageutil.StorageService
+}
+
+// AdminDeps holds the dependencies used by the admin music router.
+type AdminDeps struct {
+	JobQueue *jobutil.Queue
+}
+
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
 }
 
 // NewAdminRouter returns the route that queues a full library scan. Mount it
 // behind middleware.RequireAdmin: a scan reads every device.
-func NewAdminRouter() serverutil.Router {
-	return &adminRouter{}
+func NewAdminRouter(deps AdminDeps) serverutil.Router {
+	return &adminRouter{deps: deps}
 }
 
 // TracksResponse is a page of tracks and how many the caller can see.

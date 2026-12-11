@@ -2,50 +2,28 @@ package v0_favorites_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"testing"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_favorites "github.com/autobutler-org/quark/internal/server/api/v0/favorites"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
-
-// systemDevice is the internal drive at "/", whose files directory lives under
-// HOME.
-type systemDevice struct{}
-
-func (systemDevice) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Internal", MountPoint: "/", IsInternal: true}}, nil
-}
 
 // TestFavorites_Access lists, checks and toggles only the favorites a
 // non-admin can read, while an admin sees every one of their own (#1904).
 // Favorites belong to each account (#1912); what shows up in them is filtered.
 func TestFavorites_Access(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	if _, err := storageutil.GetFilesDir(); err != nil {
-		t.Fatal(err)
-	}
+	store := testkit.NewSystemStorage(t)
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
-	user, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	founder, err := database.Queries.CreateUser(ctx, db.CreateUserParams{Username: "founder", PasswordHash: "h", RecoveryPhraseHash: "r"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, database, "bob")
+	founder := testkit.CreateUser(t, database, "founder")
 	for _, owner := range []int64{founder.ID, user.ID} {
 		for _, rel := range []string{"shared/a.jpg", "private/b.jpg"} {
 			if _, err := favoritesutil.ToggleFavorite(ctx, database.Queries, owner, "", rel); err != nil {
@@ -53,19 +31,14 @@ func TestFavorites_Access(t *testing.T) {
 			}
 		}
 	}
-	deps := deputil.NewDependencies().
-		WithStorageService(storageutil.NewStorageService(systemDevice{})).
-		WithDatabase(database)
 	principal := accessutil.Principal{UserID: founder.ID, IsAdmin: true}
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_favorites.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
+		testkit.WithRouter(v0_favorites.NewRouter(v0_favorites.Deps{
+			Database: database,
+			Storage:  store.Service,
+		})),
+	)
 
 	list := func() []string {
 		t.Helper()
@@ -95,13 +68,7 @@ func TestFavorites_Access(t *testing.T) {
 	if got := list(); len(got) != 0 {
 		t.Errorf("favorites with no rows = %v, want none", got)
 	}
-	if err := database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
-		RelPath: "shared",
-		UserID:  sql.NullInt64{Int64: user.ID, Valid: true},
-		Level:   accessutil.Read.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.GrantPathAccess(t, database, user.ID, "shared", accessutil.Read)
 	if got := list(); !slices.Equal(got, []string{"shared/a.jpg"}) {
 		t.Errorf("favorites with a read share = %v, want [shared/a.jpg]", got)
 	}

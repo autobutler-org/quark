@@ -54,7 +54,7 @@ func newZipLimitEngine(t *testing.T, serial string) (*gin.Engine, *downloadutil.
 		filesDir = usbDir
 	}
 	slots := downloadutil.NewZipSlots(downloadutil.ZipSlotsParams{Slots: 1, Wait: 50 * time.Millisecond})
-	deps.WithZipSlots(slots)
+	deps.ZipSlots = slots
 
 	dir := filepath.Join(filesDir, "big")
 	if err := os.Mkdir(dir, 0o755); err != nil {

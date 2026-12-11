@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/autobutler-org/quark/internal/db"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -59,35 +59,34 @@ type PhotoMetadataJSON struct {
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/metadata [get]
-func getMetadata(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 	relPath := c.Query("relPath")
 	if relPath == "" {
 		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
 	}
 	serial := c.Query("serial")
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	if !access.Check(serial, relPath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrPhotoNotFound)
 	}
-	view, resp := servableView(c, deps, serial, relPath)
+	view, resp := r.servableView(c, serial, relPath)
 	if resp != nil {
 		return resp
 	}
 
+	var queries db.Querier
+	if r.deps.Database != nil {
+		queries = r.deps.Database.Queries
+	}
 	result, err := photoutil.Metadata(photoutil.MetadataParams{
 		Ctx:      c.Request.Context(),
-		Queries:  deps.Database().Queries,
+		Queries:  queries,
 		UserID:   access.Principal().UserID,
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		Serial:   serial,
 		RelPath:  relPath,
 	})
@@ -105,7 +104,7 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 		_ = c.Error(softErr)
 	}
 
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(PhotoMetadataJSON{
+	return serverutil.Ok().WithData(PhotoMetadataJSON{
 		FileName:           filepath.Base(relPath),
 		FileSize:           result.FileSize,
 		MTime:              result.MTime,
@@ -124,7 +123,3 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 		Projection:         result.Projection,
 	})
 }
-
-var getMetadataRoute = serverutil.ApiRoute(
-	"GET", "/photos/metadata", getMetadata,
-)

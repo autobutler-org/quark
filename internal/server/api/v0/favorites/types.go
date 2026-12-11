@@ -1,22 +1,16 @@
 package v0_favorites
 
-import (
-	"errors"
+import "github.com/autobutler-org/quark/pkg/util/serverutil"
 
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-)
-
-// errNoAccess is what a caller hears about a photo they may not see. It reads
-// the same as a photo that does not exist, because to them it does not.
-var errNoAccess = errors.New("photo not found")
-
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		toggleFavoriteRoute,
-		isFavoriteRoute,
-		listFavoritesRoute,
+		serverutil.ApiRoute("POST", "/photos/favorite", r.toggleFavorite),
+		serverutil.ApiRoute("GET", "/photos/favorite", r.isFavorite),
+		serverutil.ApiRoute("GET", "/photos/favorites", r.listFavorites),
 	}
 }
 

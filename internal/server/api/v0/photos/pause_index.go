@@ -1,8 +1,6 @@
 package v0_photos
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -18,18 +16,12 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /photos/index/pause [post]
-func pauseIndex(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *adminRouter) pauseIndex(c *gin.Context) *serverutil.Response {
 	result, err := photoutil.PauseIndex(photoutil.PauseIndexParams{
-		Control: deps.PhotoIndex(), EventBus: deps.EventBus(),
+		Control: r.deps.PhotoIndex, EventBus: r.deps.EventBus,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(result)
+	return serverutil.Ok().WithData(result)
 }
-
-var pauseIndexRoute = serverutil.ApiRoute("POST", "/photos/index/pause", pauseIndex)

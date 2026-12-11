@@ -14,8 +14,9 @@ import (
 	v0_settings "github.com/autobutler-org/quark/internal/server/api/v0/settings"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/remoteutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -23,9 +24,9 @@ import (
 // admin one behind RequireAdmin, on a database holding an admin and a member.
 // X-Test-User picks which of them makes a request.
 type featuresHarness struct {
-	engine *gin.Engine
-	events <-chan eventbus.Event
-	path   string
+	engine   *gin.Engine
+	events   <-chan eventbus.Event
+	settings *settingsutil.Store
 	// database resolves a username to its account id.
 	database *db.DatabaseSqlc
 }
@@ -43,7 +44,6 @@ func (h featuresHarness) userID(t *testing.T, username string) string {
 func newFeaturesHarness(t *testing.T) featuresHarness {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	path := testkit.ResetSettings(t)
 
 	database := dbtest.NewDB(t)
 	testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
@@ -52,11 +52,16 @@ func newFeaturesHarness(t *testing.T) featuresHarness {
 		t.Fatal(err)
 	}
 
+	settings := settingsutil.NewStore(database.Queries)
 	bus, events := testkit.NewEventBus(t)
-	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(bus)
+	deps := v0_settings.Deps{
+		Database: database,
+		EventBus: bus,
+		Remote:   remoteutil.NewManager(settings),
+		Settings: settings,
+	}
 
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithMiddleware(func(c *gin.Context) {
 			c = ctxutil.With(c, "username", c.GetHeader("X-Test-User"))
 			// As requireAuth does: the id comes from the session's account.
@@ -65,10 +70,10 @@ func newFeaturesHarness(t *testing.T) featuresHarness {
 			}
 			c.Next()
 		}),
-		testkit.WithRouter(v0_settings.NewRouter()),
-		testkit.WithAdminRouter(deps, v0_settings.NewAdminRouter()),
+		testkit.WithRouter(v0_settings.NewRouter(deps)),
+		testkit.WithAdminRouter(database, v0_settings.NewAdminRouter(deps)),
 	)
-	return featuresHarness{engine: engine, events: events, path: path, database: database}
+	return featuresHarness{engine: engine, events: events, settings: settings, database: database}
 }
 
 func (h featuresHarness) do(user, method, path, body string) *httptest.ResponseRecorder {

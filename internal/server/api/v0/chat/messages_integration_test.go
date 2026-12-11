@@ -161,7 +161,7 @@ func TestChatMessages_BurstCatchUp(t *testing.T) {
 	h := newHarness(t)
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
-	socket, unsub := h.deps.EventBus().SubscribeLossy("burst-catch-up")
+	socket, unsub := h.bus.SubscribeLossy("burst-catch-up")
 	defer unsub()
 
 	const burst = 20
@@ -207,7 +207,7 @@ func TestChatMessages_BurstCatchUp(t *testing.T) {
 func TestChatWrites_RateLimited(t *testing.T) {
 	h := newHarness(t)
 	roomID, path := roomWithKey(t, h)
-	h.deps.WithChatRateLimiter(ratelimitutil.NewWithRate(0, 2))
+	h.setRateLimiter(ratelimitutil.NewWithRate(0, 2))
 	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "carol", keysBody('c', false), nil)
 	h.expect(t, http.StatusOK, http.MethodPut, path+"/members", "bob", userBody(h.users["carol"], "read_messages", "send_messages"), nil)
 

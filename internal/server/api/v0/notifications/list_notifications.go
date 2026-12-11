@@ -1,12 +1,9 @@
 package v0_notifications
 
 import (
-	"errors"
 	"time"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/notificationutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
@@ -23,16 +20,15 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /notifications [get]
-func listNotifications(c *gin.Context) *serverutil.Response {
-	principal, ok := ctxutil.Get[accessutil.Principal](c, "principal")
-	if !ok || principal.UserID == 0 {
-		return serverutil.Unauthorized(errors.New("authentication required"))
+func (r *router) listNotifications(c *gin.Context) *serverutil.Response {
+	principal, resp := v0.Principal(c)
+	if resp != nil {
+		return resp
 	}
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
-	queries := deps.Database().Queries
+	queries := r.deps.Database.Queries
 	settings, err := usersettingsutil.Load(c.Request.Context(), usersettingsutil.LoadParams{Queries: queries, UserID: principal.UserID})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -48,5 +44,3 @@ func listNotifications(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var listNotificationsRoute = serverutil.ApiRoute("GET", "/notifications", listNotifications)

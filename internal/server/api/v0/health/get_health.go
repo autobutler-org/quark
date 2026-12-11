@@ -1,8 +1,6 @@
 package v0_health
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/healthutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -35,34 +33,32 @@ type HealthJSON struct {
 // @Success 200 {object} HealthJSON
 // @Security BearerAuth
 // @Router /health [get]
-func (r *router) getHealthRoute() *serverutil.Route {
-	return serverutil.ApiRoute("GET", "/health", func(c *gin.Context) *serverutil.Response {
-		status := r.collector.CurrentHealth()
-		if deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps"); ok && deps.Database() != nil {
-			healthutil.CheckDatabase(c.Request.Context(), deps.Database().Db, &status)
-		}
-		alerts := status.Alerts
-		if alerts == nil {
-			alerts = []string{}
-		}
-		corePercents := status.CPUCorePercents
-		if corePercents == nil {
-			corePercents = []float64{}
-		}
-		return serverutil.Ok().WithData(HealthJSON{
-			Healthy:            status.Healthy,
-			Alerts:             alerts,
-			CPUPercent:         status.CPUPercent,
-			CPUCorePercents:    corePercents,
-			CPUCoreCount:       len(corePercents),
-			MemPercent:         status.MemPercent,
-			MemUsedBytes:       status.MemUsedBytes,
-			MemTotalBytes:      status.MemTotalBytes,
-			DiskPercent:        status.DiskPercent,
-			DiskUsedBytes:      status.DiskUsedBytes,
-			DiskTotalBytes:     status.DiskTotalBytes,
-			TemperatureCelsius: status.TemperatureCelsius,
-			Hostname:           status.Hostname,
-		})
+func (r *router) getHealth(c *gin.Context) *serverutil.Response {
+	status := r.deps.Collector.CurrentHealth()
+	if r.deps.Database != nil {
+		healthutil.CheckDatabase(c.Request.Context(), r.deps.Database.Db, &status)
+	}
+	alerts := status.Alerts
+	if alerts == nil {
+		alerts = []string{}
+	}
+	corePercents := status.CPUCorePercents
+	if corePercents == nil {
+		corePercents = []float64{}
+	}
+	return serverutil.Ok().WithData(HealthJSON{
+		Healthy:            status.Healthy,
+		Alerts:             alerts,
+		CPUPercent:         status.CPUPercent,
+		CPUCorePercents:    corePercents,
+		CPUCoreCount:       len(corePercents),
+		MemPercent:         status.MemPercent,
+		MemUsedBytes:       status.MemUsedBytes,
+		MemTotalBytes:      status.MemTotalBytes,
+		DiskPercent:        status.DiskPercent,
+		DiskUsedBytes:      status.DiskUsedBytes,
+		DiskTotalBytes:     status.DiskTotalBytes,
+		TemperatureCelsius: status.TemperatureCelsius,
+		Hostname:           status.Hostname,
 	})
 }

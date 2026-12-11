@@ -5,31 +5,15 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/gin-gonic/gin"
 )
 
-// callerID returns the signed-in user's id, or an error when requireAuth set
-// none.
-func callerID(c *gin.Context) (int64, error) {
-	userID, ok := ctxutil.Get[int64](c, "userID")
-	if !ok || userID == 0 {
-		return 0, errors.New("authentication required")
-	}
-	return userID, nil
-}
-
 // publishAccountChanged tells open clients to refetch the account, and with
 // it the picture's version.
-func publishAccountChanged(c *gin.Context) {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return
-	}
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+func (r *router) publishAccountChanged() {
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
 }
 

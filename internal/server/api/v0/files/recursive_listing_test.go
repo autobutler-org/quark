@@ -10,15 +10,13 @@ import (
 
 	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/gin-gonic/gin"
 )
 
 // newStorageVFSTestEngine mirrors newTestEngine but also registers the "files"
-// namespace backed by StorageServiceVFS, the way deputil.DefaultDependencies
-// does in production. Without a registry the handlers take their legacy
+// namespace backed by StorageServiceVFS, the way the server does in production. Without a registry the handlers take their legacy
 // non-VFS fallback, so an endpoint test would never exercise the code that
 // actually runs on a device.
 //
@@ -35,14 +33,15 @@ func newStorageVFSTestEngine(t *testing.T) (*gin.Engine, string) {
 // It is split out so a test that has to reach into deps — at the upload session
 // store, for instance (#1629) — gets the same wiring instead of a second copy
 // of it that drifts.
-func newStorageVFSDeps(t *testing.T) (deputil.Dependencies, string) {
+func newStorageVFSDeps(t *testing.T) (v0_files.Deps, string) {
 	t.Helper()
 	store := testkit.NewTempStorage(t)
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithVFSRegistry(store.Registry).
-		WithEventBus(eventbus.New()).
-		WithUploadSessions(newTestSessionStore(store.MountPoint))
+	deps := v0_files.Deps{
+		EventBus:       eventbus.New(),
+		Storage:        store.Service,
+		UploadSessions: newTestSessionStore(store.MountPoint),
+		VFSRegistry:    store.Registry,
+	}
 	return deps, store.FilesPath
 }
 
@@ -56,11 +55,10 @@ func newTestSessionStore(mountPoint string) *uploadutil.SessionStore {
 }
 
 // newEngineForDeps registers the files routes against a given dependency graph.
-func newEngineForDeps(deps deputil.Dependencies) *gin.Engine {
+func newEngineForDeps(deps v0_files.Deps) *gin.Engine {
 	return testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_files.NewRouter()),
+		testkit.WithRouter(v0_files.NewRouter(deps)),
 	)
 }
 

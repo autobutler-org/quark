@@ -3,9 +3,8 @@ package v0_admin
 import (
 	"errors"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -26,28 +25,20 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/demote/{username} [put]
-func demoteUser(c *gin.Context) *serverutil.Response {
+func (r *router) demoteUser(c *gin.Context) *serverutil.Response {
 	target := c.Param("username")
 	if target == "" {
 		return serverutil.BadRequest(errors.New("username is required"))
 	}
-
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
-	if err := authutil.DemoteFromAdmin(c.Request.Context(), database, target); err != nil {
+	if err := authutil.DemoteFromAdmin(c.Request.Context(), r.deps.Database, target); err != nil {
 		return accountErrorResponse(err)
 	}
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
 	return serverutil.Ok()
 }
-
-var demoteUserRoute = serverutil.ApiRoute("PUT", "/admin/demote/:username", demoteUser)

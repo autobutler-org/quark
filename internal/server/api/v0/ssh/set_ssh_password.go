@@ -21,19 +21,13 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /ssh/password [put]
-func setSSHPassword(c *gin.Context) *serverutil.Response {
-	system, errResp := sshSystem(c)
-	if errResp != nil {
-		return errResp
-	}
+func (r *router) setSSHPassword(c *gin.Context) *serverutil.Response {
 	var req setSSHPasswordBody
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	if _, err := sshutil.SetPassword(c.Request.Context(), sshutil.SetPasswordParams{System: system, Password: req.Password}); err != nil {
+	if _, err := sshutil.SetPassword(c.Request.Context(), sshutil.SetPasswordParams{System: r.deps.SSHSystem, Password: req.Password}); err != nil {
 		return sshErrorResponse(err)
 	}
 	return serverutil.Ok()
 }
-
-var setSSHPasswordRoute = serverutil.ApiRoute("PUT", "/ssh/password", setSSHPassword)

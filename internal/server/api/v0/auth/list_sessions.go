@@ -1,8 +1,7 @@
 package v0_auth
 
 import (
-	"fmt"
-
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -19,21 +18,20 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /auth/sessions [get]
-func listSessions(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok {
-		return serverutil.InternalServerError(nil)
+func (r *router) listSessions(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
-	userID, ok := ctxutil.Get[int64](c, "userID")
-	if !ok {
-		return serverutil.Unauthorized(fmt.Errorf("not authenticated"))
+	userID, failed := v0.CallerID(c)
+	if failed != nil {
+		return failed
 	}
 
 	// Absent under HTTP Basic auth, which has no session: nothing is current.
 	sessionID, _ := ctxutil.Get[string](c, "sessionID")
 
-	sessions, err := authutil.ListActiveSessions(c.Request.Context(), (*deps).Database().Queries, userID, sessionID)
+	sessions, err := authutil.ListActiveSessions(c.Request.Context(), r.deps.Database.Queries, userID, sessionID)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -42,5 +40,3 @@ func listSessions(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(gin.H{"sessions": sessions})
 }
-
-var listSessionsRoute = serverutil.ApiRoute("GET", "/auth/sessions", listSessions)

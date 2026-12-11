@@ -6,8 +6,18 @@
 package v0_files
 
 import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/downloadutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
+	"github.com/autobutler-org/quark/pkg/util/indexutil"
+	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/uploadutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 // FileNodeJSON is a JSON-serializable representation of a file node. The
@@ -45,12 +55,53 @@ type ImportWarningJSON struct {
 	Message string `json:"message"`
 }
 
-func NewRouter() serverutil.Router {
-	return &router{}
+// Deps holds the dependencies for the /api/v0/files router.
+type Deps struct {
+	ByTypeCache    *fileutil.ByTypeCache
+	Database       *db.DatabaseSqlc
+	DownloadTokens *downloadutil.TokenStore
+	EventBus       *eventbus.Bus
+	FileIndex      *indexutil.FileIndex
+	FileVersions   *fileversionutil.Store
+	IOSemaphore    *iosemutil.Semaphore
+	PhotoUnlocks   *visibilityutil.UnlockStore
+	Storage        *storageutil.StorageService
+	UploadSessions *uploadutil.SessionStore
+	VFSRegistry    vfs.Registry
+	ZipSlots       *downloadutil.ZipSlots
+}
+
+// SlidesDeps holds the dependencies for the /api/v0/files PowerPoint export
+// and import router.
+type SlidesDeps struct {
+	Database    *db.DatabaseSqlc
+	EventBus    *eventbus.Bus
+	Storage     *storageutil.StorageService
+	VFSRegistry vfs.Registry
+}
+
+// NewRouter returns the router for /api/v0/files.
+func NewRouter(deps Deps) serverutil.Router {
+	if deps.DownloadTokens == nil {
+		deps.DownloadTokens = downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{})
+	}
+	if deps.UploadSessions == nil {
+		deps.UploadSessions = uploadutil.NewSessionStore(uploadutil.NewSessionStoreParams{})
+	}
+	if deps.ZipSlots == nil {
+		deps.ZipSlots = downloadutil.NewZipSlots(downloadutil.ZipSlotsParams{})
+	}
+	if deps.FileVersions == nil {
+		deps.FileVersions = fileversionutil.NewStore(fileversionutil.NewStoreParams{})
+	}
+	if deps.PhotoUnlocks == nil {
+		deps.PhotoUnlocks = visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})
+	}
+	return &router{deps: deps}
 }
 
 // NewSlidesRouter returns the routes that export and import a presentation
 // as a PowerPoint file.
-func NewSlidesRouter() serverutil.Router {
-	return &slidesRouter{}
+func NewSlidesRouter(deps SlidesDeps) serverutil.Router {
+	return &slidesRouter{deps: deps}
 }

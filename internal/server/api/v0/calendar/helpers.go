@@ -8,10 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/calendarutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -112,12 +109,6 @@ func toInput(req eventRequest) (calendarutil.EventInput, error) {
 	}, nil
 }
 
-// callerID is the signed-in account's id, or 0 when the request carries none.
-func callerID(c *gin.Context) int64 {
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
-	return principal.UserID
-}
-
 // toEventJSON converts a stored event for a response to account caller.
 func toEventJSON(e calendarutil.Event, caller int64) EventJSON {
 	var until *string
@@ -166,8 +157,8 @@ func eventError(err error) *serverutil.Response {
 
 // publishChanged tells every open client that event id changed, so each
 // fetches the range it shows again.
-func publishChanged(deps deputil.Dependencies, id int64) {
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventCalendarChanged, Data: id})
+func (r *router) publishChanged(id int64) {
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventCalendarChanged, Data: id})
 	}
 }

@@ -3,8 +3,6 @@ package v0_admin
 import (
 	"errors"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/repairutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/updateutil"
@@ -23,12 +21,8 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/repair [post]
-func repairInstallation(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	if _, err := repairutil.Repair(repairutil.RepairParams{System: deps.RepairSystem()}); err != nil {
+func (r *router) repairInstallation(_ *gin.Context) *serverutil.Response {
+	if _, err := repairutil.Repair(repairutil.RepairParams{System: r.deps.RepairSystem}); err != nil {
 		if errors.Is(err, repairutil.ErrUnavailable) || errors.Is(err, updateutil.ErrUpdateInProgress) {
 			return serverutil.Conflict(err)
 		}
@@ -36,5 +30,3 @@ func repairInstallation(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok()
 }
-
-var repairInstallationRoute = serverutil.ApiRoute("POST", "/admin/repair", repairInstallation)

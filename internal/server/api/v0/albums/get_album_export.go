@@ -4,10 +4,8 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -26,20 +24,16 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/exports/{jobId} [get]
-func getAlbumExport(c *gin.Context) *serverutil.Response {
+func (r *router) getAlbumExport(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("jobId"), 10, 64)
 	if err != nil {
 		return serverutil.BadRequest(errors.New("invalid job id"))
 	}
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	got, err := deps.JobQueue().Get(c.Request.Context(), jobutil.GetParams{ID: id})
+	got, err := r.deps.JobQueue.Get(c.Request.Context(), jobutil.GetParams{ID: id})
 	switch {
 	case errors.Is(err, jobutil.ErrJobNotFound):
 		return serverutil.NotFound(errExportNotFound)
@@ -51,14 +45,14 @@ func getAlbumExport(c *gin.Context) *serverutil.Response {
 	serial, relPath := got.Job.Source()
 	summary, err := albumexportutil.ReadSummary(albumexportutil.ReadSummaryParams{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		Serial:   serial,
 		RelPath:  relPath,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(AlbumExportSummaryJSON{
+	return serverutil.Ok().WithData(AlbumExportSummaryJSON{
 		JobID:        got.Job.ID,
 		Status:       string(got.Job.Status),
 		DeviceSerial: serial,
@@ -68,7 +62,3 @@ func getAlbumExport(c *gin.Context) *serverutil.Response {
 		MoreFailures: summary.MoreFailures,
 	})
 }
-
-var getAlbumExportRoute = serverutil.ApiRoute(
-	"GET", "/albums/exports/:jobId", getAlbumExport,
-)

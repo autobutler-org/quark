@@ -3,9 +3,7 @@ package v0_files
 import (
 	"strings"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/searchutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -39,12 +37,7 @@ type ContentSearchResult struct {
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/search/content [get]
-func searchContent(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) searchContent(c *gin.Context) *serverutil.Response {
 	q := strings.TrimSpace(c.Query("q"))
 	if q == "" {
 		return serverutil.BadRequest(nil)
@@ -52,18 +45,17 @@ func searchContent(c *gin.Context) *serverutil.Response {
 
 	limit := searchutil.ParseLimit(c.Query("limit"))
 
-	dbConn := deps.Database()
-	if dbConn == nil || dbConn.Db == nil {
-		return serverutil.InternalServerError(nil)
+	if r.deps.Database == nil || r.deps.Database.Db == nil {
+		return serverutil.InternalServerError(v0.ErrDatabaseUnavailable)
 	}
 
-	access, err := accessutil.LoadRequest(c, dbConn, deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	found, err := searchutil.SearchReadable(searchutil.SearchReadableParams{
 		Ctx:    c.Request.Context(),
-		DB:     dbConn.Db,
+		DB:     r.deps.Database.Db,
 		Query:  q,
 		Limit:  limit,
 		Access: access,
@@ -74,17 +66,12 @@ func searchContent(c *gin.Context) *serverutil.Response {
 	results := found.Results
 
 	out := make([]ContentSearchResult, len(results))
-	for i, r := range results {
+	for i, hit := range results {
 		out[i] = ContentSearchResult{
-			Serial:  r.Serial,
-			RelPath: r.RelPath,
-			Snippet: r.Snippet,
+			Serial:  hit.Serial,
+			RelPath: hit.RelPath,
+			Snippet: hit.Snippet,
 		}
 	}
 	return serverutil.Ok().WithData(out)
 }
-
-var searchContentRoute = serverutil.ApiRoute(
-	"GET", "/files/search/content",
-	func(c *gin.Context) *serverutil.Response { return searchContent(c) },
-)

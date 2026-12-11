@@ -289,12 +289,12 @@ func (t *pathTracker) changes(st *ipnstate.Status, nc *NetworkCheck) []string {
 // changes between direct and relayed, and the network check when it first
 // lands and whenever it changes (#3883). It runs until s stops being the
 // current node.
-func watchPaths(s *tsnet.Server) {
+func (m *Manager) watchPaths(s *tsnet.Server) {
 	tracker := newPathTracker()
 	tick := time.NewTicker(pathWatchInterval)
 	defer tick.Stop()
 	for range tick.C {
-		if currentServer() != s {
+		if m.currentServer() != s {
 			return
 		}
 		lc, err := s.LocalClient()

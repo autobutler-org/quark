@@ -3,11 +3,35 @@ package serverutil
 import (
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+func applyRouteOptions(opts []RouteOption) RoutePolicy {
+	var p RoutePolicy
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&p)
+		}
+	}
+	return p
+}
+
+// joinRoutePath matches Gin's RouterGroup.calculateAbsolutePath so recorded
+// policies match c.FullPath() exactly.
+func joinRoutePath(absolutePath, relativePath string) string {
+	if relativePath == "" {
+		return absolutePath
+	}
+	finalPath := path.Join(absolutePath, relativePath)
+	if relativePath[len(relativePath)-1] == '/' && finalPath[len(finalPath)-1] != '/' {
+		return finalPath + "/"
+	}
+	return finalPath
+}
 
 // credentialQueryParams are the query parameters that carry a credential:
 // the session token the media, download and event-stream routes accept in

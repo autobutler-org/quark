@@ -4,19 +4,23 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listDevicesRoute,
+		serverutil.ApiRoute("GET", "/devices", r.listDevices),
 	}
 }
 
 // adminRouter holds the route that removes connected-device records.
-type adminRouter struct{}
+type adminRouter struct {
+	deps Deps
+}
 
 func (r *adminRouter) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		deleteDeviceRoute,
+		serverutil.ApiRoute("DELETE", "/devices/:id", r.deleteDevice),
 	}
 }

@@ -16,58 +16,62 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listPhotosRoute,
-		getPhotoTimelineRoute,
-		getMetadataRoute,
-		getMotionVideoRoute,
-		rotatePhotoRoute,
-		copyPhotoRoute,
-		savePhotoEditRoute,
-		savePhotoAdjustmentsRoute,
-		previewPhotoAdjustmentsRoute,
-		savePhotoGeometryRoute,
-		previewPhotoGeometryRoute,
-		savePhotoRetouchRoute,
-		exportPhotosRoute,
-		downloadPhotoExportRoute,
-		revertPhotoEditRoute,
-		applyPhotoAdjustmentsRoute,
-		listPhotoPresetsRoute,
-		createPhotoPresetRoute,
-		renamePhotoPresetRoute,
-		deletePhotoPresetRoute,
-		exportClipRoute,
-		listDuplicatesRoute,
-		mergeDuplicateRoute,
-		knownHashesRoute,
-		listBackupDevicesRoute,
-		reportBackupLibraryRoute,
-		recordBackupUploadsRoute,
-		forgetBackupDeviceRoute,
-		markPhotoVisibilityRoute,
-		getPrivateStatusRoute,
-		unlockPrivateRoute,
-		lockPrivateRoute,
-		getStorageUsageRoute,
-		listLocationsRoute,
-		getMapTileRoute,
-		createCollageRoute,
-		createAnimationRoute,
+		serverutil.ApiRoute("GET", "/photos", r.listPhotos, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/timeline", r.getPhotoTimeline, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/metadata", r.getMetadata, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/motion-video", r.getMotionVideo, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/rotate", r.rotatePhoto, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/copy", r.copyPhoto, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/edit", r.savePhotoEdit, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/edit/adjust", r.savePhotoAdjustments, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/edit/adjust/preview", r.previewPhotoAdjustments, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/edit/geometry", r.savePhotoGeometry, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/edit/geometry/preview", r.previewPhotoGeometry, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/edit/retouch", r.savePhotoRetouch, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/export", r.exportPhotos, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/export", r.downloadPhotoExport, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/edit/revert", r.revertPhotoEdit, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/edit/adjust/batch", r.applyPhotoAdjustments, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/presets", r.listPhotoPresets, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/presets", r.createPhotoPreset, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PATCH", "/photos/presets/:id", r.renamePhotoPreset, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("DELETE", "/photos/presets/:id", r.deletePhotoPreset, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/export-clip", r.exportClip, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/duplicates", r.listDuplicates, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/duplicates/merge", r.mergeDuplicate, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/known-hashes", r.knownHashes, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/backup-devices", r.listBackupDevices, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PUT", "/photos/backup-devices/:id", r.reportBackupLibrary, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/backup-devices/:id/uploads", r.recordBackupUploads, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("DELETE", "/photos/backup-devices/:id", r.forgetBackupDevice, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/visibility", r.markPhotoVisibility, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/private", r.getPrivateStatus, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/private/unlock", r.unlockPrivate, serverutil.WithAuthRateLimit(), serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/private/lock", r.lockPrivate, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/storage", r.getStorageUsage, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/locations", r.listLocations, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/map-tiles/:z/:x/:y", r.getMapTile, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/collage", r.createCollage, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/animation", r.createAnimation, serverutil.WithQueryToken()),
 	}
 }
 
 // adminRouter holds the photo library index routes.
-type adminRouter struct{}
+type adminRouter struct {
+	deps AdminDeps
+}
 
 func (r *adminRouter) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		getIndexStatusRoute,
-		pauseIndexRoute,
-		resumeIndexRoute,
+		serverutil.ApiRoute("GET", "/photos/index-status", r.getIndexStatus, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/index/pause", r.pauseIndex, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/index/resume", r.resumeIndex, serverutil.WithQueryToken()),
 	}
 }
 

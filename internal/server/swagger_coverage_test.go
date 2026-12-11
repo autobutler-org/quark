@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -37,7 +37,8 @@ func TestEveryMountedRouteIsInSwagger(t *testing.T) {
 	// at setup, and nothing here dispatches a request.
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	setupRouters(engine, nil, deputil.NewDependencies())
+	policies := serverutil.NewRoutePolicies()
+	setupRouters(engine, nil, NewDeps(), policies)
 
 	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "swagger", "swagger.json"))
 	if err != nil {

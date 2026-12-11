@@ -2,15 +2,17 @@ package v0_versions
 
 import "github.com/autobutler-org/quark/pkg/util/serverutil"
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		createVersionRoute,
-		deleteVersionRoute,
-		getVersionContentRoute,
-		listVersionsRoute,
-		restoreVersionRoute,
+		serverutil.ApiRoute("POST", "/versions", r.createVersion),
+		serverutil.ApiRoute("DELETE", "/versions/:id", r.deleteVersion),
+		serverutil.ApiRoute("GET", "/versions/:id/content", r.getVersionContent),
+		serverutil.ApiRoute("GET", "/versions", r.listVersions),
+		serverutil.ApiRoute("POST", "/versions/:id/restore", r.restoreVersion),
 	}
 }
 

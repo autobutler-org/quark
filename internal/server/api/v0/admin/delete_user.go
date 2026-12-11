@@ -1,13 +1,10 @@
 package v0_admin
 
 import (
-	"errors"
-
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -30,22 +27,17 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/users/{username} [delete]
-func deleteUser(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
+func (r *router) deleteUser(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
-	}
-	actorID, ok := ctxutil.Get[int64](c, "userID")
-	if !ok || actorID == 0 {
-		return serverutil.Unauthorized(errors.New("authentication required"))
+	actorID, resp := v0.CallerID(c)
+	if resp != nil {
+		return resp
 	}
 
 	result, err := authutil.DeleteUser(c.Request.Context(), authutil.DeleteUserParams{
-		Database:    database,
+		Database:    r.deps.Database,
 		ActorUserID: actorID,
 		Username:    c.Param("username"),
 	})
@@ -60,14 +52,12 @@ func deleteUser(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	if err := chatutil.DeleteAnonymousPollAnswers(chatutil.DeleteAnonymousPollAnswersParams{
-		Ctx: c.Request.Context(), Queries: database.Queries, DataDir: storageutil.GetDataDir(), UserID: result.UserID,
+		Ctx: c.Request.Context(), Queries: r.deps.Database.Queries, DataDir: storageutil.GetDataDir(), UserID: result.UserID,
 	}); err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
 	return serverutil.Ok().WithData(deleteUserResponse{OwnerRowsReassigned: result.OwnerRowsReassigned})
 }
-
-var deleteUserRoute = serverutil.ApiRoute("DELETE", "/admin/users/:username", deleteUser)

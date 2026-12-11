@@ -3,16 +3,11 @@ package v0_trash
 import (
 	"errors"
 
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
 	"github.com/gin-gonic/gin"
 )
-
-// errTrashReadOnly is what a caller hears about a trashed item they can see
-// but not put back or delete.
-var errTrashReadOnly = errors.New("you do not have permission to change this")
 
 // trashError maps the trash service's errors onto status codes: a malformed
 // name or path, or a listing of something that is not a folder, is the
@@ -33,10 +28,10 @@ func trashError(err error) *serverutil.Response {
 
 // trashDevice addresses the trash of the device serial names, through the
 // VFS registry (#2641).
-func trashDevice(c *gin.Context, deps deputil.Dependencies, serial string) trashutil.Device {
+func (r *router) trashDevice(c *gin.Context, serial string) trashutil.Device {
 	return trashutil.Device{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		Serial:   serial,
 	}
 }

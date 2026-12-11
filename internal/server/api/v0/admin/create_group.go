@@ -1,12 +1,10 @@
 package v0_admin
 
 import (
-	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/grouputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -29,38 +27,31 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/groups [post]
-func createGroup(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+func (r *router) createGroup(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	var body groupNameBody
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return serverutil.BadRequest(grouputil.ErrInvalidGroupName)
 	}
 
-	files, err := authutil.InternalFiles(deps.VFSRegistry())
+	files, err := authutil.InternalFiles(r.deps.VFSRegistry)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 
 	result, err := grouputil.CreateGroup(c.Request.Context(), grouputil.CreateGroupParams{
-		Database: database,
+		Database: r.deps.Database,
 		Files:    files,
 		Name:     body.Name,
 	})
 	if err != nil {
 		return groupErrorResponse(err)
 	}
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
-		bus.Publish(eventbus.Event{Kind: eventbus.EventNewFolder, Path: result.FolderPath})
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventNewFolder, Path: result.FolderPath})
 	}
 	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(result.Group)
 }
-
-var createGroupRoute = serverutil.ApiRoute("POST", "/admin/groups", createGroup)

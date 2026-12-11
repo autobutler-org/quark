@@ -14,7 +14,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -25,11 +24,12 @@ func newTimelineEngine(t *testing.T) *gin.Engine {
 	t.Helper()
 	reg, mem := testkit.NewMemRegistry(t)
 	database := dbtest.NewDB(t)
-	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_photos.NewRouter()),
+		testkit.WithRouter(v0_photos.NewRouter(v0_photos.Deps{
+			Database:    database,
+			VFSRegistry: reg,
+		})),
 	)
 
 	ctx := context.Background()

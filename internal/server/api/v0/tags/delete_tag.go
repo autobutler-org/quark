@@ -5,6 +5,7 @@ package v0_tags
 import (
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -21,10 +22,13 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /photos/tags/{id} [delete]
-func deleteTag(c *gin.Context) *serverutil.Response {
-	deps, userID, failed := callerContext(c)
-	if failed != nil {
-		return failed
+func (r *router) deleteTag(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, resp := v0.Principal(c)
+	if resp != nil {
+		return resp
 	}
 	id, failed := tagID(c)
 	if failed != nil {
@@ -32,14 +36,12 @@ func deleteTag(c *gin.Context) *serverutil.Response {
 	}
 	if _, err := phototagutil.DeleteTag(phototagutil.DeleteTagParams{
 		Ctx:      c.Request.Context(),
-		Database: deps.Database(),
-		UserID:   userID,
+		Database: r.deps.Database,
+		UserID:   principal.UserID,
 		ID:       id,
 	}); err != nil {
 		return tagError(err)
 	}
-	publish(deps, userID)
+	r.publish(principal.UserID)
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
-
-var deleteTagRoute = serverutil.ApiRoute("DELETE", "/photos/tags/:id", deleteTag)

@@ -21,7 +21,6 @@ import (
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
@@ -46,7 +45,7 @@ type photoHarness struct {
 	engine    *gin.Engine
 	filesDir  string
 	database  *db.DatabaseSqlc
-	deps      deputil.Dependencies
+	deps      v0_photos.Deps
 	userID    int64
 	principal *accessutil.Principal
 	// username is the signed-in account's name, which the preset routes read;
@@ -54,7 +53,7 @@ type photoHarness struct {
 	username *string
 }
 
-func newPhotoHarness(t *testing.T) photoHarness {
+func newPhotoHarness(t *testing.T, opts ...func(*v0_photos.Deps)) photoHarness {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	filesDir, err := storageutil.GetFilesDir()
@@ -80,8 +79,16 @@ func newPhotoHarness(t *testing.T) photoHarness {
 	queue.Register(jobutil.RegisterParams{Kind: photoexportutil.Kind, Handler: photoexportutil.NewHandler(photoexportutil.NewHandlerParams{
 		Database: database, Storage: svc, Registry: registry,
 	})})
-	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry).WithDatabase(database).
-		WithJobQueue(queue).WithEventBus(bus)
+	deps := v0_photos.Deps{
+		Database:    database,
+		EventBus:    bus,
+		JobQueue:    queue,
+		Storage:     svc,
+		VFSRegistry: registry,
+	}
+	for _, opt := range opts {
+		opt(&deps)
+	}
 	username := ""
 	system := accessutil.System
 	principal := &system
@@ -89,16 +96,20 @@ func newPhotoHarness(t *testing.T) photoHarness {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
 		c = ctxutil.With(c, "principal", *principal)
 		if username != "" {
 			c = ctxutil.With(c, "username", username)
 		}
 		c.Next()
 	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_photos.NewRouter())
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_photos.NewRouter(deps))
 	// The files routes serve a kept original's download (#4163).
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_files.NewRouter())
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_files.NewRouter(v0_files.Deps{
+		Database:    database,
+		EventBus:    bus,
+		Storage:     svc,
+		VFSRegistry: registry,
+	}))
 
 	h := photoHarness{engine: engine, filesDir: filesDir, database: database, deps: deps, userID: user.ID, principal: principal,
 		username: &username}

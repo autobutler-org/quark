@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
 
@@ -26,8 +27,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /vault [delete]
-func deleteVault(c *gin.Context) *serverutil.Response {
-	deps, userID, failed := callerContext(c)
+func (r *router) deleteVault(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
@@ -36,13 +40,13 @@ func deleteVault(c *gin.Context) *serverutil.Response {
 		return failed
 	}
 	// Nothing goes before this: the wipe cannot be undone.
-	if failed := reconfirm(c, deps, body.Password); failed != nil {
+	if failed := r.reconfirm(c, body.Password); failed != nil {
 		return failed
 	}
-	if _, err := vaultutil.DeleteVault(vaultutil.DeleteVaultParams{Ctx: c.Request.Context(), Database: deps.Database(), UserID: userID}); err != nil {
+	if _, err := vaultutil.DeleteVault(vaultutil.DeleteVaultParams{Ctx: c.Request.Context(), Database: r.deps.Database, UserID: principal.UserID}); err != nil {
 		return vaultError(err)
 	}
-	vaultutil.PublishChanged(vaultutil.PublishChangedParams{EventBus: deps.EventBus(), UserID: userID})
+	vaultutil.PublishChanged(vaultutil.PublishChangedParams{EventBus: r.deps.EventBus, UserID: principal.UserID})
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
 
@@ -52,5 +56,3 @@ const maxDeleteVaultRequestBytes = 1 << 10
 
 // errPasswordRequired is the 400 a DELETE /vault body that is not JSON gets.
 var errPasswordRequired = errors.New("password is required")
-
-var deleteVaultRoute = serverutil.ApiRoute("DELETE", "/vault", deleteVault)

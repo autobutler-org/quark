@@ -5,9 +5,7 @@ import (
 	"io"
 	"log"
 
-	"github.com/autobutler-org/quark/pkg/util/remoteutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -29,16 +27,16 @@ var errRemoteAccessStart = errors.New("remote access could not start, the Quark'
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /settings/remote-access [post]
-func enableRemoteAccess(c *gin.Context) *serverutil.Response {
+func (r *adminRouter) enableRemoteAccess(c *gin.Context) *serverutil.Response {
 	var req RemoteAccessRequest
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		return serverutil.BadRequest(err)
 	}
-	provision := provisionAuthKey
+	provision := r.provisionAuthKey
 	if req.AuthKey != "" {
 		provision = func() (string, error) { return req.AuthKey, nil }
 	}
-	if err := remoteutil.Enable(
+	if err := r.deps.Remote.Enable(
 		serverutil.ServingPort(),
 		serverutil.ServingTLS(),
 		provision,
@@ -46,10 +44,8 @@ func enableRemoteAccess(c *gin.Context) *serverutil.Response {
 		log.Printf("[remote] failed to enable: %v", err)
 		return serverutil.InternalServerError(errRemoteAccessStart)
 	}
-	if err := settingsutil.SetRemoteAccess(true); err != nil {
+	if err := r.deps.Settings.SetRemoteAccess(true); err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithData(remoteAccessResponse(true))
+	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, true))
 }
-
-var enableRemoteAccessRoute = serverutil.ApiRoute("POST", "/settings/remote-access", enableRemoteAccess)

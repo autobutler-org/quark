@@ -2,7 +2,6 @@ package v0_settings
 
 import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -14,8 +13,6 @@ import (
 // @Success 200 {object} RemoteAccessResponse
 // @Security BearerAuth
 // @Router /settings/remote-access [get]
-func getRemoteAccess(c *gin.Context) *serverutil.Response {
-	return serverutil.Ok().WithData(remoteAccessResponse(settingsutil.GetRemoteAccess()))
+func (r *router) getRemoteAccess(c *gin.Context) *serverutil.Response {
+	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, r.deps.Settings.GetRemoteAccess()))
 }
-
-var getRemoteAccessRoute = serverutil.ApiRoute("GET", "/settings/remote-access", getRemoteAccess)

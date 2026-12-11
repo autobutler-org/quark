@@ -89,8 +89,9 @@ func sidecarEnvs(t *testing.T) map[string]func() sidecarEnv {
 			deps, _, filesDir = newDeviceUploadDeps(t)
 		}
 		database := dbtest.NewDB(t)
+		deps.Database = database
 		return sidecarEnv{
-			engine: newEngineForDeps(deps.WithDatabase(database)), filesDir: filesDir, database: database, target: target,
+			engine: newEngineForDeps(deps), filesDir: filesDir, database: database, target: target,
 		}
 	}
 	envs := map[string]func() sidecarEnv{}

@@ -21,14 +21,10 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id}/auto-add [delete]
-func removeAlbumAutoAdd(c *gin.Context) *serverutil.Response {
+func (r *router) removeAlbumAutoAdd(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return serverutil.BadRequest(errors.New("invalid album id"))
 	}
-	return writeAutoAdd(c, id, nil, false)
+	return r.writeAutoAdd(c, id, nil, false)
 }
-
-var removeAlbumAutoAddRoute = serverutil.ApiRoute(
-	"DELETE", "/albums/:id/auto-add", removeAlbumAutoAdd,
-)

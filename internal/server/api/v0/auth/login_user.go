@@ -2,12 +2,11 @@ package v0_auth
 
 import (
 	"errors"
-	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -29,10 +28,9 @@ import (
 // @Failure 503 {object} serverutil.Response "the account lookup failed; nothing was checked or counted toward a lockout"
 // @Header 429 {integer} Retry-After "seconds until the lockout lifts"
 // @Router /auth/login [post]
-func loginUser(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok || (*deps).Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *router) loginUser(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	var req credentialsBody
@@ -40,12 +38,12 @@ func loginUser(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 
-	result, err := authutil.Login(c.Request.Context(), (*deps).Database().Queries, authutil.LoginParams{
+	result, err := authutil.Login(c.Request.Context(), r.deps.Database.Queries, authutil.LoginParams{
 		Username:   req.Username,
 		Password:   req.Password,
 		AuthKey:    req.AuthKey,
-		SaltSecret: settingsutil.AuthSaltSecret,
-		Guard:      (*deps).LoginGuard(),
+		SaltSecret: r.deps.Settings.AuthSaltSecret,
+		Guard:      r.deps.LoginGuard,
 		ClientIP:   ratelimitutil.ExtractIP(c.ClientIP()),
 	})
 	if locked := lockoutResponse(c, err); locked != nil {
@@ -58,7 +56,7 @@ func loginUser(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 	if err != nil {
-		return serverutil.NewResponse().WithStatusCode(http.StatusUnauthorized).WithError(err)
+		return serverutil.Unauthorized(err)
 	}
 
 	setSessionCookie(c, result.SessionToken)
@@ -67,5 +65,3 @@ func loginUser(c *gin.Context) *serverutil.Response {
 		LegacyRecovery: result.LegacyRecovery,
 	})
 }
-
-var loginUserRoute = serverutil.ApiRoute("POST", "/auth/login", loginUser)

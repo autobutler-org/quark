@@ -5,18 +5,20 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		getVaultKeyRoute,
-		createVaultKeyRoute,
-		deleteVaultRoute,
-		listVaultItemsRoute,
-		createVaultItemRoute,
-		getVaultItemRoute,
-		updateVaultItemRoute,
-		deleteVaultItemRoute,
+		serverutil.ApiRoute("GET", "/vault/key", r.getVaultKey),
+		serverutil.ApiRoute("PUT", "/vault/key", r.createVaultKey, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("DELETE", "/vault", r.deleteVault, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("GET", "/vault/items", r.listVaultItems),
+		serverutil.ApiRoute("POST", "/vault/items", r.createVaultItem),
+		serverutil.ApiRoute("GET", "/vault/items/:id", r.getVaultItem),
+		serverutil.ApiRoute("PUT", "/vault/items/:id", r.updateVaultItem),
+		serverutil.ApiRoute("DELETE", "/vault/items/:id", r.deleteVaultItem),
 	}
 }
 

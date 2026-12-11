@@ -1,6 +1,7 @@
 package v0_music
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -18,26 +19,27 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /music/artists [get]
-func listArtists(c *gin.Context) *serverutil.Response {
+func (r *router) listArtists(c *gin.Context) *serverutil.Response {
 	offset, limit, err := paging(c)
 	if err != nil {
 		return serverutil.BadRequest(err)
 	}
-	who, refusal := loadCaller(c)
-	if refusal != nil {
-		return refusal
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	result, err := musicutil.ListArtists(musicutil.ListArtistsParams{
 		Ctx:    c.Request.Context(),
-		DB:     who.deps.Database().Db,
-		Access: who.access,
+		DB:     r.deps.Database.Db,
+		Access: access,
 		Offset: offset,
 		Limit:  limit,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return jsonOk(ArtistsResponse{Artists: result.Artists, Total: result.Total})
+	return serverutil.Ok().WithData(ArtistsResponse{Artists: result.Artists, Total: result.Total})
 }
-
-var listArtistsRoute = serverutil.ApiRoute("GET", "/music/artists", listArtists)

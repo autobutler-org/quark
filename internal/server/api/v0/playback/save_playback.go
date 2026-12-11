@@ -21,12 +21,12 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /playback [put]
-func savePlayback(c *gin.Context) *serverutil.Response {
+func (r *router) savePlayback(c *gin.Context) *serverutil.Response {
 	var req savePlaybackRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(errors.New("invalid request body"))
 	}
-	t, refusal := resolveTarget(c, req.DeviceSerial, req.RelPath)
+	t, refusal := r.resolveTarget(c, req.DeviceSerial, req.RelPath)
 	if refusal != nil {
 		return refusal
 	}
@@ -40,5 +40,3 @@ func savePlayback(c *gin.Context) *serverutil.Response {
 	})
 	return stateResponse(result.State, err)
 }
-
-var savePlaybackRoute = serverutil.ApiRoute("PUT", "/playback", savePlayback)

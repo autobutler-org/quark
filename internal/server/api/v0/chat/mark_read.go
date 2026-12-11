@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -26,12 +27,15 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/channels/{id}/read [put]
-func markRead(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) markRead(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
-	if limited := rateLimited(deps, principal, "read"); limited != nil {
+	if limited := r.rateLimited(principal, "read"); limited != nil {
 		return limited
 	}
 	id, failed := channelID(c)
@@ -44,7 +48,7 @@ func markRead(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("a read marker needs a messageId"))
 	}
 	result, err := chatutil.MarkRead(chatutil.MarkReadParams{
-		Ctx: c.Request.Context(), Database: deps.Database(), EventBus: deps.EventBus(), Principal: principal,
+		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus, Principal: principal,
 		ChannelID: id, MessageID: body.MessageID,
 	})
 	if err != nil {
@@ -52,5 +56,3 @@ func markRead(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var markReadRoute = serverutil.ApiRoute("PUT", "/chat/channels/:id/read", markRead)

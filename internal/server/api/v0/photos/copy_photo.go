@@ -5,9 +5,8 @@ import (
 	"fmt"
 	"path"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -28,12 +27,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/copy [post]
-func copyPhoto(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) copyPhoto(c *gin.Context) *serverutil.Response {
 	var req copyPhotoRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
@@ -42,25 +36,25 @@ func copyPhoto(c *gin.Context) *serverutil.Response {
 	// The copy lands beside the original, so it needs read on the photo and
 	// write on its folder. Both writers pick a name nothing had, so the copy is
 	// always new and its owner row never lands on an existing file (#1904).
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	if !access.Check(req.Serial, req.RelPath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrPhotoNotFound)
 	}
 	if !access.Check(req.Serial, path.Dir(accessutil.Canonical(req.RelPath)), accessutil.Write).Allowed {
-		return serverutil.Forbidden(errReadOnly)
+		return serverutil.Forbidden(v0.ErrReadOnly)
 	}
-	view, resp := servableView(c, deps, req.Serial, req.RelPath)
+	view, resp := r.servableView(c, req.Serial, req.RelPath)
 	if resp != nil {
 		return resp
 	}
 
 	result, err := photoutil.CopyPhoto(photoutil.CopyPhotoParams{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
-		EventBus: deps.EventBus(),
+		Registry: r.deps.VFSRegistry,
+		EventBus: r.deps.EventBus,
 		Serial:   req.Serial,
 		RelPath:  req.RelPath,
 	})
@@ -70,12 +64,8 @@ func copyPhoto(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, req.Serial, result.RelPath)
-	carryMarks(c, deps, view, req.Serial, req.RelPath, req.Serial, result.RelPath)
+	accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, req.Serial, result.RelPath)
+	r.carryMarks(c, view, req.Serial, req.RelPath, req.Serial, result.RelPath)
 
-	return serverutil.Ok().
-		WithContentType(serverutil.ContentTypeJSON).
-		WithData(copyPhotoResponse{RelPath: result.RelPath})
+	return serverutil.Ok().WithData(copyPhotoResponse{RelPath: result.RelPath})
 }
-
-var copyPhotoRoute = serverutil.ApiRoute("POST", "/photos/copy", copyPhoto)

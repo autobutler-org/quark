@@ -4,9 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
@@ -27,10 +26,9 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/visibility [post]
-func markPhotoVisibility(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *router) markPhotoVisibility(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	var req markPhotoVisibilityRequest
@@ -41,27 +39,27 @@ func markPhotoVisibility(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("photos is required"))
 	}
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	for _, photo := range req.Photos {
 		if !access.Check(photo.Serial, photo.RelPath, accessutil.Read).Readable {
-			return serverutil.NotFound(errNoAccess)
+			return serverutil.NotFound(v0.ErrPhotoNotFound)
 		}
 		fileType := storageutil.DetermineFileTypeFromPath(photo.RelPath)
 		if fileType != storageutil.FileTypeImage && fileType != storageutil.FileTypeVideo {
 			return serverutil.BadRequest(fmt.Errorf("not a photo or video: %s", photo.RelPath))
 		}
 	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	view, resp := v0.LoadView(c, r.deps.Database, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
 
-	_, err = visibilityutil.MarkPhotos(visibilityutil.MarkPhotosParams{
+	_, err := visibilityutil.MarkPhotos(visibilityutil.MarkPhotosParams{
 		Ctx:     c.Request.Context(),
-		Queries: deps.Database().Queries,
+		Queries: r.deps.Database.Queries,
 		UserID:  access.Principal().UserID,
 		View:    view,
 		State:   req.State,
@@ -79,5 +77,3 @@ func markPhotoVisibility(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 }
-
-var markPhotoVisibilityRoute = serverutil.ApiRoute("POST", "/photos/visibility", markPhotoVisibility)

@@ -93,18 +93,20 @@ type ImportICalJSON struct {
 	Skipped  int `json:"skipped"`
 }
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listEventsRoute,
-		getEventRoute,
-		createEventRoute,
-		updateEventRoute,
-		moveEventRoute,
-		deleteEventRoute,
-		exportICalRoute,
-		getICalURLRoute,
-		importICalRoute,
+		serverutil.ApiRoute("GET", "/calendar/events", r.listEvents),
+		serverutil.ApiRoute("GET", "/calendar/events/:id", r.getEvent),
+		serverutil.ApiRoute("POST", "/calendar/events", r.createEvent),
+		serverutil.ApiRoute("PUT", "/calendar/events/:id", r.updateEvent),
+		serverutil.ApiRoute("POST", "/calendar/events/:id/move", r.moveEvent),
+		serverutil.ApiRoute("DELETE", "/calendar/events/:id", r.deleteEvent),
+		serverutil.ApiRoute("GET", "/calendar/ical", r.exportICal, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/calendar/ical/url", r.getICalURL, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/calendar/ical", r.importICal),
 	}
 }

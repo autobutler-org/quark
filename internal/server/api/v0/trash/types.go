@@ -8,16 +8,18 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listTrashRoute,
-		listTrashContentsRoute,
-		listTrashPhotosRoute,
-		restoreTrashRoute,
-		deleteTrashRoute,
-		emptyTrashRoute,
+		serverutil.ApiRoute("GET", "/trash", r.listTrash),
+		serverutil.ApiRoute("GET", "/trash/contents", r.listTrashContents),
+		serverutil.ApiRoute("GET", "/trash/photos", r.listTrashPhotos),
+		serverutil.ApiRoute("POST", "/trash/restore", r.restoreTrash),
+		serverutil.ApiRoute("POST", "/trash/delete", r.deleteTrash),
+		serverutil.ApiRoute("POST", "/trash/empty", r.emptyTrash),
 	}
 }
 

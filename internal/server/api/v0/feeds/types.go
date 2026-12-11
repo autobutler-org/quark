@@ -5,15 +5,17 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		addFeedRoute,
-		listFeedsRoute,
-		getFeedRoute,
-		updateFeedRoute,
-		deleteFeedRoute,
+		serverutil.ApiRoute("POST", "/feeds", r.addFeed),
+		serverutil.ApiRoute("GET", "/feeds", r.listFeeds),
+		serverutil.ApiRoute("GET", "/feeds/:id", r.getFeed),
+		serverutil.ApiRoute("PATCH", "/feeds/:id", r.updateFeed),
+		serverutil.ApiRoute("DELETE", "/feeds/:id", r.deleteFeed),
 	}
 }
 

@@ -1,8 +1,8 @@
 package v0_storage
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -24,10 +24,9 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /storage/devices/role [put]
-func setDeviceRole(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *adminRouter) setDeviceRole(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	var req struct {
@@ -45,8 +44,8 @@ func setDeviceRole(c *gin.Context) *serverutil.Response {
 
 	result, err := deviceutil.SetRole(deviceutil.SetRoleParams{
 		Ctx:               c.Request.Context(),
-		Queries:           deps.Database().Queries,
-		Storage:           deps.StorageService(),
+		Queries:           r.deps.Database.Queries,
+		Storage:           r.deps.Storage,
 		Serial:            req.Serial,
 		Role:              req.Role,
 		Username:          req.Username,
@@ -64,7 +63,3 @@ func setDeviceRole(c *gin.Context) *serverutil.Response {
 		"role":   result.Role,
 	})
 }
-
-var setDeviceRoleRoute = serverutil.ApiRoute(
-	"PUT", "/storage/devices/role", setDeviceRole,
-)

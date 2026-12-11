@@ -13,13 +13,12 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
 	"github.com/autobutler-org/quark/pkg/util/autoaddutil"
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -76,34 +75,19 @@ func toAlbumJSON(album db.PhotoAlbum, itemCount int64) AlbumJSON {
 	}
 }
 
-// errNoAccess is what a caller hears about a photo they may not see. It reads
-// the same as a photo that does not exist, because to them it does not.
-var errNoAccess = errors.New("photo not found")
-
-// callerAccess loads what the caller can read and their archive and private
-// marks (#3499), which every album listing applies together.
-func callerAccess(c *gin.Context, deps deputil.Dependencies) (accessutil.Access, visibilityutil.View, error) {
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return accessutil.Access{}, visibilityutil.View{}, err
-	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	return access, view, err
-}
-
 // countItems counts the album's items the caller can read and has not put
 // in their private collection (#1904, #3499), or a collection's photos
 // (#3570). A failed count reads as zero, as the unfiltered count always has.
-func countItems(c *gin.Context, deps deputil.Dependencies, access accessutil.Access, view visibilityutil.View, album db.PhotoAlbum) int64 {
+func (r *router) countItems(c *gin.Context, access accessutil.Access, view visibilityutil.View, album db.PhotoAlbum) int64 {
 	if album.Rules.Valid {
-		listed, err := collectionutil.List(collectionListParams(c, deps, access, view, album))
+		listed, err := collectionutil.List(r.collectionListParams(c, access, view, album))
 		if err != nil {
 			_ = c.Error(err)
 		}
 		return int64(listed.Total)
 	}
 	counted, _ := albumutil.CountItems(c.Request.Context(), albumutil.CountItemsParams{
-		Queries:    deps.Database().Queries,
+		Queries:    r.deps.Database.Queries,
 		Access:     access,
 		AlbumID:    album.ID,
 		Visibility: view,
@@ -113,12 +97,12 @@ func countItems(c *gin.Context, deps deputil.Dependencies, access accessutil.Acc
 
 // collectionListParams lists a collection for the caller, sorted and paged
 // as the request asks; Limit is left at zero, which counts without listing.
-func collectionListParams(c *gin.Context, deps deputil.Dependencies, access accessutil.Access, view visibilityutil.View, album db.PhotoAlbum) collectionutil.ListParams {
+func (r *router) collectionListParams(c *gin.Context, access accessutil.Access, view visibilityutil.View, album db.PhotoAlbum) collectionutil.ListParams {
 	return collectionutil.ListParams{
 		Ctx:        c.Request.Context(),
-		Queries:    deps.Database().Queries,
-		Registry:   deps.VFSRegistry(),
-		Index:      deps.FileIndex(),
+		Queries:    r.deps.Database.Queries,
+		Registry:   r.deps.VFSRegistry,
+		Index:      r.deps.FileIndex,
 		Access:     access,
 		Visibility: view,
 		Album:      album,
@@ -173,13 +157,6 @@ func forbidPicking(album db.PhotoAlbum) *serverutil.Response {
 // or belongs to another account (#1912).
 var errAlbumNotFound = errors.New("album not found")
 
-// callerID is the user id of the account the request acts as. Albums belong
-// to it, admins included.
-func callerID(c *gin.Context) int64 {
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
-	return principal.UserID
-}
-
 // loadAlbum loads the caller's album. A missing album, or another
 // account's, answers 404.
 func loadAlbum(ctx context.Context, q db.Querier, userID, id int64) (db.PhotoAlbum, *serverutil.Response) {
@@ -196,8 +173,8 @@ func loadAlbum(ctx context.Context, q db.Querier, userID, id int64) (db.PhotoAlb
 // loadExcluding loads the caller's album that keeps a list of photos taken
 // out of it by hand: a rule-based collection, or an album that fills itself
 // (#3568). Any other album, missing or another account's, answers 404.
-func loadExcluding(c *gin.Context, deps deputil.Dependencies, id int64) (db.PhotoAlbum, *serverutil.Response) {
-	album, resp := loadAlbum(c.Request.Context(), deps.Database().Queries, callerID(c), id)
+func (r *router) loadExcluding(c *gin.Context, id int64) (db.PhotoAlbum, *serverutil.Response) {
+	album, resp := loadAlbum(c.Request.Context(), r.deps.Database.Queries, v0.OptionalCallerID(c), id)
 	if resp == nil && !album.Rules.Valid && !album.AutoAdd.Valid {
 		resp = serverutil.NotFound(collectionutil.ErrNotCollection)
 	}
@@ -219,8 +196,8 @@ func autoAddError(err error) *serverutil.Response {
 
 // loadCollection loads the caller's rule-based collection. A missing album,
 // another account's, or an ordinary album answers 404.
-func loadCollection(c *gin.Context, deps deputil.Dependencies, id int64) (db.PhotoAlbum, *serverutil.Response) {
-	album, resp := loadAlbum(c.Request.Context(), deps.Database().Queries, callerID(c), id)
+func (r *router) loadCollection(c *gin.Context, id int64) (db.PhotoAlbum, *serverutil.Response) {
+	album, resp := loadAlbum(c.Request.Context(), r.deps.Database.Queries, v0.OptionalCallerID(c), id)
 	if resp == nil && !album.Rules.Valid {
 		resp = serverutil.NotFound(collectionutil.ErrNotCollection)
 	}
@@ -317,8 +294,8 @@ func exportError(err error) *serverutil.Response {
 // listCollectionItems answers GET /albums/{id}/items for a collection: its
 // photos, worked out now, in the album item shape. An item has no row, so its
 // id is 0 and its addedAt is when the file arrived.
-func listCollectionItems(c *gin.Context, deps deputil.Dependencies, access accessutil.Access, view visibilityutil.View, album db.PhotoAlbum, keep func(serial, relPath string) bool) *serverutil.Response {
-	params := collectionListParams(c, deps, access, view, album)
+func (r *router) listCollectionItems(c *gin.Context, access accessutil.Access, view visibilityutil.View, album db.PhotoAlbum, keep func(serial, relPath string) bool) *serverutil.Response {
+	params := r.collectionListParams(c, access, view, album)
 	params.Limit = math.MaxInt
 	params.Query = c.Query("q")
 	params.Keep = keep
@@ -341,19 +318,19 @@ func listCollectionItems(c *gin.Context, deps deputil.Dependencies, access acces
 		}
 		result = append(result, item)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(result)
+	return serverutil.Ok().WithData(result)
 }
 
 // fillNow runs the auto-add rule of album id, so the caller sees it filled.
 // A run that fails is recorded on the request and left for the watcher's next
 // run.
-func fillNow(c *gin.Context, deps deputil.Dependencies, id int64) {
+func (r *router) fillNow(c *gin.Context, id int64) {
 	if _, err := autoaddutil.Fill(autoaddutil.FillParams{
 		Ctx:      c.Request.Context(),
-		Database: deps.Database(),
-		Storage:  deps.StorageService(),
-		Registry: deps.VFSRegistry(),
-		Index:    deps.FileIndex(),
+		Database: r.deps.Database,
+		Storage:  r.deps.Storage,
+		Registry: r.deps.VFSRegistry,
+		Index:    r.deps.FileIndex,
 		AlbumID:  id,
 	}); err != nil {
 		_ = c.Error(err)
@@ -363,15 +340,11 @@ func fillNow(c *gin.Context, deps deputil.Dependencies, id int64) {
 // writeAutoAdd sets, pauses or (with a nil rule) removes the auto-add rule of
 // the caller's album id, runs it at once so the album answers filled, and
 // answers the album.
-func writeAutoAdd(c *gin.Context, id int64, rule *autoaddutil.Rule, paused bool) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) writeAutoAdd(c *gin.Context, id int64, rule *autoaddutil.Rule, paused bool) *serverutil.Response {
 	result, err := autoaddutil.Set(autoaddutil.SetParams{
 		Ctx:     c.Request.Context(),
-		Queries: deps.Database().Queries,
-		UserID:  callerID(c),
+		Queries: r.deps.Database.Queries,
+		UserID:  v0.OptionalCallerID(c),
 		AlbumID: id,
 		Rule:    rule,
 		Paused:  paused,
@@ -379,26 +352,25 @@ func writeAutoAdd(c *gin.Context, id int64, rule *autoaddutil.Rule, paused bool)
 	if err != nil {
 		return autoAddError(err)
 	}
-	fillNow(c, deps, id)
-	access, view, err := callerAccess(c, deps)
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	r.fillNow(c, id)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).
-		WithData(toAlbumJSON(result.Album, countItems(c, deps, access, view, result.Album)))
+	return serverutil.Ok().WithData(toAlbumJSON(result.Album, r.countItems(c, access, view, result.Album)))
 }
 
 // itemFilter reads the tag and favorite query parameters (#4551) into the
 // predicate album items are narrowed by, or nil when neither was given. A tag
 // id that is not the caller's is a 404.
-func itemFilter(c *gin.Context, deps deputil.Dependencies, userID int64) (func(serial, relPath string) bool, *serverutil.Response) {
+func (r *router) itemFilter(c *gin.Context, userID int64) (func(serial, relPath string) bool, *serverutil.Response) {
 	ids, err := phototagutil.ParseTagIDs(c.QueryArray("tag"))
 	if err != nil {
 		return nil, serverutil.NotFound(err)
 	}
 	filter, err := phototagutil.Filter(phototagutil.FilterParams{
 		Ctx:      c.Request.Context(),
-		Database: deps.Database(),
+		Database: r.deps.Database,
 		UserID:   userID,
 		TagIDs:   ids,
 		Favorite: c.Query("favorite") == "true",

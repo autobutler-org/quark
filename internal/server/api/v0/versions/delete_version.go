@@ -22,13 +22,13 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /versions/{id} [delete]
-func deleteVersion(c *gin.Context) *serverutil.Response {
+func (r *router) deleteVersion(c *gin.Context) *serverutil.Response {
 	p := c.Query("path")
-	deps, fsys, refused := prepare(c, p, accessutil.Write)
+	fsys, refused := r.prepare(c, p, accessutil.Write)
 	if refused != nil {
 		return refused
 	}
-	if _, err := deps.FileVersions().Delete(fileversionutil.DeleteParams{
+	if _, err := r.deps.FileVersions.Delete(fileversionutil.DeleteParams{
 		Ctx:  c.Request.Context(),
 		FS:   fsys,
 		Path: p,
@@ -38,7 +38,3 @@ func deleteVersion(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok()
 }
-
-var deleteVersionRoute = serverutil.ApiRoute(
-	"DELETE", "/versions/:id", deleteVersion,
-)

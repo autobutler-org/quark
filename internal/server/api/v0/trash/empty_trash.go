@@ -5,9 +5,8 @@ import (
 	"errors"
 	"log/slog"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
@@ -27,29 +26,25 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /trash/empty [post]
-func emptyTrash(c *gin.Context) *serverutil.Response {
+func (r *router) emptyTrash(c *gin.Context) *serverutil.Response {
 	var req emptyTrashRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(errors.New("invalid request body"))
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 
-	device := trashDevice(c, deps, req.Serial)
+	device := r.trashDevice(c, req.Serial)
 	var deleted int
 	var removed []string
 	var emptyErr error
 	if access.Principal().IsAdmin {
 		result, err := trashutil.Empty(trashutil.EmptyParams{
 			Device:   device,
-			EventBus: deps.EventBus(),
+			EventBus: r.deps.EventBus,
 		})
 		deleted, removed, emptyErr = result.Deleted, result.Removed, err
 	} else {
@@ -70,7 +65,7 @@ func emptyTrash(c *gin.Context) *serverutil.Response {
 			result, err := trashutil.Delete(trashutil.DeleteParams{
 				Device:   device,
 				Items:    refs,
-				EventBus: deps.EventBus(),
+				EventBus: r.deps.EventBus,
 			})
 			deleted, removed, emptyErr = result.Deleted, result.Removed, err
 		}
@@ -78,8 +73,8 @@ func emptyTrash(c *gin.Context) *serverutil.Response {
 
 	if _, rowErr := accessutil.DeleteRows(accessutil.DeleteRowsParams{
 		Ctx:          context.WithoutCancel(c.Request.Context()),
-		Database:     deps.Database(),
-		EventBus:     deps.EventBus(),
+		Database:     r.deps.Database,
+		EventBus:     r.deps.EventBus,
 		DeviceSerial: req.Serial,
 		Paths:        removed,
 	}); rowErr != nil {
@@ -88,9 +83,7 @@ func emptyTrash(c *gin.Context) *serverutil.Response {
 	if emptyErr != nil {
 		return trashError(emptyErr)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(deletedResponse{
+	return serverutil.Ok().WithData(deletedResponse{
 		Deleted: deleted,
 	})
 }
-
-var emptyTrashRoute = serverutil.ApiRoute("POST", "/trash/empty", emptyTrash)

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/bep/imagemeta"
@@ -268,9 +269,10 @@ func TestPhotoExport_AccessAndFormats(t *testing.T) {
 // Both synchronous export endpoints acquire a Decode semaphore slot and answer
 // 503 with Retry-After when all decode slots are busy.
 func TestPhotoExport_DecodeSemaphoreBusy(t *testing.T) {
-	h := newPhotoHarness(t)
 	sem := iosemutil.NewWithConcurrency(1)
-	h.deps.WithIOSemaphore(sem)
+	h := newPhotoHarness(t, func(d *v0_photos.Deps) {
+		d.IOSemaphore = sem
+	})
 	if !sem.Acquire(context.Background(), time.Second) {
 		t.Fatal("failed to hold decode semaphore")
 	}

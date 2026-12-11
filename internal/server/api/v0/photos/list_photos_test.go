@@ -17,7 +17,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -79,11 +78,12 @@ func TestListPhotos_DefaultSortUnchanged(t *testing.T) {
 func TestListPhotos_SortByTaken(t *testing.T) {
 	reg, mem := testkit.NewMemRegistry(t)
 	database := dbtest.NewDB(t)
-	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_photos.NewRouter()),
+		testkit.WithRouter(v0_photos.NewRouter(v0_photos.Deps{
+			Database:    database,
+			VFSRegistry: reg,
+		})),
 	)
 
 	ctx := context.Background()
@@ -153,11 +153,12 @@ func exifJPEG(t *testing.T, taken string) []byte {
 // with its EXIF capture date at once, not under its upload date (#3356).
 func TestListPhotos_SortByTakenDatesFreshUpload(t *testing.T) {
 	reg, mem := testkit.NewMemRegistry(t)
-	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(dbtest.NewDB(t))
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_photos.NewRouter()),
+		testkit.WithRouter(v0_photos.NewRouter(v0_photos.Deps{
+			Database:    dbtest.NewDB(t),
+			VFSRegistry: reg,
+		})),
 	)
 
 	const taken = "2022:09:22 08:15:00"

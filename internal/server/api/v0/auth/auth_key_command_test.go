@@ -11,9 +11,9 @@ import (
 	"github.com/autobutler-org/quark/cmd/quark/authkey"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
+	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -23,10 +23,12 @@ import (
 // middleware, is the key that Quark takes at /auth/login and as the password
 // of HTTP Basic, and the password itself is still refused.
 func TestAuthKeyCommand_SignsInAScript(t *testing.T) {
-	testkit.ResetSettings(t)
 	database := dbtest.NewDB(t)
-	deps := deputil.NewDependencies().WithDatabase(database)
-	engine := testkit.NewAuthEngine(t, deps, v0_auth.NewRouter())
+	settings := settingsutil.NewStore(database.Queries)
+	engine := testkit.NewAuthEngine(t, middleware.Config{Database: database}, v0_auth.NewRouter(v0_auth.Deps{
+		Database: database,
+		Settings: settings,
+	}))
 	quark := testkit.NewServer(t, engine)
 
 	authKey := func() string {
@@ -45,7 +47,7 @@ func TestAuthKeyCommand_SignsInAScript(t *testing.T) {
 	// The account is made with the key the command derives before it exists,
 	// as the app's setup page does with the salt of a name nobody has yet.
 	key := authKey()
-	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "script", AuthKey: key, SaltSecret: settingsutil.AuthSaltSecret}); err != nil {
+	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "script", AuthKey: key, SaltSecret: settings.AuthSaltSecret}); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
 	if again := authKey(); again != key {

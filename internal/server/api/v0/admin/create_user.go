@@ -1,16 +1,13 @@
 package v0_admin
 
 import (
-	"errors"
 	"net/http"
 	"time"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -31,14 +28,9 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/users [post]
-func createUser(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+func (r *router) createUser(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	var req createUserBody
@@ -48,26 +40,26 @@ func createUser(c *gin.Context) *serverutil.Response {
 	if err := authutil.RefuseRawSecrets(req.Password); err != nil {
 		return serverutil.UpgradeRequired(err)
 	}
-	files, err := authutil.InternalFiles(deps.VFSRegistry())
+	files, err := authutil.InternalFiles(r.deps.VFSRegistry)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 
 	result, err := authutil.CreateUser(c.Request.Context(), authutil.CreateUserParams{
-		Database:   database,
+		Database:   r.deps.Database,
 		Username:   req.Username,
 		AuthKey:    req.AuthKey,
-		SaltSecret: settingsutil.AuthSaltSecret,
+		SaltSecret: r.deps.Settings.AuthSaltSecret,
 		Files:      files,
 	})
 	if err != nil {
 		return accountErrorResponse(err)
 	}
-	copyCallerSettings(c, deps, result.UserID)
+	r.copyCallerSettings(c, result.UserID)
 
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
-		bus.Publish(eventbus.Event{Kind: eventbus.EventNewFolder, Path: result.FolderPath})
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventNewFolder, Path: result.FolderPath})
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusCreated).WithData(userSummary{
 		ID:        result.UserID,
@@ -76,5 +68,3 @@ func createUser(c *gin.Context) *serverutil.Response {
 		CreatedAt: result.CreatedAt.Format(time.RFC3339),
 	})
 }
-
-var createUserRoute = serverutil.ApiRoute("POST", "/admin/users", createUser)

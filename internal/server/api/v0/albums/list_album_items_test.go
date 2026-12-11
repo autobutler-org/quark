@@ -13,7 +13,6 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 )
 
 // TestListAlbumItems_SortByNameAscending verifies GET /albums/:id/items
@@ -34,13 +33,12 @@ func TestListAlbumItems_SortByNameAscending(t *testing.T) {
 		}
 	}
 
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipal(accessutil.Principal{UserID: user.ID, IsAdmin: true}),
-		testkit.WithRouter(v0_albums.NewRouter()),
+		testkit.WithRouter(v0_albums.NewRouter(v0_albums.Deps{
+			Database: database,
+			Storage:  store.Service,
+		})),
 	)
 
 	path := "/api/v0/albums/" + strconv.FormatInt(album.Album.ID, 10) + "/items?sort=name&order=asc"

@@ -15,12 +15,11 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -45,8 +44,8 @@ func newDeleteAccountEngine(t *testing.T) (*gin.Engine, *sql.DB, string) {
 }
 
 // newDeleteAccountEngineWithDeps is newDeleteAccountEngine, also returning the
-// dependency graph so a test can reach the shared rate limiter.
-func newDeleteAccountEngineWithDeps(t *testing.T) (*gin.Engine, *sql.DB, string, deputil.Dependencies) {
+// router dependencies so a test can reach the shared rate limiter.
+func newDeleteAccountEngineWithDeps(t *testing.T) (*gin.Engine, *sql.DB, string, v0_auth.Deps) {
 	t.Helper()
 
 	// Redirected before GetDataDir is called anywhere below: every platform
@@ -86,17 +85,16 @@ func newDeleteAccountEngineWithDeps(t *testing.T) (*gin.Engine, *sql.DB, string,
 		t.Fatalf("seed file: %v", err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
+	deps := v0_auth.Deps{
+		AuthRateLimiter: ratelimitutil.New(),
+		Database:        database,
+		Settings:        settingsutil.NewStore(database.Queries),
+	}
+	engine := testkit.NewTestEngine(
 		// Production's requireAuth sets "username" and nothing else.
-		c = ctxutil.With(c, "username", deleteAccountUser)
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_auth.NewRouter())
+		testkit.WithUser(0, deleteAccountUser),
+		testkit.WithRouter(v0_auth.NewRouter(deps)),
+	)
 	return engine, sqlDB, filesDir, deps
 }
 
@@ -254,7 +252,7 @@ func TestDeleteAccount_RateLimited(t *testing.T) {
 	engine, sqlDB, filesDir, deps := newDeleteAccountEngineWithDeps(t)
 
 	// Spend the whole allowance of httptest.NewRequest's address, 192.0.2.1.
-	if !deps.AuthRateLimiter().AllowN("192.0.2.1", ratelimitutil.DefaultBurst) {
+	if !deps.AuthRateLimiter.AllowN("192.0.2.1", ratelimitutil.DefaultBurst) {
 		t.Fatal("could not spend the allowance")
 	}
 

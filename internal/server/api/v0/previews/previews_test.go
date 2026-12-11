@@ -19,7 +19,6 @@ import (
 	v0_previews "github.com/autobutler-org/quark/internal/server/api/v0/previews"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/gin-gonic/gin"
 )
@@ -54,15 +53,13 @@ func newHarness(t *testing.T) harness {
 	database := dbtest.NewDB(t)
 	user := testkit.CreateUser(t, database, "bob")
 	testkit.GrantPathAccess(t, database, user.ID, "shared", accessutil.Read)
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithVFSRegistry(store.Registry).
-		WithDatabase(database)
-
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipal(accessutil.Principal{UserID: user.ID}),
-		testkit.WithRouter(v0_previews.NewRouter()),
+		testkit.WithRouter(v0_previews.NewRouter(v0_previews.Deps{
+			Database:    database,
+			Storage:     store.Service,
+			VFSRegistry: store.Registry,
+		})),
 	)
 	return harness{engine: engine, filesDir: store.FilesPath}
 }

@@ -9,10 +9,9 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
 
@@ -41,9 +40,9 @@ func accountRefusalResponse(err error) *serverutil.Response {
 func passwordRefusal(err error) *serverutil.Response {
 	switch {
 	case errors.Is(err, authutil.ErrIncorrectPassword):
-		return serverutil.NewResponse().WithStatusCode(http.StatusForbidden).WithError(err)
+		return serverutil.Forbidden(err)
 	case errors.Is(err, authutil.ErrUserNotFound):
-		return serverutil.Unauthorized(errors.New("not authenticated"))
+		return serverutil.Unauthorized(v0.ErrNotAuthenticated)
 	default:
 		return nil
 	}
@@ -55,7 +54,7 @@ func passwordRefusal(err error) *serverutil.Response {
 // once the change has committed. Recovery, a recovery-key rotation and a
 // password change all hand the account's chat identity and vault key back
 // re-wrapped (#2416, #2430, #3022, #3459).
-func storeRewrappedKeys(ctx context.Context, deps deputil.Dependencies, chatKeys *chatutil.Keys, vaultKey *vaultutil.Key) (func(db.Querier, int64) error, func(), error) {
+func (r *router) storeRewrappedKeys(ctx context.Context, chatKeys *chatutil.Keys, vaultKey *vaultutil.Key) (func(db.Querier, int64) error, func(), error) {
 	if chatKeys != nil {
 		if err := chatutil.ValidateKeys(*chatKeys); err != nil {
 			return nil, nil, err
@@ -92,13 +91,13 @@ func storeRewrappedKeys(ctx context.Context, deps deputil.Dependencies, chatKeys
 		// open a channel.
 		if chatKeys != nil {
 			if _, err := chatutil.NotifyKeyNeeded(chatutil.NotifyKeyNeededParams{
-				Ctx: ctx, Database: deps.Database(), EventBus: deps.EventBus(),
+				Ctx: ctx, Database: r.deps.Database, EventBus: r.deps.EventBus,
 			}); err != nil {
 				log.Printf("[auth] chat key needs after new keys: %v", err)
 			}
 		}
 		if vaultKey != nil {
-			vaultutil.PublishChanged(vaultutil.PublishChangedParams{EventBus: deps.EventBus(), UserID: owner})
+			vaultutil.PublishChanged(vaultutil.PublishChangedParams{EventBus: r.deps.EventBus, UserID: owner})
 		}
 	}
 	return store, announce, nil
@@ -146,19 +145,14 @@ func clearSessionCookie(c *gin.Context) {
 	c.SetCookie(sessionCookieName, "", -1, "/", "", isTLS(c), true)
 }
 
-func getQueries(c *gin.Context) (*deputil.Dependencies, bool) {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	return &deps, ok
-}
-
 // externalDeviceDataDirs returns the Quark data directory on each attached
 // device that is not the appliance itself.
 //
 // Only the quark-owned subtree of a drive is returned, never its mount point: a
 // factory reset erases what Quark put on a drive, not the rest of the user's
 // drive. A device that is not attached is not listed, and so keeps its data.
-func externalDeviceDataDirs(deps deputil.Dependencies) ([]string, error) {
-	storage := deps.StorageService()
+func (r *router) externalDeviceDataDirs() ([]string, error) {
+	storage := r.deps.Storage
 	if storage == nil {
 		return nil, nil
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
@@ -32,7 +33,7 @@ import (
 // @Failure 503 {object} serverutil.Response "Server busy converting other images"
 // @Security BearerAuth
 // @Router /files/download-archive-file [get]
-func downloadArchiveFile(c *gin.Context) *serverutil.Response {
+func (r *router) downloadArchiveFile(c *gin.Context) *serverutil.Response {
 	archivePath := c.Query("filePath")
 	entryPath := c.Query("entryPath")
 	serial := c.Query("serial")
@@ -41,17 +42,17 @@ func downloadArchiveFile(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("filePath and entryPath query parameters are required"))
 	}
 
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
 	if !access.Check(serial, archivePath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrFileNotFound)
 	}
 
 	entry, err := fileutil.OpenArchiveEntry(fileutil.OpenArchiveEntryParams{
 		Ctx:         c.Request.Context(),
-		Registry:    deps.VFSRegistry(),
+		Registry:    r.deps.VFSRegistry,
 		ArchivePath: archivePath,
 		EntryPath:   entryPath,
 		Serial:      serial,
@@ -65,7 +66,7 @@ func downloadArchiveFile(c *gin.Context) *serverutil.Response {
 	if entry.Kind == fileutil.DownloadJPEG {
 		// A conversion decodes the whole image, so it shares the IO semaphore
 		// with the regular download conversions.
-		if sem := deps.IOSemaphore().For(iosemutil.Decode); sem != nil {
+		if sem := r.deps.IOSemaphore.For(iosemutil.Decode); sem != nil {
 			if !sem.AcquireDefault(c.Request.Context()) {
 				slog.Warn("download-archive-file: IO semaphore timed out for JPEG conversion",
 					"archive", archivePath,
@@ -102,9 +103,3 @@ func downloadArchiveFile(c *gin.Context) *serverutil.Response {
 	c.DataFromReader(http.StatusOK, entry.Size, entry.ContentType, entry.Reader, nil)
 	return nil
 }
-
-var downloadArchiveFileRoute = serverutil.ApiRoute(
-	"GET", "/files/download-archive-file", func(c *gin.Context) *serverutil.Response {
-		return downloadArchiveFile(c)
-	},
-)

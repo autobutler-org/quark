@@ -13,7 +13,6 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
@@ -85,17 +84,17 @@ type musicIndexer struct {
 
 // newMusicIndexer builds the indexer over the server's dependencies. Nothing
 // runs until run is called; rescanHandler can be registered before that.
-func newMusicIndexer(deps deputil.Dependencies) *musicIndexer {
+func newMusicIndexer(deps *Deps) *musicIndexer {
 	m := &musicIndexer{
-		registry: deps.VFSRegistry(),
-		bus:      deps.EventBus(),
-		jobs:     deps.JobQueue(),
-		changes:  newMusicChanges(deps.EventBus(), musicChangedDelay),
+		registry: deps.VFSRegistry,
+		bus:      deps.EventBus,
+		jobs:     deps.JobQueue,
+		changes:  newMusicChanges(deps.EventBus, musicChangedDelay),
 		settle:   musicFolderSettle,
 		dirty:    map[string]bool{},
 		known:    map[string]bool{},
 	}
-	if conn := deps.Database(); conn != nil {
+	if conn := deps.Database; conn != nil {
 		m.db = conn.Db
 	}
 	for serial := range vfs.FilesNamespaces(m.registry) {
@@ -108,13 +107,13 @@ func newMusicIndexer(deps deputil.Dependencies) *musicIndexer {
 // already on disk, and then applies events until the bus closes the
 // subscription. It subscribes before the startup pass, so nothing written
 // during that pass is missed.
-func (m *musicIndexer) run(deps deputil.Dependencies) {
+func (m *musicIndexer) run(deps *Deps) {
 	if m.bus == nil || m.db == nil {
 		return
 	}
 	ch, unsub := m.bus.Subscribe("music-indexer")
 	defer unsub()
-	if svc := deps.StorageService(); svc != nil {
+	if svc := deps.StorageService; svc != nil {
 		svc.OnDevicesChanged(func() { go m.syncDevices() })
 	}
 	m.startup()

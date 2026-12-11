@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
@@ -24,10 +24,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
-
-// errNoAccess is what a caller hears about a path they may not see. It reads
-// the same as a path that does not exist, because to them it does not.
-var errNoAccess = errors.New("file not found")
 
 // contentDisposition is the Content-Disposition header for a download named
 // name. A request that authenticated with a download token is a browser saving
@@ -43,10 +39,6 @@ func contentDisposition(c *gin.Context, name, fallback string) string {
 
 // maxSelectionBody bounds a selection request: 2,000 paths of up to 4 KiB.
 const maxSelectionBody = 8 << 20
-
-// errReadOnly is what a caller hears when they may see a path but not change
-// it.
-var errReadOnly = errors.New("you do not have permission to change this")
 
 // errHomeFolder is what a member hears when they try to delete or move a
 // home folder itself.
@@ -74,71 +66,31 @@ func refuseHomeRoot(access accessutil.Access, serial, p string) *serverutil.Resp
 		return nil
 	}
 	if !access.Check(serial, p, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrFileNotFound)
 	}
 	return serverutil.Forbidden(refusal)
-}
-
-func loadCaller(c *gin.Context) (deputil.Dependencies, accessutil.Access, *serverutil.Response) {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return nil, accessutil.Access{}, serverutil.InternalServerError(nil)
-	}
-	access, resp := loadAccess(c, deps)
-	if resp != nil {
-		return nil, accessutil.Access{}, resp
-	}
-	return deps, access, nil
-}
-
-func loadAccess(c *gin.Context, deps deputil.Dependencies) (accessutil.Access, *serverutil.Response) {
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return accessutil.Access{}, serverutil.InternalServerError(err)
-	}
-	return access, nil
-}
-
-// loadView reads the caller's archive and private marks (#3499).
-func loadView(c *gin.Context, deps deputil.Dependencies) (visibilityutil.View, *serverutil.Response) {
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return visibilityutil.View{}, serverutil.InternalServerError(err)
-	}
-	return view, nil
 }
 
 // gateServable answers 404 for the caller's own private photo while their
 // private collection is locked, as for a file they cannot read (#3499), and
 // nil for anything else.
-func gateServable(c *gin.Context, deps deputil.Dependencies, serial, p string) (visibilityutil.View, *serverutil.Response) {
-	view, resp := loadView(c, deps)
+func (r *router) gateServable(c *gin.Context, serial, p string) (visibilityutil.View, *serverutil.Response) {
+	view, resp := v0.LoadView(c, r.deps.Database, r.deps.PhotoUnlocks)
 	if resp != nil {
 		return view, resp
 	}
 	if !view.Servable(serial, p) {
-		return view, serverutil.NotFound(errNoAccess)
+		return view, serverutil.NotFound(v0.ErrFileNotFound)
 	}
 	return view, nil
 }
 
-func gate(access accessutil.Access, serial, p string, level accessutil.Level) *serverutil.Response {
-	check := access.Check(serial, p, level)
-	if !check.Readable {
-		return serverutil.NotFound(errNoAccess)
-	}
-	if !check.Allowed {
-		return serverutil.Forbidden(errReadOnly)
-	}
-	return nil
-}
-
 func gateReadWrite(access accessutil.Access, serial, readPath, writePath string) *serverutil.Response {
 	if !access.Check(serial, readPath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrFileNotFound)
 	}
 	if !access.Check(serial, writePath, accessutil.Write).Allowed {
-		return serverutil.Forbidden(errReadOnly)
+		return serverutil.Forbidden(v0.ErrReadOnly)
 	}
 	return nil
 }
@@ -160,19 +112,12 @@ func writeExport(c *gin.Context, filePath, contentType, filename, stopped string
 	return fileError(err)
 }
 
-func grantOwners(c *gin.Context, deps deputil.Dependencies, access accessutil.Access, serial string, written []uploadutil.UploadedFile) {
+func (r *router) grantOwners(c *gin.Context, access accessutil.Access, serial string, written []uploadutil.UploadedFile) {
 	for _, file := range written {
 		if file.Created {
-			accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, serial, file.Path)
+			accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, file.Path)
 		}
 	}
-}
-
-// callerID is the signed-in user an upload session belongs to. A request with
-// no principal is user 0, and the routes that open sessions refuse it first.
-func callerID(c *gin.Context) int64 {
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
-	return principal.UserID
 }
 
 // fileError maps what fileutil reports onto the status codes the client
@@ -204,10 +149,10 @@ func decodeError(err error) *serverutil.Response {
 // resolveStrip decides what a download strips from the request's
 // stripLocation and stripCamera and, for a copy that is leaving, the caller's
 // account settings (#4177).
-func resolveStrip(c *gin.Context, deps deputil.Dependencies, access accessutil.Access, leaving bool) (photoutil.StripOptions, *serverutil.Response) {
+func (r *router) resolveStrip(c *gin.Context, access accessutil.Access, leaving bool) (photoutil.StripOptions, *serverutil.Response) {
 	var queries db.Querier
-	if database := deps.Database(); database != nil {
-		queries = database.Queries
+	if r.deps.Database != nil {
+		queries = r.deps.Database.Queries
 	}
 	result, err := usersettingsutil.ResolveDownloadStrip(usersettingsutil.ResolveDownloadStripParams{
 		Ctx:           c.Request.Context(),
@@ -256,8 +201,8 @@ func zipError(c *gin.Context, p string, err error) *serverutil.Response {
 // away first, it answers 503 with a Retry-After itself and reports false; the
 // caller then writes nothing. On true the caller must call release once the
 // zip ends, however it ends.
-func acquireZipSlot(c *gin.Context, deps deputil.Dependencies, p string) (release func(), ok bool) {
-	slots := deps.ZipSlots()
+func (r *router) acquireZipSlot(c *gin.Context, p string) (release func(), ok bool) {
+	slots := r.deps.ZipSlots
 	release, ok = slots.Acquire(c.Request.Context())
 	if !ok {
 		slog.Warn("download: no folder zip slot free", "path", p, "cap", slots.Cap())
@@ -270,10 +215,10 @@ func acquireZipSlot(c *gin.Context, deps deputil.Dependencies, p string) (releas
 // uploadDestination is where an upload lands, for both the multipart endpoint
 // and the chunked sessions: the files namespace of the device the request
 // names (#1629, #2643).
-func uploadDestination(deps deputil.Dependencies) uploadutil.Destination {
+func (r *router) uploadDestination() uploadutil.Destination {
 	return uploadutil.Destination{
-		Registry: deps.VFSRegistry(),
-		EventBus: deps.EventBus(),
+		Registry: r.deps.VFSRegistry,
+		EventBus: r.deps.EventBus,
 	}
 }
 
@@ -281,13 +226,13 @@ func uploadDestination(deps deputil.Dependencies) uploadutil.Destination {
 // snapshot of an editor document's old content (#1173, #2992). Version history
 // lives on the internal device only, so a save to a device addressed by
 // serial gets no hook.
-func beforeSave(c *gin.Context, deps deputil.Dependencies, serial string) func(path string) {
-	fsys := uploadDestination(deps).FilesVFS("")
+func (r *router) beforeSave(c *gin.Context, serial string) func(path string) {
+	fsys := r.uploadDestination().FilesVFS("")
 	if serial != "" || fsys == nil {
 		return nil
 	}
-	return deps.FileVersions().BeforeSave(fileversionutil.BeforeSaveParams{
-		Ctx: c.Request.Context(), FS: fsys, AuthorID: callerID(c),
+	return r.deps.FileVersions.BeforeSave(fileversionutil.BeforeSaveParams{
+		Ctx: c.Request.Context(), FS: fsys, AuthorID: v0.OptionalCallerID(c),
 	})
 }
 
@@ -351,11 +296,11 @@ var errNoDevice = errors.New("storage device not found")
 // publishUpload announces the files an upload landed, so every open client
 // sees them. Nothing is published when nothing was written — including a
 // refused upload, which changed no file tree.
-func publishUpload(deps deputil.Dependencies, serial, rootDir string, written []uploadutil.UploadedFile) {
-	if len(written) == 0 {
+func (r *router) publishUpload(serial, rootDir string, written []uploadutil.UploadedFile) {
+	if len(written) == 0 || r.deps.EventBus == nil {
 		return
 	}
-	deps.EventBus().Publish(eventbus.Event{
+	r.deps.EventBus.Publish(eventbus.Event{
 		Kind:         eventbus.EventUpload,
 		Path:         rootDir,
 		DeviceSerial: serial,
@@ -365,12 +310,11 @@ func publishUpload(deps deputil.Dependencies, serial, rootDir string, written []
 // publishUploadSessionChanged tells the session's owner, and only them, that
 // one of their upload sessions moved, so an open Jobs page fetches
 // GET /files/upload-sessions (#3971).
-func publishUploadSessionChanged(deps deputil.Dependencies, userID int64, sessionID string) {
-	bus := deps.EventBus()
-	if bus == nil || sessionID == "" {
+func (r *router) publishUploadSessionChanged(userID int64, sessionID string) {
+	if r.deps.EventBus == nil || sessionID == "" {
 		return
 	}
-	bus.Publish(eventbus.Event{
+	r.deps.EventBus.Publish(eventbus.Event{
 		Kind: eventbus.EventUploadSessionChanged,
 		Data: eventbus.UploadSessionChanged{SessionID: sessionID, UserID: userID},
 	})

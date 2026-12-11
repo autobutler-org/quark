@@ -3,9 +3,7 @@ package v0_photos
 import (
 	"errors"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -22,18 +20,14 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/backup-devices/{id} [delete]
-func forgetBackupDevice(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+func (r *router) forgetBackupDevice(c *gin.Context) *serverutil.Response {
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	result, err := photoutil.ForgetBackupDevice(photoutil.ForgetBackupDeviceParams{
 		Ctx:      c.Request.Context(),
-		Queries:  deps.Database().Queries,
+		Queries:  r.deps.Database.Queries,
 		UserID:   access.Principal().UserID,
 		ClientID: c.Param("id"),
 	})
@@ -45,5 +39,3 @@ func forgetBackupDevice(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithStatusCode(204)
 }
-
-var forgetBackupDeviceRoute = serverutil.ApiRoute("DELETE", "/photos/backup-devices/:id", forgetBackupDevice)

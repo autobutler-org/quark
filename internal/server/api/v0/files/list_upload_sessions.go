@@ -2,10 +2,8 @@ package v0_files
 
 import (
 	"errors"
-	"net/http"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 
@@ -21,17 +19,13 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/upload-sessions [get]
-func listUploadSessions(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	store := deps.UploadSessions()
+func (r *router) listUploadSessions(c *gin.Context) *serverutil.Response {
+	store := r.deps.UploadSessions
 	if store == nil {
 		return serverutil.InternalServerError(errors.New("upload sessions are not configured"))
 	}
 
-	result := store.ListSessions(uploadutil.ListSessionsParams{UserID: callerID(c)})
+	result := store.ListSessions(uploadutil.ListSessionsParams{UserID: v0.OptionalCallerID(c)})
 	response := listUploadSessionsResponse{
 		Active:   make([]uploadSessionSummaryResponse, 0, len(result.Active)),
 		Finished: make([]uploadSessionSummaryResponse, 0, len(result.Finished)),
@@ -44,7 +38,3 @@ func listUploadSessions(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(response)
 }
-
-var listUploadSessionsRoute = serverutil.ApiRoute(
-	http.MethodGet, "/files/upload-sessions", listUploadSessions,
-)

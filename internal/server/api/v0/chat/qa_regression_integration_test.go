@@ -24,7 +24,7 @@ func TestChatWrites_BurstIsLimitedNotFailed(t *testing.T) {
 	h := newHarness(t)
 	_, path := roomWithKey(t, h)
 	const budget = 4
-	h.deps.WithChatRateLimiter(ratelimitutil.NewWithRate(0, budget))
+	h.setRateLimiter(ratelimitutil.NewWithRate(0, budget))
 
 	var wg sync.WaitGroup
 	codes := make([]int, 4*budget)

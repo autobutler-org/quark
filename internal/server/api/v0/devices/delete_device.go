@@ -3,8 +3,7 @@ package v0_devices
 import (
 	"strconv"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -19,19 +18,16 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /devices/{id} [delete]
-func deleteDevice(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
+func (r *adminRouter) deleteDevice(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return serverutil.BadRequest(err)
 	}
-	if err := deps.Database().Queries.DeleteConnectedDevice(c.Request.Context(), id); err != nil {
+	if err := r.deps.Database.Queries.DeleteConnectedDevice(c.Request.Context(), id); err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok()
 }
-
-var deleteDeviceRoute = serverutil.ApiRoute("DELETE", "/devices/:id", deleteDevice)

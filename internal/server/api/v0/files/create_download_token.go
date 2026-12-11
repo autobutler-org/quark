@@ -3,9 +3,9 @@ package v0_files
 import (
 	"errors"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -25,31 +25,27 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/download-token [post]
-func createDownloadToken(c *gin.Context) *serverutil.Response {
+func (r *router) createDownloadToken(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	serial := c.Query("serial")
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
 	username, ok := ctxutil.Get[string](c, "username")
 	if !ok || username == "" {
 		return serverutil.Unauthorized(errors.New("authentication required"))
 	}
-	access, resp := loadAccess(c, deps)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
 	if !access.Check(serial, filePath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrFileNotFound)
 	}
-	view, resp := gateServable(c, deps, serial, filePath)
+	view, resp := r.gateServable(c, serial, filePath)
 	if resp != nil {
 		return resp
 	}
 
-	result, err := deps.DownloadTokens().IssueToken(downloadutil.IssueTokenParams{
+	result, err := r.deps.DownloadTokens.IssueToken(downloadutil.IssueTokenParams{
 		Username: username,
 		UserID:   access.Principal().UserID,
 		FilePath: filePath,
@@ -66,7 +62,3 @@ func createDownloadToken(c *gin.Context) *serverutil.Response {
 		ExpiresAt: result.ExpiresAt.UTC(),
 	})
 }
-
-var createDownloadTokenRoute = serverutil.ApiRoute(
-	"POST", "/files/download-token", createDownloadToken,
-)

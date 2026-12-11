@@ -10,9 +10,19 @@
 // and POST /calendar/ical imports an .ics file (#1151).
 package v0_calendar
 
-import "github.com/autobutler-org/quark/pkg/util/serverutil"
+import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+)
+
+// Deps holds the dependencies required by the /api/v0/calendar router.
+type Deps struct {
+	Database *db.DatabaseSqlc
+	EventBus *eventbus.Bus
+}
 
 // NewRouter returns the router for /api/v0/calendar.
-func NewRouter() serverutil.Router {
-	return &router{}
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
 }

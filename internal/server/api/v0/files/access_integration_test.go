@@ -19,11 +19,9 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -68,22 +66,25 @@ func newAccessHarness(t *testing.T, admin bool, extra ...storageutil.Device) acc
 		t.Fatal(err)
 	}
 	principal := &accessutil.Principal{UserID: user.ID, IsAdmin: admin}
-	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(registry).
-		WithEventBus(eventbus.New()).
-		WithDatabase(database).
-		WithUploadSessions(newTestSessionStore(mountPoint))
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_files.NewRouter())
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_files.NewSlidesRouter())
+	bus := eventbus.New()
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
+		testkit.WithRouter(
+			v0_files.NewRouter(v0_files.Deps{
+				Database:       database,
+				EventBus:       bus,
+				Storage:        svc,
+				UploadSessions: newTestSessionStore(mountPoint),
+				VFSRegistry:    registry,
+			}),
+			v0_files.NewSlidesRouter(v0_files.SlidesDeps{
+				Database:    database,
+				EventBus:    bus,
+				Storage:     svc,
+				VFSRegistry: registry,
+			}),
+		),
+	)
 	return accessHarness{engine: engine, filesDir: filesDir, database: database, userID: user.ID, principal: principal}
 }
 

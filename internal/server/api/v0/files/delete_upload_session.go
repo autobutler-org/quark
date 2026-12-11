@@ -2,10 +2,8 @@ package v0_files
 
 import (
 	"errors"
-	"net/http"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 
@@ -22,27 +20,19 @@ import (
 // @Failure 404 {object} serverutil.Response "Not Found"
 // @Security BearerAuth
 // @Router /files/upload-session/{sessionId} [delete]
-func deleteUploadSession(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	store := deps.UploadSessions()
+func (r *router) deleteUploadSession(c *gin.Context) *serverutil.Response {
+	store := r.deps.UploadSessions
 	if store == nil {
 		return serverutil.InternalServerError(errors.New("upload sessions are not configured"))
 	}
 
-	sessionID, userID := c.Param(sessionIDParam), callerID(c)
+	sessionID, userID := c.Param(sessionIDParam), v0.OptionalCallerID(c)
 	if _, err := store.DeleteSession(uploadutil.DeleteSessionParams{
 		SessionID: sessionID,
 		UserID:    userID,
 	}); err != nil {
 		return uploadSessionError(c, err)
 	}
-	publishUploadSessionChanged(deps, userID, sessionID)
+	r.publishUploadSessionChanged(userID, sessionID)
 	return serverutil.Ok()
 }
-
-var deleteUploadSessionRoute = serverutil.ApiRoute(
-	http.MethodDelete, "/files/upload-session/:"+sessionIDParam, deleteUploadSession,
-)

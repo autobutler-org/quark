@@ -3,7 +3,6 @@ package usersettingsutil_test
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,9 +17,8 @@ import (
 // Quark's own.
 func TestResolvePhotoMap(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
 	queries := dbtest.NewDB(t).Queries
+	settings := settingsutil.NewStore(queries)
 	fresh := addUser(t, queries, "fresh")
 	off := addUser(t, queries, "off")
 	osm := addUser(t, queries, "osm")
@@ -52,7 +50,7 @@ func TestResolvePhotoMap(t *testing.T) {
 	check("custom server", custom, true, "custom")
 	check("custom with no URL", blank, true, "quark")
 
-	if err := settingsutil.SetPhotoMapDefaults(settingsutil.PhotoMapDefaults{Enabled: false, OpenStreetMapAllowed: false}); err != nil {
+	if err := settings.SetPhotoMapDefaults(settingsutil.PhotoMapDefaults{Enabled: false, OpenStreetMapAllowed: false}); err != nil {
 		t.Fatal(err)
 	}
 	check("never chose, default off", fresh, false, "quark")
@@ -64,8 +62,6 @@ func TestResolvePhotoMap(t *testing.T) {
 // custom tile URL is cleared on read and falls back to the Quark's own tiles.
 func TestResolvePhotoMap_InvalidStoredCustomTileURL(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
 	queries := dbtest.NewDB(t).Queries
 
 	for _, tc := range []struct {

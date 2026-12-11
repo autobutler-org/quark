@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
@@ -25,15 +25,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func (r *router) queries() db.Querier {
+	if r.deps.Database == nil {
+		return nil
+	}
+	return r.deps.Database.Queries
+}
+
 // getArchiveThumbnail serves the thumbnail of an image inside an archive. An
 // entry is only a stream, so RAW and video entries get none: a RAW's preview
 // is found by reading at offsets, and a video's keyframe decoder opens a host
 // path. Neither does an entry that will
 // not decode or is too large to hold in memory. Each of those is a 404, which
 // the client shows as the file icon.
-func getArchiveThumbnail(
+func (r *router) getArchiveThumbnail(
 	c *gin.Context,
-	deps deputil.Dependencies,
 	archive fileutil.FindArchiveResult,
 	ext, filePath, serial string,
 	isVideo bool,
@@ -44,7 +50,7 @@ func getArchiveThumbnail(
 
 	size := thumbnailutil.ParseSize(c.Query("size"))
 	prepared, err := thumbnailutil.Prepare(thumbnailutil.PrepareParams{
-		Queries:    deps.Database().Queries,
+		Queries:    r.queries(),
 		Serial:     serial,
 		RelPath:    strings.TrimPrefix(filePath, "/"),
 		FilePath:   filePath,
@@ -57,7 +63,7 @@ func getArchiveThumbnail(
 
 	cachedModTime := prepared.CachedModTime
 	if !prepared.Hit {
-		if sem := deps.IOSemaphore().For(iosemutil.Decode); sem != nil {
+		if sem := r.deps.IOSemaphore.For(iosemutil.Decode); sem != nil {
 			if !sem.AcquireDefault(c.Request.Context()) {
 				slog.Warn("thumbnail: IO semaphore timed out (archive entry)",
 					"path", filePath,
@@ -73,7 +79,7 @@ func getArchiveThumbnail(
 
 		entry, err := fileutil.OpenArchiveEntry(fileutil.OpenArchiveEntryParams{
 			Ctx:         c.Request.Context(),
-			Registry:    deps.VFSRegistry(),
+			Registry:    r.deps.VFSRegistry,
 			ArchivePath: archive.ArchivePath,
 			EntryPath:   archive.EntryPath,
 			Serial:      serial,
@@ -123,10 +129,10 @@ func getArchiveThumbnail(
 // getCoverThumbnail serves a track's cover art at the requested size. The
 // cache entry is shared by every track with the same picture; the caller has
 // already checked the caller may read this track.
-func getCoverThumbnail(c *gin.Context, deps deputil.Dependencies, fsys vfs.VFS, serial, relPath string) *serverutil.Response {
+func (r *router) getCoverThumbnail(c *gin.Context, fsys vfs.VFS, serial, relPath string) *serverutil.Response {
 	prepared, err := thumbnailutil.PrepareCover(thumbnailutil.PrepareCoverParams{
 		Ctx:     c.Request.Context(),
-		Queries: deps.Database().Queries,
+		Queries: r.queries(),
 		Serial:  serial,
 		RelPath: relPath,
 		Size:    thumbnailutil.ParseSize(c.Query("size")),
@@ -140,7 +146,7 @@ func getCoverThumbnail(c *gin.Context, deps deputil.Dependencies, fsys vfs.VFS, 
 
 	cachedModTime := prepared.CachedModTime
 	if !prepared.Hit {
-		if sem := deps.IOSemaphore().For(iosemutil.Decode); sem != nil {
+		if sem := r.deps.IOSemaphore.For(iosemutil.Decode); sem != nil {
 			if !sem.AcquireDefault(c.Request.Context()) {
 				slog.Warn("thumbnail: IO semaphore timed out (cover art)",
 					"path", relPath,
@@ -186,9 +192,9 @@ var clientThumbnailFallthrough = &serverutil.Response{}
 // uploaded for the file, modified at srcModTime, or falls through when there
 // is none. version is the thumbnail's current version, as for
 // serveCachedThumbnail.
-func getClientThumbnail(c *gin.Context, deps deputil.Dependencies, relPath, filePath, serial string, srcModTime time.Time, version string) *serverutil.Response {
+func (r *router) getClientThumbnail(c *gin.Context, relPath, filePath, serial string, srcModTime time.Time, version string) *serverutil.Response {
 	result, err := thumbnailutil.FromClientThumbnail(thumbnailutil.FromClientThumbnailParams{
-		Queries:       deps.Database().Queries,
+		Queries:       r.queries(),
 		Serial:        serial,
 		RelPath:       relPath,
 		FilePath:      filePath,
@@ -251,13 +257,13 @@ func serveCachedThumbnail(c *gin.Context, cachedPath string, cachedModTime time.
 // currentVersion is the version of the thumbnail of the photo at relPath,
 // modified at srcModTime, for a request whose v names one, and empty for a
 // request without v, which never needs it.
-func currentVersion(c *gin.Context, deps deputil.Dependencies, serial, relPath string, srcModTime time.Time) (string, error) {
+func (r *router) currentVersion(c *gin.Context, serial, relPath string, srcModTime time.Time) (string, error) {
 	if c.Query("v") == "" {
 		return "", nil
 	}
 	rotation, err := thumbversionutil.Rotation(thumbversionutil.RotationParams{
 		Ctx:     c.Request.Context(),
-		Queries: deps.Database().Queries,
+		Queries: r.queries(),
 		Serial:  serial,
 		RelPath: relPath,
 	})
@@ -271,9 +277,8 @@ func currentVersion(c *gin.Context, deps deputil.Dependencies, serial, relPath s
 // the same way the trash endpoints do: via CanSeeTrash on the trashed item's
 // sidecar, since a non-admin who trashed from their own or a shared folder has
 // no per-file path_access row on .trash/<trashName>.
-func checkTrashThumbnailAccess(
+func (r *router) checkTrashThumbnailAccess(
 	c *gin.Context,
-	deps deputil.Dependencies,
 	access accessutil.Access,
 	serial, relPath, filePath string,
 ) *serverutil.Response {
@@ -286,7 +291,7 @@ func checkTrashThumbnailAccess(
 	recorded, err := trashutil.ReadEntry(trashutil.ReadEntryParams{
 		Device: trashutil.Device{
 			Ctx:      c.Request.Context(),
-			Registry: deps.VFSRegistry(),
+			Registry: r.deps.VFSRegistry,
 			Serial:   serial,
 		},
 		TrashName: trashName,

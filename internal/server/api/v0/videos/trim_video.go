@@ -7,13 +7,11 @@ import (
 	"fmt"
 	"time"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
-	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -32,12 +30,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /videos/trim [post]
-func trimVideo(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) trimVideo(c *gin.Context) *serverutil.Response {
 	var req trimVideoRequest
 	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
@@ -52,19 +45,15 @@ func trimVideo(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(fmt.Errorf("endMs must be greater than startMs"))
 	}
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
 	if resp := checkEdit(access, view, req.Serial, req.RelPath); resp != nil {
 		return resp
 	}
 
-	fsys := filesVFS(deps, req.Serial)
+	fsys := r.filesVFS(req.Serial)
 	if fsys == nil {
 		return serverutil.NotFound(fmt.Errorf("video not found: %s", req.RelPath))
 	}
@@ -92,17 +81,12 @@ func trimVideo(c *gin.Context) *serverutil.Response {
 	}
 	// TrimFile wrote the clip under a name nothing had, so it is always a new
 	// file and never takes ownership of one that was already there.
-	accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, req.Serial, result.Path)
+	accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, req.Serial, result.Path)
 	// The event a conversion publishes for its output, so open file browsers
 	// list the clip now rather than at their next refresh.
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: result.Path, DeviceSerial: req.Serial})
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: result.Path, DeviceSerial: req.Serial})
 	}
 
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).
-		WithData(trimVideoResponse{RelPath: result.Path, ActualStartMs: result.Start.Milliseconds()})
+	return serverutil.Ok().WithData(trimVideoResponse{RelPath: result.Path, ActualStartMs: result.Start.Milliseconds()})
 }
-
-var trimVideoRoute = serverutil.ApiRoute(
-	"POST", "/videos/trim", trimVideo,
-)

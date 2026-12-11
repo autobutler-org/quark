@@ -16,7 +16,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /version/available [get]
-func listVersions(c *gin.Context) *serverutil.Response {
+func (r *router) listVersions(c *gin.Context) *serverutil.Response {
 	all := c.Query("all") == "true"
 	result, err := updateutil.ListPossibleUpdatesFromDefaultSources(all)
 	if err != nil {
@@ -25,7 +25,3 @@ func listVersions(c *gin.Context) *serverutil.Response {
 
 	return serverutil.Ok().WithData(result.Versions)
 }
-
-var listVersionsRoute = serverutil.ApiRoute(
-	"GET", "/version/available", listVersions,
-)

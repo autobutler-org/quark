@@ -4,9 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -26,12 +25,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/rotate [post]
-func rotatePhoto(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) rotatePhoto(c *gin.Context) *serverutil.Response {
 	var req rotatePhotoRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
@@ -39,24 +33,20 @@ func rotatePhoto(c *gin.Context) *serverutil.Response {
 
 	// Rotation describes the file, so everyone who can see it sees it turned,
 	// and only someone who can change the file may turn it (#1904).
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
-	check := access.Check(req.Serial, req.RelPath, accessutil.Write)
-	if !check.Readable {
-		return serverutil.NotFound(errNoAccess)
+	if resp := v0.CheckAccess(access, req.Serial, req.RelPath, accessutil.Write, v0.ErrPhotoNotFound); resp != nil {
+		return resp
 	}
-	if !check.Allowed {
-		return serverutil.Forbidden(errReadOnly)
-	}
-	if _, resp := servableView(c, deps, req.Serial, req.RelPath); resp != nil {
+	if _, resp := r.servableView(c, req.Serial, req.RelPath); resp != nil {
 		return resp
 	}
 
 	if err := photoutil.SaveRotation(photoutil.SaveRotationParams{
 		Ctx:              context.Background(),
-		Queries:          deps.Database().Queries,
+		Queries:          r.deps.Database.Queries,
 		Serial:           req.Serial,
 		RelPath:          req.RelPath,
 		RotationQuarters: req.RotationQuarters,
@@ -66,5 +56,3 @@ func rotatePhoto(c *gin.Context) *serverutil.Response {
 
 	return serverutil.Ok()
 }
-
-var rotatePhotoRoute = serverutil.ApiRoute("POST", "/photos/rotate", rotatePhoto)

@@ -2,12 +2,14 @@ package v0_hostname
 
 import "github.com/autobutler-org/quark/pkg/util/serverutil"
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		getHostnameRoute,
-		setHostnameRoute,
+		serverutil.ApiRoute("GET", "/hostname", r.getHostname),
+		serverutil.ApiRoute("PUT", "/hostname", r.setHostname),
 	}
 }
 

@@ -13,7 +13,6 @@ import (
 
 	v0_hostname "github.com/autobutler-org/quark/internal/server/api/v0/hostname"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
 
@@ -59,10 +58,11 @@ func newHostnameHarness(t *testing.T, reason hostnameutil.Reason, advertised str
 		RefreshCertificate: func() error { return nil },
 	}
 	bus, events := testkit.NewEventBus(t)
-	deps := deputil.NewDependencies().WithHostnameSystem(system).WithEventBus(bus)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
-		testkit.WithRouter(v0_hostname.NewRouter()),
+		testkit.WithRouter(v0_hostname.NewRouter(v0_hostname.Deps{
+			EventBus:       bus,
+			HostnameSystem: system,
+		})),
 	)
 	return hostnameHarness{engine: engine, calls: calls, events: events}
 }

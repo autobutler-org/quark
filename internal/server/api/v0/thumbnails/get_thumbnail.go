@@ -8,16 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/thumbnailutil"
-	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 
 	"github.com/gin-gonic/gin"
@@ -42,11 +40,7 @@ var errModelNeedsClient = errors.New("the device does not draw 3D models")
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /thumbnails/{filePath} [get]
-func getThumbnail(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	filePath := c.Param("filePath")
 	serial := c.Query("serial")
 	ext := strings.ToLower(filepath.Ext(filePath))
@@ -67,12 +61,12 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 	// the cache, so a thumbnail generated for someone who can read the
 	// source is never served to someone who cannot (#1904). An entry
 	// inside an archive is readable when the archive is.
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
 	if storageutil.IsTrashPath(relPath) {
-		if resp := checkTrashThumbnailAccess(c, deps, access, serial, relPath, filePath); resp != nil {
+		if resp := r.checkTrashThumbnailAccess(c, access, serial, relPath, filePath); resp != nil {
 			return resp
 		}
 	} else if !access.Check(serial, relPath, accessutil.Read).Readable {
@@ -81,10 +75,6 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 	// The caller's own private photo is not there for them while their
 	// private collection is locked (#3499), and reads the same as a missing
 	// one. Another account's marks change nothing here.
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
 	if !view.Servable(serial, relPath) {
 		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
 	}
@@ -92,7 +82,7 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 	// The file browser inside an archive asks for /thumbnails/<archive>/<entry>.
 	archive, err := fileutil.FindArchive(fileutil.FindArchiveParams{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		FilePath: relPath,
 		Serial:   serial,
 	})
@@ -108,12 +98,12 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 		return serverutil.NotFound(fmt.Errorf("no thumbnail for archive entry: %s", filePath))
 	}
 	if archive.Found {
-		return getArchiveThumbnail(c, deps, archive, ext, filePath, serial, isVideo)
+		return r.getArchiveThumbnail(c, archive, ext, filePath, serial, isVideo)
 	}
 
 	// Every file, on any device and in its trash, is read through the
 	// namespace of the device it is on (#2645).
-	fsys, err := photoutil.DeviceFS(deps.VFSRegistry(), serial)
+	fsys, err := photoutil.DeviceFS(r.deps.VFSRegistry, serial)
 	if err != nil {
 		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
 	}
@@ -126,12 +116,12 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 	}
 
 	if isAudio {
-		return getCoverThumbnail(c, deps, fsys, serial, relPath)
+		return r.getCoverThumbnail(c, fsys, serial, relPath)
 	}
 
 	// The version a client can name in v, looked up only for a request that
 	// names one (#4217).
-	version, err := currentVersion(c, deps, serial, relPath, srcInfo.ModTime)
+	version, err := r.currentVersion(c, serial, relPath, srcInfo.ModTime)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -151,7 +141,7 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 	// A thumbnail a client rendered comes first (#2379); generating one here
 	// is the fallback.
 	if !isPreview {
-		if resp := getClientThumbnail(c, deps, relPath, filePath, serial, srcInfo.ModTime, version); resp != clientThumbnailFallthrough {
+		if resp := r.getClientThumbnail(c, relPath, filePath, serial, srcInfo.ModTime, version); resp != clientThumbnailFallthrough {
 			return resp
 		}
 	}
@@ -161,7 +151,7 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 	}
 
 	prepared, err := thumbnailutil.Prepare(thumbnailutil.PrepareParams{
-		Queries:    deps.Database().Queries,
+		Queries:    r.queries(),
 		Serial:     serial,
 		RelPath:    relPath,
 		FilePath:   filePath,
@@ -177,7 +167,7 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 		// Hold the semaphore for this kind of work: a backup or a burst of
 		// video thumbnails cannot take the slots photo thumbnails need.
 		class := thumbnailutil.SemaphoreClass(relPath, isVideo)
-		if sem := deps.IOSemaphore().For(class); sem != nil {
+		if sem := r.deps.IOSemaphore.For(class); sem != nil {
 			if !sem.AcquireDefault(c.Request.Context()) {
 				slog.Warn("thumbnail: IO semaphore timed out",
 					"path", filePath,
@@ -193,7 +183,7 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 		}
 
 		generated, genErr := thumbnailutil.Generate(thumbnailutil.GenerateParams{
-			Queries:          deps.Database().Queries,
+			Queries:          r.queries(),
 			FS:               fsys,
 			Serial:           serial,
 			RelPath:          relPath,
@@ -231,5 +221,3 @@ func getThumbnail(c *gin.Context) *serverutil.Response {
 	}
 	return serveCachedThumbnail(c, prepared.CachedPath, cachedModTime, thumbContentType, version)
 }
-
-var getThumbnailRoute = serverutil.ApiRoute("GET", "/thumbnails/*filePath", getThumbnail)

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"path"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -27,7 +28,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/import/pptx [post]
-func importPptx(c *gin.Context) *serverutil.Response {
+func (r *slidesRouter) importPptx(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
@@ -41,7 +42,7 @@ func importPptx(c *gin.Context) *serverutil.Response {
 	}
 	serial := c.Query("serial")
 
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
@@ -51,8 +52,8 @@ func importPptx(c *gin.Context) *serverutil.Response {
 
 	result, err := fileutil.ImportPptxToQslide(fileutil.ImportPptxParams{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
-		EventBus: deps.EventBus(),
+		Registry: r.deps.VFSRegistry,
+		EventBus: r.deps.EventBus,
 		FilePath: filePath,
 		RootDir:  rootDir,
 		Serial:   serial,
@@ -63,12 +64,12 @@ func importPptx(c *gin.Context) *serverutil.Response {
 		slog.Error("import: pptx import failed", "path", filePath, "err", err)
 		return fileError(err)
 	}
-	accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, serial, result.Path)
+	accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, result.Path)
 	if result.MediaDirCreated {
-		accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, serial, result.MediaDir)
+		accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, result.MediaDir)
 	} else {
 		for _, p := range result.Media {
-			accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, serial, p)
+			accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, p)
 		}
 	}
 
@@ -76,7 +77,7 @@ func importPptx(c *gin.Context) *serverutil.Response {
 	for _, w := range result.Warnings {
 		warnings = append(warnings, ImportWarningJSON{Slide: w.Slide, Message: w.Message})
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(ImportPptxJSON{
+	return serverutil.Ok().WithData(ImportPptxJSON{
 		Path:     result.Path,
 		MediaDir: result.MediaDir,
 		Slides:   result.Slides,
@@ -84,7 +85,3 @@ func importPptx(c *gin.Context) *serverutil.Response {
 		Warnings: warnings,
 	})
 }
-
-var importPptxRoute = serverutil.ApiRoute(
-	"POST", "/files/import/pptx", importPptx,
-)

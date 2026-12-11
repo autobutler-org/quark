@@ -6,7 +6,9 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 // clientRenderResponse is the 404 body for a video or HEIC the device could
 // not render a thumbnail for (#2379).
@@ -26,7 +28,7 @@ type clientRenderResponse struct {
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		getThumbnailRoute,
-		putThumbnailRoute,
+		serverutil.ApiRoute("GET", "/thumbnails/*filePath", r.getThumbnail, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PUT", "/thumbnails/*filePath", r.putThumbnail, serverutil.WithQueryToken()),
 	}
 }

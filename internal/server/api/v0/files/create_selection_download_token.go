@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/zipselectionutil"
@@ -26,11 +26,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/download-selection-token [post]
-func createSelectionDownloadToken(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) createSelectionDownloadToken(c *gin.Context) *serverutil.Response {
 	username, ok := ctxutil.Get[string](c, "username")
 	if !ok || username == "" {
 		return serverutil.Unauthorized(errors.New("authentication required"))
@@ -43,18 +39,13 @@ func createSelectionDownloadToken(c *gin.Context) *serverutil.Response {
 	if err := zipselectionutil.Validate(request.Paths); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	access, resp := loadAccess(c, deps)
-	if resp != nil {
-		return resp
-	}
-
-	view, resp := loadView(c, deps)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {
 		return resp
 	}
 
 	selection := zipselectionutil.SelectionKey(request.Paths)
-	result, err := deps.DownloadTokens().IssueToken(downloadutil.IssueTokenParams{
+	result, err := r.deps.DownloadTokens.IssueToken(downloadutil.IssueTokenParams{
 		Username: username,
 		UserID:   access.Principal().UserID,
 		FilePath: selection,
@@ -71,7 +62,3 @@ func createSelectionDownloadToken(c *gin.Context) *serverutil.Response {
 		Selection: selection,
 	})
 }
-
-var createSelectionDownloadTokenRoute = serverutil.ApiRoute(
-	"POST", "/files/download-selection-token", createSelectionDownloadToken,
-)

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"path"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -29,14 +30,14 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/convert/document [post]
-func convertDocument(c *gin.Context) *serverutil.Response {
+func (r *router) convertDocument(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
 	}
 	serial := c.Query("serial")
 
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
@@ -46,12 +47,12 @@ func convertDocument(c *gin.Context) *serverutil.Response {
 
 	result, err := fileutil.ConvertDocumentToQdoc(fileutil.ConvertDocumentParams{
 		Ctx:             c.Request.Context(),
-		Registry:        deps.VFSRegistry(),
-		EventBus:        deps.EventBus(),
+		Registry:        r.deps.VFSRegistry,
+		EventBus:        r.deps.EventBus,
 		FilePath:        filePath,
 		Serial:          serial,
 		Overwrite:       c.Query("overwrite") == "true",
-		BeforeOverwrite: beforeSave(c, deps, serial),
+		BeforeOverwrite: r.beforeSave(c, serial),
 	})
 	if err != nil {
 		slog.Error("convert: document conversion failed", "path", filePath, "err", err)
@@ -61,21 +62,17 @@ func convertDocument(c *gin.Context) *serverutil.Response {
 		return fileError(err)
 	}
 	if !result.Replaced {
-		accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, serial, result.Path)
+		accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, result.Path)
 	}
 
 	warnings := result.Warnings
 	if warnings == nil {
 		warnings = []string{}
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(ConvertDocumentJSON{
+	return serverutil.Ok().WithData(ConvertDocumentJSON{
 		Path:      result.Path,
 		Truncated: result.Truncated,
 		Words:     result.Words,
 		Warnings:  warnings,
 	})
 }
-
-var convertDocumentRoute = serverutil.ApiRoute(
-	"POST", "/files/convert/document", convertDocument,
-)

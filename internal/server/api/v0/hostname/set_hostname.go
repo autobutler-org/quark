@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -28,25 +26,21 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /hostname [put]
-func setHostname(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) setHostname(c *gin.Context) *serverutil.Response {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
 	var body setHostnameBody
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
 	}
 	result, err := hostnameutil.SetHostname(c.Request.Context(), hostnameutil.SetHostnameParams{
-		System:   deps.HostnameSystem(),
+		System:   r.deps.HostnameSystem,
 		Hostname: body.Hostname,
 	})
 	if err != nil {
 		return hostnameErrorResponse(err)
 	}
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{
 			Kind: eventbus.EventHostnameChanged,
 			Data: eventbus.HostnameChanged{Hostname: result.Hostname, AdvertisedHostname: result.AdvertisedHostname},
 		})
@@ -57,5 +51,3 @@ func setHostname(c *gin.Context) *serverutil.Response {
 		AdvertisedHostname: result.AdvertisedHostname,
 	})
 }
-
-var setHostnameRoute = serverutil.ApiRoute("PUT", "/hostname", setHostname)

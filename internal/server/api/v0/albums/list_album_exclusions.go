@@ -4,9 +4,8 @@ import (
 	"errors"
 	"strconv"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 
@@ -25,28 +24,23 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id}/exclusions [get]
-func listAlbumExclusions(c *gin.Context) *serverutil.Response {
+func (r *router) listAlbumExclusions(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return serverutil.BadRequest(errors.New("invalid album id"))
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
-	album, resp := loadExcluding(c, deps, id)
+	album, resp := r.loadExcluding(c, id)
 	if resp != nil {
 		return resp
 	}
-	access, view, err := callerAccess(c, deps)
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
 	listed, err := collectionutil.ListExclusions(collectionutil.ListExclusionsParams{
 		Ctx:        c.Request.Context(),
-		Queries:    deps.Database().Queries,
+		Queries:    r.deps.Database.Queries,
 		Access:     access,
 		Visibility: view,
 		AlbumID:    album.ID,
@@ -62,9 +56,5 @@ func listAlbumExclusions(c *gin.Context) *serverutil.Response {
 			ExcludedAt:   sqlutil.FormatTime(row.CreatedAt),
 		})
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(result)
+	return serverutil.Ok().WithData(result)
 }
-
-var listAlbumExclusionsRoute = serverutil.ApiRoute(
-	"GET", "/albums/:id/exclusions", listAlbumExclusions,
-)

@@ -3,6 +3,7 @@ package v0_files
 import (
 	"errors"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -21,20 +22,16 @@ import (
 // @Param serial query string false "Device serial number to filter by"
 // @Security BearerAuth
 // @Router /files/search [get]
-func searchFiles(c *gin.Context) *serverutil.Response {
-	deps, access, resp := loadCaller(c)
-	if resp != nil {
-		return resp
-	}
-	view, resp := loadView(c, deps)
+func (r *router) searchFiles(c *gin.Context) *serverutil.Response {
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {
 		return resp
 	}
 
 	result, err := fileutil.SearchFiles(fileutil.SearchFilesParams{
 		Ctx:        c.Request.Context(),
-		Index:      deps.FileIndex(),
-		Registry:   deps.VFSRegistry(),
+		Index:      r.deps.FileIndex,
+		Registry:   r.deps.VFSRegistry,
 		Query:      c.Query("query"),
 		Serials:    c.QueryArray("serial"),
 		Access:     access,
@@ -50,9 +47,3 @@ func searchFiles(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result.Files)
 }
-
-var searchFilesRoute = serverutil.ApiRoute(
-	"GET", "/files/search", func(c *gin.Context) *serverutil.Response {
-		return searchFiles(c)
-	},
-)

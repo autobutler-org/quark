@@ -12,18 +12,16 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_devices "github.com/autobutler-org/quark/internal/server/api/v0/devices"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/gin-gonic/gin"
 )
 
 func newDevicesEngine(t *testing.T) (*gin.Engine, db.Querier) {
 	t.Helper()
 	database := dbtest.NewDB(t)
-	deps := deputil.NewDependencies().WithDatabase(database)
+	deps := v0_devices.Deps{Database: database}
 	// routes.go mounts NewAdminRouter behind RequireAdmin.
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
-		testkit.WithRouter(v0_devices.NewRouter(), v0_devices.NewAdminRouter()),
+		testkit.WithRouter(v0_devices.NewRouter(deps), v0_devices.NewAdminRouter(deps)),
 	)
 	return engine, database.Queries
 }

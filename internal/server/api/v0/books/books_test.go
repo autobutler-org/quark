@@ -10,7 +10,6 @@ import (
 
 	v0_books "github.com/autobutler-org/quark/internal/server/api/v0/books"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -21,11 +20,9 @@ import (
 func newBooksEngine(t *testing.T) (*gin.Engine, string) {
 	t.Helper()
 	store := testkit.NewSystemStorage(t)
-	deps := deputil.NewDependencies().WithVFSRegistry(store.Registry)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_books.NewRouter()),
+		testkit.WithRouter(v0_books.NewRouter(v0_books.Deps{VFSRegistry: store.Registry})),
 	)
 	return engine, store.FilesPath
 }
@@ -122,11 +119,12 @@ func TestListBooks_SecondNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	deps := deputil.NewDependencies().WithVFSRegistry(registry).WithStorageService(svc)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_books.NewRouter()),
+		testkit.WithRouter(v0_books.NewRouter(v0_books.Deps{
+			Storage:     svc,
+			VFSRegistry: registry,
+		})),
 	)
 
 	w := doGet(engine, "/api/v0/books")
@@ -159,11 +157,9 @@ func TestListBooks_SecondNamespace(t *testing.T) {
 
 // A server with no internal files namespace is misconfigured: 500, not a panic.
 func TestListBooks_NoNamespace(t *testing.T) {
-	deps := deputil.NewDependencies().WithVFSRegistry(vfs.NewRegistry())
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_books.NewRouter()),
+		testkit.WithRouter(v0_books.NewRouter(v0_books.Deps{VFSRegistry: vfs.NewRegistry()})),
 	)
 
 	if w := doGet(engine, "/api/v0/books"); w.Code != http.StatusInternalServerError {

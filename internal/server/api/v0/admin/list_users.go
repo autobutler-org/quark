@@ -1,13 +1,11 @@
 package v0_admin
 
 import (
-	"errors"
 	"fmt"
 	"time"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/gin-gonic/gin"
@@ -24,17 +22,12 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/users [get]
-func listUsers(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+func (r *router) listUsers(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
-	rows, err := database.Queries.ListUsers(c.Request.Context())
+	rows, err := r.deps.Database.Queries.ListUsers(c.Request.Context())
 	if err != nil {
 		return serverutil.InternalServerError(fmt.Errorf("list users: %w", err))
 	}
@@ -53,5 +46,3 @@ func listUsers(c *gin.Context) *serverutil.Response {
 
 	return serverutil.Ok().WithData(summaries)
 }
-
-var listUsersRoute = serverutil.ApiRoute("GET", "/admin/users", listUsers)

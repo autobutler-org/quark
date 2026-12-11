@@ -2,8 +2,8 @@ package v0_auth
 
 import (
 	"errors"
-	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
@@ -25,16 +25,15 @@ import (
 // @Failure 429 {object} serverutil.Response
 // @Failure 500 {object} serverutil.Response
 // @Router /auth/recover/vault-key [post]
-func recoverVaultKey(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok || (*deps).Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *router) recoverVaultKey(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	var req recoverChatKeysBody
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	queries := (*deps).Database().Queries
+	queries := r.deps.Database.Queries
 	checked, err := authutil.CheckRecovery(c.Request.Context(), queries, authutil.CheckRecoveryParams{
 		Username:       req.Username,
 		RecoveryPhrase: req.RecoveryPhrase,
@@ -48,12 +47,10 @@ func recoverVaultKey(c *gin.Context) *serverutil.Response {
 	}
 	result, err := vaultutil.GetKey(vaultutil.GetKeyParams{Ctx: c.Request.Context(), Queries: queries, UserID: checked.UserID})
 	if errors.Is(err, vaultutil.ErrKeyNotFound) {
-		return serverutil.NewResponse().WithStatusCode(http.StatusNotFound).WithError(err)
+		return serverutil.NotFound(err)
 	}
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(result.Key)
 }
-
-var recoverVaultKeyRoute = serverutil.ApiRoute("POST", "/auth/recover/vault-key", recoverVaultKey)

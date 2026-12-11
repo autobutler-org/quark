@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -26,8 +25,6 @@ import (
 // where nothing else stands in the way.
 func TestReconfirm_RawPasswordIsUpdateTheApp(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
 	ctx := context.Background()
 
 	database := dbtest.NewDB(t)
@@ -35,11 +32,15 @@ func TestReconfirm_RawPasswordIsUpdateTheApp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authutil.Setup: %v", err)
 	}
-	deps := deputil.NewDependencies().WithDatabase(database)
+	deps := NewDeps()
+	deps.Database = database
+	deps.Settings = settingsutil.NewStore(database.Queries)
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	middleware.Use(engine, deps)
-	setupRouters(engine, nil, deps)
+	policies := serverutil.NewRoutePolicies()
+	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	setupRouters(engine, nil, deps, policies)
+	t.Cleanup(deps.Background.Wait)
 
 	send := func(method, path string, body any) *httptest.ResponseRecorder {
 		t.Helper()
@@ -94,8 +95,6 @@ func TestReconfirm_RawPasswordIsUpdateTheApp(t *testing.T) {
 // that were let through changed nothing (#3022).
 func TestChangePassword_SharesSignInRateLimit(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
 	ctx := context.Background()
 
 	database := dbtest.NewDB(t)
@@ -105,9 +104,13 @@ func TestChangePassword_SharesSignInRateLimit(t *testing.T) {
 	}
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	deps := deputil.NewDependencies().WithDatabase(database)
-	middleware.Use(engine, deps)
-	setupRouters(engine, nil, deps)
+	deps := NewDeps()
+	deps.Database = database
+	deps.Settings = settingsutil.NewStore(database.Queries)
+	policies := serverutil.NewRoutePolicies()
+	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	setupRouters(engine, nil, deps, policies)
+	t.Cleanup(deps.Background.Wait)
 
 	body, err := json.Marshal(map[string]string{"password": dbtest.AuthKey("a-guess"), "newAuthKey": dbtest.AuthKey("new-password")})
 	if err != nil {

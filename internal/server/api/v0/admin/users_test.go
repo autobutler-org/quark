@@ -18,8 +18,8 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -44,8 +44,6 @@ func newAdminHarness(t *testing.T) adminHarness {
 	// directory, which resolves from HOME, so every harness gets one of its
 	// own rather than the developer's.
 	t.Setenv("HOME", t.TempDir())
-	// The handlers read the Quark's settings, which need a database of their own.
-	testkit.ResetSettings(t)
 	// Creating and approving an account make a folder (#1908), and so do
 	// creating and renaming a group (#2016), all in the files namespace.
 	registry, files := testkit.NewMemRegistry(t)
@@ -53,11 +51,14 @@ func newAdminHarness(t *testing.T) adminHarness {
 	admin, _ := testkit.CreateAdmin(t, database, "admin", "admin-password", files)
 	bus, events := testkit.NewEventBus(t)
 
-	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(bus).WithVFSRegistry(registry)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithUser(admin.ID, "admin"),
-		testkit.WithRouter(v0_admin.NewRouter()),
+		testkit.WithRouter(v0_admin.NewRouter(v0_admin.Deps{
+			Database:    database,
+			EventBus:    bus,
+			VFSRegistry: registry,
+			Settings:    settingsutil.NewStore(database.Queries),
+		})),
 	)
 	return adminHarness{database: database, engine: engine, events: events, adminID: admin.ID, files: files}
 }

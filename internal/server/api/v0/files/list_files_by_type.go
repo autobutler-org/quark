@@ -1,8 +1,7 @@
 package v0_files
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -23,27 +22,18 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/by-type [get]
-func listFilesByType(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) listFilesByType(c *gin.Context) *serverutil.Response {
 	fileTypeParam := c.Query("fileType")
 	if fileTypeParam == "" {
 		return serverutil.BadRequest(nil)
 	}
-	access, resp := loadAccess(c, deps)
-	if resp != nil {
-		return resp
-	}
-	view, resp := loadView(c, deps)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {
 		return resp
 	}
 	mirror, err := deviceutil.DefaultStorageSerial(deviceutil.DefaultStorageSerialParams{
 		Ctx:      c.Request.Context(),
-		Database: deps.Database(),
+		Database: r.deps.Database,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -51,23 +41,17 @@ func listFilesByType(c *gin.Context) *serverutil.Response {
 
 	result, err := fileutil.ListByType(fileutil.ListByTypeParams{
 		Ctx:          c.Request.Context(),
-		Registry:     deps.VFSRegistry(),
+		Registry:     r.deps.VFSRegistry,
 		Serials:      c.QueryArray("serial"),
 		Access:       access,
 		Visibility:   view,
 		FileType:     storageutil.FileType(fileTypeParam),
-		Cache:        deps.ByTypeCache(),
+		Cache:        r.deps.ByTypeCache,
 		MirrorSerial: mirror.Serial,
-		Index:        deps.FileIndex(),
+		Index:        r.deps.FileIndex,
 	})
 	if err != nil {
 		return fileError(err)
 	}
 	return serverutil.Ok().WithData(result.Files)
 }
-
-var listFilesByTypeRoute = serverutil.ApiRoute(
-	"GET", "/files/by-type", func(c *gin.Context) *serverutil.Response {
-		return listFilesByType(c)
-	},
-)

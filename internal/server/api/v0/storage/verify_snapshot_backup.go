@@ -5,8 +5,6 @@ import (
 	"fmt"
 
 	"github.com/autobutler-org/quark/pkg/backup"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -26,12 +24,7 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /storage/devices/snapshot-backup/verify [post]
-func verifySnapshotBackup(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *adminRouter) verifySnapshotBackup(c *gin.Context) *serverutil.Response {
 	var req verifySnapshotBackupBody
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
@@ -39,7 +32,7 @@ func verifySnapshotBackup(c *gin.Context) *serverutil.Response {
 
 	result, err := backup.VerifyBackup(backup.VerifyBackupParams{
 		Ctx:          c.Request.Context(),
-		Registry:     deps.VFSRegistry(),
+		Registry:     r.deps.VFSRegistry,
 		DeviceSerial: req.DeviceSerial,
 		Full:         req.Full,
 		Run:          req.Run,
@@ -56,7 +49,3 @@ func verifySnapshotBackup(c *gin.Context) *serverutil.Response {
 
 	return serverutil.Ok().WithData(result)
 }
-
-var verifySnapshotBackupRoute = serverutil.ApiRoute(
-	"POST", "/storage/devices/snapshot-backup/verify", verifySnapshotBackup,
-)

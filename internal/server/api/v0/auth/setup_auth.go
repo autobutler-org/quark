@@ -1,9 +1,9 @@
 package v0_auth
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -19,10 +19,9 @@ import (
 // @Failure 400 {object} serverutil.Response
 // @Failure 426 {object} serverutil.Response "the body carried a raw password or phrase: the app is too old"
 // @Router /auth/setup [post]
-func setupAuth(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok || (*deps).Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *router) setupAuth(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	var req newAccountBody
@@ -33,18 +32,18 @@ func setupAuth(c *gin.Context) *serverutil.Response {
 		return serverutil.UpgradeRequired(err)
 	}
 
-	files, err := authutil.InternalFiles((*deps).VFSRegistry())
+	files, err := authutil.InternalFiles(r.deps.VFSRegistry)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 
 	result, err := authutil.Setup(c.Request.Context(), authutil.SetupParams{
-		Database:            (*deps).Database(),
+		Database:            r.deps.Database,
 		Username:            req.Username,
 		AuthKey:             req.AuthKey,
 		RecoveryKey:         req.RecoveryKey,
 		RecoveryPhraseWords: req.RecoveryPhraseWords,
-		SaltSecret:          settingsutil.AuthSaltSecret,
+		SaltSecret:          r.deps.Settings.AuthSaltSecret,
 		Files:               files,
 	})
 	if err != nil {
@@ -54,5 +53,3 @@ func setupAuth(c *gin.Context) *serverutil.Response {
 	setSessionCookie(c, result.SessionToken)
 	return serverutil.Ok().WithData(gin.H{"token": result.SessionToken, "message": "Setup complete."})
 }
-
-var setupAuthRoute = serverutil.ApiRoute("POST", "/auth/setup", setupAuth)

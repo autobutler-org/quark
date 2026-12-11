@@ -2,7 +2,6 @@ package v0_settings
 
 import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -14,12 +13,10 @@ import (
 // @Success 200 {object} PublicSettingsResponse
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Router /settings/public [get]
-func getPublicSettings(_ *gin.Context) *serverutil.Response {
-	s, err := settingsutil.Load()
+func (r *router) getPublicSettings(_ *gin.Context) *serverutil.Response {
+	s, err := r.deps.Settings.Load()
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(PublicSettingsResponse{ThemeColor: s.ThemeColor})
 }
-
-var getPublicSettingsRoute = serverutil.ApiRoute("GET", "/settings/public", getPublicSettings)

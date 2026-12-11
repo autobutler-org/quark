@@ -3,9 +3,8 @@ package v0_photos
 import (
 	"fmt"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -27,43 +26,32 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/edit/revert [post]
-func revertPhotoEdit(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) revertPhotoEdit(c *gin.Context) *serverutil.Response {
 	var req revertPhotoEditRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
 	}
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
-	check := access.Check(req.Serial, req.RelPath, accessutil.Write)
-	if !check.Readable {
-		return serverutil.NotFound(errNoAccess)
+	if resp := v0.CheckAccess(access, req.Serial, req.RelPath, accessutil.Write, v0.ErrPhotoNotFound); resp != nil {
+		return resp
 	}
-	if !check.Allowed {
-		return serverutil.Forbidden(errReadOnly)
-	}
-	if _, resp := servableView(c, deps, req.Serial, req.RelPath); resp != nil {
+	if _, resp := r.servableView(c, req.Serial, req.RelPath); resp != nil {
 		return resp
 	}
 
-	fsys, err := photoutil.DeviceFS(deps.VFSRegistry(), req.Serial)
+	fsys, err := photoutil.DeviceFS(r.deps.VFSRegistry, req.Serial)
 	if err != nil {
 		return photoEditError(err)
 	}
-	if _, err := deps.PhotoEdits().Revert(photoeditutil.RevertParams{
-		Ctx: c.Request.Context(), FS: fsys, Bus: deps.EventBus(), Serial: req.Serial, Path: req.RelPath,
+	if _, err := r.deps.PhotoEdits.Revert(photoeditutil.RevertParams{
+		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: req.Serial, Path: req.RelPath,
 	}); err != nil {
 		return photoEditError(err)
 	}
 
 	return serverutil.Ok()
 }
-
-var revertPhotoEditRoute = serverutil.ApiRoute("POST", "/photos/edit/revert", revertPhotoEdit)

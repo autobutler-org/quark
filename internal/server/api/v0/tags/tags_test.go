@@ -16,7 +16,6 @@ import (
 	v0_tags "github.com/autobutler-org/quark/internal/server/api/v0/tags"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/gin-gonic/gin"
 )
@@ -64,18 +63,16 @@ func newHarness(t *testing.T) harness {
 		testkit.GrantPathAccess(t, database, users[grant.user], grant.path, accessutil.Read)
 	}
 	bus, events := testkit.NewEventBus(t)
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithEventBus(bus).
-		WithDatabase(database)
-
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
 			as := c.Query("as")
 			return accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"}
 		}),
-		testkit.WithRouter(v0_tags.NewRouter()),
+		testkit.WithRouter(v0_tags.NewRouter(v0_tags.Deps{
+			Database: database,
+			EventBus: bus,
+			Storage:  store.Service,
+		})),
 	)
 	return harness{srv: testkit.NewServer(t, engine), database: database, users: users, events: events}
 }

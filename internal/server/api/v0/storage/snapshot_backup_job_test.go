@@ -12,7 +12,6 @@ import (
 	v0_storage "github.com/autobutler-org/quark/internal/server/api/v0/storage"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -35,10 +34,13 @@ func newBackupJobEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 		Kind:    backup.Kind,
 		Handler: backup.NewHandler(backup.NewHandlerParams{Database: database, Registry: reg}),
 	})
-	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(database).WithJobQueue(queue)
+	deps := v0_storage.Deps{
+		Database:    database,
+		JobQueue:    queue,
+		VFSRegistry: reg,
+	}
 	return testkit.NewTestEngine(
-		testkit.WithDeps(deps),
-		testkit.WithRouter(v0_storage.NewRouter(), v0_storage.NewAdminRouter()),
+		testkit.WithRouter(v0_storage.NewRouter(deps), v0_storage.NewAdminRouter(deps)),
 	)
 }
 

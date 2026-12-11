@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/searchutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -34,19 +33,19 @@ import (
 //
 // Indexing is best-effort: failures are logged but never surfaced to the
 // caller. The index can always be rebuilt from disk.
-func startContentIndexer(deps deputil.Dependencies) {
-	bus := deps.EventBus()
+func startContentIndexer(deps *Deps) {
+	bus := deps.EventBus
 	if bus == nil {
 		return
 	}
-	dbConn := deps.Database()
+	dbConn := deps.Database
 	if dbConn == nil || dbConn.Db == nil {
 		return
 	}
 	db := dbConn.Db
-	registry := deps.VFSRegistry()
+	registry := deps.VFSRegistry
 
-	if svc := deps.StorageService(); svc != nil {
+	if svc := deps.StorageService; svc != nil {
 		devices := newContentDevices(registry)
 		svc.OnDevicesChanged(func() { go devices.sync(db, registry) })
 	}
@@ -60,7 +59,7 @@ func startContentIndexer(deps deputil.Dependencies) {
 }
 
 // handleContentEvent applies one file event to the content index.
-func handleContentEvent(deps deputil.Dependencies, db *sql.DB, registry vfs.Registry, evt eventbus.Event) {
+func handleContentEvent(deps *Deps, db *sql.DB, registry vfs.Registry, evt eventbus.Event) {
 	if evt.Kind == eventbus.EventResync {
 		// The bus dropped events while this loop was busy (#2753), so
 		// index the whole tree again, as at startup.
@@ -204,14 +203,14 @@ const backfillTimeout = 10 * time.Minute
 //
 // Best-effort, like the event-driven path: everything is logged and nothing
 // surfaces to callers, since the index can always be rebuilt from disk.
-func backfillContentIndex(deps deputil.Dependencies) {
-	dbConn := deps.Database()
+func backfillContentIndex(deps *Deps) {
+	dbConn := deps.Database
 	if dbConn == nil || dbConn.Db == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), backfillTimeout)
 	defer cancel()
-	namespaces := vfs.FilesNamespaces(deps.VFSRegistry())
+	namespaces := vfs.FilesNamespaces(deps.VFSRegistry)
 	for _, serial := range slices.Sorted(maps.Keys(namespaces)) {
 		backfillDevice(ctx, dbConn.Db, serial, namespaces[serial])
 	}

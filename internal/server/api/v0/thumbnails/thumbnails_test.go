@@ -8,7 +8,6 @@ import (
 
 	v0_thumbnails "github.com/autobutler-org/quark/internal/server/api/v0/thumbnails"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -34,12 +33,13 @@ func TestGetThumbnail_PathEscapingFilesDir(t *testing.T) {
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
 		t.Fatal(err)
 	}
-	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry)
 	engine := testkit.NewTestEngine(
 		testkit.WithMiddleware(gin.Recovery()),
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_thumbnails.NewRouter()),
+		testkit.WithRouter(v0_thumbnails.NewRouter(v0_thumbnails.Deps{
+			Storage:     svc,
+			VFSRegistry: registry,
+		})),
 	)
 
 	for _, path := range []string{

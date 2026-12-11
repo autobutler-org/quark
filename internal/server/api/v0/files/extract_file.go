@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"path"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -26,7 +27,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/extract [post]
-func extractFile(c *gin.Context) *serverutil.Response {
+func (r *router) extractFile(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	serial := c.Query("serial")
 
@@ -34,7 +35,7 @@ func extractFile(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
 	}
 
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
@@ -44,8 +45,8 @@ func extractFile(c *gin.Context) *serverutil.Response {
 
 	extracted, err := fileutil.ExtractArchive(fileutil.ExtractArchiveParams{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
-		EventBus: deps.EventBus(),
+		Registry: r.deps.VFSRegistry,
+		EventBus: r.deps.EventBus,
 		FilePath: filePath,
 		Serial:   serial,
 	})
@@ -56,10 +57,6 @@ func extractFile(c *gin.Context) *serverutil.Response {
 		return fileError(err)
 	}
 
-	accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, serial, extracted.CreatedPath)
+	accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, extracted.CreatedPath)
 	return serverutil.Ok()
 }
-
-var extractFileRoute = serverutil.ApiRoute(
-	"POST", "/files/extract", extractFile,
-)

@@ -1,8 +1,6 @@
 package v0_admin
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/repairutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -20,12 +18,8 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/repair [get]
-func getRepairStatus(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	result, err := repairutil.GetStatus(repairutil.GetStatusParams{System: deps.RepairSystem()})
+func (r *router) getRepairStatus(_ *gin.Context) *serverutil.Response {
+	result, err := repairutil.GetStatus(repairutil.GetStatusParams{System: r.deps.RepairSystem})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -34,5 +28,3 @@ func getRepairStatus(c *gin.Context) *serverutil.Response {
 		Reason:    string(result.Reason),
 	})
 }
-
-var getRepairStatusRoute = serverutil.ApiRoute("GET", "/admin/repair", getRepairStatus)

@@ -18,15 +18,9 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /ssh/password [delete]
-func clearSSHPassword(c *gin.Context) *serverutil.Response {
-	system, errResp := sshSystem(c)
-	if errResp != nil {
-		return errResp
-	}
-	if _, err := sshutil.ClearPassword(c.Request.Context(), sshutil.ClearPasswordParams{System: system}); err != nil {
+func (r *router) clearSSHPassword(c *gin.Context) *serverutil.Response {
+	if _, err := sshutil.ClearPassword(c.Request.Context(), sshutil.ClearPasswordParams{System: r.deps.SSHSystem}); err != nil {
 		return sshErrorResponse(err)
 	}
 	return serverutil.Ok()
 }
-
-var clearSSHPasswordRoute = serverutil.ApiRoute("DELETE", "/ssh/password", clearSSHPassword)

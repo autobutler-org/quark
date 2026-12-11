@@ -1,13 +1,11 @@
 package v0_trash
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
-	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -22,22 +20,14 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /trash/photos [get]
-func listTrashPhotos(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+func (r *router) listTrashPhotos(c *gin.Context) *serverutil.Response {
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
 	serial := c.Query("serial")
 
-	device := trashDevice(c, deps, serial)
+	device := r.trashDevice(c, serial)
 	listed, err := trashutil.List(trashutil.ListParams{Device: device})
 	if err != nil {
 		return trashError(err)
@@ -55,10 +45,8 @@ func listTrashPhotos(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return trashError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(listTrashPhotosResponse{
+	return serverutil.Ok().WithData(listTrashPhotosResponse{
 		RetentionDays: storageutil.TrashRetentionDays,
 		Photos:        result.Photos,
 	})
 }
-
-var listTrashPhotosRoute = serverutil.ApiRoute("GET", "/trash/photos", listTrashPhotos)

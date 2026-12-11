@@ -3,6 +3,7 @@ package v0_chat
 import (
 	"strconv"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -22,8 +23,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/reactions/{id} [delete]
-func deleteReaction(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) deleteReaction(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
@@ -32,12 +36,10 @@ func deleteReaction(c *gin.Context) *serverutil.Response {
 		return serverutil.NotFound(chatutil.ErrReactionNotFound)
 	}
 	result, err := chatutil.RemoveReaction(chatutil.RemoveReactionParams{
-		Ctx: c.Request.Context(), Database: deps.Database(), EventBus: deps.EventBus(), Principal: principal, ReactionID: id,
+		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus, Principal: principal, ReactionID: id,
 	})
 	if err != nil {
 		return chatError(err)
 	}
 	return serverutil.Ok().WithData(result.Reaction)
 }
-
-var deleteReactionRoute = serverutil.ApiRoute("DELETE", "/chat/reactions/:id", deleteReaction)

@@ -19,7 +19,6 @@ import (
 	v0_videos "github.com/autobutler-org/quark/internal/server/api/v0/videos"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -89,20 +88,25 @@ func newHarnessWithRemux(t *testing.T, remux transcodeutil.RemuxFunc) harness {
 			Storage: storage, Registry: registry, Database: database, EventBus: bus, Remux: remux,
 		}),
 	})
-	deps := deputil.NewDependencies().
-		WithStorageService(storage).
-		WithVFSRegistry(registry).
-		WithDatabase(database).
-		WithEventBus(bus).
-		WithJobQueue(queue)
-
 	system := accessutil.System
 	principal := &system
 
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
-		testkit.WithRouter(v0_videos.NewRouter(), v0_jobs.NewRouter()),
+		testkit.WithRouter(
+			v0_videos.NewRouter(v0_videos.Deps{
+				Database:    database,
+				EventBus:    bus,
+				JobQueue:    queue,
+				Storage:     storage,
+				VFSRegistry: registry,
+			}),
+			v0_jobs.NewRouter(v0_jobs.Deps{
+				Database: database,
+				JobQueue: queue,
+				Storage:  storage,
+			}),
+		),
 	)
 	return harness{
 		engine: engine, filesDir: filesDir, dataDir: filepath.Dir(filesDir), registry: registry,

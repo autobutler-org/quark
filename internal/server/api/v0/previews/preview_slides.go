@@ -28,12 +28,12 @@ import (
 // @Failure 503 {object} serverutil.Response "Server busy converting other documents"
 // @Security BearerAuth
 // @Router /previews/slides [get]
-func previewSlides(c *gin.Context) *serverutil.Response {
-	deps, filePath, serial, refusal := readableDocument(c)
+func (r *router) previewSlides(c *gin.Context) *serverutil.Response {
+	filePath, serial, refusal := r.readableDocument(c)
 	if refusal != nil {
 		return refusal
 	}
-	release, busy := acquireDecode(c, deps)
+	release, busy := r.acquireDecode(c)
 	if busy != nil {
 		return busy
 	}
@@ -48,7 +48,7 @@ func previewSlides(c *gin.Context) *serverutil.Response {
 	var qslide bytes.Buffer
 	result, err := fileutil.PreviewSlides(fileutil.PreviewSlidesParams{
 		Ctx:      ctx,
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		FilePath: filePath,
 		Serial:   serial,
 		Out:      &qslide,
@@ -62,7 +62,3 @@ func previewSlides(c *gin.Context) *serverutil.Response {
 	c.Data(http.StatusOK, "application/json", qslide.Bytes())
 	return nil
 }
-
-var previewSlidesRoute = serverutil.ApiRoute(
-	"GET", "/previews/slides", previewSlides,
-)

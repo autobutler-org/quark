@@ -6,10 +6,9 @@ import (
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/gin-gonic/gin"
@@ -30,7 +29,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id}/items [delete]
-func removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
+func (r *router) removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return serverutil.BadRequest(errors.New("invalid album id"))
@@ -45,12 +44,7 @@ func removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("relPath is required"))
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
-	album, resp := loadAlbum(c.Request.Context(), deps.Database().Queries, callerID(c), id)
+	album, resp := loadAlbum(c.Request.Context(), r.deps.Database.Queries, v0.OptionalCallerID(c), id)
 	if resp == nil {
 		resp = forbidSystemAlbum(album)
 	}
@@ -63,14 +57,14 @@ func removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
 		// photo back between the two statements.
 		err = collectionutil.Exclude(collectionutil.ExclusionParams{
 			Ctx:          c.Request.Context(),
-			Queries:      deps.Database().Queries,
+			Queries:      r.deps.Database.Queries,
 			AlbumID:      id,
 			DeviceSerial: req.DeviceSerial,
 			RelPath:      relPath,
 		})
 	}
 	if err == nil && !album.Rules.Valid {
-		err = deps.Database().Queries.RemovePhotoFromAlbum(context.Background(), db.RemovePhotoFromAlbumParams{
+		err = r.deps.Database.Queries.RemovePhotoFromAlbum(context.Background(), db.RemovePhotoFromAlbumParams{
 			AlbumID:      id,
 			DeviceSerial: req.DeviceSerial,
 			RelPath:      relPath,
@@ -82,7 +76,3 @@ func removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
 
 	return serverutil.Ok().WithStatusCode(204)
 }
-
-var removePhotoFromAlbumRoute = serverutil.ApiRoute(
-	"DELETE", "/albums/:id/items", removePhotoFromAlbum,
-)

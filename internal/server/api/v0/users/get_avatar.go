@@ -29,7 +29,7 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /users/{id}/avatar [get]
-func getAvatar(c *gin.Context) *serverutil.Response {
+func (r *router) getAvatar(c *gin.Context) *serverutil.Response {
 	userID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || userID <= 0 {
 		return serverutil.BadRequest(errors.New("the user id must be a positive integer"))
@@ -57,5 +57,3 @@ func getAvatar(c *gin.Context) *serverutil.Response {
 	http.ServeContent(c.Writer, c.Request, "", opened.UpdatedAt, opened.File)
 	return nil
 }
-
-var getAvatarRoute = serverutil.ApiRoute("GET", "/users/:id/avatar", getAvatar)

@@ -10,7 +10,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_thumbnails "github.com/autobutler-org/quark/internal/server/api/v0/thumbnails"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -37,22 +36,22 @@ func TestGetThumbnail_RetryContract(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			deps := deputil.NewDependencies().
-				WithDatabase(dbtest.NewDB(t)).
-				WithVFSRegistry(registry)
+			deps := v0_thumbnails.Deps{
+				Database:    dbtest.NewDB(t),
+				VFSRegistry: registry,
+			}
 			if tt.busy {
 				sem := iosemutil.NewWithConcurrency(1)
 				if !sem.AcquireDefault(context.Background()) {
 					t.Fatal("failed to occupy IO semaphore")
 				}
 				t.Cleanup(sem.Release)
-				deps = deps.WithIOSemaphore(sem)
+				deps.IOSemaphore = sem
 			}
 
 			engine := testkit.NewTestEngine(
-				testkit.WithDeps(deps),
 				testkit.WithSystemPrincipal(),
-				testkit.WithRouter(v0_thumbnails.NewRouter()),
+				testkit.WithRouter(v0_thumbnails.NewRouter(deps)),
 			)
 
 			req := httptest.NewRequest(http.MethodGet, "/api/v0/thumbnails/photo.png", nil)

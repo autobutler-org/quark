@@ -5,16 +5,18 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/sshutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		getSSHStatusRoute,
-		setSSHEnabledRoute,
-		addSSHKeyRoute,
-		removeSSHKeyRoute,
-		setSSHPasswordRoute,
-		clearSSHPasswordRoute,
+		serverutil.ApiRoute("GET", "/ssh/status", r.getSSHStatus),
+		serverutil.ApiRoute("PUT", "/ssh/enabled", r.setSSHEnabled),
+		serverutil.ApiRoute("POST", "/ssh/keys", r.addSSHKey),
+		serverutil.ApiRoute("DELETE", "/ssh/keys", r.removeSSHKey),
+		serverutil.ApiRoute("PUT", "/ssh/password", r.setSSHPassword),
+		serverutil.ApiRoute("DELETE", "/ssh/password", r.clearSSHPassword),
 	}
 }
 

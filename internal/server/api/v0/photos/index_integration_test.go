@@ -12,21 +12,27 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
+type indexTestDeps struct {
+	database   *db.DatabaseSqlc
+	eventBus   *eventbus.Bus
+	photoIndex *photoutil.IndexControl
+}
+
 // newIndexEngine mounts the photos admin router behind RequireAdmin, the way
 // routes.go does, with requests coming from *username.
-func newIndexEngine(t *testing.T, username *string) (*gin.Engine, deputil.Dependencies) {
+func newIndexEngine(t *testing.T, username *string) (*gin.Engine, indexTestDeps) {
 	t.Helper()
 	database := dbtest.NewDB(t)
 	testkit.CreateUser(t, database, "admin")
@@ -34,9 +40,9 @@ func newIndexEngine(t *testing.T, username *string) (*gin.Engine, deputil.Depend
 	if _, err := database.Queries.PromoteToAdmin(context.Background(), "admin"); err != nil {
 		t.Fatal(err)
 	}
-	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(eventbus.New())
+	bus := eventbus.New()
+	photoIndex := photoutil.NewIndexControl()
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal {
 			return accessutil.Principal{IsAdmin: *username == "admin"}
 		}),
@@ -44,9 +50,12 @@ func newIndexEngine(t *testing.T, username *string) (*gin.Engine, deputil.Depend
 			c = ctxutil.With(c, "username", *username)
 			c.Next()
 		}),
-		testkit.WithAdminRouter(deps, v0_photos.NewAdminRouter()),
+		testkit.WithAdminRouter(database, v0_photos.NewAdminRouter(v0_photos.AdminDeps{
+			EventBus:   bus,
+			PhotoIndex: photoIndex,
+		})),
 	)
-	return engine, deps
+	return engine, indexTestDeps{database: database, eventBus: bus, photoIndex: photoIndex}
 }
 
 func doIndexReq(t *testing.T, engine *gin.Engine, method, path string) (int, photoutil.IndexStatusResult) {
@@ -79,7 +88,7 @@ func TestPhotoIndex_StatusPauseResume(t *testing.T) {
 	}
 
 	username = "admin"
-	events, unsubscribe := deps.EventBus().Subscribe("test")
+	events, unsubscribe := deps.eventBus.Subscribe("test")
 	defer unsubscribe()
 	expectEvent := func(after string) {
 		t.Helper()
@@ -135,8 +144,8 @@ func TestPhotoIndex_StatusReportsThePass(t *testing.T) {
 		}
 	}
 	if _, err := photoutil.BackfillHashes(photoutil.BackfillHashesParams{
-		Ctx: ctx, Queries: deps.Database().Queries, Registry: reg,
-		Control: deps.PhotoIndex(), EventBus: deps.EventBus(),
+		Ctx: ctx, Queries: deps.database.Queries, Registry: reg,
+		Control: deps.photoIndex, EventBus: deps.eventBus,
 	}); err != nil {
 		t.Fatal(err)
 	}

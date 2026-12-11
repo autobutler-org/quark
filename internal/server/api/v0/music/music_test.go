@@ -15,7 +15,6 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
 	"github.com/gin-gonic/gin"
@@ -80,10 +79,6 @@ func newMusicHarness(t *testing.T) musicHarness {
 	// The queue runs nothing, so a queued scan stays pending.
 	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
 	queue.Register(jobutil.RegisterParams{Kind: musicutil.RescanKind, Handler: jobutil.Handler{}})
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithDatabase(database).
-		WithJobQueue(queue)
 
 	h := musicHarness{
 		database:  database,
@@ -94,14 +89,19 @@ func newMusicHarness(t *testing.T) musicHarness {
 	}
 	h.as(h.admin)
 	h.engine = testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *h.principal }),
 		testkit.WithMiddleware(func(c *gin.Context) {
 			c = ctxutil.With(c, "username", *h.username)
 			c.Next()
 		}),
-		testkit.WithRouter(v0_music.NewRouter()),
-		testkit.WithAdminRouter(deps, v0_music.NewAdminRouter()),
+		testkit.WithRouter(v0_music.NewRouter(v0_music.Deps{
+			Database: database,
+			JobQueue: queue,
+			Storage:  store.Service,
+		})),
+		testkit.WithAdminRouter(database, v0_music.NewAdminRouter(v0_music.AdminDeps{
+			JobQueue: queue,
+		})),
 	)
 	return h
 }

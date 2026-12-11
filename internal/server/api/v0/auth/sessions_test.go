@@ -13,7 +13,6 @@ import (
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -25,12 +24,10 @@ func newSessionsTestEngine(t *testing.T) (*gin.Engine, db.Querier, int64) {
 	t.Helper()
 	database := dbtest.NewDB(t)
 	user, setup := testkit.CreateAdmin(t, database, "testuser", "TestPassword123!", nil)
-	deps := deputil.NewDependencies().WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithUser(user.ID, ""),
 		testkit.WithSession(authutil.SessionID(setup.SessionToken), ""),
-		testkit.WithRouter(v0_auth.NewRouter()),
+		testkit.WithRouter(v0_auth.NewRouter(v0_auth.Deps{Database: database})),
 	)
 	return engine, database.Queries, user.ID
 }
@@ -90,11 +87,9 @@ func TestListSessions_EmptyWhenNoActiveSessions(t *testing.T) {
 	// No sessions created — userID 999 will have none.
 	const userID int64 = 999
 
-	deps := deputil.NewDependencies().WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithUser(userID, ""),
-		testkit.WithRouter(v0_auth.NewRouter()),
+		testkit.WithRouter(v0_auth.NewRouter(v0_auth.Deps{Database: database})),
 	)
 
 	w := doAuthRequest(engine, http.MethodGet, "/api/v0/auth/sessions")

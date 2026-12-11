@@ -3,9 +3,8 @@ package v0_playback
 import (
 	"errors"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/playbackutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -16,25 +15,21 @@ import (
 // resolveTarget checks that the caller may read the file a request names and
 // that it is a file on that device, so nobody stores state against a path
 // that holds nothing. A non-nil response is the refusal to send.
-func resolveTarget(c *gin.Context, deviceSerial, relPath string) (target, *serverutil.Response) {
+func (r *router) resolveTarget(c *gin.Context, deviceSerial, relPath string) (target, *serverutil.Response) {
 	if relPath == "" {
 		return target{}, serverutil.BadRequest(errors.New("relPath is required"))
 	}
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return target{}, serverutil.InternalServerError(nil)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return target{}, resp
 	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return target{}, serverutil.InternalServerError(err)
+	if resp := v0.CheckAccess(access, deviceSerial, relPath, accessutil.Read, v0.ErrVideoNotFound); resp != nil {
+		return target{}, resp
 	}
-	if !access.Check(deviceSerial, relPath, accessutil.Read).Readable {
-		return target{}, serverutil.NotFound(errNoAccess)
-	}
-	fsys, err := fileutil.FilesVFS(deps.VFSRegistry(), deviceSerial)
+	fsys, err := fileutil.FilesVFS(r.deps.VFSRegistry, deviceSerial)
 	var noDevice *fileutil.NotFoundError
 	if errors.As(err, &noDevice) {
-		return target{}, serverutil.NotFound(errNoAccess)
+		return target{}, serverutil.NotFound(v0.ErrVideoNotFound)
 	}
 	if err != nil {
 		return target{}, serverutil.InternalServerError(err)
@@ -43,13 +38,13 @@ func resolveTarget(c *gin.Context, deviceSerial, relPath string) (target, *serve
 	// A path that climbs out of the files directory is refused by the
 	// namespace, and names nothing the caller could play either.
 	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) || (err == nil && info.IsDir) {
-		return target{}, serverutil.NotFound(errNoAccess)
+		return target{}, serverutil.NotFound(v0.ErrVideoNotFound)
 	}
 	if err != nil {
 		return target{}, serverutil.InternalServerError(err)
 	}
 	return target{
-		store:        deps.MetadataStore(),
+		store:        r.deps.MetadataStore,
 		userID:       access.Principal().UserID,
 		deviceSerial: deviceSerial,
 		relPath:      relPath,
@@ -65,5 +60,5 @@ func stateResponse(state playbackutil.State, err error) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(state)
+	return serverutil.Ok().WithData(state)
 }

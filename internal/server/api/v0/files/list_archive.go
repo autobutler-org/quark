@@ -1,6 +1,7 @@
 package v0_files
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -22,23 +23,23 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/list-archive [get]
-func listArchive(c *gin.Context) *serverutil.Response {
+func (r *router) listArchive(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {
 		return serverutil.BadRequest(nil)
 	}
 
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
 	if !access.Check(c.Query("serial"), filePath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrFileNotFound)
 	}
 
 	result, err := fileutil.ListArchive(fileutil.ListArchiveParams{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		FilePath: filePath,
 		SubPath:  c.Query("subPath"),
 		Serial:   c.Query("serial"),
@@ -48,9 +49,3 @@ func listArchive(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result.Entries)
 }
-
-var listArchiveRoute = serverutil.ApiRoute(
-	"GET", "/files/list-archive", func(c *gin.Context) *serverutil.Response {
-		return listArchive(c)
-	},
-)

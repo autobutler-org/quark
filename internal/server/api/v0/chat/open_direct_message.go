@@ -3,6 +3,7 @@ package v0_chat
 import (
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -24,8 +25,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/dms [post]
-func openDirectMessage(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) openDirectMessage(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
@@ -35,8 +39,8 @@ func openDirectMessage(c *gin.Context) *serverutil.Response {
 	}
 	result, err := chatutil.OpenDirectMessage(chatutil.OpenDirectMessageParams{
 		Ctx:           c.Request.Context(),
-		Database:      deps.Database(),
-		EventBus:      deps.EventBus(),
+		Database:      r.deps.Database,
+		EventBus:      r.deps.EventBus,
 		Principal:     principal,
 		UserIDs:       body.UserIDs,
 		FromChannelID: body.FromChannelID,
@@ -50,5 +54,3 @@ func openDirectMessage(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.NewResponse().WithStatusCode(status).WithData(result.Channel)
 }
-
-var openDirectMessageRoute = serverutil.ApiRoute("POST", "/chat/dms", openDirectMessage)

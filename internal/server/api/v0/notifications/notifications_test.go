@@ -16,7 +16,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/notificationutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -59,9 +58,7 @@ func newHarness(t *testing.T) harness {
 	database := dbtest.NewDB(t)
 	adminID := testkit.CreateUser(t, database, "admin").ID
 	memberID := testkit.CreateUser(t, database, "member").ID
-	deps := deputil.NewDependencies().WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithMiddleware(func(c *gin.Context) {
 			switch c.GetHeader("X-Test-User") {
 			case "admin":
@@ -71,7 +68,7 @@ func newHarness(t *testing.T) harness {
 			}
 			c.Next()
 		}),
-		testkit.WithRouter(v0_notifications.NewRouter()),
+		testkit.WithRouter(v0_notifications.NewRouter(v0_notifications.Deps{Database: database})),
 	)
 	return harness{engine: engine, queries: database.Queries, adminID: adminID, memberID: memberID}
 }

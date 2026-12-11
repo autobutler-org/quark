@@ -9,8 +9,6 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -37,19 +35,15 @@ var errCreatorReadOnly = errors.New("the account that queued this job can't save
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /jobs/{id}/retry [post]
-func retryJob(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	_, job, resp := loadJob(c, deps)
+func (r *router) retryJob(c *gin.Context) *serverutil.Response {
+	_, job, resp := r.loadJob(c)
 	if resp != nil {
 		return resp
 	}
 	creator, err := accessutil.LoadCreator(accessutil.LoadCreatorParams{
 		Ctx:      c.Request.Context(),
-		Database: deps.Database(),
-		Storage:  deps.StorageService(),
+		Database: r.deps.Database,
+		Storage:  r.deps.Storage,
 		UserID:   job.UserID,
 	})
 	switch {
@@ -68,7 +62,7 @@ func retryJob(c *gin.Context) *serverutil.Response {
 		}
 	}
 
-	result, err := deps.JobQueue().Retry(c.Request.Context(), jobutil.RetryParams{ID: job.ID})
+	result, err := r.deps.JobQueue.Retry(c.Request.Context(), jobutil.RetryParams{ID: job.ID})
 	switch {
 	case errors.Is(err, jobutil.ErrJobNotFound):
 		return serverutil.NotFound(err)
@@ -80,10 +74,5 @@ func retryJob(c *gin.Context) *serverutil.Response {
 	case err != nil:
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Accepted().WithContentType(serverutil.ContentTypeJSON).
-		WithData(retryJobResponse{JobID: result.Job.ID})
+	return serverutil.Accepted().WithData(retryJobResponse{JobID: result.Job.ID})
 }
-
-var retryJobRoute = serverutil.ApiRoute(
-	"POST", "/jobs/:id/retry", retryJob,
-)

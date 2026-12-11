@@ -17,16 +17,15 @@ import (
 // @Success 200 {object} object
 // @Security BearerAuth
 // @Router /auth/logout [post]
-func logoutUser(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok || (*deps).Database() == nil {
+func (r *router) logoutUser(c *gin.Context) *serverutil.Response {
+	if r.deps.Database == nil {
 		return serverutil.Ok()
 	}
 
 	// End every session the request names. A browser can send a leftover
 	// bearer beside its cookie, and requireAuth may have let the request in on
 	// either (#2156).
-	queries := (*deps).Database().Queries
+	queries := r.deps.Database.Queries
 	if token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer "); ok && token != "" {
 		_ = authutil.Logout(c.Request.Context(), queries, token)
 	}
@@ -37,5 +36,3 @@ func logoutUser(c *gin.Context) *serverutil.Response {
 	clearSessionCookie(c)
 	return serverutil.Ok().WithData(gin.H{"message": "logged out"})
 }
-
-var logoutUserRoute = serverutil.ApiRoute("POST", "/auth/logout", logoutUser)

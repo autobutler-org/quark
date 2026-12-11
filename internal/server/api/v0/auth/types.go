@@ -6,27 +6,29 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
 		// Local auth
-		getAuthStatusRoute,
-		setupAuthRoute,
-		loginUserRoute,
-		getAuthSaltRoute,
-		logoutUserRoute,
-		recoverAccountRoute,
-		recoverChatKeysRoute,
-		recoverVaultKeyRoute,
-		setRecoveryKeyRoute,
-		changePasswordRoute,
-		requestAccountRoute,
-		deleteAccountRoute,
+		serverutil.ApiRoute("GET", "/auth/status", r.getAuthStatus, serverutil.WithAuthExempt()),
+		serverutil.ApiRoute("POST", "/auth/setup", r.setupAuth, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/login", r.loginUser, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("GET", "/auth/salt", r.getAuthSalt, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/logout", r.logoutUser),
+		serverutil.ApiRoute("POST", "/auth/recover", r.recoverAccount, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/recover/keys", r.recoverChatKeys, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/recover/vault-key", r.recoverVaultKey, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("PUT", "/auth/recovery-key", r.setRecoveryKey, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("PUT", "/auth/password", r.changePassword, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/request-account", r.requestAccount, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("DELETE", "/auth/account", r.deleteAccount),
 		// Session management
-		listSessionsRoute,
-		revokeSessionRoute,
-		revokeAllSessionsRoute,
+		serverutil.ApiRoute("GET", "/auth/sessions", r.listSessions),
+		serverutil.ApiRoute("DELETE", "/auth/sessions/:id", r.revokeSession),
+		serverutil.ApiRoute("DELETE", "/auth/sessions", r.revokeAllSessions),
 	}
 }
 

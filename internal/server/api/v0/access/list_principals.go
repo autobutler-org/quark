@@ -1,11 +1,8 @@
 package v0_access
 
 import (
-	"errors"
-
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/gin-gonic/gin"
@@ -21,24 +18,17 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /access/principals [get]
-func listPrincipals(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+func (r *router) listPrincipals(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	result, err := accessutil.ListPrincipals(accessutil.ListPrincipalsParams{
 		Ctx:      c.Request.Context(),
-		Database: database,
+		Database: r.deps.Database,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var listPrincipalsRoute = serverutil.ApiRoute("GET", "/access/principals", listPrincipals)

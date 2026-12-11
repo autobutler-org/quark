@@ -1,6 +1,7 @@
 package v0_chat
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -21,8 +22,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/messages/{id} [delete]
-func deleteMessage(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) deleteMessage(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
@@ -31,7 +35,7 @@ func deleteMessage(c *gin.Context) *serverutil.Response {
 		return failed
 	}
 	result, err := chatutil.DeleteMessage(chatutil.DeleteMessageParams{
-		Ctx: c.Request.Context(), Database: deps.Database(), EventBus: deps.EventBus(), Principal: principal, MessageID: id,
+		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus, Principal: principal, MessageID: id,
 		DataDir: storageutil.GetDataDir(),
 	})
 	if err != nil {
@@ -39,5 +43,3 @@ func deleteMessage(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result.Message)
 }
-
-var deleteMessageRoute = serverutil.ApiRoute("DELETE", "/chat/messages/:id", deleteMessage)

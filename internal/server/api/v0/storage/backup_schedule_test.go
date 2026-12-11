@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	v0_storage "github.com/autobutler-org/quark/internal/server/api/v0/storage"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
@@ -36,7 +38,10 @@ func (e runsEngine) withQueue(t *testing.T) runsEngine {
 	queue.Register(jobutil.RegisterParams{Kind: backup.Kind, Handler: jobutil.Handler{
 		Run: func(context.Context, json.RawMessage, func(float64)) error { return nil },
 	}})
-	e.deps.WithJobQueue(queue)
+	e.deps.JobQueue = queue
+	e.Engine = testkit.NewTestEngine(
+		testkit.WithRouter(v0_storage.NewAdminRouter(e.deps)),
+	)
 	return e
 }
 

@@ -51,12 +51,11 @@ func TestStartLocked_DisablesLogUploadBeforeNode(t *testing.T) {
 	}
 	t.Setenv("HOME", home)
 
-	mu.Lock()
-	prevErr := lastErr
-	err := startLocked("key")
-	lastErr = prevErr
-	stillRunning := running || srv != nil
-	mu.Unlock()
+	mgr := NewManager(nil)
+	mgr.mu.Lock()
+	err := mgr.startLocked("key")
+	stillRunning := mgr.running || mgr.srv != nil
+	mgr.mu.Unlock()
 	if stillRunning {
 		t.Fatal("startLocked built a node while the state directory could not be created")
 	}

@@ -1,6 +1,7 @@
 package v0_music
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -15,21 +16,22 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /music/status [get]
-func getStatus(c *gin.Context) *serverutil.Response {
-	who, refusal := loadCaller(c)
-	if refusal != nil {
-		return refusal
+func (r *router) getStatus(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	result, err := musicutil.Status(musicutil.StatusParams{
 		Ctx:    c.Request.Context(),
-		DB:     who.deps.Database().Db,
-		Access: who.access,
-		Jobs:   who.deps.JobQueue(),
+		DB:     r.deps.Database.Db,
+		Access: access,
+		Jobs:   r.deps.JobQueue,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return jsonOk(result)
+	return serverutil.Ok().WithData(result)
 }
-
-var getStatusRoute = serverutil.ApiRoute("GET", "/music/status", getStatus)

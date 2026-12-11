@@ -12,7 +12,6 @@ import (
 	v0_feeds "github.com/autobutler-org/quark/internal/server/api/v0/feeds"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/feedutil"
 	"github.com/gin-gonic/gin"
@@ -32,14 +31,15 @@ func newHarness(t *testing.T) harness {
 		users[name] = testkit.CreateUserWithAuthKey(t, database, name, name+"-password").ID
 	}
 	bus, events := testkit.NewEventBus(t)
-	deps := deputil.NewDependencies().WithEventBus(bus).WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
 			as := c.Query("as")
 			return accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"}
 		}),
-		testkit.WithRouter(v0_feeds.NewRouter()),
+		testkit.WithRouter(v0_feeds.NewRouter(v0_feeds.Deps{
+			Database: database,
+			EventBus: bus,
+		})),
 	)
 	return harness{srv: testkit.NewServer(t, engine), users: users, events: events}
 }

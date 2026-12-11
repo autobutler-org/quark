@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 )
 
@@ -70,10 +69,10 @@ func (h featuresHarness) publishedPublicSettings() int {
 // network.
 func TestGetPublicSettings_ExactKeys(t *testing.T) {
 	h := newFeaturesHarness(t)
-	if err := settingsutil.SetHousehold("household", "household-token"); err != nil {
+	if err := h.settings.SetHousehold("household", "household-token"); err != nil {
 		t.Fatal(err)
 	}
-	if err := settingsutil.SetDeviceID("device-id"); err != nil {
+	if err := h.settings.SetDeviceID("device-id"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -90,7 +89,7 @@ func TestGetPublicSettings_ExactKeys(t *testing.T) {
 		}
 	}
 
-	if err := settingsutil.SetThemeColor("teal"); err != nil {
+	if err := h.settings.SetThemeColor("teal"); err != nil {
 		t.Fatal(err)
 	}
 	w = h.do("", http.MethodGet, "/api/v0/settings/public", "")
@@ -116,7 +115,6 @@ func TestUpdateThemeColor_AdminPersistsAndPublishes(t *testing.T) {
 		if n := h.publishedPublicSettings(); n != 1 {
 			t.Errorf("PUT %q published %d public_settings_changed events; want 1", themeColor, n)
 		}
-		settingsutil.ResetForTesting(h.path)
 		if got := themeColorOf(t, h.do("", http.MethodGet, "/api/v0/settings/public", "").Body.Bytes()); got != themeColor {
 			t.Errorf("public theme color after PUT %q and a reload = %q", themeColor, got)
 		}
@@ -128,7 +126,7 @@ func TestUpdateThemeColor_AdminPersistsAndPublishes(t *testing.T) {
 // missing themeColor is a 400; none of them changes the theme color or publishes.
 func TestUpdateThemeColor_Refusals(t *testing.T) {
 	h := newFeaturesHarness(t)
-	if err := settingsutil.SetThemeColor("teal"); err != nil {
+	if err := h.settings.SetThemeColor("teal"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -150,7 +148,7 @@ func TestUpdateThemeColor_Refusals(t *testing.T) {
 			t.Errorf("%s: PUT = %d, want %d: %s", tc.name, w.Code, tc.want, w.Body.String())
 		}
 	}
-	if got := settingsutil.GetThemeColor(); got != "teal" {
+	if got := h.settings.GetThemeColor(); got != "teal" {
 		t.Errorf("a refused PUT changed the theme color to %q", got)
 	}
 	if n := h.publishedPublicSettings(); n != 0 {

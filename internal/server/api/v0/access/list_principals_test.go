@@ -12,7 +12,6 @@ import (
 	v0_access "github.com/autobutler-org/quark/internal/server/api/v0/access"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 )
 
 // TestListPrincipals checks a non-admin gets every active account and every
@@ -40,11 +39,9 @@ func TestListPrincipals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipal(accessutil.Principal{UserID: ids["bob"]}),
-		testkit.WithRouter(v0_access.NewRouter()),
+		testkit.WithRouter(v0_access.NewRouter(v0_access.Deps{Database: database})),
 	)
 	w := testkit.DoGet(engine, "/api/v0/access/principals")
 	if w.Code != http.StatusOK {

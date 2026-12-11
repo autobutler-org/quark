@@ -15,7 +15,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /version [get]
-func getInstalledVersion(c *gin.Context) *serverutil.Response {
+func (r *router) getInstalledVersion(c *gin.Context) *serverutil.Response {
 	version := versionutil.GetVersion()
 
 	return serverutil.Ok().WithData(VersionJSON{
@@ -25,7 +25,3 @@ func getInstalledVersion(c *gin.Context) *serverutil.Response {
 		BuildDate: version.BuildDate,
 	})
 }
-
-var getInstalledVersionRoute = serverutil.ApiRoute(
-	"GET", "/version", getInstalledVersion,
-)

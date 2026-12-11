@@ -26,7 +26,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/autoaddutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
@@ -39,11 +38,9 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/provisionutil"
-	"github.com/autobutler-org/quark/pkg/util/remoteutil"
 	"github.com/autobutler-org/quark/pkg/util/requestlogutil"
 	"github.com/autobutler-org/quark/pkg/util/resetutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/thumbnailutil"
 	"github.com/autobutler-org/quark/pkg/util/tlsutil"
@@ -62,7 +59,7 @@ import (
 // setupServices starts the background services. The returned func stops the
 // job worker and waits for it, so a job interrupted by shutdown cleans up and
 // is back in the queue before the process exits.
-func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error) {
+func setupServices(deps *Deps) (*backup.SyncWorker, func(), error) {
 	if err := storageutil.SetupFilesDir(); err != nil {
 		return nil, nil, fmt.Errorf("failed to setup files directory: %w", err)
 	}
@@ -71,63 +68,63 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 	}
 	repairHomes(deps)
 	tagAnonymousPollAnswers(deps)
-	jobs := deps.JobQueue()
+	jobs := deps.JobQueue
 	jobs.Register(jobutil.RegisterParams{
 		Kind: transcodeutil.Kind,
 		Handler: transcodeutil.NewHandler(transcodeutil.NewHandlerParams{
-			Storage:  deps.StorageService(),
-			Registry: deps.VFSRegistry(),
-			Database: deps.Database(),
-			EventBus: deps.EventBus(),
+			Storage:  deps.StorageService,
+			Registry: deps.VFSRegistry,
+			Database: deps.Database,
+			EventBus: deps.EventBus,
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
 		Kind: backup.Kind,
 		Handler: backup.NewHandler(backup.NewHandlerParams{
-			Database:    deps.Database(),
-			Storage:     deps.StorageService(),
-			Registry:    deps.VFSRegistry(),
-			EventBus:    deps.EventBus(),
-			IOSemaphore: deps.IOSemaphore().For(iosemutil.Copy),
+			Database:    deps.Database,
+			Storage:     deps.StorageService,
+			Registry:    deps.VFSRegistry,
+			EventBus:    deps.EventBus,
+			IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
 		Kind: backup.RestoreKind,
 		Handler: backup.NewRestoreHandler(backup.NewRestoreHandlerParams{
-			Registry:    deps.VFSRegistry(),
-			EventBus:    deps.EventBus(),
-			IOSemaphore: deps.IOSemaphore().For(iosemutil.Copy),
+			Registry:    deps.VFSRegistry,
+			EventBus:    deps.EventBus,
+			IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
 		Kind: albumexportutil.Kind,
 		Handler: albumexportutil.NewHandler(albumexportutil.NewHandlerParams{
-			Database:    deps.Database(),
-			Storage:     deps.StorageService(),
-			Registry:    deps.VFSRegistry(),
-			EventBus:    deps.EventBus(),
-			IOSemaphore: deps.IOSemaphore().For(iosemutil.Copy),
+			Database:    deps.Database,
+			Storage:     deps.StorageService,
+			Registry:    deps.VFSRegistry,
+			EventBus:    deps.EventBus,
+			IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
 		Kind: photoexportutil.Kind,
 		Handler: photoexportutil.NewHandler(photoexportutil.NewHandlerParams{
-			Database:    deps.Database(),
-			Storage:     deps.StorageService(),
-			Registry:    deps.VFSRegistry(),
-			EventBus:    deps.EventBus(),
-			IOSemaphore: deps.IOSemaphore().For(iosemutil.Decode),
+			Database:    deps.Database,
+			Storage:     deps.StorageService,
+			Registry:    deps.VFSRegistry,
+			EventBus:    deps.EventBus,
+			IOSemaphore: deps.IOSemaphore.For(iosemutil.Decode),
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
 		Kind: photopresetutil.ApplyKind,
 		Handler: photopresetutil.NewApplyHandler(photopresetutil.NewApplyHandlerParams{
-			Database:    deps.Database(),
-			Storage:     deps.StorageService(),
-			Registry:    deps.VFSRegistry(),
-			EventBus:    deps.EventBus(),
-			Edits:       deps.PhotoEdits(),
-			IOSemaphore: deps.IOSemaphore().For(iosemutil.Decode),
+			Database:    deps.Database,
+			Storage:     deps.StorageService,
+			Registry:    deps.VFSRegistry,
+			EventBus:    deps.EventBus,
+			Edits:       deps.PhotoEdits,
+			IOSemaphore: deps.IOSemaphore.For(iosemutil.Decode),
 		}),
 	})
 	// The music indexer's rescan is a job, so it registers before the queue
@@ -145,10 +142,10 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 		<-jobsDone
 	}
 	syncWorker := backup.NewSyncWorker(backup.SyncWorkerParams{
-		Bus:         deps.EventBus(),
-		Registry:    deps.VFSRegistry(),
-		Queries:     deps.Database().Queries,
-		IOSemaphore: deps.IOSemaphore().For(iosemutil.Copy),
+		Bus:         deps.EventBus,
+		Registry:    deps.VFSRegistry,
+		Queries:     deps.Database.Queries,
+		IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
 	})
 	syncWorker.Start()
 
@@ -156,36 +153,36 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 	// changes, off the path to binding the listener: until the walk is done,
 	// searches answer from what the database already holds (#2956). All
 	// event-dispatch logic lives in FileIndex.BuildAndWatch.
-	idx := indexutil.NewFileIndex(deps.Database())
+	idx := indexutil.NewFileIndex(deps.Database)
 	go idx.BuildAndWatch(indexutil.BuildAndWatchParams{
-		Bus: deps.EventBus(), Registry: deps.VFSRegistry(), Storage: deps.StorageService(),
+		Bus: deps.EventBus, Registry: deps.VFSRegistry, Storage: deps.StorageService,
 	})
-	deps.WithFileIndex(idx)
+	deps.FileIndex = idx
 
 	// Keep the Docs and Sheets listings between requests until a file event
 	// says the tree changed (#1780).
 	byType := fileutil.NewByTypeCache()
-	byType.Watch(deps.EventBus())
-	deps.WithByTypeCache(byType)
+	byType.Watch(deps.EventBus)
+	deps.ByTypeCache = byType
 
 	// Keep each file's version history beside it as it is moved, and drop it
 	// once the file leaves the trash for good (#1173).
-	deps.FileVersions().Watch(fileversionutil.WatchParams{
-		Bus: deps.EventBus(), Registry: deps.VFSRegistry(),
+	deps.FileVersions.Watch(fileversionutil.WatchParams{
+		Bus: deps.EventBus, Registry: deps.VFSRegistry,
 	})
 
 	// Keep each edited photo's original beside it as the photo is moved, and
 	// drop it once the photo leaves the trash for good (#4163).
-	deps.PhotoEdits().Watch(photoeditutil.WatchParams{
-		Bus: deps.EventBus(), Registry: deps.VFSRegistry(),
+	deps.PhotoEdits.Watch(photoeditutil.WatchParams{
+		Bus: deps.EventBus, Registry: deps.VFSRegistry,
 	})
 
 	// Fill the albums with an auto-add rule as photos arrive (#3568).
 	go autoaddutil.Watch(autoaddutil.WatchParams{
-		Bus: deps.EventBus(),
+		Bus: deps.EventBus,
 		Fill: autoaddutil.FillParams{
-			Ctx: context.Background(), Database: deps.Database(), Storage: deps.StorageService(),
-			Registry: deps.VFSRegistry(), Index: idx,
+			Ctx: context.Background(), Database: deps.Database, Storage: deps.StorageService,
+			Registry: deps.VFSRegistry, Index: idx,
 		},
 	})
 
@@ -200,7 +197,7 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 	// Tell chat key holders when a group or account change leaves a member
 	// waiting for a channel key (#2417).
 	go chatutil.WatchKeyNeeds(chatutil.WatchKeyNeedsParams{
-		Ctx: context.Background(), Database: deps.Database(), EventBus: deps.EventBus(),
+		Ctx: context.Background(), Database: deps.Database, EventBus: deps.EventBus,
 	})
 
 	// Index files that were already on disk. The event-driven indexer above
@@ -211,10 +208,10 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 	// Generate each new photo's grid thumbnail before a client asks for it,
 	// one at a time and yielding the decode slots to requests (#4219).
 	warmer := thumbnailutil.NewWarmer(thumbnailutil.WarmerParams{
-		Queries: deps.Database().Queries, Registry: deps.VFSRegistry(), IOSemaphore: deps.IOSemaphore(),
+		Queries: deps.Database.Queries, Registry: deps.VFSRegistry, IOSemaphore: deps.IOSemaphore,
 	})
 	go warmer.Run(context.Background())
-	warmer.Watch(context.Background(), deps.EventBus())
+	warmer.Watch(context.Background(), deps.EventBus)
 
 	// Hash the library photos duplicate detection has no hashes for, one at a
 	// time under the IO semaphore, and then queue every photo's thumbnail.
@@ -231,7 +228,7 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 	// issue — but they accumulate forever otherwise on a busy instance.
 	go func() {
 		purge := func() {
-			if db := deps.Database(); db != nil {
+			if db := deps.Database; db != nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
 				if err := authutil.PurgeExpiredSessions(ctx, db.Queries); err != nil {
@@ -240,7 +237,7 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 			}
 		}
 		workerutil.RunPeriodically(context.Background(), workerutil.RunPeriodicallyParams{
-			Queries: deps.Database().Queries, Name: "session-purge", Interval: 24 * time.Hour, Run: purge,
+			Queries: deps.Database.Queries, Name: "session-purge", Interval: 24 * time.Hour, Run: purge,
 		})
 	}()
 
@@ -251,8 +248,8 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 	go func() {
 		purge := func() {
 			res, err := trashutil.PurgeExpired(trashutil.PurgeExpiredParams{
-				Registry: deps.VFSRegistry(),
-				EventBus: deps.EventBus(),
+				Registry: deps.VFSRegistry,
+				EventBus: deps.EventBus,
 			})
 			if err != nil {
 				log.Printf("[trash] expired trash purge failed: %v", err)
@@ -261,8 +258,8 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 			for _, removed := range res.Removed {
 				if _, rowErr := accessutil.DeleteRows(accessutil.DeleteRowsParams{
 					Ctx:          context.Background(),
-					Database:     deps.Database(),
-					EventBus:     deps.EventBus(),
+					Database:     deps.Database,
+					EventBus:     deps.EventBus,
 					DeviceSerial: removed.DeviceSerial,
 					Paths:        []string{removed.Path},
 				}); rowErr != nil {
@@ -274,7 +271,7 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 			}
 		}
 		workerutil.RunPeriodically(context.Background(), workerutil.RunPeriodicallyParams{
-			Queries: deps.Database().Queries, Name: "trash-purge", Interval: time.Hour, Run: purge,
+			Queries: deps.Database.Queries, Name: "trash-purge", Interval: time.Hour, Run: purge,
 		})
 	}()
 
@@ -284,7 +281,7 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 		prune := func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			if res, err := deviceutil.PruneConnectedDevices(ctx, deviceutil.PruneConnectedDevicesParams{Database: deps.Database()}); err != nil {
+			if res, err := deviceutil.PruneConnectedDevices(ctx, deviceutil.PruneConnectedDevicesParams{Database: deps.Database}); err != nil {
 				log.Printf("[devices] connected device prune failed: %v", err)
 			} else if res.Removed > 0 {
 				log.Printf("[devices] pruned %d connected device(s)", res.Removed)
@@ -296,7 +293,7 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 			}
 		}
 		workerutil.RunPeriodically(context.Background(), workerutil.RunPeriodicallyParams{
-			Queries: deps.Database().Queries, Name: "device-and-job-prune", Interval: time.Hour, Run: prune,
+			Queries: deps.Database.Queries, Name: "device-and-job-prune", Interval: time.Hour, Run: prune,
 		})
 	}()
 
@@ -309,24 +306,24 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		if _, err := backup.StartDueBackups(backup.StartDueBackupsParams{
-			Ctx: ctx, Queries: deps.Database().Queries, Registry: deps.VFSRegistry(),
-			Queue: jobs, Storage: deps.StorageService(),
+			Ctx: ctx, Queries: deps.Database.Queries, Registry: deps.VFSRegistry,
+			Queue: jobs, Storage: deps.StorageService,
 		}); err != nil {
 			log.Printf("[backup] start scheduled backups: %v", err)
 		}
 	}
-	if svc := deps.StorageService(); svc != nil {
+	if svc := deps.StorageService; svc != nil {
 		svc.OnDevicesChanged(func() { go startDueBackups() })
 	}
 	go workerutil.RunPeriodically(context.Background(), workerutil.RunPeriodicallyParams{
-		Queries: deps.Database().Queries, Name: "backup-schedule", Interval: 15 * time.Minute, Run: startDueBackups,
+		Queries: deps.Database.Queries, Name: "backup-schedule", Interval: 15 * time.Minute, Run: startDueBackups,
 	})
 
 	// Give the resumable upload sessions their heartbeat. The store itself is
-	// built in deputil.NewDependencies so every dependency graph has one, but
-	// only a real server should be running a goroutine over it — an abandoned
-	// chunked upload leaks its staged bytes until this sweeps them (#1629).
-	if sessions := deps.UploadSessions(); sessions != nil {
+	// built in NewDeps so every dependency graph has one, but only a real
+	// server should be running a goroutine over it — an abandoned chunked
+	// upload leaks its staged bytes until this sweeps them (#1629).
+	if sessions := deps.UploadSessions; sessions != nil {
 		sessions.StartSweeper(context.Background(), uploadutil.DefaultSweepInterval)
 	}
 
@@ -339,12 +336,12 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 // is what makes such an account usable again. It then gives every group,
 // everyone included, its folder the same way (#2016). Both are idempotent, so
 // a Quark with nothing to repair pays one query for each.
-func repairHomes(deps deputil.Dependencies) {
-	database := deps.Database()
+func repairHomes(deps *Deps) {
+	database := deps.Database
 	if database == nil {
 		return
 	}
-	files, err := authutil.InternalFiles(deps.VFSRegistry())
+	files, err := authutil.InternalFiles(deps.VFSRegistry)
 	if err != nil {
 		log.Printf("[auth] cannot repair homes: %v", err)
 		return
@@ -380,9 +377,9 @@ func repairHomes(deps deputil.Dependencies) {
 // account's own settings (#3083). Each import retires its file, so on every
 // later start this finds nothing. Both are tried, so one that fails does not
 // hold the other back.
-func importLegacyState(deps deputil.Dependencies) error {
+func importLegacyState(deps *Deps) error {
 	ctx := context.Background()
-	queries := deps.Database().Queries
+	queries := deps.Database.Queries
 	dataDir := storageutil.GetDataDir()
 	_, historyErr := requestlogutil.Import(ctx, requestlogutil.ImportParams{Queries: queries, DataDir: dataDir})
 	_, settingsErr := usersettingsutil.Import(ctx, usersettingsutil.ImportParams{Queries: queries, DataDir: dataDir})
@@ -396,9 +393,9 @@ func importLegacyState(deps deputil.Dependencies) error {
 // stored before migration 052 for its voter tag (#3942). The key is in the
 // data directory, so no migration can. Once done, each later start finds
 // nothing; one that fails is logged and tried again on the next start.
-func tagAnonymousPollAnswers(deps deputil.Dependencies) {
+func tagAnonymousPollAnswers(deps *Deps) {
 	result, err := chatutil.TagAnonymousPollAnswers(chatutil.TagAnonymousPollAnswersParams{
-		Ctx: context.Background(), Queries: deps.Database().Queries, DataDir: storageutil.GetDataDir(),
+		Ctx: context.Background(), Queries: deps.Database.Queries, DataDir: storageutil.GetDataDir(),
 	})
 	if result.Tagged+result.Dropped > 0 {
 		log.Printf("[chat] gave %d anonymous poll answer(s) voter tags in place of account ids, and dropped %d superseded",
@@ -428,7 +425,7 @@ func clearDataTmp(when string) {
 // devices changes any other way — a drive pulled out, or on macOS a volume
 // the OS mounted — it invalidates the device cache, which re-syncs the VFS
 // device namespaces (#2639, #3957).
-func usbDeviceMonitor(deps deputil.Dependencies) {
+func usbDeviceMonitor(deps *Deps) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
@@ -455,7 +452,7 @@ func usbDeviceMonitor(deps deputil.Dependencies) {
 
 		nowMounted := mountedUsbSerials(devices)
 		if mounted != nil && !maps.Equal(mounted, nowMounted) {
-			deps.StorageService().InvalidateDeviceCache()
+			deps.StorageService.InvalidateDeviceCache()
 		}
 		mounted = nowMounted
 
@@ -473,7 +470,7 @@ func usbDeviceMonitor(deps deputil.Dependencies) {
 				continue // device became mounted between enumeration and the attempt
 			}
 
-			deps.StorageService().InvalidateDeviceCache()
+			deps.StorageService.InvalidateDeviceCache()
 			log.Printf("[storage] auto-mounted new device %s at %s", serial, result.MountTargetPath)
 		}
 	}
@@ -633,7 +630,7 @@ func newEngine() (*gin.Engine, error) {
 	return router, nil
 }
 
-func StartServer(deps deputil.Dependencies, opts StartOptions) error {
+func StartServer(deps *Deps, opts StartOptions) error {
 	// First, before any worker or upload session can write to it: whatever is
 	// in the data dir's tmp was stranded by a previous run.
 	clearDataTmp("startup")
@@ -645,9 +642,7 @@ func StartServer(deps deputil.Dependencies, opts StartOptions) error {
 	}
 	if opts.TLSCert != "" {
 		// A rename must not write a self-signed pair the server never reads.
-		hostnameSystem := deps.HostnameSystem()
-		hostnameSystem.RefreshCertificate = func() error { return nil }
-		deps.WithHostnameSystem(hostnameSystem)
+		deps.HostnameSystem.RefreshCertificate = func() error { return nil }
 	}
 
 	if result, err := updateutil.RemoveStaleBackups(updateutil.RemoveStaleBackupsParams{}); err != nil {
@@ -666,7 +661,7 @@ func StartServer(deps deputil.Dependencies, opts StartOptions) error {
 	// no cache, index or cached "setup is done" outlives the
 	// install it was built for (#3085).
 	if _, err := resetutil.Watch(context.Background(), resetutil.WatchParams{
-		Queries: deps.Database().Queries,
+		Queries: deps.Database.Queries,
 		OnReset: func() {
 			log.Println("[server] this install was factory reset; restarting")
 			updateutil.ExitForRestart()
@@ -707,10 +702,10 @@ func StartServer(deps deputil.Dependencies, opts StartOptions) error {
 	// tsnet state is reused; a key is provisioned only when there is none
 	// (#1876). In the background, so a slow provisioning service cannot hold
 	// up the server's own listener.
-	if settingsutil.GetRemoteAccess() {
+	if deps.Settings.GetRemoteAccess() {
 		go func() {
-			if err := remoteutil.EnsureStarted(portNum, !opts.Insecure, func() (string, error) {
-				result, err := provisionutil.Enroll()
+			if err := deps.Remote.EnsureStarted(portNum, !opts.Insecure, func() (string, error) {
+				result, err := provisionutil.Enroll(deps.Settings)
 				return result.AuthKey, err
 			}); err != nil {
 				log.Printf("[remote] failed to start: %v", err)
@@ -726,19 +721,21 @@ func StartServer(deps deputil.Dependencies, opts StartOptions) error {
 		log.Println("[server] shutting down...")
 		syncWorker.Stop()
 		stopJobs()
-		remoteutil.Stop()
+		deps.Remote.Stop()
 		// os.Exit skips the sweeper's own shutdown, so staged partial uploads
 		// are dropped here or they outlive the process.
-		if sessions := deps.UploadSessions(); sessions != nil {
+		if sessions := deps.UploadSessions; sessions != nil {
 			_ = sessions.Close()
 		}
 		clearDataTmp("shutdown")
 		os.Exit(0)
 	}()
 
-	// IMPORTANT: middleware.Use MUST be called before setupRoutes
-	middleware.Use(router, deps)
-	if err := setupRoutes(router, systemCollector, deps); err != nil {
+	// IMPORTANT: middleware.Use MUST be called before setupRoutes.
+	// policies is shared by pointer and populated as setupRoutes mounts routers.
+	policies := serverutil.NewRoutePolicies()
+	middleware.Use(router, deps.MiddlewareConfig(policies))
+	if err := setupRoutes(router, systemCollector, deps, policies); err != nil {
 		return fmt.Errorf("failed to set up routes: %w", err)
 	}
 	setupSwagger(router)

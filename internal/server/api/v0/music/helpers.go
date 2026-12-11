@@ -4,26 +4,8 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
-
-// loadCaller reads the dependencies and the caller's access. A non-nil
-// response is the failure to send.
-func loadCaller(c *gin.Context) (caller, *serverutil.Response) {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return caller{}, serverutil.InternalServerError(nil)
-	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return caller{}, serverutil.InternalServerError(err)
-	}
-	return caller{deps: deps, access: access}, nil
-}
 
 // queryInt reads a non-negative integer query parameter, 0 when absent.
 func queryInt(c *gin.Context, name string) (int, error) {
@@ -54,9 +36,4 @@ func optionalQuery(c *gin.Context, name string) *string {
 		return &v
 	}
 	return nil
-}
-
-// jsonOk answers 200 with data as JSON.
-func jsonOk(data any) *serverutil.Response {
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(data)
 }

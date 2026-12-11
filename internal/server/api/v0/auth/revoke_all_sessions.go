@@ -1,8 +1,7 @@
 package v0_auth
 
 import (
-	"fmt"
-
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -19,24 +18,21 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /auth/sessions [delete]
-func revokeAllSessions(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok {
-		return serverutil.InternalServerError(nil)
+func (r *router) revokeAllSessions(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
-	userID, ok := ctxutil.Get[int64](c, "userID")
-	if !ok {
-		return serverutil.Unauthorized(fmt.Errorf("not authenticated"))
+	userID, failed := v0.CallerID(c)
+	if failed != nil {
+		return failed
 	}
 
 	// Absent under HTTP Basic auth, which has no session to keep.
 	sessionID, _ := ctxutil.Get[string](c, "sessionID")
 
-	if err := authutil.RevokeOtherSessions(c.Request.Context(), (*deps).Database().Queries, userID, sessionID); err != nil {
+	if err := authutil.RevokeOtherSessions(c.Request.Context(), r.deps.Database.Queries, userID, sessionID); err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(gin.H{"revoked": true})
 }
-
-var revokeAllSessionsRoute = serverutil.ApiRoute("DELETE", "/auth/sessions", revokeAllSessions)

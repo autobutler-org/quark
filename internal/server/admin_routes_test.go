@@ -5,15 +5,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
+	"github.com/autobutler-org/quark/pkg/util/remoteutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/sshutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -27,11 +27,9 @@ import (
 func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	// Handlers the admin reaches resolve the data directory from HOME.
 	t.Setenv("HOME", t.TempDir())
-	// The handlers read the Quark's settings, which need a database of their own.
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
 
 	database := dbtest.NewDB(t)
+	settings := settingsutil.NewStore(database.Queries)
 	ctx := context.Background()
 	admin, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret})
 	if err != nil {
@@ -51,12 +49,17 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 
 	// SSH access and renaming report themselves unavailable, so no admin
 	// request here can reach sudo on the machine running the test.
-	deps := deputil.NewDependencies().WithDatabase(database).WithSSHSystem(sshutil.System{
+	deps := NewDeps()
+	deps.Database = database
+	deps.Settings = settings
+	deps.Remote = remoteutil.NewManager(settings)
+	deps.SSHSystem = sshutil.System{
 		Unavailable: func() sshutil.Reason { return sshutil.ReasonNotService },
-	}).WithHostnameSystem(hostnameutil.System{
+	}
+	deps.HostnameSystem = hostnameutil.System{
 		Unavailable: func() hostnameutil.Reason { return hostnameutil.ReasonNotService },
 		Hostname:    func() (string, error) { return "quark", nil },
-	})
+	}
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	// The graph carries only a database, so a handler the admin reaches may
@@ -64,11 +67,12 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	engine.Use(gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) {
 		c.AbortWithStatus(http.StatusInternalServerError)
 	}))
-	middleware.Use(engine, deps)
-	setupRouters(engine, nil, deps)
+	policies := serverutil.NewRoutePolicies()
+	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	setupRouters(engine, nil, deps, policies)
 	// Requests leave connected-device records running; they land before the
 	// database closes (#2772).
-	t.Cleanup(deps.Background().Wait)
+	t.Cleanup(deps.Background.Wait)
 
 	do := func(method, path, token string) int {
 		req := httptest.NewRequest(method, path, nil)

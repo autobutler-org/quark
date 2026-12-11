@@ -19,7 +19,6 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/provisionutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
@@ -35,8 +34,8 @@ const loginTimeout = time.Minute
 // errReconnect is Status's error once superviseLogin has given up on a node.
 var errReconnect = errors.New("couldn't reconnect to remote access; turn it off and on to try again")
 
-// startLocked is Start's body. mu must be held.
-func startLocked(authKey string) error {
+// startLocked is Start's body. m.mu must be held.
+func (m *Manager) startLocked(authKey string) error {
 	// The library uploads diagnostic logs and client metrics to its vendor
 	// from the moment a node starts until the coordination server's first
 	// map response, and for the life of the process if that response never
@@ -44,15 +43,15 @@ func startLocked(authKey string) error {
 	// pass ts_omit_logtail, which compiles the uploader out.
 	logtail.Disable()
 	envknob.SetNoLogsNoSupport()
-	if running {
+	if m.running {
 		return nil
 	}
 	dir := stateDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		lastErr = fmt.Errorf("failed to create tsnet state dir: %w", err)
-		return lastErr
+		m.lastErr = fmt.Errorf("failed to create tsnet state dir: %w", err)
+		return m.lastErr
 	}
-	srv = &tsnet.Server{
+	m.srv = &tsnet.Server{
 		Hostname:   nodeHostname(provisionutil.DeviceID()),
 		AuthKey:    authKey,
 		Dir:        dir,
@@ -66,32 +65,32 @@ func startLocked(authKey string) error {
 			log.Printf("[tsnet] "+format, args...)
 		},
 	}
-	if err := srv.Start(); err != nil {
-		srv = nil
-		lastErr = fmt.Errorf("failed to start tsnet: %w", err)
-		return lastErr
+	if err := m.srv.Start(); err != nil {
+		m.srv = nil
+		m.lastErr = fmt.Errorf("failed to start tsnet: %w", err)
+		return m.lastErr
 	}
-	running = true
-	lastErr = nil
-	go watchPaths(srv)
+	m.running = true
+	m.lastErr = nil
+	go m.watchPaths(m.srv)
 	return nil
 }
 
-// startProxyLocked is StartProxy's body. mu must be held.
-func startProxyLocked(localPort int, localTLS bool) error {
-	if proxyLn != nil {
+// startProxyLocked is StartProxy's body. m.mu must be held.
+func (m *Manager) startProxyLocked(localPort int, localTLS bool) error {
+	if m.proxyLn != nil {
 		return nil // already started
 	}
-	if srv == nil {
-		lastErr = fmt.Errorf("tsnet not started")
-		return lastErr
+	if m.srv == nil {
+		m.lastErr = fmt.Errorf("tsnet not started")
+		return m.lastErr
 	}
-	ln, err := srv.Listen("tcp", ":80")
+	ln, err := m.srv.Listen("tcp", ":80")
 	if err != nil {
-		lastErr = fmt.Errorf("tsnet listen failed: %w", err)
-		return lastErr
+		m.lastErr = fmt.Errorf("tsnet listen failed: %w", err)
+		return m.lastErr
 	}
-	proxyLn = ln
+	m.proxyLn = ln
 	scheme := "http"
 	if localTLS {
 		scheme = "https"
@@ -110,18 +109,18 @@ func startProxyLocked(localPort int, localTLS bool) error {
 	return nil
 }
 
-// stopLocked closes the proxy and the node. mu must be held.
-func stopLocked() {
-	if proxyLn != nil {
-		proxyLn.Close()
-		proxyLn = nil
+// stopLocked closes the proxy and the node. m.mu must be held.
+func (m *Manager) stopLocked() {
+	if m.proxyLn != nil {
+		m.proxyLn.Close()
+		m.proxyLn = nil
 	}
-	if srv != nil {
-		srv.Close()
-		srv = nil
+	if m.srv != nil {
+		m.srv.Close()
+		m.srv = nil
 	}
-	running = false
-	stops++
+	m.running = false
+	m.stops++
 }
 
 // restartIfUnchanged is superviseLogin's re-enroll step. It starts the node
@@ -130,25 +129,25 @@ func stopLocked() {
 // on. The check and the start share one hold of mu, so a Disable that lands
 // while the key was being provisioned always wins. It reports whether it
 // acted.
-func restartIfUnchanged(gen uint64, key string, keyErr error, localPort int, localTLS bool) (bool, error) {
-	// Read before taking mu: settingsutil does file I/O. Disable stops the
+func (m *Manager) restartIfUnchanged(gen uint64, key string, keyErr error, localPort int, localTLS bool) (bool, error) {
+	// Read before taking mu: settingsutil does database I/O. Disable stops the
 	// node before the setting is written, so stops is what closes the window;
 	// the setting is a second guard.
-	remoteOn := settingsutil.GetRemoteAccess()
-	mu.Lock()
-	defer mu.Unlock()
-	if !remoteOn || stops != gen || srv != nil {
+	remoteOn := m.settings.GetRemoteAccess()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !remoteOn || m.stops != gen || m.srv != nil {
 		return false, nil
 	}
 	if keyErr != nil {
-		lastErr = fmt.Errorf("provision: %w", keyErr)
-		return true, lastErr
+		m.lastErr = fmt.Errorf("provision: %w", keyErr)
+		return true, m.lastErr
 	}
-	if err := startLocked(key); err != nil {
+	if err := m.startLocked(key); err != nil {
 		return true, fmt.Errorf("start tsnet: %w", err)
 	}
-	if err := startProxyLocked(localPort, localTLS); err != nil {
-		stopLocked()
+	if err := m.startProxyLocked(localPort, localTLS); err != nil {
+		m.stopLocked()
 		return true, fmt.Errorf("start proxy: %w", err)
 	}
 	return true, nil
@@ -158,8 +157,8 @@ func restartIfUnchanged(gen uint64, key string, keyErr error, localPort int, loc
 // persisted state stands in for a key; with it true, a key is always
 // provisioned, and superviseLogin never deletes the state dir, because that
 // state holds the machine key Headscale knows the node by (#2469).
-func ensureStarted(freshKey bool, localPort int, localTLS bool, provisionFn func() (string, error)) error {
-	if IsRunning() {
+func (m *Manager) ensureStarted(freshKey bool, localPort int, localTLS bool, provisionFn func() (string, error)) error {
+	if m.IsRunning() {
 		return nil
 	}
 
@@ -167,28 +166,28 @@ func ensureStarted(freshKey bool, localPort int, localTLS bool, provisionFn func
 	fromState := !freshKey && HasPersistedState()
 	if !fromState {
 		log.Printf("[remote] provisioning a key (fresh key requested: %v)", freshKey)
-		key, err := provisionKey(provisionFn)
+		key, err := m.provisionKey(provisionFn)
 		if err != nil {
 			return err
 		}
 		authKey = key
 	}
 
-	if err := startWithProxy(authKey, localPort, localTLS); err != nil {
+	if err := m.startWithProxy(authKey, localPort, localTLS); err != nil {
 		return err
 	}
-	go superviseLogin(fromState, localPort, localTLS, provisionFn)
+	go m.superviseLogin(fromState, localPort, localTLS, provisionFn)
 	return nil
 }
 
 // provisionKey calls provisionFn, recording a failure for Status.
-func provisionKey(provisionFn func() (string, error)) (string, error) {
+func (m *Manager) provisionKey(provisionFn func() (string, error)) (string, error) {
 	key, err := provisionFn()
 	if err != nil {
 		err = fmt.Errorf("provision: %w", err)
-		mu.Lock()
-		lastErr = err
-		mu.Unlock()
+		m.mu.Lock()
+		m.lastErr = err
+		m.mu.Unlock()
 		return "", err
 	}
 	return key, nil
@@ -196,36 +195,39 @@ func provisionKey(provisionFn func() (string, error)) (string, error) {
 
 // startWithProxy starts the node with authKey ("" reuses persisted state) and
 // then its proxy, stopping the node again if the proxy cannot listen.
-func startWithProxy(authKey string, localPort int, localTLS bool) error {
-	if err := Start(authKey); err != nil {
+func (m *Manager) startWithProxy(authKey string, localPort int, localTLS bool) error {
+	if err := m.Start(authKey); err != nil {
 		return fmt.Errorf("start tsnet: %w", err)
 	}
-	if err := StartProxy(localPort, localTLS); err != nil {
-		Stop()
+	if err := m.StartProxy(localPort, localTLS); err != nil {
+		m.Stop()
 		return fmt.Errorf("start proxy: %w", err)
 	}
 	return nil
 }
 
 // currentServer is the running node, or nil.
-func currentServer() *tsnet.Server {
-	mu.Lock()
-	defer mu.Unlock()
-	return srv
+func (m *Manager) currentServer() *tsnet.Server {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.srv
 }
 
 // stopIfCurrent stops the node and records err for Status, but only if s is
 // still the running node: a Disable or another start in the meantime wins.
 // It returns the stop count after its own stop, for restartIfUnchanged.
-func stopIfCurrent(s *tsnet.Server, err error) (uint64, bool) {
-	mu.Lock()
-	defer mu.Unlock()
-	if s == nil || srv != s {
+func (m *Manager) stopIfCurrent(s *tsnet.Server, err error) (uint64, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s == nil || m.srv != s {
 		return 0, false
 	}
-	stopLocked()
-	lastErr = err
-	return stops, true
+	m.stopLocked()
+	m.lastErr = err
+	return m.stops, true
 }
 
 // superviseLogin runs after EnsureStarted. A node that control asks to log in
@@ -234,25 +236,25 @@ func stopIfCurrent(s *tsnet.Server, err error) (uint64, bool) {
 // state, that state is dead: delete it and enroll once more with a fresh key.
 // If that node, or one started with a fresh key, is asked to log in too, stop
 // it and leave Status an error that says what to do.
-func superviseLogin(fromState bool, localPort int, localTLS bool, provisionFn func() (string, error)) {
-	s := currentServer()
-	if !waitForLoginPrompt(s) {
+func (m *Manager) superviseLogin(fromState bool, localPort int, localTLS bool, provisionFn func() (string, error)) {
+	s := m.currentServer()
+	if !m.waitForLoginPrompt(s) {
 		return
 	}
 	if fromState {
 		log.Printf("[remote] the tailnet rejected the saved enrollment, re-enrolling with a fresh key")
-		gen, ok := stopIfCurrent(s, nil)
+		gen, ok := m.stopIfCurrent(s, nil)
 		if !ok {
 			return
 		}
 		if err := os.RemoveAll(stateDir()); err != nil {
-			mu.Lock()
-			lastErr = fmt.Errorf("failed to remove tsnet state dir: %w", err)
-			mu.Unlock()
+			m.mu.Lock()
+			m.lastErr = fmt.Errorf("failed to remove tsnet state dir: %w", err)
+			m.mu.Unlock()
 			return
 		}
 		key, keyErr := provisionFn()
-		acted, err := restartIfUnchanged(gen, key, keyErr, localPort, localTLS)
+		acted, err := m.restartIfUnchanged(gen, key, keyErr, localPort, localTLS)
 		if !acted {
 			log.Printf("[remote] remote access was turned off during re-enroll, not restarting")
 			return
@@ -261,12 +263,12 @@ func superviseLogin(fromState bool, localPort int, localTLS bool, provisionFn fu
 			log.Printf("[remote] re-enroll failed: %v", err)
 			return
 		}
-		s = currentServer()
-		if !waitForLoginPrompt(s) {
+		s = m.currentServer()
+		if !m.waitForLoginPrompt(s) {
 			return
 		}
 	}
-	if _, ok := stopIfCurrent(s, errReconnect); ok {
+	if _, ok := m.stopIfCurrent(s, errReconnect); ok {
 		log.Printf("[remote] the tailnet still asks for an interactive login, stopping remote access")
 	}
 }
@@ -274,7 +276,7 @@ func superviseLogin(fromState bool, localPort int, localTLS bool, provisionFn fu
 // waitForLoginPrompt polls s until it is Running (false), control asks it for
 // an interactive login (true), it stops being the current node (false), or
 // loginTimeout passes (false).
-func waitForLoginPrompt(s *tsnet.Server) bool {
+func (m *Manager) waitForLoginPrompt(s *tsnet.Server) bool {
 	if s == nil {
 		return false
 	}
@@ -287,7 +289,7 @@ func waitForLoginPrompt(s *tsnet.Server) bool {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
-		if currentServer() != s {
+		if m.currentServer() != s {
 			return false
 		}
 		if st, err := lc.StatusWithoutPeers(ctx); err == nil {

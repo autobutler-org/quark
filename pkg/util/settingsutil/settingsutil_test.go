@@ -22,38 +22,55 @@ func settingsFile(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "settings.json")
 }
 
-func TestGetSetRemoteAccess_RoundTrip(t *testing.T) {
-	settingsutil.ResetForTesting(settingsFile(t))
+// openTestStore opens (or reopens) the SQLite database beside path, migrates
+// it, and opens a Store importing path if present. Calling it a second time
+// with the same path models a process restart on the same database.
+func openTestStore(t *testing.T, path string) (*settingsutil.Store, db.Querier) {
+	t.Helper()
+	sqlDB, err := sql.Open("sqlite", db.DSN(path+".db"))
+	if err != nil {
+		t.Fatalf("open test database: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	database := &db.DatabaseSqlc{Db: sqlDB, Queries: db.NewQueries(sqlDB)}
+	if err := db.ResetDatabase(database); err != nil {
+		t.Fatalf("migrate test database: %v", err)
+	}
+	store, _ := settingsutil.Open(database, path)
+	return store, database.Queries
+}
 
-	if settingsutil.GetRemoteAccess() {
+func TestGetSetRemoteAccess_RoundTrip(t *testing.T) {
+	store, _ := openTestStore(t, settingsFile(t))
+
+	if store.GetRemoteAccess() {
 		t.Error("expected enabled=false with no settings file")
 	}
-	if err := settingsutil.SetRemoteAccess(true); err != nil {
+	if err := store.SetRemoteAccess(true); err != nil {
 		t.Fatalf("SetRemoteAccess enable: %v", err)
 	}
-	if !settingsutil.GetRemoteAccess() {
+	if !store.GetRemoteAccess() {
 		t.Error("expected enabled=true after enable")
 	}
-	if err := settingsutil.SetRemoteAccess(false); err != nil {
+	if err := store.SetRemoteAccess(false); err != nil {
 		t.Fatalf("SetRemoteAccess disable: %v", err)
 	}
-	if settingsutil.GetRemoteAccess() {
+	if store.GetRemoteAccess() {
 		t.Error("expected enabled=false after disable")
 	}
 }
 
 func TestGetRemoteAccess_PersistsAcrossReset(t *testing.T) {
 	path := settingsFile(t)
-	settingsutil.ResetForTesting(path)
+	store, _ := openTestStore(t, path)
 
-	if err := settingsutil.SetRemoteAccess(true); err != nil {
+	if err := store.SetRemoteAccess(true); err != nil {
 		t.Fatalf("SetRemoteAccess: %v", err)
 	}
 
 	// A restart: a new handle on the same database.
-	settingsutil.ResetForTesting(path)
-
-	if !settingsutil.GetRemoteAccess() {
+	restarted, _ := openTestStore(t, path)
+	if !restarted.GetRemoteAccess() {
 		t.Error("expected enabled=true after a restart")
 	}
 }
@@ -70,12 +87,11 @@ func TestLegacyKeys_IgnoredAndDropped(t *testing.T) {
 	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
 		t.Fatalf("write legacy settings: %v", err)
 	}
-	settingsutil.ResetForTesting(path)
+	store, queries := openTestStore(t, path)
 
-	if !settingsutil.GetRemoteAccess() {
+	if !store.GetRemoteAccess() {
 		t.Fatal("legacy settings did not parse: want remote access on")
 	}
-	queries := settingsutil.QueriesForTesting()
 	for _, key := range []string{"remoteAccessAuthKey", "autoUpdate", "devMode", "activeBranch", "chatEnabled", "featureFlags", "featureFlags.chat", "featureFlags.slides"} {
 		if _, err := queries.GetSetting(t.Context(), key); !errors.Is(err, sql.ErrNoRows) {
 			t.Errorf("%s was imported (err=%v); want no row", key, err)
@@ -92,7 +108,7 @@ func TestLegacyKeys_IgnoredAndDropped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !settingsutil.GetRemoteAccess() {
+	if !store.GetRemoteAccess() {
 		t.Error("leftover legacy rows broke reading the settings")
 	}
 }
@@ -111,7 +127,7 @@ func TestImport_BringsInEverySettingOnce(t *testing.T) {
 	if err := os.WriteFile(path, []byte(file), 0600); err != nil {
 		t.Fatal(err)
 	}
-	settingsutil.ResetForTesting(path)
+	store, _ := openTestStore(t, path)
 
 	off := false
 	want := &settingsutil.Settings{
@@ -120,14 +136,14 @@ func TestImport_BringsInEverySettingOnce(t *testing.T) {
 		DeviceID: "device-1", AccessRequestsEnabled: &off,
 		ThemeColor: "#aabbcc", AuthSaltSecret: secret,
 	}
-	got, err := settingsutil.Load()
+	got, err := store.Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("imported settings = %+v\nwant %+v", got, want)
 	}
-	if got, err := settingsutil.AuthSaltSecret(); err != nil || hex.EncodeToString(got) != secret {
+	if got, err := store.AuthSaltSecret(); err != nil || hex.EncodeToString(got) != secret {
 		t.Errorf("AuthSaltSecret = %x, %v; want the imported %s", got, err, secret)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -137,64 +153,61 @@ func TestImport_BringsInEverySettingOnce(t *testing.T) {
 		t.Errorf("settings.json.imported = %q, %v; want the original file", kept, err)
 	}
 
-	if err := settingsutil.SetThemeColor("ocean"); err != nil {
+	if err := store.SetThemeColor("ocean"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte(file), 0600); err != nil {
 		t.Fatal(err)
 	}
-	settingsutil.ResetForTesting(path)
-	if got := settingsutil.GetThemeColor(); got != "ocean" {
+	restarted, _ := openTestStore(t, path)
+	if got := restarted.GetThemeColor(); got != "ocean" {
 		t.Errorf("theme color after a second import = %q; want the database's ocean", got)
 	}
 }
 
 // TestSet_OneSettingNeverRevertsAnother checks what the settings table is
-// for (#3083): two instances, which two handles on one database stand in for
-// until the harness in #2971 exists, each change a different setting, and
-// both changes are there for whoever reads next.
+// for (#3083): two instances on one database each change a different setting,
+// and both changes are there for whoever reads next.
 func TestSet_OneSettingNeverRevertsAnother(t *testing.T) {
 	path := settingsFile(t)
-	settingsutil.ResetForTesting(path)
-	first := settingsutil.QueriesForTesting()
-	if err := settingsutil.SetRemoteAccess(true); err != nil {
+	store1, first := openTestStore(t, path)
+	if err := store1.SetRemoteAccess(true); err != nil {
 		t.Fatal(err)
 	}
 
-	settingsutil.ResetForTesting(path)
-	if settingsutil.QueriesForTesting() == first {
+	store2, second := openTestStore(t, path)
+	if second == first {
 		t.Fatal("the second instance has the first one's handle")
 	}
-	if !settingsutil.GetRemoteAccess() {
+	if !store2.GetRemoteAccess() {
 		t.Error("the second instance does not see the first one's change")
 	}
-	if err := settingsutil.SetThemeColor("ocean"); err != nil {
+	if err := store2.SetThemeColor("ocean"); err != nil {
 		t.Fatal(err)
 	}
-	if err := settingsutil.SetDeviceID("device-2"); err != nil {
+	if err := store2.SetDeviceID("device-2"); err != nil {
 		t.Fatal(err)
 	}
 
-	settingsutil.ResetForTesting(path)
-	if !settingsutil.GetRemoteAccess() || settingsutil.GetThemeColor() != "ocean" || settingsutil.GetDeviceID() != "device-2" {
+	store3, _ := openTestStore(t, path)
+	if !store3.GetRemoteAccess() || store3.GetThemeColor() != "ocean" || store3.GetDeviceID() != "device-2" {
 		t.Errorf("remoteAccess=%v themeColor=%q deviceID=%q; want every change kept",
-			settingsutil.GetRemoteAccess(), settingsutil.GetThemeColor(), settingsutil.GetDeviceID())
+			store3.GetRemoteAccess(), store3.GetThemeColor(), store3.GetDeviceID())
 	}
 }
 
 // TestAuthSaltSecret checks the salt secret is made once and survives a
-// restart, which ResetForTesting on the same path stands in for.
+// restart.
 func TestAuthSaltSecret(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	settingsutil.ResetForTesting(path)
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	path := settingsFile(t)
+	store, _ := openTestStore(t, path)
 
-	first, err := settingsutil.AuthSaltSecret()
+	first, err := store.AuthSaltSecret()
 	if err != nil || len(first) != 32 {
 		t.Fatalf("AuthSaltSecret = %d bytes, %v; want 32", len(first), err)
 	}
-	settingsutil.ResetForTesting(path)
-	second, err := settingsutil.AuthSaltSecret()
+	restarted, _ := openTestStore(t, path)
+	second, err := restarted.AuthSaltSecret()
 	if err != nil || !bytes.Equal(first, second) {
 		t.Errorf("AuthSaltSecret after a restart = %x, %v; want %x", second, err, first)
 	}
@@ -204,15 +217,14 @@ func TestAuthSaltSecret(t *testing.T) {
 // install with no secret end up with the same one (#3083): each offers its
 // own and reads back the one the database kept.
 func TestAuthSaltSecret_FirstUsesAgree(t *testing.T) {
-	settingsutil.ResetForTesting(settingsFile(t))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	store, _ := openTestStore(t, settingsFile(t))
 
 	const callers = 16
 	secrets := make([][]byte, callers)
 	errs := make([]error, callers)
 	var wg sync.WaitGroup
 	for i := range callers {
-		wg.Go(func() { secrets[i], errs[i] = settingsutil.AuthSaltSecret() })
+		wg.Go(func() { secrets[i], errs[i] = store.AuthSaltSecret() })
 	}
 	wg.Wait()
 
@@ -231,32 +243,32 @@ func TestAuthSaltSecret_ReplacesWhatIsNotASecret(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"authSaltSecret":"not hex"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	settingsutil.ResetForTesting(path)
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	store, _ := openTestStore(t, path)
 
-	first, err := settingsutil.AuthSaltSecret()
+	first, err := store.AuthSaltSecret()
 	if err != nil || len(first) != 32 {
 		t.Fatalf("AuthSaltSecret = %d bytes, %v; want 32", len(first), err)
 	}
-	if second, err := settingsutil.AuthSaltSecret(); err != nil || !bytes.Equal(first, second) {
+	if second, err := store.AuthSaltSecret(); err != nil || !bytes.Equal(first, second) {
 		t.Errorf("second AuthSaltSecret = %x, %v; want %x", second, err, first)
 	}
 }
 
-// TestUnbound checks the package says so when nothing gave it a database,
-// and that the getters fall back to off rather than panic.
+// TestUnbound checks an unbound or nil Store reports ErrNotBound and its
+// getters fall back to off rather than panicking.
 func TestUnbound(t *testing.T) {
-	settingsutil.ResetForTesting("")
-	if _, err := settingsutil.Load(); !errors.Is(err, settingsutil.ErrNotBound) {
-		t.Errorf("Load unbound: %v; want ErrNotBound", err)
-	}
-	if err := settingsutil.SetRemoteAccess(true); !errors.Is(err, settingsutil.ErrNotBound) {
-		t.Errorf("SetRemoteAccess unbound: %v; want ErrNotBound", err)
-	}
-	if _, err := settingsutil.AuthSaltSecret(); !errors.Is(err, settingsutil.ErrNotBound) {
-		t.Errorf("AuthSaltSecret unbound: %v; want ErrNotBound", err)
-	}
-	if settingsutil.GetRemoteAccess() || settingsutil.GetAccessRequestsEnabled() {
-		t.Error("an unbound getter answered on")
+	for _, store := range []*settingsutil.Store{nil, settingsutil.NewStore(nil)} {
+		if _, err := store.Load(); !errors.Is(err, settingsutil.ErrNotBound) {
+			t.Errorf("Load unbound: %v; want ErrNotBound", err)
+		}
+		if err := store.SetRemoteAccess(true); !errors.Is(err, settingsutil.ErrNotBound) {
+			t.Errorf("SetRemoteAccess unbound: %v; want ErrNotBound", err)
+		}
+		if _, err := store.AuthSaltSecret(); !errors.Is(err, settingsutil.ErrNotBound) {
+			t.Errorf("AuthSaltSecret unbound: %v; want ErrNotBound", err)
+		}
+		if store.GetRemoteAccess() || store.GetAccessRequestsEnabled() {
+			t.Error("an unbound getter answered on")
+		}
 	}
 }

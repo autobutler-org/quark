@@ -8,13 +8,11 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/gin-gonic/gin"
 )
 
 // TestLoginUser_LockoutIs429WithRetryAfter drives POST /auth/login past the
@@ -32,14 +30,13 @@ func TestLoginUser_LockoutIs429WithRetryAfter(t *testing.T) {
 		PairThreshold: 3,
 		BaseLockout:   90 * time.Second,
 	})
-	deps := deputil.NewDependencies().WithDatabase(database).WithLoginGuard(guard)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_auth.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithRouter(v0_auth.NewRouter(v0_auth.Deps{
+			Database:   database,
+			LoginGuard: guard,
+			Settings:   settingsutil.NewStore(database.Queries),
+		})),
+	)
 	login := func(username, password string) (int, string, map[string]any) {
 		w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": username, "authKey": dbtest.AuthKey(password)})
 		return w.Code, w.Header().Get("Retry-After"), decodeBody(t, w)

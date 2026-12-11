@@ -3,9 +3,8 @@ package v0_favorites
 import (
 	"errors"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -24,7 +23,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/favorite [post]
-func toggleFavorite(c *gin.Context) *serverutil.Response {
+func (r *router) toggleFavorite(c *gin.Context) *serverutil.Response {
 	var req favoriteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(errors.New("invalid request body"))
@@ -33,21 +32,20 @@ func toggleFavorite(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("relPath is required"))
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
-	if !access.Check(req.DeviceSerial, req.RelPath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+	if resp := v0.CheckAccess(access, req.DeviceSerial, req.RelPath, accessutil.Read, v0.ErrPhotoNotFound); resp != nil {
+		return resp
 	}
 
 	isFav, err := favoritesutil.ToggleFavorite(
 		c.Request.Context(),
-		deps.Database().Queries,
+		r.deps.Database.Queries,
 		access.Principal().UserID,
 		req.DeviceSerial,
 		req.RelPath,
@@ -56,9 +54,7 @@ func toggleFavorite(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(favoriteResponse{
+	return serverutil.Ok().WithData(favoriteResponse{
 		IsFavorite: isFav,
 	})
 }
-
-var toggleFavoriteRoute = serverutil.ApiRoute("POST", "/photos/favorite", toggleFavorite)

@@ -17,15 +17,61 @@
 // /photos/index/resume, are admin-only.
 package v0_photos
 
-import "github.com/autobutler-org/quark/pkg/util/serverutil"
+import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/indexutil"
+	"github.com/autobutler-org/quark/pkg/util/iosemutil"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
+	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
+	"github.com/autobutler-org/quark/pkg/util/photoutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+)
 
-func NewRouter() serverutil.Router {
-	return &router{}
+// Deps holds the dependencies for the /api/v0/photos router.
+type Deps struct {
+	Database     *db.DatabaseSqlc
+	EventBus     *eventbus.Bus
+	FileIndex    *indexutil.FileIndex
+	IOSemaphore  *iosemutil.Semaphore
+	JobQueue     *jobutil.Queue
+	PhotoEdits   *photoeditutil.Store
+	PhotoPresets *photopresetutil.Store
+	PhotoUnlocks *visibilityutil.UnlockStore
+	Storage      *storageutil.StorageService
+	VFSRegistry  vfs.Registry
+}
+
+// AdminDeps holds the dependencies for the /api/v0/photos admin index router.
+type AdminDeps struct {
+	EventBus   *eventbus.Bus
+	PhotoIndex *photoutil.IndexControl
+}
+
+// NewRouter returns the router for /api/v0/photos.
+func NewRouter(deps Deps) serverutil.Router {
+	if deps.PhotoEdits == nil {
+		deps.PhotoEdits = photoeditutil.NewStore()
+	}
+	if deps.PhotoPresets == nil {
+		deps.PhotoPresets = photopresetutil.NewStore()
+	}
+	if deps.PhotoUnlocks == nil {
+		deps.PhotoUnlocks = visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})
+	}
+	return &router{deps: deps}
 }
 
 // NewAdminRouter returns the photo library index routes. Mount it behind
 // middleware.RequireAdmin: the status names failed files on every device, and
 // a pause holds the pass for everyone.
-func NewAdminRouter() serverutil.Router {
-	return &adminRouter{}
+func NewAdminRouter(deps AdminDeps) serverutil.Router {
+	if deps.PhotoIndex == nil {
+		deps.PhotoIndex = photoutil.NewIndexControl()
+	}
+	return &adminRouter{deps: deps}
 }

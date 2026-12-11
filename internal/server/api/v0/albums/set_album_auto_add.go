@@ -23,7 +23,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id}/auto-add [put]
-func setAlbumAutoAdd(c *gin.Context) *serverutil.Response {
+func (r *router) setAlbumAutoAdd(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return serverutil.BadRequest(errors.New("invalid album id"))
@@ -32,9 +32,5 @@ func setAlbumAutoAdd(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(errors.New("invalid request body"))
 	}
-	return writeAutoAdd(c, id, &req.Rule, req.Paused)
+	return r.writeAutoAdd(c, id, &req.Rule, req.Paused)
 }
-
-var setAlbumAutoAddRoute = serverutil.ApiRoute(
-	"PUT", "/albums/:id/auto-add", setAlbumAutoAdd,
-)

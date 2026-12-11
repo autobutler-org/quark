@@ -1,6 +1,7 @@
 package v0_chat
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -19,8 +20,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/channels/{id}/keys [get]
-func getChannelKeys(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) getChannelKeys(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
@@ -29,12 +33,10 @@ func getChannelKeys(c *gin.Context) *serverutil.Response {
 		return failed
 	}
 	result, err := chatutil.GetChannelKeys(chatutil.GetChannelKeysParams{
-		Ctx: c.Request.Context(), Database: deps.Database(), Principal: principal, ChannelID: id,
+		Ctx: c.Request.Context(), Database: r.deps.Database, Principal: principal, ChannelID: id,
 	})
 	if err != nil {
 		return chatError(err)
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var getChannelKeysRoute = serverutil.ApiRoute("GET", "/chat/channels/:id/keys", getChannelKeys)

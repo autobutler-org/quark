@@ -19,7 +19,6 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
@@ -61,14 +60,13 @@ func newPointerFixture(t *testing.T, files ...string) *pointerFixture {
 	f.owner = user.ID
 	f.principal = &accessutil.Principal{UserID: user.ID, IsAdmin: true}
 
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithVFSRegistry(store.Registry).
-		WithDatabase(f.database)
 	f.engine = testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *f.principal }),
-		testkit.WithRouter(v0_albums.NewRouter()),
+		testkit.WithRouter(v0_albums.NewRouter(v0_albums.Deps{
+			Database:    f.database,
+			Storage:     store.Service,
+			VFSRegistry: store.Registry,
+		})),
 	)
 	return f
 }

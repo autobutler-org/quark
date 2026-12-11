@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -31,12 +32,15 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/channels/{id}/messages [post]
-func postMessage(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) postMessage(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
-	if limited := rateLimited(deps, principal, "messages"); limited != nil {
+	if limited := r.rateLimited(principal, "messages"); limited != nil {
 		return limited
 	}
 	id, failed := channelID(c)
@@ -57,7 +61,7 @@ func postMessage(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(chatutil.ErrInvalidMessage)
 	}
 	result, err := chatutil.PostMessage(chatutil.PostMessageParams{
-		Ctx: c.Request.Context(), Database: deps.Database(), EventBus: deps.EventBus(), Principal: principal,
+		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus, Principal: principal,
 		ChannelID: id, KeyVersion: body.KeyVersion, Ciphertext: body.Ciphertext, ClientMessageID: body.ClientMessageID,
 		Poll: body.Poll, AttachmentIDs: body.AttachmentIDs, RootID: body.RootID, DataDir: storageutil.GetDataDir(),
 	})
@@ -73,5 +77,3 @@ func postMessage(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.NewResponse().WithStatusCode(status).WithData(result.Message)
 }
-
-var postMessageRoute = serverutil.ApiRoute("POST", "/chat/channels/:id/messages", postMessage)

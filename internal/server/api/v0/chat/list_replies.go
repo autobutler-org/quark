@@ -3,6 +3,7 @@ package v0_chat
 import (
 	"strconv"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -24,8 +25,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/messages/{id}/replies [get]
-func listReplies(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) listReplies(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
@@ -36,9 +40,9 @@ func listReplies(c *gin.Context) *serverutil.Response {
 	after, forward := c.GetQuery("after")
 	afterID, _ := strconv.ParseInt(after, 10, 64)
 	before, _ := strconv.ParseInt(c.Query("before"), 10, 64)
-	limit, _ := strconv.ParseInt(c.Query("limit"), 10, 64)
+	limit := v0.ParseLimit(c)
 	result, err := chatutil.ListReplies(chatutil.ListRepliesParams{
-		Ctx: c.Request.Context(), Database: deps.Database(), Principal: principal, MessageID: id,
+		Ctx: c.Request.Context(), Database: r.deps.Database, Principal: principal, MessageID: id,
 		Before: before, After: afterID, Forward: forward, Limit: limit,
 	})
 	if err != nil {
@@ -46,5 +50,3 @@ func listReplies(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var listRepliesRoute = serverutil.ApiRoute("GET", "/chat/messages/:id/replies", listReplies)

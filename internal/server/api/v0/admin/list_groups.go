@@ -1,10 +1,7 @@
 package v0_admin
 
 import (
-	"errors"
-
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/grouputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -22,21 +19,14 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/groups [get]
-func listGroups(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+func (r *router) listGroups(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
-	result, err := grouputil.ListGroups(c.Request.Context(), grouputil.ListGroupsParams{Database: database})
+	result, err := grouputil.ListGroups(c.Request.Context(), grouputil.ListGroupsParams{Database: r.deps.Database})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(result.Groups)
 }
-
-var listGroupsRoute = serverutil.ApiRoute("GET", "/admin/groups", listGroups)

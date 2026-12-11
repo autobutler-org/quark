@@ -3,9 +3,8 @@ package v0_files
 import (
 	"errors"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -32,11 +31,11 @@ import (
 // @Failure 500 {object} uploadFailedResponse "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/upload [post]
-func uploadFiles(c *gin.Context) *serverutil.Response {
-	return uploadFilesNested(c, "")
+func (r *router) uploadFiles(c *gin.Context) *serverutil.Response {
+	return r.uploadFilesNested(c, "")
 }
 
-// uploadFiles godoc
+// uploadFilesNested godoc
 // @Summary Upload files to a nested directory
 // @Description Upload one or more files via multipart/form-data. Needs write access on the directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename. A photo or video's client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file's; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.
 // @Tags files
@@ -56,11 +55,7 @@ func uploadFiles(c *gin.Context) *serverutil.Response {
 // @Failure 500 {object} uploadFailedResponse "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/upload/{rootDir} [post]
-func uploadFilesNested(c *gin.Context, rootDir string) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.Response {
 	serial := c.Query("serial")
 	overwrite := c.Query("overwrite") == "true"
 	keepBoth := c.Query("keepBoth") == "true"
@@ -68,11 +63,11 @@ func uploadFilesNested(c *gin.Context, rootDir string) *serverutil.Response {
 		return serverutil.BadRequest(errBothConflictChoices)
 	}
 	// Checked before a byte of the body is read.
-	access, resp := loadAccess(c, deps)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
-	if resp := gate(access, serial, rootDir, accessutil.Write); resp != nil {
+	if resp := v0.CheckAccess(access, serial, rootDir, accessutil.Write, v0.ErrFileNotFound); resp != nil {
 		return resp
 	}
 	reader, err := c.Request.MultipartReader()
@@ -81,7 +76,7 @@ func uploadFilesNested(c *gin.Context, rootDir string) *serverutil.Response {
 	}
 	// Every device's files are a namespace of their own; a serial with none is
 	// not a device to upload to (#2643).
-	fsys := uploadDestination(deps).FilesVFS(serial)
+	fsys := r.uploadDestination().FilesVFS(serial)
 	if fsys == nil {
 		return serverutil.NotFound(errNoDevice)
 	}
@@ -92,14 +87,14 @@ func uploadFilesNested(c *gin.Context, rootDir string) *serverutil.Response {
 		RootDir:   rootDir,
 		Overwrite: overwrite,
 		KeepBoth:  keepBoth,
-		Sidecar:   uploadutil.Sidecars{Database: deps.Database(), FS: fsys, Serial: serial}.Attach,
+		Sidecar:   uploadutil.Sidecars{Database: r.deps.Database, FS: fsys, Serial: serial}.Attach,
 		// An editor's save snapshots what it replaces (#1173).
-		BeforeOverwrite: beforeSave(c, deps, serial),
+		BeforeOverwrite: r.beforeSave(c, serial),
 	})
 	// Files that landed before a failure are the caller's too, and the
 	// clients have to hear about them however the request ended.
-	grantOwners(c, deps, access, serial, written.Written)
-	publishUpload(deps, serial, rootDir, written.Written)
+	r.grantOwners(c, access, serial, written.Written)
+	r.publishUpload(serial, rootDir, written.Written)
 	if err == nil {
 		return serverutil.Ok().WithData(uploadedPaths(written.Written))
 	}
@@ -117,15 +112,3 @@ func uploadFilesNested(c *gin.Context, rootDir string) *serverutil.Response {
 	}
 	return uploadFailed(failed, written.Written)
 }
-
-var uploadFilesRoute = serverutil.ApiRoute(
-	"POST", "/files/upload", func(c *gin.Context) *serverutil.Response {
-		return uploadFiles(c)
-	},
-)
-
-var uploadFilesNestedRoute = serverutil.ApiRoute(
-	"POST", "/files//upload/*rootDir", func(c *gin.Context) *serverutil.Response {
-		return uploadFilesNested(c, c.Param("rootDir"))
-	},
-)

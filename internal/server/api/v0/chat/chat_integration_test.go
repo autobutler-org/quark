@@ -8,26 +8,48 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_chat "github.com/autobutler-org/quark/internal/server/api/v0/chat"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/gin-gonic/gin"
 )
+
+type swappableHandler struct {
+	mu sync.RWMutex
+	h  http.Handler
+}
+
+func (s *swappableHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	h := s.h
+	s.mu.RUnlock()
+	h.ServeHTTP(w, r)
+}
+
+func (s *swappableHandler) set(h http.Handler) {
+	s.mu.Lock()
+	s.h = h
+	s.mu.Unlock()
+}
 
 // harness is the chat router over a migrated database. Each request acts as
 // the account its ?as= names, as an admin when that account is admin.
 type harness struct {
 	srv      *httptest.Server
+	handler  *swappableHandler
 	users    map[string]int64
 	everyone int64
 	events   <-chan eventbus.Event
-	deps     deputil.Dependencies
+	database *db.DatabaseSqlc
+	bus      *eventbus.Bus
 }
 
 func newHarness(t *testing.T) harness {
@@ -42,16 +64,34 @@ func newHarness(t *testing.T) harness {
 		t.Fatal(err)
 	}
 	bus, events := testkit.NewEventBus(t)
-	deps := deputil.NewDependencies().WithEventBus(bus).WithDatabase(database)
+	h := harness{
+		handler:  &swappableHandler{},
+		users:    users,
+		everyone: everyone,
+		events:   events,
+		database: database,
+		bus:      bus,
+	}
+	h.setRateLimiter(nil)
+	srv := httptest.NewServer(h.handler)
+	t.Cleanup(srv.Close)
+	h.srv = srv
+	return h
+}
+
+func (h harness) setRateLimiter(limiter *ratelimitutil.Limiter) {
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
 			as := c.Query("as")
-			return accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"}
+			return accessutil.Principal{UserID: h.users[as], IsAdmin: as == "admin"}
 		}),
-		testkit.WithRouter(v0_chat.NewRouter()),
+		testkit.WithRouter(v0_chat.NewRouter(v0_chat.Deps{
+			ChatRateLimiter: limiter,
+			Database:        h.database,
+			EventBus:        h.bus,
+		})),
 	)
-	return harness{srv: testkit.NewServer(t, engine), users: users, everyone: everyone, events: events, deps: deps}
+	h.handler.set(engine)
 }
 
 func (h harness) do(t *testing.T, method, path, as, body string) (int, string) {
@@ -109,7 +149,7 @@ func (h harness) channelNames(t *testing.T, as string) []string {
 // at the first empty read.
 func (h harness) drain() []eventbus.Event {
 	const marker = "chat-integration-test-drained"
-	h.deps.EventBus().Publish(eventbus.Event{Kind: eventbus.EventResync, Path: marker})
+	h.bus.Publish(eventbus.Event{Kind: eventbus.EventResync, Path: marker})
 	var events []eventbus.Event
 	for evt := range h.events {
 		if evt.Kind == eventbus.EventResync && evt.Path == marker {

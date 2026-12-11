@@ -10,10 +10,10 @@ import (
 	"net/http"
 	"time"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/protectionutil"
@@ -76,8 +76,8 @@ const builtInStorageName = "Built-in storage"
 // backup drive's run folders hold (from its last scan when it is away), and
 // the backup drives a snapshot is pending or running onto, and derives the
 // protection status.
-func protectionStatus(ctx context.Context, deps deputil.Dependencies) (protectionutil.StatusResult, error) {
-	queries := deps.Database().Queries
+func (r *router) protectionStatus(ctx context.Context) (protectionutil.StatusResult, error) {
+	queries := r.deps.Database.Queries
 	roles, err := queries.GetAllDeviceRoles(ctx)
 	if err != nil {
 		return protectionutil.StatusResult{}, fmt.Errorf("list device roles: %w", err)
@@ -86,7 +86,7 @@ func protectionStatus(ctx context.Context, deps deputil.Dependencies) (protectio
 	if err != nil {
 		return protectionutil.StatusResult{}, fmt.Errorf("list device names: %w", err)
 	}
-	roots, err := deps.StorageService().GetManagedRoots()
+	roots, err := r.deps.Storage.GetManagedRoots()
 	if err != nil {
 		return protectionutil.StatusResult{}, fmt.Errorf("list storage devices: %w", err)
 	}
@@ -135,7 +135,7 @@ func protectionStatus(ctx context.Context, deps deputil.Dependencies) (protectio
 			return protectionutil.StatusResult{}, fmt.Errorf("read active backup: %w", err)
 		}
 		// Status ignores a copy whose source is not a data drive.
-		copies, err := backup.DriveCopies(ctx, queries, deps.VFSRegistry(), role.DeviceSerial)
+		copies, err := backup.DriveCopies(ctx, queries, r.deps.VFSRegistry, role.DeviceSerial)
 		if err != nil {
 			return protectionutil.StatusResult{}, err
 		}
@@ -202,7 +202,7 @@ func deviceSerial(device storageutil.Device) string {
 // caller's login password, as DELETE /vault and PUT /vault/key do (#3615), so
 // a session alone cannot restore. A wrong or empty key is a 403 and a raw
 // password a 426; a nil response means it matched.
-func confirmRestore(c *gin.Context, deps deputil.Dependencies) (restoreSnapshotBody, *serverutil.Response) {
+func (r *adminRouter) confirmRestore(c *gin.Context) (restoreSnapshotBody, *serverutil.Response) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRestoreRequestBytes)
 	var req restoreSnapshotBody
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -214,7 +214,7 @@ func confirmRestore(c *gin.Context, deps deputil.Dependencies) (restoreSnapshotB
 	}
 	username, _ := ctxutil.Get[string](c, "username")
 	_, err := authutil.VerifyPassword(c.Request.Context(), authutil.VerifyPasswordParams{
-		Queries:  deps.Database().Queries,
+		Queries:  r.deps.Database.Queries,
 		Username: username,
 		Password: req.Password,
 	})
@@ -224,7 +224,7 @@ func confirmRestore(c *gin.Context, deps deputil.Dependencies) (restoreSnapshotB
 	case errors.Is(err, authutil.ErrIncorrectPassword):
 		return req, serverutil.NewResponse().WithStatusCode(http.StatusForbidden).WithError(err)
 	case errors.Is(err, authutil.ErrUserNotFound):
-		return req, serverutil.Unauthorized(errors.New("not authenticated"))
+		return req, serverutil.Unauthorized(v0.ErrNotAuthenticated)
 	default:
 		// ErrAppTooOld is a 426 HttpError, whatever status this names.
 		return req, serverutil.InternalServerError(err)

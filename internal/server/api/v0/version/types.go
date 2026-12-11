@@ -46,9 +46,9 @@ type router struct{}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		getInstalledVersionRoute,
-		getSbomRoute,
-		listVersionsRoute,
+		serverutil.ApiRoute("GET", "/version", r.getInstalledVersion),
+		serverutil.ApiRoute("GET", "/sbom", r.getSbom),
+		serverutil.ApiRoute("GET", "/version/available", r.listVersions),
 	}
 }
 
@@ -57,6 +57,6 @@ type adminRouter struct{}
 
 func (r *adminRouter) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		doUpdateRoute,
+		serverutil.ApiRoute("POST", "/version/update", r.doUpdate),
 	}
 }

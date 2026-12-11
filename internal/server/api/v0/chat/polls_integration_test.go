@@ -142,7 +142,7 @@ func TestChatPolls_AnswerCloseTombstone(t *testing.T) {
 	h.expect(t, http.StatusOK, http.MethodDelete, pollPath(poll.ID, ""), "bob", "", nil)
 	h.expect(t, http.StatusNotFound, http.MethodGet, answers, "bob", "", nil)
 	var left int
-	if err := h.deps.Database().Db.QueryRow(`SELECT (SELECT COUNT(*) FROM chat_poll_answers) + (SELECT COUNT(*) FROM chat_polls)`).Scan(&left); err != nil {
+	if err := h.database.Db.QueryRow(`SELECT (SELECT COUNT(*) FROM chat_poll_answers) + (SELECT COUNT(*) FROM chat_polls)`).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
 	if left != 0 {
@@ -274,7 +274,7 @@ func TestChatPolls_AnonymousHidesUserIDs(t *testing.T) {
 	// account to one answer.
 	h.expect(t, http.StatusConflict, http.MethodPut, pollPath(poll.ID, "/answer"), "carol", answerBody('b'), nil)
 	var named, untagged int
-	if err := h.deps.Database().Db.QueryRow(`
+	if err := h.database.Db.QueryRow(`
 		SELECT COUNT(*) FILTER (WHERE user_id IS NOT NULL), COUNT(*) FILTER (WHERE voter_tag IS NULL)
 		FROM chat_poll_answers WHERE message_id = ?`, poll.ID).Scan(&named, &untagged); err != nil {
 		t.Fatal(err)
@@ -444,7 +444,7 @@ func answerFills(answers []chatutil.PollAnswer) string {
 // pollAnswerRowIDs is the stored row ids of a poll's answers.
 func pollAnswerRowIDs(t *testing.T, h harness, messageID int64) []int64 {
 	t.Helper()
-	rows, err := h.deps.Database().Db.Query(`SELECT id FROM chat_poll_answers WHERE message_id = ?`, messageID)
+	rows, err := h.database.Db.Query(`SELECT id FROM chat_poll_answers WHERE message_id = ?`, messageID)
 	if err != nil {
 		t.Fatal(err)
 	}

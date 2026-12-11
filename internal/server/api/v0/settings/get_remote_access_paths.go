@@ -16,8 +16,8 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /settings/remote-access/paths [get]
-func getRemoteAccessPaths(c *gin.Context) *serverutil.Response {
-	report, err := remoteutil.PathReport(remoteutil.PathReportParams{
+func (r *adminRouter) getRemoteAccessPaths(c *gin.Context) *serverutil.Response {
+	report, err := r.deps.Remote.PathReport(remoteutil.PathReportParams{
 		RefreshNetwork: c.Query("refresh") == "true",
 	})
 	if err != nil {
@@ -25,5 +25,3 @@ func getRemoteAccessPaths(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(report)
 }
-
-var getRemoteAccessPathsRoute = serverutil.ApiRoute("GET", "/settings/remote-access/paths", getRemoteAccessPaths)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -26,23 +27,23 @@ import (
 // @Failure 501 {object} serverutil.Response "Not Implemented"
 // @Security BearerAuth
 // @Router /files/modified-time [put]
-func setModifiedTime(c *gin.Context) *serverutil.Response {
+func (r *router) setModifiedTime(c *gin.Context) *serverutil.Response {
 	var req setModifiedTimeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
-	if resp := gate(access, req.Serial, req.FilePath, accessutil.Write); resp != nil {
+	if resp := v0.CheckAccess(access, req.Serial, req.FilePath, accessutil.Write, v0.ErrFileNotFound); resp != nil {
 		return resp
 	}
 
 	result, err := fileutil.SetModifiedTime(fileutil.SetModifiedTimeParams{
 		Ctx:        c.Request.Context(),
-		Registry:   deps.VFSRegistry(),
-		EventBus:   deps.EventBus(),
+		Registry:   r.deps.VFSRegistry,
+		EventBus:   r.deps.EventBus,
 		Serial:     req.Serial,
 		FilePath:   req.FilePath,
 		ModifiedAt: req.ModifiedAt,
@@ -53,12 +54,8 @@ func setModifiedTime(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return fileError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(ModifiedTimeJSON{
+	return serverutil.Ok().WithData(ModifiedTimeJSON{
 		Name:       result.Info.Name,
 		ModifiedAt: result.Info.ModTime,
 	})
 }
-
-var setModifiedTimeRoute = serverutil.ApiRoute(
-	"PUT", "/files/modified-time", setModifiedTime,
-)

@@ -40,7 +40,7 @@ func listSessions(t *testing.T, engine *gin.Engine) listedSessions {
 func TestListUploadSessionsFollowsAnUpload(t *testing.T) {
 	deps, _ := newStorageVFSDeps(t)
 	engine := newEngineForDeps(deps)
-	events, unsubscribe := deps.EventBus().Subscribe("test")
+	events, unsubscribe := deps.EventBus.Subscribe("test")
 	t.Cleanup(unsubscribe)
 
 	if got := listSessions(t, engine); got.Active == nil || got.Finished == nil || len(got.Active)+len(got.Finished) != 0 {

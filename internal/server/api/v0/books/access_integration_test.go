@@ -15,9 +15,6 @@ import (
 	v0_books "github.com/autobutler-org/quark/internal/server/api/v0/books"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -60,20 +57,15 @@ func TestListBooks_Access(t *testing.T) {
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
 		t.Fatal(err)
 	}
-	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(registry).
-		WithDatabase(database)
 	principal := accessutil.System
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_books.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
+		testkit.WithRouter(v0_books.NewRouter(v0_books.Deps{
+			Database:    database,
+			Storage:     svc,
+			VFSRegistry: registry,
+		})),
+	)
 
 	list := func() []string {
 		t.Helper()
@@ -170,20 +162,14 @@ func TestListBooks_AccessOnSecondNamespace(t *testing.T) {
 	grant("", "shared")
 	grant(serial, "library")
 
-	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(registry).
-		WithDatabase(database)
-	principal := accessutil.Principal{UserID: user.ID}
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_books.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipal(accessutil.Principal{UserID: user.ID}),
+		testkit.WithRouter(v0_books.NewRouter(v0_books.Deps{
+			Database:    database,
+			Storage:     svc,
+			VFSRegistry: registry,
+		})),
+	)
 
 	w := doGet(engine, "/api/v0/books")
 	var books []v0_books.BookJSON

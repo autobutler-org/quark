@@ -5,9 +5,9 @@ import (
 	"io/fs"
 	"log/slog"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
@@ -39,25 +39,24 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /storage/devices/snapshot-backup/restore-vault [post]
-func restoreSnapshotVault(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *adminRouter) restoreSnapshotVault(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	// Nothing goes before this: a restore puts a vault under every account.
-	req, failed := confirmRestore(c, deps)
+	req, failed := r.confirmRestore(c)
 	if failed != nil {
 		return failed
 	}
 	username, _ := ctxutil.Get[string](c, "username")
-	adminID, _ := ctxutil.Get[int64](c, "userID")
+	adminID := v0.OptionalCallerID(c)
 
 	result, err := backup.RestoreVault(backup.RestoreVaultParams{
 		Ctx:          c.Request.Context(),
-		LiveDB:       deps.Database().Db,
-		Queries:      deps.Database().Queries,
-		Registry:     deps.VFSRegistry(),
+		LiveDB:       r.deps.Database.Db,
+		Queries:      r.deps.Database.Queries,
+		Registry:     r.deps.VFSRegistry,
 		DeviceSerial: req.DeviceSerial,
 		Run:          req.Run,
 	})
@@ -89,11 +88,7 @@ func restoreSnapshotVault(c *gin.Context) *serverutil.Response {
 	// Every session open on a restored account holds what it had before, if
 	// anything; this is its cue to load the restored vault.
 	for _, userID := range result.RestoredUserIDs {
-		vaultutil.PublishChanged(vaultutil.PublishChangedParams{EventBus: deps.EventBus(), UserID: userID})
+		vaultutil.PublishChanged(vaultutil.PublishChangedParams{EventBus: r.deps.EventBus, UserID: userID})
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var restoreSnapshotVaultRoute = serverutil.ApiRoute(
-	"POST", "/storage/devices/snapshot-backup/restore-vault", restoreSnapshotVault,
-)

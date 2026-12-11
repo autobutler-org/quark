@@ -104,12 +104,12 @@ func TestPhotoPresets_PerAccount(t *testing.T) {
 // SHA-256 for revert, and the job reaches completed at progress 1.
 func TestPhotoPresets_ApplyToSelection(t *testing.T) {
 	h := newPhotoHarness(t)
-	queue := h.deps.JobQueue()
+	queue := h.deps.JobQueue
 	queue.Register(jobutil.RegisterParams{
 		Kind: photopresetutil.ApplyKind,
 		Handler: photopresetutil.NewApplyHandler(photopresetutil.NewApplyHandlerParams{
-			Database: h.database, Storage: h.deps.StorageService(), Registry: h.deps.VFSRegistry(),
-			EventBus: h.deps.EventBus(), Edits: photoeditutil.NewStore(),
+			Database: h.database, Storage: h.deps.Storage, Registry: h.deps.VFSRegistry,
+			EventBus: h.deps.EventBus, Edits: photoeditutil.NewStore(),
 		}),
 	})
 	ctx, cancel := context.WithCancel(context.Background())

@@ -3,8 +3,6 @@ package v0_storage
 import (
 	"errors"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -23,19 +21,14 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /storage/devices/usb/{serial} [delete]
-func disableUsbStorageDevice(c *gin.Context) *serverutil.Response {
+func (r *adminRouter) disableUsbStorageDevice(c *gin.Context) *serverutil.Response {
 	serial := c.Param("serial")
 	if serial == "" {
 		return serverutil.BadRequest(errors.New("`serial` path parameter is required"))
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
 	if _, err := deviceutil.Disable(deviceutil.DisableParams{
-		Storage: deps.StorageService(),
+		Storage: r.deps.Storage,
 		Serial:  serial,
 	}); err != nil {
 		return deviceError(err)
@@ -45,7 +38,3 @@ func disableUsbStorageDevice(c *gin.Context) *serverutil.Response {
 		"message": "USB storage device unmounted successfully",
 	})
 }
-
-var disableUsbStorageDeviceRoute = serverutil.ApiRoute(
-	"DELETE", "/storage/devices/usb/:serial", disableUsbStorageDevice,
-)

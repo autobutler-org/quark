@@ -1,8 +1,6 @@
 package v0_photos
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -23,30 +21,21 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/presets [post]
-func createPhotoPreset(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) createPhotoPreset(c *gin.Context) *serverutil.Response {
 	var req createPhotoPresetRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	files, username, refused := presetOwner(c, deps)
+	files, username, refused := r.presetOwner(c)
 	if refused != nil {
 		return refused
 	}
-	result, err := deps.PhotoPresets().Create(photopresetutil.CreateParams{
+	result, err := r.deps.PhotoPresets.Create(photopresetutil.CreateParams{
 		Ctx: c.Request.Context(), Files: files, Username: username,
 		Name: req.Name, Adjustments: req.Adjustments,
 	})
 	if err != nil {
 		return presetError(err)
 	}
-	return serverutil.Ok().
-		WithStatusCode(201).
-		WithContentType(serverutil.ContentTypeJSON).
-		WithData(result.Preset)
+	return serverutil.Ok().WithStatusCode(201).WithData(result.Preset)
 }
-
-var createPhotoPresetRoute = serverutil.ApiRoute("POST", "/photos/presets", createPhotoPreset)

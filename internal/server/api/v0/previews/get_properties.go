@@ -22,14 +22,14 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /previews/properties [get]
-func getProperties(c *gin.Context) *serverutil.Response {
-	deps, filePath, serial, refusal := readableDocument(c)
+func (r *router) getProperties(c *gin.Context) *serverutil.Response {
+	filePath, serial, refusal := r.readableDocument(c)
 	if refusal != nil {
 		return refusal
 	}
 	result, err := docpropsutil.Read(docpropsutil.ReadParams{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		FilePath: filePath,
 		Serial:   serial,
 	})
@@ -39,7 +39,3 @@ func getProperties(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result.Properties)
 }
-
-var getPropertiesRoute = serverutil.ApiRoute(
-	"GET", "/previews/properties", getProperties,
-)

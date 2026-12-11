@@ -6,10 +6,9 @@ import (
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 
@@ -33,7 +32,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id}/items [post]
-func addPhotoToAlbum(c *gin.Context) *serverutil.Response {
+func (r *router) addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return serverutil.BadRequest(errors.New("invalid album id"))
@@ -48,20 +47,15 @@ func addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("relPath is required"))
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	if !access.Check(req.DeviceSerial, relPath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrPhotoNotFound)
 	}
 
-	album, err := deps.Database().Queries.GetAlbum(context.Background(), db.GetAlbumParams{ID: id, UserID: callerID(c)})
+	album, err := r.deps.Database.Queries.GetAlbum(context.Background(), db.GetAlbumParams{ID: id, UserID: v0.OptionalCallerID(c)})
 	if err != nil {
 		return serverutil.NotFound(errAlbumNotFound)
 	}
@@ -69,7 +63,7 @@ func addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 
-	member, err := inAlbum(deps.Database().Queries, album, req.DeviceSerial, relPath)
+	member, err := inAlbum(r.deps.Database.Queries, album, req.DeviceSerial, relPath)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -78,7 +72,7 @@ func addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 		status = 200
 	}
 
-	item, err := deps.Database().Queries.AddPhotoToAlbum(context.Background(), db.AddPhotoToAlbumParams{
+	item, err := r.deps.Database.Queries.AddPhotoToAlbum(context.Background(), db.AddPhotoToAlbumParams{
 		AlbumID:      id,
 		DeviceSerial: req.DeviceSerial,
 		RelPath:      relPath,
@@ -89,7 +83,7 @@ func addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 	if album.AutoAdd.Valid {
 		if err := collectionutil.Restore(collectionutil.ExclusionParams{
 			Ctx:          c.Request.Context(),
-			Queries:      deps.Database().Queries,
+			Queries:      r.deps.Database.Queries,
 			AlbumID:      album.ID,
 			DeviceSerial: req.DeviceSerial,
 			RelPath:      relPath,
@@ -98,7 +92,7 @@ func addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 		}
 	}
 
-	return serverutil.Ok().WithStatusCode(status).WithContentType(serverutil.ContentTypeJSON).WithData(AlbumItemJSON{
+	return serverutil.Ok().WithStatusCode(status).WithData(AlbumItemJSON{
 		ID:           item.ID,
 		AlbumID:      item.AlbumID,
 		DeviceSerial: item.DeviceSerial,
@@ -107,7 +101,3 @@ func addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 		AutoAdded:    item.AutoAdded,
 	})
 }
-
-var addPhotoToAlbumRoute = serverutil.ApiRoute(
-	"POST", "/albums/:id/items", addPhotoToAlbum,
-)

@@ -1,11 +1,8 @@
 package v0_access
 
 import (
-	"errors"
-
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/gin-gonic/gin"
@@ -26,28 +23,23 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /access [put]
-func setAccess(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+func (r *router) setAccess(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	var body setAccessBody
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return serverutil.BadRequest(accessutil.ErrGrantTarget)
 	}
-	access, err := accessutil.LoadRequest(c, database, deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 
 	result, err := accessutil.SetGrant(accessutil.SetGrantParams{
 		Ctx:          c.Request.Context(),
-		Database:     database,
-		EventBus:     deps.EventBus(),
+		Database:     r.deps.Database,
+		EventBus:     r.deps.EventBus,
 		Access:       access,
 		DeviceSerial: body.DeviceSerial,
 		Path:         body.RelPath,
@@ -60,5 +52,3 @@ func setAccess(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var setAccessRoute = serverutil.ApiRoute("PUT", "/access", setAccess)

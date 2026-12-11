@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/autobutler-org/quark/internal/server"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/memutil"
 	"github.com/autobutler-org/quark/pkg/util/updateutil"
 
@@ -51,7 +50,7 @@ func Cmd() *cobra.Command {
 					limit.Limit>>20, memutil.GoLimitPercent, limit.TotalRAM>>20)
 			}
 			fmt.Println("Starting Quark server...")
-			deps, err := deputil.DefaultDependencies()
+			deps, err := server.DefaultDeps()
 			if err != nil {
 				return fmt.Errorf("failed to initialize dependencies: %w", err)
 			}

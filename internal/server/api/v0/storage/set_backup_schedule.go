@@ -3,9 +3,8 @@ package v0_storage
 import (
 	"fmt"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/backup"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -24,10 +23,9 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /storage/devices/snapshot-backup/schedule [put]
-func setBackupSchedule(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *adminRouter) setBackupSchedule(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	var req setBackupScheduleBody
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -35,11 +33,11 @@ func setBackupSchedule(c *gin.Context) *serverutil.Response {
 	}
 	result, err := backup.SetSchedule(backup.SetScheduleParams{
 		Ctx:           c.Request.Context(),
-		Queries:       deps.Database().Queries,
-		Registry:      deps.VFSRegistry(),
-		Queue:         deps.JobQueue(),
-		Storage:       deps.StorageService(),
-		EventBus:      deps.EventBus(),
+		Queries:       r.deps.Database.Queries,
+		Registry:      r.deps.VFSRegistry,
+		Queue:         r.deps.JobQueue,
+		Storage:       r.deps.Storage,
+		EventBus:      r.deps.EventBus,
 		DeviceSerial:  req.DeviceSerial,
 		Cadence:       req.Cadence,
 		SourceSerials: req.SourceSerials,
@@ -49,7 +47,3 @@ func setBackupSchedule(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var setBackupScheduleRoute = serverutil.ApiRoute(
-	"PUT", "/storage/devices/snapshot-backup/schedule", setBackupSchedule,
-)

@@ -17,7 +17,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -59,13 +58,15 @@ func TestExportAlbums(t *testing.T) {
 	queue.Register(jobutil.RegisterParams{Kind: albumexportutil.Kind, Handler: albumexportutil.NewHandler(albumexportutil.NewHandlerParams{
 		Database: database, Registry: reg,
 	})})
-	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(database).WithJobQueue(queue).WithEventBus(eventbus.New())
-
 	principal := accessutil.Principal{UserID: user.ID, IsAdmin: true}
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
-		testkit.WithRouter(v0_albums.NewRouter()),
+		testkit.WithRouter(v0_albums.NewRouter(v0_albums.Deps{
+			Database:    database,
+			EventBus:    eventbus.New(),
+			JobQueue:    queue,
+			VFSRegistry: reg,
+		})),
 	)
 	serve := func(method, url, body string) *httptest.ResponseRecorder {
 		return testkit.DoJSON(engine, method, url, body)

@@ -3,10 +3,17 @@
 package v0_health
 
 import (
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/healthutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
-func NewRouter(collector *healthutil.Collector) serverutil.Router {
-	return &router{collector: collector}
+// Deps holds the dependencies used by the health router.
+type Deps struct {
+	Collector *healthutil.Collector
+	Database  *db.DatabaseSqlc
+}
+
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
 }

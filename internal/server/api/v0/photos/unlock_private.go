@@ -4,10 +4,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
@@ -28,41 +27,37 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/private/unlock [post]
-func unlockPrivate(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *router) unlockPrivate(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	var req unlockPrivateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("password is required"))
 	}
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
 	username, _ := ctxutil.Get[string](c, "username")
 	sessionID, _ := ctxutil.Get[string](c, "sessionID")
 
 	result, err := visibilityutil.Unlock(visibilityutil.UnlockParams{
 		Ctx:       c.Request.Context(),
-		Queries:   deps.Database().Queries,
-		Store:     deps.PhotoUnlocks(),
+		Queries:   r.deps.Database.Queries,
+		Store:     r.deps.PhotoUnlocks,
 		Username:  username,
-		UserID:    principal.UserID,
+		UserID:    v0.OptionalCallerID(c),
 		SessionID: sessionID,
 		Password:  req.Password,
 	})
 	switch {
 	case err == nil:
-		return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(privateStatus(result.ExpiresAt))
+		return serverutil.Ok().WithData(privateStatus(result.ExpiresAt))
 	case errors.Is(err, visibilityutil.ErrNoSession):
 		return serverutil.BadRequest(err)
 	case errors.Is(err, authutil.ErrIncorrectPassword):
 		return serverutil.Forbidden(err)
 	case errors.Is(err, authutil.ErrUserNotFound):
-		return serverutil.Unauthorized(errors.New("not authenticated"))
+		return serverutil.Unauthorized(v0.ErrNotAuthenticated)
 	default:
 		// ErrAppTooOld is a 426 HttpError, whatever status this names.
 		return serverutil.InternalServerError(err)
 	}
 }
-
-var unlockPrivateRoute = serverutil.ApiRoute("POST", "/photos/private/unlock", unlockPrivate)

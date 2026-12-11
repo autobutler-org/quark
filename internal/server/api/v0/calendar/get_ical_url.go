@@ -18,7 +18,7 @@ import (
 // @Failure 404 {object} serverutil.Response "Not Found: the request carries no session"
 // @Security BearerAuth
 // @Router /calendar/ical/url [get]
-func getICalURL(c *gin.Context) *serverutil.Response {
+func (r *router) getICalURL(c *gin.Context) *serverutil.Response {
 	token, _ := ctxutil.Get[string](c, "sessionToken")
 	if token == "" {
 		return serverutil.NotFound(errors.New("a signed-in session is needed for a subscription link"))
@@ -28,9 +28,5 @@ func getICalURL(c *gin.Context) *serverutil.Response {
 		scheme = "https"
 	}
 	link := url.URL{Scheme: scheme, Host: c.Request.Host, Path: "/api/v0/calendar/ical", RawQuery: url.Values{"token": {token}}.Encode()}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(ICalURLJSON{URL: link.String()})
+	return serverutil.Ok().WithData(ICalURLJSON{URL: link.String()})
 }
-
-var getICalURLRoute = serverutil.ApiRoute(
-	"GET", "/calendar/ical/url", getICalURL,
-)

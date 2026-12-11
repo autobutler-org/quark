@@ -16,7 +16,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -39,11 +38,12 @@ func TestMotionVideo_MetadataAndRangedPlayback(t *testing.T) {
 	motion := append(append([]byte{}, still...), clip...)
 
 	reg, mem := testkit.NewMemRegistry(t)
-	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(dbtest.NewDB(t))
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_photos.NewRouter()),
+		testkit.WithRouter(v0_photos.NewRouter(v0_photos.Deps{
+			Database:    dbtest.NewDB(t),
+			VFSRegistry: reg,
+		})),
 	)
 	for name, data := range map[string][]byte{"MVIMG_1.jpg": motion, "shared.jpg": still, "plain.jpg": still[len(xmp)+6:]} {
 		if err := mem.Write(context.Background(), "/"+name, bytes.NewReader(data), vfs.WriteOptions{ContentType: "image/jpeg"}); err != nil {

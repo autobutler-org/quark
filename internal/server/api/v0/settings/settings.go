@@ -14,15 +14,31 @@
 // /settings/remote-access/paths).
 package v0_settings
 
-import "github.com/autobutler-org/quark/pkg/util/serverutil"
+import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
+	"github.com/autobutler-org/quark/pkg/util/remoteutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
+)
 
-func NewRouter() serverutil.Router {
-	return &router{}
+// Deps holds the dependencies required by the settings routers.
+type Deps struct {
+	Database              *db.DatabaseSqlc
+	EventBus              *eventbus.Bus
+	PairDeviceRateLimiter *ratelimitutil.Limiter
+	Remote                *remoteutil.Manager
+	Settings              *settingsutil.Store
+}
+
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
 }
 
 // NewAdminRouter returns the routes that change appliance-wide settings and
 // turn remote access on and off. Mount it behind middleware.RequireAdmin: they
 // affect every account on the Quark and expose it to the network.
-func NewAdminRouter() serverutil.Router {
-	return &adminRouter{}
+func NewAdminRouter(deps Deps) serverutil.Router {
+	return &adminRouter{deps: deps}
 }

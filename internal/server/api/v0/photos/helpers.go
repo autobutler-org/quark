@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/photoadjustutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
@@ -33,22 +33,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// errNoAccess is what a caller hears about a photo they may not see. It reads
-// the same as a photo that does not exist, because to them it does not.
-var errNoAccess = errors.New("photo not found")
-
-// errReadOnly is what a caller hears when they may see a photo but not change
-// it or write beside it.
-var errReadOnly = errors.New("you do not have permission to change this")
-
 // errBodyTooLarge is the 413 a JSON body over its limit gets.
 var errBodyTooLarge = errors.New("request body is too large")
 
 // checkEditAccess checks that the caller may finish an edit of the photo at
 // relPath in mode, and returns their access and their view of the library,
 // or the response that refuses them. See checkEditOf for the rules.
-func checkEditAccess(c *gin.Context, deps deputil.Dependencies, serial, relPath string, mode editMode, destDir string) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
-	access, view, refused := loadEditAccess(c, deps, mode)
+func (r *router) checkEditAccess(c *gin.Context, serial, relPath string, mode editMode, destDir string) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
+	access, view, refused := r.loadEditAccess(c, mode)
 	if refused != nil {
 		return access, view, refused
 	}
@@ -57,19 +49,11 @@ func checkEditAccess(c *gin.Context, deps deputil.Dependencies, serial, relPath 
 
 // loadEditAccess reads the caller's access and their view of the library
 // once, for checkEditOf to check one photo or many against.
-func loadEditAccess(c *gin.Context, deps deputil.Dependencies, mode editMode) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
+func (r *router) loadEditAccess(c *gin.Context, mode editMode) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
 	if mode != editModeReplace && mode != editModeCopy {
 		return accessutil.Access{}, visibilityutil.View{}, serverutil.BadRequest(fmt.Errorf("mode must be %s or %s", editModeReplace, editModeCopy))
 	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return accessutil.Access{}, visibilityutil.View{}, serverutil.InternalServerError(err)
-	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return accessutil.Access{}, visibilityutil.View{}, serverutil.InternalServerError(err)
-	}
-	return access, view, nil
+	return v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 }
 
 // checkEditOf answers the response that refuses an edit of the photo at
@@ -86,10 +70,10 @@ func checkEditOf(access accessutil.Access, view visibilityutil.View, serial, rel
 	}
 	check := access.Check(serial, relPath, required)
 	if !check.Readable || !view.Servable(serial, relPath) {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrPhotoNotFound)
 	}
 	if !check.Allowed || !access.Check(serial, writes, accessutil.Write).Allowed {
-		return serverutil.Forbidden(errReadOnly)
+		return serverutil.Forbidden(v0.ErrReadOnly)
 	}
 	return nil
 }
@@ -97,17 +81,17 @@ func checkEditOf(access accessutil.Access, view visibilityutil.View, serial, rel
 // recordCopy makes the caller the owner of a copy saved from the photo at
 // from, and gives it the caller's marks on that photo. The copy landed under
 // a name nothing had, so its owner row never lands on an existing file.
-func recordCopy(c *gin.Context, deps deputil.Dependencies, access accessutil.Access, view visibilityutil.View, serial, from, to string) {
-	accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, serial, to)
-	carryMarks(c, deps, view, serial, from, serial, to)
+func (r *router) recordCopy(c *gin.Context, access accessutil.Access, view visibilityutil.View, serial, from, to string) {
+	accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, to)
+	r.carryMarks(c, view, serial, from, serial, to)
 }
 
 // acquireDecode takes an IO semaphore Decode slot for rendering an edit, a
 // collage or an animation, each of which decodes whole photos, so a burst of previews queues rather than holding
 // many decoded photos at once. It answers 503 when no slot frees up in time;
 // otherwise the caller calls release when done.
-func acquireDecode(c *gin.Context, deps deputil.Dependencies) (release func(), busy *serverutil.Response) {
-	sem := deps.IOSemaphore().For(iosemutil.Decode)
+func (r *router) acquireDecode(c *gin.Context) (release func(), busy *serverutil.Response) {
+	sem := r.deps.IOSemaphore.For(iosemutil.Decode)
 	if sem == nil {
 		return func() {}, nil
 	}
@@ -150,12 +134,12 @@ func photoEditError(err error) *serverutil.Response {
 // presetOwner is the signed-in caller's username and the internal drive their
 // home is on, or the response that refuses the request. Presets belong to an
 // account, so a request without one has none.
-func presetOwner(c *gin.Context, deps deputil.Dependencies) (vfs.VFS, string, *serverutil.Response) {
+func (r *router) presetOwner(c *gin.Context) (vfs.VFS, string, *serverutil.Response) {
 	username, ok := ctxutil.Get[string](c, "username")
 	if !ok || username == "" {
 		return nil, "", serverutil.Forbidden(errors.New("presets belong to an account"))
 	}
-	files, err := authutil.InternalFiles(deps.VFSRegistry())
+	files, err := authutil.InternalFiles(r.deps.VFSRegistry)
 	if err != nil {
 		return nil, "", serverutil.InternalServerError(err)
 	}
@@ -186,13 +170,13 @@ func presetError(err error) *serverutil.Response {
 // answers 404, as for a photo they cannot read, when the photo is their own
 // private one and their private collection is locked. Another account's marks
 // never come into it, so an admin who did not mark a photo is served it.
-func servableView(c *gin.Context, deps deputil.Dependencies, serial, relPath string) (visibilityutil.View, *serverutil.Response) {
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return view, serverutil.InternalServerError(err)
+func (r *router) servableView(c *gin.Context, serial, relPath string) (visibilityutil.View, *serverutil.Response) {
+	view, resp := v0.LoadView(c, r.deps.Database, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return view, resp
 	}
 	if !view.Servable(serial, relPath) {
-		return view, serverutil.NotFound(errNoAccess)
+		return view, serverutil.NotFound(v0.ErrPhotoNotFound)
 	}
 	return view, nil
 }
@@ -201,12 +185,11 @@ func servableView(c *gin.Context, deps deputil.Dependencies, serial, relPath str
 // it was made from, so a copy of a private photo is private too. Source and
 // destination serials may differ when exporting to another drive. A failure is
 // logged: the copy is made, and the caller can still mark it.
-func carryMarks(c *gin.Context, deps deputil.Dependencies, view visibilityutil.View, fromSerial, from, toSerial, to string) {
-	if deps.Database() == nil {
+func (r *router) carryMarks(c *gin.Context, view visibilityutil.View, fromSerial, from, toSerial, to string) {
+	if r.deps.Database == nil {
 		return
 	}
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
-	userID := principal.UserID
+	userID := v0.OptionalCallerID(c)
 	for state, marked := range map[string]bool{
 		visibilityutil.StateArchived: view.Archived(fromSerial, from),
 		visibilityutil.StatePrivate:  view.Private(fromSerial, from),
@@ -215,7 +198,7 @@ func carryMarks(c *gin.Context, deps deputil.Dependencies, view visibilityutil.V
 			continue
 		}
 		if _, err := visibilityutil.MarkPhotos(visibilityutil.MarkPhotosParams{
-			Ctx: c.Request.Context(), Queries: deps.Database().Queries, UserID: userID, View: view,
+			Ctx: c.Request.Context(), Queries: r.deps.Database.Queries, UserID: userID, View: view,
 			State: state, Marked: true, Photos: []visibilityutil.Photo{{Serial: toSerial, RelPath: to}},
 		}); err != nil {
 			slog.Error("photos: could not carry a mark to a copy", "state", state, "path", to, "err", err)
@@ -236,11 +219,11 @@ func privateStatus(until time.Time) privateStatusResponse {
 // callerPhotoFolders is the signed-in caller's choice of folders that feed
 // Photos (#4172). With no database or no account, nothing is filtered.
 func callerPhotoFolders(c *gin.Context, queries db.Querier) (*photoutil.FolderFilter, error) {
-	principal, ok := ctxutil.Get[accessutil.Principal](c, "principal")
-	if queries == nil || !ok || principal.UserID == 0 {
+	userID := v0.OptionalCallerID(c)
+	if queries == nil || userID == 0 {
 		return nil, nil
 	}
-	result, err := usersettingsutil.Load(c.Request.Context(), usersettingsutil.LoadParams{Queries: queries, UserID: principal.UserID})
+	result, err := usersettingsutil.Load(c.Request.Context(), usersettingsutil.LoadParams{Queries: queries, UserID: userID})
 	if err != nil {
 		return nil, err
 	}
@@ -253,30 +236,30 @@ func callerPhotoFolders(c *gin.Context, queries db.Querier) (*photoutil.FolderFi
 // caller may not see, including their own private photo while the private
 // collection is locked, is 404, the same as one that does not exist. The
 // returned view is what carryMontageMarks applies to the saved file.
-func checkMontageAccess(c *gin.Context, deps deputil.Dependencies, sources []photoutil.MontageSource, destDir string) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
+func (r *router) checkMontageAccess(c *gin.Context, sources []photoutil.MontageSource, destDir string) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
 	var view visibilityutil.View
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return access, view, serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return access, view, resp
 	}
 	if len(sources) == 0 {
 		return access, view, serverutil.BadRequest(errors.New("no photos"))
 	}
-	view, err = visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return access, view, serverutil.InternalServerError(err)
+	view, resp = v0.LoadView(c, r.deps.Database, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return access, view, resp
 	}
 	for _, src := range sources {
 		if !access.Check(src.Serial, src.RelPath, accessutil.Read).Readable ||
 			!view.Servable(src.Serial, src.RelPath) {
-			return access, view, serverutil.NotFound(errNoAccess)
+			return access, view, serverutil.NotFound(v0.ErrPhotoNotFound)
 		}
 	}
 	if destDir == "" {
 		destDir = path.Dir(accessutil.Canonical(sources[0].RelPath))
 	}
 	if !access.Check(sources[0].Serial, destDir, accessutil.Write).Allowed {
-		return access, view, serverutil.Forbidden(errReadOnly)
+		return access, view, serverutil.Forbidden(v0.ErrReadOnly)
 	}
 	return access, view, nil
 }
@@ -285,10 +268,9 @@ func checkMontageAccess(c *gin.Context, deps deputil.Dependencies, sources []pho
 // its sources, so a private or archived photo does not come out unmarked.
 // Sources may sit on another device from the result. A failure is logged:
 // the file is saved, and the caller can still mark it.
-func carryMontageMarks(c *gin.Context, deps deputil.Dependencies, view visibilityutil.View, sources []photoutil.MontageSource, toSerial, toPath string) {
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
-	userID := principal.UserID
-	if userID == 0 || deps.Database() == nil {
+func (r *router) carryMontageMarks(c *gin.Context, view visibilityutil.View, sources []photoutil.MontageSource, toSerial, toPath string) {
+	userID := v0.OptionalCallerID(c)
+	if userID == 0 || r.deps.Database == nil {
 		return
 	}
 	archived, private := false, false
@@ -304,7 +286,7 @@ func carryMontageMarks(c *gin.Context, deps deputil.Dependencies, view visibilit
 			continue
 		}
 		if _, err := visibilityutil.MarkPhotos(visibilityutil.MarkPhotosParams{
-			Ctx: c.Request.Context(), Queries: deps.Database().Queries, UserID: userID, View: view,
+			Ctx: c.Request.Context(), Queries: r.deps.Database.Queries, UserID: userID, View: view,
 			State: state, Marked: true, Photos: []visibilityutil.Photo{{Serial: toSerial, RelPath: toPath}},
 		}); err != nil {
 			slog.Error("photos: could not carry a mark to a montage", "state", state, "path", toPath, "err", err)
@@ -336,7 +318,7 @@ func montageOk(serial, relPath string, skipped []photoutil.MontageSource) *serve
 	for i, s := range skipped {
 		resp.Skipped[i] = montagePhoto{Serial: s.Serial, RelPath: s.RelPath}
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(resp)
+	return serverutil.Ok().WithData(resp)
 }
 
 // parseHexColor reads "#rrggbb" as an opaque color; empty is white.
@@ -368,7 +350,7 @@ func photoExportError(err error) *serverutil.Response {
 	case errors.Is(err, photoexportutil.ErrDestinationForbidden):
 		return serverutil.Forbidden(err)
 	case errors.Is(err, photoexportutil.ErrPhotoNotFound):
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrPhotoNotFound)
 	case errors.Is(err, photoexportutil.ErrFolderNotFound):
 		return serverutil.NotFound(photoexportutil.ErrFolderNotFound)
 	case errors.Is(err, photoexportutil.ErrNoFreeName):
@@ -387,37 +369,37 @@ func photoExportError(err error) *serverutil.Response {
 // serial, sort, order, q, includeVideos and stacks query parameters. It
 // leaves Offset and Limit to the listing. The response it returns instead
 // refuses an unknown collection.
-func libraryParams(c *gin.Context, deps deputil.Dependencies) (photoutil.ListPhotosParams, *serverutil.Response) {
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return photoutil.ListPhotosParams{}, serverutil.InternalServerError(err)
+func (r *router) libraryParams(c *gin.Context) (photoutil.ListPhotosParams, *serverutil.Response) {
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return photoutil.ListPhotosParams{}, resp
 	}
 	collection, err := visibilityutil.ParseCollection(c.Query("collection"))
 	if err != nil {
 		return photoutil.ListPhotosParams{}, serverutil.BadRequest(err)
 	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return photoutil.ListPhotosParams{}, serverutil.InternalServerError(err)
+	view, resp := v0.LoadView(c, r.deps.Database, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return photoutil.ListPhotosParams{}, resp
 	}
 	// Capture dates are read from the database, and recorded there as the
 	// listing reads them; without one, the taken sort falls back to the date
 	// added.
 	var queries db.Querier
-	if database := deps.Database(); database != nil {
-		queries = database.Queries
+	if r.deps.Database != nil {
+		queries = r.deps.Database.Queries
 	}
 	folders, err := callerPhotoFolders(c, queries)
 	if err != nil {
 		return photoutil.ListPhotosParams{}, serverutil.InternalServerError(err)
 	}
-	keep, resp := libraryFilter(c, deps, access)
+	keep, resp := r.libraryFilter(c, access)
 	if resp != nil {
 		return photoutil.ListPhotosParams{}, resp
 	}
 	return photoutil.ListPhotosParams{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		Serial:   c.Query("serial"),
 		Access:   access,
 		Sort:     photoutil.ParseSort(c.Query("sort")),
@@ -427,7 +409,7 @@ func libraryParams(c *gin.Context, deps deputil.Dependencies) (photoutil.ListPho
 		IncludeVideos: c.Query("includeVideos") == "true",
 		Stacks:        c.Query("stacks") == "true",
 		Queries:       queries,
-		Index:         deps.FileIndex(),
+		Index:         r.deps.FileIndex,
 		Visibility:    view,
 		Collection:    collection,
 		Folders:       folders,
@@ -439,14 +421,14 @@ func libraryParams(c *gin.Context, deps deputil.Dependencies) (photoutil.ListPho
 // Keep a listing narrows itself by, or nil when neither was given. The
 // listing applies it after its access check, so it never widens what the
 // caller sees. A tag id that is not the caller's is a 404.
-func libraryFilter(c *gin.Context, deps deputil.Dependencies, access accessutil.Access) (func(photoutil.PhotoSummary) bool, *serverutil.Response) {
+func (r *router) libraryFilter(c *gin.Context, access accessutil.Access) (func(photoutil.PhotoSummary) bool, *serverutil.Response) {
 	ids, err := phototagutil.ParseTagIDs(c.QueryArray("tag"))
 	if err != nil {
 		return nil, serverutil.NotFound(err)
 	}
 	filter, err := phototagutil.Filter(phototagutil.FilterParams{
 		Ctx:      c.Request.Context(),
-		Database: deps.Database(),
+		Database: r.deps.Database,
 		UserID:   access.Principal().UserID,
 		TagIDs:   ids,
 		Favorite: c.Query("favorite") == "true",

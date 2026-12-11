@@ -23,19 +23,13 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /ssh/keys [delete]
-func removeSSHKey(c *gin.Context) *serverutil.Response {
-	system, errResp := sshSystem(c)
-	if errResp != nil {
-		return errResp
-	}
+func (r *router) removeSSHKey(c *gin.Context) *serverutil.Response {
 	fingerprint := c.Query("fingerprint")
 	if fingerprint == "" {
 		return serverutil.BadRequest(errors.New("fingerprint is required"))
 	}
-	if _, err := sshutil.RemoveKey(sshutil.RemoveKeyParams{System: system, Fingerprint: fingerprint}); err != nil {
+	if _, err := sshutil.RemoveKey(sshutil.RemoveKeyParams{System: r.deps.SSHSystem, Fingerprint: fingerprint}); err != nil {
 		return sshErrorResponse(err)
 	}
 	return serverutil.Ok()
 }
-
-var removeSSHKeyRoute = serverutil.ApiRoute("DELETE", "/ssh/keys", removeSSHKey)

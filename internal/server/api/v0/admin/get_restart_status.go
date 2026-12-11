@@ -18,7 +18,7 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/restart [get]
-func getRestartStatus(_ *gin.Context) *serverutil.Response {
+func (r *router) getRestartStatus(_ *gin.Context) *serverutil.Response {
 	result, err := restartutil.GetStatus(restartutil.GetStatusParams{})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -28,5 +28,3 @@ func getRestartStatus(_ *gin.Context) *serverutil.Response {
 		Reason:    string(result.Reason),
 	})
 }
-
-var getRestartStatusRoute = serverutil.ApiRoute("GET", "/admin/restart", getRestartStatus)

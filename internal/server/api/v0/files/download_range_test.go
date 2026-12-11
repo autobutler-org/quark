@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -31,10 +31,11 @@ func newVFSTestEngine(t *testing.T) (*gin.Engine, string) {
 	}
 
 	store := testkit.NewTempStorage(t)
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithEventBus(eventbus.New()).
-		WithVFSRegistry(reg)
+	deps := v0_files.Deps{
+		EventBus:    eventbus.New(),
+		Storage:     store.Service,
+		VFSRegistry: reg,
+	}
 	return newEngineForDeps(deps), dir
 }
 

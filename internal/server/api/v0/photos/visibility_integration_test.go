@@ -23,11 +23,11 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -91,22 +91,44 @@ func newVisibilityHarness(t *testing.T) (*visibilityHarness, visibilityCaller, v
 	queue.Register(jobutil.RegisterParams{Kind: photoexportutil.Kind, Handler: photoexportutil.NewHandler(photoexportutil.NewHandlerParams{
 		Database: database, Storage: svc, Registry: registry,
 	})})
-	deps := deputil.NewDependencies().WithStorageService(svc).WithVFSRegistry(registry).WithDatabase(database).WithJobQueue(queue)
+	photoUnlocks := visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})
+	deps := v0_photos.Deps{
+		Database:     database,
+		JobQueue:     queue,
+		PhotoUnlocks: photoUnlocks,
+		Storage:      svc,
+		VFSRegistry:  registry,
+	}
 	h := &visibilityHarness{current: &bob}
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
 		c = ctxutil.With(c, "principal", h.current.principal)
 		c = ctxutil.With(c, "username", h.current.username)
 		c = ctxutil.With(c, "sessionID", h.current.sessionID)
 		c.Next()
 	})
 	group := engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_photos.NewRouter())
-	serverutil.RegisterRouterWithGroup(group, v0_files.NewRouter())
-	serverutil.RegisterRouterWithGroup(group, v0_albums.NewRouter())
-	serverutil.RegisterRouterWithGroup(group, v0_thumbnails.NewRouter())
+	serverutil.RegisterRouterWithGroup(group, v0_photos.NewRouter(deps))
+	serverutil.RegisterRouterWithGroup(group, v0_files.NewRouter(v0_files.Deps{
+		Database:     database,
+		PhotoUnlocks: photoUnlocks,
+		Storage:      svc,
+		VFSRegistry:  registry,
+	}))
+	serverutil.RegisterRouterWithGroup(group, v0_albums.NewRouter(v0_albums.Deps{
+		Database:     database,
+		JobQueue:     queue,
+		PhotoUnlocks: photoUnlocks,
+		Storage:      svc,
+		VFSRegistry:  registry,
+	}))
+	serverutil.RegisterRouterWithGroup(group, v0_thumbnails.NewRouter(v0_thumbnails.Deps{
+		Database:     database,
+		PhotoUnlocks: photoUnlocks,
+		Storage:      svc,
+		VFSRegistry:  registry,
+	}))
 
 	h.photoHarness = photoHarness{engine: engine, filesDir: filesDir, database: database, deps: deps, userID: bob.principal.UserID}
 	for _, rel := range []string{"shared/a.jpg", "shared/b.jpg", "shared/c.jpg"} {
@@ -439,7 +461,7 @@ func TestVisibility_PhotoExport(t *testing.T) {
 	if err := usbFS.MkdirAll(context.Background(), "out"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.deps.VFSRegistry().Register(vfs.Namespace{ID: vfs.FilesNamespace(usbSerial)}, usbFS); err != nil {
+	if err := h.deps.VFSRegistry.Register(vfs.Namespace{ID: vfs.FilesNamespace(usbSerial)}, usbFS); err != nil {
 		t.Fatal(err)
 	}
 	h.as(&admin)

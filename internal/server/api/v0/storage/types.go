@@ -5,35 +5,39 @@ import (
 )
 
 // router holds the read-only routes that describe the Quark's storage.
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listDeviceStatusesRoute,
-		getProtectionStatusRoute,
-		getSnapshotBackupStatusRoute,
+		serverutil.ApiRoute("GET", "/storage/devices/status", r.listDeviceStatuses),
+		serverutil.ApiRoute("GET", "/storage/protection", r.getProtectionStatus),
+		serverutil.ApiRoute("GET", "/storage/devices/snapshot-backup/status/:jobId", r.getSnapshotBackupStatus),
 	}
 }
 
 // adminRouter holds the routes that mount, re-role, rename or back up drives.
-type adminRouter struct{}
+type adminRouter struct {
+	deps Deps
+}
 
 func (r *adminRouter) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		disableUsbStorageDeviceRoute,
-		enableUsbStorageDeviceRoute,
-		renameDeviceRoute,
-		setDeviceRoleRoute,
-		startSnapshotBackupRoute,
-		verifySnapshotBackupRoute,
-		restoreSnapshotVaultRoute,
-		restoreSnapshotChatRoute,
-		restoreSnapshotLibraryRoute,
-		restoreSnapshotFilesRoute,
-		listBackupRunsRoute,
-		deleteBackupRunRoute,
-		getBackupScheduleRoute,
-		setBackupScheduleRoute,
+		serverutil.ApiRoute("DELETE", "/storage/devices/usb/:serial", r.disableUsbStorageDevice),
+		serverutil.ApiRoute("POST", "/storage/devices/usb/:serial", r.enableUsbStorageDevice),
+		serverutil.ApiRoute("PATCH", "/storage/devices/rename", r.renameDevice),
+		serverutil.ApiRoute("PUT", "/storage/devices/role", r.setDeviceRole, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup", r.startSnapshotBackup),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup/verify", r.verifySnapshotBackup),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup/restore-vault", r.restoreSnapshotVault, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup/restore-chat", r.restoreSnapshotChat, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup/restore-library", r.restoreSnapshotLibrary, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup/restore-files", r.restoreSnapshotFiles),
+		serverutil.ApiRoute("GET", "/storage/devices/snapshot-backup/runs", r.listBackupRuns),
+		serverutil.ApiRoute("DELETE", "/storage/devices/snapshot-backup/runs", r.deleteBackupRun),
+		serverutil.ApiRoute("GET", "/storage/devices/snapshot-backup/schedule", r.getBackupSchedule),
+		serverutil.ApiRoute("PUT", "/storage/devices/snapshot-backup/schedule", r.setBackupSchedule),
 	}
 }
 

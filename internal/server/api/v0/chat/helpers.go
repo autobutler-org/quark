@@ -13,40 +13,14 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
 
-// requestContext is what every chat handler reads first: the dependencies,
-// who the request acts as, and the channel id in the URL when there is one.
-func requestContext(c *gin.Context) (deputil.Dependencies, accessutil.Principal, *serverutil.Response) {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return deps, accessutil.Principal{}, serverutil.InternalServerError(nil)
-	}
-	if deps.Database() == nil {
-		return deps, accessutil.Principal{}, serverutil.InternalServerError(errors.New("database unavailable"))
-	}
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
-	return deps, principal, nil
-}
-
-// callerContext is requestContext for a route that acts on the caller's own
-// account, which needs one.
-func callerContext(c *gin.Context) (deputil.Dependencies, accessutil.Principal, *serverutil.Response) {
-	deps, principal, failed := requestContext(c)
-	if failed == nil && principal.UserID == 0 {
-		failed = serverutil.Unauthorized(errors.New("not authenticated"))
-	}
-	return deps, principal, failed
-}
-
 // rateLimited is a 429 once the caller has spent its budget for route on
 // the chat limiter, and nil otherwise (#2485). Each route has its own bucket.
-func rateLimited(deps deputil.Dependencies, principal accessutil.Principal, route string) *serverutil.Response {
-	if deps.ChatRateLimiter().Allow(strconv.FormatInt(principal.UserID, 10) + " " + route) {
+func (r *router) rateLimited(principal accessutil.Principal, route string) *serverutil.Response {
+	if r.deps.ChatRateLimiter.Allow(strconv.FormatInt(principal.UserID, 10) + " " + route) {
 		return nil
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(errTooManyRequests)

@@ -19,17 +19,15 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_jobs "github.com/autobutler-org/quark/internal/server/api/v0/jobs"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoadjustutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -79,20 +77,15 @@ func newAccessHarness(t *testing.T) accessHarness {
 			return errors.New("export failed")
 		},
 	}})
-	deps := deputil.NewDependencies().
-		WithDatabase(database).
-		WithStorageService(storageutil.NewStorageService(internalDevice{})).
-		WithJobQueue(queue)
 	principal := &accessutil.Principal{}
-
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_jobs.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
+		testkit.WithRouter(v0_jobs.NewRouter(v0_jobs.Deps{
+			Database: database,
+			Storage:  storageutil.NewStorageService(internalDevice{}),
+			JobQueue: queue,
+		})),
+	)
 
 	h := accessHarness{engine: engine, database: database, queue: queue, principal: principal}
 	h.bob = h.createUser(t, "bob")
@@ -353,17 +346,14 @@ func TestPhotoApplyPresetJobRedactsPathsAndRefusesRetry(t *testing.T) {
 			EventBus: bus, Edits: photoeditutil.NewStore(),
 		}),
 	})
-	deps := deputil.NewDependencies().
-		WithDatabase(h.database).
-		WithStorageService(storage).
-		WithJobQueue(queue)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *h.principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_jobs.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *h.principal }),
+		testkit.WithRouter(v0_jobs.NewRouter(v0_jobs.Deps{
+			Database: h.database,
+			Storage:  storage,
+			JobQueue: queue,
+		})),
+	)
 	h.engine = engine
 	h.queue = queue
 

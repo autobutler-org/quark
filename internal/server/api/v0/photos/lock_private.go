@@ -2,7 +2,6 @@ package v0_photos
 
 import (
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -16,14 +15,8 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/private/lock [post]
-func lockPrivate(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) lockPrivate(c *gin.Context) *serverutil.Response {
 	sessionID, _ := ctxutil.Get[string](c, "sessionID")
-	deps.PhotoUnlocks().Lock(sessionID)
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(privateStatusResponse{})
+	r.deps.PhotoUnlocks.Lock(sessionID)
+	return serverutil.Ok().WithData(privateStatusResponse{})
 }
-
-var lockPrivateRoute = serverutil.ApiRoute("POST", "/photos/private/lock", lockPrivate)

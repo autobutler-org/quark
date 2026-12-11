@@ -3,8 +3,8 @@ package v0_auth
 import (
 	"fmt"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -21,15 +21,14 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /auth/sessions/{id} [delete]
-func revokeSession(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok {
-		return serverutil.InternalServerError(nil)
+func (r *router) revokeSession(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
-	userID, ok := ctxutil.Get[int64](c, "userID")
-	if !ok {
-		return serverutil.Unauthorized(fmt.Errorf("not authenticated"))
+	userID, failed := v0.CallerID(c)
+	if failed != nil {
+		return failed
 	}
 
 	sessionID := c.Param("id")
@@ -37,7 +36,7 @@ func revokeSession(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(fmt.Errorf("session id is required"))
 	}
 
-	deleted, err := authutil.RevokeSession(c.Request.Context(), (*deps).Database().Queries, userID, sessionID)
+	deleted, err := authutil.RevokeSession(c.Request.Context(), r.deps.Database.Queries, userID, sessionID)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -46,5 +45,3 @@ func revokeSession(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(gin.H{"revoked": true})
 }
-
-var revokeSessionRoute = serverutil.ApiRoute("DELETE", "/auth/sessions/:id", revokeSession)

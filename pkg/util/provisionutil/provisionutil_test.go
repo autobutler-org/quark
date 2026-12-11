@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 )
 
@@ -87,8 +87,8 @@ func TestDefaultDeviceID_StableSha256(t *testing.T) {
 // the household credential the service returns, and that the next one (after Disable, then Enable) presents it instead of
 // creating a new household (#2358).
 func TestEnroll_StoresAndReusesHousehold(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	settingsutil.ResetForTesting(path)
+	database := dbtest.NewDB(t)
+	settings := settingsutil.NewStore(database.Queries)
 	var seen []provisionRequest
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req provisionRequest
@@ -105,20 +105,20 @@ func TestEnroll_StoresAndReusesHousehold(t *testing.T) {
 	defer ts.Close()
 	t.Setenv("QUARK_PROVISIONING_URL", ts.URL+"/provision")
 
-	first, err := Enroll()
+	first, err := Enroll(settings)
 	if err != nil || first.AuthKey != "hskey-auth-b" {
 		t.Fatalf("first Enroll() = %+v, %v; want hskey-auth-b", first, err)
 	}
 	if seen[0].Household != "" || seen[0].HouseholdToken != "" || seen[0].DeviceID != DeviceID() {
 		t.Errorf("first request = %+v; want a cold enrollment with this Quark's device ID", seen[0])
 	}
-	if h, tok := settingsutil.GetHousehold(); h != "household-abc" || tok != "token-abc" {
+	if h, tok := settings.GetHousehold(); h != "household-abc" || tok != "token-abc" {
 		t.Errorf("stored credential = %q, %q; want the service's", h, tok)
 	}
 
-	// A restart reads the credential from the database.
-	settingsutil.ResetForTesting(path)
-	if _, err := Enroll(); err != nil {
+	// A new Store on the same database reads the persisted credential.
+	restarted := settingsutil.NewStore(database.Queries)
+	if _, err := Enroll(restarted); err != nil {
 		t.Fatalf("second Enroll() = %v", err)
 	}
 	if seen[1].Household != "household-abc" || seen[1].HouseholdToken != "token-abc" {

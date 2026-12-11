@@ -1,9 +1,8 @@
 package v0_photos
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -17,15 +16,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/private [get]
-func getPrivateStatus(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
+func (r *router) getPrivateStatus(c *gin.Context) *serverutil.Response {
 	sessionID, _ := ctxutil.Get[string](c, "sessionID")
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).
-		WithData(privateStatus(deps.PhotoUnlocks().ExpiresAt(sessionID, principal.UserID)))
+	return serverutil.Ok().WithData(privateStatus(r.deps.PhotoUnlocks.ExpiresAt(sessionID, v0.OptionalCallerID(c))))
 }
-
-var getPrivateStatusRoute = serverutil.ApiRoute("GET", "/photos/private", getPrivateStatus)

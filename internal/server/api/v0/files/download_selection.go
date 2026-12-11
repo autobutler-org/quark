@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/zipselectionutil"
@@ -31,7 +32,7 @@ import (
 // @Header 503 {integer} Retry-After "seconds to wait before retrying"
 // @Security BearerAuth
 // @Router /files/download-selection [post]
-func downloadSelection(c *gin.Context) *serverutil.Response {
+func (r *router) downloadSelection(c *gin.Context) *serverutil.Response {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSelectionBody)
 	var paths []zipselectionutil.Path
 	if err := json.Unmarshal([]byte(c.PostForm("paths")), &paths); err != nil {
@@ -45,21 +46,17 @@ func downloadSelection(c *gin.Context) *serverutil.Response {
 	if viaToken, _ := ctxutil.Get[bool](c, "downloadToken"); viaToken && zipselectionutil.SelectionKey(paths) != c.Query("filePath") {
 		return serverutil.Unauthorized(errors.New("the download token is for another selection"))
 	}
-	deps, access, resp := loadCaller(c)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {
 		return resp
 	}
-	view, resp := loadView(c, deps)
-	if resp != nil {
-		return resp
-	}
-	strip, resp := resolveStrip(c, deps, access, true)
+	strip, resp := r.resolveStrip(c, access, true)
 	if resp != nil {
 		return resp
 	}
 
 	const name = "selection.zip"
-	release, ok := acquireZipSlot(c, deps, name)
+	release, ok := r.acquireZipSlot(c, name)
 	if !ok {
 		return nil
 	}
@@ -70,7 +67,7 @@ func downloadSelection(c *gin.Context) *serverutil.Response {
 	c.Header("Cache-Control", "no-store")
 	if _, err := zipselectionutil.ZipSelection(zipselectionutil.ZipSelectionParams{
 		Ctx:        c.Request.Context(),
-		Registry:   deps.VFSRegistry(),
+		Registry:   r.deps.VFSRegistry,
 		Access:     access,
 		Visibility: view,
 		Paths:      paths,
@@ -81,7 +78,3 @@ func downloadSelection(c *gin.Context) *serverutil.Response {
 	}
 	return nil
 }
-
-var downloadSelectionRoute = serverutil.ApiRoute(
-	"POST", "/files/download-selection", downloadSelection,
-)
