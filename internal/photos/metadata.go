@@ -136,6 +136,20 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 
 	softErrors := stat.softErrors
 
+	// A capture date a Takeout import pinned (#4446) is the one shown: it is
+	// the date the person corrected, and the file's own EXIF is left as is.
+	if pinned, pinErr := params.Queries.GetPinnedPhotoTakenAt(params.Ctx, db.GetPinnedPhotoTakenAtParams{
+		DeviceSerial: params.Serial, RelPath: accessutil.Canonical(params.RelPath),
+	}); pinErr == nil && pinned.Valid {
+		if stat.exif == nil {
+			stat.exif = &ExifSummary{}
+		}
+		taken := pinned.Time.UTC().Format(time.RFC3339)
+		stat.exif.DateTaken = &taken
+	} else if pinErr != nil && !errors.Is(pinErr, sql.ErrNoRows) {
+		softErrors = append(softErrors, fmt.Errorf("read the pinned capture date of %q: %w", params.RelPath, pinErr))
+	}
+
 	isFavorite, favErr := params.Queries.IsFavorite(
 		params.Ctx,
 		db.IsFavoriteParams{UserID: params.UserID, DeviceSerial: params.Serial, RelPath: params.RelPath},

@@ -113,6 +113,41 @@ func TestStorePhotoHashes_RecordsTakenAt(t *testing.T) {
 	}
 }
 
+// TestPinnedTakenAtOutlastsExifRereads: a capture date pinned from a Google
+// Takeout sidecar (#4446) stays through a thumbnail's EXIF read and the
+// backfill's, while the position they read is still stored.
+func TestPinnedTakenAtOutlastsExifRereads(t *testing.T) {
+	database := dbtest.NewDB(t)
+	ctx := context.Background()
+	pinned := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	if err := database.Queries.PinPhotoTakenAt(ctx, db.PinPhotoTakenAtParams{
+		DeviceSerial: "dev", RelPath: "trip.jpg", TakenAt: sql.NullTime{Time: pinned, Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := photospkg.StorePhotoHashes(photospkg.StorePhotoHashesParams{
+		Ctx: ctx, Queries: database.Queries, Serial: "dev", RelPath: "trip.jpg", DHash: "0000000000000001",
+		Source: bytes.NewReader(exifJPEG(t, 1, "2019:07:04 12:30:00")),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := takenAtRows(t, database.Queries)["trip.jpg"]; !got.Equal(pinned) {
+		t.Errorf("after a thumbnail read the EXIF, trip.jpg = %v, want the pinned %v", got, pinned)
+	}
+	if err := database.Queries.SetPhotoTakenAt(ctx, db.SetPhotoTakenAtParams{
+		DeviceSerial: "dev", RelPath: "trip.jpg", TakenAt: sql.NullTime{Time: time.Now(), Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := takenAtRows(t, database.Queries)["trip.jpg"]; !got.Equal(pinned) {
+		t.Errorf("after the backfill read the EXIF, trip.jpg = %v, want the pinned %v", got, pinned)
+	}
+	got, err := database.Queries.GetPinnedPhotoTakenAt(ctx, db.GetPinnedPhotoTakenAtParams{DeviceSerial: "dev", RelPath: "trip.jpg"})
+	if err != nil || !got.Time.Equal(pinned) {
+		t.Errorf("GetPinnedPhotoTakenAt = %v, %v; want %v", got, err, pinned)
+	}
+}
+
 // TestBackfillHashes_DatesHashedPhotosWithoutRehashing: every row a device
 // stored before #2592 is complete but undated. The backfill reads its EXIF
 // alone, leaves its hashes as they were, and reads nothing on a second run.

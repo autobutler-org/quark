@@ -33,6 +33,7 @@ import (
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/settings"
 	"github.com/autobutler-org/quark/internal/system"
+	"github.com/autobutler-org/quark/internal/takeout"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
@@ -173,6 +174,16 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			Registry:    deps.VFSRegistry,
 			EventBus:    deps.EventBus,
 			IOSemaphore: deps.IOSemaphore.For(iosemutil.Decode),
+		}),
+	})
+	jobs.Register(jobutil.RegisterParams{
+		Kind: takeout.Kind,
+		Handler: takeout.NewHandler(takeout.NewHandlerParams{
+			Database:    deps.Database,
+			Storage:     deps.StorageService,
+			Registry:    deps.VFSRegistry,
+			EventBus:    deps.EventBus,
+			IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
