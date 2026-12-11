@@ -105,6 +105,8 @@ linters:
             - "!**/internal/photos/decode.go"
             - "!**/internal/photos/duplicates_backup.go"
             - "!**/internal/photos/locations.go"
+            # The offline map tile pack is downloaded into the data directory, never the user's files (#4278).
+            - "!**/internal/photos/map_packs.go"
             - "!**/internal/photos/thumbnails.go"
             - "!**/internal/settings/provision.go"
             - "!**/internal/settings/remote.go"

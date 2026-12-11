@@ -39,19 +39,22 @@ const (
 // Deps is the concrete bundle of services wired into the HTTP server and its
 // narrow per-router constructors.
 type Deps struct {
-	AccessCache           *accessutil.Cache
-	AuthRateLimiter       *ratelimitutil.Limiter
-	Background            sync.WaitGroup
-	ChatRateLimiter       *ratelimitutil.Limiter
-	Database              *db.DatabaseSqlc
-	DownloadTokens        *downloadutil.TokenStore
-	EventBus              *eventbus.Bus
-	FileIndex             *indexutil.FileIndex
-	FileVersions          *versions.Store
-	HostnameSystem        system.HostnameSystem
-	IOSemaphore           *iosemutil.Semaphore
-	JobQueue              *jobutil.Queue
-	LoginGuard            *ratelimitutil.LoginGuard
+	AccessCache     *accessutil.Cache
+	AuthRateLimiter *ratelimitutil.Limiter
+	Background      sync.WaitGroup
+	ChatRateLimiter *ratelimitutil.Limiter
+	Database        *db.DatabaseSqlc
+	DownloadTokens  *downloadutil.TokenStore
+	EventBus        *eventbus.Bus
+	FileIndex       *indexutil.FileIndex
+	FileVersions    *versions.Store
+	HostnameSystem  system.HostnameSystem
+	IOSemaphore     *iosemutil.Semaphore
+	JobQueue        *jobutil.Queue
+	LoginGuard      *ratelimitutil.LoginGuard
+	// MapPacks is where the offline map tile pack is downloaded from and
+	// installed to (#4278).
+	MapPacks              *photos.MapPackSource
 	PairDeviceRateLimiter *ratelimitutil.Limiter
 	PhotoEdits            *photos.EditStore
 	PhotoIndex            *photos.IndexControl
@@ -87,6 +90,7 @@ func NewDeps() *Deps {
 		RepairSystem:          admin.DefaultSystem(),
 		HostnameSystem:        system.DefaultHostnameSystem(),
 		PhotoIndex:            photos.NewIndexControl(),
+		MapPacks:              photos.NewMapPackSource(),
 		Remote:                settings.NewManager(nil),
 	}
 }

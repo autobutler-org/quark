@@ -27,11 +27,13 @@ import (
 
 // Deps holds the dependencies for the /api/v0/photos router.
 type Deps struct {
-	Database     *db.DatabaseSqlc
-	EventBus     *eventbus.Bus
-	FileIndex    *indexutil.FileIndex
-	IOSemaphore  *iosemutil.Semaphore
-	JobQueue     *jobutil.Queue
+	Database    *db.DatabaseSqlc
+	EventBus    *eventbus.Bus
+	FileIndex   *indexutil.FileIndex
+	IOSemaphore *iosemutil.Semaphore
+	JobQueue    *jobutil.Queue
+	// MapPacks is where the offline map tile pack lives; nil is the real one.
+	MapPacks     *MapPackSource
 	PhotoEdits   *EditStore
 	PhotoPresets *PresetStore
 	PhotoUnlocks *visibilityutil.UnlockStore
@@ -41,7 +43,11 @@ type Deps struct {
 
 // AdminDeps holds the dependencies for the /api/v0/photos admin index router.
 type AdminDeps struct {
-	EventBus   *eventbus.Bus
+	EventBus *eventbus.Bus
+	JobQueue *jobutil.Queue
+	// MapPacks is where the offline map tile pack is downloaded from and
+	// installed to; nil is the real one.
+	MapPacks   *MapPackSource
 	PhotoIndex *IndexControl
 }
 
@@ -53,18 +59,25 @@ func NewRouter(deps Deps) serverutil.Router {
 	if deps.PhotoPresets == nil {
 		deps.PhotoPresets = NewPresetStore()
 	}
+	if deps.MapPacks == nil {
+		deps.MapPacks = NewMapPackSource()
+	}
 	if deps.PhotoUnlocks == nil {
 		deps.PhotoUnlocks = visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})
 	}
 	return &router{deps: deps}
 }
 
-// NewAdminRouter returns the photo library index routes. Mount it behind
-// middleware.RequireAdmin: the status names failed files on every device, and
-// a pause holds the pass for everyone.
+// NewAdminRouter returns the photo library index routes and the offline map
+// tile pack's. Mount it behind middleware.RequireAdmin: the status names failed
+// files on every device, a pause holds the pass for everyone, and a map pack
+// is downloaded into the device's data directory for everyone.
 func NewAdminRouter(deps AdminDeps) serverutil.Router {
 	if deps.PhotoIndex == nil {
 		deps.PhotoIndex = NewIndexControl()
+	}
+	if deps.MapPacks == nil {
+		deps.MapPacks = NewMapPackSource()
 	}
 	return &adminRouter{deps: deps}
 }
@@ -356,6 +369,38 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: LocationsResult{},
 		Errors:   []int{500},
 	},
+	"GET /photos/map-pack": {
+		Summary:     "Get the installed offline map tile pack",
+		Description: "Reports which offline map tile pack the Quark holds, the tiles GET /photos/map-tiles serves, so the Locations view can say when there is none and point an admin at Settings (#4278). installed is null when there is no pack; a tile tree put there by hand has an empty id and name. Reads the disk only, never the network. map_pack_changed events say when to fetch it again.",
+		Tags:        []string{"photos"},
+		Response:    MapPackStatus{},
+		Errors:      []int{500},
+	},
+	"GET /photos/map-packs": {
+		Summary:     "List the offline map tile packs an admin can install",
+		Description: "Admin only. Fetches the map pack catalog, one pack per region with its size and version, and reports the installed pack beside it, so the app can offer an install, an update when the catalog's version differs, or a removal (#4278). The pack is chosen by region, never by where photos were taken. 503 when the catalog cannot be reached.",
+		Tags:        []string{"photos"},
+		Response:    listMapPacksResponse{},
+		Errors:      []int{403, 500, 503},
+	},
+	"POST /photos/map-pack": {
+		Summary:         "Install or update the offline map tile pack",
+		Description:     "Admin only. Queues a job that downloads one region's pack from the catalog into the data directory and swaps it in for the installed one once its size and checksum match the catalog, so a failed or canceled download leaves the old pack in place (#4278). Installing the catalog's current version over an older one is the update. Its progress and outcome are on GET /jobs (kind map-pack-install), and map_pack_changed is published when it lands. 404 for a pack the catalog does not list, 503 when the catalog cannot be reached.",
+		Tags:            []string{"photos"},
+		Request:         installMapPackRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The pack to install",
+		Response:        installMapPackResponse{},
+		ResponseStatus:  202,
+		Errors:          []int{400, 403, 404, 500, 503},
+	},
+	"DELETE /photos/map-pack": {
+		Summary:     "Remove the offline map tile pack",
+		Description: "Admin only. Deletes the installed map tile pack to free its space; the Locations view then draws its markers over a blank background (#4278). Removing when there is none changes nothing. Publishes map_pack_changed and answers with the status, whose installed is then null.",
+		Tags:        []string{"photos"},
+		Response:    MapPackStatus{},
+		Errors:      []int{403, 500},
+	},
 	"GET /photos/map-tiles/{z}/{x}/{y}": {
 		Summary:     "Get a map tile",
 		Description: "Serves one 256-pixel PNG tile of the Quark's own offline map tile pack, a z/x/y.png tree in the data directory, which the Locations view draws its map from by default so no third party learns which area is being looked at. A tile the pack does not hold, or a z/x/y that names no tile, is 404. The request names only the tile, never a photo or a photo's position.",
@@ -546,6 +591,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/photos/storage", r.getStorageUsage, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/locations", r.listLocations, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/map-tiles/:z/:x/:y", r.getMapTile, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/map-pack", r.getMapPack, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/collage", r.createCollage, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/animation", r.createAnimation, serverutil.WithQueryToken()),
 	}, routeOps)
@@ -561,6 +607,9 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/photos/index-status", r.getIndexStatus, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/index/pause", r.pauseIndex, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/index/resume", r.resumeIndex, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/map-packs", r.listMapPacks, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/map-pack", r.installMapPack, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("DELETE", "/photos/map-pack", r.removeMapPack, serverutil.WithQueryToken()),
 	}, routeOps)
 }
 

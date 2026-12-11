@@ -333,7 +333,7 @@ func (r *router) listLocations(c *gin.Context) *serverutil.Response {
 
 func (r *router) getMapTile(c *gin.Context) *serverutil.Response {
 	tile, err := OpenMapTile(OpenMapTileParams{
-		Z: c.Param("z"), X: c.Param("x"), Y: c.Param("y"),
+		Dir: r.deps.MapPacks.Dir(), Z: c.Param("z"), X: c.Param("x"), Y: c.Param("y"),
 	})
 	if errors.Is(err, ErrNoMapTile) {
 		return serverutil.NotFound(err)

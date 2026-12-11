@@ -165,6 +165,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			FileIndex:    deps.FileIndex,
 			IOSemaphore:  deps.IOSemaphore,
 			JobQueue:     deps.JobQueue,
+			MapPacks:     deps.MapPacks,
 			PhotoEdits:   deps.PhotoEdits,
 			PhotoPresets: deps.PhotoPresets,
 			PhotoUnlocks: deps.PhotoUnlocks,
@@ -254,6 +255,8 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}),
 		photos.NewAdminRouter(photos.AdminDeps{
 			EventBus:   deps.EventBus,
+			JobQueue:   deps.JobQueue,
+			MapPacks:   deps.MapPacks,
 			PhotoIndex: deps.PhotoIndex,
 		}),
 		settings.NewAdminRouter(settingsDeps),
