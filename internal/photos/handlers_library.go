@@ -1,0 +1,621 @@
+package photos
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/gin-gonic/gin"
+	"log/slog"
+	"net/http"
+	"path"
+	"path/filepath"
+	"strconv"
+	"time"
+)
+
+// PaginatedPhotosResponse wraps a page of photos with pagination metadata.
+type PaginatedPhotosResponse struct {
+	Photos []PhotoListing `json:"photos"`
+	Total  int            `json:"total"`
+	Offset int            `json:"offset"`
+	Limit  int            `json:"limit"`
+	// PendingDates counts the photos whose capture date has still not been
+	// read, under sort=taken only. They sort by their date added until a later
+	// listing reads them, so a client lists again while it is above zero
+	// (#3356).
+	PendingDates int `json:"pendingDates,omitempty"`
+	// FolderFilter is set when the caller's photo folders setting leaves
+	// some folders out of the listing (#4172), so a client can say why a
+	// photo in Files is not here.
+	FolderFilter bool `json:"folderFilter,omitempty"`
+}
+
+// PhotoListing is one photo or video of a listing page: its summary and its
+// saved rotation in quarter turns. With the mtime, the rotation is the
+// thumbnail version a client puts in the thumbnail URL's v, so the URL
+// changes when the photo is rotated (#4217).
+type PhotoListing struct {
+	PhotoSummary
+	RotationQuarters int64 `json:"rotationQuarters,omitempty"`
+}
+
+func (r *router) listPhotos(c *gin.Context) *serverutil.Response {
+	params, resp := r.libraryParams(c)
+	if resp != nil {
+		return resp
+	}
+	params.AddedSince = ParseAddedWithinDays(c.Query("addedWithinDays"), time.Now())
+	params.Offset, params.Limit = ParsePagination(c.Query("offset"), c.Query("limit"))
+	result, err := ListPhotos(params)
+	if errors.Is(err, visibilityutil.ErrLocked) {
+		return serverutil.Forbidden(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+
+	photos := make([]PhotoListing, len(result.Photos))
+	for i, photo := range result.Photos {
+		photos[i].PhotoSummary = photo
+		if params.Queries == nil {
+			continue
+		}
+		rotation, err := Rotation(RotationParams{
+			Ctx:     c.Request.Context(),
+			Queries: params.Queries,
+			Serial:  photo.Serial,
+			RelPath: photo.RelPath,
+		})
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+		photos[i].RotationQuarters = rotation
+	}
+
+	return serverutil.Ok().WithData(PaginatedPhotosResponse{
+		Photos:       photos,
+		Total:        result.Total,
+		Offset:       result.Offset,
+		Limit:        result.Limit,
+		PendingDates: result.PendingDates,
+		FolderFilter: params.Folders.Active(),
+	})
+}
+
+// PhotoTimelineResponse is the library's months, in the order GET /photos
+// pages it, with how many photos each holds.
+type PhotoTimelineResponse struct {
+	Months []TimelineMonth `json:"months"`
+	Total  int             `json:"total"`
+	// PendingDates counts the photos whose capture date has still not been
+	// read, under sort=taken only. They count under their date added until
+	// a later request reads them, as they sort in GET /photos.
+	PendingDates int `json:"pendingDates,omitempty"`
+}
+
+func (r *router) getPhotoTimeline(c *gin.Context) *serverutil.Response {
+	// ParseSort reads anything it does not know as added, which would count
+	// a name sort's library by date.
+	if raw := c.Query("sort"); raw != "" && raw != SortAdded && raw != SortTaken {
+		return serverutil.BadRequest(ErrTimelineNeedsDateSort)
+	}
+	offset := 0
+	if raw := c.Query("utcOffset"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			return serverutil.BadRequest(fmt.Errorf("%w: %q", ErrInvalidUTCOffset, raw))
+		}
+		offset = parsed
+	}
+
+	library, resp := r.libraryParams(c)
+	if resp != nil {
+		return resp
+	}
+	result, err := PhotoTimeline(PhotoTimelineParams{Library: library, UTCOffsetMinutes: offset})
+	switch {
+	case errors.Is(err, visibilityutil.ErrLocked):
+		return serverutil.Forbidden(err)
+	case errors.Is(err, ErrTimelineNeedsDateSort), errors.Is(err, ErrInvalidUTCOffset):
+		return serverutil.BadRequest(err)
+	case err != nil:
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(PhotoTimelineResponse(result))
+}
+
+// PhotoMetadataJSON is the full metadata response for a single photo.
+type PhotoMetadataJSON struct {
+	FileName           string       `json:"fileName"`
+	FileSize           int64        `json:"fileSize"`
+	MTime              int64        `json:"mtime"`
+	Width              int          `json:"width"`
+	Height             int          `json:"height"`
+	RotationQuarters   int64        `json:"rotationQuarters"`
+	IsFavorite         bool         `json:"isFavorite"`
+	Exif               *ExifSummary `json:"exif,omitempty"`
+	Albums             []AlbumRef   `json:"albums"`
+	LivePhotoVideoPath string       `json:"livePhotoVideoPath,omitempty"`
+	// OriginalPath is set once an edit has been saved over the photo: the
+	// path, on the same device, of the file it held before. It downloads
+	// through GET /files/download, and POST /photos/edit/revert puts it back.
+	OriginalPath string `json:"originalPath,omitempty"`
+	// MotionVideo is the video embedded in the photo's own file, played from
+	// GET /photos/motion-video. Absent for a photo with none.
+	MotionVideo *MotionVideoInfo `json:"motionVideo,omitempty"`
+	// HDR is true for a photo carrying a gain map (Ultra HDR, Apple's HDR
+	// gain map, ISO 21496-1), which an HDR screen shows brighter highlights
+	// with. The original from GET /files/download keeps it.
+	HDR bool `json:"hdr,omitempty"`
+	// Archived and Private are the caller's own marks on the photo (#3499).
+	// Another account's marks are never reported.
+	Archived bool `json:"archived"`
+	Private  bool `json:"private"`
+	// Projection marks a panorama or a 360 photo, read from its Photo Sphere
+	// XMP tags or, without them, its shape. Absent for a flat photo.
+	Projection *ProjectionInfo `json:"projection,omitempty"`
+}
+
+func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
+	relPath := c.Query("relPath")
+	if relPath == "" {
+		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
+	}
+	serial := c.Query("serial")
+
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if !access.Check(serial, relPath, accessutil.Read).Readable {
+		return serverutil.NotFound(apiutil.ErrPhotoNotFound)
+	}
+	view, resp := r.servableView(c, serial, relPath)
+	if resp != nil {
+		return resp
+	}
+
+	var queries db.Querier
+	if r.deps.Database != nil {
+		queries = r.deps.Database.Queries
+	}
+	result, err := Metadata(MetadataParams{
+		Ctx:      c.Request.Context(),
+		Queries:  queries,
+		UserID:   access.Principal().UserID,
+		Registry: r.deps.VFSRegistry,
+		Serial:   serial,
+		RelPath:  relPath,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, storageutil.ErrPathNotFound):
+			return serverutil.NotFound(fmt.Errorf("photo not found: %s", relPath))
+		case errors.Is(err, ErrInvalidRelPath):
+			return serverutil.BadRequest(fmt.Errorf("invalid relPath"))
+		default:
+			return serverutil.InternalServerError(err)
+		}
+	}
+	for _, softErr := range result.SoftErrors {
+		_ = c.Error(softErr)
+	}
+
+	return serverutil.Ok().WithData(PhotoMetadataJSON{
+		FileName:           filepath.Base(relPath),
+		FileSize:           result.FileSize,
+		MTime:              result.MTime,
+		Width:              result.Width,
+		Height:             result.Height,
+		RotationQuarters:   result.RotationQuarters,
+		IsFavorite:         result.IsFavorite,
+		Archived:           view.Archived(serial, relPath),
+		Private:            view.Private(serial, relPath),
+		Exif:               result.Exif,
+		Albums:             result.Albums,
+		LivePhotoVideoPath: result.LivePhotoVideoPath,
+		OriginalPath:       result.OriginalPath,
+		MotionVideo:        result.MotionVideo,
+		HDR:                result.HDR,
+		Projection:         result.Projection,
+	})
+}
+
+func (r *router) getMotionVideo(c *gin.Context) *serverutil.Response {
+	relPath := c.Query("relPath")
+	if relPath == "" {
+		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
+	}
+	serial := c.Query("serial")
+
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if !access.Check(serial, relPath, accessutil.Read).Readable {
+		return serverutil.NotFound(apiutil.ErrPhotoNotFound)
+	}
+	if _, resp := r.servableView(c, serial, relPath); resp != nil {
+		return resp
+	}
+
+	result, err := OpenMotionVideo(OpenMotionVideoParams{
+		Ctx:      c.Request.Context(),
+		Registry: r.deps.VFSRegistry,
+		Serial:   serial,
+		RelPath:  relPath,
+	})
+	switch {
+	case errors.Is(err, storageutil.ErrPathNotFound):
+		return serverutil.NotFound(fmt.Errorf("photo not found: %s", relPath))
+	case errors.Is(err, ErrNoMotionVideo), errors.Is(err, ErrMotionVideoMissing):
+		return serverutil.NotFound(fmt.Errorf("%s: %w", relPath, err))
+	case errors.Is(err, ErrInvalidRelPath):
+		return serverutil.BadRequest(fmt.Errorf("invalid relPath"))
+	case err != nil:
+		return serverutil.InternalServerError(err)
+	}
+	defer result.Video.Close()
+
+	// The URL names the photo, and an edited photo keeps its URL, so the
+	// response is revalidated rather than reused (see downloadFile).
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Content-Type", "video/mp4")
+	// The video seeks inside the photo, so http.ServeContent honors Range
+	// requests, which a player needs to seek.
+	http.ServeContent(c.Writer, c.Request, result.Name, result.ModTime, result.Video)
+	return nil
+}
+
+func (r *router) getStorageUsage(c *gin.Context) *serverutil.Response {
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	var queries db.Querier
+	if r.deps.Database != nil {
+		queries = r.deps.Database.Queries
+	}
+
+	result, err := StorageUsage(StorageUsageParams{
+		Ctx:      c.Request.Context(),
+		Registry: r.deps.VFSRegistry,
+		Access:   access,
+		Queries:  queries,
+		Index:    r.deps.FileIndex,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(storageUsageResponse(result))
+}
+
+func (r *router) listLocations(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	// The map is a view of the everyday library: the caller's archived and
+	// private photos (#3499) and the folders they keep out of Photos (#4172)
+	// stay off it, as they stay out of GET /photos.
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	folders, err := callerPhotoFolders(c, r.deps.Database.Queries)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	result, err := Locations(LocationsParams{List: ListPhotosParams{
+		Ctx:        c.Request.Context(),
+		Registry:   r.deps.VFSRegistry,
+		Serial:     c.Query("serial"),
+		Access:     access,
+		Queries:    r.deps.Database.Queries,
+		Index:      r.deps.FileIndex,
+		Visibility: view,
+		Collection: visibilityutil.CollectionLibrary,
+		Folders:    folders,
+	}})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result)
+}
+
+func (r *router) getMapTile(c *gin.Context) *serverutil.Response {
+	tile, err := OpenMapTile(OpenMapTileParams{
+		Z: c.Param("z"), X: c.Param("x"), Y: c.Param("y"),
+	})
+	if errors.Is(err, ErrNoMapTile) {
+		return serverutil.NotFound(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	defer func() {
+		if err := tile.Reader.Close(); err != nil {
+			slog.Warn("photos: closing a map tile failed", "err", err)
+		}
+	}()
+	c.Header("Cache-Control", "private, max-age=86400")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.DataFromReader(http.StatusOK, tile.Size, "image/png", tile.Reader, nil)
+	return nil
+}
+
+func (r *router) listDuplicates(c *gin.Context) *serverutil.Response {
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	result, err := ListDuplicates(ListDuplicatesParams{
+		Ctx:        c.Request.Context(),
+		Queries:    r.deps.Database.Queries,
+		Threshold:  ParseDuplicateThreshold(c.Query("threshold")),
+		Access:     access,
+		Visibility: view,
+		Exists:     ExistsIn(c.Request.Context(), r.deps.VFSRegistry),
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+
+	return serverutil.Ok().WithData(gin.H{"groups": result})
+}
+
+func (r *router) mergeDuplicate(c *gin.Context) *serverutil.Response {
+	var req mergeDuplicateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
+	}
+
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if !access.Check(req.Keep.DeviceSerial, req.Keep.RelPath, accessutil.Read).Readable {
+		return serverutil.NotFound(apiutil.ErrPhotoNotFound)
+	}
+	if resp := apiutil.CheckAccess(access, req.Delete.DeviceSerial, req.Delete.RelPath, accessutil.Write, apiutil.ErrPhotoNotFound); resp != nil {
+		return resp
+	}
+
+	err := MergeDuplicate(MergeDuplicateParams{
+		Ctx:          c.Request.Context(),
+		Registry:     r.deps.VFSRegistry,
+		EventBus:     r.deps.EventBus,
+		Database:     r.deps.Database,
+		KeepSerial:   req.Keep.DeviceSerial,
+		KeepPath:     req.Keep.RelPath,
+		DeleteSerial: req.Delete.DeviceSerial,
+		DeletePath:   req.Delete.RelPath,
+		TrashedBy:    access.Principal().UserID,
+		ReadableBy: accessutil.AccountReads(accessutil.AccountReadsParams{
+			Ctx:      c.Request.Context(),
+			Database: r.deps.Database,
+			Storage:  r.deps.Storage,
+		}),
+	})
+	var invalid *MergeInvalidRequestError
+	var notFound *MergeNotFoundError
+	switch {
+	case err == nil:
+		return serverutil.Ok()
+	case errors.As(err, &invalid):
+		return serverutil.BadRequest(err)
+	case errors.As(err, &notFound):
+		return serverutil.NotFound(err)
+	default:
+		return serverutil.InternalServerError(err)
+	}
+}
+
+func (r *router) copyPhoto(c *gin.Context) *serverutil.Response {
+	var req copyPhotoRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
+	}
+
+	// The copy lands beside the original, so it needs read on the photo and
+	// write on its folder. Both writers pick a name nothing had, so the copy is
+	// always new and its owner row never lands on an existing file (#1904).
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if !access.Check(req.Serial, req.RelPath, accessutil.Read).Readable {
+		return serverutil.NotFound(apiutil.ErrPhotoNotFound)
+	}
+	if !access.Check(req.Serial, path.Dir(accessutil.Canonical(req.RelPath)), accessutil.Write).Allowed {
+		return serverutil.Forbidden(apiutil.ErrReadOnly)
+	}
+	view, resp := r.servableView(c, req.Serial, req.RelPath)
+	if resp != nil {
+		return resp
+	}
+
+	result, err := CopyPhoto(CopyPhotoParams{
+		Ctx:      c.Request.Context(),
+		Registry: r.deps.VFSRegistry,
+		EventBus: r.deps.EventBus,
+		Serial:   req.Serial,
+		RelPath:  req.RelPath,
+	})
+	if errors.Is(err, vfs.ErrNotFound) {
+		return serverutil.NotFound(fmt.Errorf("photo not found: %s", req.RelPath))
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, req.Serial, result)
+	r.carryMarks(c, view, req.Serial, req.RelPath, req.Serial, result)
+
+	return serverutil.Ok().WithData(copyPhotoResponse{RelPath: result})
+}
+
+func (r *router) rotatePhoto(c *gin.Context) *serverutil.Response {
+	var req rotatePhotoRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
+	}
+
+	// Rotation describes the file, so everyone who can see it sees it turned,
+	// and only someone who can change the file may turn it (#1904).
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if resp := apiutil.CheckAccess(access, req.Serial, req.RelPath, accessutil.Write, apiutil.ErrPhotoNotFound); resp != nil {
+		return resp
+	}
+	if _, resp := r.servableView(c, req.Serial, req.RelPath); resp != nil {
+		return resp
+	}
+
+	if err := SaveRotation(SaveRotationParams{
+		Ctx:              context.Background(),
+		Queries:          r.deps.Database.Queries,
+		Serial:           req.Serial,
+		RelPath:          req.RelPath,
+		RotationQuarters: req.RotationQuarters,
+	}); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+
+	return serverutil.Ok()
+}
+
+func (r *router) markPhotoVisibility(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+
+	var req markPhotoVisibilityRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
+	}
+	if len(req.Photos) == 0 {
+		return serverutil.BadRequest(errors.New("photos is required"))
+	}
+
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	for _, photo := range req.Photos {
+		if !access.Check(photo.Serial, photo.RelPath, accessutil.Read).Readable {
+			return serverutil.NotFound(apiutil.ErrPhotoNotFound)
+		}
+		fileType := storageutil.DetermineFileTypeFromPath(photo.RelPath)
+		if fileType != storageutil.FileTypeImage && fileType != storageutil.FileTypeVideo {
+			return serverutil.BadRequest(fmt.Errorf("not a photo or video: %s", photo.RelPath))
+		}
+	}
+	view, resp := apiutil.LoadView(c, r.deps.Database, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+
+	_, err := visibilityutil.MarkPhotos(visibilityutil.MarkPhotosParams{
+		Ctx:     c.Request.Context(),
+		Queries: r.deps.Database.Queries,
+		UserID:  access.Principal().UserID,
+		View:    view,
+		State:   req.State,
+		Marked:  *req.Marked,
+		Photos:  req.Photos,
+	})
+	switch {
+	case err == nil:
+		return serverutil.Ok()
+	case errors.Is(err, visibilityutil.ErrLocked):
+		return serverutil.Forbidden(err)
+	case errors.Is(err, visibilityutil.ErrUnknownState), errors.Is(err, visibilityutil.ErrTooManyPhotos):
+		return serverutil.BadRequest(err)
+	default:
+		return serverutil.InternalServerError(err)
+	}
+}
+
+func (r *router) getPrivateStatus(c *gin.Context) *serverutil.Response {
+	sessionID, _ := ctxutil.Get[string](c, "sessionID")
+	return serverutil.Ok().WithData(privateStatus(r.deps.PhotoUnlocks.ExpiresAt(sessionID, apiutil.OptionalCallerID(c))))
+}
+
+func (r *router) lockPrivate(c *gin.Context) *serverutil.Response {
+	sessionID, _ := ctxutil.Get[string](c, "sessionID")
+	r.deps.PhotoUnlocks.Lock(sessionID)
+	return serverutil.Ok().WithData(privateStatusResponse{})
+}
+
+func (r *router) unlockPrivate(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	var req unlockPrivateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("password is required"))
+	}
+	username, _ := ctxutil.Get[string](c, "username")
+	sessionID, _ := ctxutil.Get[string](c, "sessionID")
+
+	result, err := visibilityutil.Unlock(visibilityutil.UnlockParams{
+		Ctx:       c.Request.Context(),
+		Queries:   r.deps.Database.Queries,
+		Store:     r.deps.PhotoUnlocks,
+		Username:  username,
+		UserID:    apiutil.OptionalCallerID(c),
+		SessionID: sessionID,
+		Password:  req.Password,
+	})
+	switch {
+	case err == nil:
+		return serverutil.Ok().WithData(privateStatus(result.ExpiresAt))
+	case errors.Is(err, visibilityutil.ErrNoSession):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, authutil.ErrIncorrectPassword):
+		return serverutil.Forbidden(err)
+	case errors.Is(err, authutil.ErrUserNotFound):
+		return serverutil.Unauthorized(apiutil.ErrNotAuthenticated)
+	default:
+		// ErrAppTooOld is a 426 HttpError, whatever status this names.
+		return serverutil.InternalServerError(err)
+	}
+}
+
+func (r *adminRouter) getIndexStatus(c *gin.Context) *serverutil.Response {
+	result, err := IndexStatus(IndexStatusParams{Control: r.deps.PhotoIndex})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result)
+}
+
+func (r *adminRouter) pauseIndex(c *gin.Context) *serverutil.Response {
+	result, err := PauseIndex(PauseIndexParams{
+		Control: r.deps.PhotoIndex, EventBus: r.deps.EventBus,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result)
+}
+
+func (r *adminRouter) resumeIndex(c *gin.Context) *serverutil.Response {
+	result, err := ResumeIndex(ResumeIndexParams{
+		Control: r.deps.PhotoIndex, EventBus: r.deps.EventBus,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result)
+}

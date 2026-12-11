@@ -1,0 +1,739 @@
+package chat
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/gin-gonic/gin"
+	"io"
+	"log"
+	"math"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// Deps holds the dependencies for the /api/v0/chat router.
+type Deps struct {
+	ChatRateLimiter *ratelimitutil.Limiter
+	Database        *db.DatabaseSqlc
+	EventBus        *eventbus.Bus
+}
+
+// NewRouter returns the chat routes.
+func NewRouter(deps Deps) serverutil.Router {
+	if deps.ChatRateLimiter == nil {
+		deps.ChatRateLimiter = ratelimitutil.NewWithRate(10, 100)
+	}
+	return &router{deps: deps}
+}
+
+var routeOps = map[string]serverutil.OperationSpec{
+	"GET /chat/channels": {
+		Summary:     "List the caller's chat channels",
+		Description: "Returns the channels the caller is a member of, directly, through a group, or through everyone, general first and then by name, each with the caller's effective permissions there: the union of every row that reaches them, and unreadCount: the messages after the caller's read marker (PUT /chat/channels/{id}/read) that someone else wrote and nobody deleted, 0 on a channel the caller lacks read_messages on, and lastReadMessageId: the caller's read marker there, so a session that missed chat_read_marker_changed can restore it, 0 before the first read and without read_messages. branchUnreadCount counts the side-conversation replies the caller has not read in branches they wrote the root of or replied in, and otherBranchUnreadCount those in every other branch, both 0 without read_messages. A channel on which that set is empty is left out. Admins get only their own channels too, unless they pass all=1: then the channels they are not in follow, in the same order, with an empty set.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "all", In: "query", Description: "1 adds the channels an admin is not in; refused for anyone else"},
+		},
+		Response: ListChannelsResult{},
+		Errors:   []int{401, 403, 500},
+	},
+	"POST /chat/channels": {
+		Summary:         "Create a chat channel",
+		Description:     "Creates a private channel and gives the caller every permission on it. Any signed-in account may. With anonymous set the channel is anonymous for good (#2949): its members see each other only by per-channel pseudonym and alias, and the result carries the caller's own pseudonym as selfId. The name is trimmed, has 1 to 64 characters and no line breaks or tabs, and is unique ignoring case; the topic has at most 512 characters. Publishes chat_channel_changed.",
+		Tags:            []string{"chat"},
+		Request:         createChannelBody{},
+		RequestRequired: true,
+		RequestDesc:     "The name and an optional topic",
+		ResponseStatus:  201,
+		Response:        Channel{},
+		Errors:          []int{400, 401, 409, 500},
+	},
+	"DELETE /chat/channels/{id}": {
+		Summary:     "Delete a chat channel",
+		Description: "Deletes a channel, its members and its attachment files. Needs manage_channel, or an admin, and general can't be deleted. Publishes chat_channel_changed to everyone who had a non-empty set on it.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{400, 401, 403, 404, 500},
+	},
+	"PATCH /chat/channels/{id}": {
+		Summary:     "Rename a chat channel, change its topic, set its slow mode, or hide its history",
+		Description: "Changes a channel's name, topic, slow mode, whether its new members see earlier messages, or any of them; a field left out is unchanged. slowModeSeconds is how long each member waits between two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel or delete_messages are exempt. With hideHistory on, a member who joins from then on is granted only key versions made after they joined, and served only messages sealed under them; everyone already in keeps the whole history. Turning it off makes those members pending for the earlier versions. Needs manage_channel, or an admin; a direct message is refused with 400. The name rules are create's. permissions in the answer is empty for an admin who isn't a member. Publishes chat_channel_changed, and chat_key_needed when members are owed versions.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         updateChannelBody{},
+		RequestRequired: true,
+		RequestDesc:     "The new name, topic, slow mode, history setting, or any of them",
+		Response:        Channel{},
+		Errors:          []int{400, 401, 403, 404, 409, 500},
+	},
+	"GET /chat/channels/{id}/attachments/{attachmentId}": {
+		Summary:     "Download a chat attachment's ciphertext",
+		Description: "Serves the ciphertext, honoring HTTP range requests. An attachment no message is bound to is readable by its uploader only; anyone else gets 404, so the answer does not reveal that the id exists. A bound attachment needs read_messages, and anyone without it gets 404, delegated managers and admins included. The response is not cached.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "attachmentId", In: "path", Required: true, Description: "Attachment id, 64 lowercase hex characters"},
+		},
+		ResponseDesc: "the ciphertext",
+		ResponseType: "application/octet-stream",
+		Responses: []serverutil.ResponseSpec{
+			{Status: 206, Description: "a byte range of the ciphertext", ContentType: "application/octet-stream"},
+		},
+		Errors: []int{400, 401, 404, 500},
+	},
+	"PUT /chat/channels/{id}/attachments/{attachmentId}": {
+		Summary:     "Upload a chat attachment's ciphertext",
+		Description: "Stores the raw body as an attachment's ciphertext. The id is 64 lowercase hex characters chosen by the client. The Quark does not see the file name, the media type or the key. Needs attach_files. A reader without it gets 403, and anyone without read_messages gets 404, delegated managers and admins included. A second upload of the same id is 409. The body may be at most 4 GiB, which is the server's disk cap. Nothing is published: the bytes are not a message until a post names this id.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "attachmentId", In: "path", Required: true, Description: "Attachment id, 64 lowercase hex characters"},
+		},
+		Request:         "",
+		RequestRequired: true,
+		RequestDesc:     "Ciphertext",
+		RequestType:     "application/octet-stream",
+		ResponseStatus:  201,
+		Response:        PutAttachmentResult{},
+		Errors:          []int{400, 401, 403, 404, 409, 413, 500},
+	},
+	"GET /chat/channels/{id}/branches": {
+		Summary:     "Page a chat channel's side conversations",
+		Description: "Returns the channel's messages that have at least one reply that is not deleted, each with its branch summary as GET /chat/channels/{id}/messages gives it, newest last reply first. A deleted message with live replies comes back as a tombstone. Reactions and poll answers are left out. nextBefore, present on a full page, is the before of the next. Needs read_messages; anyone else gets 404, delegated managers and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "before", In: "query", Type: "integer", Description: "Page from the branches whose newest reply is older than this message id"},
+			{Name: "limit", In: "query", Type: "integer", Description: "At most this many, 50 by default, capped at 200"},
+		},
+		Response: ListBranchesResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"GET /chat/channels/{id}/events": {
+		Summary:     "List a chat channel's system events",
+		Description: "Pages the channel's membership and key events oldest first: member_set, member_removed and key_created. Each has the JSON payload its signature covers; signature and signerSignKey are absent until the actor's client signs it, and an unsigned event is shown as unverified. Needs read_messages; anyone else, delegated managers included, gets 404.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "after", In: "query", Type: "integer", Description: "The last event id already seen"},
+			{Name: "limit", In: "query", Type: "integer", Description: "At most this many, capped at 200"},
+		},
+		Response: ListEventsResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"PUT /chat/channels/{id}/events/{eventId}/signature": {
+		Summary:     "Sign a chat channel event the caller made",
+		Description: "Stores the caller's 64-byte Ed25519 signature, base64, over an event's canonical bytes, with the caller's published signing key beside it. Only the event's actor may sign it, and only once, whether or not they are still a member. The channel's members hear chat_channel_changed, so they can show it as verified.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "eventId", In: "path", Type: "integer", Required: true, Description: "Event id"},
+		},
+		Request:         signEventBody{},
+		RequestRequired: true,
+		RequestDesc:     "The signature",
+		Response:        ChannelEvent{},
+		Errors:          []int{400, 401, 404, 409, 500},
+	},
+	"GET /chat/channels/{id}/keys": {
+		Summary:     "Get a chat channel's key versions and the caller's grants",
+		Description: "Returns the channel's key versions, the newest (0 before any exists, when the first member to open the channel creates version 1), the caller's own key grants, and whether the key needs rotating because someone without read_messages holds the current version. Needs read_messages: anyone else, delegated managers and admins included, gets 404.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Response: GetChannelKeysResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"POST /chat/channels/{id}/keys": {
+		Summary:     "Create the next version of a chat channel's key",
+		Description: "Starts a channel's key (version 1) or rotates it once rotationNeeded is true, storing the caller's own grant of the new key: sealedKey is the 80-byte crypto_box_seal of the key to the caller's X25519 key and signature the caller's 64-byte Ed25519 signature over the grant, both base64. The caller then fills the other members' grants. Any member with published chat keys may do it. Returns the key_created event for the caller to sign. Publishes chat_key_needed to key holders when members lack the new version.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         createKeyVersionBody{},
+		RequestRequired: true,
+		RequestDesc:     "The version and the caller's grant of it",
+		Response:        CreateKeyVersionResult{},
+		Errors:          []int{400, 401, 404, 409, 429, 500},
+	},
+	"POST /chat/channels/{id}/keys/grants": {
+		Summary:     "Upload key grants for other members",
+		Description: "Stores up to 256 grants, each a version of the channel key the caller holds, sealed (80 bytes) to a member with published chat keys and signed (64 bytes) by the caller, base64. The Quark verifies each signature against the caller's published signing key before storing anything. The first grant for a member and version wins: a later one is ignored and the stored one returned. Publishes chat_key_granted to the recipients.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         uploadGrantsBody{},
+		RequestRequired: true,
+		RequestDesc:     "The grants",
+		Response:        UploadGrantsResult{},
+		Errors:          []int{400, 401, 403, 404, 429, 500},
+	},
+	"DELETE /chat/channels/{id}/keys/grants/{version}": {
+		Summary:     "Reject your own key grant",
+		Description: "Deletes the caller's own grant of one version of the channel key, for a grant the caller's app couldn't open or verify. Grants are first-write-wins, so this is how a recipient clears a useless one. The caller is pending again, and the key holders hear chat_key_needed so one of them refills it. Only the recipient can delete a grant.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "version", In: "path", Type: "integer", Required: true, Description: "Key version"},
+		},
+		Response: RejectGrantResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"PUT /chat/channels/{id}/keys/me": {
+		Summary:     "Publish the caller's keys for an anonymous chat channel",
+		Description: "Stores the X25519 and Ed25519 public keys (32 bytes each, base64) the caller's app derived for one anonymous channel (#2949), against the caller's pseudonym there, made if they have none, and returns that pseudonym. In an anonymous channel grants are sealed to these keys and grants and events are checked against them, never the account's. Publishing the keys already stored does nothing; other keys are refused until the caller's chat identity changes, which clears them. Anyone the channel's rows give a set may publish, and an admin in any channel but a direct message. Publishes chat_key_needed to the channel's key holders.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         putMyChannelKeysBody{},
+		RequestRequired: true,
+		RequestDesc:     "The caller's public keys for this channel",
+		Response:        PutChannelKeysResult{},
+		Errors:          []int{400, 401, 404, 409, 500},
+	},
+	"GET /chat/channels/{id}/keys/pending": {
+		Summary:     "List the key grants the caller can fill",
+		Description: "Lists the holders of read_messages, direct or through a group or everyone, who have published chat keys but lack a version of the channel's key that the caller holds, each with the X25519 key to seal it to. Also says whether the key needs rotating. Needs read_messages; anyone else, delegated managers included, gets 404.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Response: ListPendingGrantsResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"POST /chat/channels/{id}/keys/regenerate": {
+		Summary:     "Regenerate a chat channel's key",
+		Description: "Creates the next version of a channel's key even when rotationNeeded is false, storing the caller's own grant of the new key: sealedKey is the 80-byte crypto_box_seal of the key to the caller's X25519 key and signature the caller's 64-byte Ed25519 signature over the grant, both base64. The caller then fills the other members' grants, so a channel stuck on an offline holder can open. Admin only, and the admin must already hold read_messages: another member gets 403, and anyone without read_messages gets 404. Returns the key_created event for the caller to sign. Shares the key-version rate limit. Publishes chat_key_needed to key holders when members lack the new version.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         createKeyVersionBody{},
+		RequestRequired: true,
+		RequestDesc:     "The version and the caller's grant of it",
+		Response:        CreateKeyVersionResult{},
+		Errors:          []int{400, 401, 403, 404, 409, 429, 500},
+	},
+	"DELETE /chat/channels/{id}/members": {
+		Summary:     "Remove a chat channel member",
+		Description: "Removes one account's or group's row from a channel and returns the channel's members as they now stand, shown by the set the caller holds after the change. Any member may remove their own account's row, which is leaving. Removing anyone else needs manage_members and a target whose effective set is a strict subset of the caller's, unless the caller holds manage_channel; only an admin may remove the channel's creator or skip those rules. everyone can't be removed from general. Publishes chat_channel_changed to everyone who was or now is a member.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         removeMemberBody{},
+		RequestRequired: true,
+		RequestDesc:     "One account or group",
+		Response:        ListMembersResult{},
+		Errors:          []int{400, 401, 403, 404, 500},
+	},
+	"GET /chat/channels/{id}/members": {
+		Summary:     "List a chat channel's members",
+		Description: "Returns a channel's rows, groups first and then accounts, each by name. A group carries the active accounts in it, everyone's being every active account. Each account carries avatarUpdatedAt (Unix milliseconds) when it has a profile picture, the v parameter for /users/{id}/avatar. Each row carries its own permissions. Anyone with a non-empty set on the channel, a delegated manager included, or an admin may list them. In an anonymous channel (#2949) every account carries pseudonymId and alias; to a caller who is neither an admin nor a holder of manage_members those replace the account's id and username, no account carries avatarUpdatedAt, no group carries users, and every active account the rows reach is an account row with its effective set, ordered by alias.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Response: ListMembersResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"PUT /chat/channels/{id}/members": {
+		Summary:     "Add a chat channel member or change its permissions",
+		Description: "Gives one active account or existing group a set of permissions on a channel, replacing the set its row had, and returns the channel's members as they now stand, shown by the set the caller holds after the change. Needs manage_members, or an admin. A caller may grant only permissions they hold, and may take permissions away only from a principal whose effective set is a strict subset of theirs unless they hold manage_channel; only an admin may demote the channel's creator. everyone keeps read_messages on general. Publishes chat_channel_changed to everyone who was or now is a member.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         setMemberBody{},
+		RequestRequired: true,
+		RequestDesc:     "One account or group, and its permissions",
+		Response:        ListMembersResult{},
+		Errors:          []int{400, 401, 403, 404, 422, 500},
+	},
+	"PUT /chat/channels/{id}/members/alias": {
+		Summary:     "Set a member's alias in an anonymous chat channel",
+		Description: "Renames the pseudonym one account goes by in an anonymous channel (#2949) and returns the channel's members as they now stand, as the member list shows them to the caller: real accounts included for a holder of manage_members or an admin. The account is named by its id or its pseudonym, and must be one the channel's rows reach or one that already has a pseudonym there. Any member may rename themselves; renaming anyone else needs manage_members, or an admin. The alias is trimmed, has 1 to 32 characters and no line breaks or tabs, and is unique in the channel and no account's username, in any case. Publishes chat_channel_changed to the channel's members.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         setMemberAliasBody{},
+		RequestRequired: true,
+		RequestDesc:     "The account, by id or pseudonym, and its new alias",
+		Response:        ListMembersResult{},
+		Errors:          []int{400, 401, 403, 404, 409, 500},
+	},
+	"GET /chat/channels/{id}/messages": {
+		Summary:     "Page a chat channel's encrypted messages",
+		Description: "Returns messages oldest first. With after, the page starts after that id (after=0 is the beginning), which is how a client catches up on anything the events socket dropped. Otherwise it ends before before, or at the newest message when before is left out. Deleted messages come back as tombstones with deletedAt and no ciphertext. A side conversation's replies are left out: GET /chat/messages/{id}/replies pages them. A message with at least one reply that is not deleted carries branch, its reply count, when the newest reply was posted, how many replies past the caller's marker there someone else wrote (unreadCount), and whether the caller wrote the message or a live reply (involved). Needs read_messages; anyone else gets 404, delegated managers and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "before", In: "query", Type: "integer", Description: "Page backward from this message id"},
+			{Name: "after", In: "query", Type: "integer", Description: "Page forward from this message id"},
+			{Name: "limit", In: "query", Type: "integer", Description: "At most this many, 50 by default, capped at 200"},
+		},
+		Response: ListMessagesResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"POST /chat/channels/{id}/messages": {
+		Summary:     "Post an encrypted message to a chat channel",
+		Description: "Stores ciphertext, base64, that the caller's client encrypted under the channel key of keyVersion, and sends the stored row to the channel's readers as chat_message_created. The Quark never sees the text. A ciphertext's 24-byte nonce is taken once per channel and key version: repeating your own live post byte for byte returns it with 200 and stores nothing, and any other reuse is 409. clientMessageId, up to 64 bytes, names the send: a retry encrypts again under a fresh nonce, so it carries the same clientMessageId, and one the caller already sent to this channel returns that message with 200 and stores nothing, whatever the ciphertext. attachmentIds, when set, names up to 10 attachments the caller already uploaded to this channel and has not bound to a message. Each id is 64 lowercase hex characters, sent in the clear so the Quark can delete the files with the message; the name, the media type and the key stay in the ciphertext. They are bound to this message in the same transaction. A retry of this clientMessageId or ciphertext still returns the stored message when those ids are already bound to it. More than 10, or an id that is not 64 lowercase hex characters, is 400. An id the caller cannot bind is 404 and the message is not stored. Ciphertext is at most 16 KiB. poll, when set, makes the message a poll whose question and options are in the ciphertext: closesAt, when set, is when it stops taking answers and has to be in the future and at most a year after the post; allowChange lets an account replace its answer; anonymous serves answers without who gave them, to everyone; resultsAfterClose shows answers only to the author until it closes. A poll field of the wrong type, or one the Quark does not know, is refused. rootId, when set, posts the message as a reply in the side conversation of that channel message, which the channel's message list leaves out and GET /chat/messages/{id}/replies pages, and tells the readers the root's new count with chat_branch_changed: a root that does not exist or is in another channel is 404, a root that is itself a reply is 409, and a poll is 400. A deleted root is fine. In a channel with slow mode, a post sooner than slowModeSeconds after the caller's previous one there, replies and deleted messages included, is 429 with Retry-After and stores nothing, unless the caller is exempt: an admin, or a holder of manage_channel or delete_messages. A retry of a stored post is still 200. Needs send_messages, and attach_files when attachmentIds is set; a reader without the one it needs gets 403, and anyone without read_messages 404, delegated managers and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         postMessageBody{},
+		RequestRequired: true,
+		RequestDesc:     "The encrypted message",
+		ResponseStatus:  201,
+		Response:        Message{},
+		Responses: []serverutil.ResponseSpec{
+			{Status: 200, Description: "the caller already posted this clientMessageId or exactly this ciphertext; nothing new was stored", Body: Message{}},
+		},
+		Errors: []int{400, 401, 403, 404, 409, 413, 429, 500},
+	},
+	"PUT /chat/channels/{id}/read": {
+		Summary:     "Mark a chat channel read up to a message",
+		Description: "Moves the caller's read marker in the channel to messageId, the newest message they have read there, and returns where the marker stands with the unread count past it: the messages after it that someone else wrote and nobody deleted. The marker never moves backward: an id at or before it changes nothing and still answers 200 with the marker as it stands. A move publishes chat_read_marker_changed with {channelId, lastReadMessageId, unreadCount} to the caller's own sessions alone, so their other devices clear the count. Needs read_messages; anyone else gets 404, delegated managers and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         markReadBody{},
+		RequestRequired: true,
+		RequestDesc:     "The newest message read",
+		Response:        MarkReadResult{},
+		Errors:          []int{400, 401, 404, 429, 500},
+	},
+	"POST /chat/channels/{id}/typing": {
+		Summary:     "Say the caller is typing in a chat channel",
+		Description: "Sends chat_typing with {channelId, userId} to the channel's other readers, the holders of read_messages, and to no one else. It is ephemeral: nothing is stored or logged, there is no body, and it carries nothing of what is typed. A client sends it every few seconds while its user types and readers let it lapse on their own. Needs send_messages; a reader without it gets 403, and anyone without read_messages 404, delegated managers and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 403, 404, 429, 500},
+	},
+	"POST /chat/dms": {
+		Summary:         "Open a direct message",
+		Description:     "Opens the direct message (#2423) between the caller and the accounts named: the one these exact people already have, or a new one, which has no name, isn't listed to anyone outside it (admins included), and whose people never change. To add someone, open one with the bigger set. Each member holds the Member set. 1 to 15 other active accounts; repeats and the caller's own id are ignored. A new one publishes chat_channel_changed to its members. With fromChannelId, the caller is adding people to that direct message: they must be in it, and the set must keep everyone in it and add someone; a new one is then marked forked, so its members are told it started from an earlier conversation. Which one isn't stored.",
+		Tags:            []string{"chat"},
+		Request:         openDirectMessageBody{},
+		RequestRequired: true,
+		RequestDesc:     "The other accounts",
+		ResponseDesc:    "the direct message these people already had",
+		Response:        Channel{},
+		Responses: []serverutil.ResponseSpec{
+			{Status: 201, Description: "a new direct message", Body: Channel{}},
+		},
+		Errors: []int{400, 401, 404, 500},
+	},
+	"GET /chat/keys/me": {
+		Summary:     "Get the caller's chat identity",
+		Description: "Returns the caller's chat public keys and the private seeds wrapped on the client under the login password and, when present, the recovery phrase. Byte fields are base64. The Quark never opens them. 404 means the caller has no chat keys yet and the client should generate them.",
+		Tags:        []string{"chat"},
+		Response:    Keys{},
+		Errors:      []int{401, 404, 500},
+	},
+	"PUT /chat/keys/me": {
+		Summary:         "Create or replace the caller's chat identity",
+		Description:     "Stores the caller's chat public keys (32 bytes each) and private seeds wrapped on the client (at most 512 bytes each), with 16-byte Argon2id salts and the client's kdfParams object. wrappedByPhrase and saltRp are both present or both absent. Byte fields are base64 and the body is at most 8 KiB. Replaces any keys the caller had; a new box key drops the caller's channel key grants, which were sealed to the old one, and asks members to refill them with chat_key_needed.",
+		Tags:            []string{"chat"},
+		Request:         Keys{},
+		RequestRequired: true,
+		RequestDesc:     "The caller's chat identity; createdAt and updatedAt are ignored",
+		Response:        Keys{},
+		Errors:          []int{400, 401, 500},
+	},
+	"GET /chat/keys/{userId}": {
+		Summary:     "Get an account's public chat keys",
+		Description: "Returns an active account's X25519 box and Ed25519 signing public keys, base64, and never its wrapped private seeds. Any signed-in account may ask. 404 means the account doesn't exist, isn't active, or has no chat keys yet.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "userId", In: "path", Type: "integer", Required: true, Description: "Account id"},
+		},
+		Response: PublicKeys{},
+		Errors:   []int{401, 404, 500},
+	},
+	"DELETE /chat/messages/{id}": {
+		Summary:     "Delete a chat message",
+		Description: "Wipes the message's ciphertext, deletes the attachment files bound to it, and sets deletedAt, leaving a tombstone so paging stays contiguous, and tells the channel's readers with chat_message_deleted, and with chat_branch_changed when it was a reply in a side conversation. Allowed for the message's author or a holder of delete_messages, either of whom must hold read_messages now; another reader gets 403 and anyone without read_messages 404, delegated managers, demoted authors and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Message id"},
+		},
+		Response: Message{},
+		Errors:   []int{401, 403, 404, 500},
+	},
+	"PUT /chat/messages/{id}": {
+		Summary:     "Edit a chat message",
+		Description: "Replaces the message's ciphertext with new base64 ciphertext the author's client encrypted under the channel key of keyVersion, sets editedAt, and sends the edited row, without its reactions, to the channel's readers as chat_message_edited. No earlier version is kept. Only the author may edit, and only while they hold read_messages; send_messages is not needed. Another reader gets 403, and anyone without read_messages 404, delegated managers, demoted authors and admins included. The ciphertext follows a post's rules: at most 16 KiB, and a nonce the channel already holds under keyVersion on another message is 409. A deleted message or a poll is 409.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Message id"},
+		},
+		Request:         editMessageBody{},
+		RequestRequired: true,
+		RequestDesc:     "The new encrypted message",
+		Response:        Message{},
+		Errors:          []int{400, 401, 403, 404, 409, 413, 429, 500},
+	},
+	"PUT /chat/messages/{id}/answer": {
+		Summary:     "Answer a chat poll",
+		Description: "Stores the caller's answer to a poll, base64 ciphertext of the answer padded to 4 KiB and encrypted under the channel key of keyVersion, so it is exactly 4136 bytes. When the poll allows changing an answer a second one replaces the first; otherwise it is 409. On a poll that names who answered, the stored row goes as chat_poll_answer_changed to the readers who may see it: everyone, or while a results-after-close poll is open only its author and the caller. An anonymous poll sends chat_poll_answers_changed with no answer instead, and while a results-after-close anonymous poll is open that note reaches the author on a delay. The returned answer of an anonymous poll has no timestamps and an id that does not follow arrival order. The Quark never sees the answer. Needs read_messages and add_reactions; a reader without add_reactions gets 403, and anyone without read_messages 404.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Poll message id"},
+		},
+		Request:         pollAnswerBody{},
+		RequestRequired: true,
+		RequestDesc:     "The encrypted answer",
+		Response:        PollAnswer{},
+		Errors:          []int{400, 401, 403, 404, 409, 500},
+	},
+	"GET /chat/messages/{id}/answers": {
+		Summary:     "List the answers to a chat poll the caller may see",
+		Description: "Returns the answers the caller may see, as ciphertext: oldest first, or by ciphertext when the poll is anonymous. An anonymous poll's answers carry no userId, createdAt or updatedAt, for the author too, and an id that does not follow arrival order; the caller's own is marked mine. While a results-after-close poll is open, anyone but its author gets only their own answer. Needs read_messages; anyone else gets 404.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Poll message id"},
+		},
+		Response: ListPollAnswersResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"POST /chat/messages/{id}/close": {
+		Summary:     "Close a chat poll",
+		Description: "Stops the poll taking answers and tells the channel's readers with chat_poll_closed. Closing a closed poll returns it unchanged and announces nothing. Only the poll's author may close it, and only while they hold read_messages; anyone else who reads the channel gets 403, and anyone without read_messages 404.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Poll message id"},
+		},
+		Response: Poll{},
+		Errors:   []int{401, 403, 404, 500},
+	},
+	"POST /chat/messages/{id}/reactions": {
+		Summary:     "React to a chat message",
+		Description: "Stores a reaction, base64 ciphertext the caller's client encrypted under the channel key of keyVersion, and sends the stored row to the channel's readers as chat_reaction_changed. The Quark never sees the emoji. Ciphertext is at most 256 bytes, and an account may hold at most 20 reactions on one message. Needs add_reactions; a reader without it gets 403, and anyone without read_messages 404, delegated managers and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Message id"},
+		},
+		Request:         reactionBody{},
+		RequestRequired: true,
+		RequestDesc:     "The encrypted reaction",
+		ResponseStatus:  201,
+		Response:        Reaction{},
+		Errors:          []int{400, 401, 403, 404, 409, 500},
+	},
+	"PUT /chat/messages/{id}/read": {
+		Summary:     "Mark a chat message's side conversation read up to a reply",
+		Description: "Moves the caller's read marker in the side conversation of the message to messageId, the newest reply they have read there, and returns where the marker stands with rootId and the branch's unread count past it: the live replies after it that someone else wrote. As on PUT /chat/channels/{id}/read, the marker never moves backward, and a move publishes chat_read_marker_changed, with rootId and the branch's unreadCount, to the caller's own sessions alone. Needs read_messages on the message's channel; anyone else gets 404, delegated managers and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Root message id"},
+		},
+		Request:         markReadBody{},
+		RequestRequired: true,
+		RequestDesc:     "The newest reply read",
+		Response:        MarkReadResult{},
+		Errors:          []int{400, 401, 404, 429, 500},
+	},
+	"GET /chat/messages/{id}/replies": {
+		Summary:     "Page the encrypted replies in a chat message's side conversation",
+		Description: "Returns the replies posted with this message as their rootId, oldest first, each with its reactions. before, after and limit work as they do on GET /chat/channels/{id}/messages. Deleted replies come back as tombstones. A message no one replied to, a deleted one among them, has an empty page. Needs read_messages on the message's channel; anyone else gets 404, delegated managers and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Root message id"},
+			{Name: "before", In: "query", Type: "integer", Description: "Page backward from this message id"},
+			{Name: "after", In: "query", Type: "integer", Description: "Page forward from this message id"},
+			{Name: "limit", In: "query", Type: "integer", Description: "At most this many, 50 by default, capped at 200"},
+		},
+		Response: ListMessagesResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"DELETE /chat/reactions/{id}": {
+		Summary:     "Remove a reaction from a chat message",
+		Description: "Deletes the reaction and tells the channel's readers with a chat_reaction_changed that carries no reaction. Removing your own needs add_reactions, and removing someone else's manage_reactions; either way the caller must hold read_messages now, and anyone without it gets 404, delegated managers and admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Reaction id"},
+		},
+		Response: Reaction{},
+		Errors:   []int{401, 403, 404, 500},
+	},
+}
+
+// errTooManyRequests is a rate-limited chat write's error, written for the
+// app to show like chatutil's sentinels.
+var errTooManyRequests = errors.New("you're sending these too quickly; wait a moment and try again")
+
+type router struct {
+	deps Deps
+}
+
+func (r *router) Routes() []*serverutil.Route {
+	return serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("GET", "/chat/channels", r.listChannels),
+		serverutil.ApiRoute("POST", "/chat/channels", r.createChannel),
+		serverutil.ApiRoute("POST", "/chat/dms", r.openDirectMessage),
+		serverutil.ApiRoute("PATCH", "/chat/channels/:id", r.updateChannel),
+		serverutil.ApiRoute("DELETE", "/chat/channels/:id", r.deleteChannel),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/members", r.listMembers),
+		serverutil.ApiRoute("PUT", "/chat/channels/:id/members", r.setMember),
+		serverutil.ApiRoute("PUT", "/chat/channels/:id/members/alias", r.setMemberAlias),
+		serverutil.ApiRoute("DELETE", "/chat/channels/:id/members", r.removeMember),
+		serverutil.ApiRoute("GET", "/chat/keys/me", r.getMyKeys),
+		serverutil.ApiRoute("PUT", "/chat/keys/me", r.putMyKeys),
+		serverutil.ApiRoute("GET", "/chat/keys/:userId", r.getUserKeys),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/keys", r.getChannelKeys),
+		serverutil.ApiRoute("PUT", "/chat/channels/:id/keys/me", r.putMyChannelKeys),
+		serverutil.ApiRoute("POST", "/chat/channels/:id/keys", r.createKeyVersion),
+		serverutil.ApiRoute("POST", "/chat/channels/:id/keys/regenerate", r.regenerateKeyVersion),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/keys/pending", r.listPendingGrants),
+		serverutil.ApiRoute("POST", "/chat/channels/:id/keys/grants", r.uploadGrants),
+		serverutil.ApiRoute("DELETE", "/chat/channels/:id/keys/grants/:version", r.deleteKeyGrant),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/events", r.listChannelEvents),
+		serverutil.ApiRoute("PUT", "/chat/channels/:id/events/:eventId/signature", r.signChannelEvent),
+		serverutil.ApiRoute("POST", "/chat/channels/:id/messages", r.postMessage),
+		serverutil.ApiRoute("PUT", "/chat/channels/:id/attachments/:attachmentId", r.putAttachment),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/attachments/:attachmentId", r.getAttachment),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/messages", r.listMessages),
+		serverutil.ApiRoute("GET", "/chat/messages/:id/replies", r.listReplies),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/branches", r.listBranches),
+		serverutil.ApiRoute("PUT", "/chat/messages/:id", r.editMessage),
+		serverutil.ApiRoute("DELETE", "/chat/messages/:id", r.deleteMessage),
+		serverutil.ApiRoute("PUT", "/chat/channels/:id/read", r.markRead),
+		serverutil.ApiRoute("PUT", "/chat/messages/:id/read", r.markBranchRead),
+		serverutil.ApiRoute("POST", "/chat/channels/:id/typing", r.postTyping),
+		serverutil.ApiRoute("POST", "/chat/messages/:id/reactions", r.addReaction),
+		serverutil.ApiRoute("DELETE", "/chat/reactions/:id", r.deleteReaction),
+		serverutil.ApiRoute("PUT", "/chat/messages/:id/answer", r.answerPoll),
+		serverutil.ApiRoute("GET", "/chat/messages/:id/answers", r.listPollAnswers),
+		serverutil.ApiRoute("POST", "/chat/messages/:id/close", r.closePoll),
+	}, routeOps)
+}
+
+// createChannelBody names a new channel. Anonymous makes it an anonymous
+// channel (#2949), which it stays.
+type createChannelBody struct {
+	Name      string `json:"name"`
+	Topic     string `json:"topic"`
+	Anonymous bool   `json:"anonymous,omitempty"`
+}
+
+// openDirectMessageBody names the other accounts in a direct message.
+type openDirectMessageBody struct {
+	UserIDs []int64 `json:"userIds"`
+	// FromChannelID is the direct message the caller is adding people to,
+	// which marks a new one as forked from it.
+	FromChannelID int64 `json:"fromChannelId,omitempty"`
+}
+
+// updateChannelBody changes a channel's name, topic, slow mode, history
+// setting, or any of them. A field left out is unchanged.
+type updateChannelBody struct {
+	Name  *string `json:"name,omitempty"`
+	Topic *string `json:"topic,omitempty"`
+	// SlowModeSeconds is how long each member waits between two posts, 0 to
+	// 21600; 0 turns slow mode off (#4434).
+	SlowModeSeconds *int64 `json:"slowModeSeconds,omitempty" minimum:"0" maximum:"21600"`
+	// HideHistory, when true, gives a member who joins from now on only the
+	// messages sent from when they joined (#4426); false gives them the
+	// whole history again.
+	HideHistory *bool `json:"hideHistory,omitempty"`
+}
+
+// setMemberBody gives one account or group a set of permissions on a
+// channel. Exactly one of userId and groupId is set.
+type setMemberBody struct {
+	UserID  int64 `json:"userId,omitempty"`
+	GroupID int64 `json:"groupId,omitempty"`
+	// Permissions is the whole set the row carries, by name.
+	Permissions []string `json:"permissions" enum:"read_messages,send_messages,add_reactions,delete_messages,manage_channel,manage_members,manage_reactions,attach_files,mention_everyone"`
+}
+
+// setMemberAliasBody renames one account's pseudonym in an anonymous
+// channel. userId is the account's id or its pseudonym.
+type setMemberAliasBody struct {
+	UserID int64  `json:"userId"`
+	Alias  string `json:"alias"`
+}
+
+// putMyChannelKeysBody is the public keys the caller's app derived for one
+// anonymous channel. Byte fields are base64.
+type putMyChannelKeysBody struct {
+	BoxPublicKey  []byte `json:"boxPublicKey"`
+	SignPublicKey []byte `json:"signPublicKey"`
+}
+
+// removeMemberBody removes one account's or group's row from a channel.
+// Exactly one of userId and groupId is set.
+type removeMemberBody struct {
+	UserID  int64 `json:"userId,omitempty"`
+	GroupID int64 `json:"groupId,omitempty"`
+}
+
+// createKeyVersionBody is the next key version and the caller's grant of it.
+// Byte fields are base64.
+type createKeyVersionBody struct {
+	Version   int64  `json:"version"`
+	SealedKey []byte `json:"sealedKey"`
+	Signature []byte `json:"signature"`
+}
+
+// uploadGrantsBody is grants the caller sealed and signed.
+type uploadGrantsBody struct {
+	Grants []GrantUpload `json:"grants"`
+}
+
+// signEventBody is the caller's signature over an event, base64.
+type signEventBody struct {
+	Signature []byte `json:"signature"`
+}
+
+// postMessageBody is a message the caller's client encrypted. Ciphertext is
+// base64 nonce || XChaCha20-Poly1305 output. ClientMessageID is optional, the
+// client's own id for this send, kept the same across its retries (#3531).
+// Poll, when set, makes the message a poll with those settings (#3893).
+// AttachmentIDs names ciphertext already uploaded to the channel, bound to
+// this message. RootID, when set, posts it as a reply in that channel
+// message's side conversation (#4345).
+type postMessageBody struct {
+	Ciphertext      []byte        `json:"ciphertext"`
+	KeyVersion      int64         `json:"keyVersion"`
+	ClientMessageID string        `json:"clientMessageId,omitempty"`
+	AttachmentIDs   []string      `json:"attachmentIds,omitempty"`
+	RootID          int64         `json:"rootId,omitempty"`
+	Poll            *PollSettings `json:"poll,omitempty"`
+}
+
+// editMessageBody is the new ciphertext of a message, encrypted by its
+// author's client. Ciphertext is base64 nonce || XChaCha20-Poly1305 output.
+type editMessageBody struct {
+	Ciphertext []byte `json:"ciphertext"`
+	KeyVersion int64  `json:"keyVersion"`
+}
+
+// markReadBody names the newest message the caller has read in a channel.
+type markReadBody struct {
+	MessageID int64 `json:"messageId"`
+}
+
+// pollAnswerBody is a poll answer the caller's client padded to 4 KiB and
+// encrypted. Ciphertext is base64 nonce || XChaCha20-Poly1305 output.
+type pollAnswerBody struct {
+	Ciphertext []byte `json:"ciphertext"`
+	KeyVersion int64  `json:"keyVersion"`
+}
+
+// reactionBody is a reaction the caller's client encrypted. Ciphertext is
+// base64 nonce || XChaCha20-Poly1305 output.
+type reactionBody struct {
+	Ciphertext []byte `json:"ciphertext"`
+	KeyVersion int64  `json:"keyVersion"`
+}
+
+// rateLimited is a 429 once the caller has spent its budget for route on
+// the chat limiter, and nil otherwise (#2485). Each route has its own bucket.
+func (r *router) rateLimited(principal accessutil.Principal, route string) *serverutil.Response {
+	if r.deps.ChatRateLimiter.Allow(strconv.FormatInt(principal.UserID, 10) + " " + route) {
+		return nil
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(errTooManyRequests)
+}
+
+// retryAfter is a Retry-After header's whole seconds until next, at least 1.
+func retryAfter(next time.Time) string {
+	return strconv.FormatInt(max(1, int64(math.Ceil(time.Until(next).Seconds()))), 10)
+}
+
+// bindPostMessage reads a post. The poll object, when set, rejects a field of
+// the wrong type or one the Quark does not know, as chatutil.ErrMalformedPoll
+// (#3944). The rest of the body keeps the usual decoding: an unknown field
+// there is ignored, and any other malformed body is the decoder's error.
+func bindPostMessage(r io.Reader, body *postMessageBody) error {
+	dec := json.NewDecoder(r)
+	var raw struct {
+		Ciphertext      []byte          `json:"ciphertext"`
+		KeyVersion      int64           `json:"keyVersion"`
+		ClientMessageID string          `json:"clientMessageId"`
+		AttachmentIDs   []string        `json:"attachmentIds"`
+		RootID          int64           `json:"rootId"`
+		Poll            json.RawMessage `json:"poll"`
+	}
+	if err := dec.Decode(&raw); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("more than one JSON value")
+		}
+		return err
+	}
+	body.Ciphertext = raw.Ciphertext
+	body.KeyVersion = raw.KeyVersion
+	body.ClientMessageID = raw.ClientMessageID
+	body.AttachmentIDs = raw.AttachmentIDs
+	body.RootID = raw.RootID
+	pollJSON := bytes.TrimSpace(raw.Poll)
+	if len(pollJSON) == 0 || bytes.Equal(pollJSON, []byte("null")) {
+		return nil
+	}
+	pollDec := json.NewDecoder(bytes.NewReader(pollJSON))
+	pollDec.DisallowUnknownFields()
+	var poll PollSettings
+	if err := pollDec.Decode(&poll); err != nil {
+		return ErrMalformedPoll
+	}
+	body.Poll = &poll
+	return nil
+}
+
+// channelID reads the :id path parameter. One that isn't a positive integer
+// names no channel.
+func channelID(c *gin.Context) (int64, *serverutil.Response) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, serverutil.NotFound(ErrChannelNotFound)
+	}
+	return id, nil
+}
+
+// messageID reads the :id path parameter of a message route. One that isn't
+// a positive integer names no message.
+func messageID(c *gin.Context) (int64, *serverutil.Response) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, serverutil.NotFound(ErrMessageNotFound)
+	}
+	return id, nil
+}
+
+// chatError delegates typed domain HTTP errors to serverutil.ErrorResponse.
+// Anything else is logged and answered with a generic 500, because its text
+// can carry host paths (#4050).
+func chatError(err error) *serverutil.Response {
+	if serverutil.HTTPStatusOf(err) != 0 {
+		return serverutil.ErrorResponse(err)
+	}
+	log.Printf("[chat] %v", err)
+	return serverutil.InternalServerError(errors.New("internal server error"))
+}

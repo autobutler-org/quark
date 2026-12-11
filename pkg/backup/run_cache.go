@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -28,7 +28,7 @@ const runCacheKeyPrefix = "backupRuns:"
 // is logged and answered from the last scan too, which it leaves as it was,
 // so one unreadable drive does not fail the status of every other.
 func DriveCopies(ctx context.Context, queries db.Querier, registry vfs.Registry, serial string) ([]RunCopy, error) {
-	if fsys, err := fileutil.FilesVFS(registry, serial); err == nil {
+	if fsys, err := files.FilesVFS(registry, serial); err == nil {
 		copies, err := RefreshRunCache(ctx, queries, serial, fsys)
 		if err == nil {
 			return copies, nil

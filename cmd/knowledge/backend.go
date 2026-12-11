@@ -75,14 +75,16 @@ func collectGoPackages(root string, b *builder) error {
 // docs/architecture/backend.md uses.
 func goLayer(rel string) string {
 	switch {
-	case strings.HasPrefix(rel, "internal/server/api/"):
-		return "api"
 	case strings.HasPrefix(rel, "internal/server/middleware"):
 		return "middleware"
 	case strings.HasPrefix(rel, "internal/server"):
 		return "server"
 	case strings.HasPrefix(rel, "internal/db"):
 		return "database"
+	case rel == "internal/apiutil" || rel == "internal/install" || rel == "internal/testkit":
+		return "support"
+	case strings.HasPrefix(rel, "internal/"):
+		return "domain"
 	case rel == "pkg/vfs" || strings.HasPrefix(rel, "pkg/vfs/"):
 		return "vfs"
 	case strings.HasPrefix(rel, "pkg/"):
@@ -140,15 +142,34 @@ func collectRoutes(root string, b *builder) error {
 	return nil
 }
 
-// handlerPackage maps a route's first path segment to the handler directory that
-// serves it, which is the naming rule AGENTS.md enforces. It returns "" when no such
+// routeDomainOverrides maps first URL segments that live inside a combined
+// vertical domain package rather than a directory of their own name.
+var routeDomainOverrides = map[string]string{
+	"devices":  "system",
+	"events":   "system",
+	"health":   "system",
+	"hostname": "system",
+	"jobs":     "system",
+	"previews": "files",
+	"slides":   "files",
+	"ssh":      "system",
+	"tags":     "photos",
+	"version":  "system",
+}
+
+// handlerPackage maps a route's first path segment to the vertical domain
+// directory under internal/ that serves it. It returns "" when no such
 // directory exists, so a renamed segment drops the edge instead of inventing one.
 func handlerPackage(root, path string) string {
 	segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	if len(segments) == 0 || segments[0] == "" {
 		return ""
 	}
-	rel := filepath.Join("internal", "server", "api", "v0", segments[0])
+	domain := segments[0]
+	if mapped, ok := routeDomainOverrides[domain]; ok {
+		domain = mapped
+	}
+	rel := filepath.Join("internal", domain)
 	if info, err := os.Stat(filepath.Join(root, rel)); err != nil || !info.IsDir() {
 		return ""
 	}

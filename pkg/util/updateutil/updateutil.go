@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	github "github.com/autobutler-org/quark/pkg/util/githubutil"
 	"github.com/autobutler-org/quark/pkg/util/versionutil"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
@@ -96,7 +95,7 @@ func GetLatestVersion(source *UpdateSource) (string, error) {
 			return "", err
 		}
 		org, repo := source.Account, source.Path
-		release, err := github.FetchLatestRelease(org, repo)
+		release, err := FetchLatestRelease(org, repo)
 		if err != nil {
 			return "", fmt.Errorf("failed to fetch releases: %w", err)
 		}
@@ -174,7 +173,7 @@ func ListPossibleUpdates(source *UpdateSource, allVersions bool) (*ListPossibleU
 	switch source.Kind {
 	case UpdateSourceKindGithub:
 		org, repo := source.Account, source.Path
-		releases, err := github.FetchReleases(org, repo)
+		releases, err := FetchReleases(org, repo)
 		if err != nil {
 			return nil, fmt.Errorf("failed to fetch releases: %w", err)
 		}

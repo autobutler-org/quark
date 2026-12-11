@@ -13,15 +13,16 @@ func newBuilder() *builder {
 
 func TestGoLayer(t *testing.T) {
 	cases := map[string]string{
-		"internal/server/api/v0/albums": "api",
-		"internal/server/middleware":    "middleware",
-		"internal/server":               "server",
-		"internal/db":                   "database",
-		"pkg/vfs":                       "vfs",
-		"pkg/vfs/local":                 "vfs",
-		"pkg/util/fileutil":             "service",
-		"cmd/quark":                     "entrypoint",
-		"docs/swagger":                  "support",
+		"internal/albums":            "domain",
+		"internal/apiutil":           "support",
+		"internal/server/middleware": "middleware",
+		"internal/server":            "server",
+		"internal/db":                "database",
+		"pkg/vfs":                    "vfs",
+		"pkg/vfs/local":              "vfs",
+		"pkg/util/storageutil":       "service",
+		"cmd/quark":                  "entrypoint",
+		"docs/swagger":               "support",
 	}
 	for rel, want := range cases {
 		if got := goLayer(rel); got != want {
@@ -74,13 +75,20 @@ func TestResolveDartImport(t *testing.T) {
 
 func TestHandlerPackage(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "server", "api", "v0", "albums"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "albums"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "internal", "system"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	want := modulePath + "/internal/server/api/v0/albums"
+	want := modulePath + "/internal/albums"
 	if got := handlerPackage(root, "/albums/{id}/items"); got != want {
 		t.Errorf("handlerPackage = %q, want %q", got, want)
+	}
+	wantSys := modulePath + "/internal/system"
+	if got := handlerPackage(root, "/jobs/{id}"); got != wantSys {
+		t.Errorf("handlerPackage(/jobs/{id}) = %q, want %q", got, wantSys)
 	}
 	// A segment with no handler directory must not invent an edge.
 	if got := handlerPackage(root, "/renamed"); got != "" {

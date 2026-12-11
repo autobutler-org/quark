@@ -23,10 +23,30 @@ import (
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/notificationutil"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 )
+
+// NotificationType names a kind of notification. It is what the API sends and
+// what an account's settings list to turn one off.
+type NotificationType string
+
+const (
+	// NotificationTypeBackupDue means no backup drive holds a complete snapshot run.
+	NotificationTypeBackupDue NotificationType = "backup_due"
+	// NotificationTypeBackupStale means the newest complete snapshot run on any
+	// backup drive is at least BackupStaleAfter old.
+	NotificationTypeBackupStale NotificationType = "backup_stale"
+)
+
+// NotificationTypes returns every notification type.
+func NotificationTypes() []NotificationType {
+	return []NotificationType{NotificationTypeBackupDue, NotificationTypeBackupStale}
+}
+
+// Valid reports whether t is a type this Quark knows.
+func (t NotificationType) Valid() bool {
+	return slices.Contains(NotificationTypes(), t)
+}
 
 // MaxRequestBytes caps a settings request body. The settings are a handful of
 // short strings, a list of notification types that cannot repeat, and up to
@@ -46,7 +66,7 @@ type Settings struct {
 	ThemeColor string `json:"themeColor"`
 	// DisabledNotifications is the notification types this account turned
 	// off. Empty means every type is on.
-	DisabledNotifications []notificationutil.Type `json:"disabledNotifications,omitempty"`
+	DisabledNotifications []NotificationType `json:"disabledNotifications,omitempty"`
 	// ThemeMode is the brightness the app uses: "system", "light" or "dark".
 	// Nil means this account never chose, and the app keeps its own.
 	ThemeMode *string `json:"themeMode,omitempty"`
@@ -77,7 +97,7 @@ type Settings struct {
 	// every folder except the ones listed, or only those. Nil lets every
 	// folder in. A folder moved or renamed in Files keeps its rule
 	// (photoutil.MoveFolderRules).
-	PhotoFolders *photoutil.FolderFilter `json:"photoFolders,omitempty"`
+	PhotoFolders *FolderFilter `json:"photoFolders,omitempty"`
 	// PhotoMapEnabled is whether Photos shows this account's photos on a map
 	// (#4277). Nil means this account never chose, and it follows the
 	// Quark's default.

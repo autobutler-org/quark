@@ -7,8 +7,8 @@ import (
 	"log"
 	"path"
 
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -99,11 +99,11 @@ func (w *SyncWorker) namespaces(ctx context.Context) (src, dst vfs.VFS, ok bool)
 	if err != nil || !found {
 		return nil, nil, false
 	}
-	dst, err = fileutil.FilesVFS(w.registry, serial)
+	dst, err = files.FilesVFS(w.registry, serial)
 	if err != nil {
 		return nil, nil, false
 	}
-	src, err = fileutil.FilesVFS(w.registry, "")
+	src, err = files.FilesVFS(w.registry, "")
 	if err != nil {
 		return nil, nil, false
 	}

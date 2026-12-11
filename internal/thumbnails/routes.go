@@ -1,0 +1,609 @@
+// Package thumbnails serves HTTP endpoints for fetching and uploading file thumbnails.
+package thumbnails
+
+import (
+	"errors"
+	"fmt"
+	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/files"
+	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/trash"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/iosemutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/gin-gonic/gin"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// errModelNeedsClient is why a 3D model has no thumbnail until a client
+// uploads one.
+var errModelNeedsClient = errors.New("the device does not draw 3D models")
+
+func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
+	filePath := c.Param("filePath")
+	serial := c.Query("serial")
+	ext := strings.ToLower(filepath.Ext(filePath))
+	fileType := storageutil.DetermineFileTypeFromPath("file" + ext)
+	// A track's thumbnail is its cover art (#2982).
+	isAudio := music.IsAudioPath(filePath)
+	// A 3D model's thumbnail is one a client rendered (#3227).
+	isModel := photos.IsModel(filePath)
+	if fileType != storageutil.FileTypeImage && fileType != storageutil.FileTypeVideo && !isAudio && !isModel {
+		return serverutil.NotFound(fmt.Errorf("no thumbnail for file type %q: %s", fileType, filePath))
+	}
+	isVideo := fileType == storageutil.FileTypeVideo
+
+	// relPath strips the leading '/' that the wildcard param includes.
+	relPath := strings.TrimPrefix(filePath, "/")
+
+	// Checked before every branch, the archive one included, and before
+	// the cache, so a thumbnail generated for someone who can read the
+	// source is never served to someone who cannot (#1904). An entry
+	// inside an archive is readable when the archive is.
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	if storageutil.IsTrashPath(relPath) {
+		if resp := r.checkTrashThumbnailAccess(c, access, serial, relPath, filePath); resp != nil {
+			return resp
+		}
+	} else if !access.Check(serial, relPath, accessutil.Read).Readable {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
+	// The caller's own private photo is not there for them while their
+	// private collection is locked (#3499), and reads the same as a missing
+	// one. Another account's marks change nothing here.
+	if !view.Servable(serial, relPath) {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
+
+	// The file browser inside an archive asks for /thumbnails/<archive>/<entry>.
+	archive, err := files.FindArchive(files.FindArchiveParams{
+		Ctx:      c.Request.Context(),
+		Registry: r.deps.VFSRegistry,
+		FilePath: relPath,
+		Serial:   serial,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	// A track inside an archive is not in the music library, so it has no cover.
+	if archive.Found && isAudio {
+		return serverutil.NotFound(fmt.Errorf("no cover for archive entry: %s", filePath))
+	}
+	// Nothing can PUT a thumbnail for an entry inside an archive.
+	if archive.Found && isModel {
+		return serverutil.NotFound(fmt.Errorf("no thumbnail for archive entry: %s", filePath))
+	}
+	if archive.Found {
+		return r.getArchiveThumbnail(c, archive, ext, filePath, serial, isVideo)
+	}
+
+	// Every file, on any device and in its trash, is read through the
+	// namespace of the device it is on (#2645).
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
+	if err != nil {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
+	srcInfo, err := fsys.Stat(c.Request.Context(), relPath)
+	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) || (err == nil && srcInfo.IsDir) {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+
+	if isAudio {
+		return r.getCoverThumbnail(c, fsys, serial, relPath)
+	}
+
+	// The version a client can name in v, looked up only for a request that
+	// names one (#4217).
+	version, err := r.currentVersion(c, serial, relPath, srcInfo.ModTime)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	// A private photo's thumbnail is never marked immutable: without a
+	// version every response is no-cache, so a cache asks again, and the lock
+	// above answers it, each time it is shown.
+	if view.Private(serial, relPath) {
+		version = ""
+	}
+
+	size := photos.ParseSize(c.Query("size"))
+	// A preview is a screen-sized rendition of the photo (#4220), and a
+	// client's thumbnail is a 400px one, so the preview is only ever made
+	// from the file.
+	isPreview := size == photos.SizePreview
+
+	// A thumbnail a client rendered comes first (#2379); generating one here
+	// is the fallback.
+	if !isPreview {
+		if resp := r.getClientThumbnail(c, relPath, filePath, serial, srcInfo.ModTime, version); resp != clientThumbnailFallthrough {
+			return resp
+		}
+	}
+	// The device draws no 3D model: only a client can make its thumbnail.
+	if isModel {
+		return clientRenderNotFound(filePath, srcInfo.ModTime, errModelNeedsClient)
+	}
+
+	prepared, err := photos.Prepare(photos.PrepareParams{
+		Queries:    r.queries(),
+		Serial:     serial,
+		RelPath:    relPath,
+		FilePath:   filePath,
+		Size:       size,
+		SrcModTime: srcInfo.ModTime,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+
+	cachedModTime := prepared.CachedModTime
+	if !prepared.Hit {
+		// Hold the semaphore for this kind of work: a backup or a burst of
+		// video thumbnails cannot take the slots photo thumbnails need.
+		class := photos.SemaphoreClass(relPath, isVideo)
+		if sem := r.deps.IOSemaphore.For(class); sem != nil {
+			if !sem.AcquireDefault(c.Request.Context()) {
+				slog.Warn("thumbnail: IO semaphore timed out",
+					"path", filePath,
+					"class", class,
+					"available", sem.Available(),
+					"cap", sem.Cap(),
+				)
+				c.Header("Retry-After", "5")
+				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "server busy, please retry"})
+				return nil
+			}
+			defer sem.Release()
+		}
+
+		generated, genErr := photos.Generate(photos.GenerateParams{
+			Queries:          r.queries(),
+			FS:               fsys,
+			Serial:           serial,
+			RelPath:          relPath,
+			Ext:              ext,
+			IsVideo:          isVideo,
+			Width:            prepared.Width,
+			Height:           prepared.Height,
+			RotationQuarters: prepared.RotationQuarters,
+			CachedPath:       prepared.CachedPath,
+		})
+		// A video or HEIC the device could not render is one a client can:
+		// say so, so it renders one and PUTs it (#2379). Its thumbnail would
+		// not make a preview, so a preview is a plain 404 the viewer answers
+		// by showing the original.
+		if genErr != nil && photos.NeedsClientRender(relPath) && isPreview {
+			return serverutil.NotFound(genErr)
+		}
+		if genErr != nil && photos.NeedsClientRender(relPath) {
+			return clientRenderNotFound(filePath, srcInfo.ModTime, genErr)
+		}
+		// A namespace with no host path has nothing to hand a RAW converter
+		// or the keyframe decoder, so its RAW and video files have no thumbnail.
+		if errors.Is(genErr, photos.ErrImageTooLarge) || errors.Is(genErr, vfs.ErrNotFound) {
+			return serverutil.NotFound(genErr)
+		}
+		if genErr != nil {
+			return serverutil.InternalServerError(genErr)
+		}
+		cachedModTime = generated.CachedModTime
+	}
+
+	thumbContentType := photos.ContentType(ext, size)
+	if isVideo {
+		thumbContentType = "image/jpeg"
+	}
+	return serveCachedThumbnail(c, prepared.CachedPath, cachedModTime, thumbContentType, version)
+}
+
+func (r *router) queries() db.Querier {
+	if r.deps.Database == nil {
+		return nil
+	}
+	return r.deps.Database.Queries
+}
+
+// getArchiveThumbnail serves the thumbnail of an image inside an archive. An
+// entry is only a stream, so RAW and video entries get none: a RAW's preview
+// is found by reading at offsets, and a video's keyframe decoder opens a host
+// path. Neither does an entry that will
+// not decode or is too large to hold in memory. Each of those is a 404, which
+// the client shows as the file icon.
+func (r *router) getArchiveThumbnail(
+	c *gin.Context,
+	archive files.FindArchiveResult,
+	ext, filePath, serial string,
+	isVideo bool,
+) *serverutil.Response {
+	if isVideo || photos.IsRawFile(archive.EntryPath) {
+		return serverutil.NotFound(fmt.Errorf("no thumbnail for archive entry: %s", filePath))
+	}
+
+	size := photos.ParseSize(c.Query("size"))
+	prepared, err := photos.Prepare(photos.PrepareParams{
+		Queries:    r.queries(),
+		Serial:     serial,
+		RelPath:    strings.TrimPrefix(filePath, "/"),
+		FilePath:   filePath,
+		Size:       size,
+		SrcModTime: archive.ModTime,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+
+	cachedModTime := prepared.CachedModTime
+	if !prepared.Hit {
+		if sem := r.deps.IOSemaphore.For(iosemutil.Decode); sem != nil {
+			if !sem.AcquireDefault(c.Request.Context()) {
+				slog.Warn("thumbnail: IO semaphore timed out (archive entry)",
+					"path", filePath,
+					"available", sem.Available(),
+					"cap", sem.Cap(),
+				)
+				c.Header("Retry-After", "5")
+				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "server busy, please retry"})
+				return nil
+			}
+			defer sem.Release()
+		}
+
+		entry, err := files.OpenArchiveEntry(files.OpenArchiveEntryParams{
+			Ctx:         c.Request.Context(),
+			Registry:    r.deps.VFSRegistry,
+			ArchivePath: archive.ArchivePath,
+			EntryPath:   archive.EntryPath,
+			Serial:      serial,
+		})
+		var notFound *files.NotFoundError
+		if errors.As(err, &notFound) {
+			return serverutil.NotFound(err)
+		}
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+		defer entry.Reader.Close()
+
+		// The declared size turns away an honest oversized entry; BufferSource
+		// refuses one whose header lied.
+		if entry.Size > photos.MaxBufferedSourceBytes {
+			return serverutil.NotFound(fmt.Errorf("archive entry too large for a thumbnail: %s", filePath))
+		}
+		source, bufErr := photos.BufferSource(entry.Reader)
+		if errors.Is(bufErr, photos.ErrUnsupportedSource) {
+			return serverutil.NotFound(bufErr)
+		}
+		if bufErr != nil {
+			return serverutil.InternalServerError(bufErr)
+		}
+		generated, genErr := photos.GenerateFromReader(photos.GenerateFromReaderParams{
+			Reader:           source,
+			Ext:              ext,
+			Width:            prepared.Width,
+			Height:           prepared.Height,
+			RotationQuarters: prepared.RotationQuarters,
+			CachedPath:       prepared.CachedPath,
+		})
+		if errors.Is(genErr, photos.ErrUnsupportedSource) {
+			return serverutil.NotFound(genErr)
+		}
+		if genErr != nil {
+			return serverutil.InternalServerError(genErr)
+		}
+		cachedModTime = generated.CachedModTime
+	}
+
+	// An archive entry has no version a client could name.
+	return serveCachedThumbnail(c, prepared.CachedPath, cachedModTime, photos.ContentType(ext, size), "")
+}
+
+// getCoverThumbnail serves a track's cover art at the requested size. The
+// cache entry is shared by every track with the same picture; the caller has
+// already checked the caller may read this track.
+func (r *router) getCoverThumbnail(c *gin.Context, fsys vfs.VFS, serial, relPath string) *serverutil.Response {
+	prepared, err := photos.PrepareCover(photos.PrepareCoverParams{
+		Ctx:     c.Request.Context(),
+		Queries: r.queries(),
+		Serial:  serial,
+		RelPath: relPath,
+		Size:    photos.ParseSize(c.Query("size")),
+	})
+	if errors.Is(err, photos.ErrNoCover) {
+		return serverutil.NotFound(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+
+	cachedModTime := prepared.CachedModTime
+	if !prepared.Hit {
+		if sem := r.deps.IOSemaphore.For(iosemutil.Decode); sem != nil {
+			if !sem.AcquireDefault(c.Request.Context()) {
+				slog.Warn("thumbnail: IO semaphore timed out (cover art)",
+					"path", relPath,
+					"available", sem.Available(),
+					"cap", sem.Cap(),
+				)
+				c.Header("Retry-After", "5")
+				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "server busy, please retry"})
+				return nil
+			}
+			defer sem.Release()
+		}
+
+		generated, genErr := photos.GenerateCover(photos.GenerateCoverParams{
+			Ctx:         c.Request.Context(),
+			FS:          fsys,
+			RelPath:     relPath,
+			CoverSource: prepared.CoverSource,
+			CoverKey:    prepared.CoverKey,
+			Width:       prepared.Width,
+			Height:      prepared.Height,
+			CachedPath:  prepared.CachedPath,
+		})
+		if errors.Is(genErr, photos.ErrNoCover) || errors.Is(genErr, photos.ErrUnsupportedSource) ||
+			errors.Is(genErr, photos.ErrImageTooLarge) {
+			return serverutil.NotFound(genErr)
+		}
+		if genErr != nil {
+			return serverutil.InternalServerError(genErr)
+		}
+		cachedModTime = generated.CachedModTime
+	}
+
+	// Cover art is shared between tracks and has no version a client could name.
+	return serveCachedThumbnail(c, prepared.CachedPath, cachedModTime, "image/jpeg", "")
+}
+
+// clientThumbnailFallthrough is returned by getClientThumbnail when the file
+// has no fresh client thumbnail and the caller should generate one.
+var clientThumbnailFallthrough = &serverutil.Response{}
+
+// getClientThumbnail serves a size tier resized from the thumbnail a client
+// uploaded for the file, modified at srcModTime, or falls through when there
+// is none. version is the thumbnail's current version, as for
+// serveCachedThumbnail.
+func (r *router) getClientThumbnail(c *gin.Context, relPath, filePath, serial string, srcModTime time.Time, version string) *serverutil.Response {
+	result, err := photos.FromClientThumbnail(photos.FromClientThumbnailParams{
+		Queries:       r.queries(),
+		Serial:        serial,
+		RelPath:       relPath,
+		FilePath:      filePath,
+		SourceModTime: srcModTime,
+		Size:          photos.ParseSize(c.Query("size")),
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if !result.Found {
+		return clientThumbnailFallthrough
+	}
+	return serveCachedThumbnail(c, result.CachedPath, result.CachedModTime, "image/jpeg", version)
+}
+
+// clientRenderNotFound is the 404 for a video or HEIC the device could not
+// render a thumbnail for, marked so a client knows to render one and PUT it.
+func clientRenderNotFound(filePath string, modTime time.Time, cause error) *serverutil.Response {
+	return serverutil.NewResponse().
+		WithStatusCode(http.StatusNotFound).
+		WithData(clientRenderResponse{
+			Error:        fmt.Sprintf("no thumbnail for %s: %v", filePath, cause),
+			ClientRender: true,
+			ModTime:      modTime.UTC(),
+			Reason:       photos.ClientRenderReason(cause),
+		})
+}
+
+// serveCachedThumbnail writes the caching headers for a cache entry and either
+// answers a matching If-None-Match with 304 or sends the cached bytes.
+// version is the thumbnail's current version, empty when it has none: a
+// request whose v names it gets an immutable response, since a rotation or a
+// new file changes the version and so the URL (#4217). Every other request
+// gets no-cache, revalidating by an ETag that covers the rotation, because the
+// cache key includes it.
+func serveCachedThumbnail(c *gin.Context, cachedPath string, cachedModTime time.Time, contentType, version string) *serverutil.Response {
+	etag := photos.ETagFromModTime(cachedModTime)
+	c.Header("ETag", etag)
+	c.Header("Cache-Control", photos.CacheControl(c.Query("v"), version))
+	c.Header("Content-Type", contentType)
+
+	if match := c.GetHeader("If-None-Match"); match == etag {
+		c.Status(http.StatusNotModified)
+		return nil
+	}
+
+	f, err := photos.OpenCached(cachedPath)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	defer f.Close()
+
+	// ServeContent streams the entry and fills in Content-Length and range
+	// handling. The Content-Type set above stands: an empty name leaves
+	// ServeContent nothing to sniff from.
+	http.ServeContent(c.Writer, c.Request, "", cachedModTime, f)
+	return nil
+}
+
+// currentVersion is the version of the thumbnail of the photo at relPath,
+// modified at srcModTime, for a request whose v names one, and empty for a
+// request without v, which never needs it.
+func (r *router) currentVersion(c *gin.Context, serial, relPath string, srcModTime time.Time) (string, error) {
+	if c.Query("v") == "" {
+		return "", nil
+	}
+	rotation, err := photos.Rotation(photos.RotationParams{
+		Ctx:     c.Request.Context(),
+		Queries: r.queries(),
+		Serial:  serial,
+		RelPath: relPath,
+	})
+	if err != nil {
+		return "", err
+	}
+	return photos.Version(srcModTime, rotation), nil
+}
+
+// checkTrashThumbnailAccess authorizes a thumbnail under .trash/<trashName>
+// the same way the trash endpoints do: via CanSeeTrash on the trashed item's
+// sidecar, since a non-admin who trashed from their own or a shared folder has
+// no per-file path_access row on .trash/<trashName>.
+func (r *router) checkTrashThumbnailAccess(
+	c *gin.Context,
+	access accessutil.Access,
+	serial, relPath, filePath string,
+) *serverutil.Response {
+	clean := filepath.ToSlash(filepath.Clean(relPath))
+	after, ok := strings.CutPrefix(clean, storageutil.TrashPathPrefix+"/")
+	if !ok || after == "" {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
+	trashName, _, _ := strings.Cut(after, "/")
+	recorded, err := trash.ReadEntry(trash.ReadEntryParams{
+		Device: trash.Device{
+			Ctx:      c.Request.Context(),
+			Registry: r.deps.VFSRegistry,
+			Serial:   serial,
+		},
+		TrashName: trashName,
+	})
+	if errors.Is(err, storageutil.ErrDeviceNotFound) ||
+		errors.Is(err, storageutil.ErrTrashItemNotFound) ||
+		errors.Is(err, storageutil.ErrInvalidTrashName) ||
+		errors.Is(err, trash.ErrNoTrash) {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if !access.CanSeeTrash(serial, trashName, recorded.Entry.OriginalPath, recorded.Entry.TrashedBy) {
+		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+	}
+	return nil
+}
+
+var routeOps = map[string]serverutil.OperationSpec{
+	"GET /thumbnails/{filePath}": {
+		Summary:     "Get thumbnail for an image",
+		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
+		Tags:        []string{"thumbnails"},
+		Params: []serverutil.ParamSpec{
+			{Name: "filePath", In: "path", Required: true, Description: "Path to the image file"},
+			{Name: "serial", In: "query", Description: "Device serial number (for device-specific files)"},
+			{Name: "size", In: "query", Description: "Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file's EXIF orientation applied but not the user's rotation, which a viewer applies to it as it does to the original. A preview is never made from a client's thumbnail, so one the device cannot render is a plain 404. Defaults to lg.", Enum: []string{"sm", "md", "lg", "preview"}},
+			{Name: "v", In: "query", Description: "The photo's version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag"},
+		},
+		ResponseType: "image/png",
+		Errors:       []int{304, 404, 500},
+	},
+	"PUT /thumbnails/{filePath}": {
+		Summary:     "Upload a client-rendered thumbnail for a file",
+		Description: "Stores the thumbnail a client rendered for a photo, video or 3D model (STL, OBJ, PLY), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named \"thumbnail\". The sm, md and lg sizes are resized from it, and a photo's thumbnail feeds near-duplicate detection. It lives in the thumbnail cache, so a move, rename or cache clear drops it and a client renders it again on view. Needs write access on the file.",
+		Tags:        []string{"thumbnails"},
+		Params: []serverutil.ParamSpec{
+			{Name: "filePath", In: "path", Required: true, Description: "Path to the photo, video or 3D model"},
+			{Name: "serial", In: "query", Description: "Device serial number (for device-specific files)"},
+			{Name: "thumbnail", In: "formData", Type: "file", Required: true, Description: "Thumbnail JPEG or PNG, long edge 400"},
+		},
+		ResponseStatus: 204,
+		ResponseDesc:   "No Content",
+		Errors:         []int{400, 403, 404, 500},
+	},
+}
+
+func (r *router) putThumbnail(c *gin.Context) *serverutil.Response {
+	serial := c.Query("serial")
+	relPath := strings.TrimPrefix(c.Param("filePath"), "/")
+
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if resp := apiutil.CheckAccess(access, serial, relPath, accessutil.Write, fmt.Errorf("file not found: %s", relPath)); resp != nil {
+		return resp
+	}
+	reader, err := c.Request.MultipartReader()
+	if err != nil {
+		return serverutil.BadRequest(err)
+	}
+
+	err = photos.StoreClientThumbnails(photos.StoreClientThumbnailsParams{
+		Queries:  r.queries(),
+		Registry: r.deps.VFSRegistry,
+		Serial:   serial,
+		RelPath:  relPath,
+		Reader:   reader,
+	})
+	switch {
+	case errors.Is(err, photos.ErrSourceNotFound):
+		return serverutil.NotFound(err)
+	case errors.Is(err, photos.ErrNotMedia), errors.Is(err, photos.ErrNoThumbnail),
+		errors.Is(err, photos.ErrInvalidThumbnail):
+		return serverutil.BadRequest(err)
+	case err != nil:
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+// Deps holds the dependencies for the /api/v0/thumbnails router.
+type Deps struct {
+	Database     *db.DatabaseSqlc
+	IOSemaphore  *iosemutil.Semaphore
+	PhotoUnlocks *visibilityutil.UnlockStore
+	Storage      *storageutil.StorageService
+	VFSRegistry  vfs.Registry
+}
+
+// NewRouter returns the router for /api/v0/thumbnails.
+func NewRouter(deps Deps) serverutil.Router {
+	if deps.IOSemaphore == nil {
+		deps.IOSemaphore = iosemutil.New()
+	}
+	if deps.PhotoUnlocks == nil {
+		deps.PhotoUnlocks = visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})
+	}
+	return &router{deps: deps}
+}
+
+type router struct {
+	deps Deps
+}
+
+// clientRenderResponse is the 404 body for a video or HEIC the device could
+// not render a thumbnail for (#2379).
+type clientRenderResponse struct {
+	Error string `json:"error"`
+	// ClientRender tells a client that may write the file to render its
+	// thumbnail (JPEG, long edge 400) and PUT it to /thumbnails/{filePath}.
+	ClientRender bool `json:"clientRender"`
+	// ModTime is the file's modification time, so a client can remember a
+	// render that failed for this version of the file and not retry it.
+	ModTime time.Time `json:"modTime"`
+	// Reason says why the device could not render a video: "unsupported"
+	// for a codec it has no decoder for, "unreadable" for a file that does
+	// not parse as a video. Absent when it is neither, and for a photo.
+	Reason string `json:"reason,omitempty" enum:"unsupported,unreadable"`
+}
+
+func (r *router) Routes() []*serverutil.Route {
+	return serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("GET", "/thumbnails/*filePath", r.getThumbnail, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PUT", "/thumbnails/*filePath", r.putThumbnail, serverutil.WithQueryToken()),
+	}, routeOps)
+}

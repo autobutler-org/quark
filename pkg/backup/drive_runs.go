@@ -11,8 +11,8 @@ import (
 	"slices"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -126,7 +126,7 @@ func backupDrive(ctx context.Context, queries db.Querier, registry vfs.Registry,
 	if err := requireBackupRole(ctx, queries, serial); err != nil {
 		return nil, err
 	}
-	return fileutil.FilesVFS(registry, serial)
+	return files.FilesVFS(registry, serial)
 }
 
 // requireBackupRole is [ErrBackupRoleRequired] unless the drive holds the

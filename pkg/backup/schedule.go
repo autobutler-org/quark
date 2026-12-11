@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -107,7 +107,7 @@ func GetSchedule(params GetScheduleParams) (GetScheduleResult, error) {
 		return GetScheduleResult{}, err
 	}
 	due := isDue(plan, copies, time.Now())
-	_, unmounted := fileutil.FilesVFS(params.Registry, params.DeviceSerial)
+	_, unmounted := files.FilesVFS(params.Registry, params.DeviceSerial)
 	return GetScheduleResult{
 		DeviceSerial:    params.DeviceSerial,
 		Cadence:         plan.Cadence,
@@ -261,7 +261,7 @@ func startIfDue(params StartDueBackupsParams, serial string) (string, error) {
 	if err != nil || plan.Cadence == cadenceOff {
 		return "", err
 	}
-	if _, err := fileutil.FilesVFS(params.Registry, serial); err != nil {
+	if _, err := files.FilesVFS(params.Registry, serial); err != nil {
 		return "", nil
 	}
 	copies, err := DriveCopies(ctx, params.Queries, params.Registry, serial)
@@ -284,7 +284,7 @@ func startIfDue(params StartDueBackupsParams, serial string) (string, error) {
 			return "", err
 		}
 		sources = slices.DeleteFunc(slices.Clone(sources), func(s string) bool {
-			_, err := fileutil.FilesVFS(params.Registry, s)
+			_, err := files.FilesVFS(params.Registry, s)
 			return err != nil || s == serial || backups[s]
 		})
 		if len(sources) == 0 {

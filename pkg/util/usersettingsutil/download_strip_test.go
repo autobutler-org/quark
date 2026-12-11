@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 )
 
@@ -24,14 +23,14 @@ func TestResolveDownloadStrip(t *testing.T) {
 		user          int64
 		location, cam string
 		leaving       bool
-		want          photoutil.StripOptions
+		want          usersettingsutil.StripOptions
 	}{
-		{name: "an account that never chose removes location when leaving", user: fresh, leaving: true, want: photoutil.StripOptions{Location: true}},
-		{name: "the app reading a file strips nothing", user: fresh, want: photoutil.StripOptions{}},
-		{name: "the account's choice stands in when leaving", user: keeps, leaving: true, want: photoutil.StripOptions{Camera: true}},
-		{name: "the request overrides the account", user: keeps, location: "true", cam: "false", leaving: true, want: photoutil.StripOptions{Location: true}},
-		{name: "the request alone decides outside a leaving copy", user: fresh, location: "true", want: photoutil.StripOptions{Location: true}},
-		{name: "one choice in the request, the other from the account", user: keeps, location: "true", leaving: true, want: photoutil.StripOptions{Location: true, Camera: true}},
+		{name: "an account that never chose removes location when leaving", user: fresh, leaving: true, want: usersettingsutil.StripOptions{Location: true}},
+		{name: "the app reading a file strips nothing", user: fresh, want: usersettingsutil.StripOptions{}},
+		{name: "the account's choice stands in when leaving", user: keeps, leaving: true, want: usersettingsutil.StripOptions{Camera: true}},
+		{name: "the request overrides the account", user: keeps, location: "true", cam: "false", leaving: true, want: usersettingsutil.StripOptions{Location: true}},
+		{name: "the request alone decides outside a leaving copy", user: fresh, location: "true", want: usersettingsutil.StripOptions{Location: true}},
+		{name: "one choice in the request, the other from the account", user: keeps, location: "true", leaving: true, want: usersettingsutil.StripOptions{Location: true, Camera: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := usersettingsutil.ResolveDownloadStrip(usersettingsutil.ResolveDownloadStripParams{

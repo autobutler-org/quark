@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/autobutler-org/quark/pkg/util/thumbnailutil"
+	"github.com/autobutler-org/quark/internal/photos"
 )
 
 // MaxUploadBytes caps an upload before it is decoded.
@@ -135,14 +135,14 @@ func Save(params SaveParams) (SaveResult, error) {
 		keep, drop = ".png", ".jpg"
 	}
 	target := filepath.Join(dir, fmt.Sprintf("%d%s", params.UserID, keep))
-	generated, err := thumbnailutil.GenerateFromReader(thumbnailutil.GenerateFromReaderParams{
+	generated, err := photos.GenerateFromReader(photos.GenerateFromReaderParams{
 		Reader:     spool,
 		Ext:        ext,
 		Width:      Size,
 		Height:     Size,
 		CachedPath: target,
 	})
-	if errors.Is(err, thumbnailutil.ErrUnsupportedSource) {
+	if errors.Is(err, photos.ErrUnsupportedSource) {
 		return SaveResult{}, fmt.Errorf("%w: %w", ErrNotImage, err)
 	}
 	if err != nil {
@@ -182,7 +182,7 @@ func Open(params OpenParams) (OpenResult, error) {
 	return OpenResult{
 		File:        f,
 		UpdatedAt:   info.ModTime(),
-		ContentType: thumbnailutil.ContentTypeForExt(filepath.Ext(path)),
+		ContentType: photos.ContentTypeForExt(filepath.Ext(path)),
 	}, nil
 }
 

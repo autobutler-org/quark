@@ -10,12 +10,12 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
+	settingspkg "github.com/autobutler-org/quark/internal/settings"
+	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
-	"github.com/autobutler-org/quark/pkg/util/remoteutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"github.com/autobutler-org/quark/pkg/util/sshutil"
+
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
@@ -52,12 +52,12 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	deps := NewDeps()
 	deps.Database = database
 	deps.Settings = settings
-	deps.Remote = remoteutil.NewManager(settings)
-	deps.SSHSystem = sshutil.System{
-		Unavailable: func() sshutil.Reason { return sshutil.ReasonNotService },
+	deps.Remote = settingspkg.NewManager(settings)
+	deps.SSHSystem = system.SSHSystem{
+		Unavailable: func() system.Reason { return system.ReasonNotService },
 	}
-	deps.HostnameSystem = hostnameutil.System{
-		Unavailable: func() hostnameutil.Reason { return hostnameutil.ReasonNotService },
+	deps.HostnameSystem = system.HostnameSystem{
+		Unavailable: func() system.Reason { return system.ReasonNotService },
 		Hostname:    func() (string, error) { return "quark", nil },
 	}
 	gin.SetMode(gin.TestMode)

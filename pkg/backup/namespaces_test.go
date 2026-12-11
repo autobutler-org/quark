@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
@@ -257,8 +257,8 @@ func TestVerifyBackup_UnattachedDeviceIsNotFound(t *testing.T) {
 		Registry:     memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace(""))}),
 		DeviceSerial: "unplugged",
 	})
-	var notFound *fileutil.NotFoundError
-	if !errors.As(err, &notFound) || !errors.Is(err, fileutil.ErrNoDevice) {
+	var notFound *files.NotFoundError
+	if !errors.As(err, &notFound) || !errors.Is(err, files.ErrNoDevice) {
 		t.Fatalf("VerifyBackup on an unplugged drive = %v, want a NotFoundError for ErrNoDevice", err)
 	}
 }

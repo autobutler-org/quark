@@ -14,12 +14,13 @@ this repository.
 
 ```text
 cmd/quark/                    entrypoint: install, serve, version, auth-key
+internal/<domain>/            vertical domain packages (HTTP handlers + domain logic grouped by topic)
+internal/apiutil/             shared HTTP request/access/visibility helpers
 internal/db/                  sqlc-generated queries and golang-migrate migrations
-internal/server/routes.go     where every router is mounted
-internal/server/api/v0/<x>/   HTTP handlers, one directory per URL segment
+internal/server/routes.go     where every domain router is mounted
 internal/server/middleware/   gin middleware (auth, admin)
 internal/server/public/       the embedded web build (//go:embed), generated
-pkg/util/<x>util/             the business logic the handlers call
+pkg/util/<x>util/             shared cross-domain primitives (serverutil, storageutil, eventbus, authutil, accessutil, …)
 pkg/vfs/                      the virtual filesystem every file access goes through
 pkg/backup/                   the standalone backup service
 sql/queries/                  sqlc query sources
@@ -63,8 +64,8 @@ commands. `make help` lists everything; these are the ones that matter day to da
 | `make fix`                      | `dart format`, `go mod tidy`, `gofmt -s -w`                                  |
 | `make generate`                 | sqlc and swagger, plus frontend icons, SBOM, and widget docs                 |
 | `make test`                     | unit tests only — **not** the API integration tests                          |
-| `make test/unit/backend`        | Go unit tests: everything except `internal/server/api/v0/…`                  |
-| `make test/integration/backend` | the API handler tests (real filesystem, real gin engine)                     |
+| `make test/unit/backend`        | Go unit tests across all backend packages (excluding `test/chaos`)          |
+| `make test/integration/backend` | full-server HTTP integration tests (`./internal/server/...`)                |
 | `make test/unit/frontend`       | the app suite and every `packages/<pkg>` suite, one suite at a time          |
 | `make watch/backend`            | backend with hot reload, plain HTTP on `:8080`                               |
 | `make watch/backend/secure`     | backend with hot reload, HTTPS on `:443`, self-signed                        |
@@ -94,7 +95,7 @@ when the title, the description or a commit message carries that footer. It also
 edited, so correcting the text re-runs it. `.github/workflows/check.yml` runs the
 full `make check`, so the rest of the gate is not advisory.
 
-- **Formatting and lint** — `gofmt`, golangci-lint, `scripts/check-go-structure.bash`, `sqlc vet`,
+- **Formatting and lint** — `gofmt`, golangci-lint (including `depguard` layer boundaries), `sqlc vet`,
   `dart format --set-exit-if-changed`, and `flutter analyze`.
 - **Generated code is committed.** CI runs `make generate/backend` and `make generate/frontend` and then fails
   on `git diff --exit-code`. The same goes for `make tidy/go` and `make tidy/flutter`: an untidy `go.mod` or
@@ -192,7 +193,7 @@ An agent leans on GitHub Actions for the full gate rather than running it locall
 
 - **Run the cheap checks CI keeps failing on**, each of which finishes in seconds: `gofmt` and `dart format` on
   what you changed, the one test file or package you touched, `make check/spelling` when you touched words, and
-  `make check/structure/go` or `make check/migrations` when you touched a package layout or a migration.
+  `make check/migrations` when you touched a migration.
 - **Write the failing test first.** It is the evidence for a fix, and it runs on its own in seconds.
 - **Do not run the long suites as a routine:** the full `make check`, the full `make test/unit/*`,
   `make test/integration/backend`, `make test/db/postgres`, or the e2e and Probe suites. Push, let CI run them,
@@ -448,72 +449,26 @@ Every query lives in `sql/queries/*.sql` and reaches Go as generated code in `in
 
 ### API endpoint architecture
 
-- Always separate business logic from HTTP handling in API endpoints.
-- API endpoints should only:
-  1. Extract data from the request and request URL
-  2. Call a service/library function to perform the actual operation
-  3. Construct an API response from the result
-- Business logic functions must live in `pkg/util/` packages, NOT in API handler files.
-- Use the Params/Result pattern for service functions (similar to gRPC):
-  - Define a `*Params` struct containing all input parameters
-  - Define a `*Result` struct containing all outputs (not including errors)
-  - Example: `DeleteFiles(params DeleteFilesParams) (DeleteFilesResult, error)`
-- This pattern ensures:
-  - Business logic is testable in isolation without HTTP context
-  - Service functions are reusable across different parts of the codebase (API, CLI, background jobs)
-  - Clear separation of concerns between HTTP layer and domain logic
+- Keep HTTP handler code separated from core domain logic functions inside each vertical `internal/<domain>/` package:
+  1. Handlers extract/validate HTTP request data, call domain functions, and map results to `*serverutil.Response`.
+  2. Core domain functions live beside the handlers in cohesive topic-grouped files (for example `routes.go`, `handlers.go`, `events.go`, `ical.go`) and remain testable without HTTP context.
+  3. Cross-domain primitives shared across many domains or CLI entrypoints (`pkg/util/serverutil`, `pkg/util/storageutil`, `pkg/util/eventbus`, `pkg/util/authutil`, `pkg/util/accessutil`, etc.) stay in `pkg/util/`.
+- Use normal Go parameters and return values. Reserve `*Params` structs for functions with many optional fields; avoid zero-field or trivial single-field `*Params`/`*Result` wrapper structs.
 
-### API package layout
+### Vertical domain package layout
 
-Every handler package under `internal/server/api/v0/` has the same shape, so a route can be found from
-its URL without grepping.
+Backend feature domains live under `internal/<domain>/` (`internal/files`, `internal/photos`, `internal/chat`, `internal/calendar`, `internal/music`, `internal/vault`, `internal/feeds`, `internal/system`, and focused sibling domains) rather than splitting routes into one-file-per-endpoint trees under `internal/server/api/v0/`.
 
-- **Directory name matches the URL path segment.** `/api/v0/version/*` lives in `version/`, `/api/v0/albums/*`
-  in `albums/`. The segment wins over grammar — no singular/plural normalization, because renaming a
-  directory to read better would mean renaming the route.
-- **`<pkg>.go` is the interface file**, named after its own directory (`albums/albums.go`), and it is strictly
-  public: exported types and functions only, `NewRouter()` among them. Nothing private goes in it — not the
-  `router` struct, not a request DTO, not a helper. A reader who opens `albums/albums.go` should see the
-  package's whole exported surface and nothing they are not allowed to call.
-- **`types.go` holds every private type**, the `router` struct included. A method belongs to its type, so
-  `Routes()` — a method on the private `router` — moves into `types.go` with it. Exported types may live here
-  too when `<pkg>.go` would otherwise sprawl.
-- **`helpers.go` holds every other private function**, whatever it is shared with. Two helpers files split by
-  topic (`upload_session_helpers.go` next to `helpers.go`) is the layout this convention replaced.
-- **One handler per file, named `verb_noun.go`** after what the handler does: `list_albums.go`,
-  `delete_device.go`, `rename_device.go`. Never a file named after the resource alone (`albums.go` holding all
-  five CRUD routes) — that is the layout this convention replaced. **The handler itself is the one private
-  function exempt from `helpers.go`**: it stays in its own file along with the
-  `var xxxRoute = serverutil.ApiRoute(...)` that registers it, because splitting a route from its handler is
-  what makes a route hard to find. Anything else private in that file — a DTO, a shared subroutine — moves out
-  to `types.go` or `helpers.go`.
-- A private const or var used across files goes to `types.go` or `helpers.go`, whichever fits; one used by a
-  single handler stays in that handler's file.
-- Neither `types.go` nor `helpers.go` may hold a route.
-
-### Writing a handler
-
-The layout rules above say where files go. These say what goes in them.
-
-- **The package is named `v0_<directory>`**, not `<directory>`: `package v0_albums` in
-  `internal/server/api/v0/albums/`. `routes.go` imports it under a matching alias.
-- **A router is dead until it is mounted.** Add `v0_<x>.NewRouter()` to `setupRouters` in
-  `internal/server/routes.go` — to `apiRouters`, or to the `adminGroup` block for admin-only routes.
+- Group files by topic (`routes.go`, `handlers_*.go`, and domain topic files) rather than creating one file per route or artificial `helpers.go` junk drawers.
+- Each domain router exposes `NewRouter(Deps)` (or named constructors like `NewTagsRouter(TagsDeps)` when a domain serves multiple route prefixes) and is mounted in `internal/server/routes.go` via `policies.RegisterRouterHuma`.
 - **Handlers return `*serverutil.Response`; they do not write to gin.** `serverutil.Ok().WithContentType(...)`
   `.WithData(...)`, `serverutil.InternalServerError(err)`, and friends. Returning `nil` means "this handler
   wrote the response itself" — the escape hatch streaming endpoints need, not a shortcut for anything else.
-- **Dependencies come out of the request context**, never out of a package global:
-  `deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")`.
-- **Every handler carries its swagger godoc** (`@Summary`, `@Tags`, `@Success`, `@Router`, and so on). A
-  missing or stale annotation produces a `docs/swagger/` diff, which is a red build.
+- **Every mounted `/api/v0` route carries a Huma OpenAPI 3.1 operation** registered through `routeOps` / `WithOpenAPI`, verified at runtime by `TestOpenAPICoverageAndSecurity`.
 
 ### Dependencies, not globals
 
-`deputil.Dependencies` is the server's dependency graph: the database, the storage service, the VFS registry,
-the event bus, the rate limiters, the upload session store, the worker. Package-level mutable state was moved
-onto it deliberately (#1674), so a new store, cache, or limiter goes on `Dependencies` behind a `With…` builder
-rather than into a package `var`. Those builders are also how a test injects a fake: start from an empty graph
-and chain `WithDatabase(...)`, `WithStorageService(...)`, and the rest.
+`server.Deps` holds the server's shared dependencies (database, storage service, VFS registry, event bus, rate limiters, upload session store, job queue, edit/preset stores). Each vertical domain router accepts a narrow `Deps` struct containing only the dependencies it uses, wired in `internal/server/routes.go`. Package-level mutable state is avoided so tests can construct isolated harnesses directly with `internal/testkit`.
 
 ### Filesystem access goes through `pkg/vfs`
 
@@ -523,16 +478,15 @@ for it rather than `os` directly, and take the reader it hands back when you nee
 Streaming and memory above.
 
 - **One namespace per device.** The internal drive is `files` and each USB drive `files:<serial>`
-  (`vfs.FilesNamespace`); `fileutil.FilesVFS` picks a request's namespace from its serial. The storage service
-  only finds devices: it has no file operations, and the disk work behind a device namespace is private to
-  `pkg/vfs`.
+  (`vfs.FilesNamespace`); `vfs.FilesFS` / `files.FilesVFS` picks a request's namespace from its serial. The
+  storage service only finds devices: it has no file operations, and the disk work behind a device namespace
+  is private to `pkg/vfs`.
 - **`HostPather` has two permitted uses:** handing a path to an external process (dcraw, exiftool)
   and symlink resolution in `accessutil`. Never pass its result to `os.Open`; that is what `VFS.Open` is for.
-- **`make check/lint/go` enforces this.** `scripts/check-go-structure.bash` fails a handler that imports `os`,
-  and any read of the files directory, any `HostPather`, or any `os` file call under `pkg/util/` or
-  `pkg/backup/` outside its allowlist. The fix it names is the one above: call the namespace from
-  `deps.VFSRegistry()`. Data that is not the user's files — caches, staging, settings, system config — is why
-  a package is on the `os` allowlist.
+- **`make check/lint/go` enforces this.** Native `depguard` rules in `.golangci.yml` forbid importing `os`,
+  `os/exec`, `syscall`, `golang.org/x/sys/unix`, and SQLite driver packages outside explicit allowlisted
+  storage, VFS, DB, host-config, cache, and staging files. Data that is not the user's files — caches,
+  staging, settings, system config — is why a file is on the allowlist.
 - **The trash is `vfs.Trasher`.** A user delete trashes through the device's namespace and `VFS.Delete` is the
   permanent removal. A trashed item is addressed as `.trash/<trash name>/...`, which `Stat`, `Open` and
   `HostPath` resolve into the trash beside the files directory.
@@ -546,31 +500,23 @@ changes the file tree — upload, move, delete, new folder, conversion, restore 
 ### Go tests
 
 - Tests live beside the code they cover. The top-level `test/` directory belongs to the Flutter app.
-- **Handler tests are integration tests.** `make test/unit/backend` excludes `internal/server/api/v0/…`; those
-  packages run under `make test/integration/backend`, against a real gin engine and a real filesystem. The
-  house pattern is `gin.SetMode(gin.TestMode)`, `gin.New()`,
-  `serverutil.RegisterRouterWithGroup(group, v0_x.NewRouter())`, and a `deputil` graph built from fakes.
+- Each vertical `internal/<domain>` package contains both its domain unit tests and its HTTP handler tests
+  (using `internal/testkit`), all run by `make test/unit/backend`. `make test/integration/backend` runs the
+  full-server suites under `./internal/server/...`.
 - Coverage skips the packages listed in `scripts/coverage-excluded-packages.txt`.
 
 ### Go linting
 
 `make check/lint/go` is the whole Go check, and CI runs the same target — nothing is advisory.
 
-- **golangci-lint** against `.golangci.yml`: `govet`, `errcheck`, `ineffassign`, `staticcheck` and `unused`,
-  plus `revive`. Install it with `make setup/gotools`, which pins the CI version. staticcheck runs only as a
-  golangci-lint linter; there is no second standalone copy to disagree with it.
-- **`scripts/check-go-structure.bash`** enforces the layout rules above, which no general-purpose linter can
-  see: every package under `pkg/` and every router package under `internal/server/api/` has its `<pkg>.go`
-  interface file and declares nothing private in it, no `v<N>_` filename prefix disagrees with the version
-  directory it sits in, and no handler package imports the low-level packages (`os`, `os/exec`, `syscall`,
-  `golang.org/x/sys/unix`, database drivers) that belong in `pkg/util/` or `internal/db/`. It also keeps file
-  access going through `pkg/vfs` (see that section above): the files directory (`storageutil.GetFilesDir`,
-  `GetFilesDirForDevice`, `ConstructFilesDir`, a `ManagedDevice`'s `.FilesDir`), `vfs.HostPather` and its
-  `photoutil.HostPath` wrapper, and `os` file calls under `pkg/util/` and `pkg/backup/` are each confined to an
-  allowlist at the top of the script, and every entry carries a comment saying why it is there. A new
-  exception goes on that list with its reason, never behind a `//nolint`. `scripts/check-go-structure-test.bash`
-  (`make test/structure/go`, run first by `check/structure/go`) plants one violation of each rule in a fixture
-  module and fails unless the check catches it.
+- **golangci-lint** against `.golangci.yml`: `govet`, `errcheck`, `ineffassign`, `staticcheck`, `unused`,
+  `revive`, and `depguard`. Install it with `make setup/gotools`, which pins the CI version. staticcheck runs
+  only as a golangci-lint linter; there is no second standalone copy to disagree with it.
+- **`depguard` rules in `.golangci.yml`** enforce real layer boundaries without a custom bash script:
+  direct SQLite driver imports stay in `internal/db`, `os/exec` and `syscall` stay in host/storage/decoder
+  packages, and direct `os` imports stay out of domain handlers and user-file code so filesystem access goes
+  through `pkg/vfs`. A new exception goes on the allowlist in `.golangci.yml` with its reason, never behind
+  a `//nolint`.
 - **`scripts/check-migration-numbers.bash`** and **`scripts/check-migration-transactions.bash`**
   (`make check/migrations`, its own CI job). The first fails when a migration under `internal/db/migrations/`
   is numbered at or below the base branch's highest, when two migrations share a number, when the numbers have
@@ -581,18 +527,9 @@ changes the file tree — upload, move, delete, new folder, conversion, restore 
   commits on its own (`BEGIN`, `COMMIT`, `ROLLBACK`, `VACUUM`, `ATTACH`, or `PRAGMA writable_schema`).
   Startup decides a dirty flag by replaying that one transaction, so a file that commits in the middle makes
   the replay a lie. `044_millisecond_timestamps` is the shipped exception.
-- **The interface file is public in `pkg/` too, not just under `internal/server/api/`.** A package under
-  `pkg/` puts its exported types and functions in `<pkg>.go` and keeps every private one out: private types
-  go to that package's `types.go`, private functions to its `helpers.go`. Unlike a handler package, `pkg/`
-  does not consolidate — a private helper already sitting beside the topical code it serves (`storageutil/
-  partition_linux.go`, `photoutil/rotate.go`) stays there. The rule is only that `<pkg>.go` stays public, so
-  reading it tells you the whole API and nothing you cannot call. Private consts and vars are not checked,
-  and a tuning value next to the exported thing it tunes is fine where it is.
-- **Every package carries a package doc comment in its interface file** — `<pkg>.go`, or `main.go` for a
-  command; never an sqlc-generated file, which is why `internal/db`'s sits in `database.go`. A new package
-  ships with one, or revive's `package-comments` fails lint. A handler package's doc names the URL it serves
-  and which routes are admin-only, so when a package's purpose or routes change — a route moving into or out
-  of the admin group — update the doc in the same change.
+- **Every package carries a package doc comment** — never on an sqlc-generated file, which is why
+  `internal/db`'s sits in `database.go`. A new package ships with one, or revive's `package-comments` fails
+  lint.
 - `.golangci.yml` is a ratchet: every rule enabled there is at zero violations, and the rules still switched
   off name the sweep they are waiting on. Turning one on means fixing the code in that same PR — do not add a
   `//nolint` to get a build green, and do not disable a rule to avoid a fix.

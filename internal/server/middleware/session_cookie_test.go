@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/auth"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -48,7 +48,7 @@ func newCookieEngine(t *testing.T) (*gin.Engine, string) {
 	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/protected", ok))
 	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodPost, "/protected", ok))
 	policies.RegisterRoute(api, serverutil.NewRoute(http.MethodGet, "/events", ok, serverutil.WithQueryToken()))
-	policies.RegisterRouter(api, v0_auth.NewRouter(v0_auth.Deps{
+	policies.RegisterRouter(api, auth.NewRouter(auth.Deps{
 		Database: database,
 		Settings: settings,
 	}))

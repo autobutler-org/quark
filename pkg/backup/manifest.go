@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -97,7 +97,7 @@ type VerifyBackupParams struct {
 // with no complete run is [ErrNoManifest], and a run it does not hold is
 // [ErrRunNotFound].
 func VerifyBackup(params VerifyBackupParams) (*VerifyResult, error) {
-	fsys, err := fileutil.FilesVFS(params.Registry, params.DeviceSerial)
+	fsys, err := files.FilesVFS(params.Registry, params.DeviceSerial)
 	if err != nil {
 		return nil, err
 	}

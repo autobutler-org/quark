@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/autobutler-org/quark/pkg/util/repairutil"
+	"github.com/autobutler-org/quark/internal/admin"
 	"github.com/autobutler-org/quark/pkg/util/updateutil"
 )
 
@@ -42,11 +42,11 @@ func TestSystemdUnit_OffersRepair(t *testing.T) {
 	if err := os.WriteFile(path, []byte(systemdServiceContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	system := repairutil.System{
-		Service:  func() repairutil.Reason { return repairutil.ReasonNone },
+	system := admin.System{
+		Service:  func() admin.Reason { return admin.ReasonNone },
 		UnitPath: path,
 	}
-	got, err := repairutil.GetStatus(repairutil.GetStatusParams{System: system})
+	got, err := admin.GetStatus(admin.GetStatusParams{System: system})
 	if err != nil {
 		t.Fatal(err)
 	}

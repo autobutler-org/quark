@@ -14,9 +14,111 @@ issues:
 linters:
   default: standard
   enable:
+    - depguard
     - revive
 
   settings:
+    depguard:
+      rules:
+        no-direct-sqlite-driver:
+          files:
+            - "$all"
+            - "!$test"
+            - "!**/internal/db/**"
+            - "!**/pkg/backup/table_backup.go"
+            - "!**/cmd/quark/movetopostgres/**"
+          deny:
+            - pkg: database/sql/driver
+              desc: "database driver access belongs in internal/db"
+            - pkg: modernc.org/sqlite
+              desc: "SQLite driver access belongs in internal/db"
+            - pkg: github.com/mattn/go-sqlite3
+              desc: "SQLite driver access belongs in internal/db"
+
+        no-direct-os-exec:
+          files:
+            - "**/internal/**"
+            - "**/pkg/**"
+            - "!$test"
+            - "!**/internal/install/**"
+            - "!**/internal/system/hostname.go"
+            - "!**/internal/system/ssh.go"
+            - "!**/internal/photos/decode.go"
+            - "!**/pkg/util/storageutil/**"
+            - "!**/pkg/util/updateutil/**"
+            - "!**/pkg/util/aptutil/**"
+            - "!**/pkg/util/memutil/**"
+            - "!**/pkg/backup/postgres_backup.go"
+          deny:
+            - pkg: os/exec
+              desc: "shelling out is restricted to host/storage/decoder packages"
+
+        no-direct-syscall:
+          files:
+            - "**/internal/**"
+            - "**/pkg/**"
+            - "!$test"
+            - "!**/pkg/vfs/**"
+            - "!**/pkg/util/storageutil/**"
+            - "!**/pkg/util/updateutil/**"
+            - "!**/internal/server/server.go"
+            - "!**/internal/chat/attachments.go"
+          deny:
+            - pkg: syscall
+              desc: "low-level syscalls belong in pkg/vfs or pkg/util/storageutil"
+            - pkg: golang.org/x/sys/unix
+              desc: "low-level unix syscalls belong in pkg/util/storageutil"
+
+        no-direct-os-filesystem:
+          files:
+            - "**/internal/**"
+            - "**/pkg/**"
+            - "!$test"
+            # VFS, DB, server lifecycle, installer, and test harnesses legitimately touch the host OS.
+            - "!**/pkg/vfs/**"
+            - "!**/internal/db/**"
+            - "!**/internal/install/**"
+            - "!**/internal/server/server.go"
+            - "!**/internal/testkit/**"
+            # Low-level storage, host config, update, backup, and data-dir utility packages.
+            - "!**/pkg/util/storageutil/**"
+            - "!**/pkg/util/deviceutil/mount.go"
+            - "!**/pkg/util/settingsutil/**"
+            - "!**/pkg/util/usersettingsutil/**"
+            - "!**/pkg/util/authutil/**"
+            - "!**/pkg/util/avatarutil/**"
+            - "!**/pkg/util/tlsutil/**"
+            - "!**/pkg/util/updateutil/**"
+            - "!**/pkg/util/aptutil/**"
+            - "!**/pkg/util/memutil/**"
+            - "!**/pkg/util/bundleutil/**"
+            - "!**/pkg/util/serverutil/serverutil.go"
+            - "!**/pkg/backup/table_backup.go"
+            - "!**/pkg/backup/postgres_backup.go"
+            # Explicitly allowlisted domain files that own data outside user files (staging, caches, host helpers, data-dir ciphertext).
+            - "!**/internal/admin/repair.go"
+            - "!**/internal/admin/requestlog.go"
+            - "!**/internal/admin/restart.go"
+            - "!**/internal/chat/attachments.go"
+            - "!**/internal/chat/poll_voters.go"
+            - "!**/internal/files/upload.go"
+            - "!**/internal/photos/decode.go"
+            - "!**/internal/photos/duplicates_backup.go"
+            - "!**/internal/photos/locations.go"
+            - "!**/internal/photos/thumbnails.go"
+            - "!**/internal/settings/provision.go"
+            - "!**/internal/settings/remote.go"
+            - "!**/internal/system/health.go"
+            - "!**/internal/system/hostname.go"
+            - "!**/internal/system/hostname_platform_linux.go"
+            - "!**/internal/system/ssh.go"
+            - "!**/internal/system/ssh_platform_linux.go"
+            - "!**/internal/videos/probe.go"
+            - "!**/internal/videos/transcode.go"
+          deny:
+            - pkg: os
+              desc: "user filesystem access must go through pkg/vfs (call the namespace from VFSRegistry)"
+
     revive:
       # revive's own default is the legacy golint set. Listed explicitly so that
       # what is off is visible, and so a revive upgrade cannot silently add a rule

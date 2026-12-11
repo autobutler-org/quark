@@ -33,15 +33,13 @@ flowchart LR
 
 | Half     | Where                                          | Shape                                                                                  |
 | -------- | ---------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Backend  | `cmd/`, `internal/`, `pkg/`, `sql/`            | gin handlers → `pkg/util` services → `pkg/vfs` / `internal/db` (sqlc) → disk + SQLite |
+| Backend  | `cmd/`, `internal/`, `pkg/`, `sql/`            | vertical `internal/<domain>` packages (HTTP handlers + domain logic) → shared `pkg/util` primitives, `pkg/vfs`, `internal/db` (sqlc) → disk + SQLite |
 | Frontend | `lib/`, `packages/`                            | pages → controllers → services (HTTP / WebSocket); visuals from `quark_widgets`        |
 
 ## Load-bearing ideas
 
-- **Handlers are thin.** A handler under `internal/server/api/v0/<segment>/` parses the request, calls a
-  `pkg/util/*util` function with a `Params` struct, and maps the `Result` to a `*serverutil.Response`.
-- **One dependency graph.** `deputil.Dependencies` carries the database, storage service, VFS registry, event
-  bus, job queue, and rate limiters. No package-level mutable state.
+- **Vertical domain packages.** Each backend feature domain lives in `internal/<domain>` (for example `internal/files`, `internal/photos`, `internal/chat`, `internal/calendar`, `internal/system`) with its HTTP handlers, Huma OpenAPI specs, and domain service logic grouped by topic rather than split into one file per route.
+- **Explicit dependencies.** Each router takes a narrow `Deps` struct constructed in `internal/server/routes.go` from `server.Deps` (database, storage service, VFS registry, event bus, job queue, rate limiters). No package-level mutable state.
 - **Files stream, never buffer.** File content moves as `io.Reader` / `io.Writer`; a 4 GiB upload costs
   megabytes of heap.
 - **Every mutation publishes an event.** The event bus fans out to `/api/v0/events` over WebSocket, filtered by

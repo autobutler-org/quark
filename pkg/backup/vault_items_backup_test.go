@@ -19,7 +19,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -386,7 +386,7 @@ func TestRestoreVault_ReadsTheBackupDrive(t *testing.T) {
 		t.Errorf("result = %+v, want 1 account, 2 items", result)
 	}
 
-	var notFound *fileutil.NotFoundError
+	var notFound *files.NotFoundError
 	params.DeviceSerial = "GONE"
 	if _, err := RestoreVault(params); !errors.As(err, &notFound) {
 		t.Errorf("RestoreVault from a drive that is not attached = %v, want *fileutil.NotFoundError", err)

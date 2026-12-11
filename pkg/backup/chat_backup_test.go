@@ -15,10 +15,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -320,7 +320,7 @@ func TestExportChat_AnonymousAnswersNameNoAccount(t *testing.T) {
 	// As migration 052 leaves an answer from before it: alice by id.
 	chatExec(t, database.Db, `UPDATE chat_poll_answers SET user_id = 1, voter_tag = NULL WHERE message_id = 4`)
 
-	result, err := chatutil.TagAnonymousPollAnswers(chatutil.TagAnonymousPollAnswersParams{
+	result, err := chat.TagAnonymousPollAnswers(chat.TagAnonymousPollAnswersParams{
 		Ctx: ctx, Queries: database.Queries, DataDir: t.TempDir(),
 	})
 	if err != nil || result.Tagged != 1 {
@@ -649,7 +649,7 @@ func TestRestoreChat_ReadsTheBackupDrive(t *testing.T) {
 	untouched("the drive's role")
 	chatExec(t, live.Db, `INSERT OR REPLACE INTO device_roles (device_serial, role) VALUES ('BACKUP-1', 'snapshot-backup')`)
 
-	var notFound *fileutil.NotFoundError
+	var notFound *files.NotFoundError
 	if _, err := RestoreChat(RestoreChatParams{Ctx: ctx, LiveDB: live.Db, Queries: live.Queries, Registry: reg, DeviceSerial: "GONE"}); !errors.As(err, &notFound) {
 		t.Errorf("RestoreChat from a drive that is not attached = %v, want *fileutil.NotFoundError", err)
 	}

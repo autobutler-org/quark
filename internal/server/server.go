@@ -19,34 +19,30 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/albums"
 	"github.com/autobutler-org/quark/internal/server/middleware"
+	"github.com/autobutler-org/quark/internal/trash"
+	"github.com/autobutler-org/quark/internal/versions"
+	"github.com/autobutler-org/quark/internal/videos"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/autoaddutil"
-	"github.com/autobutler-org/quark/pkg/util/chatutil"
+
+	"github.com/autobutler-org/quark/internal/admin"
+	"github.com/autobutler-org/quark/internal/chat"
+	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/settings"
+	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
-	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
-	"github.com/autobutler-org/quark/pkg/util/grouputil"
-	"github.com/autobutler-org/quark/pkg/util/healthutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
-	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
-	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
-	"github.com/autobutler-org/quark/pkg/util/provisionutil"
-	"github.com/autobutler-org/quark/pkg/util/requestlogutil"
-	"github.com/autobutler-org/quark/pkg/util/resetutil"
+
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/tlsutil"
-	"github.com/autobutler-org/quark/pkg/util/transcodeutil"
-	"github.com/autobutler-org/quark/pkg/util/trashutil"
 	"github.com/autobutler-org/quark/pkg/util/updateutil"
-	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
-	"github.com/autobutler-org/quark/pkg/util/workerutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -133,8 +129,8 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 
 	jobs := deps.JobQueue
 	jobs.Register(jobutil.RegisterParams{
-		Kind: transcodeutil.Kind,
-		Handler: transcodeutil.NewHandler(transcodeutil.NewHandlerParams{
+		Kind: videos.Kind,
+		Handler: videos.NewHandler(videos.NewHandlerParams{
 			Storage:  deps.StorageService,
 			Registry: deps.VFSRegistry,
 			Database: deps.Database,
@@ -160,8 +156,8 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
-		Kind: albumexportutil.Kind,
-		Handler: albumexportutil.NewHandler(albumexportutil.NewHandlerParams{
+		Kind: albums.Kind,
+		Handler: albums.NewHandler(albums.NewHandlerParams{
 			Database:    deps.Database,
 			Storage:     deps.StorageService,
 			Registry:    deps.VFSRegistry,
@@ -170,8 +166,8 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
-		Kind: photoexportutil.Kind,
-		Handler: photoexportutil.NewHandler(photoexportutil.NewHandlerParams{
+		Kind: photos.Kind,
+		Handler: photos.NewHandler(photos.NewHandlerParams{
 			Database:    deps.Database,
 			Storage:     deps.StorageService,
 			Registry:    deps.VFSRegistry,
@@ -180,8 +176,8 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
-		Kind: photopresetutil.ApplyKind,
-		Handler: photopresetutil.NewApplyHandler(photopresetutil.NewApplyHandlerParams{
+		Kind: photos.ApplyKind,
+		Handler: photos.NewApplyHandler(photos.NewApplyHandlerParams{
 			Database:    deps.Database,
 			Storage:     deps.StorageService,
 			Registry:    deps.VFSRegistry,
@@ -212,21 +208,21 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 
 	// Keep each file's version history beside it as it is moved, and drop it
 	// once the file leaves the trash for good (#1173).
-	deps.FileVersions.Watch(fileversionutil.WatchParams{
+	deps.FileVersions.Watch(versions.WatchParams{
 		Ctx: ctx, Bus: deps.EventBus, Registry: deps.VFSRegistry,
 	})
 
 	// Keep each edited photo's original beside it as the photo is moved, and
 	// drop it once the photo leaves the trash for good (#4163).
-	deps.PhotoEdits.Watch(photoeditutil.WatchParams{
+	deps.PhotoEdits.Watch(photos.WatchParams{
 		Ctx: ctx, Bus: deps.EventBus, Registry: deps.VFSRegistry,
 	})
 
 	// Fill the albums with an auto-add rule as photos arrive (#3568).
 	rt.goLoop(func() {
-		autoaddutil.Watch(autoaddutil.WatchParams{
+		albums.Watch(albums.WatchParams{
 			Bus: deps.EventBus,
-			Fill: autoaddutil.FillParams{
+			Fill: albums.FillParams{
 				Ctx: ctx, Database: deps.Database, Storage: deps.StorageService,
 				Registry: deps.VFSRegistry, Index: deps.FileIndex,
 			},
@@ -236,7 +232,7 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 	// Tell chat key holders when a group or account change leaves a member
 	// waiting for a channel key (#2417).
 	rt.goLoop(func() {
-		chatutil.WatchKeyNeeds(chatutil.WatchKeyNeedsParams{
+		chat.WatchKeyNeeds(chat.WatchKeyNeedsParams{
 			Ctx: ctx, Database: deps.Database, EventBus: deps.EventBus,
 		})
 	})
@@ -258,16 +254,14 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 				}
 			}
 		}
-		workerutil.RunPeriodically(ctx, workerutil.RunPeriodicallyParams{
-			Queries: deps.Database.Queries, Name: "session-purge", Interval: 24 * time.Hour, Run: purge,
-		})
+		runPeriodically(ctx, deps.Database.Queries, "session-purge", 24*time.Hour, purge)
 	})
 
 	// Delete trashed items older than storageutil.TrashRetentionDays, hourly,
 	// on every device namespace in the registry (#1814, #2641).
 	rt.goLoop(func() {
 		purge := func() {
-			res, err := trashutil.PurgeExpired(trashutil.PurgeExpiredParams{
+			res, err := trash.PurgeExpired(trash.PurgeExpiredParams{
 				Registry: deps.VFSRegistry,
 				EventBus: deps.EventBus,
 			})
@@ -290,9 +284,7 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 				log.Printf("[trash] purged %d expired item(s)", res.Purged)
 			}
 		}
-		workerutil.RunPeriodically(ctx, workerutil.RunPeriodicallyParams{
-			Queries: deps.Database.Queries, Name: "trash-purge", Interval: time.Hour, Run: purge,
-		})
+		runPeriodically(ctx, deps.Database.Queries, "trash-purge", time.Hour, purge)
 	})
 
 	// Prune connected devices and finished jobs past their caps and max ages,
@@ -312,9 +304,7 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 				log.Printf("[jobs] pruned %d finished job(s)", res.Removed)
 			}
 		}
-		workerutil.RunPeriodically(ctx, workerutil.RunPeriodicallyParams{
-			Queries: deps.Database.Queries, Name: "device-and-job-prune", Interval: time.Hour, Run: prune,
-		})
+		runPeriodically(ctx, deps.Database.Queries, "device-and-job-prune", time.Hour, prune)
 	})
 
 	// Start the scheduled backups that are due (#3984): every 15 minutes, and
@@ -350,14 +340,12 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		})
 	}
 	rt.goLoop(func() {
-		workerutil.RunPeriodically(ctx, workerutil.RunPeriodicallyParams{
-			Queries: deps.Database.Queries, Name: "backup-schedule", Interval: 15 * time.Minute, Run: startDueBackups,
-		})
+		runPeriodically(ctx, deps.Database.Queries, "backup-schedule", 15*time.Minute, startDueBackups)
 	})
 
 	// Give the resumable upload sessions their heartbeat (#1629).
 	if sessions := deps.UploadSessions; sessions != nil {
-		sessions.StartSweeper(ctx, uploadutil.DefaultSweepInterval)
+		sessions.StartSweeper(ctx, files.DefaultSweepInterval)
 	}
 
 	return rt, nil
@@ -393,7 +381,7 @@ func repairHomes(parentCtx context.Context, deps *Deps) {
 	}
 	// Group folders, the everyone group's included, are repaired the same way
 	// and at the same moment (#2016).
-	groups, err := grouputil.RepairGroupFolders(ctx, grouputil.RepairGroupFoldersParams{
+	groups, err := admin.RepairGroupFolders(ctx, admin.RepairGroupFoldersParams{
 		Database: database,
 		Files:    files,
 	})
@@ -413,7 +401,7 @@ func repairHomes(parentCtx context.Context, deps *Deps) {
 func importLegacyState(ctx context.Context, deps *Deps) error {
 	queries := deps.Database.Queries
 	dataDir := storageutil.GetDataDir()
-	_, historyErr := requestlogutil.Import(ctx, requestlogutil.ImportParams{Queries: queries, DataDir: dataDir})
+	_, historyErr := admin.Import(ctx, admin.ImportParams{Queries: queries, DataDir: dataDir})
 	_, settingsErr := usersettingsutil.Import(ctx, usersettingsutil.ImportParams{Queries: queries, DataDir: dataDir})
 	if err := errors.Join(historyErr, settingsErr); err != nil {
 		return fmt.Errorf("failed to import state from the data directory: %w", err)
@@ -426,7 +414,7 @@ func importLegacyState(ctx context.Context, deps *Deps) error {
 // data directory, so no migration can. Once done, each later start finds
 // nothing; one that fails is logged and tried again on the next start.
 func tagAnonymousPollAnswers(ctx context.Context, deps *Deps) {
-	result, err := chatutil.TagAnonymousPollAnswers(chatutil.TagAnonymousPollAnswersParams{
+	result, err := chat.TagAnonymousPollAnswers(chat.TagAnonymousPollAnswersParams{
 		Ctx: ctx, Queries: deps.Database.Queries, DataDir: storageutil.GetDataDir(),
 	})
 	if result.Tagged+result.Dropped > 0 {
@@ -678,7 +666,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		log.Printf("[update] removed %d stale binary backup(s) from %s", len(result.Removed), os.TempDir())
 	}
 
-	systemCollector, err := healthutil.Register()
+	systemCollector, err := system.Register()
 	if err != nil {
 		return fmt.Errorf("failed to initialize system collector: %w", err)
 	}
@@ -692,12 +680,9 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// instance or by another on the same database, restarts this process, so
 	// no cache, index or cached "setup is done" outlives the
 	// install it was built for (#3085).
-	if _, err := resetutil.Watch(ctx, resetutil.WatchParams{
-		Queries: deps.Database.Queries,
-		OnReset: func() {
-			log.Println("[server] this install was factory reset; restarting")
-			updateutil.ExitForRestart()
-		},
+	if _, err := watchInstallReset(ctx, deps.Database.Queries, 0, func() {
+		log.Println("[server] this install was factory reset; restarting")
+		updateutil.ExitForRestart()
 	}); err != nil {
 		return fmt.Errorf("failed to watch for a factory reset: %w", err)
 	}
@@ -747,7 +732,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 				return
 			}
 			if err := deps.Remote.EnsureStarted(portNum, !opts.Insecure, func() (string, error) {
-				result, err := provisionutil.Enroll(deps.Settings)
+				result, err := settings.Enroll(deps.Settings)
 				return result.AuthKey, err
 			}); err != nil {
 				log.Printf("[remote] failed to start: %v", err)

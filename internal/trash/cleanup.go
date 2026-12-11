@@ -1,0 +1,123 @@
+package trash
+
+import (
+	"context"
+	"errors"
+	"log"
+	"path/filepath"
+	"strings"
+
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+)
+
+// FinishDeleteParams describes post-trash access row updates and async DB/event cleanup.
+type FinishDeleteParams struct {
+	Database  *db.DatabaseSqlc
+	EventBus  *eventbus.Bus
+	Serial    string
+	RootDir   string
+	FilePaths []string
+	Trashed   TrashResult
+	TrashErr  error
+}
+
+// FinishDelete moves access rows for trashed items into the trash, returns any
+// trash error, and schedules async DB/event cleanup for the deleted paths.
+func FinishDelete(params FinishDeleteParams) error {
+	for _, item := range params.Trashed.Trashed {
+		if _, rowErr := accessutil.MoveRows(accessutil.MoveRowsParams{
+			Ctx:       context.Background(),
+			Database:  params.Database,
+			EventBus:  params.EventBus,
+			OldSerial: params.Serial,
+			OldPath:   item.OriginalPath,
+			NewSerial: params.Serial,
+			NewPath:   storageutil.TrashPath(item.TrashName, ""),
+		}); rowErr != nil {
+			log.Printf("quark: delete cleanup: move access rows for %q into the trash (serial=%q): %v",
+				item.OriginalPath, params.Serial, rowErr)
+		}
+	}
+	if params.TrashErr != nil {
+		return params.TrashErr
+	}
+
+	bus := params.EventBus
+	database := params.Database
+	serial := params.Serial
+	relPaths := make([]string, len(params.FilePaths))
+	for i, p := range params.FilePaths {
+		relPaths[i] = filepath.ToSlash(filepath.Join(params.RootDir, p))
+	}
+
+	go func() {
+		bus.Publish(eventbus.Event{Kind: eventbus.EventTrashChanged, DeviceSerial: serial})
+		for _, p := range relPaths {
+			bus.Publish(eventbus.Event{
+				Kind:         eventbus.EventDelete,
+				Path:         p,
+				DeviceSerial: serial,
+			})
+			if database == nil {
+				continue
+			}
+			ctx := context.Background()
+			key := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), "/")
+			if key == "." {
+				key = ""
+			}
+			if err := database.Queries.DeletePhotoFromAllAlbums(ctx, db.DeletePhotoFromAllAlbumsParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove album items for %q (serial=%q): %v", p, serial, err)
+			}
+			if err := database.Queries.DeleteAlbumExclusionsUnder(ctx, db.DeleteAlbumExclusionsUnderParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove collection exclusions for %q (serial=%q): %v", p, serial, err)
+			}
+			if err := database.Queries.DeleteFavoritesUnder(ctx, db.DeleteFavoritesUnderParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove favorites for %q (serial=%q): %v", p, serial, err)
+			}
+			if err := database.Queries.DeletePhotoBackupUploadsUnder(ctx, db.DeletePhotoBackupUploadsUnderParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove backup records for %q (serial=%q): %v", p, serial, err)
+			}
+			if err := database.Queries.DeletePhotoTagItemsUnder(ctx, db.DeletePhotoTagItemsUnderParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove tags for %q (serial=%q): %v", p, serial, err)
+			}
+			if err := database.Queries.DeletePhotoRotationsUnder(ctx, db.DeletePhotoRotationsUnderParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove rotation for %q (serial=%q): %v", p, serial, err)
+			}
+			if err := database.Queries.DeletePhotoHashesUnder(ctx, db.DeletePhotoHashesUnderParams{
+				DeviceSerial: serial,
+				RelPath:      key,
+			}); err != nil {
+				log.Printf("quark: delete cleanup: remove photo hashes for %q (serial=%q): %v", p, serial, err)
+			}
+		}
+	}()
+
+	return nil
+}
+
+// IsDeviceNotFound reports whether err wraps storageutil.ErrDeviceNotFound.
+func IsDeviceNotFound(err error) bool {
+	return errors.Is(err, storageutil.ErrDeviceNotFound)
+}

@@ -7,16 +7,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
+	"github.com/autobutler-org/quark/internal/system"
 )
 
 // Root runs the helper, so the service must not be able to rewrite it.
 func TestHostnameHelperOutsideSelfUpdatableDir(t *testing.T) {
-	if !filepath.IsAbs(hostnameutil.HelperPath) {
-		t.Fatalf("helper path %s is not absolute", hostnameutil.HelperPath)
+	if !filepath.IsAbs(system.HostnameHelperPath) {
+		t.Fatalf("helper path %s is not absolute", system.HostnameHelperPath)
 	}
-	if strings.HasPrefix(hostnameutil.HelperPath, serviceBinDir+"/") || strings.HasPrefix(hostnameutil.HelperPath, serviceDataDir+"/") {
-		t.Errorf("helper %s sits somewhere the service can write", hostnameutil.HelperPath)
+	if strings.HasPrefix(system.HostnameHelperPath, serviceBinDir+"/") || strings.HasPrefix(system.HostnameHelperPath, serviceDataDir+"/") {
+		t.Errorf("helper %s sits somewhere the service can write", system.HostnameHelperPath)
 	}
 }
 

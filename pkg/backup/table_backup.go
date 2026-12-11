@@ -18,7 +18,7 @@ import (
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	// Registers the "sqlite" driver with database/sql.
@@ -422,7 +422,7 @@ func (b tableBackup) checkBinding(ctx context.Context, queries db.Querier, backu
 // not hold [ErrRunNotFound]. A restore reads only the drive snapshots are
 // written to, never whatever drive holds a file of the right name.
 func (b tableBackup) fromDrive(params RestoreVaultParams) (Run, string, error) {
-	drive, err := fileutil.FilesVFS(params.Registry, params.DeviceSerial)
+	drive, err := files.FilesVFS(params.Registry, params.DeviceSerial)
 	if err != nil {
 		return Run{}, "", err
 	}

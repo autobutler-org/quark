@@ -12,22 +12,22 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-	"github.com/autobutler-org/quark/pkg/util/musicutil"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/searchutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/util/thumbnailutil"
+
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 const (
 	// musicRescanKind is the jobutil kind of a full music library scan.
-	musicRescanKind = musicutil.RescanKind
+	musicRescanKind = music.RescanKind
 
 	// contentIndexTimeout bounds text extraction for one file.
 	contentIndexTimeout = 5 * time.Second
@@ -47,7 +47,7 @@ type ingestionSystem struct {
 	music    *musicExtractor
 	photos   *photoExtractor
 	thumbs   *thumbnailExtractor
-	warmer   *thumbnailutil.Warmer
+	warmer   *photos.Warmer
 }
 
 func newIngestion(deps *Deps) *ingestionSystem {
@@ -61,7 +61,7 @@ func newIngestion(deps *Deps) *ingestionSystem {
 		queries = deps.Database.Queries
 	}
 
-	warmer := thumbnailutil.NewWarmer(thumbnailutil.WarmerParams{
+	warmer := photos.NewWarmer(photos.WarmerParams{
 		Queries:     queries,
 		Registry:    deps.VFSRegistry,
 		IOSemaphore: deps.IOSemaphore,
@@ -251,7 +251,7 @@ func newMusicExtractor(deps *Deps, sqlDB *sql.DB) *musicExtractor {
 func (*musicExtractor) Name() string { return "music" }
 
 func (*musicExtractor) Matches(relPath string) bool {
-	return musicutil.IsAudioPath(relPath)
+	return music.IsAudioPath(relPath)
 }
 
 func (e *musicExtractor) stop() {
@@ -268,7 +268,7 @@ func (e *musicExtractor) OnStartupBegin(ctx context.Context) bool {
 		return false
 	}
 	if e.firstStart(ctx) {
-		if _, err := musicutil.Rescan(musicutil.RescanParams{Ctx: ctx, Jobs: e.jobs}); err != nil {
+		if _, err := music.Rescan(music.RescanParams{Ctx: ctx, Jobs: e.jobs}); err != nil {
 			log.Printf("[music-indexer] queue the first scan: %v", err)
 			return true
 		}
@@ -295,9 +295,9 @@ func (e *musicExtractor) OnFile(ctx context.Context, file indexutil.ScannedFile)
 	if e.db == nil {
 		return
 	}
-	fileCtx, cancel := context.WithTimeout(ctx, musicutil.FileTimeout)
+	fileCtx, cancel := context.WithTimeout(ctx, music.FileTimeout)
 	defer cancel()
-	res, err := musicutil.IndexTrack(musicutil.IndexTrackParams{
+	res, err := music.IndexTrack(music.IndexTrackParams{
 		Ctx: fileCtx, DB: e.db, FS: file.FS, Serial: file.Serial, RelPath: file.RelPath,
 	})
 	if err != nil {
@@ -319,7 +319,7 @@ func (e *musicExtractor) OnDelete(ctx context.Context, serial, relPath string) {
 	if relPath == "" {
 		return
 	}
-	if _, err := musicutil.DeletePath(musicutil.DeletePathParams{
+	if err := music.DeletePath(music.DeletePathParams{
 		Ctx: ctx, DB: e.db, Serial: serial, RelPath: relPath,
 	}); err != nil {
 		if ctx.Err() == nil {
@@ -343,7 +343,7 @@ func (e *musicExtractor) OnMove(ctx context.Context, fsys vfs.VFS, serial, oldPa
 		e.OnDelete(ctx, serial, oldPath)
 		return
 	}
-	res, err := musicutil.MovePath(musicutil.MovePathParams{
+	res, err := music.MovePath(music.MovePathParams{
 		Ctx: ctx, DB: e.db, Serial: serial, OldPath: oldPath, NewPath: newPath,
 	})
 	switch {
@@ -352,10 +352,10 @@ func (e *musicExtractor) OnMove(ctx context.Context, fsys vfs.VFS, serial, oldPa
 			log.Printf("[music-indexer] move %s to %s: %v", oldPath, newPath, err)
 		}
 	case res.Moved == 0:
-		if fsys != nil && musicutil.IsAudioPath(newPath) {
+		if fsys != nil && music.IsAudioPath(newPath) {
 			e.OnFile(ctx, indexutil.ScannedFile{Serial: serial, RelPath: newPath, FS: fsys})
 		}
-	case musicutil.IsAudioPath(oldPath) && !musicutil.IsAudioPath(newPath):
+	case music.IsAudioPath(oldPath) && !music.IsAudioPath(newPath):
 		e.OnDelete(ctx, serial, newPath)
 	default:
 		e.changes.changed(serial)
@@ -366,7 +366,7 @@ func (e *musicExtractor) OnDeviceDrop(ctx context.Context, serial string) {
 	if e.db == nil {
 		return
 	}
-	if _, err := musicutil.DropDevice(musicutil.DropDeviceParams{
+	if err := music.DropDevice(music.DropDeviceParams{
 		Ctx: ctx, DB: e.db, Serial: serial,
 	}); err != nil {
 		if ctx.Err() == nil {
@@ -382,7 +382,7 @@ func (e *musicExtractor) BeginDeviceScan(ctx context.Context, serial string, fsy
 		return nil
 	}
 	e.scanMu.Lock()
-	scan, err := musicutil.NewDeviceScan(musicutil.DeviceScanParams{
+	scan, err := music.NewDeviceScan(music.DeviceScanParams{
 		Ctx: ctx, DB: e.db, FS: fsys, Serial: serial,
 	})
 	if err != nil {
@@ -398,7 +398,7 @@ func (e *musicExtractor) BeginDeviceScan(ctx context.Context, serial string, fsy
 type musicScanSession struct {
 	ext    *musicExtractor
 	serial string
-	scan   *musicutil.DeviceScan
+	scan   *music.DeviceScan
 	err    error
 }
 
@@ -462,7 +462,7 @@ func (e *musicExtractor) rescan(ctx context.Context, report func(float64)) error
 	var errs []error
 	for i, serial := range serials {
 		before := scanned
-		res, err := e.backfillDevice(ctx, serial, namespaces[serial], func(r musicutil.BackfillDeviceResult) {
+		res, err := e.backfillDevice(ctx, serial, namespaces[serial], func(r music.BackfillDeviceResult) {
 			report(rescanProgress(before+r.Scanned, total, i, len(serials)))
 		})
 		scanned += res.Scanned
@@ -480,10 +480,10 @@ func (e *musicExtractor) rescan(ctx context.Context, report func(float64)) error
 	return errors.Join(errs...)
 }
 
-func (e *musicExtractor) backfillDevice(ctx context.Context, serial string, fsys vfs.VFS, progress func(musicutil.BackfillDeviceResult)) (musicutil.BackfillDeviceResult, error) {
+func (e *musicExtractor) backfillDevice(ctx context.Context, serial string, fsys vfs.VFS, progress func(music.BackfillDeviceResult)) (music.BackfillDeviceResult, error) {
 	e.scanMu.Lock()
 	defer e.scanMu.Unlock()
-	res, err := musicutil.BackfillDevice(musicutil.BackfillDeviceParams{
+	res, err := music.BackfillDevice(music.BackfillDeviceParams{
 		Ctx: ctx, DB: e.db, FS: fsys, Serial: serial, Progress: progress,
 	})
 	if err != nil {
@@ -584,14 +584,14 @@ type photoExtractor struct {
 	queries  db.Querier
 	registry vfs.Registry
 	ioSem    *iosemutil.Semaphore
-	control  *photoutil.IndexControl
+	control  *photos.IndexControl
 	bus      *eventbus.Bus
 	index    *indexutil.FileIndex
-	warmer   *thumbnailutil.Warmer
+	warmer   *photos.Warmer
 	trigger  chan struct{}
 }
 
-func newPhotoExtractor(deps *Deps, queries db.Querier, idx *indexutil.FileIndex, warmer *thumbnailutil.Warmer) *photoExtractor {
+func newPhotoExtractor(deps *Deps, queries db.Querier, idx *indexutil.FileIndex, warmer *photos.Warmer) *photoExtractor {
 	return &photoExtractor{
 		queries:  queries,
 		registry: deps.VFSRegistry,
@@ -656,13 +656,13 @@ func (e *photoExtractor) backfill(ctx context.Context) {
 	if e.ioSem != nil {
 		decodeSem = e.ioSem.For(iosemutil.Decode)
 	}
-	var warm func(photoutil.DuplicatePhoto)
+	var warm func(photos.DuplicatePhoto)
 	if e.warmer != nil {
-		warm = func(photo photoutil.DuplicatePhoto) {
-			e.warmer.Enqueue(ctx, thumbnailutil.WarmItem{Serial: photo.DeviceSerial, RelPath: photo.RelPath})
+		warm = func(photo photos.DuplicatePhoto) {
+			e.warmer.Enqueue(ctx, photos.WarmItem{Serial: photo.DeviceSerial, RelPath: photo.RelPath})
 		}
 	}
-	res, err := photoutil.BackfillHashes(photoutil.BackfillHashesParams{
+	res, err := photos.BackfillHashes(photos.BackfillHashesParams{
 		Ctx:         ctx,
 		Queries:     e.queries,
 		Registry:    e.registry,
@@ -684,11 +684,11 @@ func (e *photoExtractor) backfill(ctx context.Context) {
 // --- Royalty-free thumbnail warmer extractor ---
 
 type thumbnailExtractor struct {
-	warmer *thumbnailutil.Warmer
+	warmer *photos.Warmer
 	index  *indexutil.FileIndex
 }
 
-func newThumbnailExtractor(warmer *thumbnailutil.Warmer, idx *indexutil.FileIndex) *thumbnailExtractor {
+func newThumbnailExtractor(warmer *photos.Warmer, idx *indexutil.FileIndex) *thumbnailExtractor {
 	return &thumbnailExtractor{warmer: warmer, index: idx}
 }
 
@@ -697,14 +697,14 @@ func (*thumbnailExtractor) Name() string { return "thumbnail-warmer" }
 // Matches enforces the #2378 licensing boundary via thumbnailutil.Warms,
 // skipping HEIC, video, 3D models, non-images, and trash.
 func (*thumbnailExtractor) Matches(relPath string) bool {
-	return thumbnailutil.Warms(relPath)
+	return photos.Warms(relPath)
 }
 
 func (e *thumbnailExtractor) OnFile(ctx context.Context, file indexutil.ScannedFile) {
 	if e.warmer == nil {
 		return
 	}
-	e.warmer.Enqueue(ctx, thumbnailutil.WarmItem{Serial: file.Serial, RelPath: file.RelPath})
+	e.warmer.Enqueue(ctx, photos.WarmItem{Serial: file.Serial, RelPath: file.RelPath})
 }
 
 func (*thumbnailExtractor) OnDelete(context.Context, string, string) {}
@@ -717,8 +717,8 @@ func (e *thumbnailExtractor) OnMove(ctx context.Context, _ vfs.VFS, serial, _, n
 	if newPath == "" || storageutil.IsTrashPath(newPath) {
 		return
 	}
-	if thumbnailutil.Warms(newPath) {
-		e.warmer.Enqueue(ctx, thumbnailutil.WarmItem{Serial: serial, RelPath: newPath})
+	if photos.Warms(newPath) {
+		e.warmer.Enqueue(ctx, photos.WarmItem{Serial: serial, RelPath: newPath})
 		return
 	}
 	if e.index == nil {
@@ -728,8 +728,8 @@ func (e *thumbnailExtractor) OnMove(ctx context.Context, _ vfs.VFS, serial, _, n
 		if ctx.Err() != nil {
 			return
 		}
-		if thumbnailutil.Warms(f.RelPath) {
-			e.warmer.Enqueue(ctx, thumbnailutil.WarmItem{Serial: serial, RelPath: f.RelPath})
+		if photos.Warms(f.RelPath) {
+			e.warmer.Enqueue(ctx, photos.WarmItem{Serial: serial, RelPath: f.RelPath})
 		}
 	}
 }

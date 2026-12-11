@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -112,7 +112,7 @@ func StartRestoreFiles(params StartRestoreFilesParams) (StartRestoreFilesResult,
 	if err != nil {
 		return StartRestoreFilesResult{}, fmt.Errorf("read the drive's role: %w", err)
 	}
-	drive, err := fileutil.FilesVFS(params.Registry, params.BackupSerial)
+	drive, err := files.FilesVFS(params.Registry, params.BackupSerial)
 	if err != nil {
 		return StartRestoreFilesResult{}, err
 	}
@@ -191,7 +191,7 @@ type RestoreFilesResult struct {
 // in place.
 func RestoreFiles(params RestoreFilesParams) (RestoreFilesResult, error) {
 	ctx := params.Ctx
-	drive, err := fileutil.FilesVFS(params.Registry, params.BackupSerial)
+	drive, err := files.FilesVFS(params.Registry, params.BackupSerial)
 	if err != nil {
 		return RestoreFilesResult{}, err
 	}
@@ -207,7 +207,7 @@ func RestoreFiles(params RestoreFilesParams) (RestoreFilesResult, error) {
 	var result RestoreFilesResult
 	lastReport := time.Time{}
 	for _, folder := range params.Folders {
-		target, err := fileutil.FilesVFS(params.Registry, folder.TargetSerial)
+		target, err := files.FilesVFS(params.Registry, folder.TargetSerial)
 		if err != nil {
 			return result, fmt.Errorf("restore %s: %w", folder.Folder, err)
 		}

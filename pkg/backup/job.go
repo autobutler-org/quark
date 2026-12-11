@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -89,7 +89,7 @@ func runSnapshotJob(ctx context.Context, params NewHandlerParams, raw json.RawMe
 		return fmt.Errorf("decode backup params: %w", err)
 	}
 	// An empty serial is the internal drive. FilesVFS resolves it.
-	target, err := fileutil.FilesVFS(params.Registry, jobParams.TargetDeviceSerial)
+	target, err := files.FilesVFS(params.Registry, jobParams.TargetDeviceSerial)
 	if err != nil {
 		return ErrTargetNotManaged
 	}

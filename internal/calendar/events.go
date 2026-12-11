@@ -1,0 +1,995 @@
+// Package calendar owns calendar events, recurrence, reminders, iCalendar import/export, and HTTP routes.
+package calendar
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+	// Embed IANA timezone data for hosts without a system tzdata package.
+	_ "time/tzdata"
+	"unicode/utf8"
+)
+
+// Repeat is how an event repeats: never, or a simple preset.
+type Repeat string
+
+// The repeat presets. Weekly keeps the weekday of the first occurrence and
+// monthly its day of the month; a month without that day is skipped.
+const (
+	RepeatNone    Repeat = "none"
+	RepeatDaily   Repeat = "daily"
+	RepeatWeekly  Repeat = "weekly"
+	RepeatMonthly Repeat = "monthly"
+)
+
+// The limits an event is held to.
+const (
+	MaxTitleLength    = 200
+	MaxLocationLength = 500
+	MaxNotesLength    = 10000
+	MaxTimeZoneLength = 64
+	// ColorCount is the number of event colors the app offers; ColorIndex
+	// picks one of them. Migration 025 repeats this and the reminder bounds
+	// below as CHECKs on calendar_events: change them together.
+	ColorCount = 6
+	// MaxReminderMinutes is a week before the start.
+	MaxReminderMinutes = 7 * 24 * 60
+	// MinAllDayReminderMinutes lets an all-day event's reminder fall on its
+	// own day, up to a minute before midnight: -540 is 9 AM on the day.
+	MinAllDayReminderMinutes = -(24*60 - 1)
+	// MaxListRange bounds one ListEvents call.
+	MaxListRange = 400 * 24 * time.Hour
+	// MaxExcludedStarts is how many occurrence starts one series may skip.
+	MaxExcludedStarts = 100
+)
+
+// ErrInvalidEvent reports an event that breaks one of the rules above. It is
+// wrapped with the rule that failed, and that text is the copy a client shows.
+var ErrInvalidEvent error = serverutil.NewHttpError(http.StatusBadRequest, "invalid event")
+
+// EventInput is what a caller sets on an event, for a create or an update.
+type EventInput struct {
+	Title    string
+	Notes    string
+	Location string
+	Start    time.Time
+	End      time.Time
+	AllDay   bool
+	// TimeZone is the IANA zone the event was made in, when the client knows
+	// it, and empty when it does not; any other name is rejected. ExpandEvent
+	// steps a series' occurrences in it.
+	TimeZone string
+	// Repeat is RepeatNone when empty.
+	Repeat Repeat
+	// RepeatUntil is the last date an occurrence may start on, inclusive:
+	// midnight UTC standing for that calendar date, like an all-day date. Nil
+	// repeats forever. It must not fall before the first occurrence's date,
+	// and a one-off event drops it.
+	RepeatUntil *time.Time
+	// ReminderMinutes counts back from Start; nil is no reminder.
+	ReminderMinutes *int
+	ColorIndex      int
+	// ExcludedStarts are occurrence starts a series skips, UTC to the second.
+	// Nil on a one-off event and on a series that skips nothing.
+	ExcludedStarts []time.Time
+}
+
+// Event is a stored event, or the first occurrence of a repeating one.
+type Event struct {
+	ID         int64
+	CalendarID int64
+	Title      string
+	Notes      string
+	Location   string
+	Start      time.Time
+	End        time.Time
+	AllDay     bool
+	TimeZone   string
+	Repeat     Repeat
+	// RepeatUntil is the series' last date, or nil when it repeats forever.
+	RepeatUntil     *time.Time
+	ReminderMinutes *int
+	ColorIndex      int
+	// OwnerID is the account that created the event, or 0 for an event made
+	// before owners were recorded or whose account was deleted.
+	OwnerID int64
+	// OwnerName is that account's username, or empty with no owner.
+	OwnerName string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	// ExcludedStarts are the occurrence starts this series skips (#3215).
+	ExcludedStarts []time.Time
+}
+
+// CreateEventParams adds an event to the default calendar.
+type CreateEventParams struct {
+	Queries db.Querier
+	Input   EventInput
+	// CreatedBy is the account creating the event, which owns it; 0 for none.
+	CreatedBy int64
+}
+
+// CreateEventResult carries the created event.
+type CreateEventResult struct {
+	Event Event
+}
+
+// CreateEvent validates Input and stores it on the default calendar.
+func CreateEvent(ctx context.Context, params CreateEventParams) (CreateEventResult, error) {
+	input, err := validate(params.Input)
+	if err != nil {
+		return CreateEventResult{}, err
+	}
+	calendar, err := params.Queries.GetDefaultCalendar(ctx)
+	if err != nil {
+		return CreateEventResult{}, err
+	}
+	insert := createParams(calendar.ID, input)
+	if params.CreatedBy != 0 {
+		insert.CreatedBy = sql.NullInt64{Int64: params.CreatedBy, Valid: true}
+	}
+	row, err := params.Queries.CreateCalendarEvent(ctx, insert)
+	if err != nil {
+		return CreateEventResult{}, err
+	}
+	// Read it back for the owner's name, which the insert cannot return.
+	got, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: row.ID})
+	return CreateEventResult(got), err
+}
+
+// GetEventParams reads one event.
+type GetEventParams struct {
+	Queries db.Querier
+	ID      int64
+}
+
+// GetEventResult carries the event.
+type GetEventResult struct {
+	Event Event
+}
+
+// GetEvent reads one event. A missing one is sql.ErrNoRows.
+func GetEvent(ctx context.Context, params GetEventParams) (GetEventResult, error) {
+	row, err := params.Queries.GetCalendarEvent(ctx, params.ID)
+	if err != nil {
+		return GetEventResult{}, err
+	}
+	event, err := fromRow(row.CalendarEvent, row.OwnerName)
+	return GetEventResult{Event: event}, err
+}
+
+// ListEventsParams lists the events that may have an occurrence in [From, To).
+type ListEventsParams struct {
+	Queries db.Querier
+	From    time.Time
+	To      time.Time
+}
+
+// ListEventsResult carries the events, by start.
+type ListEventsResult struct {
+	Events []Event
+}
+
+// ListEvents lists the one-off events overlapping [From, To) and every
+// repeating event with an occurrence there, however long ago its series began
+// (#2535); a series that ended before the range is left out. The range is widened by a day each way so an all-day event, whose
+// date means midnight wherever it is read, is not missed at the edges, and so
+// a series the app expands in local time is not missed either; the app
+// narrows it again.
+func ListEvents(ctx context.Context, params ListEventsParams) (ListEventsResult, error) {
+	if err := checkRange(params.From, params.To); err != nil {
+		return ListEventsResult{}, err
+	}
+	events, err := listEvents(ctx, params.Queries, params.From, params.To)
+	return ListEventsResult{Events: events}, err
+}
+
+// UpdateEventParams replaces an event's fields. For a repeating event that is
+// the whole series, exclusions included. One occurrence moves through
+// MoveEvent, which keeps this row and stores the new time beside it. The
+// owner stays the account that created it, whoever edits it.
+type UpdateEventParams struct {
+	Queries db.Querier
+	ID      int64
+	Input   EventInput
+}
+
+// UpdateEventResult carries the updated event.
+type UpdateEventResult struct {
+	Event Event
+}
+
+// UpdateEvent validates Input and replaces the event's fields with it. A
+// missing event is sql.ErrNoRows.
+func UpdateEvent(ctx context.Context, params UpdateEventParams) (UpdateEventResult, error) {
+	input, err := validate(params.Input)
+	if err != nil {
+		return UpdateEventResult{}, err
+	}
+	if _, err := params.Queries.UpdateCalendarEvent(ctx, updateParams(params.ID, input)); err != nil {
+		return UpdateEventResult{}, err
+	}
+	got, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: params.ID})
+	return UpdateEventResult(got), err
+}
+
+// DeleteEventParams deletes an event, every occurrence of it included.
+type DeleteEventParams struct {
+	Queries db.Querier
+	ID      int64
+}
+
+// DeleteEventResult is empty: a delete either happened or returned an error.
+
+// DeleteEvent deletes the event. A missing event is sql.ErrNoRows.
+func DeleteEvent(ctx context.Context, params DeleteEventParams) error {
+	n, err := params.Queries.DeleteCalendarEvent(ctx, params.ID)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// How much of a repeating event a drag moves (#3215).
+const (
+	// MoveThisEvent skips that occurrence and stores the new time as a one-off.
+	MoveThisEvent = "one"
+	// MoveFollowing ends the series the day before that occurrence and starts
+	// a new series at the new time. The first occurrence moves the whole series.
+	MoveFollowing = "following"
+	// MoveAllEvents moves every occurrence, the series' own start included.
+	MoveAllEvents = "all"
+)
+
+// MoveEventParams moves the occurrence of ID that starts at OccurrenceStart
+// so that it runs from Start to End. Scope is MoveThisEvent, MoveFollowing
+// or MoveAllEvents.
+type MoveEventParams struct {
+	Database        *db.DatabaseSqlc
+	ID              int64
+	Scope           string
+	OccurrenceStart time.Time
+	Start           time.Time
+	End             time.Time
+}
+
+// MoveEventResult carries the original series after the move. Created is the
+// one-off or the new series, and nil when the move only changed the original.
+type MoveEventResult struct {
+	Series  Event
+	Created *Event
+}
+
+// MoveEvent applies Scope to one repeating event. The series and anything it
+// creates commit together. A missing event is sql.ErrNoRows.
+func MoveEvent(ctx context.Context, params MoveEventParams) (MoveEventResult, error) {
+	if params.Database == nil || params.Database.Db == nil {
+		return MoveEventResult{}, errors.New("calendar move needs a database")
+	}
+	var result MoveEventResult
+	err := db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		var err error
+		result, err = moveEvent(ctx, q, params)
+		return err
+	})
+	return result, err
+}
+
+// ErrInvalidICal reports an import body that is not an iCalendar file: it has
+// no BEGIN:VCALENDAR.
+var ErrInvalidICal = errors.New("not an iCalendar file")
+
+// ExportICalParams writes the default calendar to Writer.
+type ExportICalParams struct {
+	Queries db.Querier
+	Writer  io.Writer
+}
+
+// ExportICalResult counts the events written.
+type ExportICalResult struct {
+	Events int
+}
+
+// ExportICal writes the default calendar to Writer as an RFC 5545 VCALENDAR,
+// one VEVENT per stored event, streamed event by event. Each event's UID is
+// stable, so a subscribing app updates an event rather than adding it again.
+// A series' preset becomes its RRULE and its skipped starts EXDATEs.
+// Reminders and colors are not exported.
+func ExportICal(ctx context.Context, params ExportICalParams) (ExportICalResult, error) {
+	calendar, err := params.Queries.GetDefaultCalendar(ctx)
+	if err != nil {
+		return ExportICalResult{}, err
+	}
+	rows, err := params.Queries.ListCalendarEvents(ctx, calendar.ID)
+	if err != nil {
+		return ExportICalResult{}, err
+	}
+	return ExportICalResult{Events: len(rows)}, writeICal(params.Writer, calendar.Name, rows)
+}
+
+// ImportICalParams stores the events of the iCalendar on Reader, owned by
+// CreatedBy (0 for none). The caller bounds the reader's size.
+type ImportICalParams struct {
+	Database  *db.DatabaseSqlc
+	Reader    io.Reader
+	CreatedBy int64
+}
+
+// ImportICalResult counts the events stored and the ones left out.
+type ImportICalResult struct {
+	Imported int
+	Skipped  int
+}
+
+// ImportICal stores every VEVENT on Reader on the default calendar, in one
+// transaction. A rule the presets cannot express (yearly, an interval, more
+// than the start's own weekday or day of the month), a cancelled event, one
+// that breaks an event rule, and one matching an existing event's title,
+// start, end and all-day flag are skipped, so importing a file twice adds
+// nothing. A modified occurrence (RECURRENCE-ID) is stored as a one-off and
+// skipped by its series. A body with no VCALENDAR is ErrInvalidICal.
+func ImportICal(ctx context.Context, params ImportICalParams) (ImportICalResult, error) {
+	if params.Database == nil || params.Database.Db == nil {
+		return ImportICalResult{}, errors.New("calendar import needs a database")
+	}
+	events, err := parseICal(params.Reader)
+	if err != nil {
+		return ImportICalResult{}, err
+	}
+	var result ImportICalResult
+	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		var err error
+		result, err = storeICalEvents(ctx, q, events, params.CreatedBy)
+		return err
+	})
+	return result, err
+}
+
+// storedTimeLayout is how a time is written to calendar_events: UTC, to the
+// second, so text comparison in SQL orders it the same as time does.
+const storedTimeLayout = "2006-01-02T15:04:05Z"
+
+// untilSlack is how long after midnight UTC on its RepeatUntil date a timed
+// series' last occurrence can start: that date ends a day later, half a day
+// later still in the westernmost zone, and an occurrence stepped in UTC can
+// sit an hour from the app's local one across a daylight saving change.
+const untilSlack = 2 * 24 * time.Hour
+
+// longestOccurrence is the most an occurrence can last: a monthly event's
+// shortest gap, 28 days.
+const longestOccurrence = 28 * 24 * time.Hour
+
+// invalid wraps ErrInvalidEvent with the rule that failed.
+func invalid(rule string) error {
+	return fmt.Errorf("%w: %s", ErrInvalidEvent, rule)
+}
+
+// validate checks input against the event rules and returns it normalized: the
+// title trimmed, the times in UTC, and an empty repeat made RepeatNone.
+func validate(input EventInput) (EventInput, error) {
+	input.Title = strings.TrimSpace(input.Title)
+	input.Start = input.Start.UTC()
+	input.End = input.End.UTC()
+	if input.Repeat == "" {
+		input.Repeat = RepeatNone
+	}
+	if input.Repeat == RepeatNone {
+		input.RepeatUntil = nil
+	}
+	excluded, err := normalizeExclusions(input.Repeat, input.AllDay, input.ExcludedStarts)
+	if err != nil {
+		return input, err
+	}
+	input.ExcludedStarts = excluded
+
+	switch {
+	case input.Title == "":
+		return input, invalid("a title is required")
+	case utf8.RuneCountInString(input.Title) > MaxTitleLength:
+		return input, invalid(fmt.Sprintf("the title can be at most %d characters", MaxTitleLength))
+	case utf8.RuneCountInString(input.Location) > MaxLocationLength:
+		return input, invalid(fmt.Sprintf("the location can be at most %d characters", MaxLocationLength))
+	case utf8.RuneCountInString(input.Notes) > MaxNotesLength:
+		return input, invalid(fmt.Sprintf("the notes can be at most %d characters", MaxNotesLength))
+	case len(input.TimeZone) > MaxTimeZoneLength:
+		return input, invalid("the time zone name is too long")
+	case input.TimeZone != "" && !isIANAZone(input.TimeZone):
+		return input, invalid("the time zone must be an IANA name, like America/New_York")
+	case input.Start.IsZero() || input.End.IsZero():
+		return input, invalid("a start and an end are required")
+	case !input.End.After(input.Start):
+		return input, invalid("the event must end after it starts")
+	case input.ColorIndex < 0 || input.ColorIndex >= ColorCount:
+		return input, invalid(fmt.Sprintf("the color must be between 0 and %d", ColorCount-1))
+	}
+
+	if input.AllDay && (!isMidnight(input.Start) || !isMidnight(input.End)) {
+		return input, invalid("an all-day event starts and ends at midnight")
+	}
+
+	interval, ok := repeatInterval(input.Repeat)
+	if !ok {
+		return input, invalid("repeat must be none, daily, weekly or monthly")
+	}
+	if interval > 0 && input.End.Sub(input.Start) > interval {
+		return input, invalid("a repeating event must end before it repeats")
+	}
+
+	if until := input.RepeatUntil; until != nil {
+		utc := until.UTC()
+		input.RepeatUntil = &utc
+		// A timed start's date is its viewer's, which can be the UTC date
+		// before; the westernmost zone is 12 hours behind.
+		first := input.Start
+		if !input.AllDay {
+			first = first.Add(-12 * time.Hour)
+		}
+		switch {
+		case !isMidnight(utc):
+			return input, invalid("the repeat's end must be a date, at midnight UTC")
+		case utc.Before(first.Truncate(24 * time.Hour)):
+			return input, invalid("the repeat must end on or after the event's first day")
+		}
+	}
+
+	if m := input.ReminderMinutes; m != nil {
+		lowest := 0
+		if input.AllDay {
+			lowest = MinAllDayReminderMinutes
+		}
+		if *m < lowest || *m > MaxReminderMinutes {
+			return input, invalid("the reminder is out of range")
+		}
+	}
+	return input, nil
+}
+
+// checkRange holds [from, to) to the rules every listing shares.
+func checkRange(from, to time.Time) error {
+	if !to.After(from) {
+		return invalid("the range must end after it starts")
+	}
+	if to.Sub(from) > MaxListRange {
+		return invalid("the range can span at most 400 days")
+	}
+	return nil
+}
+
+// listEvents is ListEvents without the range rules, which ListReminders has
+// already applied to a narrower range than the one it reads.
+func listEvents(ctx context.Context, queries db.Querier, from, to time.Time) ([]Event, error) {
+	calendar, err := queries.GetDefaultCalendar(ctx)
+	if err != nil {
+		return nil, err
+	}
+	from, to = from.Add(-24*time.Hour), to.Add(24*time.Hour)
+	rows, err := queries.ListCalendarEventsInRange(ctx, db.ListCalendarEventsInRangeParams{
+		CalendarID: calendar.ID,
+		RangeStart: formatTime(from),
+		RangeEnd:   formatTime(to),
+		// Only a series that occursIn would refuse is left out here: an
+		// occurrence may start a day or two past its end date and last up to
+		// a month.
+		EndedBefore: formatTime(from.Add(-untilSlack - longestOccurrence)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	events := make([]Event, 0, len(rows))
+	for _, row := range rows {
+		event, err := fromRow(row.CalendarEvent, row.OwnerName)
+		if err != nil {
+			return nil, err
+		}
+		if occursIn(event, from, to) {
+			events = append(events, event)
+		}
+	}
+	return events, nil
+}
+
+// isIANAZone reports whether name is a zone in the IANA database. "Local" is
+// rejected: time.LoadLocation reads it as the server's own zone, which says
+// nothing about where the event was made.
+func isIANAZone(name string) bool {
+	if name == "Local" {
+		return false
+	}
+	_, err := time.LoadLocation(name)
+	return err == nil
+}
+
+// isMidnight reports whether t, in UTC, falls exactly on a date boundary.
+func isMidnight(t time.Time) bool {
+	return t.Equal(t.Truncate(24 * time.Hour))
+}
+
+// repeatInterval is the shortest gap between two occurrences of a preset, which
+// an occurrence may not outlast: zero for RepeatNone, and false for a preset
+// that does not exist. A month is taken at its shortest, 28 days.
+func repeatInterval(repeat Repeat) (time.Duration, bool) {
+	switch repeat {
+	case RepeatNone:
+		return 0, true
+	case RepeatDaily:
+		return 24 * time.Hour, true
+	case RepeatWeekly:
+		return 7 * 24 * time.Hour, true
+	case RepeatMonthly:
+		return 28 * 24 * time.Hour, true
+	default:
+		return 0, false
+	}
+}
+
+// occursIn reports whether an occurrence of e overlaps [from, to). The
+// occurrences are stepped in UTC, where the app steps them in local time: a
+// daylight saving change moves one by an hour or two, which the caller's
+// day of padding absorbs. A one-off event is its own only occurrence.
+func occursIn(e Event, from, to time.Time) bool {
+	length := e.End.Sub(e.Start)
+	if last, ok := lastStart(e); ok && last.Before(to) {
+		to = last
+	}
+	overlaps := func(start time.Time) bool {
+		return start.Before(to) && start.Add(length).After(from)
+	}
+	switch e.Repeat {
+	case RepeatDaily, RepeatWeekly:
+		step, _ := repeatInterval(e.Repeat)
+		// Skip whole steps that end before from; an occurrence is never
+		// longer than its step, so the next two decide it.
+		k := time.Duration(0)
+		if behind := from.Sub(e.Start) - length; behind > 0 {
+			k = behind / step
+		}
+		start := e.Start.Add(k * step)
+		return overlaps(start) || overlaps(start.Add(step))
+	case RepeatMonthly:
+		// Start a month before from's: an occurrence is shorter than a month,
+		// so none earlier reaches it.
+		for k := max(monthsBetween(e.Start, from)-1, 0); ; k++ {
+			start := monthlyOccurrence(e.Start, k)
+			if !start.Before(to) {
+				return false
+			}
+			if overlaps(start) {
+				return true
+			}
+		}
+	default:
+		return overlaps(e.Start)
+	}
+}
+
+// lastStart is the instant no occurrence of a series with an end date starts
+// at or after, and false for a series that repeats forever. An all-day
+// series' dates are the same everywhere, so it ends with its date; a timed
+// one is given untilSlack, and the app narrows it to the viewer's day.
+func lastStart(e Event) (time.Time, bool) {
+	if e.RepeatUntil == nil {
+		return time.Time{}, false
+	}
+	if e.AllDay {
+		return e.RepeatUntil.Add(24 * time.Hour), true
+	}
+	return e.RepeatUntil.Add(untilSlack), true
+}
+
+// monthsBetween counts the calendar months from a's to b's, in UTC.
+func monthsBetween(a, b time.Time) int {
+	return (b.Year()-a.Year())*12 + int(b.Month()) - int(a.Month())
+}
+
+// monthlyOccurrence is the start of the occurrence k months after first. A
+// month without first's day takes its last day instead of being skipped as
+// the app skips it: the app counts days in local time, where the UTC 31st may
+// be the 1st, so the UTC month's end stands in for an occurrence that may
+// exist there.
+func monthlyOccurrence(first time.Time, k int) time.Time {
+	month := time.Date(first.Year(), first.Month()+time.Month(k), 1,
+		first.Hour(), first.Minute(), first.Second(), 0, time.UTC)
+	day := min(first.Day(), month.AddDate(0, 1, -1).Day())
+	return month.AddDate(0, 0, day-1)
+}
+
+// formatTime writes t as calendar_events stores it.
+func formatTime(t time.Time) string {
+	return t.UTC().Format(storedTimeLayout)
+}
+
+// boolInt is SQLite's 0 or 1 for b.
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// nullTime is the column value for an optional date.
+func nullTime(t *time.Time) sql.NullString {
+	if t == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: formatTime(*t), Valid: true}
+}
+
+// nullMinutes is the column value for an optional reminder.
+func nullMinutes(m *int) sql.NullInt64 {
+	if m == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(*m), Valid: true}
+}
+
+// createParams maps a validated input onto the insert for calendarID.
+func createParams(calendarID int64, input EventInput) db.CreateCalendarEventParams {
+	return db.CreateCalendarEventParams{
+		CalendarID:      calendarID,
+		Title:           input.Title,
+		Notes:           input.Notes,
+		Location:        input.Location,
+		StartsAt:        formatTime(input.Start),
+		EndsAt:          formatTime(input.End),
+		AllDay:          boolInt(input.AllDay),
+		TimeZone:        input.TimeZone,
+		Repeat:          string(input.Repeat),
+		RepeatUntil:     nullTime(input.RepeatUntil),
+		ReminderMinutes: nullMinutes(input.ReminderMinutes),
+		ColorIndex:      int64(input.ColorIndex),
+		ExcludedStarts:  nullExclusions(input.ExcludedStarts),
+	}
+}
+
+// updateParams maps a validated input onto the update of event id.
+func updateParams(id int64, input EventInput) db.UpdateCalendarEventParams {
+	return db.UpdateCalendarEventParams{
+		ID:              id,
+		Title:           input.Title,
+		Notes:           input.Notes,
+		Location:        input.Location,
+		StartsAt:        formatTime(input.Start),
+		EndsAt:          formatTime(input.End),
+		AllDay:          boolInt(input.AllDay),
+		TimeZone:        input.TimeZone,
+		Repeat:          string(input.Repeat),
+		RepeatUntil:     nullTime(input.RepeatUntil),
+		ReminderMinutes: nullMinutes(input.ReminderMinutes),
+		ColorIndex:      int64(input.ColorIndex),
+		ExcludedStarts:  nullExclusions(input.ExcludedStarts),
+	}
+}
+
+// fromRow reads a stored row back as an Event owned by ownerName.
+func fromRow(row db.CalendarEvent, ownerName string) (Event, error) {
+	start, err := time.Parse(storedTimeLayout, row.StartsAt)
+	if err != nil {
+		return Event{}, fmt.Errorf("event %d start: %w", row.ID, err)
+	}
+	end, err := time.Parse(storedTimeLayout, row.EndsAt)
+	if err != nil {
+		return Event{}, fmt.Errorf("event %d end: %w", row.ID, err)
+	}
+	var until *time.Time
+	if row.RepeatUntil.Valid {
+		t, err := time.Parse(storedTimeLayout, row.RepeatUntil.String)
+		if err != nil {
+			return Event{}, fmt.Errorf("event %d repeat until: %w", row.ID, err)
+		}
+		until = &t
+	}
+	var reminder *int
+	if row.ReminderMinutes.Valid {
+		m := int(row.ReminderMinutes.Int64)
+		reminder = &m
+	}
+	excluded, err := parseExclusions(row.ExcludedStarts)
+	if err != nil {
+		return Event{}, fmt.Errorf("event %d: %w", row.ID, err)
+	}
+	return Event{
+		ID:              row.ID,
+		CalendarID:      row.CalendarID,
+		Title:           row.Title,
+		Notes:           row.Notes,
+		Location:        row.Location,
+		Start:           start,
+		End:             end,
+		AllDay:          row.AllDay == 1,
+		TimeZone:        row.TimeZone,
+		Repeat:          Repeat(row.Repeat),
+		RepeatUntil:     until,
+		ReminderMinutes: reminder,
+		ColorIndex:      int(row.ColorIndex),
+		OwnerID:         row.CreatedBy.Int64,
+		OwnerName:       ownerName,
+		CreatedAt:       row.CreatedAt,
+		UpdatedAt:       row.UpdatedAt,
+		ExcludedStarts:  excluded,
+	}, nil
+}
+
+// normalizeExclusions returns starts canonicalized to UTC seconds, sorted and
+// without duplicates. A one-off event and an empty list store none.
+func normalizeExclusions(repeat Repeat, allDay bool, starts []time.Time) ([]time.Time, error) {
+	if repeat == RepeatNone || len(starts) == 0 {
+		return nil, nil
+	}
+	if len(starts) > MaxExcludedStarts {
+		return nil, invalid(fmt.Sprintf("a series can skip at most %d occurrences", MaxExcludedStarts))
+	}
+	out := make([]time.Time, 0, len(starts))
+	for _, start := range starts {
+		utc := start.UTC()
+		if utc.Nanosecond() != 0 {
+			return nil, invalid("an excluded start must be a UTC time to the second")
+		}
+		utc = utc.Truncate(time.Second)
+		if allDay && !isMidnight(utc) {
+			return nil, invalid("an all-day event's excluded start must be midnight UTC")
+		}
+		out = append(out, utc)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Before(out[j]) })
+	deduped := out[:0]
+	for _, start := range out {
+		if len(deduped) > 0 && deduped[len(deduped)-1].Equal(start) {
+			continue
+		}
+		deduped = append(deduped, start)
+	}
+	return deduped, nil
+}
+
+// nullExclusions is the column value for a series' skipped starts.
+func nullExclusions(starts []time.Time) sql.NullString {
+	if len(starts) == 0 {
+		return sql.NullString{}
+	}
+	texts := make([]string, len(starts))
+	for i, start := range starts {
+		texts[i] = formatTime(start)
+	}
+	raw, err := json.Marshal(texts)
+	if err != nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: string(raw), Valid: true}
+}
+
+// parseExclusions reads the column back. NULL is no skipped starts.
+func parseExclusions(raw sql.NullString) ([]time.Time, error) {
+	if !raw.Valid || raw.String == "" {
+		return nil, nil
+	}
+	var texts []string
+	if err := json.Unmarshal([]byte(raw.String), &texts); err != nil {
+		return nil, fmt.Errorf("excluded starts: %w", err)
+	}
+	out := make([]time.Time, 0, len(texts))
+	for _, text := range texts {
+		start, err := time.Parse(storedTimeLayout, text)
+		if err != nil {
+			return nil, fmt.Errorf("excluded start %q: %w", text, err)
+		}
+		out = append(out, start)
+	}
+	return out, nil
+}
+
+// moveEvent is MoveEvent without the transaction.
+func moveEvent(ctx context.Context, q db.Querier, params MoveEventParams) (MoveEventResult, error) {
+	if err := checkMove(params); err != nil {
+		return MoveEventResult{}, err
+	}
+	got, err := GetEvent(ctx, GetEventParams{Queries: q, ID: params.ID})
+	if err != nil {
+		return MoveEventResult{}, err
+	}
+	event := got.Event
+	if event.Repeat == RepeatNone && params.Scope != MoveAllEvents {
+		return MoveEventResult{}, invalid("only a repeating event can move one occurrence")
+	}
+	loc := eventZone(event.TimeZone)
+	// The first occurrence has no earlier part to leave behind, so moving it
+	// and everything after it is the whole series.
+	if params.Scope == MoveFollowing && !sameInstant(params.OccurrenceStart, event.Start) {
+		return moveFollowing(ctx, q, event, params, loc)
+	}
+	if params.Scope == MoveThisEvent {
+		return moveOne(ctx, q, event, params)
+	}
+	return moveAll(ctx, q, event, params, loc)
+}
+
+func checkMove(params MoveEventParams) error {
+	switch params.Scope {
+	case MoveThisEvent, MoveFollowing, MoveAllEvents:
+	default:
+		return invalid("scope must be one, following or all")
+	}
+	if params.OccurrenceStart.IsZero() || params.Start.IsZero() || params.End.IsZero() {
+		return invalid("a start and an end are required")
+	}
+	if !params.End.After(params.Start) {
+		return invalid("the event must end after it starts")
+	}
+	return nil
+}
+
+// moveOne skips the occurrence and stores its new time as a one-off event
+// owned by the series' owner.
+func moveOne(ctx context.Context, q db.Querier, event Event, params MoveEventParams) (MoveEventResult, error) {
+	input := inputFrom(event)
+	input.ExcludedStarts = append(append([]time.Time{}, event.ExcludedStarts...), params.OccurrenceStart)
+	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: input})
+	if err != nil {
+		return MoveEventResult{}, err
+	}
+	oneOff := inputFrom(event)
+	oneOff.Start = params.Start
+	oneOff.End = params.End
+	oneOff.Repeat = RepeatNone
+	oneOff.RepeatUntil = nil
+	oneOff.ExcludedStarts = nil
+	created, err := CreateEvent(ctx, CreateEventParams{Queries: q, Input: oneOff, CreatedBy: event.OwnerID})
+	if err != nil {
+		return MoveEventResult{}, err
+	}
+	return MoveEventResult{Series: updated.Event, Created: &created.Event}, nil
+}
+
+// moveFollowing ends the series the day before the occurrence and starts a
+// new series at the dropped time. Exclusions on or after the occurrence move
+// with it, shifted by the same amount.
+func moveFollowing(ctx context.Context, q db.Querier, event Event, params MoveEventParams, loc *time.Location) (MoveEventResult, error) {
+	before, after := splitExclusions(event.ExcludedStarts, params.OccurrenceStart)
+	until := dayBefore(params.OccurrenceStart, loc)
+	input := inputFrom(event)
+	input.RepeatUntil = &until
+	input.ExcludedStarts = before
+	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: input})
+	if err != nil {
+		return MoveEventResult{}, err
+	}
+
+	next := inputFrom(event)
+	next.Start = params.Start
+	next.End = params.End
+	next.ExcludedStarts = shiftStarts(after, params.OccurrenceStart, params.Start, loc)
+	if event.RepeatUntil != nil {
+		kept := *event.RepeatUntil
+		if startDate := calendarDate(params.Start, loc); startDate.After(kept) {
+			kept = startDate
+		}
+		next.RepeatUntil = &kept
+	}
+	created, err := CreateEvent(ctx, CreateEventParams{Queries: q, Input: next, CreatedBy: event.OwnerID})
+	if err != nil {
+		return MoveEventResult{}, err
+	}
+	return MoveEventResult{Series: updated.Event, Created: &created.Event}, nil
+}
+
+// moveAll carries the series' own start and end as far as the occurrence
+// moved, and shifts every exclusion with them.
+func moveAll(ctx context.Context, q db.Querier, event Event, params MoveEventParams, loc *time.Location) (MoveEventResult, error) {
+	input := inputFrom(event)
+	input.Start = carried(event.Start, params.OccurrenceStart, params.Start, loc)
+	input.End = carried(event.End, occurrenceEnd(event, params.OccurrenceStart), params.End, loc)
+	input.ExcludedStarts = shiftStarts(event.ExcludedStarts, params.OccurrenceStart, params.Start, loc)
+	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, Input: input})
+	if err != nil {
+		return MoveEventResult{}, err
+	}
+	return MoveEventResult{Series: updated.Event}, nil
+}
+
+// inputFrom copies the fields a move keeps. The caller replaces the ones
+// that change.
+func inputFrom(event Event) EventInput {
+	return EventInput{
+		Title:           event.Title,
+		Notes:           event.Notes,
+		Location:        event.Location,
+		Start:           event.Start,
+		End:             event.End,
+		AllDay:          event.AllDay,
+		TimeZone:        event.TimeZone,
+		Repeat:          event.Repeat,
+		RepeatUntil:     event.RepeatUntil,
+		ReminderMinutes: event.ReminderMinutes,
+		ColorIndex:      event.ColorIndex,
+		ExcludedStarts:  event.ExcludedStarts,
+	}
+}
+
+// carried is subject moved as far as from went to to: the same number of
+// calendar dates, at to's time of day. Dates are counted in UTC numbers so a
+// daylight saving day still counts as one.
+func carried(subject, from, to time.Time, loc *time.Location) time.Time {
+	origin := from.In(loc)
+	landed := to.In(loc)
+	base := subject.In(loc)
+	originDate := time.Date(origin.Year(), origin.Month(), origin.Day(), 0, 0, 0, 0, time.UTC)
+	landedDate := time.Date(landed.Year(), landed.Month(), landed.Day(), 0, 0, 0, 0, time.UTC)
+	days := int(landedDate.Sub(originDate) / (24 * time.Hour))
+	return time.Date(base.Year(), base.Month(), base.Day()+days, landed.Hour(), landed.Minute(), landed.Second(), 0, loc).UTC()
+}
+
+// occurrenceEnd is when the occurrence starting at start ends: the series'
+// length later.
+func occurrenceEnd(event Event, start time.Time) time.Time {
+	if event.AllDay {
+		return start.AddDate(0, 0, int(event.End.Sub(event.Start)/(24*time.Hour)))
+	}
+	return start.Add(event.End.Sub(event.Start))
+}
+
+// dayBefore is the calendar date before occurrence in loc, midnight UTC
+// standing for that date, which is how a series' last date is stored.
+func dayBefore(occurrence time.Time, loc *time.Location) time.Time {
+	prev := occurrence.In(loc).AddDate(0, 0, -1)
+	return time.Date(prev.Year(), prev.Month(), prev.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// calendarDate is t's year, month and day in loc, stored at midnight UTC.
+func calendarDate(t time.Time, loc *time.Location) time.Time {
+	year, month, day := t.In(loc).Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+}
+
+// splitExclusions divides starts into those before occurrence and those after
+// it. The occurrence itself is the one being moved, so it is in neither.
+func splitExclusions(starts []time.Time, occurrence time.Time) (before, after []time.Time) {
+	at := occurrence.UTC().Truncate(time.Second)
+	for _, start := range starts {
+		utc := start.UTC().Truncate(time.Second)
+		switch {
+		case utc.Before(at):
+			before = append(before, utc)
+		case utc.After(at):
+			after = append(after, utc)
+		}
+	}
+	return before, after
+}
+
+// shiftStarts moves each start as far as from went to to.
+func shiftStarts(starts []time.Time, from, to time.Time, loc *time.Location) []time.Time {
+	if len(starts) == 0 {
+		return nil
+	}
+	out := make([]time.Time, len(starts))
+	for i, start := range starts {
+		out[i] = carried(start, from, to, loc)
+	}
+	return out
+}
+
+func sameInstant(a, b time.Time) bool {
+	return a.UTC().Truncate(time.Second).Equal(b.UTC().Truncate(time.Second))
+}
+
+// isExcluded reports whether start is one of the series' skipped starts.
+func isExcluded(starts []time.Time, start time.Time) bool {
+	at := start.UTC().Truncate(time.Second)
+	for _, skipped := range starts {
+		if skipped.UTC().Truncate(time.Second).Equal(at) {
+			return true
+		}
+	}
+	return false
+}

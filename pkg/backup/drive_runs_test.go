@@ -10,8 +10,8 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
@@ -85,7 +85,7 @@ func TestListDriveRuns_RoleAndAttachment(t *testing.T) {
 	if err := f.queries.UpsertDeviceRole(t.Context(), db.UpsertDeviceRoleParams{DeviceSerial: "GONE", Role: "snapshot-backup"}); err != nil {
 		t.Fatal(err)
 	}
-	var notFound *fileutil.NotFoundError
+	var notFound *files.NotFoundError
 	if _, err := ListDriveRuns(ListDriveRunsParams{Ctx: t.Context(), Queries: f.queries, Registry: f.reg, DeviceSerial: "GONE"}); !errors.As(err, &notFound) {
 		t.Errorf("a drive that is not attached = %v, want a fileutil.NotFoundError", err)
 	}

@@ -117,9 +117,6 @@ func schemaNamer(t reflect.Type, hint string) string {
 	if idx := strings.LastIndex(seg, "/"); idx >= 0 {
 		seg = seg[idx+1:]
 	}
-	if strings.Contains(pkg, "/internal/server/api/v0/") {
-		seg = "v0_" + seg
-	}
 	return seg + "_" + base
 }
 
