@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_folders.dart';
+import 'package:quark/models/photo_map.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart' show PhotoMapTileSource;
 
 /// Calls `/api/v0/settings` for the Quark's settings and the signed-in user's
 /// own, such as the theme color (#2740) and the personal preferences that
@@ -152,6 +154,90 @@ class SettingsService with AuthenticatedService {
   }
 
   static const _photoFoldersKey = 'photoFolders';
+
+  /// The photo map the signed-in account gets (#4277): its own choices with
+  /// the Quark's defaults applied, and those defaults.
+  ///
+  /// api: GET /api/v0/settings/photo-map
+  static Future<PhotoMap> getMyPhotoMap() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.resolve(_photoMapPath),
+    );
+    return PhotoMap.fromJson(
+      _readSettings(response, 'Failed to fetch your photo map'),
+    );
+  }
+
+  /// Saves the signed-in account's own photo map choices (#4277): each
+  /// non-null value replaces the account's, and every other setting is
+  /// kept. Returns the account's choices as the Quark saved them.
+  static Future<PhotoMapChoice> setMyPhotoMap({
+    bool? enabled,
+    PhotoMapTileSource? tiles,
+    String? customTileUrl,
+  }) async {
+    final saved = await updateMySettings(
+      (current) => {
+        ...current,
+        PhotoMapChoice.enabledKey: ?enabled,
+        PhotoMapChoice.tilesKey: ?tiles?.name,
+        PhotoMapChoice.customTileUrlKey: ?customTileUrl,
+      },
+    );
+    return PhotoMapChoice.fromSettings(saved);
+  }
+
+  /// Sets the photo map's defaults for the whole Quark (#4277). Admin-only.
+  ///
+  /// api: PUT /api/v0/settings/photo-map
+  static Future<PhotoMapDefaults> setPhotoMapDefaults(
+    PhotoMapDefaults defaults,
+  ) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve(_photoMapPath),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(defaults.toJson()),
+    );
+    return PhotoMapDefaults.fromJson(
+      _readSettings(response, 'Failed to save the photo map defaults'),
+    );
+  }
+
+  static const _photoMapPath = '/api/v0/settings/photo-map';
+
+  /// Fetches the photo map the signed-in account gets into [AppSettings]
+  /// (#4277), which gates Locations, the viewer's preview, and every tile
+  /// request on it. Returns what it fetched, or null signed out, on a
+  /// failure, or when the host, session or account changed meanwhile.
+  ///
+  /// Never throws: a failed call keeps the photo map last known for this
+  /// Quark and account.
+  static Future<PhotoMap?> refreshPhotoMap({
+    Future<PhotoMap> Function() fetch = getMyPhotoMap,
+  }) async {
+    final settings = AppSettings.instance;
+    final host = settings.activeHost;
+    final token = settings.sessionToken;
+    final user = settings.username;
+    if (host == null || token == null) return null;
+    try {
+      final map = await fetch();
+      if (settings.activeHost != host ||
+          settings.sessionToken != token ||
+          settings.username != user) {
+        return null;
+      }
+      await settings.applyPhotoMap(
+        enabled: map.enabled,
+        tiles: map.tiles,
+        customTileUrl: map.customTileUrl,
+      );
+      return map;
+    } catch (e) {
+      debugPrint('[settings_service.dart] refreshPhotoMap failed: $e');
+      return null;
+    }
+  }
 
   /// Sets the theme mode on this device and, signed in, on the account.
   ///

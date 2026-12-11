@@ -563,6 +563,7 @@ class AuthService {
     }
     unawaited(FeatureFlagsService.refresh());
     unawaited(SettingsService.refreshPersonalSettings());
+    unawaited(SettingsService.refreshPhotoMap());
     try {
       final status = await checkStatus();
       settings.isAdmin.value = status.isAdmin;

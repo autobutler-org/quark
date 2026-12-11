@@ -22,7 +22,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/photo_disk_cache_config.dart';
 import 'package:quark/utils/session_cookie.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show AlbumSort, QuarkThemeColor;
+    show AlbumSort, PhotoMapTileSource, QuarkThemeColor;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Matches an explicit URI scheme prefix (`https://`, `http://`, `ws://`, ...).
@@ -244,6 +244,27 @@ class AppSettings {
     PhotoDiskCacheConfig.defaultPreviewBudgetBytes,
   );
 
+  /// Whether Photos shows its Locations view and the viewer's map preview
+  /// (#3557). Off hides both, and no map tile is fetched at all.
+  ///
+  /// This and the two below are the photo map the account gets, its own
+  /// choices with the Quark's defaults applied (#4277): the Quark resolves
+  /// them, `SettingsService.refreshPhotoMap` fetches them, and [applyPhotoMap]
+  /// keeps them per Quark and account for the first frame. Unlike the other
+  /// personal preferences, nothing here is ever uploaded as the account's
+  /// choice, so an account that never chose keeps following the admin.
+  final ValueNotifier<bool> photoMapEnabled = ValueNotifier(true);
+
+  /// Where the photo map draws its tiles from (#3557): the Quark's own pack
+  /// unless the account chose otherwise and the Quark allows it.
+  final ValueNotifier<PhotoMapTileSource> photoMapTiles = ValueNotifier(
+    PhotoMapTileSource.quark,
+  );
+
+  /// The `{z}/{x}/{y}` URL template of the household's own tile server, used
+  /// when [photoMapTiles] is [PhotoMapTileSource.custom].
+  final ValueNotifier<String> photoMapCustomTileUrl = ValueNotifier('');
+
   /// The view a bare `/calendar` opens on, on this device (#2521). Week until
   /// the user picks another in Settings; a link naming a view still wins.
   final ValueNotifier<CalendarView> defaultCalendarView = ValueNotifier(
@@ -435,6 +456,10 @@ class AppSettings {
   static const _highContrastKey = 'highContrast';
   static const _leftHandedKey = 'leftHanded';
   static const _photoPreviewCacheBytesKey = 'photoPreviewCacheBytes';
+  // The photo map's fields of a [_personalSettings] slot, never device-wide.
+  static const _photoMapEnabledKey = 'photoMapEnabled';
+  static const _photoMapTilesKey = 'photoMapTiles';
+  static const _photoMapCustomTileUrlKey = 'photoMapCustomTileUrl';
 
   /// Holds the chosen view's slug.
   static const _defaultCalendarViewKey = 'defaultCalendarView';
@@ -760,9 +785,10 @@ class AppSettings {
 
   /// Puts the current Quark and account's personal preferences into
   /// [themeMode], [refreshInterval], [documentAutoSave], [documentDarkPage],
-  /// [photoDownloadFormat], [removeDownloadLocation] and
-  /// [removeDownloadCamera], before anything is fetched, so the sign-in page
-  /// and an unreachable Quark show them too (#1914).
+  /// [photoDownloadFormat], [removeDownloadLocation],
+  /// [removeDownloadCamera] and the photo map ([photoMapEnabled],
+  /// [photoMapTiles], [photoMapCustomTileUrl]), before anything is fetched, so
+  /// the sign-in page and an unreachable Quark show them too (#1914).
   ///
   /// An account with no slot yet takes this device's own values, which is
   /// what it had before #1914, and they become its slot: that is what
@@ -779,6 +805,8 @@ class AppSettings {
     final darkPage = read(_documentDarkPageKey);
     final stripLocation = read(_removeDownloadLocationKey);
     final stripCamera = read(_removeDownloadCameraKey);
+    final mapEnabled = slot?[_photoMapEnabledKey];
+    final mapCustomUrl = slot?[_photoMapCustomTileUrlKey];
     themeMode.value =
         ThemeMode.values.asNameMap()[read(_themeModeKey)] ?? ThemeMode.system;
     refreshInterval.value = interval is int ? interval : 15;
@@ -793,6 +821,11 @@ class AppSettings {
     removeDownloadCamera.value = stripCamera is bool
         ? stripCamera
         : DownloadStrip.defaults.camera;
+    photoMapEnabled.value = mapEnabled is bool ? mapEnabled : true;
+    photoMapTiles.value =
+        PhotoMapTileSource.parse(slot?[_photoMapTilesKey]) ??
+        PhotoMapTileSource.quark;
+    photoMapCustomTileUrl.value = mapCustomUrl is String ? mapCustomUrl : '';
     if (slot != null || host == null || user == null) return;
     (_personalSettings[_hostKey(host)] ??= {})[user] = {
       _themeModeKey: themeMode.value.name,
@@ -1478,6 +1511,23 @@ class AppSettings {
   Future<void> setHighContrast(bool enabled) async {
     highContrast.value = enabled;
     await _prefs?.setBool(_highContrastKey, enabled);
+  }
+
+  /// Sets the photo map the account gets (#4277), as the Quark resolved it,
+  /// and keeps it for the current Quark and account only. Unlike the other
+  /// personal preferences it is never kept device-wide, so another account
+  /// signing in here never starts on this one's tile server.
+  Future<void> applyPhotoMap({
+    required bool enabled,
+    required PhotoMapTileSource tiles,
+    required String customTileUrl,
+  }) async {
+    photoMapEnabled.value = enabled;
+    photoMapTiles.value = tiles;
+    photoMapCustomTileUrl.value = customTileUrl;
+    await _savePersonalSetting(_photoMapEnabledKey, enabled);
+    await _savePersonalSetting(_photoMapTilesKey, tiles.name);
+    await _savePersonalSetting(_photoMapCustomTileUrlKey, customTileUrl);
   }
 
   Future<void> setLeftHanded(bool enabled) async {
