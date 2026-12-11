@@ -195,7 +195,15 @@ class PhotosPageState extends State<PhotosPage>
   /// Bumped on every zoom transition or view change so a superseded [_zoomTo]
   /// post-frame callback is ignored.
   int _zoomGeneration = 0;
-  (int?, SmartAlbum?, PhotoCategory, PhotoSortField, PhotoSortOrder)? _viewKey;
+  (
+    int?,
+    SmartAlbum?,
+    PhotoMediaType?,
+    PhotoCategory,
+    PhotoSortField,
+    PhotoSortOrder,
+  )?
+  _viewKey;
 
   /// The wide layout's library sidebar, kept per device (#4294).
   final _libraryPane = SidebarController(
@@ -241,6 +249,7 @@ class PhotosPageState extends State<PhotosPage>
     _viewKey = (
       _controller.selectedAlbumId,
       _controller.smartAlbum,
+      _controller.mediaType,
       _controller.selectedCategory,
       _controller.sortField,
       _controller.sortOrder,
@@ -288,6 +297,7 @@ class PhotosPageState extends State<PhotosPage>
     final nextView = (
       c.selectedAlbumId,
       c.smartAlbum,
+      c.mediaType,
       c.selectedCategory,
       c.sortField,
       c.sortOrder,
@@ -1009,6 +1019,7 @@ class PhotosPageState extends State<PhotosPage>
   /// Shows the album [id] in place, or All photos for null, at its canonical
   /// link. [didUpdateWidget] hands the new URL to the controller.
   void _showAlbum(int? id) {
+    _controller.showMediaType(null);
     // All photos is already the URL a smart album shows at.
     if (id == null) _controller.showSmartAlbum(null);
     context.go(
@@ -1019,11 +1030,23 @@ class PhotosPageState extends State<PhotosPage>
   /// Shows a smart album in place of the grid (#4180), from its top. The URL
   /// moves to the library once the controller has it.
   void _showSmartAlbum(SmartAlbum smart) {
+    _controller.showMediaType(null);
     if (smart == SmartAlbum.recentlyDeleted && _searchOpen) {
       setState(() => _searchOpen = false);
       _controller.setSearchQuery('');
     }
     _controller.showSmartAlbum(smart);
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+  }
+
+  /// Shows a media type view (#4178) in place of the library or an album,
+  /// from its top. Like a smart album it is not in the URL: the URL moves to
+  /// the library, and that leaves the view showing.
+  void _showMediaType(PhotoMediaType type) {
+    if (_controller.selectedAlbumId != null) {
+      context.go(AppRoutes.photosAlbum(null));
+    }
+    _controller.showMediaType(type);
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
@@ -1073,6 +1096,7 @@ class PhotosPageState extends State<PhotosPage>
       onCreateCollection: _demo ? null : _createCollection,
       onAlbumMenu: _showAlbumActions,
       onShowSmartAlbum: _showSmartAlbum,
+      onShowMediaType: _showMediaType,
       showsRecentlyDeleted: !_demo,
       recentlyDeletedCount: _deleted.count,
       onOpenCollection: _demo ? null : _openCollection,
@@ -1827,7 +1851,11 @@ class PhotosPageState extends State<PhotosPage>
                       onRefresh: manualRefresh,
                       isRefreshing: isRefreshing,
                       bottom: PhotosBarBottom(
-                        title: album?.name ?? smart?.label ?? 'Library',
+                        title:
+                            album?.name ??
+                            smart?.label ??
+                            c.mediaType?.label ??
+                            'Library',
                         pinnedActions: showingDeleted
                             ? const []
                             : phone
@@ -2022,6 +2050,7 @@ class PhotosPageState extends State<PhotosPage>
                                 : _createCollection,
                             onAlbumMenu: _showAlbumActions,
                             onShowSmartAlbum: _showSmartAlbum,
+                            onShowMediaType: _showMediaType,
                             showsRecentlyDeleted: !_demo,
                             recentlyDeletedCount: _deleted.count,
                             onOpenCollection: _demo ? null : _openCollection,

@@ -72,7 +72,7 @@ func NewAdminRouter(deps AdminDeps) serverutil.Router {
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /photos": {
 		Summary:     "List photos",
-		Description: "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller's photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller's own, and favorite=true keeps the caller's favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account's tags never filter.",
+		Description: "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller's photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller's own, and favorite=true keeps the caller's favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account's tags never filter. kind keeps one kind of media, by the file name, type and the headers the library index has read (#4178); an unknown kind is a 400.",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "offset", In: "query", Type: "integer", Description: "Pagination offset (default 0)"},
@@ -87,6 +87,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "addedWithinDays", In: "query", Type: "integer", Description: "Keep the photos added in this many days; missing or not positive keeps every photo"},
 			{Name: "tag", In: "query", Type: "array", ItemsType: "integer", Description: "Keep the photos carrying every one of these tags of the caller's; repeat it for more than one"},
 			{Name: "favorite", In: "query", Type: "boolean", Description: "Keep only the caller's favorites (default false)"},
+			{Name: "kind", In: "query", Description: "Keep one kind of media (#4178). videos and slow-motion list videos whatever includeVideos says", Enum: []string{"videos", "live", "screenshots", "raw", "panoramas", "selfies", "slow-motion"}},
 		},
 		Response: PaginatedPhotosResponse{},
 		Errors:   []int{400, 403, 404, 500},
@@ -475,9 +476,19 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:    storageUsageResponse{},
 		Errors:      []int{500},
 	},
+	"GET /photos/kinds": {
+		Summary:     "Count the library by media kind",
+		Description: "How many of the caller's photos and videos are each kind of media, for the Media types views in Photos (#4178): videos (a video other than a Live Photo's companion), live (a Live Photo or motion photo), screenshots (by file name, a Screenshots folder, an iOS UserComment, or a PNG with no camera and a screen's shape), raw (a camera RAW file), panoramas (a panorama or 360 photo), selfies (an EXIF lens naming a front camera) and slow-motion (a video of 120 frames per second or more). Every kind is read from file names, types and headers, never pixels, and the headers are read once by the library index, so a count opens no file. It counts only what the caller can read, in the library the listing shows them: their folders setting and the collection parameter apply as they do on GET /photos, and videos count whatever includeVideos says. pending counts the files the index has not read yet; they count only under the kinds their name and type give them.",
+		Tags:        []string{"photos"},
+		Params: []serverutil.ParamSpec{
+			{Name: "collection", In: "query", Description: "Which photos to count: blank for the library, archived for the caller's archive, private for their private collection"},
+		},
+		Response: MediaKindCountsResponse{},
+		Errors:   []int{400, 403, 500},
+	},
 	"GET /photos/timeline": {
 		Summary:     "Count the photo library per month",
-		Description: "How many photos each month holds, in the order GET /photos pages the same library, so a client can draw a timeline over the whole library and fetch only the page that holds a month (#4494). It takes the listing's own sort, order, serial, q, tag, favorite, includeVideos, stacks and collection, and the month at offset n of the listing is the month these counts place n in. A photo counts in the month of the date its sort orders by, cut in the caller's calendar: utcOffset is their offset east of UTC in minutes. A stack's members count in the month of the first of them. Only the date sorts, added and taken, have months.",
+		Description: "How many photos each month holds, in the order GET /photos pages the same library, so a client can draw a timeline over the whole library and fetch only the page that holds a month (#4494). It takes the listing's own sort, order, serial, q, tag, favorite, kind, includeVideos, stacks and collection, and the month at offset n of the listing is the month these counts place n in. A photo counts in the month of the date its sort orders by, cut in the caller's calendar: utcOffset is their offset east of UTC in minutes. A stack's members count in the month of the first of them. Only the date sorts, added and taken, have months.",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "query", Description: "Device serial to filter by"},
@@ -489,6 +500,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "stacks", In: "query", Type: "boolean", Description: "Keep each RAW+JPEG pair and burst together, as GET /photos?stacks=true lists them (default false)"},
 			{Name: "tag", In: "query", Type: "array", ItemsType: "integer", Description: "Count the photos carrying every one of these tags of the caller's; repeat it for more than one"},
 			{Name: "favorite", In: "query", Type: "boolean", Description: "Count only the caller's favorites (default false)"},
+			{Name: "kind", In: "query", Description: "Keep one kind of media (#4178). videos and slow-motion list videos whatever includeVideos says", Enum: []string{"videos", "live", "screenshots", "raw", "panoramas", "selfies", "slow-motion"}},
 			{Name: "utcOffset", In: "query", Type: "integer", Description: "The caller's offset east of UTC in minutes, within 14 hours (default 0)"},
 		},
 		Response: PhotoTimelineResponse{},
@@ -513,6 +525,7 @@ func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/photos", r.listPhotos, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/timeline", r.getPhotoTimeline, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/kinds", r.countMediaKinds, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/metadata", r.getMetadata, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/motion-video", r.getMotionVideo, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/rotate", r.rotatePhoto, serverutil.WithQueryToken()),
@@ -1223,9 +1236,9 @@ func photoExportError(err error) *serverutil.Response {
 
 // libraryParams reads what GET /photos and GET /photos/timeline share: the
 // caller's access, collection, folders and view of the library, and the
-// serial, sort, order, q, includeVideos and stacks query parameters. It
+// serial, sort, order, q, includeVideos, stacks and kind query parameters. It
 // leaves Offset and Limit to the listing. The response it returns instead
-// refuses an unknown collection.
+// refuses an unknown collection or media kind.
 func (r *router) libraryParams(c *gin.Context) (ListPhotosParams, *serverutil.Response) {
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
@@ -1254,6 +1267,10 @@ func (r *router) libraryParams(c *gin.Context) (ListPhotosParams, *serverutil.Re
 	if resp != nil {
 		return ListPhotosParams{}, resp
 	}
+	kind, ok := ParseMediaKind(c.Query("kind"))
+	if !ok {
+		return ListPhotosParams{}, serverutil.BadRequest(fmt.Errorf("unknown media kind %q", c.Query("kind")))
+	}
 	return ListPhotosParams{
 		Ctx:      c.Request.Context(),
 		Registry: r.deps.VFSRegistry,
@@ -1271,6 +1288,7 @@ func (r *router) libraryParams(c *gin.Context) (ListPhotosParams, *serverutil.Re
 		Collection:    collection,
 		Folders:       folders,
 		Keep:          keep,
+		Kind:          kind,
 	}, nil
 }
 

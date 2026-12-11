@@ -101,6 +101,7 @@ class AlbumSidebar extends StatelessWidget {
     this.selectedSmartAlbum,
     this.onSmartAlbumSelected,
     this.selectedAlbumId,
+    this.showsOtherView = false,
     this.sort = AlbumSort.nameAsc,
     this.onSortChanged,
     this.isLoading = false,
@@ -156,8 +157,13 @@ class AlbumSidebar extends StatelessWidget {
 
   /// The id highlighted as selected, or null for none. With
   /// [onAllPhotosSelected] set, null highlights the "All photos" row unless
-  /// [selectedSmartAlbum] is set.
+  /// [selectedSmartAlbum] is set or [showsOtherView] says another view is
+  /// showing.
   final int? selectedAlbumId;
+
+  /// Whether a view outside this list is showing, such as a media type view
+  /// (#4178), so "All photos" is not highlighted while no album is.
+  final bool showsOtherView;
 
   /// The order [albums] arrive in, checked in the sort menu.
   final AlbumSort sort;
@@ -279,7 +285,10 @@ class AlbumSidebar extends StatelessWidget {
               rowKey: const ValueKey('album_sidebar_all_photos'),
               icon: QuarkIcons.photo_library,
               label: 'All photos',
-              isSelected: selectedAlbumId == null && selectedSmartAlbum == null,
+              isSelected:
+                  selectedAlbumId == null &&
+                  selectedSmartAlbum == null &&
+                  !showsOtherView,
               onTap: onAllPhotosSelected,
             ),
           // With no album list to sit in, the smart rows follow All photos.

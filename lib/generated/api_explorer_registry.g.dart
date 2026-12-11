@@ -7296,7 +7296,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'List photos',
-    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller\'s own, and favorite=true keeps the caller\'s favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account\'s tags never filter.',
+    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller\'s own, and favorite=true keeps the caller\'s favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account\'s tags never filter. kind keeps one kind of media, by the file name, type and the headers the library index has read (#4178); an unknown kind is a 400.',
     parameters: [
       ApiParameter(
         name: 'offset',
@@ -7369,6 +7369,12 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.query,
         type: 'boolean',
         description: 'Keep only the caller\'s favorites (default false)',
+      ),
+      ApiParameter(
+        name: 'kind',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keep one kind of media (#4178). videos and slow-motion list videos whatever includeVideos says',
       ),
     ],
     responses: [
@@ -8678,6 +8684,45 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['PhotoIndexService.resume'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/photos/kinds',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Count the library by media kind',
+    description: 'How many of the caller\'s photos and videos are each kind of media, for the Media types views in Photos (#4178): videos (a video other than a Live Photo\'s companion), live (a Live Photo or motion photo), screenshots (by file name, a Screenshots folder, an iOS UserComment, or a PNG with no camera and a screen\'s shape), raw (a camera RAW file), panoramas (a panorama or 360 photo), selfies (an EXIF lens naming a front camera) and slow-motion (a video of 120 frames per second or more). Every kind is read from file names, types and headers, never pixels, and the headers are read once by the library index, so a count opens no file. It counts only what the caller can read, in the library the listing shows them: their folders setting and the collection parameter apply as they do on GET /photos, and videos count whatever includeVideos says. pending counts the files the index has not read yet; they count only under the kinds their name and type give them.',
+    parameters: [
+      ApiParameter(
+        name: 'collection',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Which photos to count: blank for the library, archived for the caller\'s archive, private for their private collection',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_MediaKindCountsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"counts":{"additionalProperties":{"format":"int64","type":"integer"},"type":"object"},"pending":{"format":"int64","type":"integer"}},"required":["counts","pending"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.getMediaTypeCounts'],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v0/photos/known-hashes',
     inSwagger: true,
@@ -9511,7 +9556,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'Count the photo library per month',
-    description: 'How many photos each month holds, in the order GET /photos pages the same library, so a client can draw a timeline over the whole library and fetch only the page that holds a month (#4494). It takes the listing\'s own sort, order, serial, q, tag, favorite, includeVideos, stacks and collection, and the month at offset n of the listing is the month these counts place n in. A photo counts in the month of the date its sort orders by, cut in the caller\'s calendar: utcOffset is their offset east of UTC in minutes. A stack\'s members count in the month of the first of them. Only the date sorts, added and taken, have months.',
+    description: 'How many photos each month holds, in the order GET /photos pages the same library, so a client can draw a timeline over the whole library and fetch only the page that holds a month (#4494). It takes the listing\'s own sort, order, serial, q, tag, favorite, kind, includeVideos, stacks and collection, and the month at offset n of the listing is the month these counts place n in. A photo counts in the month of the date its sort orders by, cut in the caller\'s calendar: utcOffset is their offset east of UTC in minutes. A stack\'s members count in the month of the first of them. Only the date sorts, added and taken, have months.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -9566,6 +9611,12 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.query,
         type: 'boolean',
         description: 'Count only the caller\'s favorites (default false)',
+      ),
+      ApiParameter(
+        name: 'kind',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keep one kind of media (#4178). videos and slow-motion list videos whatever includeVideos says',
       ),
       ApiParameter(
         name: 'utcOffset',

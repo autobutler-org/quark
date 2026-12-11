@@ -36,6 +36,7 @@ class PhotoLibrarySheet extends StatefulWidget {
     required this.onAlbumMenu,
     this.onCreateCollection,
     this.onShowSmartAlbum,
+    this.onShowMediaType,
     this.showsRecentlyDeleted = false,
     this.recentlyDeletedCount,
     this.onOpenCollection,
@@ -51,6 +52,7 @@ class PhotoLibrarySheet extends StatefulWidget {
     required void Function(AlbumItem album, Offset position) onAlbumMenu,
     VoidCallback? onCreateCollection,
     ValueChanged<SmartAlbum>? onShowSmartAlbum,
+    ValueChanged<PhotoMediaType>? onShowMediaType,
     bool showsRecentlyDeleted = false,
     int? recentlyDeletedCount,
     ValueChanged<PhotoMark>? onOpenCollection,
@@ -66,6 +68,7 @@ class PhotoLibrarySheet extends StatefulWidget {
       onAlbumMenu: onAlbumMenu,
       onCreateCollection: onCreateCollection,
       onShowSmartAlbum: onShowSmartAlbum,
+      onShowMediaType: onShowMediaType,
       showsRecentlyDeleted: showsRecentlyDeleted,
       recentlyDeletedCount: recentlyDeletedCount,
       onOpenCollection: onOpenCollection,
@@ -90,6 +93,9 @@ class PhotoLibrarySheet extends StatefulWidget {
 
   /// Passed through to [PhotoLibraryNav.onShowSmartAlbum].
   final ValueChanged<SmartAlbum>? onShowSmartAlbum;
+
+  /// Passed through to [PhotoLibraryNav.onShowMediaType].
+  final ValueChanged<PhotoMediaType>? onShowMediaType;
 
   /// Passed through to [PhotoLibraryNav.showsRecentlyDeleted].
   final bool showsRecentlyDeleted;
@@ -147,6 +153,7 @@ class _PhotoLibrarySheetState extends State<PhotoLibrarySheet> {
         onAlbumMenu: widget.onAlbumMenu,
         onCreateCollection: widget.onCreateCollection,
         onShowSmartAlbum: widget.onShowSmartAlbum,
+        onShowMediaType: widget.onShowMediaType,
         showsRecentlyDeleted: widget.showsRecentlyDeleted,
         recentlyDeletedCount: widget.recentlyDeletedCount,
         onOpenCollection: widget.onOpenCollection,

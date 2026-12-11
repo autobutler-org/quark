@@ -9,6 +9,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_export.dart';
 import 'package:quark/models/photo_filter.dart';
+import 'package:quark/models/photo_media_type_counts.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_storage_usage.dart';
@@ -269,6 +270,25 @@ class FilesService with AuthenticatedService {
       throw Exception('Unexpected photo timeline response format');
     }
     return PhotoTimelineResponse.fromJson(decoded);
+  }
+
+  /// How many of the account's photos and videos are each kind of media
+  /// (#4178), for the Media types section of the Photos sidebar. The Quark
+  /// reads the kinds from file names and headers, once per file.
+  ///
+  /// api: GET /api/v0/photos/kinds
+  static Future<PhotoMediaTypeCounts> getMediaTypeCounts() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.resolve('/api/v0/photos/kinds'),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load media types');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Unexpected media types response format');
+    }
+    return PhotoMediaTypeCounts.fromJson(decoded);
   }
 
   /// One page of `GET /api/v0/photos`, for [getPhotos] and

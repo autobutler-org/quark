@@ -2,10 +2,11 @@
 -- position when taken_checked says the EXIF was read. A write that did not
 -- read it keeps the date and position already stored. motion_video_bytes is
 -- kept the same way: NULL says the file was not looked at for an embedded
--- video (#3502). So is projection: NULL says it was not read for one (#4505).
+-- video (#3502). So is projection: NULL says it was not read for one (#4505),
+-- and media_kinds: NULL says the file was not read for its kinds (#4178).
 -- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection)
-VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(latitude), sqlc.arg(longitude), sqlc.arg(taken_checked), sqlc.arg(motion_video_bytes), sqlc.arg(projection))
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds)
+VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(latitude), sqlc.arg(longitude), sqlc.arg(taken_checked), sqlc.arg(motion_video_bytes), sqlc.arg(projection), sqlc.arg(media_kinds))
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
@@ -16,6 +17,7 @@ DO UPDATE SET
     taken_checked = photo_hashes.taken_checked OR excluded.taken_checked,
     motion_video_bytes = COALESCE(excluded.motion_video_bytes, photo_hashes.motion_video_bytes),
     projection    = COALESCE(excluded.projection, photo_hashes.projection),
+    media_kinds   = COALESCE(excluded.media_kinds, photo_hashes.media_kinds),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now');
 
 -- SetPhotoTakenAt records the capture date (#2592) and GPS position (#3557)
@@ -33,7 +35,8 @@ SELECT
     CAST(content_hash IS NOT NULL AS BOOLEAN) AS has_content_hash,
     taken_checked,
     CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked,
-    CAST(projection IS NOT NULL AS BOOLEAN) AS projection_checked
+    CAST(projection IS NOT NULL AS BOOLEAN) AS projection_checked,
+    CAST(media_kinds IS NOT NULL AS BOOLEAN) AS kinds_checked
 FROM photo_hashes;
 
 -- SetPhotoMotionVideo records the size of the video embedded in a photo whose
@@ -63,6 +66,20 @@ WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
 SELECT device_serial, rel_path, CAST(projection AS TEXT) AS projection
 FROM photo_hashes
 WHERE projection IS NOT NULL AND projection <> '';
+
+-- SetPhotoMediaKinds records the kinds of media a photo whose row is already
+-- stored is, a photoutil.MediaKind bit set (#4178).
+-- name: SetPhotoMediaKinds :exec
+UPDATE photo_hashes
+SET media_kinds = sqlc.arg(media_kinds)
+WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
+
+-- ListPhotoMediaKinds returns the kinds of every photo and video whose file
+-- has been read for them, for the Media types views to filter and count by.
+-- name: ListPhotoMediaKinds :many
+SELECT device_serial, rel_path, CAST(media_kinds AS BIGINT) AS media_kinds
+FROM photo_hashes
+WHERE media_kinds IS NOT NULL;
 
 -- ListPhotoTakenAt returns every capture date known, for the date-taken sort.
 -- name: ListPhotoTakenAt :many
