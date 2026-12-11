@@ -7,6 +7,7 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/takeout"
 	"github.com/autobutler-org/quark/internal/videos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
@@ -175,7 +176,7 @@ func (r *jobsRouter) retryJob(c *gin.Context) *serverutil.Response {
 	}
 	if serial, relPath := job.Source(); relPath != "" || job.Kind == photos.Kind {
 		writeDir := path.Dir(accessutil.Canonical(relPath))
-		if job.Kind == photos.Kind || job.Kind == albums.Kind {
+		if job.Kind == photos.Kind || job.Kind == albums.Kind || job.Kind == takeout.Kind {
 			writeDir = accessutil.Canonical(relPath)
 		}
 		if !creator.Access.Check(serial, writeDir, accessutil.Write).Allowed {

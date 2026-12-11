@@ -48,6 +48,26 @@ func (q *Queries) DeletePhotoHashesUnder(ctx context.Context, arg DeletePhotoHas
 	return err
 }
 
+const getPinnedPhotoTakenAt = `-- name: GetPinnedPhotoTakenAt :one
+SELECT taken_at
+FROM photo_hashes
+WHERE device_serial = $1 AND rel_path = $2 AND taken_pinned = TRUE
+`
+
+type GetPinnedPhotoTakenAtParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// GetPinnedPhotoTakenAt returns a photo's pinned capture date (#4446), for
+// the detail view to show in place of the EXIF's. No row means none.
+func (q *Queries) GetPinnedPhotoTakenAt(ctx context.Context, arg GetPinnedPhotoTakenAtParams) (sql.NullTime, error) {
+	row := q.db.QueryRowContext(ctx, getPinnedPhotoTakenAt, arg.DeviceSerial, arg.RelPath)
+	var taken_at sql.NullTime
+	err := row.Scan(&taken_at)
+	return taken_at, err
+}
+
 const listExactDuplicates = `-- name: ListExactDuplicates :many
 SELECT content_hash, device_serial, rel_path
 FROM photo_hashes
@@ -379,6 +399,28 @@ func (q *Queries) ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhoto
 	return items, nil
 }
 
+const pinPhotoTakenAt = `-- name: PinPhotoTakenAt :exec
+INSERT INTO photo_hashes (device_serial, rel_path, taken_at, taken_pinned)
+VALUES ($1, $2, $3, TRUE)
+ON CONFLICT (device_serial, rel_path)
+DO UPDATE SET taken_at = excluded.taken_at, taken_pinned = TRUE
+`
+
+type PinPhotoTakenAtParams struct {
+	DeviceSerial string
+	RelPath      string
+	TakenAt      sql.NullTime
+}
+
+// PinPhotoTakenAt records a capture date that did not come from the photo's
+// EXIF, such as the one a Google Takeout sidecar carries (#4446), and marks
+// it so an EXIF reread keeps it. A photo with no row gets one holding only
+// the date: the backfill fills in its hashes and position.
+func (q *Queries) PinPhotoTakenAt(ctx context.Context, arg PinPhotoTakenAtParams) error {
+	_, err := q.db.ExecContext(ctx, pinPhotoTakenAt, arg.DeviceSerial, arg.RelPath, arg.TakenAt)
+	return err
+}
+
 const setPhotoMotionVideo = `-- name: SetPhotoMotionVideo :exec
 UPDATE photo_hashes
 SET motion_video_bytes = $1
@@ -419,7 +461,7 @@ func (q *Queries) SetPhotoProjection(ctx context.Context, arg SetPhotoProjection
 
 const setPhotoTakenAt = `-- name: SetPhotoTakenAt :exec
 UPDATE photo_hashes
-SET taken_at = $1, latitude = $2, longitude = $3, taken_checked = TRUE
+SET taken_at = CASE WHEN photo_hashes.taken_pinned THEN photo_hashes.taken_at ELSE $1 END, latitude = $2, longitude = $3, taken_checked = TRUE
 WHERE device_serial = $4 AND rel_path = $5
 `
 
@@ -432,7 +474,8 @@ type SetPhotoTakenAtParams struct {
 }
 
 // SetPhotoTakenAt records the capture date (#2592) and GPS position (#3557)
-// of a photo whose hashes are already stored.
+// of a photo whose hashes are already stored. A pinned capture date (#4446)
+// is kept.
 func (q *Queries) SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams) error {
 	_, err := q.db.ExecContext(ctx, setPhotoTakenAt,
 		arg.TakenAt,
@@ -451,7 +494,7 @@ ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
     content_hash  = excluded.content_hash,
-    taken_at      = CASE WHEN excluded.taken_checked THEN excluded.taken_at ELSE photo_hashes.taken_at END,
+    taken_at      = CASE WHEN excluded.taken_checked AND NOT photo_hashes.taken_pinned THEN excluded.taken_at ELSE photo_hashes.taken_at END,
     latitude      = CASE WHEN excluded.taken_checked THEN excluded.latitude ELSE photo_hashes.latitude END,
     longitude     = CASE WHEN excluded.taken_checked THEN excluded.longitude ELSE photo_hashes.longitude END,
     taken_checked = photo_hashes.taken_checked OR excluded.taken_checked,
@@ -478,6 +521,7 @@ type UpsertPhotoHashParams struct {
 // read it keeps the date and position already stored. motion_video_bytes is
 // kept the same way: NULL says the file was not looked at for an embedded
 // video (#3502). So is projection: NULL says it was not read for one (#4505).
+// A pinned capture date (#4446) outlasts every reread of the EXIF.
 func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPhotoHash,
 		arg.DeviceSerial,
