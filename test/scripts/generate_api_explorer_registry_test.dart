@@ -2,27 +2,76 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../scripts/generate_api_explorer_registry.dart' as gen;
 
-/// A spec with two operations: one a fixture service calls, one it does not.
-const _swagger = '''
+/// An OpenAPI 3.1 spec with operations: one a fixture service calls, one it
+/// does not, plus a JSON requestBody and multipart form-data upload.
+const _openApi = '''
 {
-  "basePath": "/api/v0",
+  "openapi": "3.1.0",
   "paths": {
-    "/widgets/{id}": {
+    "/api/v0/widgets/{id}": {
       "get": {
         "tags": ["widgets"],
         "summary": "Get a widget",
         "parameters": [
-          {"name": "id", "in": "path", "required": true, "type": "integer"}
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
         ],
         "responses": {
-          "200": {"description": "OK", "schema": {"\$ref": "#/definitions/Widget"}}
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {"\$ref": "#/components/schemas/Widget"}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["widgets"],
+        "summary": "Update a widget",
+        "requestBody": {
+          "description": "Widget payload",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"\$ref": "#/components/schemas/Widget"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "OK"}
         }
       },
       "delete": {"tags": ["widgets"], "summary": "Delete a widget"}
+    },
+    "/api/v0/widgets/upload": {
+      "post": {
+        "tags": ["widgets"],
+        "summary": "Upload a widget file",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": {"type": "string", "format": "binary", "description": "Payload"}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {"description": "Created"}
+        }
+      }
     }
   },
-  "definitions": {
-    "Widget": {"type": "object", "properties": {"name": {"type": "string"}}}
+  "components": {
+    "schemas": {
+      "Widget": {"type": "object", "properties": {"name": {"type": "string"}}}
+    }
   }
 }
 ''';
@@ -47,7 +96,7 @@ class WidgetService with AuthenticatedService {
 void main() {
   test('the registry is the union of the spec and the service tags', () {
     final result = gen.generateRegistry(
-      swaggerJson: _swagger,
+      swaggerJson: _openApi,
       sources: const {'lib/services/widget_service.dart': _service},
     );
 
@@ -56,7 +105,9 @@ void main() {
       for (final e in result.endpoints) '${e.method} ${e.path}': e,
     };
     expect(byKey.keys, [
+      'POST /api/v0/widgets/upload',
       'GET /api/v0/widgets/{id}',
+      'POST /api/v0/widgets/{id}',
       'DELETE /api/v0/widgets/{id}',
       'GET /api/v0/widgets/{id}/parts',
     ]);
@@ -65,7 +116,7 @@ void main() {
     final both = byKey['GET /api/v0/widgets/{id}']!;
     expect(both.spec, isNotNull);
     expect(both.callers, ['WidgetService.load']);
-    // Swagger only: no caller.
+    // Spec only: no caller.
     final specOnly = byKey['DELETE /api/v0/widgets/{id}']!;
     expect(specOnly.spec, isNotNull);
     expect(specOnly.callers, isEmpty);
@@ -74,13 +125,21 @@ void main() {
     expect(tagOnly.spec, isNull);
     expect(tagOnly.callers, ['WidgetService.load']);
 
-    // The $ref is resolved into the response schema.
+    // The $ref is resolved into both response and request schemas.
     expect(
       result.source,
       contains(
         r'''schema: '{"type":"object","properties":{"name":{"type":"string"}}}',''',
       ),
     );
+    expect(
+      result.source,
+      contains(
+        r'''requestSchema: '{"type":"object","properties":{"name":{"type":"string"}}}',''',
+      ),
+    );
+    expect(result.source, contains('location: ApiParameterLocation.formData'));
+    expect(result.source, contains("type: 'file'"));
     expect(result.source, contains('inSwagger: false'));
   });
 
@@ -103,7 +162,7 @@ class WidgetService with AuthenticatedService {
 }
 ''';
     final result = gen.generateRegistry(
-      swaggerJson: _swagger,
+      swaggerJson: _openApi,
       sources: const {'lib/services/widget_service.dart': untagged},
     );
 

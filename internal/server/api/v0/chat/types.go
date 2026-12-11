@@ -16,7 +16,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/chat/channels", r.listChannels),
 		serverutil.ApiRoute("POST", "/chat/channels", r.createChannel),
 		serverutil.ApiRoute("POST", "/chat/dms", r.openDirectMessage),
@@ -54,7 +54,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/chat/messages/:id/answer", r.answerPoll),
 		serverutil.ApiRoute("GET", "/chat/messages/:id/answers", r.listPollAnswers),
 		serverutil.ApiRoute("POST", "/chat/messages/:id/close", r.closePoll),
-	}
+	}, routeOps)
 }
 
 // createChannelBody names a new channel. Anonymous makes it an anonymous
@@ -93,7 +93,7 @@ type setMemberBody struct {
 	UserID  int64 `json:"userId,omitempty"`
 	GroupID int64 `json:"groupId,omitempty"`
 	// Permissions is the whole set the row carries, by name.
-	Permissions []string `json:"permissions" enums:"read_messages,send_messages,add_reactions,delete_messages,manage_channel,manage_members,manage_reactions,attach_files,mention_everyone"`
+	Permissions []string `json:"permissions" enum:"read_messages,send_messages,add_reactions,delete_messages,manage_channel,manage_members,manage_reactions,attach_files,mention_everyone"`
 }
 
 // setMemberAliasBody renames one account's pseudonym in an anonymous

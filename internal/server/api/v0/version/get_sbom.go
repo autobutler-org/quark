@@ -1,25 +1,17 @@
 package v0_version
 
 import (
+	"context"
+	"net/http"
 	"runtime/debug"
 
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/gin-gonic/gin"
 )
 
-// getSbom godoc
-// @Summary Get software bill of materials
-// @Description Returns the Go version and all embedded dependency information from the compiled binary
-// @Tags version
-// @Produce json
-// @Success 200 {object} SbomJSON
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /sbom [get]
-func (r *router) getSbom(c *gin.Context) *serverutil.Response {
+func (r *router) getSbom(_ context.Context, _ *struct{}) (*sbomOutput, error) {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
-		return serverutil.InternalServerError(nil)
+		return nil, serverutil.NewHttpError(http.StatusInternalServerError, "build info unavailable")
 	}
 
 	deps := make([]SbomDependencyJSON, 0, len(info.Deps))
@@ -40,13 +32,15 @@ func (r *router) getSbom(c *gin.Context) *serverutil.Response {
 		deps = append(deps, entry)
 	}
 
-	return serverutil.Ok().WithData(SbomJSON{
-		GoVersion: info.GoVersion,
-		Main: SbomModuleJSON{
-			Path:    info.Main.Path,
-			Version: info.Main.Version,
-			Sum:     info.Main.Sum,
+	return &sbomOutput{
+		Body: SbomJSON{
+			GoVersion: info.GoVersion,
+			Main: SbomModuleJSON{
+				Path:    info.Main.Path,
+				Version: info.Main.Version,
+				Sum:     info.Main.Sum,
+			},
+			Dependencies: deps,
 		},
-		Dependencies: deps,
-	})
+	}, nil
 }

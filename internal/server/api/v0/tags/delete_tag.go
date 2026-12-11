@@ -11,17 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// deleteTag godoc
-// @Summary Delete a photo tag
-// @Description Deletes one of the caller's tags and takes it off every photo; the photos themselves are untouched. Another account's id, or one that names nothing, is a 404, for an admin too, and deletes nothing. Publishes photo_tags_changed to the caller's sessions.
-// @Tags photo-tags
-// @Param id path int true "Tag id"
-// @Success 204
-// @Failure 401 {object} serverutil.Response
-// @Failure 404 {object} serverutil.Response "the caller has no tag with that id"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /photos/tags/{id} [delete]
 func (r *router) deleteTag(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
@@ -40,7 +29,7 @@ func (r *router) deleteTag(c *gin.Context) *serverutil.Response {
 		UserID:   principal.UserID,
 		ID:       id,
 	}); err != nil {
-		return tagError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	r.publish(principal.UserID)
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)

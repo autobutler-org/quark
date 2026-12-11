@@ -16,6 +16,7 @@ package deviceutil
 
 import (
 	"errors"
+	"net/http"
 )
 
 // InvalidRequestError reports a request the caller can fix. The handler
@@ -28,6 +29,10 @@ func (e *InvalidRequestError) Error() string { return e.Err.Error() }
 
 func (e *InvalidRequestError) Unwrap() error { return e.Err }
 
+func (e *InvalidRequestError) HTTPStatus() int { return http.StatusBadRequest }
+
+func (e *InvalidRequestError) GetStatus() int { return http.StatusBadRequest }
+
 // UnauthorizedError reports credentials that did not check out. The handler
 // answers it with 401.
 type UnauthorizedError struct {
@@ -38,6 +43,10 @@ func (e *UnauthorizedError) Error() string { return e.Err.Error() }
 
 func (e *UnauthorizedError) Unwrap() error { return e.Err }
 
+func (e *UnauthorizedError) HTTPStatus() int { return http.StatusUnauthorized }
+
+func (e *UnauthorizedError) GetStatus() int { return http.StatusUnauthorized }
+
 // NotFoundError reports a serial no device answers to. The handler answers it
 // with 404.
 type NotFoundError struct {
@@ -47,6 +56,10 @@ type NotFoundError struct {
 func (e *NotFoundError) Error() string { return e.Err.Error() }
 
 func (e *NotFoundError) Unwrap() error { return e.Err }
+
+func (e *NotFoundError) HTTPStatus() int { return http.StatusNotFound }
+
+func (e *NotFoundError) GetStatus() int { return http.StatusNotFound }
 
 // ErrInvalidDeviceName reports a display name that is blank, longer than
 // [MaxDeviceNameLength] runes, or carries control characters. It is answered

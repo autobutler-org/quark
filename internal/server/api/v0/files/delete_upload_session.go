@@ -10,16 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// deleteUploadSession godoc
-// @Summary Abandon a resumable upload session
-// @Description Drops the session and the bytes staged for it
-// @Tags files
-// @Produce json
-// @Param sessionId path string true "Upload session id"
-// @Success 200 {object} serverutil.Response "OK"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Security BearerAuth
-// @Router /files/upload-session/{sessionId} [delete]
 func (r *router) deleteUploadSession(c *gin.Context) *serverutil.Response {
 	store := r.deps.UploadSessions
 	if store == nil {

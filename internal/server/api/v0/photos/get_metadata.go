@@ -46,19 +46,6 @@ type PhotoMetadataJSON struct {
 	Projection *photoutil.ProjectionInfo `json:"projection,omitempty"`
 }
 
-// getMetadata godoc
-// @Summary Get metadata for a single photo
-// @Description Returns EXIF, file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.
-// @Tags photos
-// @Produce json
-// @Param serial query string false "Device serial"
-// @Param relPath query string true "Relative path to the photo file"
-// @Success 200 {object} PhotoMetadataJSON
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found, or the caller's own private photo while their private collection is locked"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /photos/metadata [get]
 func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 	relPath := c.Query("relPath")
 	if relPath == "" {

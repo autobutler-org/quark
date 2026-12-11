@@ -10,7 +10,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/vault/key", r.getVaultKey),
 		serverutil.ApiRoute("PUT", "/vault/key", r.createVaultKey, serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("DELETE", "/vault", r.deleteVault, serverutil.WithAuthRateLimit()),
@@ -19,7 +19,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/vault/items/:id", r.getVaultItem),
 		serverutil.ApiRoute("PUT", "/vault/items/:id", r.updateVaultItem),
 		serverutil.ApiRoute("DELETE", "/vault/items/:id", r.deleteVaultItem),
-	}
+	}, routeOps)
 }
 
 // createVaultKeyBody is what PUT /vault/key reads: the wrapped vault key and

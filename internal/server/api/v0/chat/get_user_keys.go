@@ -10,18 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getUserKeys godoc
-// @Summary Get an account's public chat keys
-// @Description Returns an active account's X25519 box and Ed25519 signing public keys, base64, and never its wrapped private seeds. Any signed-in account may ask. 404 means the account doesn't exist, isn't active, or has no chat keys yet.
-// @Tags chat
-// @Produce json
-// @Param userId path int true "Account id"
-// @Success 200 {object} chatutil.PublicKeys
-// @Failure 401 {object} serverutil.Response
-// @Failure 404 {object} serverutil.Response "no such active account, or it has no chat keys yet"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /chat/keys/{userId} [get]
 func (r *router) getUserKeys(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

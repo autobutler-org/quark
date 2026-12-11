@@ -10,16 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getUploadSession godoc
-// @Summary Ask what a resumable upload has committed
-// @Description Returns the committed offset a resuming client continues from
-// @Tags files
-// @Produce json
-// @Param sessionId path string true "Upload session id"
-// @Success 200 {object} uploadSessionStatusResponse "OK"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Security BearerAuth
-// @Router /files/upload-session/{sessionId} [get]
 func (r *router) getUploadSession(c *gin.Context) *serverutil.Response {
 	store := r.deps.UploadSessions
 	if store == nil {

@@ -11,20 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// setAvatar godoc
-// @Summary Set your profile picture
-// @Description Replaces the caller's profile picture with the image in the multipart field "file" (JPEG, PNG, WebP, GIF, BMP or TIFF, at most 10 MiB). The Quark center-crops and resizes it to 256x256 and keeps only the re-encoded file, so EXIF and location data are dropped. Publishes account_changed.
-// @Tags users
-// @Accept multipart/form-data
-// @Produce json
-// @Param file formData file true "The image"
-// @Success 200 {object} SetAvatarResponse
-// @Failure 400 {object} serverutil.Response "Not an image"
-// @Failure 401 {object} serverutil.Response
-// @Failure 413 {object} serverutil.Response "Larger than 10 MiB"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /users/me/avatar [put]
 func (r *router) setAvatar(c *gin.Context) *serverutil.Response {
 	userID, resp := v0.CallerID(c)
 	if resp != nil {

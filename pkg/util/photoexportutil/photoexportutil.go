@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -31,6 +32,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -52,29 +54,29 @@ const (
 // The failures a caller can fix.
 var (
 	// ErrInvalidOptions is an option out of range or unknown.
-	ErrInvalidOptions = errors.New("invalid export options")
+	ErrInvalidOptions error = serverutil.NewHttpError(http.StatusBadRequest, "invalid export options")
 	// ErrFormatUnavailable is a format the Quark cannot encode (WebP, AVIF,
 	// HEIC): no pure-Go encoder exists for them, and HEIC carries a patent
 	// question (#2382).
-	ErrFormatUnavailable = errors.New("the Quark cannot save photos in this format")
+	ErrFormatUnavailable error = serverutil.NewHttpError(http.StatusUnprocessableEntity, "the Quark cannot save photos in this format")
 	// ErrNothingToExport is an export naming no photo.
-	ErrNothingToExport = errors.New("choose at least one photo")
+	ErrNothingToExport error = serverutil.NewHttpError(http.StatusBadRequest, "choose at least one photo")
 	// ErrTooManyPhotos is an export naming more than [MaxPhotos].
-	ErrTooManyPhotos = fmt.Errorf("an export takes at most %d photos", MaxPhotos)
+	ErrTooManyPhotos error = serverutil.NewHttpError(http.StatusBadRequest, fmt.Sprintf("an export takes at most %d photos", MaxPhotos))
 	// ErrPhotoNotFound is a photo that is not there, or not one the account
 	// can see.
-	ErrPhotoNotFound = errors.New("photo not found")
+	ErrPhotoNotFound error = serverutil.NewHttpError(http.StatusNotFound, "photo not found")
 	// ErrFolderNotFound is a destination that is not a folder.
-	ErrFolderNotFound = errors.New("the folder to export into does not exist")
+	ErrFolderNotFound error = serverutil.NewHttpError(http.StatusNotFound, "the folder to export into does not exist")
 	// ErrDestinationForbidden is a destination the account cannot add files
 	// to.
-	ErrDestinationForbidden = errors.New("you can't add files to that folder")
+	ErrDestinationForbidden error = serverutil.NewHttpError(http.StatusForbidden, "you can't add files to that folder")
 	// ErrNotAnImage is a photo the Quark cannot decode: not an image, a
 	// format it has no decoder for (HEIC, RAW), or larger than
 	// [photoutil.MaxDecodePixels].
-	ErrNotAnImage = errors.New("the Quark cannot read this photo")
+	ErrNotAnImage error = serverutil.NewHttpError(http.StatusUnsupportedMediaType, "the Quark cannot read this photo")
 	// ErrNoFreeName is a destination where every export name is taken.
-	ErrNoFreeName = errors.New("no free name for the export")
+	ErrNoFreeName error = serverutil.NewHttpError(http.StatusConflict, "no free name for the export")
 )
 
 // PartialError is an export of several photos that wrote some but not all.

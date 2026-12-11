@@ -13,10 +13,12 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
 // Bounds a subscription stays inside. A feed URL is short even with a token.
@@ -33,32 +35,32 @@ const (
 // for a person to read, and none of it contains the address they sent.
 var (
 	// ErrInvalidURL reports an address that is not an http or https URL.
-	ErrInvalidURL = errors.New("that address is not a valid http or https url")
+	ErrInvalidURL error = serverutil.NewHttpError(http.StatusBadRequest, "that address is not a valid http or https url")
 	// ErrForbiddenAddress reports an address that resolves to a private,
 	// loopback or link-local range, or that is not a public address at all.
-	ErrForbiddenAddress = errors.New("that address is not allowed")
+	ErrForbiddenAddress error = serverutil.NewHttpError(http.StatusBadRequest, "that address is not allowed")
 	// ErrUnresolved reports a hostname that did not resolve.
-	ErrUnresolved = errors.New("that address could not be resolved")
+	ErrUnresolved error = serverutil.NewHttpError(http.StatusBadRequest, "that address could not be resolved")
 	// ErrFetchFailed reports a page that could not be fetched. The address
 	// itself was allowed.
-	ErrFetchFailed = errors.New("could not fetch that page")
+	ErrFetchFailed error = serverutil.NewHttpError(http.StatusBadRequest, "could not fetch that page")
 	// ErrNoFeed reports a page with no feed link.
-	ErrNoFeed = errors.New("no feed was found on that page")
+	ErrNoFeed error = serverutil.NewHttpError(http.StatusBadRequest, "no feed was found on that page")
 	// ErrSeveralFeeds reports a page that offers more than one feed. The
 	// result's Candidates are the ones to subscribe to by URL.
 	ErrSeveralFeeds = errors.New("that page offers several feeds")
 	// ErrAlreadySubscribed reports a second subscription of the same feed
 	// URL for one account.
-	ErrAlreadySubscribed = errors.New("you already subscribe to that feed")
+	ErrAlreadySubscribed error = serverutil.NewHttpError(http.StatusConflict, "you already subscribe to that feed")
 	// ErrNotFound reports a subscription id the account does not have,
 	// another account's included.
-	ErrNotFound = errors.New("feed not found")
+	ErrNotFound error = serverutil.NewHttpError(http.StatusNotFound, "feed not found")
 	// ErrInvalidLabel reports a name or folder containing a control character.
-	ErrInvalidLabel = errors.New("the name or folder is not valid")
+	ErrInvalidLabel error = serverutil.NewHttpError(http.StatusBadRequest, "the name or folder is not valid")
 	// ErrLabelTooLong reports a name or folder over the length limit.
-	ErrLabelTooLong = errors.New("the name or folder is too long")
+	ErrLabelTooLong error = serverutil.NewHttpError(http.StatusBadRequest, "the name or folder is too long")
 	// ErrNoChange reports an update that names neither a name nor a folder.
-	ErrNoChange = errors.New("nothing to change")
+	ErrNoChange error = serverutil.NewHttpError(http.StatusBadRequest, "nothing to change")
 	// ErrStoreFailed reports a failure while saving a subscription. It is
 	// what a database error becomes when its text would repeat a feed URL.
 	ErrStoreFailed = errors.New("could not save the feed")

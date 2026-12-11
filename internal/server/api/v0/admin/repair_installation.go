@@ -10,17 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// repairInstallation godoc
-// @Summary Repair the installation
-// @Description Restarts Quark so the service reapplies its system setup as root before it starts again. The response goes out first; the process exits about two seconds later and is unavailable for a few seconds. Admin-only.
-// @Tags admin
-// @Success 200
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response
-// @Failure 409 {object} serverutil.Response "The installation can't be repaired from Quark on this device, or an update or restart is already in progress"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /admin/repair [post]
 func (r *router) repairInstallation(_ *gin.Context) *serverutil.Response {
 	if _, err := repairutil.Repair(repairutil.RepairParams{System: r.deps.RepairSystem}); err != nil {
 		if errors.Is(err, repairutil.ErrUnavailable) || errors.Is(err, updateutil.ErrUpdateInProgress) {

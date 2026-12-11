@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"slices"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -19,10 +21,10 @@ import (
 var (
 	// ErrBackupRoleRequired reports a drive without the snapshot-backup
 	// role: only the drives snapshots are written to hold runs.
-	ErrBackupRoleRequired = errors.New("backups are kept only on a drive with the snapshot-backup role")
+	ErrBackupRoleRequired error = serverutil.NewHttpError(http.StatusBadRequest, "backups are kept only on a drive with the snapshot-backup role")
 	// ErrDriveBusy reports a run that cannot be deleted yet: a backup onto
 	// its drive may be linking from it, or a restore is reading it.
-	ErrDriveBusy = errors.New("the drive is busy; delete the backup once it finishes")
+	ErrDriveBusy error = serverutil.NewHttpError(http.StatusConflict, "the drive is busy; delete the backup once it finishes")
 )
 
 // ListDriveRunsParams names the backup drive whose runs to list.

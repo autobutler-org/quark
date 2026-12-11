@@ -12,18 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listAlbumExclusions godoc
-// @Summary List the photos taken out of a collection
-// @Description Returns the photos the caller took out of one of their rule-based collections (#3570), or out of an album that fills itself (#3568), most recent first, that they can still open. An album's auto-add rule never puts these back.
-// @Tags albums
-// @Produce json
-// @Param id path int true "Album ID"
-// @Success 200 {array} AlbumExclusionJSON
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found: no collection or self-filling album of the caller's has that id"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /albums/{id}/exclusions [get]
 func (r *router) listAlbumExclusions(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

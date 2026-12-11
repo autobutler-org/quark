@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path"
 	"strings"
 	"time"
@@ -36,6 +37,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -61,15 +63,15 @@ const (
 var (
 	// ErrNothingToExport reports a request naming no album and not the
 	// library.
-	ErrNothingToExport = errors.New("choose at least one album, or the whole library")
+	ErrNothingToExport error = serverutil.NewHttpError(http.StatusBadRequest, "choose at least one album, or the whole library")
 	// ErrAlbumNotFound reports an album that does not exist or is another
 	// account's.
-	ErrAlbumNotFound = errors.New("album not found")
+	ErrAlbumNotFound error = serverutil.NewHttpError(http.StatusNotFound, "album not found")
 	// ErrFolderNotFound reports a destination that is not a folder.
-	ErrFolderNotFound = errors.New("the folder to export into does not exist")
+	ErrFolderNotFound error = serverutil.NewHttpError(http.StatusNotFound, "the folder to export into does not exist")
 	// ErrDestinationForbidden reports a destination the account cannot add
 	// files to.
-	ErrDestinationForbidden = errors.New("you can't add files to that folder")
+	ErrDestinationForbidden error = serverutil.NewHttpError(http.StatusForbidden, "you can't add files to that folder")
 )
 
 // PartialError is an export that copied some files but not all of them. The

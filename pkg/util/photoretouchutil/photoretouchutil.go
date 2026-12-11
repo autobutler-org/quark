@@ -23,20 +23,21 @@ package photoretouchutil
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net/http"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 // ErrInvalidRetouch is an edit with no regions, or a region that is out of
 // range or not a shape.
-var ErrInvalidRetouch = errors.New("invalid photo retouch")
+var ErrInvalidRetouch error = serverutil.NewHttpError(http.StatusBadRequest, "invalid photo retouch")
 
 // Effect is what a region does to the pixels inside it.
 type Effect string

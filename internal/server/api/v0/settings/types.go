@@ -66,7 +66,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/settings/remote-access", r.getRemoteAccess),
 		serverutil.ApiRoute("POST", "/settings/remote-access/devices", r.pairDevice),
 		serverutil.ApiRoute("GET", "/settings/features", r.listFeatures),
@@ -74,7 +74,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/settings/me", r.getMySettings),
 		serverutil.ApiRoute("PUT", "/settings/me", r.updateMySettings),
 		serverutil.ApiRoute("GET", "/settings/photo-map", r.getPhotoMap),
-	}
+	}, routeOps)
 }
 
 // adminRouter holds the routes that change appliance-wide settings or the
@@ -84,7 +84,7 @@ type adminRouter struct {
 }
 
 func (r *adminRouter) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/settings/remote-access", r.enableRemoteAccess),
 		serverutil.ApiRoute("DELETE", "/settings/remote-access", r.disableRemoteAccess),
 		serverutil.ApiRoute("GET", "/settings/remote-access/paths", r.getRemoteAccessPaths),
@@ -92,7 +92,7 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/settings/features/:key", r.updateFeature),
 		serverutil.ApiRoute("PUT", "/settings/theme-color", r.updateThemeColor),
 		serverutil.ApiRoute("PUT", "/settings/photo-map", r.updatePhotoMapDefaults),
-	}
+	}, routeOps)
 }
 
 // accessRequestsSetting is whether the sign-in page takes account requests.

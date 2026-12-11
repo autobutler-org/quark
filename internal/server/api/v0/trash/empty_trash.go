@@ -13,19 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// emptyTrash godoc
-// @Summary Empty the trash
-// @Description Permanently deletes everything in a device's trash. A non-admin empties only the items they could delete one at a time: the ones they trashed and the ones trashed from a folder they can write.
-// @Tags trash
-// @Accept json
-// @Produce json
-// @Param body body emptyTrashRequest true "Device serial; empty for internal storage"
-// @Success 200 {object} deletedResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Unknown device"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /trash/empty [post]
 func (r *router) emptyTrash(c *gin.Context) *serverutil.Response {
 	var req emptyTrashRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -52,7 +39,7 @@ func (r *router) emptyTrash(c *gin.Context) *serverutil.Response {
 		// (#1905); everyone else's items stay.
 		listed, err := trashutil.List(trashutil.ListParams{Device: device})
 		if err != nil {
-			return trashError(err)
+			return serverutil.ErrorResponse(err)
 		}
 		refs := make([]storageutil.TrashRef, 0, len(listed.Items))
 		for _, item := range listed.Items {
@@ -81,7 +68,7 @@ func (r *router) emptyTrash(c *gin.Context) *serverutil.Response {
 		slog.Error("trash: could not delete access rows", "paths", removed, "err", rowErr)
 	}
 	if emptyErr != nil {
-		return trashError(emptyErr)
+		return serverutil.ErrorResponse(emptyErr)
 	}
 	return serverutil.Ok().WithData(deletedResponse{
 		Deleted: deleted,

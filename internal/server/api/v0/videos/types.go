@@ -10,12 +10,12 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/videos/metadata", r.getMetadata),
 		serverutil.ApiRoute("POST", "/videos/trim", r.trimVideo),
 		serverutil.ApiRoute("POST", "/videos/transcode", r.transcodeVideo),
 		serverutil.ApiRoute("GET", "/videos/transcode/formats", r.listTranscodeFormats),
-	}
+	}, routeOps)
 }
 
 // transcodeVideoRequest is the POST body for /videos/transcode.
@@ -26,7 +26,7 @@ type transcodeVideoRequest struct {
 	Format string `json:"format" example:"mkv"`
 	// Quality is optional. A conversion copies the streams, so original is
 	// the only quality; small, which needed a re-encode, is refused.
-	Quality string `json:"quality,omitempty" enums:"original"`
+	Quality string `json:"quality,omitempty" enum:"original"`
 }
 
 // transcodeVideoResponse is returned when a transcode is queued.

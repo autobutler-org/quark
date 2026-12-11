@@ -21,22 +21,6 @@ type ContentSearchResult struct {
 	Snippet string `json:"snippet"`
 }
 
-// searchContent godoc
-// @Summary Search file contents
-// @Schemes http https
-// @Description Full-text search over indexed file contents: FTS5 on SQLite, a tsvector on PostgreSQL, which ranks differently.
-// @Description Only text-based file formats are indexed (.txt, .md, .csv, .yaml, .json, etc.).
-// @Description Binary formats (images, video, PDF) are not indexed.
-// @Description Returns up to `limit` results ordered by relevance rank.
-// @Tags files
-// @Produce json
-// @Param q      query string true  "Search query (FTS5 syntax: words, AND/OR/NOT, \"phrases\", prefix*)"
-// @Param limit  query int    false "Maximum results to return (default 50, max 200)"
-// @Success 200 {array}  ContentSearchResult
-// @Failure 400 {object} serverutil.Response "Bad Request — missing query"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /files/search/content [get]
 func (r *router) searchContent(c *gin.Context) *serverutil.Response {
 	q := strings.TrimSpace(c.Query("q"))
 	if q == "" {

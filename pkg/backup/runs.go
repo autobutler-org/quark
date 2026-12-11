@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/http"
 	"path"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -34,7 +36,7 @@ const partialSuffix = ".partial"
 const builtInFolder = "Built-in storage"
 
 // ErrRunNotFound reports a run the drive holds no complete backup under.
-var ErrRunNotFound = errors.New("the drive holds no complete backup of that name")
+var ErrRunNotFound error = serverutil.NewHttpError(http.StatusNotFound, "the drive holds no complete backup of that name")
 
 // ListRuns returns the complete snapshot runs under backups/ on fsys, newest
 // first. A folder still being written, or one with no readable manifest, is

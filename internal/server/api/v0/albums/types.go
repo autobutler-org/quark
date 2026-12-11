@@ -58,7 +58,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/albums", r.listAlbums),
 		serverutil.ApiRoute("GET", "/albums/:id", r.getAlbum),
 		serverutil.ApiRoute("POST", "/albums", r.createAlbum),
@@ -76,7 +76,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/albums/:id/convert", r.convertAlbum),
 		serverutil.ApiRoute("PUT", "/albums/:id/auto-add", r.setAlbumAutoAdd),
 		serverutil.ApiRoute("DELETE", "/albums/:id/auto-add", r.removeAlbumAutoAdd),
-	}
+	}, routeOps)
 }
 
 type createAlbumRequest struct {
@@ -86,7 +86,7 @@ type createAlbumRequest struct {
 	// Rules make the album a rule-based collection (#3570).
 	Rules *collectionutil.Rules `json:"rules"`
 	// Preset starts a collection from a preset, screenshots or documents.
-	Preset string `json:"preset" enums:"screenshots,documents"`
+	Preset string `json:"preset" enum:"screenshots,documents"`
 }
 
 // setAutoAddRequest is an album's auto-add rule, and whether it is paused.
@@ -137,7 +137,7 @@ type AlbumExportSummaryJSON struct {
 	JobID int64 `json:"jobId"`
 	// Status is the job's: pending, running, completed, failed or canceled.
 	// A failed export with Copied above zero is a partial one.
-	Status       string `json:"status" enums:"pending,running,completed,failed,canceled"`
+	Status       string `json:"status" enum:"pending,running,completed,failed,canceled"`
 	DeviceSerial string `json:"deviceSerial"`
 	RelPath      string `json:"relPath"`
 	// Copied counts the files copied.

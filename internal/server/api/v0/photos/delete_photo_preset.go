@@ -6,18 +6,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// deletePhotoPreset godoc
-// @Summary Delete one of the caller's photo edit presets
-// @Description Removes the preset (#4205). Photos it was applied to keep their edit: a saved edit is a rendered file, not a reference to the preset.
-// @Tags photos
-// @Produce json
-// @Param id path string true "Preset ID"
-// @Success 204 {object} serverutil.Response "No Content"
-// @Failure 403 {object} serverutil.Response "Forbidden: no signed-in account"
-// @Failure 404 {object} serverutil.Response "The caller has no preset with that id"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /photos/presets/{id} [delete]
 func (r *router) deletePhotoPreset(c *gin.Context) *serverutil.Response {
 	files, username, refused := r.presetOwner(c)
 	if refused != nil {
@@ -26,7 +14,7 @@ func (r *router) deletePhotoPreset(c *gin.Context) *serverutil.Response {
 	if _, err := r.deps.PhotoPresets.Delete(photopresetutil.DeleteParams{
 		Ctx: c.Request.Context(), Files: files, Username: username, ID: c.Param("id"),
 	}); err != nil {
-		return presetError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Ok().WithStatusCode(204)
 }

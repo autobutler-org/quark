@@ -2,12 +2,13 @@ package photoutil
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"io"
+	"net/http"
 
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/bep/imagemeta"
 	"golang.org/x/image/tiff"
 )
@@ -39,7 +40,7 @@ const MaxStreamedPixels = 4_000_000_000
 // [MaxDecodePixels] pixels or [MaxDecodeBytes] of decoded pixels, and that
 // cannot be rendered smaller instead. It is refused before any pixel is
 // decoded.
-var ErrImageTooLarge = errors.New("image is too large to decode")
+var ErrImageTooLarge error = serverutil.NewHttpError(http.StatusRequestEntityTooLarge, "image is too large to decode")
 
 // DecodeImage decodes an image after checking from its header alone that it
 // fits [MaxDecodePixels] and [MaxDecodeBytes]. Every full decode of a user's

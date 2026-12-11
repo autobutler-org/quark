@@ -10,19 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// toggleFavorite godoc
-// @Summary Toggle a photo favorite
-// @Description Adds the photo to the caller's own favorites if not already favorited; removes it otherwise. Needs read access on the photo.
-// @Tags favorites
-// @Accept json
-// @Produce json
-// @Param body body favoriteRequest true "Photo reference"
-// @Success 200 {object} favoriteResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /photos/favorite [post]
 func (r *router) toggleFavorite(c *gin.Context) *serverutil.Response {
 	var req favoriteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

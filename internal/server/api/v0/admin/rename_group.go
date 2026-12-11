@@ -9,30 +9,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// renameGroup godoc
-// @Summary Rename a group
-// @Description Renames a group under the same rules a new name follows; a group may take its own name in another case. Its folder in groups is renamed to match as an ordinary move does, carrying its shares, favorites and album items, and publishing move and access_changed. The everyone group can't be renamed. The response lists no members. Publishes account_changed. Admin-only.
-// @Tags admin
-// @Accept json
-// @Produce json
-// @Param id path int true "Group id"
-// @Param body body groupNameBody true "The group's new name"
-// @Success 200 {object} grouputil.Group
-// @Failure 400 {object} serverutil.Response "invalid name, or the everyone group"
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response
-// @Failure 404 {object} serverutil.Response "no group has that id"
-// @Failure 409 {object} serverutil.Response "a group with that name already exists, or another folder in groups already has the new name"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /admin/groups/{id} [put]
 func (r *router) renameGroup(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
 	}
 	groupID, err := idParam(c, "id", grouputil.ErrGroupNotFound)
 	if err != nil {
-		return groupErrorResponse(err)
+		return serverutil.ErrorResponse(err)
 	}
 	var body groupNameBody
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -47,7 +30,7 @@ func (r *router) renameGroup(c *gin.Context) *serverutil.Response {
 		Name:     body.Name,
 	})
 	if err != nil {
-		return groupErrorResponse(err)
+		return serverutil.ErrorResponse(err)
 	}
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -29,6 +30,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoadjustutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -49,14 +51,14 @@ const ApplyKind = "photo_apply_preset"
 var (
 	// ErrInvalidName is a preset name that is empty or longer than
 	// MaxNameRunes once trimmed.
-	ErrInvalidName = errors.New("a preset needs a name of 1 to 64 characters")
+	ErrInvalidName error = serverutil.NewHttpError(http.StatusBadRequest, "a preset needs a name of 1 to 64 characters")
 	// ErrNameTaken is a name another of the account's presets has, compared
 	// without regard to case.
-	ErrNameTaken = errors.New("another preset has this name")
+	ErrNameTaken error = serverutil.NewHttpError(http.StatusConflict, "another preset has this name")
 	// ErrNotFound is a preset id the account does not have.
-	ErrNotFound = errors.New("preset not found")
+	ErrNotFound error = serverutil.NewHttpError(http.StatusNotFound, "preset not found")
 	// ErrTooMany is a new preset past MaxPresets.
-	ErrTooMany = errors.New("too many presets")
+	ErrTooMany error = serverutil.NewHttpError(http.StatusUnprocessableEntity, "too many presets")
 	// ErrNoHome is an account whose home folder is missing, so there is
 	// nowhere to keep its presets.
 	ErrNoHome = errors.New("the account has no home folder")
@@ -64,7 +66,7 @@ var (
 	// whose folder it may not write a copy into.
 	ErrReadOnly = errors.New("you do not have permission to change this photo")
 	// ErrNoPhotos is an apply with no photos or more than MaxApplyPhotos.
-	ErrNoPhotos = errors.New("choose from 1 to 5000 photos")
+	ErrNoPhotos error = serverutil.NewHttpError(http.StatusBadRequest, "choose from 1 to 5000 photos")
 	// ErrRetryNotSupported is returned when retrying an apply job, which edits
 	// photos in place or writes copies and cannot safely re-run over photos
 	// that were already edited or locked in Private since it was queued.

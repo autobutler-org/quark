@@ -2,6 +2,7 @@ package deviceutil
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
@@ -30,6 +31,10 @@ func (e *AcknowledgmentRequiredError) Error() string {
 	}
 	return ReplaceSoonAcknowledgment
 }
+
+func (e *AcknowledgmentRequiredError) HTTPStatus() int { return http.StatusConflict }
+
+func (e *AcknowledgmentRequiredError) GetStatus() int { return http.StatusConflict }
 
 // BackupHealthParams gates starting a snapshot backup onto a Replace soon drive.
 type BackupHealthParams struct {

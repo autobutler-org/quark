@@ -13,20 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getMotionVideo godoc
-// @Summary Play the video embedded in a motion photo
-// @Description Streams the short video an Android phone stores inside the same file as the still, read out of the photo as it is; the photo is never changed and nothing is transcoded. Honors Range requests, so a player can seek. The photo's metadata says whether it has one.
-// @Tags photos
-// @Produce video/mp4
-// @Param serial query string false "Device serial"
-// @Param relPath query string true "Relative path to the photo file"
-// @Success 200 {file} file
-// @Success 206 {file} file "Partial Content"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "No such photo, or no video embedded in it"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /photos/motion-video [get]
 func (r *router) getMotionVideo(c *gin.Context) *serverutil.Response {
 	relPath := c.Query("relPath")
 	if relPath == "" {

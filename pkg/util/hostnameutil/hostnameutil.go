@@ -12,13 +12,14 @@ package hostnameutil
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/tlsutil"
 )
@@ -51,9 +52,9 @@ const (
 var (
 	// ErrUnavailable is returned by SetHostname while this Quark cannot be
 	// renamed; GetHostname says why.
-	ErrUnavailable = errors.New("this Quark can't be renamed")
+	ErrUnavailable error = serverutil.NewHttpError(http.StatusConflict, "this Quark can't be renamed")
 	// ErrInvalidHostname is a name that is not one RFC 1123 label.
-	ErrInvalidHostname = errors.New("hostname must be 1 to 63 lowercase letters, digits or hyphens, contain a letter, and not start or end with a hyphen")
+	ErrInvalidHostname error = serverutil.NewHttpError(http.StatusBadRequest, "hostname must be 1 to 63 lowercase letters, digits or hyphens, contain a letter, and not start or end with a hyphen")
 )
 
 // System is everything hostnameutil touches on the host, so tests can swap it.

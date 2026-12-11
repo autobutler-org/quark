@@ -14,22 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// convertXlsx godoc
-// @Summary Convert a spreadsheet to a Quark spreadsheet
-// @Description Reads an .xlsx or .xlsm workbook and writes it back as a sibling .qsheet, the format the Sheets editor opens. The workbook itself is left untouched. Answers 409 when a .qsheet of that name already exists and overwrite was not asked for; with overwrite on the internal device, the replaced sheet is first snapshotted into its version history. Needs read access on the workbook and write access on its directory; the caller owns a newly created .qsheet.
-// @Tags files
-// @Produce json
-// @Param filePath query string true "Path to the .xlsx or .xlsm file to convert"
-// @Param serial query string false "Device serial number"
-// @Param overwrite query bool false "Replace an existing .qsheet of the same name"
-// @Success 200 {object} ConvertXlsxJSON
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 409 {object} serverutil.Response "Conflict"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /files/convert/xlsx [post]
 func (r *router) convertXlsx(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {
@@ -63,7 +47,7 @@ func (r *router) convertXlsx(c *gin.Context) *serverutil.Response {
 		if errors.Is(err, vfs.ErrConflict) {
 			return serverutil.Conflict(err)
 		}
-		return fileError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	if !result.Replaced {
 		accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, result.Path)

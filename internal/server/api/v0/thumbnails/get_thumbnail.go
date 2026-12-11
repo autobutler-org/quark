@@ -25,21 +25,6 @@ import (
 // uploads one.
 var errModelNeedsClient = errors.New("the device does not draw 3D models")
 
-// getThumbnail godoc
-// @Summary Get thumbnail for an image
-// @Description Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.
-// @Tags thumbnails
-// @Produce png,jpeg
-// @Param filePath path string true "Path to the image file"
-// @Param serial query string false "Device serial number (for device-specific files)"
-// @Param size query string false "Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file's EXIF orientation applied but not the user's rotation, which a viewer applies to it as it does to the original. A preview is never made from a client's thumbnail, so one the device cannot render is a plain 404. Defaults to lg." Enums(sm, md, lg, preview)
-// @Param v query string false "The photo's version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag"
-// @Success 200 {file} file
-// @Failure 304 "Not Modified"
-// @Failure 404 {object} clientRenderResponse "Not Found. clientRender is true when a client should render the thumbnail and PUT it"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /thumbnails/{filePath} [get]
 func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	filePath := c.Param("filePath")
 	serial := c.Query("serial")

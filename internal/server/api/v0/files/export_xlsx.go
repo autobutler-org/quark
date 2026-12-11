@@ -14,19 +14,6 @@ import (
 // xlsxContentType is the media type of an .xlsx workbook.
 const xlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-// exportXlsx godoc
-// @Summary Download a Quark spreadsheet as an Excel workbook
-// @Description Streams a .qsheet back as an .xlsx attachment, one worksheet per tab in tab order. Values, bold, italic, colors, alignment, number formats, column widths and frozen panes carry across; formulas are written as their text, since the editor's formula dialect is not Excel's and the server has no evaluator to supply the cached results Excel expects. Only reads: nothing is written beside the sheet. Needs read access on the .qsheet.
-// @Tags files
-// @Produce application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
-// @Param filePath query string true "Path to the .qsheet file to export"
-// @Param serial query string false "Device serial number"
-// @Success 200 {file} file "The workbook"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /files/export/xlsx [get]
 func (r *router) exportXlsx(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {

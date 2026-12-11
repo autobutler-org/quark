@@ -10,16 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listTags godoc
-// @Summary List the caller's photo tags
-// @Description Returns the caller's own tags, ordered by name ignoring case, each with how many photos carry it. A count leaves out photos the caller cannot read and photos in the caller's archive or private collection. Another account's tags never appear, for an admin too.
-// @Tags photo-tags
-// @Produce json
-// @Success 200 {array} tagCountJSON
-// @Failure 401 {object} serverutil.Response
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /photos/tags [get]
 func (r *router) listTags(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
@@ -40,7 +30,7 @@ func (r *router) listTags(c *gin.Context) *serverutil.Response {
 		Visibility: view,
 	})
 	if err != nil {
-		return tagError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	tags := make([]tagCountJSON, 0, len(result.Tags))
 	for _, tag := range result.Tags {

@@ -14,31 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// restoreSnapshotVault godoc
-// @Summary Restore every account's vault from a snapshot backup
-// @Description Re-confirms the caller with password, which carries the auth key of the admin's login password, exactly as DELETE /vault takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is restored. Shares the sign-in rate limit, and the body is at most 1 KiB.
-// @Description Then restores the vault backup a snapshot wrote into one run on the drive, which must have the snapshot-backup role: run, a folder under backups/, or the newest complete run when it is empty. The answer names the run.
-// @Description Each vault comes back under the account of the same username, letter for letter. Refused while any vault has items, when an account the backup has a vault for already has a vault key here (a restore never replaces one),
-// @Description when a backed-up vault has no account of its username here, and when a backed-up key or item would be refused as an API write. Every refusal names the accounts and changes nothing.
-// @Description Also refused, changing nothing, when this Quark did not write the backup: its MAC is another Quark's, the file changed after the snapshot, or it has no MAC. Every snapshot this Quark writes has one.
-// @Description restoredAccounts names every account that got a vault back, and each is sent vault_changed. backupPasswordAccounts names the accounts whose vault opens with the
-// @Description password they had when the backup was taken, as every vault restored onto new hardware does. Every attempt past the password check is written to the server log.
-// @Tags storage
-// @Accept json
-// @Produce json
-// @Param body body restoreSnapshotBody true "The backup drive, the run, and the admin's auth key"
-// @Success 200 {object} backup.VaultImportResult
-// @Failure 400 {object} serverutil.Response "bad request, a drive without the snapshot-backup role, a backup this version cannot read, a backed-up key or item this Quark does not accept, or a backup this Quark did not write"
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response "password is not the caller's auth key"
-// @Failure 404 {object} serverutil.Response "the device is not attached, holds no complete run or none of that name, or the run holds no vault backup"
-// @Failure 409 {object} serverutil.Response "a vault already has items, an account already has a vault key, or a backed-up vault has no account"
-// @Failure 413 {object} serverutil.Response "a body over 1 KiB"
-// @Failure 426 {object} serverutil.Response "password is a raw password: the app is too old"
-// @Failure 429 {object} serverutil.Response
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /storage/devices/snapshot-backup/restore-vault [post]
 func (r *adminRouter) restoreSnapshotVault(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

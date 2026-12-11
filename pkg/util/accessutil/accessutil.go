@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net/http"
 	"path"
 	"path/filepath"
 	"slices"
@@ -28,6 +29,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
@@ -885,30 +887,30 @@ func ParseLevel(s string) Level {
 var (
 	// ErrShareNotFound reports a path the caller can't read, so they may not
 	// learn whether it exists.
-	ErrShareNotFound = errors.New("no file or folder is at that path")
+	ErrShareNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no file or folder is at that path")
 	// ErrShareForbidden reports a caller who can read a path but doesn't own it.
-	ErrShareForbidden = errors.New("only the owner or an admin can change sharing")
+	ErrShareForbidden error = serverutil.NewHttpError(http.StatusForbidden, "only the owner or an admin can change sharing")
 	// ErrTrashShare reports a path in the trash.
-	ErrTrashShare = errors.New("items in the trash can't be shared")
+	ErrTrashShare error = serverutil.NewHttpError(http.StatusBadRequest, "items in the trash can't be shared")
 	// ErrSelfOwner reports a non-admin changing or removing their own owner
 	// row, which could lock them out.
-	ErrSelfOwner = errors.New("you can't remove your own ownership; ask another owner or an admin")
+	ErrSelfOwner error = serverutil.NewHttpError(http.StatusBadRequest, "you can't remove your own ownership; ask another owner or an admin")
 	// ErrInheritedGrant reports removing access that only a parent folder
 	// gives.
-	ErrInheritedGrant = errors.New("that access comes from a parent folder; change it there")
+	ErrInheritedGrant error = serverutil.NewHttpError(http.StatusConflict, "that access comes from a parent folder; change it there")
 	// ErrGrantNotFound reports removing access nobody granted.
-	ErrGrantNotFound = errors.New("that account or group doesn't have access to this item")
+	ErrGrantNotFound error = serverutil.NewHttpError(http.StatusNotFound, "that account or group doesn't have access to this item")
 	// ErrGrantTarget reports a grant naming no principal, or both kinds.
-	ErrGrantTarget = errors.New("choose one account or group")
+	ErrGrantTarget error = serverutil.NewHttpError(http.StatusBadRequest, "choose one account or group")
 	// ErrPrincipalNotFound reports a grant to an account that is missing or not
 	// active, or to a group that doesn't exist.
-	ErrPrincipalNotFound = errors.New("no active account or group has that id")
+	ErrPrincipalNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no active account or group has that id")
 	// ErrInvalidLevel reports a level other than read, write or owner.
-	ErrInvalidLevel = errors.New("access is read, write or owner")
+	ErrInvalidLevel error = serverutil.NewHttpError(http.StatusBadRequest, "access is read, write or owner")
 	// ErrStructuralShare reports a grant on the users or groups folder itself.
 	// Access is additive down the tree, so one there would reach every home or
 	// every group folder at once (#2016).
-	ErrStructuralShare = errors.New("the users and groups folders can't be shared; share a folder inside them instead")
+	ErrStructuralShare error = serverutil.NewHttpError(http.StatusBadRequest, "the users and groups folders can't be shared; share a folder inside them instead")
 )
 
 // Grant is one principal's access to a path, as the sharing sheet shows it.

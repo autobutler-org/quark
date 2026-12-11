@@ -55,7 +55,7 @@ type MotionVideoInfo struct {
 	// Reason is empty for a video the device read, and otherwise why it
 	// cannot be played: "missing", or a videoutil.Reason ("damaged",
 	// "unsupported_format").
-	Reason string `json:"reason,omitempty" enums:"missing,damaged,unsupported_format"`
+	Reason string `json:"reason,omitempty" enum:"missing,damaged,unsupported_format"`
 }
 
 // Bounds on what the detector reads. None of them is a size a file declares:

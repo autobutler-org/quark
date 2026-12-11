@@ -8,19 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// cancelJob godoc
-// @Summary Cancel a background job
-// @Description Cancels a pending or running job and returns it, now canceled. A pending job never runs; a running job is stopped and cleans up after itself. Only the account that queued the job, or an admin, may cancel it; any other caller gets 404.
-// @Tags jobs
-// @Produce json
-// @Param id path int true "Job ID"
-// @Success 200 {object} jobutil.Job
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 409 {object} serverutil.Response "Conflict — the job has already finished"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /jobs/{id} [delete]
 func (r *router) cancelJob(c *gin.Context) *serverutil.Response {
 	access, job, resp := r.loadJob(c)
 	if resp != nil {

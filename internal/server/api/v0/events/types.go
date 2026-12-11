@@ -9,7 +9,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.NewRoute("GET", "/events", r.streamEvents, serverutil.WithQueryToken()),
-	}
+	}, routeOps)
 }

@@ -8,16 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// revokeAllSessions godoc
-// @Summary Revoke all other sessions (sign out everywhere else)
-// @Description Deletes every session of the authenticated user except the one the request was authenticated with. A request authenticated without a session (HTTP Basic) has none to keep, so every session is deleted.
-// @Tags auth
-// @Produce json
-// @Success 200 {object} object{revoked=bool}
-// @Failure 401 {object} serverutil.Response
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /auth/sessions [delete]
 func (r *router) revokeAllSessions(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

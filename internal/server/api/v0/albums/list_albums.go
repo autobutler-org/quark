@@ -10,16 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listAlbums godoc
-// @Summary List all photo albums
-// @Description Returns the caller's own photo albums as a flat list, creating their Favorites album on first use. Admins see only their own albums too. Use ?tree=true to get a nested tree.
-// @Tags albums
-// @Produce json
-// @Param tree query bool false "Return as nested tree (default false)"
-// @Success 200 {array} AlbumJSON
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /albums [get]
 func (r *router) listAlbums(c *gin.Context) *serverutil.Response {
 	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {

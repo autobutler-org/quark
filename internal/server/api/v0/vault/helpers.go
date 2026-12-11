@@ -62,18 +62,3 @@ func bindBody(c *gin.Context, limit int64, out any, invalid error) *serverutil.R
 	}
 	return nil
 }
-
-// vaultError maps an error from vaultutil to its status code. The sentinels'
-// text is written for the app to show, so it goes out unwrapped.
-func vaultError(err error) *serverutil.Response {
-	switch {
-	case errors.Is(err, vaultutil.ErrKeyNotFound), errors.Is(err, vaultutil.ErrItemNotFound):
-		return serverutil.NotFound(err)
-	case errors.Is(err, vaultutil.ErrKeyExists):
-		return serverutil.Conflict(err)
-	case errors.Is(err, vaultutil.ErrInvalidKey), errors.Is(err, vaultutil.ErrInvalidItem):
-		return serverutil.BadRequest(err)
-	default:
-		return serverutil.InternalServerError(err)
-	}
-}

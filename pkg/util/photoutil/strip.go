@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
 // StripOptions says which metadata a copy of a photo leaving the Quark loses
@@ -65,7 +68,7 @@ type StripMetadataResult struct {
 // whose metadata the stripper could not walk: a truncated or malformed file.
 // The copy cannot be vouched for, so the caller must not serve it as
 // stripped.
-var ErrCannotStrip = errors.New("location could not be removed from this photo")
+var ErrCannotStrip error = serverutil.NewHttpError(http.StatusUnprocessableEntity, "location could not be removed from this photo")
 
 // ErrTooMuchMetadata is returned for a photo whose metadata the stripper will
 // not hold in memory: more segments, or more rewritten bytes, than any camera

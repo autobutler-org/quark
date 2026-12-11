@@ -11,21 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// setHostname godoc
-// @Summary Rename the device
-// @Description Sets the device's hostname with no reboot, and publishes hostname_changed. The device then answers to the new name under .local, advertises itself as "Quark on" that name, and serves a regenerated TLS certificate that covers the new name, so an app that saved the old address has to move to the new one. hostname is one RFC 1123 label: 1 to 63 lowercase letters, digits or hyphens, with at least one letter and no hyphen at either end. advertisedHostname in the answer differs from hostname when another device already had the name; that can take a second to show, so read GET /hostname afterwards. Admin-only.
-// @Tags hostname
-// @Accept json
-// @Produce json
-// @Param body body setHostnameBody true "The new hostname"
-// @Success 200 {object} hostnameResponse
-// @Failure 400 {object} serverutil.Response "Not a valid hostname"
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response
-// @Failure 409 {object} serverutil.Response "This Quark can't be renamed"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /hostname [put]
 func (r *router) setHostname(c *gin.Context) *serverutil.Response {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
 	var body setHostnameBody
@@ -37,7 +22,7 @@ func (r *router) setHostname(c *gin.Context) *serverutil.Response {
 		Hostname: body.Hostname,
 	})
 	if err != nil {
-		return hostnameErrorResponse(err)
+		return serverutil.ErrorResponse(err)
 	}
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{

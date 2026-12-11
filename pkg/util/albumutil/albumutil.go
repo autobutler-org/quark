@@ -13,13 +13,14 @@ package albumutil
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"net/http"
 	"path"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 )
 
@@ -28,9 +29,9 @@ import (
 var (
 	// ErrNameConflict reports that the album's parent already holds an album
 	// with the same name ignoring case.
-	ErrNameConflict = errors.New("an album with that name already exists here")
+	ErrNameConflict error = serverutil.NewHttpError(http.StatusConflict, "an album with that name already exists here")
 	// ErrNameHasSlash reports a name containing '/', the album path separator.
-	ErrNameHasSlash = errors.New("album names cannot contain /")
+	ErrNameHasSlash error = serverutil.NewHttpError(http.StatusBadRequest, "album names cannot contain /")
 )
 
 // CreateAlbumParams creates a user album.

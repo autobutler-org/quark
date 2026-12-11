@@ -7,14 +7,14 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/photos/tags", r.listTags),
 		serverutil.ApiRoute("POST", "/photos/tags", r.createTag),
 		serverutil.ApiRoute("PATCH", "/photos/tags/:id", r.renameTag),
 		serverutil.ApiRoute("DELETE", "/photos/tags/:id", r.deleteTag),
 		serverutil.ApiRoute("POST", "/photos/tags/apply", r.applyTags),
 		serverutil.ApiRoute("GET", "/photos/tags/photo", r.listPhotoTags),
-	}
+	}, routeOps)
 }
 
 // tagNameRequest is the body of a create or a rename.

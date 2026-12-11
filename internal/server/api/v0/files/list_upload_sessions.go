@@ -10,15 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listUploadSessions godoc
-// @Summary List the caller's resumable uploads
-// @Description Returns the caller's upload sessions with what each has committed: those in flight (uploading, or committing while the finished file is flushed and moved into place), oldest first, then those that ended in the last 24 hours (completed, failed, canceled or expired), newest first, at most 50. Only a session's owner sees it, admins included. Sessions live in this instance's memory, so a restart empties the list. This is the source of truth; upload_session_changed events are a hint to refetch and can be dropped.
-// @Tags files
-// @Produce json
-// @Success 200 {object} listUploadSessionsResponse "OK"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /files/upload-sessions [get]
 func (r *router) listUploadSessions(c *gin.Context) *serverutil.Response {
 	store := r.deps.UploadSessions
 	if store == nil {

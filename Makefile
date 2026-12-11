@@ -1048,7 +1048,7 @@ emulate/ios: ## Emulate iOS device
 generate: generate/backend generate/frontend ## Generate files
 
 .PHONY: generate/backend
-generate/backend: generate/backend/sqlc generate/backend/swagger ## Generate backend files
+generate/backend: generate/backend/sqlc ## Generate backend files
 
 .PHONY: generate/backend/sqlc
 generate/backend/sqlc: ## Generate sqlc files for both engines, and the PostgreSQL adapter
@@ -1057,10 +1057,6 @@ generate/backend/sqlc: ## Generate sqlc files for both engines, and the PostgreS
 	# GOOS and GOARCH are cleared so the generator is built for this machine: a cross-compiling
 	# build/backend exports the target's, and `go run` would build a binary it cannot execute.
 	GOOS= GOARCH= $(GO) run ./internal/db/genpgadapter
-
-.PHONY: generate/backend/swagger
-generate/backend/swagger: ## Generate Swagger docs
-	swag init -g ./cmd/quark/main.go -o ./docs/swagger --parseInternal
 
 # Not part of generate/backend: it downloads its source, and the committed
 # table only changes when the script's pinned commit does.
@@ -1121,16 +1117,17 @@ generate/frontend/mermaid: ## Download the pinned mermaid build into assets/merm
 		build/mermaid/package/THIRD_PARTY_NOTICES assets/mermaid/
 
 .PHONY: generate/frontend/api-explorer
-generate/frontend/api-explorer: ## Generate the API explorer's endpoint registry from swagger.json and the api: tags in lib/services
+generate/frontend/api-explorer: internal/server/public/stub.txt ## Generate the API explorer's endpoint registry from runtime OpenAPI 3.1 and api: tags in lib/services
 	# Plain `dart`, as for the SBOM above: the script imports only dart: libraries.
-	dart scripts/generate_api_explorer_registry.dart
+	# GOOS and GOARCH are cleared so `go run` builds for this machine even during cross-compiles.
+	GOOS= GOARCH= $(GO) run ./cmd/quark openapi | dart scripts/generate_api_explorer_registry.dart --spec -
 
 # The graph is a build output, not a committed artifact: it regenerates from the tree
 # in a couple of seconds, so there is nothing to keep in sync or diff in CI.
 KNOWLEDGE_GRAPH := docs/architecture/knowledge-graph.json
 
 .PHONY: generate/knowledge
-generate/knowledge: generate/backend/swagger ## Build the knowledge graph the architecture explorer reads
+generate/knowledge: ## Build the knowledge graph the architecture explorer reads
 	$(GO) run ./cmd/knowledge -out $(KNOWLEDGE_GRAPH)
 
 DEPLOY_HOST ?= quark
@@ -1940,7 +1937,7 @@ cloc: ## Count lines of code
 			--report-file=cloc-report.md \
 			--exclude-lang=Markdown \
 			--fullpath \
-			--not-match-f='(internal/db/.*\.sql\.go|internal/db/querier_postgres\.go|docs/swagger/|internal/server/public/|\.g\.dart)$$'; \
+			--not-match-f='(internal/db/.*\.sql\.go|internal/db/querier_postgres\.go|internal/server/public/|\.g\.dart)$$'; \
 	else \
 		echo "Error: cloc is not installed."; \
 		exit 1; \

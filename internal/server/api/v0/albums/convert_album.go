@@ -11,18 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// convertAlbum godoc
-// @Summary Convert a collection into an ordinary album
-// @Description Makes one of the caller's rule-based collections (#3570) an ordinary album holding, as album items, the photos it holds now that the caller can open. Its rules and the photos taken out of it are dropped, and photos added later that the rules would have kept stay out. No file is copied or moved.
-// @Tags albums
-// @Produce json
-// @Param id path int true "Album ID"
-// @Success 200 {object} AlbumJSON
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found: no collection of the caller's has that id"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /albums/{id}/convert [post]
 func (r *router) convertAlbum(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -42,7 +30,7 @@ func (r *router) convertAlbum(c *gin.Context) *serverutil.Response {
 		DB:         r.deps.Database.Db,
 	})
 	if err != nil {
-		return collectionError(err)
+		return albumWriteError(err)
 	}
 	return serverutil.Ok().WithData(toAlbumJSON(result.Album, r.countItems(c, access, view, result.Album)))
 }

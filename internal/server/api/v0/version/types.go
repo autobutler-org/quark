@@ -1,8 +1,11 @@
 package v0_version
 
 import (
+	"net/http"
+
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/updateutil"
+	"github.com/danielgtaylor/huma/v2"
 )
 
 // UpdateParams defines the parameters for updating to a specific version
@@ -42,13 +45,56 @@ type SbomJSON struct {
 	Dependencies []SbomDependencyJSON `json:"dependencies"`
 }
 
+type versionOutput struct {
+	Body VersionJSON
+}
+
+type sbomOutput struct {
+	Body SbomJSON
+}
+
+type listVersionsInput struct {
+	All bool `query:"all" doc:"Include all versions, including old and development versions"`
+}
+
+type listVersionsOutput struct {
+	Body []*updateutil.UpdateVersion
+}
+
 type router struct{}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		serverutil.ApiRoute("GET", "/version", r.getInstalledVersion),
-		serverutil.ApiRoute("GET", "/sbom", r.getSbom),
-		serverutil.ApiRoute("GET", "/version/available", r.listVersions),
+		serverutil.HumaRoute(
+			huma.Operation{
+				Method:      http.MethodGet,
+				Path:        "/version",
+				Summary:     "Get installed version",
+				Description: "Retrieves the installed version of the application",
+				Tags:        []string{"version"},
+			},
+			r.getInstalledVersion,
+		),
+		serverutil.HumaRoute(
+			huma.Operation{
+				Method:      http.MethodGet,
+				Path:        "/sbom",
+				Summary:     "Get software bill of materials",
+				Description: "Returns the Go version and all embedded dependency information from the compiled binary",
+				Tags:        []string{"version"},
+			},
+			r.getSbom,
+		),
+		serverutil.HumaRoute(
+			huma.Operation{
+				Method:      http.MethodGet,
+				Path:        "/version/available",
+				Summary:     "List available versions",
+				Description: "Lists all available versions for update",
+				Tags:        []string{"version"},
+			},
+			r.listVersions,
+		),
 	}
 }
 
@@ -57,6 +103,20 @@ type adminRouter struct{}
 
 func (r *adminRouter) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		serverutil.ApiRoute("POST", "/version/update", r.doUpdate),
+		serverutil.ApiRoute(
+			http.MethodPost,
+			"/version/update",
+			r.doUpdate,
+			serverutil.WithOperation(serverutil.OperationSpec{
+				Summary:         "Perform update",
+				Description:     "Installs the version and restarts Quark. A second request while that restart is pending is rejected and does not download again.",
+				Tags:            []string{"version"},
+				Request:         UpdateParams{},
+				RequestRequired: true,
+				RequestDesc:     "Update Request",
+				Response:        UpdateRequest{},
+				Errors:          []int{http.StatusBadRequest, http.StatusConflict, http.StatusInternalServerError},
+			}),
+		),
 	}
 }

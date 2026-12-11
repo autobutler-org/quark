@@ -142,17 +142,13 @@ func toEventJSON(e calendarutil.Event, caller int64) EventJSON {
 	}
 }
 
-// eventError maps a calendarutil error onto its status: 400 for a broken rule,
-// 404 for a missing event, and 500 for anything else.
+// eventError maps sql.ErrNoRows to 404 and delegates domain HTTP errors to
+// serverutil.ErrorResponse.
 func eventError(err error) *serverutil.Response {
-	switch {
-	case errors.Is(err, calendarutil.ErrInvalidEvent):
-		return serverutil.BadRequest(err)
-	case errors.Is(err, sql.ErrNoRows):
+	if errors.Is(err, sql.ErrNoRows) {
 		return serverutil.NotFound(errEventNotFound)
-	default:
-		return serverutil.InternalServerError(err)
 	}
+	return serverutil.ErrorResponse(err)
 }
 
 // publishChanged tells every open client that event id changed, so each

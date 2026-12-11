@@ -8,18 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listVersions godoc
-// @Summary List a file's versions
-// @Description List the snapshots in a file's version history, newest first. A file with no history has none. Needs read access on the file.
-// @Tags versions
-// @Produce json
-// @Param path query string true "Files-relative path of the file"
-// @Success 200 {object} ListVersionsJSON
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /versions [get]
 func (r *router) listVersions(c *gin.Context) *serverutil.Response {
 	p := c.Query("path")
 	fsys, refused := r.prepare(c, p, accessutil.Read)
@@ -32,7 +20,7 @@ func (r *router) listVersions(c *gin.Context) *serverutil.Response {
 		Path: p,
 	})
 	if err != nil {
-		return versionError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	versions := res.Versions
 	if versions == nil {

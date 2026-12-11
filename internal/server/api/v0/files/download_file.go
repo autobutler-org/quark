@@ -18,27 +18,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// downloadFile godoc
-// @Summary Download a file or folder
-// @Description Downloads a single file or zips a folder and streams it back to the client
-// @Tags files
-// @Produce application/octet-stream
-// @Param filePath query string false "File path to download"
-// @Param serial query string false "Device serial number to filter by"
-// @Param format query string false "Output format conversion: 'jpeg' converts camera RAW and other decodable images to JPEG. HEIC and HEIF are served as they are; the device does not decode them"
-// @Param stripLocation query bool false "true removes the GPS tags from a photo, false keeps them. Left out, a download through downloadToken and a folder zip follow the caller's removeDownloadLocation setting (on unless turned off), and any other request gets the stored bytes. JPEG, PNG and WebP are stripped in place at the same length, so Range requests still work; the stored file is never changed"
-// @Param stripCamera query bool false "true also removes the camera details: make, model, lens, serial numbers and the maker note. Left out, it follows removeDownloadCamera (off unless turned on) the way stripLocation does"
-// @Param downloadToken query string false "Token from POST /files/download-token, for a browser link that cannot send an Authorization header. It is good for one download: the first request, then retries that resume it with a Range header or start it over without one, until the file is delivered or 10 minutes pass with no request. The response is then always an attachment."
-// @Success 200 {file} file
-// @Header 200 {string} X-Quark-Metadata-Removed "Sent when a photo or video was asked to lose metadata: true when it did, false when its type cannot be stripped yet (HEIC, TIFF, RAW, video) and it went out unchanged. A folder zip ends with location-not-removed.txt instead"
-// @Failure 400 {object} serverutil.Response "stripLocation or stripCamera is not true or false"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 422 {object} serverutil.Response "Image too large to convert, or a JPEG, PNG or WebP whose location could not be removed"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Failure 503 {object} serverutil.Response "Every folder zip slot is busy, or no JPEG conversion slot came free; retry after the Retry-After header"
-// @Header 503 {integer} Retry-After "seconds to wait before retrying"
-// @Security BearerAuth
-// @Router /files/download [get]
 func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	serial := c.Query("serial")
@@ -71,7 +50,7 @@ func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 	// names (#2642).
 	fsys, err := fileutil.FilesVFS(r.deps.VFSRegistry, serial)
 	if err != nil {
-		return fileError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	ctx := c.Request.Context()
 	opened, err := fileutil.OpenVFSDownload(fileutil.OpenVFSDownloadParams{
@@ -81,7 +60,7 @@ func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 		WantsJPEG: wantsJPEG,
 	})
 	if err != nil {
-		return fileError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	viaToken, _ := ctxutil.Get[bool](c, "downloadToken")
 	strip, resp := r.resolveStrip(c, access, viaToken || opened.Kind == fileutil.DownloadFolder)
@@ -178,7 +157,7 @@ func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 		Options:  strip,
 	})
 	if err != nil {
-		return stripError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	defer stripped.Source.Close()
 

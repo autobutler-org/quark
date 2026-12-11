@@ -13,21 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// transcodeVideo godoc
-// @Summary Queue a video transcode
-// @Description Queues a background job that copies the source video's streams, without re-encoding them, into a new file beside it in one of the formats GET /videos/transcode/formats lists for it. A format that cannot hold the video's codecs, or that is its own, is a 400, and so is any quality but original. A file that can't be read as a video is a 422. The output never overwrites a file. Follow the job with GET /jobs/{id} or the job_* events; an upload event announces the output file. Needs read access on the video and write access on its folder; the job runs as, and its output is owned by, the caller.
-// @Tags videos
-// @Accept json
-// @Produce json
-// @Param body body transcodeVideoRequest true "Transcode request"
-// @Success 202 {object} transcodeVideoResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 422 {object} videoRefusalJSON "Unprocessable Entity — the file can't be read as a video"
-// @Failure 500 {object} serverutil.Response "Internal Server Error — the job could not be queued; the cause is logged"
-// @Security BearerAuth
-// @Router /videos/transcode [post]
 func (r *router) transcodeVideo(c *gin.Context) *serverutil.Response {
 	var req transcodeVideoRequest
 	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {

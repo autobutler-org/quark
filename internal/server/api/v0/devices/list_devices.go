@@ -6,15 +6,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listDevices godoc
-// @Summary List connected devices
-// @Description Returns the unique client IP + User-Agent combinations that have connected to the quark, most recently seen first, with current set on the one that matches this request. The list is bounded: the least recently seen are dropped past a cap and after a month unseen.
-// @Tags devices
-// @Produce json
-// @Success 200 {array} ConnectedDeviceJSON
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /devices [get]
 func (r *router) listDevices(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

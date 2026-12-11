@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net/http"
 	"slices"
 	"time"
 
@@ -16,13 +17,14 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 // ErrUnknownCadence reports a schedule whose cadence is not one of off,
 // daily, weekly or monthly.
-var ErrUnknownCadence = errors.New("cadence must be off, daily, weekly or monthly")
+var ErrUnknownCadence error = serverutil.NewHttpError(http.StatusBadRequest, "cadence must be off, daily, weekly or monthly")
 
 // scheduleKeyPrefix, followed by a backup drive's serial, is the settings row
 // holding the drive's schedule as a JSON [schedule] (#3984). Built-in

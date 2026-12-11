@@ -13,18 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getAlbum godoc
-// @Summary Get a photo album by ID
-// @Description Returns one of the caller's albums with its item count and direct children.
-// @Tags albums
-// @Produce json
-// @Param id path int true "Album ID"
-// @Success 200 {object} AlbumJSON
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found: no album of the caller's has that id"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /albums/{id} [get]
 func (r *router) getAlbum(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

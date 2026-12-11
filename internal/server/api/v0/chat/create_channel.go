@@ -12,20 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// createChannel godoc
-// @Summary Create a chat channel
-// @Description Creates a private channel and gives the caller every permission on it. Any signed-in account may. With anonymous set the channel is anonymous for good (#2949): its members see each other only by per-channel pseudonym and alias, and the result carries the caller's own pseudonym as selfId. The name is trimmed, has 1 to 64 characters and no line breaks or tabs, and is unique ignoring case; the topic has at most 512 characters. Publishes chat_channel_changed.
-// @Tags chat
-// @Accept json
-// @Produce json
-// @Param body body createChannelBody true "The name and an optional topic"
-// @Success 201 {object} chatutil.Channel
-// @Failure 400 {object} serverutil.Response "an invalid name or topic"
-// @Failure 401 {object} serverutil.Response
-// @Failure 409 {object} serverutil.Response "another channel has that name"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /chat/channels [post]
 func (r *router) createChannel(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

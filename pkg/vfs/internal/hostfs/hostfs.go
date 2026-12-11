@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,13 +21,13 @@ import (
 
 var (
 	// ErrNotFound reports a path that does not exist.
-	ErrNotFound = errors.New("vfs: not found")
+	ErrNotFound error = statusError{code: http.StatusNotFound, msg: "vfs: not found"}
 	// ErrNotEmpty reports a non-recursive delete of a non-empty directory.
 	ErrNotEmpty = errors.New("vfs: directory not empty")
 	// ErrPermissionDenied reports an operation the namespace refuses.
 	ErrPermissionDenied = errors.New("vfs: permission denied")
 	// ErrConflict reports a write refused by IfNoneMatch "*".
-	ErrConflict = errors.New("vfs: conflict")
+	ErrConflict error = statusError{code: http.StatusConflict, msg: "vfs: conflict"}
 	// ErrIsDirectory reports a file operation on a directory.
 	ErrIsDirectory = errors.New("vfs: is a directory")
 )

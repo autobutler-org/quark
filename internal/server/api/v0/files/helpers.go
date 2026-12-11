@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -109,7 +108,7 @@ func writeExport(c *gin.Context, filePath, contentType, filename, stopped string
 	}
 	header.Del("Content-Type")
 	header.Del("Content-Disposition")
-	return fileError(err)
+	return serverutil.ErrorResponse(err)
 }
 
 func (r *router) grantOwners(c *gin.Context, access accessutil.Access, serial string, written []uploadutil.UploadedFile) {
@@ -120,28 +119,11 @@ func (r *router) grantOwners(c *gin.Context, access accessutil.Access, serial st
 	}
 }
 
-// fileError maps what fileutil reports onto the status codes the client
-// contract is written against. A path none of the sources could produce is the
-// only failure that is not the server's fault; the message travels unchanged
-// either way, so the client keeps reading the same sentences it always has.
-func fileError(err error) *serverutil.Response {
-	var notFound *fileutil.NotFoundError
-	if errors.As(err, &notFound) {
-		return serverutil.NotFound(err)
-	}
-	var unsupported *fileutil.UnsupportedError
-	var invalid *fileutil.InvalidRequestError
-	if errors.As(err, &unsupported) || errors.As(err, &invalid) {
-		return serverutil.BadRequest(err)
-	}
-	return serverutil.InternalServerError(err)
-}
-
 // decodeError answers a ?format=jpeg conversion whose image would not decode:
 // 422 for one refused for its pixel count (#2762), 500 for anything else.
 func decodeError(err error) *serverutil.Response {
 	if errors.Is(err, photoutil.ErrImageTooLarge) {
-		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(err)
+		return serverutil.ErrorResponse(serverutil.NewHttpError(http.StatusUnprocessableEntity, err.Error()))
 	}
 	return serverutil.InternalServerError(err)
 }
@@ -169,16 +151,6 @@ func (r *router) resolveStrip(c *gin.Context, access accessutil.Access, leaving 
 		return photoutil.StripOptions{}, serverutil.InternalServerError(err)
 	}
 	return result.Options, nil
-}
-
-// stripError answers a download whose file could not be opened for
-// stripping: 422 for a photo whose location could not be removed, which is
-// never served unchanged, and fileError's answer for anything else.
-func stripError(err error) *serverutil.Response {
-	if errors.Is(err, photoutil.ErrCannotStrip) {
-		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(err)
-	}
-	return fileError(err)
 }
 
 // zipError answers a folder download whose archive failed. Once any of the
@@ -244,42 +216,17 @@ func (r *router) beforeSave(c *gin.Context, serial string) func(path string) {
 // PUTs the bytes a chunk at a time, and after an interruption asks what landed
 // and carries on from there. Small files still take the multipart endpoint in
 // upload_files.go, where chunking would be pure overhead.
-const (
-	// uploadOffsetHeader carries the committed offset back with a 409, so a
-	// client that guessed wrong resyncs without a second round trip.
-	uploadOffsetHeader = "X-Upload-Offset"
-	// sessionIDParam is the path parameter naming the session.
-	sessionIDParam = "sessionId"
-)
+// sessionIDParam is the path parameter naming the session.
+const sessionIDParam = "sessionId"
 
-// uploadSessionError maps what uploadutil reports onto the status codes the
-// client contract is written against. The offset mismatch is the only one that
-// carries state back in a header: everything the client needs to resync from a
-// 409 is in the response it already has.
-func uploadSessionError(c *gin.Context, err error) *serverutil.Response {
-	var mismatch *uploadutil.OffsetMismatchError
-	switch {
-	case errors.As(err, &mismatch):
-		c.Header(uploadOffsetHeader, strconv.FormatInt(mismatch.Offset, 10))
-		return serverutil.Conflict(err)
-	case errors.Is(err, uploadutil.ErrSessionNotFound),
-		errors.Is(err, uploadutil.ErrNoDestination):
-		return serverutil.NotFound(err)
-	case nameTaken(err):
-		// Answered the way the multipart endpoint answers it. Unlike the offset
-		// mismatch it carries no X-Upload-Offset, which is how a client tells
-		// the two 409s apart.
-		return serverutil.Conflict(err)
-	case errors.Is(err, uploadutil.ErrInvalidRange),
-		errors.Is(err, uploadutil.ErrInvalidRequest):
-		return serverutil.BadRequest(err)
-	case errors.Is(err, uploadutil.ErrChecksumMismatch):
+// uploadSessionError delegates typed uploadutil/vfs HTTP errors (including
+// OffsetMismatchError's X-Upload-Offset header) to serverutil.ErrorResponse,
+// preserving the client-facing message on checksum mismatches.
+func uploadSessionError(_ *gin.Context, err error) *serverutil.Response {
+	if errors.Is(err, uploadutil.ErrChecksumMismatch) {
 		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(checksumMismatchError{})
-	case errors.Is(err, uploadutil.ErrTooManySessions):
-		return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(err)
-	default:
-		return serverutil.InternalServerError(err)
 	}
+	return serverutil.ErrorResponse(err)
 }
 
 // nameTaken reports an upload refused because its name is in use and the

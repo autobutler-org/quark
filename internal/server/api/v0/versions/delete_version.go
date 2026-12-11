@@ -8,20 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// deleteVersion godoc
-// @Summary Delete a named version
-// @Description Delete a named version from a file's history. Auto versions are removed by retention only. Needs write access on the file.
-// @Tags versions
-// @Produce json
-// @Param id path string true "Version id"
-// @Param path query string true "Files-relative path of the file"
-// @Success 200 {object} serverutil.Response "Ok"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /versions/{id} [delete]
 func (r *router) deleteVersion(c *gin.Context) *serverutil.Response {
 	p := c.Query("path")
 	fsys, refused := r.prepare(c, p, accessutil.Write)
@@ -34,7 +20,7 @@ func (r *router) deleteVersion(c *gin.Context) *serverutil.Response {
 		Path: p,
 		ID:   c.Param("id"),
 	}); err != nil {
-		return versionError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Ok()
 }

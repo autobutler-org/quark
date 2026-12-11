@@ -9,13 +9,13 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/access", r.listAccess),
 		serverutil.ApiRoute("PUT", "/access", r.setAccess),
 		serverutil.ApiRoute("DELETE", "/access", r.revokeAccess),
 		serverutil.ApiRoute("GET", "/access/principals", r.listPrincipals),
 		serverutil.ApiRoute("GET", "/access/mine", r.listSharedWithMe),
-	}
+	}, routeOps)
 }
 
 // setAccessBody grants one account or group a level on a path. Exactly one of

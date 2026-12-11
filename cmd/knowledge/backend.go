@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/autobutler-org/quark/internal/server"
 )
 
 const modulePath = "github.com/autobutler-org/quark"
@@ -92,30 +94,32 @@ func goLayer(rel string) string {
 	}
 }
 
-// swaggerSpec is the subset of the generated OpenAPI document this tool reads.
-type swaggerSpec struct {
+// openAPISpec is the subset of the runtime OpenAPI 3.1 document this tool reads.
+type openAPISpec struct {
 	Paths map[string]map[string]struct {
 		Summary string   `json:"summary"`
 		Tags    []string `json:"tags"`
 	} `json:"paths"`
 }
 
-// collectRoutes reads the generated swagger spec, so the route list is whatever the
-// handler annotations actually say rather than a second inventory that can drift.
+// collectRoutes reads the runtime Huma OpenAPI 3.1 spec directly from the
+// mounted routers so the route list stays in sync with the server without any
+// generated spec file on disk.
 func collectRoutes(root string, b *builder) error {
-	raw, err := os.ReadFile(filepath.Join(root, "docs", "swagger", "swagger.json"))
+	raw, err := server.OpenAPIJSON()
 	if err != nil {
-		return fmt.Errorf("swagger spec: %w", err)
+		return fmt.Errorf("openapi spec: %w", err)
 	}
-	var spec swaggerSpec
+	var spec openAPISpec
 	if err := json.Unmarshal(raw, &spec); err != nil {
-		return fmt.Errorf("swagger spec: %w", err)
+		return fmt.Errorf("openapi spec: %w", err)
 	}
 
-	for path, ops := range spec.Paths {
+	for fullPath, ops := range spec.Paths {
+		relPath := strings.TrimPrefix(fullPath, "/api/v0")
 		for method, op := range ops {
 			up := strings.ToUpper(method)
-			id := "route:" + up + " " + path
+			id := "route:" + up + " " + relPath
 			meta := map[string]string{"method": up}
 			if len(op.Tags) > 0 {
 				meta["tag"] = strings.Join(op.Tags, ", ")
@@ -123,12 +127,12 @@ func collectRoutes(root string, b *builder) error {
 			b.node(Node{
 				ID:    id,
 				Kind:  "route",
-				Label: up + " /api/v0" + path,
+				Label: up + " " + fullPath,
 				Layer: "api",
 				Doc:   op.Summary,
 				Meta:  meta,
 			})
-			if pkg := handlerPackage(root, path); pkg != "" {
+			if pkg := handlerPackage(root, relPath); pkg != "" {
 				b.edge("go:"+pkg, id, "handles")
 			}
 		}

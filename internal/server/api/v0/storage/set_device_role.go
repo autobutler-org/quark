@@ -9,21 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// setDeviceRole godoc
-// @Summary Set the role of a storage device
-// @Description Assigns a role (default-storage, snapshot-backup, unassigned) to a device. Requires the caller's login password again. A drive whose health.verdict is replace-soon is refused with 409 unless acknowledgeHealth is true. Watch does not block. Unknown is not healthy. Files already on the drive are left in place. Switching default storage to a drive in worse health than the current one uses the stronger 409 text.
-// @Tags storage
-// @Accept json
-// @Produce json
-// @Param body body object true "{serial: string, role: string, username: string, password: string, acknowledgeHealth: bool}"
-// @Success 200 {object} object
-// @Failure 400 {object} serverutil.Response
-// @Failure 401 {object} serverutil.Response
-// @Failure 409 {object} serverutil.Response "replace-soon drive was not acknowledged"
-// @Failure 426 {object} serverutil.Response "password is a raw password, not the auth key: the app is too old"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /storage/devices/role [put]
 func (r *adminRouter) setDeviceRole(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
@@ -55,7 +40,7 @@ func (r *adminRouter) setDeviceRole(c *gin.Context) *serverutil.Response {
 		AcknowledgeHealth: req.AcknowledgeHealth,
 	})
 	if err != nil {
-		return deviceError(err)
+		return serverutil.ErrorResponse(err)
 	}
 
 	return serverutil.Ok().WithData(gin.H{

@@ -4,10 +4,10 @@ package uploadutil
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -50,40 +51,40 @@ var (
 	// ErrSessionNotFound covers unknown, completed and expired sessions alike.
 	// The client's only recourse is a new session from byte zero, and telling
 	// the three apart would leak how long a stranger's upload has been running.
-	ErrSessionNotFound = errors.New("uploadutil: upload session not found")
+	ErrSessionNotFound error = serverutil.NewHttpError(http.StatusNotFound, "uploadutil: upload session not found")
 
 	// ErrInvalidRange marks a chunk the server cannot place: a malformed
 	// Content-Range, a total that contradicts the session, or a body whose
 	// length disagrees with the range it claims to carry.
-	ErrInvalidRange = errors.New("uploadutil: invalid content range")
+	ErrInvalidRange error = serverutil.NewHttpError(http.StatusBadRequest, "uploadutil: invalid content range")
 
 	// ErrInvalidRequest marks a session that cannot be opened as described.
-	ErrInvalidRequest = errors.New("uploadutil: invalid upload session request")
+	ErrInvalidRequest error = serverutil.NewHttpError(http.StatusBadRequest, "uploadutil: invalid upload session request")
 
 	// ErrChecksumMismatch is a fully staged upload whose bytes do not hash to
 	// the SHA-256 its session was opened with. The session ends and nothing is
 	// written; the endpoint answers 422.
-	ErrChecksumMismatch = errors.New("uploadutil: uploaded file did not match its checksum")
+	ErrChecksumMismatch error = serverutil.NewHttpError(http.StatusUnprocessableEntity, "uploadutil: uploaded file did not match its checksum")
 
 	// ErrTooManySessions refuses a session past MaxSessionsPerUser or
 	// MaxSessions. The client finishes or cancels one first, or waits for an
 	// abandoned one to expire.
-	ErrTooManySessions = errors.New("uploadutil: too many upload sessions open")
+	ErrTooManySessions error = serverutil.NewHttpError(http.StatusTooManyRequests, "uploadutil: too many upload sessions open")
 
 	// ErrNoDestination means there is nowhere for the finished file to land, so
 	// there is no point collecting bytes for it.
-	ErrNoDestination = errors.New("uploadutil: no writable upload destination")
+	ErrNoDestination error = serverutil.NewHttpError(http.StatusNotFound, "uploadutil: no writable upload destination")
 
 	// ErrInvalidBody marks a multipart body that could not be read to its
 	// end: cut off, or not multipart at all. The files before the break have
 	// landed; the client has to resend the rest.
-	ErrInvalidBody = errors.New("uploadutil: malformed multipart body")
+	ErrInvalidBody error = serverutil.NewHttpError(http.StatusBadRequest, "uploadutil: malformed multipart body")
 
 	// ErrNoFiles marks a multipart body that saved nothing: no part named
 	// "files", or every such part lacked a file name. A thumbnail or any
 	// other part does not count. The text is the 400 POST /files/upload
 	// returns.
-	ErrNoFiles = errors.New("no files in upload; send each file as a multipart part named files")
+	ErrNoFiles error = serverutil.NewHttpError(http.StatusBadRequest, "no files in upload; send each file as a multipart part named files")
 )
 
 // ContentRange is a parsed Content-Range request header: `bytes 0-262143/1000000`.
@@ -257,6 +258,16 @@ type OffsetMismatchError struct {
 
 func (e *OffsetMismatchError) Error() string {
 	return fmt.Sprintf("chunk starts at %d but %d bytes are committed", e.Start, e.Offset)
+}
+
+func (e *OffsetMismatchError) HTTPStatus() int { return http.StatusConflict }
+
+func (e *OffsetMismatchError) GetStatus() int { return http.StatusConflict }
+
+// GetHeaders returns the X-Upload-Offset header so the client can resync
+// without a second round trip.
+func (e *OffsetMismatchError) GetHeaders() http.Header {
+	return http.Header{"X-Upload-Offset": []string{strconv.FormatInt(e.Offset, 10)}}
 }
 
 // SessionStore holds the in-flight resumable uploads. Sessions live in memory

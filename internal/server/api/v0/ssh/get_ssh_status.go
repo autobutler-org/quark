@@ -7,21 +7,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getSSHStatus godoc
-// @Summary Get SSH access status
-// @Description Whether SSH access can be managed on this Quark (and why not), whether sshd is running, and the public keys allowed to sign in as quark. Admin-only.
-// @Tags ssh
-// @Produce json
-// @Success 200 {object} sshStatusResponse
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /ssh/status [get]
 func (r *router) getSSHStatus(c *gin.Context) *serverutil.Response {
 	result, err := sshutil.GetStatus(c.Request.Context(), sshutil.GetStatusParams{System: r.deps.SSHSystem})
 	if err != nil {
-		return sshErrorResponse(err)
+		return serverutil.ErrorResponse(err)
 	}
 	keys := result.Keys
 	if keys == nil {

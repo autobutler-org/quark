@@ -73,7 +73,7 @@ type PhotoSummary struct {
 	// Projection is ProjectionPanorama or ProjectionSphere for a photo whose
 	// file has been read and found to be one, for the grid to mark (#4505).
 	// Empty, and left out, for a flat photo and one not read yet.
-	Projection string `json:"projection,omitempty" enums:"panorama,sphere"`
+	Projection string `json:"projection,omitempty" enum:"panorama,sphere"`
 }
 
 // ListPhotosParams describes one page of the photo library.

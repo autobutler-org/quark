@@ -20,16 +20,18 @@ import (
 	"image/color"
 	"io"
 	"math"
+	"net/http"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 // ErrUnsupportedImage is a photo the Quark cannot decode, such as a HEIC or
 // a camera RAW file.
-var ErrUnsupportedImage = errors.New("the Quark cannot edit photos in this format")
+var ErrUnsupportedImage error = serverutil.NewHttpError(http.StatusUnsupportedMediaType, "the Quark cannot edit photos in this format")
 
 // Photo is a decoded photo, seen upright. Coordinates count from its top-left
 // corner as a person sees it, whatever EXIF orientation the file carries.

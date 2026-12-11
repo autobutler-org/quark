@@ -14,59 +14,11 @@ import (
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deviceutil"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/protectionutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
-
-// deviceError maps what deviceutil reports onto the status codes the client
-// contract is written against. The message travels unchanged in every case, so
-// the client keeps reading the same sentences it always has.
-func deviceError(err error) *serverutil.Response {
-	var (
-		invalid      *deviceutil.InvalidRequestError
-		unauthorized *deviceutil.UnauthorizedError
-		notFound     *deviceutil.NotFoundError
-		needsAck     *deviceutil.AcknowledgmentRequiredError
-	)
-	switch {
-	case errors.As(err, &needsAck):
-		return serverutil.Conflict(err)
-	case errors.As(err, &invalid):
-		return serverutil.BadRequest(err)
-	case errors.As(err, &unauthorized):
-		return serverutil.Unauthorized(err)
-	case errors.As(err, &notFound):
-		return serverutil.NotFound(err)
-	}
-	return serverutil.InternalServerError(err)
-}
-
-// backupRunsError answers a failure to list or delete a backup drive's runs.
-func backupRunsError(err error) *serverutil.Response {
-	var notFound *fileutil.NotFoundError
-	switch {
-	case errors.Is(err, backup.ErrBackupRoleRequired):
-		return serverutil.BadRequest(err)
-	case errors.As(err, &notFound), errors.Is(err, backup.ErrRunNotFound):
-		return serverutil.NotFound(err)
-	case errors.Is(err, backup.ErrDriveBusy):
-		return serverutil.Conflict(err)
-	}
-	return serverutil.InternalServerError(err)
-}
-
-// backupScheduleError answers a failure to read or set a backup drive's
-// schedule.
-func backupScheduleError(err error) *serverutil.Response {
-	if errors.Is(err, backup.ErrUnknownCadence) || errors.Is(err, backup.ErrSourceNotDataDrive) {
-		return serverutil.BadRequest(err)
-	}
-	return backupRunsError(err)
-}
 
 // builtInStorageName is what the app calls the internal drive, whatever its
 // volume is named.

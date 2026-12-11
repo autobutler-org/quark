@@ -11,25 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// editMessage godoc
-// @Summary Edit a chat message
-// @Description Replaces the message's ciphertext with new base64 ciphertext the author's client encrypted under the channel key of keyVersion, sets editedAt, and sends the edited row, without its reactions, to the channel's readers as chat_message_edited. No earlier version is kept. Only the author may edit, and only while they hold read_messages; send_messages is not needed. Another reader gets 403, and anyone without read_messages 404, delegated managers, demoted authors and admins included. The ciphertext follows a post's rules: at most 16 KiB, and a nonce the channel already holds under keyVersion on another message is 409. A deleted message or a poll is 409.
-// @Tags chat
-// @Accept json
-// @Produce json
-// @Param id path int true "Message id"
-// @Param body body editMessageBody true "The new encrypted message"
-// @Success 200 {object} chatutil.Message
-// @Failure 400 {object} serverutil.Response "ciphertext too short, or a key version the channel doesn't have"
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response "the caller reads the channel but didn't write the message"
-// @Failure 404 {object} serverutil.Response "no such message, or the caller lacks read_messages in its channel"
-// @Failure 409 {object} serverutil.Response "the message was deleted, is a poll, or another message holds this nonce"
-// @Failure 413 {object} serverutil.Response "ciphertext over 16 KiB"
-// @Failure 429 {object} serverutil.Response "the caller sent too many of these in a short time; the limit is per account"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /chat/messages/{id} [put]
 func (r *router) editMessage(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

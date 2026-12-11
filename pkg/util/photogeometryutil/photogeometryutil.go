@@ -13,22 +13,23 @@ package photogeometryutil
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
 	"io"
 	"math"
+	"net/http"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 // ErrInvalidGeometry is a setting out of range, four corners that do not
 // make a convex shape of some size, or a save with nothing to apply.
-var ErrInvalidGeometry = errors.New("invalid photo geometry")
+var ErrInvalidGeometry error = serverutil.NewHttpError(http.StatusBadRequest, "invalid photo geometry")
 
 // Point is a place in a photo as fractions of its upright width and height:
 // (0, 0) is the top-left corner and (1, 1) the bottom-right.

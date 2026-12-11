@@ -12,20 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// deleteTrash godoc
-// @Summary Delete items from the trash permanently
-// @Description Deletes the named trashed items for good. An item with a path deletes only that file or folder from inside a trashed folder. Every item is checked first, so a batch naming an unknown item deletes nothing.
-// @Tags trash
-// @Accept json
-// @Produce json
-// @Param body body trashItemsRequest true "Device serial and the items to delete: a trash name, plus a path inside a trashed folder to delete only that"
-// @Success 200 {object} deletedResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "An item the caller can see but did not trash and cannot write where it came from"
-// @Failure 404 {object} serverutil.Response "Unknown device, trash name or path, or an item the caller cannot see"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /trash/delete [post]
 func (r *router) deleteTrash(c *gin.Context) *serverutil.Response {
 	req, err := bindTrashItems(c.ShouldBindJSON)
 	if err != nil {
@@ -46,7 +32,7 @@ func (r *router) deleteTrash(c *gin.Context) *serverutil.Response {
 			TrashName: item.TrashName,
 		})
 		if err != nil {
-			return trashError(err)
+			return serverutil.ErrorResponse(err)
 		}
 		entry := recorded.Entry
 		if !access.CanSeeTrash(req.Serial, item.TrashName, entry.OriginalPath, entry.TrashedBy) {
@@ -74,7 +60,7 @@ func (r *router) deleteTrash(c *gin.Context) *serverutil.Response {
 		slog.Error("trash: could not delete access rows", "paths", result.Removed, "err", rowErr)
 	}
 	if err != nil {
-		return trashError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Ok().WithData(deletedResponse{
 		Deleted: result.Deleted,

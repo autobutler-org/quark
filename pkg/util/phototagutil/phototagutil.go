@@ -15,11 +15,13 @@ package phototagutil
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 )
 
@@ -38,18 +40,18 @@ const (
 var (
 	// ErrNotFound reports a tag that is not the caller's, or does not exist,
 	// or a photo the caller cannot read. The two cases are not told apart.
-	ErrNotFound = errors.New("that tag or photo was not found")
+	ErrNotFound error = serverutil.NewHttpError(http.StatusNotFound, "that tag or photo was not found")
 	// ErrNameConflict reports that the account already has a tag with the
 	// same name ignoring case.
-	ErrNameConflict = errors.New("you already have a tag with that name")
+	ErrNameConflict error = serverutil.NewHttpError(http.StatusConflict, "you already have a tag with that name")
 	// ErrInvalidName reports a name that is empty after trimming, longer
 	// than MaxNameLength characters, or holds a control character.
-	ErrInvalidName = errors.New("a tag name must be 1 to 64 characters, with no control characters")
+	ErrInvalidName error = serverutil.NewHttpError(http.StatusBadRequest, "a tag name must be 1 to 64 characters, with no control characters")
 	// ErrTooManyTags reports that the account would pass MaxTagsPerAccount.
-	ErrTooManyTags = errors.New("you can have at most 1,000 tags")
+	ErrTooManyTags error = serverutil.NewHttpError(http.StatusConflict, "you can have at most 1,000 tags")
 	// ErrTooManyPhotos reports a request naming more than MaxPhotosPerApply
 	// photos.
-	ErrTooManyPhotos = errors.New("you can tag at most 1,000 photos at once")
+	ErrTooManyPhotos error = serverutil.NewHttpError(http.StatusBadRequest, "you can tag at most 1,000 photos at once")
 )
 
 // Photo names one photo by the device it is on and its path on that device.

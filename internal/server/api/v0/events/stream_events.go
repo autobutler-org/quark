@@ -11,15 +11,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// streamEvents godoc
-// @Summary Stream real-time file/device events
-// @Description Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A connection closes once its account is turned off, deleted, promoted or demoted.
-// @Tags events
-// @Produce json
-// @Success 101 {string} string "Switching Protocols"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Security BearerAuth
-// @Router /events [get]
 func (r *router) streamEvents(c *gin.Context) {
 	if r.deps.EventBus == nil {
 		c.Status(http.StatusInternalServerError)

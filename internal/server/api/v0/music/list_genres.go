@@ -7,15 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listGenres godoc
-// @Summary List music genres
-// @Description Returns every genre by name, counted over the tracks the caller can read.
-// @Tags music
-// @Produce json
-// @Success 200 {object} GenresResponse
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /music/genres [get]
 func (r *router) listGenres(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

@@ -1,0 +1,130 @@
+package v0_settings
+
+import (
+	"github.com/autobutler-org/quark/pkg/util/remoteutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
+	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
+)
+
+var routeOps = map[string]serverutil.OperationSpec{
+	"PUT /settings/access-requests": {
+		Summary:         "Turn account requests on or off",
+		Description:     "Sets whether people can request an account from the sign-in page. Requests are on until an admin turns them off. Admin-only.",
+		Tags:            []string{"settings"},
+		Request:         accessRequestsSetting{},
+		RequestRequired: true,
+		RequestDesc:     "Whether account requests are on",
+		Response:        accessRequestsSetting{},
+		Errors:          []int{400, 401, 403, 500},
+	},
+	"GET /settings/features": {
+		Summary:     "List the beta feature flags",
+		Description: "Returns an empty list of beta feature flags for client compatibility. Open to any signed-in user.",
+		Tags:        []string{"settings"},
+		Response:    ListFeaturesResponse{},
+		Errors:      []int{401},
+	},
+	"PUT /settings/features/{key}": {
+		Summary:     "Turn a beta feature flag on or off",
+		Description: "No beta feature flags are registered, so every key answers 404 after request validation. Admin-only.",
+		Tags:        []string{"settings"},
+		Params: []serverutil.ParamSpec{
+			{Name: "key", In: "path", Required: true, Description: "Feature flag key"},
+		},
+		Request:         featureSetting{},
+		RequestRequired: true,
+		RequestDesc:     "Whether the feature is on",
+		Errors:          []int{400, 401, 403, 404},
+	},
+	"GET /settings/me": {
+		Summary:     "Get your own settings",
+		Description: "Returns the settings the caller chose for their own account. themeColor overrides the Quark's theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat (original or compatible, what downloading a HEIC photo saves) are each left out when the account never chose one, and the app then keeps its own. removeDownloadLocation (on when left out) and removeDownloadCamera (off when left out) say what a photo the caller downloads loses. photoFolders, left out until the account chooses, is the folders that feed its Photos: mode exclude (the default) lists everything but folders, include only what is in them; each folder is a device serial (empty for the internal drive) and a path, and covers its subfolders. photoMapEnabled, photoMapTiles (quark, openStreetMap or custom) and photoMapCustomTileUrl are the caller's photo map choices, each left out until the account chooses; GET /settings/photo-map applies the Quark's defaults to them. A new account starts with a copy of the settings of the admin who created or approved it.",
+		Tags:        []string{"settings"},
+		Response:    usersettingsutil.Settings{},
+		Errors:      []int{401, 500},
+	},
+	"PUT /settings/me": {
+		Summary:         "Replace your own settings",
+		Description:     "Replaces the settings of the caller's own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. photoFolders has a mode, exclude or include, and up to 100 folders, each a device serial and a path relative to that device; paths are cleaned, and a folder listed twice is refused. photoMapEnabled is a boolean, photoMapTiles is quark, openStreetMap or custom, and photoMapCustomTileUrl is empty or an http or https URL template of at most 2048 bytes containing {z}, {x} and {y}; leaving any of them out stores it as never chosen, and the Quark's defaults then apply. A field the settings do not have, an unknown photo map tile source, a malformed tile URL, an unknown notification type, a repeated one, an unknown theme mode, an unknown photo download format and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.",
+		Tags:            []string{"settings"},
+		Request:         usersettingsutil.Settings{},
+		RequestRequired: true,
+		RequestDesc:     "The settings",
+		Response:        usersettingsutil.Settings{},
+		Errors:          []int{400, 401, 500},
+	},
+	"GET /settings/photo-map": {
+		Summary:     "Get your photo map",
+		Description: "Returns the photo map the caller gets (#4277): their own choices from PUT /settings/me (photoMapEnabled, photoMapTiles, photoMapCustomTileUrl) with the Quark's defaults applied. enabled is the account's own on/off, or the admin default when it never chose. tiles is quark (the Quark's own tile pack), openStreetMap or custom; it is quark when the account never chose, when it chose openStreetMap and an admin has not allowed OpenStreetMap, and when it chose custom with no customTileUrl. defaults is what an admin set: enabled, the on/off an account that never chose follows, and openStreetMapAllowed, whether OpenStreetMap may be offered at all.",
+		Tags:        []string{"settings"},
+		Response:    usersettingsutil.ResolvePhotoMapResult{},
+		Errors:      []int{401, 500},
+	},
+	"PUT /settings/photo-map": {
+		Summary:         "Set the photo map's defaults",
+		Description:     "Sets the photo map's defaults for the whole Quark (#4277). enabled is whether an account that never chose shows its photos on a map; an account's own choice wins. openStreetMapAllowed is whether OpenStreetMap's public tile servers may be offered at all; off, an account that chose them gets the Quark's own tiles. Both are on until an admin sets them, and both are required. Admin-only.",
+		Tags:            []string{"settings"},
+		Request:         photoMapDefaultsSetting{},
+		RequestRequired: true,
+		RequestDesc:     "The photo map defaults",
+		Response:        settingsutil.PhotoMapDefaults{},
+		Errors:          []int{400, 401, 403, 500},
+	},
+	"GET /settings/public": {
+		Summary:     "Get the Quark's public settings",
+		Description: "Returns the Quark's settings that are safe to show before sign-in. Needs no session, so the sign-in page can read them. themeColor is the theme color an admin chose for the Quark, a preset name or a lowercase #rrggbb color, or the empty string when no admin has chosen.",
+		Tags:        []string{"settings"},
+		Response:    PublicSettingsResponse{},
+		Errors:      []int{500},
+	},
+	"DELETE /settings/remote-access": {
+		Summary:     "Disable remote access",
+		Description: "Logs the Tailscale tsnet node out and stops it. Its state, with the machine key, is kept, so re-enabling rejoins as the same node with the same IP. Admin only.",
+		Tags:        []string{"settings"},
+		Response:    RemoteAccessResponse{},
+		Errors:      []int{403, 500},
+	},
+	"GET /settings/remote-access": {
+		Summary:     "Get remote access status",
+		Description: "Returns whether remote access is on, which requires that setup enrolled this Quark, whether setup is still required, whether the Tailscale node has actually joined the tailnet, its remote URL once it has, the last start failure, and, once the Quark has enrolled, its household and node name for support. The household token is never returned",
+		Tags:        []string{"settings"},
+		Response:    RemoteAccessResponse{},
+	},
+	"POST /settings/remote-access": {
+		Summary:     "Enable remote access via Tailscale",
+		Description: "Starts a Tailscale tsnet node and proxies traffic to the local server. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.",
+		Tags:        []string{"settings"},
+		Request:     RemoteAccessRequest{},
+		RequestDesc: "Optional pre-auth key override",
+		Response:    RemoteAccessResponse{},
+		Errors:      []int{400, 403, 500},
+	},
+	"POST /settings/remote-access/devices": {
+		Summary:     "Pair a device for remote access",
+		Description: "Mints a single-use pre-auth key that adds the caller's device, such as a phone, to this Quark's Headscale household, and returns what the device needs to join the tailnet and reach the Quark. Any signed-in user may call it, a few times an hour. 409 when the Quark is on the user's own tailnet, when remote access is off, or when the Quark has no household to add to; 503 while remote access is still connecting.",
+		Tags:        []string{"settings"},
+		Response:    PairDeviceResponse{},
+		Errors:      []int{401, 409, 429, 500, 503},
+	},
+	"GET /settings/remote-access/paths": {
+		Summary:     "Get remote access paths",
+		Description: "Admin-only debugging aid (#3883): for each device on remote access, whether its traffic to the Quark goes direct or through a relay, the relay region, the last handshake and byte counts, plus the Quark's network check (UDP, NAT mapping behavior, router port mapping, preferred relay and its latency). The check is the last one the Quark ran unless refresh is true, which runs a new one and waits up to 10 seconds for it. Holds no keys, names or addresses.",
+		Tags:        []string{"settings"},
+		Params: []serverutil.ParamSpec{
+			{Name: "refresh", In: "query", Type: "boolean", Description: "Run a new network check before answering"},
+		},
+		Response: remoteutil.PathReportResult{},
+		Errors:   []int{500},
+	},
+	"PUT /settings/theme-color": {
+		Summary:         "Set the Quark's theme color",
+		Description:     "Sets the theme color for everyone on the Quark who has not chosen their own, and publishes public_settings_changed. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string clears it. Only the shape is checked: the Quark keeps no list of preset names. Admin-only.",
+		Tags:            []string{"settings"},
+		Request:         themeColorSetting{},
+		RequestRequired: true,
+		RequestDesc:     "The theme color",
+		Response:        PublicSettingsResponse{},
+		Errors:          []int{400, 401, 403, 500},
+	},
+}

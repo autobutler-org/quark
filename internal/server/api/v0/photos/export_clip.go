@@ -12,20 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// exportClip godoc
-// @Summary Export a paired photo's clip
-// @Description Copies the short companion clip stored beside a photo into a folder on the same device, under the clip's own name, numbered when that name is taken. A motion photo, whose video is embedded in its own file, has that video written out under the photo's name with an .mp4 extension. The photo and its clip are left as they are. Needs read access on the photo and its clip and write access on the folder; the caller owns the copy. The caller's own private photo answers 404 while their private collection is locked, and the copy carries the photo's archive and private marks.
-// @Tags photos
-// @Accept json
-// @Produce json
-// @Param body body exportClipRequest true "Export request"
-// @Success 200 {object} exportClipResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /photos/export-clip [post]
 func (r *router) exportClip(c *gin.Context) *serverutil.Response {
 	var req exportClipRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

@@ -10,12 +10,12 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/jobs", r.listJobs),
 		serverutil.ApiRoute("GET", "/jobs/:id", r.getJob),
 		serverutil.ApiRoute("DELETE", "/jobs/:id", r.cancelJob),
 		serverutil.ApiRoute("POST", "/jobs/:id/retry", r.retryJob),
-	}
+	}, routeOps)
 }
 
 // retryJobResponse is returned when a retry is queued. JobID is the retried

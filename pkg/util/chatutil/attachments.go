@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
@@ -31,19 +33,19 @@ const unboundAttachmentMaxAge = 24 * time.Hour
 var (
 	// ErrInvalidAttachment reports an id that is not 64 lowercase hex
 	// characters. Such an id is refused before it is used as a path.
-	ErrInvalidAttachment = errors.New("an attachment id is 64 lowercase hex characters")
+	ErrInvalidAttachment error = serverutil.NewHttpError(http.StatusBadRequest, "an attachment id is 64 lowercase hex characters")
 	// ErrCannotAttach reports a reader without attach_files.
-	ErrCannotAttach = errors.New("you can't attach files in this channel")
+	ErrCannotAttach error = serverutil.NewHttpError(http.StatusForbidden, "you can't attach files in this channel")
 	// ErrAttachmentTooLarge reports ciphertext over MaxAttachmentBytes.
-	ErrAttachmentTooLarge = errors.New("an attachment can be at most 4 GiB")
+	ErrAttachmentTooLarge error = serverutil.NewHttpError(http.StatusRequestEntityTooLarge, "an attachment can be at most 4 GiB")
 	// ErrAttachmentExists reports an id that already names an attachment.
-	ErrAttachmentExists = errors.New("an attachment with that id already exists")
+	ErrAttachmentExists error = serverutil.NewHttpError(http.StatusConflict, "an attachment with that id already exists")
 	// ErrAttachmentNotFound reports an attachment the caller cannot read,
 	// including one that does not exist.
-	ErrAttachmentNotFound = errors.New("no attachment has that id")
+	ErrAttachmentNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no attachment has that id")
 	// ErrTooManyAttachments reports a post naming more than
 	// MaxAttachmentsPerMessage files.
-	ErrTooManyAttachments = errors.New("a message can name at most 10 attachments")
+	ErrTooManyAttachments error = serverutil.NewHttpError(http.StatusBadRequest, "a message can name at most 10 attachments")
 )
 
 // PutAttachmentParams stores one attachment's ciphertext.

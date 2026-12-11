@@ -9,14 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// logoutUser godoc
-// @Summary Logout
-// @Description Invalidates the session the request carries, as a bearer token, the session cookie, or both, and clears the cookie
-// @Tags auth
-// @Produce json
-// @Success 200 {object} object
-// @Security BearerAuth
-// @Router /auth/logout [post]
 func (r *router) logoutUser(c *gin.Context) *serverutil.Response {
 	if r.deps.Database == nil {
 		return serverutil.Ok()

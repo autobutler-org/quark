@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"path"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -66,12 +68,12 @@ const (
 
 var (
 	// ErrInvalidRules reports rules Validate refuses.
-	ErrInvalidRules = errors.New("invalid collection rules")
+	ErrInvalidRules error = serverutil.NewHttpError(http.StatusBadRequest, "invalid collection rules")
 	// ErrNotCollection reports an album that is not a rule-based collection,
 	// or not the caller's.
-	ErrNotCollection = errors.New("album is not a collection")
+	ErrNotCollection error = serverutil.NewHttpError(http.StatusNotFound, "album is not a collection")
 	// ErrUnknownPreset reports a preset name Quark does not have.
-	ErrUnknownPreset = errors.New("unknown collection preset")
+	ErrUnknownPreset error = serverutil.NewHttpError(http.StatusBadRequest, "unknown collection preset")
 )
 
 // Rules choose a collection's photos. Every rule is optional, but a

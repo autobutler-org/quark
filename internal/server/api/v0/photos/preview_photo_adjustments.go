@@ -14,22 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// previewPhotoAdjustments godoc
-// @Summary Draw a small copy of a photo with light, color, levels and curves adjustments
-// @Description The editor's preview: the photo, upright, no larger than maxSide on its long side, with the adjustments, levels and curves included, applied by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the photo as it is. Needs read access on the photo.
-// @Tags photos
-// @Accept json
-// @Produce image/jpeg
-// @Param body body previewPhotoAdjustmentsRequest true "The photo, the preview's size, and the adjustments"
-// @Success 200 {file} binary "The preview"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 413 {object} serverutil.Response "The photo is too large to edit"
-// @Failure 415 {object} serverutil.Response "The Quark cannot edit photos in this format"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Failure 503 {object} serverutil.Response "Server busy, retry"
-// @Security BearerAuth
-// @Router /photos/edit/adjust/preview [post]
 func (r *router) previewPhotoAdjustments(c *gin.Context) *serverutil.Response {
 	var req previewPhotoAdjustmentsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -50,14 +34,14 @@ func (r *router) previewPhotoAdjustments(c *gin.Context) *serverutil.Response {
 	}
 	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, req.Serial)
 	if err != nil {
-		return photoEditError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	f, err := fsys.Open(c.Request.Context(), req.RelPath)
 	if errors.Is(err, vfs.ErrIsDirectory) {
 		err = photoeditutil.ErrNotFound
 	}
 	if err != nil {
-		return photoEditError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	defer func() { _ = f.Close() }()
 
@@ -74,7 +58,7 @@ func (r *router) previewPhotoAdjustments(c *gin.Context) *serverutil.Response {
 	})
 	release()
 	if err != nil {
-		return photoEditError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	c.Header("Cache-Control", "no-store")
 	c.Data(http.StatusOK, "image/jpeg", out.Bytes())
