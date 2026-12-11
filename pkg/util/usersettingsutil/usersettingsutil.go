@@ -10,7 +10,9 @@ package usersettingsutil
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 )
 
@@ -49,9 +52,10 @@ func (t NotificationType) Valid() bool {
 }
 
 // MaxRequestBytes caps a settings request body. The settings are a handful of
-// short strings, a list of notification types that cannot repeat, and up to
+// short strings, a list of notification types that cannot repeat, up to
 // photoutil.MaxFolderRules photo folders of up to
-// photoutil.MaxFolderRulePathBytes each.
+// photoutil.MaxFolderRulePathBytes each, and up to MaxLookBackDismissed
+// look-back keys of a few bytes each.
 const MaxRequestBytes int64 = 128 << 10
 
 // ErrInvalid reports settings that are not well-formed: a body that is not
@@ -109,6 +113,33 @@ type Settings struct {
 	// own tile server, used when PhotoMapTiles is PhotoMapTilesCustom. Nil
 	// means this account never gave one.
 	PhotoMapCustomTileURL *string `json:"photoMapCustomTileUrl,omitempty"`
+	// LookBackEnabled is whether Photos shows this account's look-back: its
+	// photos taken on this day and this week in earlier years (#3497). Nil
+	// means this account never chose, which is on: see ShowsLookBack.
+	LookBackEnabled *bool `json:"lookBackEnabled,omitempty"`
+	// LookBackDismissed is the photos this account dismissed from its
+	// look-back, each as LookBackKey writes it, oldest first and at most
+	// MaxLookBackDismissed of them.
+	LookBackDismissed []string `json:"lookBackDismissed,omitempty"`
+}
+
+// MaxLookBackDismissed caps LookBackDismissed, so the settings stay well
+// inside MaxRequestBytes: past it the oldest dismissal makes way.
+const MaxLookBackDismissed = 500
+
+// ShowsLookBack is LookBackEnabled with its default applied: on unless the
+// account turned it off.
+func (s Settings) ShowsLookBack() bool {
+	return s.LookBackEnabled == nil || *s.LookBackEnabled
+}
+
+// LookBackKey is how LookBackDismissed names one photo: a short hash of its
+// device serial and canonical path, so five hundred of them cost a few
+// kilobytes whatever the paths, and the settings never spell out a path. A
+// photo moved or renamed is a new photo to the look-back.
+func LookBackKey(serial, relPath string) string {
+	sum := sha256.Sum256([]byte(serial + "\x00" + accessutil.Canonical(relPath)))
+	return hex.EncodeToString(sum[:lookBackKeyBytes])
 }
 
 // The values PhotoMapTiles accepts.
@@ -154,7 +185,9 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // twice, a theme mode not in ThemeModes, a photo download format not in
 // PhotoDownloadFormats, a photo map tile source not in PhotoMapTileSources, a
 // custom tile URL that is not an http or https {z}/{x}/{y} template of at
-// most MaxPhotoMapCustomTileURLBytes, a refresh interval outside 0 through
+// most MaxPhotoMapCustomTileURLBytes, more than MaxLookBackDismissed
+// look-back dismissals or one LookBackKey could not have written, a refresh
+// interval outside 0 through
 // MaxRefreshIntervalSeconds, or photo folders
 // photoutil.FolderFilter.Validate refuses.
 func (s Settings) Validate() error {
@@ -175,6 +208,14 @@ func (s Settings) Validate() error {
 	}
 	if s.PhotoDownloadFormat != nil && !slices.Contains(PhotoDownloadFormats, *s.PhotoDownloadFormat) {
 		return fmt.Errorf("%w: unknown photo download format %q", ErrInvalid, *s.PhotoDownloadFormat)
+	}
+	if len(s.LookBackDismissed) > MaxLookBackDismissed {
+		return fmt.Errorf("%w: more than %d look-back dismissals", ErrInvalid, MaxLookBackDismissed)
+	}
+	for _, key := range s.LookBackDismissed {
+		if !validLookBackKey(key) {
+			return fmt.Errorf("%w: look-back dismissal %q is not a photo key", ErrInvalid, key)
+		}
 	}
 	if n := s.RefreshIntervalSeconds; n != nil && (*n < 0 || *n > MaxRefreshIntervalSeconds) {
 		return fmt.Errorf("%w: refresh interval %d is outside 0 through %d seconds", ErrInvalid, *n, MaxRefreshIntervalSeconds)
