@@ -2160,6 +2160,7 @@ final List<GalleryEntry> registry = [
           onSaveToPhone: () => log('PhotoSelectionBar.onSaveToPhone'),
           onExport: () => log('PhotoSelectionBar.onExport'),
           onTag: () => log('PhotoSelectionBar.onTag'),
+          onLocation: () => log('PhotoSelectionBar.onLocation'),
           onSlideshow: () => log('PhotoSelectionBar.onSlideshow'),
           onCopy: () => log('PhotoSelectionBar.onCopy'),
           onCollage: () => log('PhotoSelectionBar.onCollage'),
@@ -5501,6 +5502,21 @@ final List<GalleryEntry> registry = [
       ),
     ),
   ),
+  GalleryEntry(
+    name: 'PhotoLocationDialog',
+    group: 'Photos',
+    build: (context, log) => PhotoLocationDialog(
+      title: 'Location',
+      latitude: 48.8584,
+      longitude: 2.2945,
+      onSet: (p) =>
+          log('PhotoLocationDialog.onSet(${p.latitude}, ${p.longitude})'),
+      onRemove: () => log('PhotoLocationDialog.onRemove'),
+      onRevert: () => log('PhotoLocationDialog.onRevert'),
+      onCancel: () => log('PhotoLocationDialog.onCancel'),
+    ),
+  ),
+
   GalleryEntry(
     name: 'QuarkNameDialog',
     group: 'Core',

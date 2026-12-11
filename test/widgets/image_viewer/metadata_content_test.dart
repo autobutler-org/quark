@@ -33,6 +33,8 @@ void main() {
     PhotoExif? exif, {
     int? fileSize,
     Size size = wideViewport,
+    bool locationOverridden = false,
+    VoidCallback? onEditLocation,
   }) async {
     setViewport(tester, size);
     await tester.pumpWidget(
@@ -55,9 +57,11 @@ void main() {
                         height: 10,
                         exif: exif,
                         albums: const [],
+                        locationOverridden: locationOverridden,
                       ),
                 loading: false,
                 onAlbumTap: (_) {},
+                onEditLocation: onEditLocation,
               ),
             ),
           ),
@@ -138,5 +142,59 @@ void main() {
     await pumpContent(tester, null);
     expect(find.text('a.jpg'), findsOneWidget);
     expect(find.textContaining('KB'), findsNothing);
+  });
+
+  group('a location changed on the Quark (#4175)', () {
+    final editLocation = find.byKey(const ValueKey('photo_info_edit_location'));
+
+    testWidgets('one set by hand says so and can be edited', (tester) async {
+      var edits = 0;
+      await pumpContent(
+        tester,
+        const PhotoExif(latitude: 48.8566, longitude: 2.3522),
+        locationOverridden: true,
+        onEditLocation: () => edits++,
+      );
+      expect(find.text('Set by hand'), findsOneWidget);
+      expect(find.text('Edit location'), findsOneWidget);
+
+      await tester.tap(editLocation);
+      expect(edits, 1);
+    });
+
+    testWidgets('a removed one reads as removed, with no maps link', (
+      tester,
+    ) async {
+      await pumpContent(tester, const PhotoExif(), locationOverridden: true);
+      expect(find.text('Location removed'), findsOneWidget);
+      expect(openInMaps, findsNothing);
+      expect(editLocation, findsNothing, reason: 'a reader cannot edit');
+    });
+
+    for (final (label, size) in [
+      ('narrow', narrowViewport),
+      ('wide', wideViewport),
+    ]) {
+      testWidgets('a photo with none can have one added ($label)', (
+        tester,
+      ) async {
+        await pumpContent(
+          tester,
+          const PhotoExif(),
+          size: size,
+          onEditLocation: () {},
+        );
+        expect(find.text('No location'), findsOneWidget);
+        expect(find.text('Add location'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a reader sees no section for a photo with none', (
+      tester,
+    ) async {
+      await pumpContent(tester, const PhotoExif());
+      expect(find.text('Location'), findsNothing);
+    });
   });
 }

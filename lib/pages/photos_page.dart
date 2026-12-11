@@ -48,6 +48,7 @@ import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/photos/add_to_album_sheet.dart';
 import 'package:quark/widgets/photos/album_actions_menu.dart';
 import 'package:quark/widgets/photos/export/export_photos_dialog.dart';
+import 'package:quark/widgets/photos/show_photo_location_dialog.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/photos/library_photo_menu.dart';
@@ -521,6 +522,23 @@ class PhotosPageState extends State<PhotosPage>
       photos: _controller.selectedQuarkPhotos,
     );
     if (changed && mounted) await _refreshForTagChange();
+  }
+
+  /// Opens the location editor on the selection's still photos (#4175). The
+  /// Quark checks each one can be written to; a refusal shows in the dialog.
+  /// Nothing the grid shows changes, so a change only ends the selection.
+  Future<void> _locateSelection() async {
+    final photos = _controller.selectedQuarkStills;
+    if (photos.isEmpty) return;
+    final changed = await showPhotoLocationDialog(context, photos: photos);
+    if (!changed || !mounted) return;
+    _controller.exitSelectionMode();
+    showMessage(
+      context,
+      photos.length == 1
+          ? 'Location updated'
+          : 'Location updated for ${photos.length} photos',
+    );
   }
 
   void _toggleSearch() {
@@ -1883,6 +1901,11 @@ class PhotosPageState extends State<PhotosPage>
                           : _saveSelectionToPhone,
                       onExport: _demo ? null : _exportSelection,
                       onTag: _tagSelection,
+                      // Only a still photo has a location to change, and
+                      // Demo mode's samples are not on the Quark.
+                      onLocation: _demo || c.selectedPhotoCount == 0
+                          ? null
+                          : _locateSelection,
                       // The share sheet takes one path.
                       onShare: _demo || selectedIds.length != 1
                           ? null

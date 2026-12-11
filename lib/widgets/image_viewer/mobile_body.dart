@@ -35,6 +35,10 @@ class MobileBody extends StatelessWidget {
   /// with no Quark path, which cannot carry any.
   final Widget? tags;
 
+  /// Opens the location editor (#4175); null for an account that cannot
+  /// change the photo's location.
+  final VoidCallback? onEditLocation;
+
   const MobileBody({
     super.key,
     required this.photoArea,
@@ -46,6 +50,7 @@ class MobileBody extends StatelessWidget {
     required this.loading,
     required this.onAlbumTap,
     this.tags,
+    this.onEditLocation,
   });
 
   @override
@@ -69,6 +74,7 @@ class MobileBody extends StatelessWidget {
               loading: loading,
               onAlbumTap: onAlbumTap,
               tags: tags,
+              onEditLocation: onEditLocation,
               onHandleDrag: _dragBy,
               onHandleDragEnd: _settle,
             ),

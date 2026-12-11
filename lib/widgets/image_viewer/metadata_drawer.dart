@@ -24,6 +24,10 @@ class MetadataDrawer extends StatelessWidget {
   /// with no Quark path, which cannot carry any.
   final Widget? tags;
 
+  /// Opens the location editor (#4175); null for an account that cannot
+  /// change the photo's location.
+  final VoidCallback? onEditLocation;
+
   /// Called as the handle is dragged, with how far it moved down, in logical
   /// pixels; negative is up.
   final ValueChanged<double> onHandleDrag;
@@ -41,6 +45,7 @@ class MetadataDrawer extends StatelessWidget {
     required this.loading,
     required this.onAlbumTap,
     this.tags,
+    this.onEditLocation,
     required this.onHandleDrag,
     required this.onHandleDragEnd,
   });
@@ -93,6 +98,7 @@ class MetadataDrawer extends StatelessWidget {
                   loading: loading,
                   onAlbumTap: onAlbumTap,
                   tags: tags,
+                  onEditLocation: onEditLocation,
                 ),
               ),
             ),
