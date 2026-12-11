@@ -13,10 +13,10 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/searchutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -122,7 +122,7 @@ func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		status, err := photoutil.IndexStatus(photoutil.IndexStatusParams{Control: deps.PhotoIndex})
+		status, err := photos.IndexStatus(photos.IndexStatusParams{Control: deps.PhotoIndex})
 		if err != nil {
 			t.Fatal(err)
 		}

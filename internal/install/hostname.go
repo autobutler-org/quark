@@ -2,7 +2,7 @@ package install
 
 const (
 	// hostnameHelperCheck is the first half of the root helper behind
-	// hostnameutil.HelperPath: it reads the new name and refuses anything but
+	// hostnameutil.HostnameHelperPath: it reads the new name and refuses anything but
 	// one RFC 1123 label before anything privileged runs. The sudoers entry
 	// allows no arguments, so the name comes in on stdin, and the helper checks
 	// it itself rather than trusting the service to have. It is its own

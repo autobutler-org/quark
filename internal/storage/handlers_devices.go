@@ -1,0 +1,208 @@
+package storage
+
+import (
+	"errors"
+	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/deviceutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/gin-gonic/gin"
+	"time"
+)
+
+func (r *router) listDeviceStatuses(c *gin.Context) *serverutil.Response {
+	result, err := deviceutil.ListStatuses(deviceutil.ListStatusesParams{
+		Ctx:      c.Request.Context(),
+		Storage:  r.deps.Storage,
+		Database: r.deps.Database,
+		Registry: r.deps.VFSRegistry,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+
+	return serverutil.Ok().WithData(gin.H{
+		"devices": result.Statuses,
+		"count":   len(result.Statuses),
+	})
+}
+
+func (r *adminRouter) enableUsbStorageDevice(c *gin.Context) *serverutil.Response {
+	serial := c.Param("serial")
+	if serial == "" {
+		return serverutil.BadRequest(errors.New("`serial` path parameter is required"))
+	}
+
+	result, err := deviceutil.Enable(deviceutil.EnableParams{
+		Storage: r.deps.Storage,
+		Serial:  serial,
+	})
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+
+	return serverutil.Ok().WithData(gin.H{
+		"message":    "USB storage device mounted successfully",
+		"mount_path": result.MountPath,
+		"data_dir":   result.FilesDir,
+	})
+}
+
+func (r *adminRouter) disableUsbStorageDevice(c *gin.Context) *serverutil.Response {
+	serial := c.Param("serial")
+	if serial == "" {
+		return serverutil.BadRequest(errors.New("`serial` path parameter is required"))
+	}
+
+	if _, err := deviceutil.Disable(deviceutil.DisableParams{
+		Storage: r.deps.Storage,
+		Serial:  serial,
+	}); err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+
+	return serverutil.Ok().WithData(gin.H{
+		"message": "USB storage device unmounted successfully",
+	})
+}
+
+func (r *adminRouter) renameDevice(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+
+	serial := c.Query("serial")
+
+	var req struct {
+		Name string `json:"name" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(err)
+	}
+
+	result, err := deviceutil.Rename(deviceutil.RenameParams{
+		Ctx:     c.Request.Context(),
+		Queries: r.deps.Database.Queries,
+		Serial:  serial,
+		Name:    req.Name,
+	})
+	switch {
+	case errors.Is(err, deviceutil.ErrInvalidDeviceName):
+		// The endpoint has never said which rule the name broke; keep it that way.
+		return serverutil.BadRequest(nil)
+	case err != nil:
+		return serverutil.InternalServerError(err)
+	}
+
+	return serverutil.Ok().WithData(gin.H{"serial": serial, "name": result.Name})
+}
+
+func (r *adminRouter) setDeviceRole(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+
+	var req struct {
+		Serial            string `json:"serial"`
+		Role              string `json:"role" binding:"required"`
+		Username          string `json:"username" binding:"required"`
+		Password          string `json:"password" binding:"required"`
+		AcknowledgeHealth bool   `json:"acknowledgeHealth"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(err)
+	}
+
+	sessionUser, sessionKnown := ctxutil.Get[string](c, "username")
+
+	result, err := deviceutil.SetRole(deviceutil.SetRoleParams{
+		Ctx:               c.Request.Context(),
+		Queries:           r.deps.Database.Queries,
+		Storage:           r.deps.Storage,
+		Serial:            req.Serial,
+		Role:              req.Role,
+		Username:          req.Username,
+		Password:          req.Password,
+		SessionUsername:   sessionUser,
+		SessionKnown:      sessionKnown,
+		AcknowledgeHealth: req.AcknowledgeHealth,
+	})
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+
+	return serverutil.Ok().WithData(gin.H{
+		"serial": result.Serial,
+		"role":   result.Role,
+	})
+}
+
+// ProtectionStatus is the body of GET /storage/protection.
+type ProtectionStatus struct {
+	// Level is the weakest data drive's: unprotected, basic, or protected.
+	Level string `json:"level" enum:"unprotected,basic,protected"`
+	// Sentence is one plain sentence describing the whole Quark from its weakest data drive.
+	Sentence string `json:"sentence"`
+	// NextStep is assign-backup-role, start-backup, or keep-one-elsewhere.
+	NextStep string `json:"nextStep" enum:"assign-backup-role,start-backup,keep-one-elsewhere"`
+	// DataDrives lists every connected drive that is not a backup drive, built-in storage first.
+	DataDrives []ProtectionDataDrive `json:"dataDrives"`
+	// BackupDrives lists every snapshot-backup drive, connected or not.
+	BackupDrives []ProtectionBackupDrive `json:"backupDrives"`
+}
+
+// ProtectionDataDrive is one drive holding files, and the copies of it.
+type ProtectionDataDrive struct {
+	// Serial is empty for built-in storage.
+	Serial string `json:"serial"`
+	Name   string `json:"name"`
+	// Level is unprotected (no counting copy), basic (one), or protected (two or more).
+	Level string `json:"level" enum:"unprotected,basic,protected"`
+	// Copies is one per backup drive with a copy of this drive, newest first.
+	Copies []ProtectionCopy `json:"copies"`
+}
+
+// ProtectionCopy is one backup drive's copy of a data drive.
+type ProtectionCopy struct {
+	BackupSerial string    `json:"backupSerial"`
+	BackupName   string    `json:"backupName"`
+	CopiedAt     time.Time `json:"copiedAt"`
+	// Counts is whether this copy protects the drive.
+	Counts bool `json:"counts"`
+	// Reason is why Counts is false, in one plain sentence. Empty when Counts is true.
+	Reason string `json:"reason"`
+}
+
+// ProtectionBackupDrive is one snapshot-backup drive and what it holds.
+type ProtectionBackupDrive struct {
+	Serial string `json:"serial"`
+	Name   string `json:"name"`
+	// State is retired, receiving, away, no-copies, current, or behind; the first that applies.
+	State string `json:"state" enum:"no-copies,receiving,current,behind,away,retired"`
+	// Holds is one per current data drive this drive has a copy of, newest first.
+	Holds []ProtectionHeldCopy `json:"holds"`
+	// NewestCopy is the newest of Holds. Null when Holds is empty.
+	NewestCopy *time.Time `json:"newestCopy"`
+}
+
+// ProtectionHeldCopy is one data drive a backup drive holds a copy of.
+type ProtectionHeldCopy struct {
+	Serial   string    `json:"serial"`
+	Name     string    `json:"name"`
+	CopiedAt time.Time `json:"copiedAt"`
+}
+
+func (r *router) getProtectionStatus(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	if r.deps.Storage == nil {
+		return serverutil.InternalServerError(nil)
+	}
+
+	result, err := r.protectionStatus(c.Request.Context())
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(protectionResponse(result))
+}

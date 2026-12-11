@@ -5,8 +5,23 @@ import (
 	"fmt"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
 )
+
+// StripOptions says which metadata a copy of a photo leaving the Quark loses
+// (#4177). The stored file is never changed: stripping only overlays what a
+// reader of the copy sees.
+type StripOptions struct {
+	// Location removes the GPS tags: EXIF's GPS IFD and the GPS fields of XMP.
+	Location bool
+	// Camera removes the camera details: make, model, lens, serial numbers,
+	// the owner's name and the maker note.
+	Camera bool
+}
+
+// Any reports whether the options remove anything.
+func (o StripOptions) Any() bool {
+	return o.Location || o.Camera
+}
 
 // ResolveDownloadStripParams is what decides what a download strips.
 type ResolveDownloadStripParams struct {
@@ -30,7 +45,7 @@ type ResolveDownloadStripParams struct {
 
 // ResolveDownloadStripResult is what the download strips.
 type ResolveDownloadStripResult struct {
-	Options photoutil.StripOptions
+	Options StripOptions
 }
 
 // ResolveDownloadStrip decides what a download strips. A choice the request
@@ -47,7 +62,7 @@ func ResolveDownloadStrip(params ResolveDownloadStripParams) (ResolveDownloadStr
 	if err != nil {
 		return ResolveDownloadStripResult{}, err
 	}
-	opts := photoutil.StripOptions{}
+	opts := StripOptions{}
 	if (location == nil || camera == nil) && params.Leaving {
 		// No database is no stored choice: the defaults.
 		var settings Settings

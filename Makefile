@@ -1475,10 +1475,10 @@ test/multiinstance: build/backend ## Run instances sharing one PostgreSQL and on
 .PHONY: test/unit
 test/unit: test/unit/backend test/unit/frontend ## Run unit tests
 
-# The backend unit packages: everything but the API handler packages, which
-# test/integration/backend runs, and the chaos suites. Recursive, so `go list` runs
-# only for a target that reads it; pass BACKEND_UNIT_PACKAGES=<pkgs> to run fewer.
-BACKEND_UNIT_PACKAGES = $(shell $(GO) list ./... | grep -v '/internal/server/api/v0/' | grep -v '/test/chaos')
+# The backend unit packages: everything except the chaos suites. Recursive, so
+# `go list` runs only for a target that reads it; pass BACKEND_UNIT_PACKAGES=<pkgs>
+# to run fewer.
+BACKEND_UNIT_PACKAGES = $(shell $(GO) list ./... | grep -v '/test/chaos')
 
 # The phone tailnet library is its own Go module (#3637). `go` at the repo
 # root does not enter a nested module, so the targets below name it.
@@ -1631,11 +1631,11 @@ test/integration: test/integration/backend ## Run integration tests
 
 .PHONY: test/integration/backend
 test/integration/backend: check/db internal/server/public/stub.txt ## Run backend integration tests (requires real filesystem, spins up gin engine)
-	$(GO) test -v ./internal/server/api/v0/...
+	$(GO) test -v ./internal/server/...
 
 # Packages test/mutation/backend mutates: pure business logic with fast tests (#2855).
 # Run one with MUTATION_PACKAGES=./pkg/util/authutil (a trailing /... is accepted).
-MUTATION_PACKAGES ?= ./pkg/util/authutil ./pkg/util/accessutil ./pkg/util/grouputil \
+MUTATION_PACKAGES ?= ./pkg/util/authutil ./pkg/util/accessutil ./internal/admin \
 	./pkg/util/ratelimitutil
 
 # gremlins copies the whole module into a work directory per worker, so a run can
@@ -1784,7 +1784,7 @@ check/lint/flutter: generate/frontend/icons generate/frontend/sbom ## Lint Flutt
 	flutter analyze
 
 .PHONY: check/lint/go
-check/lint/go: internal/server/public/stub.txt check/structure/go test/db-backend ## Check Go code
+check/lint/go: internal/server/public/stub.txt test/db-backend ## Check Go code
 	if ! command -v golangci-lint >/dev/null 2>&1; then
 		echo "golangci-lint is not installed. Run 'make setup/gotools' first."
 		exit 1
@@ -1795,16 +1795,6 @@ check/lint/go: internal/server/public/stub.txt check/structure/go test/db-backen
 	# loading runs swig, which fails before .golangci.yml's path exclusions apply.
 	golangci-lint run $$(go list -f '{{.Dir}}' ./... | grep -v '^$(CURDIR)/build/')
 	( cd $(TAILNET_FLUTTER_MOD) && golangci-lint run $$(go list -f '{{.Dir}}' ./...) )
-
-.PHONY: check/structure/go
-check/structure/go: test/structure/go ## Check Go package layout and file-access conventions (AGENTS.md)
-	./scripts/check-go-structure.bash
-
-# Runs before the check itself, so a rule that silently stopped matching fails the
-# build rather than passing the tree forever.
-.PHONY: test/structure/go
-test/structure/go: ## Prove check-go-structure.bash fails on a planted violation of each file-access rule
-	./scripts/check-go-structure-test.bash
 
 .PHONY: test/db-backend
 test/db-backend: ## Prove the DB_BACKEND switch rejects a bad value and reaches the server recipes
@@ -1822,14 +1812,14 @@ test/db-backend: ## Prove the DB_BACKEND switch rejects a bad value and reaches 
 #   pkg/util/sqlutil    a unique violation recognized from each engine's driver
 #   pkg/util/searchutil, pkg/backup
 #                       what is SQLite-only refused by name, and the rest working
-#   pkg/util/authutil, pkg/util/chatutil
+#   pkg/util/authutil, internal/chat
 #                       the last-admin and last-channel-owner guards under two requests at once
 # It names the backend itself, so it needs no DB_BACKEND; the same tests also run under
 # `make test/unit/backend DB_BACKEND=postgres`. With no database reachable the tests fail and
 # say to run `make serve/postgres`. -count=1 because the database is not an input go's test
 # cache can see.
 POSTGRES_TEST_PACKAGES := ./internal/db/... ./internal/server ./pkg/util/sqlutil ./pkg/util/searchutil ./pkg/backup \
-	./pkg/util/authutil ./pkg/util/chatutil ./pkg/util/musicutil ./pkg/util/vaultutil
+	./pkg/util/authutil ./internal/chat ./internal/music ./internal/photos ./internal/vault
 .PHONY: test/db/postgres
 test/db/postgres: internal/server/public/stub.txt ## Check the database layer and a first run of the server on PostgreSQL (start it with make serve/postgres)
 	QUARK_DB_BACKEND=postgres QUARK_DATABASE_URL='$(call POSTGRES_URL,127.0.0.1)' \

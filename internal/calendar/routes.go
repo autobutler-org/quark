@@ -1,0 +1,376 @@
+package calendar
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/gin-gonic/gin"
+	"github.com/go-playground/validator/v10"
+	"reflect"
+	"strconv"
+	"time"
+)
+
+// Deps holds the dependencies required by the /api/v0/calendar router.
+type Deps struct {
+	Database *db.DatabaseSqlc
+	EventBus *eventbus.Bus
+}
+
+// NewRouter returns the router for /api/v0/calendar.
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
+}
+
+var routeOps = map[string]serverutil.OperationSpec{
+	"GET /calendar/events": {
+		Summary:     "List calendar events in a range",
+		Description: "Lists the household calendar's one-off events that overlap [from, to) and every repeating event with an occurrence there, by start. A series whose repeatUntil date ends before the range is left out; one without repeatUntil repeats forever. A repeating event is listed once, as its first occurrence and preset; the client expands the occurrences. The range is widened by a day each way so all-day events are not missed at its edges, and can span at most 400 days.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "from", In: "query", Required: true, Description: "Range start, RFC 3339"},
+			{Name: "to", In: "query", Required: true, Description: "Range end (exclusive), RFC 3339"},
+		},
+		Response: EventListJSON{},
+		Errors:   []int{400, 500},
+	},
+	"POST /calendar/events": {
+		Summary:         "Create a calendar event",
+		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. repeat is none, daily, weekly or monthly, and a repeating event must end before it repeats. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400.",
+		Tags:            []string{"calendar"},
+		Request:         eventRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The event",
+		ResponseStatus:  201,
+		Response:        EventJSON{},
+		Errors:          []int{400, 500},
+	},
+	"DELETE /calendar/events/{id}": {
+		Summary:     "Delete a calendar event",
+		Description: "Deletes an event, every occurrence of a repeating one included, and tells every open client it changed.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{400, 404, 500},
+	},
+	"GET /calendar/events/{id}": {
+		Summary:     "Get a calendar event",
+		Description: "Returns one event of the household calendar. A repeating event is returned as its series.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
+		},
+		Response: EventJSON{},
+		Errors:   []int{400, 404, 500},
+	},
+	"PUT /calendar/events/{id}": {
+		Summary:     "Update a calendar event",
+		Description: "Replaces every field of an event, under the same rules as a create, and tells every open client it changed. For a repeating event the change applies to the whole series. The event keeps its owner.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
+		},
+		Request:         eventRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The event's new fields",
+		Response:        EventJSON{},
+		Errors:          []int{400, 404, 500},
+	},
+	"POST /calendar/events/{id}/move": {
+		Summary:     "Move a calendar event's occurrence",
+		Description: "Moves one occurrence of a repeating event, that occurrence and every one after it, or the whole series. scope is one, following or all. occurrenceStart is the start of the occurrence that was moved, and start and end are where it was dropped, all RFC 3339. one records that start on the series and creates a one-off at the new time, owned by the series' owner. following ends the series the day before that occurrence and creates a new series at the new time, carrying later skipped starts shifted by the same amount; the first occurrence moves the whole series. all moves the series' own start and end as far as that occurrence moved. The series, and the created event when there is one, come back together.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
+		},
+		Request:         moveRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Which occurrence moved, and where",
+		Response:        MoveJSON{},
+		Errors:          []int{400, 404, 500},
+	},
+	"GET /calendar/ical": {
+		Summary:     "Export the calendar as iCalendar",
+		Description: "Streams the household calendar as an RFC 5545 iCalendar file (#1151), one VEVENT per event with a stable UID. A repeating event carries its RRULE and the occurrences it skips as EXDATEs; reminders and colors are left out. The URL is also a subscription feed that Apple Calendar, Google Calendar and Thunderbird can poll, and it accepts ?token= in place of the Authorization header because those apps cannot send one; GET /calendar/ical/url hands out such a link.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "token", In: "query", Description: "Session token, for a calendar app that cannot send an Authorization header"},
+		},
+		ResponseType: "text/calendar",
+		Errors:       []int{500},
+	},
+	"POST /calendar/ical": {
+		Summary:         "Import an iCalendar file",
+		Description:     "Adds the events of an .ics file, sent as the raw body in any content type, to the household calendar, owned by the caller (#1151), and tells every open client the calendar changed. Daily, weekly and monthly rules become the matching repeat, with COUNT or UNTIL as the last date and EXDATEs as skipped occurrences; a modified occurrence becomes a one-off its series skips. Yearly rules, intervals, extra BYDAY or BYMONTHDAY values, cancelled events, events that break a calendar rule, and events whose title, start, end and all-day flag match an existing one are skipped and counted, so importing a file twice adds nothing. Reminders are not imported. The body may be at most 8 MiB.",
+		Tags:            []string{"calendar"},
+		Request:         "",
+		RequestRequired: true,
+		RequestDesc:     "The iCalendar file",
+		RequestType:     "text/calendar",
+		Response:        ImportICalJSON{},
+		Errors:          []int{400, 413, 500},
+	},
+	"GET /calendar/ical/url": {
+		Summary:     "Get the calendar's subscription link",
+		Description: "Returns a link to GET /calendar/ical that a calendar app (Apple Calendar, Google Calendar, Thunderbird) can subscribe to (#1151). The link carries the caller's own session token as ?token=, which the subscribing app presents on every fetch and which stays alive as long as it is used; signing that session out ends the subscription. A request signed in some other way than a session (Basic, a download token) has no token to hand out and is a 404.",
+		Tags:        []string{"calendar"},
+		Response:    ICalURLJSON{},
+		Errors:      []int{404},
+	},
+}
+
+// EventJSON is the JSON representation of a calendar event. For a repeating
+// event, start and end are its first occurrence.
+type EventJSON struct {
+	ID         int64  `json:"id"`
+	CalendarID int64  `json:"calendarId"`
+	Title      string `json:"title"`
+	Notes      string `json:"notes"`
+	Location   string `json:"location"`
+	// Start and End are RFC 3339 in UTC. For an all-day event they are
+	// midnight UTC standing for the calendar date, and End is exclusive.
+	Start    string `json:"start"`
+	End      string `json:"end"`
+	AllDay   bool   `json:"allDay"`
+	TimeZone string `json:"timeZone"`
+	// Repeat is none, daily, weekly or monthly.
+	Repeat string `json:"repeat"`
+	// RepeatUntil is a repeating event's last date, inclusive, as midnight
+	// UTC standing for that calendar date; null repeats forever (#2524).
+	RepeatUntil *string `json:"repeatUntil"`
+	// ExcludedStarts are occurrence starts a series skips, RFC 3339 UTC.
+	// Empty when it skips nothing (#3215).
+	ExcludedStarts []string `json:"excludedStarts,omitempty"`
+	// ReminderMinutes counts back from Start; null is no reminder.
+	ReminderMinutes *int `json:"reminderMinutes"`
+	ColorIndex      int  `json:"colorIndex"`
+	// Owner is the username of the account that created the event, or empty
+	// for an event with no owner (#2544).
+	Owner string `json:"owner"`
+	// Mine is true when the caller created the event.
+	Mine      bool   `json:"mine"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// EventListJSON is the response to a list of events.
+type EventListJSON struct {
+	Events []EventJSON `json:"events"`
+}
+
+// eventRequest is the body of a create or an update.
+type eventRequest struct {
+	Title    string `json:"title"`
+	Notes    string `json:"notes"`
+	Location string `json:"location"`
+	// Start and End are RFC 3339. An all-day event sends midnight UTC.
+	Start    string `json:"start" binding:"required"`
+	End      string `json:"end" binding:"required"`
+	AllDay   bool   `json:"allDay"`
+	TimeZone string `json:"timeZone"`
+	// Repeat is none, daily, weekly or monthly; empty is none.
+	Repeat string `json:"repeat"`
+	// RepeatUntil is the last date a repeating event occurs on, inclusive,
+	// as midnight UTC. Null or absent repeats forever; a one-off event
+	// ignores it.
+	RepeatUntil *string `json:"repeatUntil"`
+	// ExcludedStarts are occurrence starts a series skips, RFC 3339 UTC.
+	// Absent skips nothing. A one-off event ignores them (#3215).
+	ExcludedStarts  []string `json:"excludedStarts,omitempty"`
+	ReminderMinutes *int     `json:"reminderMinutes"`
+	ColorIndex      int      `json:"colorIndex"`
+}
+
+// moveRequest is the body of a move of one occurrence, or of the series.
+type moveRequest struct {
+	// Scope is one, following or all.
+	Scope           string `json:"scope"`
+	OccurrenceStart string `json:"occurrenceStart"`
+	Start           string `json:"start"`
+	End             string `json:"end"`
+}
+
+// MoveJSON is the series after a move, plus the one-off or new series when
+// the move created one.
+type MoveJSON struct {
+	Series  EventJSON  `json:"series"`
+	Created *EventJSON `json:"created,omitempty"`
+}
+
+// ICalURLJSON is the calendar's subscription link (#1151).
+type ICalURLJSON struct {
+	URL string `json:"url"`
+}
+
+// ImportICalJSON counts the events an iCalendar import stored and skipped.
+type ImportICalJSON struct {
+	Imported int `json:"imported"`
+	Skipped  int `json:"skipped"`
+}
+
+type router struct {
+	deps Deps
+}
+
+func (r *router) Routes() []*serverutil.Route {
+	return serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("GET", "/calendar/events", r.listEvents),
+		serverutil.ApiRoute("GET", "/calendar/events/:id", r.getEvent),
+		serverutil.ApiRoute("POST", "/calendar/events", r.createEvent),
+		serverutil.ApiRoute("PUT", "/calendar/events/:id", r.updateEvent),
+		serverutil.ApiRoute("POST", "/calendar/events/:id/move", r.moveEvent),
+		serverutil.ApiRoute("DELETE", "/calendar/events/:id", r.deleteEvent),
+		serverutil.ApiRoute("GET", "/calendar/ical", r.exportICal, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/calendar/ical/url", r.getICalURL, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/calendar/ical", r.importICal),
+	}, routeOps)
+}
+
+// errEventNotFound is what a caller hears about an event that does not exist.
+var errEventNotFound = errors.New("event not found")
+
+// errBadID answers an id that is not a number.
+var errBadID = errors.New("event id must be a number")
+
+// eventID reads the :id path parameter.
+func eventID(c *gin.Context) (int64, bool) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	return id, err == nil
+}
+
+// parseInstant reads an RFC 3339 time from a request, naming the field when it
+// cannot.
+func parseInstant(field, value string) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return time.Time{}, errors.New(field + " must be an RFC 3339 time")
+	}
+	return t, nil
+}
+
+// bindError says why an event body could not be read (#2537): a field of the
+// wrong JSON type is named with the type it needs, a missing start or end is
+// reported as such, and anything else is a malformed body.
+func bindError(err error) error {
+	var typeErr *json.UnmarshalTypeError
+	var missing validator.ValidationErrors
+	switch {
+	case errors.As(err, &typeErr) && typeErr.Field != "":
+		return errors.New(typeErr.Field + " must be " + jsonKind(typeErr.Type))
+	case errors.As(err, &missing):
+		return errors.New("start and end are required")
+	default:
+		return errors.New("the body must be a JSON event")
+	}
+}
+
+// jsonKind names, for a client, the JSON value a Go field of type t takes.
+func jsonKind(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return "a whole number"
+	case reflect.Bool:
+		return "true or false"
+	case reflect.String:
+		return "a string"
+	default:
+		return "a " + t.Kind().String()
+	}
+}
+
+// toInput converts a request body into the service's input.
+func toInput(req eventRequest) (EventInput, error) {
+	start, err := parseInstant("start", req.Start)
+	if err != nil {
+		return EventInput{}, err
+	}
+	end, err := parseInstant("end", req.End)
+	if err != nil {
+		return EventInput{}, err
+	}
+	var until *time.Time
+	if req.RepeatUntil != nil {
+		t, err := parseInstant("repeatUntil", *req.RepeatUntil)
+		if err != nil {
+			return EventInput{}, err
+		}
+		until = &t
+	}
+	excluded := make([]time.Time, 0, len(req.ExcludedStarts))
+	for _, raw := range req.ExcludedStarts {
+		start, err := parseInstant("excludedStarts", raw)
+		if err != nil {
+			return EventInput{}, err
+		}
+		excluded = append(excluded, start)
+	}
+	return EventInput{
+		Title:           req.Title,
+		Notes:           req.Notes,
+		Location:        req.Location,
+		Start:           start,
+		End:             end,
+		AllDay:          req.AllDay,
+		TimeZone:        req.TimeZone,
+		Repeat:          Repeat(req.Repeat),
+		RepeatUntil:     until,
+		ReminderMinutes: req.ReminderMinutes,
+		ColorIndex:      req.ColorIndex,
+		ExcludedStarts:  excluded,
+	}, nil
+}
+
+// toEventJSON converts a stored event for a response to account caller.
+func toEventJSON(e Event, caller int64) EventJSON {
+	var until *string
+	if e.RepeatUntil != nil {
+		s := e.RepeatUntil.UTC().Format(time.RFC3339)
+		until = &s
+	}
+	var excluded []string
+	for _, start := range e.ExcludedStarts {
+		excluded = append(excluded, start.UTC().Format(time.RFC3339))
+	}
+	return EventJSON{
+		ID:              e.ID,
+		CalendarID:      e.CalendarID,
+		Title:           e.Title,
+		Notes:           e.Notes,
+		Location:        e.Location,
+		Start:           e.Start.UTC().Format(time.RFC3339),
+		End:             e.End.UTC().Format(time.RFC3339),
+		AllDay:          e.AllDay,
+		TimeZone:        e.TimeZone,
+		Repeat:          string(e.Repeat),
+		RepeatUntil:     until,
+		ReminderMinutes: e.ReminderMinutes,
+		ColorIndex:      e.ColorIndex,
+		ExcludedStarts:  excluded,
+		Owner:           e.OwnerName,
+		Mine:            e.OwnerID != 0 && e.OwnerID == caller,
+		CreatedAt:       e.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:       e.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+// eventError maps sql.ErrNoRows to 404 and delegates domain HTTP errors to
+// serverutil.ErrorResponse.
+func eventError(err error) *serverutil.Response {
+	if errors.Is(err, sql.ErrNoRows) {
+		return serverutil.NotFound(errEventNotFound)
+	}
+	return serverutil.ErrorResponse(err)
+}
+
+// publishChanged tells every open client that event id changed, so each
+// fetches the range it shows again.
+func (r *router) publishChanged(id int64) {
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventCalendarChanged, Data: id})
+	}
+}

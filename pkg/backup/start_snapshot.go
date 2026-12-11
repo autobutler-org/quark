@@ -10,7 +10,7 @@ import (
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
@@ -96,7 +96,7 @@ func StartSnapshotBackup(params StartSnapshotBackupParams) (StartSnapshotBackupR
 
 	// An empty serial is the internal drive. FilesVFS resolves it, and a
 	// registry without that namespace is not a managed target.
-	if _, err := fileutil.FilesVFS(params.Registry, params.TargetDeviceSerial); err != nil {
+	if _, err := files.FilesVFS(params.Registry, params.TargetDeviceSerial); err != nil {
 		return StartSnapshotBackupResult{}, ErrTargetNotManaged
 	}
 
@@ -107,7 +107,7 @@ func StartSnapshotBackup(params StartSnapshotBackupParams) (StartSnapshotBackupR
 	names := driveNames(params.Storage)
 	sources := slices.Compact(slices.Sorted(slices.Values(params.SourceSerials)))
 	for _, serial := range sources {
-		_, err := fileutil.FilesVFS(params.Registry, serial)
+		_, err := files.FilesVFS(params.Registry, serial)
 		if serial == params.TargetDeviceSerial || backups[serial] || err != nil {
 			return StartSnapshotBackupResult{}, fmt.Errorf("%s: %w", driveName(names, serial), ErrSourceNotDataDrive)
 		}
@@ -178,7 +178,7 @@ func gatherSourceDevices(storage *storageutil.StorageService, registry vfs.Regis
 		if serial == targetSerial || backups[serial] || (len(chosen) > 0 && !slices.Contains(chosen, serial)) {
 			continue
 		}
-		files, err := fileutil.FilesVFS(registry, serial)
+		files, err := files.FilesVFS(registry, serial)
 		if err != nil {
 			log.Printf("snapshot backup: skipping %s: %v", name, err)
 			continue

@@ -1,0 +1,555 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/chat"
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/vault"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/gin-gonic/gin"
+	"log"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// Deps holds the dependencies for the /api/v0/auth router.
+type Deps struct {
+	AuthRateLimiter *ratelimitutil.Limiter
+	Database        *db.DatabaseSqlc
+	EventBus        *eventbus.Bus
+	LoginGuard      *ratelimitutil.LoginGuard
+	Settings        *settingsutil.Store
+	Storage         *storageutil.StorageService
+	VFSRegistry     vfs.Registry
+}
+
+// NewRouter returns the router for /api/v0/auth.
+func NewRouter(deps Deps) serverutil.Router {
+	if deps.AuthRateLimiter == nil {
+		deps.AuthRateLimiter = ratelimitutil.New()
+	}
+	if deps.LoginGuard == nil {
+		deps.LoginGuard = ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{})
+	}
+	if deps.Settings == nil && deps.Database != nil {
+		deps.Settings = settingsutil.NewStore(deps.Database.Queries)
+	}
+	return &router{deps: deps}
+}
+
+var routeOps = map[string]serverutil.OperationSpec{
+	"DELETE /auth/account": {
+		Summary:     "Delete account data (factory reset)",
+		Description: "Deletes the selected aspects and logs the caller out everywhere. Pass account=true to delete only the caller's own account, which is what App Store Guideline 5.1.1(v) requires; the other aspects are a factory reset of the appliance. All four are opt-in and a request selecting none is rejected, so a truncated call cannot destroy anything. The JSON body's password field must carry the caller's own auth key, which is checked before anything is deleted; a raw password, which only an app from before auth keys sends, is refused with 426 (#2430); it travels in the body rather than the URL so it never reaches an access or proxy log. Attempts share the per-IP limit of the sign-in endpoints, so this endpoint cannot be used to guess the password. A reset of the database, files or devices holds the database write lock while it drops and re-migrates, so another instance serving the same install never sees it half done, and then every instance, this one included, restarts within a few seconds: expect requests to fail briefly after a 200. Repeat calls are idempotent while the account exists. External device data is reached only when devices=true; a drive that is not attached at reset time keeps its data. Deleting the last account returns the appliance to first-boot setup by design. Aspects are independent: deleting the account or the database does NOT delete stored files, and files left behind are readable by whoever sets the appliance up next \u2014 the response reports filesRetained=true whenever that happens, so pass files=true as well to erase the data itself.",
+		Tags:        []string{"auth"},
+		Params: []serverutil.ParamSpec{
+			{Name: "account", In: "query", Type: "boolean", Description: "Delete the caller's own account (users row). Does NOT delete stored files unless files=true is also passed; files left behind stay readable by whoever sets the appliance up next."},
+			{Name: "database", In: "query", Type: "boolean", Description: "Delete the appliance database (quark.db). Does NOT delete stored files unless files=true is also passed; files left behind stay readable by whoever sets the appliance up next."},
+			{Name: "files", In: "query", Type: "boolean", Description: "Delete stored files under the data directory"},
+			{Name: "devices", In: "query", Type: "boolean", Description: "Delete the Quark data directory on attached external devices"},
+		},
+		Request:         deleteAccountBody{},
+		RequestRequired: true,
+		RequestDesc:     "The caller's own auth key, in the password field",
+		Response: struct {
+			Deleted struct {
+				Account  bool `json:"account"`
+				Database bool `json:"database"`
+				Files    bool `json:"files"`
+				Devices  bool `json:"devices"`
+			} `json:"deleted"`
+			FilesRetained bool `json:"filesRetained"`
+		}{},
+		Errors: []int{400, 401, 403, 409, 426, 429, 500},
+	},
+	"POST /auth/login": {
+		Summary:         "Login",
+		Description:     "Authenticates with {username, authKey} and returns a session token. authKey is the standard base64 of the 32-byte key the client derived from the password and the salt GET /auth/salt returned. {username, password, authKey} is the one-time upgrade of an account GET /auth/salt calls legacy: the password is checked against the stored one, and the key, its salt and a cleared password hash are stored in one write, so the password never signs in again; a failed write refuses the sign-in with 500. An account that already has an auth key is checked by the key, and the password beside it is ignored. A body carrying password with no authKey, which only an app from before auth keys sends, is refused with 426 before anything is checked (#2430). legacyRecovery is true for an account that has no recovery key yet, such as one an admin created: the client generates a phrase and sends its key to PUT /auth/recovery-key. A pending or disabled account with the right key gets 403 with its status, so the app can tell it from a wrong password. Repeated failures lock out the client address, the account at that address, or the account from new addresses for a while: the answer is 429 with Retry-After in seconds, whether or not the username exists.",
+		Tags:            []string{"auth"},
+		Request:         credentialsBody{},
+		RequestRequired: true,
+		RequestDesc:     "The username, the authKey, and for the upgrade the password",
+		Response:        loginResponse{},
+		Errors:          []int{400, 401, 403, 426, 429, 500, 503},
+	},
+	"POST /auth/logout": {
+		Summary:     "Logout",
+		Description: "Invalidates the session the request carries, as a bearer token, the session cookie, or both, and clears the cookie",
+		Tags:        []string{"auth"},
+		Response:    map[string]any{},
+	},
+	"PUT /auth/password": {
+		Summary:         "Change the caller's password",
+		Description:     "Re-confirms the caller with password, which carries the auth key of the password the account has now, exactly as PUT /auth/recovery-key takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is written. Then replaces the account's auth key with newAuthKey, the standard base64 of the 32-byte key the client derived from the new password and the salt GET /auth/salt returned (#3022). chatKeys, when sent, replaces the account's chat identity in the same transaction, re-wrapped under the new password, exactly as /auth/recover stores it, and vaultKey likewise replaces the wraps of the account's vault key (storing it as the first when the account has none) and publishes vault_changed to the account's sessions; nothing changes if any part fails. Every other session of the account is signed out in the same transaction; this one stays signed in. Shares the sign-in rate limit, and the body is at most 8 KiB.",
+		Tags:            []string{"auth"},
+		Request:         changePasswordBody{},
+		RequestRequired: true,
+		RequestDesc:     "The caller's auth key, the new password's auth key and optionally the re-wrapped chat keys and vault key",
+		ResponseStatus:  204,
+		Errors:          []int{400, 401, 403, 426, 429, 500},
+	},
+	"POST /auth/recover": {
+		Summary:         "Recover account",
+		Description:     "Resets the named account's password using its recoveryKey, the standard base64 of the 32-byte key the client derived from the phrase and the salt GET /auth/salt returned. A wrong key, an unknown username and an account with no recovery key all read as a wrong phrase. newAuthKey, the standard base64 of the 32-byte key the client derived from the new password and the same salt, replaces the account's auth key and clears its password hash. An account GET /auth/salt calls legacyRecovery recovers once with its raw recoveryPhrase in place of recoveryKey, beside newAuthKey and newRecoveryKey, the key of a phrase the client just generated, and optionally recoveryPhraseWords, how many words that phrase had (0 to 64, missing is 0, unknown): the reset stores both keys, the count and clears the phrase and password hashes. An account with a recovery key refuses every phrase as a wrong one. A recoveryPhrase without both new keys, or a newPassword, is what only an app from before auth keys sends, and is refused with 426 (#2430). chatKeys, when sent, replaces the account's chat identity in the same transaction: the client fetched it from /auth/recover/keys, opened it with the phrase and re-wrapped it under the new password (#2416). vaultKey, when sent, likewise replaces the wraps of the account's vault key in the same transaction, fetched from /auth/recover/vault-key and re-wrapped the same way (storing it as the first when the account has none), and publishes vault_changed to the account's sessions (#3459). The body is at most 8 KiB.",
+		Tags:            []string{"auth"},
+		Request:         recoverAccountBody{},
+		RequestRequired: true,
+		RequestDesc:     "The account, its recovery key or legacy phrase, the new keys, and optionally its re-wrapped chat keys and vault key",
+		Response:        map[string]any{},
+		Errors:          []int{400, 403, 426},
+	},
+	"POST /auth/recover/keys": {
+		Summary:         "Fetch chat keys for account recovery",
+		Description:     "The first step of recovering an account that has chat keys (#2416). Checks the recovery key exactly as /auth/recover does, changes nothing, and returns the account's wrapped chat identity so the client can open it with the phrase wrap key and send it back re-wrapped under the new password in /auth/recover. Needs no session and shares the sign-in rate limit. An unknown username or a wrong key reads as a wrong phrase. An account GET /auth/salt calls legacyRecovery may send its raw recoveryPhrase in place of recoveryKey, checked against the stored phrase, to fetch the wraps before its one legacy recovery; an account with a recovery key refuses every phrase as a wrong one (#2430).",
+		Tags:            []string{"auth"},
+		Request:         recoverChatKeysBody{},
+		RequestRequired: true,
+		RequestDesc:     "The account and its recovery key, or a legacy account's phrase",
+		Response:        chat.Keys{},
+		Errors:          []int{400, 403, 404, 429, 500},
+	},
+	"POST /auth/recover/vault-key": {
+		Summary:         "Fetch the vault key for account recovery",
+		Description:     "The vault's half of the first step of recovering an account (#3459), beside POST /auth/recover/keys for chat. Checks the recovery key exactly as /auth/recover does, changes nothing, and returns the account's wrapped vault key so the client can open it with the phrase wrap key and send it back re-wrapped under the new password as vaultKey in /auth/recover. Needs no session and shares the sign-in rate limit. An unknown username or a wrong key reads as a wrong phrase. A legacy account, one GET /auth/salt calls legacyRecovery, may send its raw recoveryPhrase in place of recoveryKey, as /auth/recover/keys takes it.",
+		Tags:            []string{"auth"},
+		Request:         recoverChatKeysBody{},
+		RequestRequired: true,
+		RequestDesc:     "The account and its recovery key, or a legacy account's phrase",
+		Response:        vault.Key{},
+		Errors:          []int{400, 403, 404, 429, 500},
+	},
+	"PUT /auth/recovery-key": {
+		Summary:         "Set the caller's recovery key",
+		Description:     "Re-confirms the caller with password, which carries the auth key, exactly as DELETE /auth/account takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is written. Then gives the signed-in account the recovery key its client derived from a recovery phrase the client generated, (#2430). recoveryKey is the standard base64 of the 32-byte key derived from the phrase and the salt GET /auth/salt returned. recoveryPhraseWords, optional, is how many words that phrase had, between 0 and 64, stored with the key; missing is 0, unknown, which GET /auth/status reports as shortRecoveryPhrase (#3183). chatKeys, when sent, replaces the account's chat identity in the same transaction, re-wrapped under the new phrase, exactly as /auth/recover stores it, and vaultKey likewise replaces the wraps of the account's vault key (storing it as the first when the account has none) and publishes vault_changed to the account's sessions; nothing changes if any part fails. The client calls this after a sign-in whose response says legacyRecovery, such as the first sign-in of an account an admin created, and when GET /auth/status says shortRecoveryPhrase. Shares the sign-in rate limit, and the body is at most 8 KiB.",
+		Tags:            []string{"auth"},
+		Request:         setRecoveryKeyBody{},
+		RequestRequired: true,
+		RequestDesc:     "The caller's auth key, the new recovery key and optionally the re-wrapped chat keys and vault key",
+		ResponseStatus:  204,
+		Errors:          []int{400, 401, 403, 409, 426, 429, 500},
+	},
+	"POST /auth/request-account": {
+		Summary:         "Request an account",
+		Description:     "Creates a pending account that can sign in once an admin approves it. Needs no session and is rate-limited per IP. A pending request keeps its username taken until it is denied. The body carries authKey, the standard base64 of the 32-byte key the client derived from the password and the salt GET /auth/salt returned, and recoveryKey, the standard base64 of the 32-byte key the client derived from a recovery phrase it generated and the same salt; the Quark makes no phrase, and the response is an empty object. recoveryPhraseWords, optional, is how many words that phrase had, between 0 and 64; missing is 0, unknown, which GET /auth/status reports as shortRecoveryPhrase (#3183). Without recoveryKey the account cannot recover until a sign-in gives it one. A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430).",
+		Tags:            []string{"auth"},
+		Request:         newAccountBody{},
+		RequestRequired: true,
+		RequestDesc:     "The username, the authKey and the recoveryKey",
+		ResponseStatus:  201,
+		Response:        map[string]any{},
+		Errors:          []int{400, 404, 409, 426, 429, 500},
+	},
+	"GET /auth/salt": {
+		Summary:     "Get the salt for an auth key",
+		Description: "Returns the salt a client derives the named account's auth key with, as the standard base64 of 16 bytes. Needs no session and is rate-limited per IP. A username with no account gets a salt too, the same one every time, so the answer does not say whether the account exists. legacy is true for an account that has no auth key yet: the client signs in once with the password beside the key, and the Quark moves the account to the key and forgets the password (#2430). legacyRecovery is true for an account that has no recovery key: the client gives it one at sign-in through PUT /auth/recovery-key, or recovers it once with the raw phrase and a new phrase's key. An unknown username reads false for both, like an account that has moved to keys.",
+		Tags:        []string{"auth"},
+		Params: []serverutil.ParamSpec{
+			{Name: "username", In: "query", Required: true, Description: "The account's username"},
+		},
+		Response: saltResponse{},
+		Errors:   []int{400, 429, 500},
+	},
+	"DELETE /auth/sessions": {
+		Summary:     "Revoke all other sessions (sign out everywhere else)",
+		Description: "Deletes every session of the authenticated user except the one the request was authenticated with. A request authenticated without a session (HTTP Basic) has none to keep, so every session is deleted.",
+		Tags:        []string{"auth"},
+		Response: struct {
+			Revoked bool `json:"revoked"`
+		}{},
+		Errors: []int{401, 500},
+	},
+	"GET /auth/sessions": {
+		Summary:     "List active sessions",
+		Description: "Returns all non-expired sessions for the authenticated user. Each session is identified by the SHA-256 hash of its token \u2014 pass this ID to DELETE /auth/sessions/{id} to revoke a specific session. The session the request was authenticated with has current=true.",
+		Tags:        []string{"auth"},
+		Response: struct {
+			Sessions []authutil.SessionInfo `json:"sessions"`
+		}{},
+		Errors: []int{401, 500},
+	},
+	"DELETE /auth/sessions/{id}": {
+		Summary:     "Revoke a session by ID",
+		Description: "Deletes a specific session. The session ID is the SHA-256 hex hash of the session token, as returned by GET /auth/sessions.",
+		Tags:        []string{"auth"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Required: true, Description: "Session ID (hex SHA-256 of token)"},
+		},
+		Response: struct {
+			Revoked bool `json:"revoked"`
+		}{},
+		Errors: []int{401, 404, 500},
+	},
+	"POST /auth/setup": {
+		Summary:         "First-boot user setup",
+		Description:     "Creates the owner account, with a home under users/ on the internal device that it owns; an existing folder of that name under users/ becomes the home. Can only be called once. The body carries authKey, the standard base64 of the 32-byte key the client derived from the password and the salt GET /auth/salt returned, and recoveryKey, the standard base64 of the 32-byte key the client derived from a recovery phrase it generated and the same salt; the Quark makes no phrase. recoveryPhraseWords, optional, is how many words that phrase had, between 0 and 64; missing is 0, unknown, which GET /auth/status reports as shortRecoveryPhrase (#3183). Without recoveryKey the account cannot recover until a sign-in gives it one. A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The response carries token.",
+		Tags:            []string{"auth"},
+		Request:         newAccountBody{},
+		RequestRequired: true,
+		RequestDesc:     "The username, the authKey and the recoveryKey",
+		Response:        map[string]any{},
+		Errors:          []int{400, 426},
+	},
+	"GET /auth/status": {
+		Summary:     "Check auth setup status",
+		Description: "Returns whether initial setup has been completed and, once it has, accessRequestsEnabled: whether the sign-in page may offer to request an account. For a caller with a valid session it also returns that caller's username, userId, isAdmin flag and shortRecoveryPhrase, true when the account has a recovery key whose phrase had fewer than 16 words or an unknown count (one stored before #3183), so the app prompts for a new phrase through PUT /auth/recovery-key, and avatarUpdatedAt (Unix milliseconds) when they have a profile picture.",
+		Tags:        []string{"auth"},
+		Response:    map[string]any{},
+	},
+}
+
+type router struct {
+	deps Deps
+}
+
+func (r *router) Routes() []*serverutil.Route {
+	return serverutil.AttachOperations([]*serverutil.Route{
+		// Local auth
+		serverutil.ApiRoute("GET", "/auth/status", r.getAuthStatus, serverutil.WithAuthExempt()),
+		serverutil.ApiRoute("POST", "/auth/setup", r.setupAuth, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/login", r.loginUser, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("GET", "/auth/salt", r.getAuthSalt, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/logout", r.logoutUser),
+		serverutil.ApiRoute("POST", "/auth/recover", r.recoverAccount, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/recover/keys", r.recoverChatKeys, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/recover/vault-key", r.recoverVaultKey, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("PUT", "/auth/recovery-key", r.setRecoveryKey, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("PUT", "/auth/password", r.changePassword, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/request-account", r.requestAccount, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("DELETE", "/auth/account", r.deleteAccount),
+		// Session management
+		serverutil.ApiRoute("GET", "/auth/sessions", r.listSessions),
+		serverutil.ApiRoute("DELETE", "/auth/sessions/:id", r.revokeSession),
+		serverutil.ApiRoute("DELETE", "/auth/sessions", r.revokeAllSessions),
+	}, routeOps)
+}
+
+// loginResponse is a successful sign-in.
+type loginResponse struct {
+	Token string `json:"token"`
+	// LegacyRecovery is true for an account that has no recovery key yet, such
+	// as one an admin created: the client generates a phrase and sends its key
+	// to PUT /auth/recovery-key.
+	LegacyRecovery bool `json:"legacyRecovery"`
+}
+
+// credentialsBody is what POST /auth/login reads.
+type credentialsBody struct {
+	Username string `json:"username" binding:"required"`
+	// Password, beside AuthKey, upgrades an account that has no auth key yet,
+	// once (#2430). Without AuthKey it is an old app's sign-in, refused with
+	// 426.
+	Password string `json:"password,omitempty"`
+	// AuthKey is the standard base64 of the 32-byte key the client derived
+	// from the password and the salt GET /auth/salt returned.
+	AuthKey string `json:"authKey,omitempty"`
+}
+
+// newAccountBody is what POST /auth/setup and POST /auth/request-account
+// read: an authKey, and optionally the recoveryKey of a phrase the client
+// generated.
+type newAccountBody struct {
+	Username string `json:"username" binding:"required"`
+	// Password is the raw password an app from before auth keys sends. It is
+	// refused with 426 (#2430).
+	Password string `json:"password,omitempty"`
+	// AuthKey is the standard base64 of the 32-byte key the client derived
+	// from the password and the salt GET /auth/salt returned.
+	AuthKey string `json:"authKey,omitempty"`
+	// RecoveryKey is the standard base64 of the 32-byte key the client derived
+	// from its recovery phrase and the same salt (#2430). Without it the
+	// account has no recovery credential until a sign-in gives it one.
+	RecoveryKey string `json:"recoveryKey,omitempty"`
+	// RecoveryPhraseWords is how many words the phrase behind RecoveryKey had
+	// (#3183). Missing reads as 0, unknown, which GET /auth/status calls
+	// short. Between 0 and 64.
+	RecoveryPhraseWords int `json:"recoveryPhraseWords,omitempty"`
+}
+
+// saltResponse is the salt a client derives its auth key with.
+type saltResponse struct {
+	// Salt is the standard base64 of 16 bytes.
+	Salt string `json:"salt"`
+	// Legacy is true for an account that has no auth key yet: the client
+	// upgrades it by signing in once with the password beside the key (#2430).
+	Legacy bool `json:"legacy"`
+	// LegacyRecovery is true for an account that has no recovery key: the
+	// client gives it one at sign-in, or recovers it once with the raw phrase
+	// and a new phrase's key.
+	LegacyRecovery bool `json:"legacyRecovery"`
+}
+
+// accountRefusal is the 403 body of a sign-in refused for the account's status.
+type accountRefusal struct {
+	Error string `json:"error"`
+	// Status is pending or disabled.
+	Status string `json:"status"`
+}
+
+// deleteAccountBody is what DELETE /auth/account reads from its body. The
+// password field travels here, never in the query string, which access and
+// proxy logs keep (#2346). It carries the auth key; a raw password is refused
+// with 426 (#2430).
+type deleteAccountBody struct {
+	Password string `json:"password" binding:"required"`
+}
+
+// recoverAccountBody is what POST /auth/recover reads.
+type recoverAccountBody struct {
+	Username string `json:"username" binding:"required"`
+	// RecoveryPhrase is a legacy account's raw phrase, taken once in place of
+	// RecoveryKey beside NewAuthKey and NewRecoveryKey (#2430). Without both it
+	// is an old app's recovery, refused with 426.
+	RecoveryPhrase string `json:"recoveryPhrase,omitempty"`
+	// NewPassword is the raw password an app from before auth keys sends. It
+	// is refused with 426.
+	NewPassword string `json:"newPassword,omitempty"`
+	// RecoveryKey is the standard base64 of the 32-byte key derived from the
+	// phrase and the salt GET /auth/salt returned (#2430).
+	RecoveryKey string `json:"recoveryKey,omitempty"`
+	// NewAuthKey is the standard base64 of the 32-byte key derived from the
+	// new password and the salt GET /auth/salt returned (#2430).
+	NewAuthKey string `json:"newAuthKey,omitempty"`
+	// NewRecoveryKey is the standard base64 of the 32-byte key derived from a
+	// phrase the client just generated and the same salt. A legacy phrase
+	// recovery must carry it, so the account leaves the phrase the Quark saw.
+	NewRecoveryKey string `json:"newRecoveryKey,omitempty"`
+	// RecoveryPhraseWords is how many words the phrase behind NewRecoveryKey had
+	// (#3183). Missing reads as 0, unknown, which GET /auth/status calls
+	// short. Between 0 and 64.
+	RecoveryPhraseWords int `json:"recoveryPhraseWords,omitempty"`
+	// ChatKeys is the account's chat identity re-wrapped under the new
+	// password, stored in the same transaction as the reset (#2416). Absent
+	// leaves the stored keys as they are.
+	ChatKeys *chat.Keys `json:"chatKeys,omitempty"`
+	// VaultKey is the account's vault key re-wrapped under the new password,
+	// stored in the same transaction (#3459). Absent leaves it as it is.
+	VaultKey *vault.Key `json:"vaultKey,omitempty"`
+}
+
+// recoverChatKeysBody is what POST /auth/recover/keys and
+// POST /auth/recover/vault-key read: the recoveryKey, or a legacy account's
+// recoveryPhrase, as POST /auth/recover takes them.
+type recoverChatKeysBody struct {
+	Username string `json:"username" binding:"required"`
+	// RecoveryPhrase is the raw phrase of an account that has no recovery key
+	// yet (#2430). An account with one refuses it as a wrong phrase.
+	RecoveryPhrase string `json:"recoveryPhrase,omitempty"`
+	RecoveryKey    string `json:"recoveryKey,omitempty"`
+}
+
+// setRecoveryKeyBody is what PUT /auth/recovery-key reads.
+type setRecoveryKeyBody struct {
+	// Password re-confirms the caller with its auth key, so a session alone
+	// cannot replace the recovery credential, as delete-account takes it. A
+	// raw password is refused with 426 (#2430).
+	Password string `json:"password"`
+	// RecoveryKey is the standard base64 of the 32-byte key the client derived
+	// from the phrase it generated and the account's auth salt.
+	RecoveryKey string `json:"recoveryKey" binding:"required"`
+	// RecoveryPhraseWords is how many words the phrase behind RecoveryKey had
+	// (#3183). Missing reads as 0, unknown, which GET /auth/status calls
+	// short. Between 0 and 64.
+	RecoveryPhraseWords int `json:"recoveryPhraseWords,omitempty"`
+	// ChatKeys is the account's chat identity re-wrapped under the new
+	// phrase, stored in the same transaction. Absent leaves the stored keys as
+	// they are.
+	ChatKeys *chat.Keys `json:"chatKeys,omitempty"`
+	// VaultKey is the account's vault key re-wrapped under the new phrase,
+	// stored in the same transaction. Absent leaves it as it is.
+	VaultKey *vault.Key `json:"vaultKey,omitempty"`
+}
+
+// changePasswordBody is what PUT /auth/password reads.
+type changePasswordBody struct {
+	// Password re-confirms the caller with the auth key of the password it has
+	// now, so a session alone cannot change the password, as delete-account
+	// takes it. A raw password is refused with 426 (#2430).
+	Password string `json:"password"`
+	// NewAuthKey is the standard base64 of the 32-byte key the client derived
+	// from the new password and the salt GET /auth/salt returned.
+	NewAuthKey string `json:"newAuthKey" binding:"required"`
+	// ChatKeys is the account's chat identity re-wrapped under the new
+	// password, stored in the same transaction. Absent leaves the stored keys
+	// as they are.
+	ChatKeys *chat.Keys `json:"chatKeys,omitempty"`
+	// VaultKey is the account's vault key re-wrapped under the new password,
+	// stored in the same transaction. Absent leaves it as it is.
+	VaultKey *vault.Key `json:"vaultKey,omitempty"`
+}
+
+// accountRefusalResponse answers a sign-in refused for the account's status
+// with 403 and that status, and returns nil for any other error. The status
+// field is what the app reads; the error is the sentence to show.
+func accountRefusalResponse(err error) *serverutil.Response {
+	var status string
+	switch {
+	case errors.Is(err, authutil.ErrAccountPending):
+		status = authutil.StatusPending
+	case errors.Is(err, authutil.ErrAccountDisabled):
+		status = authutil.StatusDisabled
+	default:
+		return nil
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusForbidden).WithData(accountRefusal{
+		Error:  err.Error(),
+		Status: status,
+	})
+}
+
+func passwordRefusal(err error) *serverutil.Response {
+	switch {
+	case errors.Is(err, authutil.ErrIncorrectPassword):
+		return serverutil.Forbidden(err)
+	case errors.Is(err, authutil.ErrUserNotFound):
+		return serverutil.Unauthorized(apiutil.ErrNotAuthenticated)
+	default:
+		return nil
+	}
+}
+
+// storeRewrappedKeys validates the chat keys and vault key a credential change
+// carries, and returns the step that stores them inside that change's
+// transaction, nil when the body carried neither, and the announcement to make
+// once the change has committed. Recovery, a recovery-key rotation and a
+// password change all hand the account's chat identity and vault key back
+// re-wrapped (#2416, #2430, #3022, #3459).
+func (r *router) storeRewrappedKeys(ctx context.Context, chatKeys *chat.Keys, vaultKey *vault.Key) (func(db.Querier, int64) error, func(), error) {
+	if chatKeys != nil {
+		if err := chat.ValidateKeys(*chatKeys); err != nil {
+			return nil, nil, err
+		}
+	}
+	if vaultKey != nil {
+		if err := vault.ValidateKey(*vaultKey); err != nil {
+			return nil, nil, err
+		}
+	}
+	if chatKeys == nil && vaultKey == nil {
+		return nil, func() {}, nil
+	}
+	// The step learns whose keys these are, which a recovery only knows once
+	// it has checked the recovery key.
+	var owner int64
+	store := func(q db.Querier, userID int64) error {
+		owner = userID
+		if chatKeys != nil {
+			if _, err := chat.PutKeys(chat.PutKeysParams{Ctx: ctx, Queries: q, UserID: userID, Keys: *chatKeys}); err != nil {
+				return err
+			}
+		}
+		if vaultKey != nil {
+			if err := vault.PutKey(vault.PutKeyParams{Ctx: ctx, Queries: q, UserID: userID, Key: *vaultKey}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	announce := func() {
+		// New chat keys ask channel members to refill key grants, as
+		// PUT /chat/keys/me does. Best-effort: clients also check when they
+		// open a channel.
+		if chatKeys != nil {
+			if _, err := chat.NotifyKeyNeeded(chat.NotifyKeyNeededParams{
+				Ctx: ctx, Database: r.deps.Database, EventBus: r.deps.EventBus,
+			}); err != nil {
+				log.Printf("[auth] chat key needs after new keys: %v", err)
+			}
+		}
+		if vaultKey != nil {
+			vault.PublishChanged(vault.PublishChangedParams{EventBus: r.deps.EventBus, UserID: owner})
+		}
+	}
+	return store, announce, nil
+}
+
+// lockoutResponse answers a sign-in the login guard refused with 429 and
+// Retry-After in whole seconds, rounded up so a client that waits exactly that
+// long is let in, and returns nil for any other error.
+func lockoutResponse(c *gin.Context, err error) *serverutil.Response {
+	var locked *authutil.TooManyAttemptsError
+	if !errors.As(err, &locked) {
+		return nil
+	}
+	c.Header("Retry-After", strconv.Itoa(int((locked.RetryAfter+time.Second-1)/time.Second)))
+	return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(err)
+}
+
+const sessionCookieName = "session"
+
+// The cookie outlives a session that is never renewed, which costs nothing:
+// the Quark decides when a session ends, and the cookie only has to last as
+// long as the longest one can (#2156).
+const sessionCookieMaxAge = int(authutil.SessionMaxLifetime / time.Second)
+
+// isTLS returns true when the underlying connection or a trusted proxy indicates
+// that the request arrived over HTTPS. Setting the Secure cookie flag on HTTP
+// would prevent the cookie from being sent, so we only set it on TLS connections.
+func isTLS(c *gin.Context) bool {
+	if c.Request.TLS != nil {
+		return true
+	}
+	// Honor a reverse-proxy header (e.g. an ingress → Quark over plain HTTP),
+	// but only from a peer QUARK_TRUSTED_PROXIES trusts.
+	return c.Request.Header.Get("X-Forwarded-Proto") == "https" &&
+		serverutil.IsTrustedProxy(c.RemoteIP())
+}
+
+func setSessionCookie(c *gin.Context, token string) {
+	c.SetSameSite(http.SameSiteStrictMode)
+	c.SetCookie(sessionCookieName, token, sessionCookieMaxAge, "/", "", isTLS(c), true)
+}
+
+func clearSessionCookie(c *gin.Context) {
+	c.SetSameSite(http.SameSiteStrictMode)
+	c.SetCookie(sessionCookieName, "", -1, "/", "", isTLS(c), true)
+}
+
+// externalDeviceDataDirs returns the Quark data directory on each attached
+// device that is not the appliance itself.
+//
+// Only the quark-owned subtree of a drive is returned, never its mount point: a
+// factory reset erases what Quark put on a drive, not the rest of the user's
+// drive. A device that is not attached is not listed, and so keeps its data.
+func (r *router) externalDeviceDataDirs() ([]string, error) {
+	storage := r.deps.Storage
+	if storage == nil {
+		return nil, nil
+	}
+	devices, err := storage.GetManagedDevices()
+	if err != nil {
+		return nil, err
+	}
+
+	dataDirs := make([]string, 0, len(devices))
+	for _, device := range devices {
+		if device.IsInternal {
+			continue
+		}
+		dataDirs = append(dataDirs, device.DataDir)
+	}
+	return dataDirs, nil
+}
+
+// queryBool reads an optional boolean query parameter. An absent parameter is
+// false; a present but unparseable one is rejected rather than silently
+// defaulting, so a typo on a destructive endpoint cannot read as "no".
+func queryBool(c *gin.Context, name string) (bool, bool) {
+	raw, present := c.GetQuery(name)
+	if !present || raw == "" {
+		return false, true
+	}
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, false
+	}
+	return value, true
+}

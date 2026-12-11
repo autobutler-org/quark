@@ -1,0 +1,471 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/backup"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/gin-gonic/gin"
+	"net/http"
+	"time"
+)
+
+// Deps holds the dependencies for the /api/v0/storage routers.
+type Deps struct {
+	Database    *db.DatabaseSqlc
+	EventBus    *eventbus.Bus
+	JobQueue    *jobutil.Queue
+	Storage     *storageutil.StorageService
+	VFSRegistry vfs.Registry
+}
+
+// NewRouter returns the read-only router for /api/v0/storage.
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
+}
+
+// NewAdminRouter returns the routes that change the Quark's drives. Mount it
+// behind middleware.RequireAdmin: they affect every account on the Quark.
+func NewAdminRouter(deps Deps) serverutil.Router {
+	return &adminRouter{deps: deps}
+}
+
+var routeOps = map[string]serverutil.OperationSpec{
+	"PATCH /storage/devices/rename": {
+		Summary:     "Rename a storage device",
+		Description: "Sets a custom display name for a storage device identified by its serial number",
+		Tags:        []string{"storage"},
+		Params: []serverutil.ParamSpec{
+			{Name: "serial", In: "query", Required: true, Description: "Device serial (empty string for internal device)"},
+		},
+		Request:         map[string]any{},
+		RequestRequired: true,
+		RequestDesc:     "{name: string}",
+		Response:        map[string]any{},
+		Errors:          []int{400, 500},
+	},
+	"PUT /storage/devices/role": {
+		Summary:         "Set the role of a storage device",
+		Description:     "Assigns a role (default-storage, snapshot-backup, unassigned) to a device. Requires the caller's login password again. A drive whose health.verdict is replace-soon is refused with 409 unless acknowledgeHealth is true. Watch does not block. Unknown is not healthy. Files already on the drive are left in place. Switching default storage to a drive in worse health than the current one uses the stronger 409 text.",
+		Tags:            []string{"storage"},
+		Request:         map[string]any{},
+		RequestRequired: true,
+		RequestDesc:     "{serial: string, role: string, username: string, password: string, acknowledgeHealth: bool}",
+		Response:        map[string]any{},
+		Errors:          []int{400, 401, 409, 426, 500},
+	},
+	"POST /storage/devices/snapshot-backup": {
+		Summary:         "Start a snapshot backup to a device",
+		Description:     "Queues a job that copies the data drives onto the target snapshot-backup device. sourceSerials names the data drives to copy; empty or absent is every data drive, every managed device but the target and the other snapshot-backup drives. Built-in storage is the serial \"\", as it is for targetDeviceSerial. Each named serial must be an attached data drive; the target, another snapshot-backup drive, or a drive that is not attached is a 400. The job name and the run name only the drives copied. Answers 409 while the target already has a pending or running backup, whichever instance started it, and 409 when the target's health.verdict is replace-soon unless acknowledgeHealth is true. Watch does not block. It asks for no password. On SQLite the snapshot also copies the chat and every account's vault, as the ciphertext they are, into chat_backup.db and vault_items_backup.db. On PostgreSQL the snapshot is the device directories and backup_manifest.json only: the chat and the vault are in the operator's database backup. Each backup is a new run in its own folder under backups/, named for the minute it started in the Quark's local time, as \"2026-11-07 21.57\", with \" (2)\" and so on when two start in the same minute. A run holds one folder per source drive (\"Built-in storage\", or the drive's name and the first 8 characters of its serial, as \"Photos (USB 90C82C65)\"), the chat and vault files, and the manifest, which records each drive folder's source serial. A run is written under a hidden folder ending in .partial and renamed when it completes; a failed or canceled run's partial folder is removed. A file unchanged since the newest complete run holding its drive is hard-linked from it where the drive's filesystem allows, and copied otherwise. No source's own backups/ folder is copied. The backup never deletes a file. jobId is what the status route takes. Before copying, the backup compares the drive's free space with the bytes the run will copy, every file it cannot hard-link. While that is short it deletes the oldest complete run, one at a time, and publishes backup_deleted for each; it never deletes the newest complete run, nor the newest run holding any drive (a drive's newest copy), nor a run a restore is reading. If the drive is still short, the backup fails before copying with a message naming the drive, such as \"not enough space on Backup for this backup: delete old backups or use a bigger drive\". A drive whose free space cannot be read is not pruned.",
+		Tags:            []string{"storage"},
+		Request:         map[string]any{},
+		RequestRequired: true,
+		RequestDesc:     "{targetDeviceSerial: string, sourceSerials: []string, acknowledgeHealth: bool}",
+		ResponseStatus:  202,
+		Response:        map[string]any{},
+		Errors:          []int{400, 409, 500},
+	},
+	"POST /storage/devices/snapshot-backup/restore-chat": {
+		Summary:         "Restore the chat from a snapshot backup",
+		Description:     "Re-confirms the caller with password, which carries the auth key of the admin's login password, exactly as POST /storage/devices/snapshot-backup/restore-vault takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is restored. Shares the sign-in rate limit, and the body is at most 1 KiB. Then restores the chat backup a snapshot wrote into one run on the drive, which must have the snapshot-backup role: run, a folder under backups/, or the newest complete run when it is empty. The answer names the run. The restore replaces an empty chat: one with no message and no channel but general. A chat that already has messages or channels is refused, and a refused or failed restore changes nothing. The backup does not carry accounts. Every account it names is matched by username on this Quark; unmatchedUsers names the ones that are not here, whose messages stay with no author and whose memberships, reactions and chat keys are not restored. Also refused, changing nothing, when this Quark did not write the backup: its MAC is another Quark's, the file changed after the snapshot, or it has no MAC. Every snapshot this Quark writes has one. Every channel's members are sent chat_channel_changed. Every attempt past the password check is written to the server log.",
+		Tags:            []string{"storage"},
+		Request:         restoreSnapshotBody{},
+		RequestRequired: true,
+		RequestDesc:     "The backup drive, the run, and the admin's auth key",
+		Response:        backup.ChatImportResult{},
+		Errors:          []int{400, 401, 403, 404, 409, 413, 426, 429, 500},
+	},
+	"POST /storage/devices/snapshot-backup/restore-files": {
+		Summary:         "Restore files from a snapshot backup",
+		Description:     "Queues a snapshot-restore job that copies each device's folder in one run on the drive, which must have the snapshot-backup role, back onto the device the run's manifest says it was copied from. run names the run, a folder under backups/; empty is the newest complete one. A run still being written is never restored. The answer names the run. A file already at the target path is kept as it is: a restore never overwrites. Each copy lands under its name only once it is whole, so a failed restore leaves every file already copied and the rest of the target in place. A snapshot never removes a file that left its source, so a restore brings back files deleted since. The folder of a device that is no longer attached goes into a folder of the same name on built-in storage when missingToBuiltIn is true, and is named in missing otherwise.",
+		Tags:            []string{"storage"},
+		Request:         restoreSnapshotFilesBody{},
+		RequestRequired: true,
+		RequestDesc:     "The snapshot drive, the run, and whether a gone device's files go to built-in storage",
+		ResponseStatus:  202,
+		Response:        backup.StartRestoreFilesResult{},
+		Errors:          []int{400, 401, 404, 409, 500},
+	},
+	"POST /storage/devices/snapshot-backup/restore-library": {
+		Summary:         "Restore albums, favorites and account settings from a snapshot backup",
+		Description:     "Re-confirms the caller with password, which carries the auth key of the admin's login password, exactly as POST /storage/devices/snapshot-backup/restore-chat takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is restored. Shares the sign-in rate limit, and the body is at most 1 KiB. Then restores the library backup a snapshot wrote into one run on the drive, which must have the snapshot-backup role: run, a folder under backups/, or the newest complete run when it is empty. The answer names the run. The restore replaces an empty library: one where no account has an album of its own or a favorite. The empty Favorites album each account starts with does not count. A Quark that already has albums or favorites is refused, and a refused or failed restore changes nothing. An account's settings are replaced by the ones the backup has for it. The backup does not carry accounts. Every account it names is matched by username on this Quark; unmatchedUsers names the ones that are not here, whose albums, favorites and settings are not restored. A favorite or album item names its photo's drive. One whose drive the run's manifest names, and which is now attached under another serial, is rewritten to that serial. One whose drive is not attached is kept as it is and counted in unattachedDriveItems. Also refused, changing nothing, when this Quark did not write the backup: its MAC is another Quark's, the file changed after the snapshot, or it has no MAC. Every snapshot this Quark writes has one. Every attempt past the password check is written to the server log.",
+		Tags:            []string{"storage"},
+		Request:         restoreSnapshotBody{},
+		RequestRequired: true,
+		RequestDesc:     "The backup drive, the run, and the admin's auth key",
+		Response:        backup.LibraryImportResult{},
+		Errors:          []int{400, 401, 403, 404, 409, 413, 426, 429, 500},
+	},
+	"POST /storage/devices/snapshot-backup/restore-vault": {
+		Summary:         "Restore every account's vault from a snapshot backup",
+		Description:     "Re-confirms the caller with password, which carries the auth key of the admin's login password, exactly as DELETE /vault takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is restored. Shares the sign-in rate limit, and the body is at most 1 KiB. Then restores the vault backup a snapshot wrote into one run on the drive, which must have the snapshot-backup role: run, a folder under backups/, or the newest complete run when it is empty. The answer names the run. Each vault comes back under the account of the same username, letter for letter. Refused while any vault has items, when an account the backup has a vault for already has a vault key here (a restore never replaces one), when a backed-up vault has no account of its username here, and when a backed-up key or item would be refused as an API write. Every refusal names the accounts and changes nothing. Also refused, changing nothing, when this Quark did not write the backup: its MAC is another Quark's, the file changed after the snapshot, or it has no MAC. Every snapshot this Quark writes has one. restoredAccounts names every account that got a vault back, and each is sent vault_changed. backupPasswordAccounts names the accounts whose vault opens with the password they had when the backup was taken, as every vault restored onto new hardware does. Every attempt past the password check is written to the server log.",
+		Tags:            []string{"storage"},
+		Request:         restoreSnapshotBody{},
+		RequestRequired: true,
+		RequestDesc:     "The backup drive, the run, and the admin's auth key",
+		Response:        backup.VaultImportResult{},
+		Errors:          []int{400, 401, 403, 404, 409, 413, 426, 429, 500},
+	},
+	"DELETE /storage/devices/snapshot-backup/runs": {
+		Summary:         "Delete a backup from a backup drive",
+		Description:     "Permanently deletes one complete run, a folder under backups/ on a drive with the snapshot-backup role, as GET /storage/devices/snapshot-backup/runs names it. It does not go to the trash. Every run is complete on its own, so no other run loses a file, and because unchanged files are hard-linked between runs, the space freed can be less than the run's size. Only a listed run is deleted: any other name, a run still being written or a path out of backups/ included, is 404. While a backup onto the drive is pending or running, or a restore reads the run, it is 409. The drive's protection status reads without the run afterwards, and backup_deleted is published with the drive's serial and the run.",
+		Tags:            []string{"storage"},
+		Request:         deleteBackupRunBody{},
+		RequestRequired: true,
+		RequestDesc:     "The backup drive and the run",
+		Response:        backup.DeleteRunResult{},
+		Errors:          []int{400, 401, 404, 409, 500},
+	},
+	"GET /storage/devices/snapshot-backup/runs": {
+		Summary:     "List the backups on a backup drive",
+		Description: "Lists the complete runs on a drive with the snapshot-backup role, newest first: each run's folder under backups/, when it completed, its size, and the drive folders it holds. A run still being written is not listed. A drive with no backups lists none. sizeBytes is the bytes the run's files hold, from its manifest. A file unchanged between runs is one hard-linked file counted in each, so deleting one run frees less space than its size.",
+		Tags:        []string{"storage"},
+		Params: []serverutil.ParamSpec{
+			{Name: "deviceSerial", In: "query", Description: "The backup drive's serial; empty or absent is built-in storage"},
+		},
+		Response: backup.ListDriveRunsResult{},
+		Errors:   []int{400, 401, 404, 500},
+	},
+	"GET /storage/devices/snapshot-backup/schedule": {
+		Summary:     "Read a backup drive's schedule",
+		Description: "Reads how often the Quark backs up onto a drive with the snapshot-backup role. cadence is off, daily, weekly or monthly, off when none was set. sourceSerials are the data drives the schedule copies, built-in storage as \"\"; empty is every data drive. due is true when the cadence is not off and the newest run on the drive holding a scheduled source (any run, when every data drive is scheduled) completed longer ago than the cadence (24 hours, 7 days, 30 days), or there is none. The runs are read from the drive when it is attached and from its last scan when it is away. waitingForDrive is true when the backup is due and the drive is not attached: it starts once the drive is plugged in.",
+		Tags:        []string{"storage"},
+		Params: []serverutil.ParamSpec{
+			{Name: "deviceSerial", In: "query", Description: "The backup drive's serial; empty or absent is built-in storage"},
+		},
+		Response: backup.GetScheduleResult{},
+		Errors:   []int{400, 401, 500},
+	},
+	"PUT /storage/devices/snapshot-backup/schedule": {
+		Summary:         "Set a backup drive's schedule",
+		Description:     "Sets how often the Quark backs up onto a drive with the snapshot-backup role, which need not be attached. cadence is off, daily, weekly or monthly; anything else is a 400. sourceSerials names the data drives to copy, built-in storage as \"\"; empty or absent is every data drive. A source that is the drive itself or another snapshot-backup drive is a 400. A source that is not attached is kept, and left out of a backup while it is away. Every 15 minutes, and whenever a drive is plugged in or removed, the Quark starts a backup onto each attached drive whose schedule is due, as GET /storage/devices/snapshot-backup/schedule reports it. It skips a drive with a backup already pending or running, and a drive whose health.verdict is replace-soon, which still needs a backup started by hand with acknowledgeHealth. When the schedule set here is due and the drive is attached, the backup starts at once and jobId names it. Publishes backup_schedule_changed with the drive's serial.",
+		Tags:            []string{"storage"},
+		Request:         setBackupScheduleBody{},
+		RequestRequired: true,
+		RequestDesc:     "The backup drive and its schedule",
+		Response:        backup.SetScheduleResult{},
+		Errors:          []int{400, 401, 500},
+	},
+	"GET /storage/devices/snapshot-backup/status/{jobId}": {
+		Summary:     "Get snapshot backup job status",
+		Description: "Returns the current status of a snapshot backup job, read from its row in the jobs table, so any instance answers and a backup cut off by a restart reads as FAILED. 404 means the id is not a backup job's.",
+		Tags:        []string{"storage"},
+		Params: []serverutil.ParamSpec{
+			{Name: "jobId", In: "path", Required: true, Description: "Job ID"},
+		},
+		Response: backup.BackupJob{},
+		Errors:   []int{404},
+	},
+	"POST /storage/devices/snapshot-backup/verify": {
+		Summary:         "Verify integrity of a snapshot backup",
+		Description:     "Checks one run on the backup device, a folder under backups/, against the manifest it holds: by size, or by SHA-256 when full is true. run names the run; empty is the newest complete one. A run still being written is never verified. The answer names the run it checked.",
+		Tags:            []string{"storage"},
+		Request:         verifySnapshotBackupBody{},
+		RequestRequired: true,
+		RequestDesc:     "The backup drive, the run, and whether to hash every file",
+		Response:        backup.VerifyResult{},
+		Errors:          []int{400, 404, 500},
+	},
+	"GET /storage/devices/status": {
+		Summary:     "List storage device statuses",
+		Description: "Returns statuses for all known storage devices. Each device's health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year.",
+		Tags:        []string{"storage"},
+		Response:    map[string]any{},
+		Errors:      []int{500},
+	},
+	"DELETE /storage/devices/usb/{serial}": {
+		Summary:     "Disable (unmount) a USB storage device",
+		Description: "Unmounts a USB storage device identified by serial",
+		Tags:        []string{"storage"},
+		Params: []serverutil.ParamSpec{
+			{Name: "serial", In: "path", Required: true, Description: "Device serial"},
+		},
+		Response: map[string]any{},
+		Errors:   []int{400, 404, 500},
+	},
+	"POST /storage/devices/usb/{serial}": {
+		Summary:     "Enable (mount) a USB storage device",
+		Description: "Mounts a USB storage device identified by serial and returns mount info",
+		Tags:        []string{"storage"},
+		Params: []serverutil.ParamSpec{
+			{Name: "serial", In: "path", Required: true, Description: "Device serial"},
+		},
+		Response: map[string]any{},
+		Errors:   []int{400, 404, 500},
+	},
+	"GET /storage/protection": {
+		Summary:     "Get data protection status",
+		Description: "Reports how protected the files are, per drive. A data drive is every connected drive that is not a snapshot-backup drive: built-in storage, the default-storage drive, and unassigned drives. A backup drive is every snapshot-backup drive, connected or not. A backup drive's copy of a data drive is its newest complete run folder under backups/ whose manifest names that data drive, dated when the run completed. An attached backup drive's run folders are read on every request, and a backup drive that is away answers from the scan cached when it was last attached; one never scanned has no copies. A copy counts when the backup drive's health verdict is not replace-soon, the copy is inside 30 days, and the backup drive is on a different physical disk from the data drive; two partitions of one backup disk count once per data drive. A data drive with no counting copy is unprotected, one is basic, and two or more is protected. level is the weakest data drive's. sentence is one plain sentence. nextStep is start-backup when a backup drive could give the weakest data drive another counting copy, assign-backup-role when none can, and keep-one-elsewhere when every data drive is protected. dataDrives lists each data drive's copies with whether each counts and why not. backupDrives lists each backup drive's state (retired, receiving, away, no-copies, current, or behind, first match wins) and the data drives it holds. Refetch when a backup completes or fails (backup_completed, backup_failed).",
+		Tags:        []string{"storage"},
+		Response:    ProtectionStatus{},
+		Errors:      []int{500},
+	},
+}
+
+// router holds the read-only routes that describe the Quark's storage.
+type router struct {
+	deps Deps
+}
+
+func (r *router) Routes() []*serverutil.Route {
+	return serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("GET", "/storage/devices/status", r.listDeviceStatuses),
+		serverutil.ApiRoute("GET", "/storage/protection", r.getProtectionStatus),
+		serverutil.ApiRoute("GET", "/storage/devices/snapshot-backup/status/:jobId", r.getSnapshotBackupStatus),
+	}, routeOps)
+}
+
+// adminRouter holds the routes that mount, re-role, rename or back up drives.
+type adminRouter struct {
+	deps Deps
+}
+
+func (r *adminRouter) Routes() []*serverutil.Route {
+	return serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("DELETE", "/storage/devices/usb/:serial", r.disableUsbStorageDevice),
+		serverutil.ApiRoute("POST", "/storage/devices/usb/:serial", r.enableUsbStorageDevice),
+		serverutil.ApiRoute("PATCH", "/storage/devices/rename", r.renameDevice),
+		serverutil.ApiRoute("PUT", "/storage/devices/role", r.setDeviceRole, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup", r.startSnapshotBackup),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup/verify", r.verifySnapshotBackup),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup/restore-vault", r.restoreSnapshotVault, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup/restore-chat", r.restoreSnapshotChat, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup/restore-library", r.restoreSnapshotLibrary, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/storage/devices/snapshot-backup/restore-files", r.restoreSnapshotFiles),
+		serverutil.ApiRoute("GET", "/storage/devices/snapshot-backup/runs", r.listBackupRuns),
+		serverutil.ApiRoute("DELETE", "/storage/devices/snapshot-backup/runs", r.deleteBackupRun),
+		serverutil.ApiRoute("GET", "/storage/devices/snapshot-backup/schedule", r.getBackupSchedule),
+		serverutil.ApiRoute("PUT", "/storage/devices/snapshot-backup/schedule", r.setBackupSchedule),
+	}, routeOps)
+}
+
+// setBackupScheduleBody is what setting a backup drive's schedule reads.
+type setBackupScheduleBody struct {
+	// "" is built-in storage, so the field is not binding:"required".
+	DeviceSerial string `json:"deviceSerial"`
+	// Cadence is off, daily, weekly or monthly.
+	Cadence string `json:"cadence"`
+	// SourceSerials are the data drives to copy; empty is every data drive.
+	SourceSerials []string `json:"sourceSerials"`
+}
+
+// deleteBackupRunBody is what deleting a backup run reads.
+type deleteBackupRunBody struct {
+	// "" is built-in storage, so the field is not binding:"required".
+	DeviceSerial string `json:"deviceSerial"`
+	// Run is the run's folder under backups/ on the drive. Any name that
+	// is not a listed run, empty included, is 404.
+	Run string `json:"run"`
+}
+
+// restoreSnapshotFilesBody is what the file restore reads.
+type restoreSnapshotFilesBody struct {
+	// "" is built-in storage, so the field is not binding:"required".
+	DeviceSerial string `json:"deviceSerial"`
+	// MissingToBuiltIn puts the files of a device that is no longer attached
+	// on built-in storage.
+	MissingToBuiltIn bool `json:"missingToBuiltIn"`
+	// Run is the run to restore, a folder under backups/ on the drive. Empty
+	// is the newest complete run.
+	Run string `json:"run"`
+}
+
+// verifySnapshotBackupBody is what the verify reads.
+type verifySnapshotBackupBody struct {
+	// "" is built-in storage, so the field is not binding:"required".
+	DeviceSerial string `json:"deviceSerial"`
+	// Full hashes every file; otherwise only sizes are compared.
+	Full bool `json:"full"`
+	// Run is the run to verify, a folder under backups/ on the drive. Empty
+	// is the newest complete run.
+	Run string `json:"run"`
+}
+
+// restoreSnapshotBody is what the vault, chat and library restores read.
+type restoreSnapshotBody struct {
+	// "" is built-in storage, so the field is not binding:"required".
+	DeviceSerial string `json:"deviceSerial"`
+	// Password is the standard base64 auth key of the admin's login
+	// password, as DELETE /vault takes it.
+	Password string `json:"password"`
+	// Run is the run to restore from, a folder under backups/ on the drive.
+	// Empty is the newest complete run.
+	Run string `json:"run"`
+}
+
+// maxRestoreRequestBytes bounds a restore's body, a serial, a run and an auth
+// key.
+const maxRestoreRequestBytes = 1 << 10
+
+// builtInStorageName is what the app calls the internal drive, whatever its
+// volume is named.
+const builtInStorageName = "Built-in storage"
+
+// protectionStatus loads the roles, the connected devices, the copies each
+// backup drive's run folders hold (from its last scan when it is away), and
+// the backup drives a snapshot is pending or running onto, and derives the
+// protection status.
+func (r *router) protectionStatus(ctx context.Context) (StatusResult, error) {
+	queries := r.deps.Database.Queries
+	roles, err := queries.GetAllDeviceRoles(ctx)
+	if err != nil {
+		return StatusResult{}, fmt.Errorf("list device roles: %w", err)
+	}
+	names, err := queries.GetAllDeviceNames(ctx)
+	if err != nil {
+		return StatusResult{}, fmt.Errorf("list device names: %w", err)
+	}
+	roots, err := r.deps.Storage.GetManagedRoots()
+	if err != nil {
+		return StatusResult{}, fmt.Errorf("list storage devices: %w", err)
+	}
+
+	displayNames := make(map[string]string, len(names))
+	for _, name := range names {
+		displayNames[name.DeviceSerial] = name.DisplayName
+	}
+	nameOf := func(serial, detected string) string {
+		if serial == "" {
+			return builtInStorageName
+		}
+		if name := displayNames[serial]; name != "" {
+			return name
+		}
+		return detected
+	}
+
+	params := StatusParams{
+		Now:     time.Now(),
+		Roles:   make([]Role, 0, len(roles)),
+		Devices: make([]Device, 0, len(roots)),
+	}
+	for _, root := range roots {
+		health := storageutil.CachedDriveHealth(ctx, root.DevicePath)
+		serial := deviceSerial(root.Device)
+		params.Devices = append(params.Devices, Device{
+			Serial:      serial,
+			Name:        nameOf(serial, root.Name),
+			DevicePath:  root.DevicePath,
+			ReplaceSoon: health != nil && health.Verdict == storageutil.HealthReplaceSoon,
+		})
+	}
+	for _, role := range roles {
+		params.Roles = append(params.Roles, Role{
+			Serial: role.DeviceSerial,
+			Role:   role.Role,
+			Name:   nameOf(role.DeviceSerial, ""),
+		})
+		if role.Role != "snapshot-backup" {
+			continue
+		}
+		if _, err := queries.GetActiveBackupJob(ctx, role.DeviceSerial); err == nil {
+			params.Receiving = append(params.Receiving, role.DeviceSerial)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return StatusResult{}, fmt.Errorf("read active backup: %w", err)
+		}
+		// Status ignores a copy whose source is not a data drive.
+		copies, err := backup.DriveCopies(ctx, queries, r.deps.VFSRegistry, role.DeviceSerial)
+		if err != nil {
+			return StatusResult{}, err
+		}
+		for _, c := range copies {
+			params.Copies = append(params.Copies, Copy{
+				BackupSerial: role.DeviceSerial,
+				SourceSerial: c.Serial,
+				CopiedAt:     c.CompletedAt,
+			})
+		}
+	}
+	return Status(params), nil
+}
+
+// protectionResponse is the HTTP body for a derived status. The fields match
+// protectionutil.StatusResult so the wire format and the swagger model agree.
+func protectionResponse(result StatusResult) ProtectionStatus {
+	dataDrives := make([]ProtectionDataDrive, 0, len(result.DataDrives))
+	for _, drive := range result.DataDrives {
+		copies := make([]ProtectionCopy, 0, len(drive.Copies))
+		for _, c := range drive.Copies {
+			copies = append(copies, ProtectionCopy(c))
+		}
+		dataDrives = append(dataDrives, ProtectionDataDrive{
+			Serial: drive.Serial,
+			Name:   drive.Name,
+			Level:  string(drive.Level),
+			Copies: copies,
+		})
+	}
+	backupDrives := make([]ProtectionBackupDrive, 0, len(result.BackupDrives))
+	for _, drive := range result.BackupDrives {
+		holds := make([]ProtectionHeldCopy, 0, len(drive.Holds))
+		for _, held := range drive.Holds {
+			holds = append(holds, ProtectionHeldCopy(held))
+		}
+		backupDrives = append(backupDrives, ProtectionBackupDrive{
+			Serial:     drive.Serial,
+			Name:       drive.Name,
+			State:      string(drive.State),
+			Holds:      holds,
+			NewestCopy: drive.NewestCopy,
+		})
+	}
+	return ProtectionStatus{
+		Level:        string(result.Level),
+		Sentence:     result.Sentence,
+		NextStep:     string(result.NextStep),
+		DataDrives:   dataDrives,
+		BackupDrives: backupDrives,
+	}
+}
+
+// deviceSerial is the serial a role row is keyed by. The internal drive's is empty.
+func deviceSerial(device storageutil.Device) string {
+	if device.IsInternal || device.UsbInfo == nil {
+		return ""
+	}
+	return device.UsbInfo.GetSerial()
+}
+
+// confirmRestore reads a vault, chat or library restore's body, at most
+// maxRestoreRequestBytes, and checks that its password is the auth key of the
+// caller's login password, as DELETE /vault and PUT /vault/key do (#3615), so
+// a session alone cannot restore. A wrong or empty key is a 403 and a raw
+// password a 426; a nil response means it matched.
+func (r *adminRouter) confirmRestore(c *gin.Context) (restoreSnapshotBody, *serverutil.Response) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRestoreRequestBytes)
+	var req restoreSnapshotBody
+	if err := c.ShouldBindJSON(&req); err != nil {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+			return req, serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).
+				WithError(errors.New("request body too large"))
+		}
+		return req, serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
+	}
+	username, _ := ctxutil.Get[string](c, "username")
+	_, err := authutil.VerifyPassword(c.Request.Context(), authutil.VerifyPasswordParams{
+		Queries:  r.deps.Database.Queries,
+		Username: username,
+		Password: req.Password,
+	})
+	switch {
+	case err == nil:
+		return req, nil
+	case errors.Is(err, authutil.ErrIncorrectPassword):
+		return req, serverutil.NewResponse().WithStatusCode(http.StatusForbidden).WithError(err)
+	case errors.Is(err, authutil.ErrUserNotFound):
+		return req, serverutil.Unauthorized(apiutil.ErrNotAuthenticated)
+	default:
+		// ErrAppTooOld is a 426 HttpError, whatever status this names.
+		return req, serverutil.InternalServerError(err)
+	}
+}

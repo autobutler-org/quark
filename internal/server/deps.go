@@ -5,27 +5,26 @@ import (
 	"log"
 	"sync"
 
+	"github.com/autobutler-org/quark/internal/admin"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/server/middleware"
+	"github.com/autobutler-org/quark/internal/settings"
+	"github.com/autobutler-org/quark/internal/system"
+	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
-	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
-	"github.com/autobutler-org/quark/pkg/util/photopresetutil"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
+
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
-	"github.com/autobutler-org/quark/pkg/util/remoteutil"
-	"github.com/autobutler-org/quark/pkg/util/repairutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"github.com/autobutler-org/quark/pkg/util/sshutil"
+
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -48,22 +47,22 @@ type Deps struct {
 	DownloadTokens        *downloadutil.TokenStore
 	EventBus              *eventbus.Bus
 	FileIndex             *indexutil.FileIndex
-	FileVersions          *fileversionutil.Store
-	HostnameSystem        hostnameutil.System
+	FileVersions          *versions.Store
+	HostnameSystem        system.HostnameSystem
 	IOSemaphore           *iosemutil.Semaphore
 	JobQueue              *jobutil.Queue
 	LoginGuard            *ratelimitutil.LoginGuard
 	PairDeviceRateLimiter *ratelimitutil.Limiter
-	PhotoEdits            *photoeditutil.Store
-	PhotoIndex            *photoutil.IndexControl
-	PhotoPresets          *photopresetutil.Store
+	PhotoEdits            *photos.EditStore
+	PhotoIndex            *photos.IndexControl
+	PhotoPresets          *photos.PresetStore
 	PhotoUnlocks          *visibilityutil.UnlockStore
-	Remote                *remoteutil.Manager
-	RepairSystem          repairutil.System
+	Remote                *settings.Manager
+	RepairSystem          admin.System
 	Settings              *settingsutil.Store
-	SSHSystem             sshutil.System
+	SSHSystem             system.SSHSystem
 	StorageService        *storageutil.StorageService
-	UploadSessions        *uploadutil.SessionStore
+	UploadSessions        *files.SessionStore
 	VFSRegistry           vfs.Registry
 	ZipSlots              *downloadutil.ZipSlots
 }
@@ -72,23 +71,23 @@ type Deps struct {
 // system handles initialized and ready to use without a database or disk.
 func NewDeps() *Deps {
 	return &Deps{
-		UploadSessions:        uploadutil.NewSessionStore(uploadutil.NewSessionStoreParams{}),
+		UploadSessions:        files.NewSessionStore(files.NewSessionStoreParams{}),
 		DownloadTokens:        downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{}),
 		PhotoUnlocks:          visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{}),
 		ZipSlots:              downloadutil.NewZipSlots(downloadutil.ZipSlotsParams{}),
-		FileVersions:          fileversionutil.NewStore(fileversionutil.NewStoreParams{}),
-		PhotoEdits:            photoeditutil.NewStore(),
-		PhotoPresets:          photopresetutil.NewStore(),
+		FileVersions:          versions.NewStore(versions.NewStoreParams{}),
+		PhotoEdits:            photos.NewEditStore(),
+		PhotoPresets:          photos.NewPresetStore(),
 		AuthRateLimiter:       ratelimitutil.New(),
 		LoginGuard:            ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{}),
 		AccessCache:           accessutil.NewCache(accessutil.CacheParams{}),
 		ChatRateLimiter:       ratelimitutil.NewWithRate(ChatWriteRate, ChatWriteBurst),
-		PairDeviceRateLimiter: ratelimitutil.NewWithRate(remoteutil.PairDeviceRate, remoteutil.PairDeviceBurst),
-		SSHSystem:             sshutil.DefaultSystem(),
-		RepairSystem:          repairutil.DefaultSystem(),
-		HostnameSystem:        hostnameutil.DefaultSystem(),
-		PhotoIndex:            photoutil.NewIndexControl(),
-		Remote:                remoteutil.NewManager(nil),
+		PairDeviceRateLimiter: ratelimitutil.NewWithRate(settings.PairDeviceRate, settings.PairDeviceBurst),
+		SSHSystem:             system.DefaultSSHSystem(),
+		RepairSystem:          admin.DefaultSystem(),
+		HostnameSystem:        system.DefaultHostnameSystem(),
+		PhotoIndex:            photos.NewIndexControl(),
+		Remote:                settings.NewManager(nil),
 	}
 }
 
@@ -108,7 +107,7 @@ func DefaultDeps() (*Deps, error) {
 		log.Printf("[settings] %v", err)
 	}
 	deps.Settings = settingsStore
-	deps.Remote = remoteutil.NewManager(settingsStore)
+	deps.Remote = settings.NewManager(settingsStore)
 
 	svc := storageutil.NewStorageService(storageutil.NewDetector())
 	deps.StorageService = svc

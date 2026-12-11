@@ -6,9 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The vectors the Quark's renderer is tested against
-/// (`pkg/util/photoretouchutil`): the preview has to land on the same bytes,
+/// (`internal/photos`): the preview has to land on the same bytes,
 /// or what a person sees is not what they save.
-const _vectors = '../../pkg/util/photoretouchutil/testdata/vectors.json';
+const _vectors = '../../internal/photos/testdata/retouch_vectors.json';
 
 /// The test image the Go test draws, by the same formula.
 Uint8List _pattern(int w, int h) {

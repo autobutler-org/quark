@@ -18,7 +18,7 @@ import (
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
@@ -65,7 +65,7 @@ func ImportPostgres(ctx context.Context, liveDB *sql.DB, backupDir string) error
 // RestorePostgres restores the full PostgreSQL backup a snapshot wrote to the
 // drive params.DeviceSerial names, from params.Run or the newest complete run.
 func RestorePostgres(params RestorePostgresParams) (PostgresImportResult, error) {
-	drive, err := fileutil.FilesVFS(params.Registry, params.DeviceSerial)
+	drive, err := files.FilesVFS(params.Registry, params.DeviceSerial)
 	if err != nil {
 		return PostgresImportResult{}, err
 	}

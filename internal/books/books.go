@@ -1,0 +1,77 @@
+// Package books serves book discovery and listing over the files namespace.
+package books
+
+import (
+	"context"
+	"fmt"
+	"github.com/autobutler-org/quark/pkg/util/indexutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+)
+
+// FindBooksParams names the namespace or file index to search for books.
+type FindBooksParams struct {
+	// FS is the files namespace to walk when Index is nil.
+	FS vfs.VFS
+	// Index answers from file_index when non-nil instead of walking FS.
+	Index *indexutil.FileIndex
+	// Serial identifies the device when querying Index (empty for the internal drive).
+	Serial string
+}
+
+// FindBooksResult is every book found, in walk order.
+type FindBooksResult struct {
+	// Books are the PDF and EPUB files; each Path is relative to the
+	// namespace root.
+	Books []vfs.FileInfo
+}
+
+// FindBooks walks the whole namespace through vfs.Walk and returns its PDF and
+// EPUB files. The walk streams and is best-effort: an unreadable folder is
+// skipped, and the trash and other internal names are never visited. A
+// namespace whose root is missing is an error.
+func FindBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, error) {
+	return findBooks(ctx, params)
+}
+
+func findBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, error) {
+	result := FindBooksResult{Books: make([]vfs.FileInfo, 0)}
+	if params.Index != nil {
+		params.Index.SearchEach("", map[string]bool{params.Serial: true}, func(f indexutil.IndexedFile) bool {
+			if ctx.Err() != nil {
+				return false
+			}
+			if isBook(f.Name) {
+				result.Books = append(result.Books, vfs.FileInfo{
+					Name:         f.Name,
+					Path:         f.RelPath,
+					Size:         f.Size,
+					ModTime:      f.ModTime,
+					DeviceSerial: f.DeviceSerial,
+					MimeType:     vfs.MimeTypeForName(f.Name),
+				})
+			}
+			return true
+		})
+		if err := ctx.Err(); err != nil {
+			return FindBooksResult{}, fmt.Errorf("finding books: %w", err)
+		}
+		return result, nil
+	}
+	err := vfs.Walk(ctx, params.FS, "", func(fi vfs.FileInfo) error {
+		if !fi.IsDir && isBook(fi.Name) {
+			result.Books = append(result.Books, fi)
+		}
+		return nil
+	})
+	if err != nil {
+		return FindBooksResult{}, fmt.Errorf("finding books: %w", err)
+	}
+	return result, nil
+}
+
+// isBook reports whether name is a PDF or an EPUB.
+func isBook(name string) bool {
+	fileType := storageutil.DetermineFileTypeFromPath(name)
+	return fileType == storageutil.FileTypePDF || fileType == storageutil.FileTypeEpub
+}

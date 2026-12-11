@@ -1,0 +1,467 @@
+package videos
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/gin-gonic/gin"
+	"log/slog"
+	"math"
+	"net/http"
+	"path"
+	"time"
+)
+
+// Deps holds the dependencies for the /api/v0/videos router.
+type Deps struct {
+	Database     *db.DatabaseSqlc
+	EventBus     *eventbus.Bus
+	JobQueue     *jobutil.Queue
+	PhotoUnlocks *visibilityutil.UnlockStore
+	Storage      *storageutil.StorageService
+	VFSRegistry  vfs.Registry
+}
+
+// NewRouter returns the router for /api/v0/videos.
+func NewRouter(deps Deps) serverutil.Router {
+	if deps.PhotoUnlocks == nil {
+		deps.PhotoUnlocks = visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})
+	}
+	return &router{deps: deps}
+}
+
+var routeOps = map[string]serverutil.OperationSpec{
+	"GET /videos/metadata": {
+		Summary:     "Get metadata for a single video file",
+		Description: "Returns duration, resolution, codec, bitrate, framerate, rotation, and the caller's own favorite state and album membership for the specified video.",
+		Tags:        []string{"videos"},
+		Params: []serverutil.ParamSpec{
+			{Name: "serial", In: "query", Description: "Device serial"},
+			{Name: "relPath", In: "query", Required: true, Description: "Relative path to the video file"},
+		},
+		Response: VideoMetadataJSON{},
+		Errors:   []int{400, 404, 422, 500},
+	},
+	"POST /videos/transcode": {
+		Summary:         "Queue a video transcode",
+		Description:     "Queues a background job that copies the source video's streams, without re-encoding them, into a new file beside it in one of the formats GET /videos/transcode/formats lists for it. A format that cannot hold the video's codecs, or that is its own, is a 400, and so is any quality but original. A file that can't be read as a video is a 422. The output never overwrites a file. Follow the job with GET /jobs/{id} or the job_* events; an upload event announces the output file. Needs read access on the video and write access on its folder; the job runs as, and its output is owned by, the caller.",
+		Tags:            []string{"videos"},
+		Request:         transcodeVideoRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Transcode request",
+		ResponseStatus:  202,
+		Response:        transcodeVideoResponse{},
+		Errors:          []int{400, 403, 404, 422, 500},
+	},
+	"GET /videos/transcode/formats": {
+		Summary:     "List transcode formats",
+		Description: "Lists the video formats POST /videos/transcode writes, in display order. With relPath, only the ones the video there can be converted to: those whose container holds its codecs and that the device can write it into, leaving out its own format. A fragmented MP4 has none. Without it, every format the device writes, whatever a given video's codecs allow. A relPath that is missing is a 404; one that cannot be read as a video, damaged or in a container the device does not read, is a 422.",
+		Tags:        []string{"videos"},
+		Params: []serverutil.ParamSpec{
+			{Name: "serial", In: "query", Description: "Device serial"},
+			{Name: "relPath", In: "query", Description: "Relative path to the video the formats are for"},
+		},
+		Response: transcodeFormatsResponse{},
+		Errors:   []int{400, 404, 422, 500},
+	},
+	"POST /videos/trim": {
+		Summary:         "Trim a video clip",
+		Description:     "Copies the sub-clip [startMs, endMs] of the source video into a new file beside it without re-encoding (fast, lossless). The clip is shown from startMs: the frames back to the keyframe before it are kept but hidden, so they still decode. actualStartMs reports where the clip is shown from, which is startMs except where there is nothing to hide the lead-in behind or nothing to hide: a start before the video's first keyframe or past its last frame, or a TS output, begins at that keyframe instead. An endMs at or past the end of the video keeps the rest of it; a startMs at or past the end is a 400. The clip keeps the source's format where the device writes it and is an MP4 otherwise. The original file is not modified. An MPEG-TS or fragmented MP4 source cannot be trimmed and is a 422, and so is a file that can't be read as a video; a 422's reason names which. Needs read access on the video and write access on its folder; the caller owns the new clip.",
+		Tags:            []string{"videos"},
+		Request:         trimVideoRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Trim request",
+		Response:        trimVideoResponse{},
+		Errors:          []int{400, 403, 404, 422, 500},
+	},
+}
+
+type router struct {
+	deps Deps
+}
+
+func (r *router) Routes() []*serverutil.Route {
+	return serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("GET", "/videos/metadata", r.getMetadata),
+		serverutil.ApiRoute("POST", "/videos/trim", r.trimVideo),
+		serverutil.ApiRoute("POST", "/videos/transcode", r.transcodeVideo),
+		serverutil.ApiRoute("GET", "/videos/transcode/formats", r.listTranscodeFormats),
+	}, routeOps)
+}
+
+// transcodeVideoRequest is the POST body for /videos/transcode.
+type transcodeVideoRequest struct {
+	RelPath string `json:"relPath"`
+	Serial  string `json:"serial"`
+	// Format is one of the formats GET /videos/transcode/formats lists.
+	Format string `json:"format" example:"mkv"`
+	// Quality is optional. A conversion copies the streams, so original is
+	// the only quality; small, which needed a re-encode, is refused.
+	Quality string `json:"quality,omitempty" enum:"original"`
+}
+
+// transcodeVideoResponse is returned when a transcode is queued.
+type transcodeVideoResponse struct {
+	JobID int64 `json:"jobId"`
+}
+
+// transcodeFormatsResponse lists the formats a video can be converted to.
+type transcodeFormatsResponse struct {
+	Formats []transcodeFormatJSON `json:"formats"`
+}
+
+// transcodeFormatJSON is one format a transcode can write.
+type transcodeFormatJSON struct {
+	// Format is the value to send as format, the file extension without the dot.
+	Format string `json:"format" example:"mkv"`
+	// Label is its display name.
+	Label string `json:"label" example:"MKV"`
+}
+
+// trimVideoRequest is the POST body for /videos/trim.
+type trimVideoRequest struct {
+	RelPath string `json:"relPath"`
+	Serial  string `json:"serial"`
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
+}
+
+// trimVideoResponse is returned on success.
+type trimVideoResponse struct {
+	RelPath string `json:"relPath"`
+	// ActualStartMs is where the clip is shown from in the source: startMs,
+	// except in the few cases videoutil.TrimResult.Start names where it is a
+	// keyframe instead.
+	ActualStartMs int64 `json:"actualStartMs"`
+}
+
+type albumRefJSON struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// videoRefusalJSON is the body of a 422 about a video that is there but can't
+// be read or cut.
+type videoRefusalJSON struct {
+	// Error is the cause in full, for logs.
+	Error string `json:"error"`
+	// Reason is the cause as a code a client words for its user, or empty
+	// when there is none to name.
+	Reason Reason `json:"reason"`
+}
+
+// errInvalidPath answers a relPath that cannot name a video: the device root,
+// or a path that escapes it.
+var errInvalidPath = errors.New("invalid relPath")
+
+// errUnreadableVideo is what a caller hears about a file that is there but
+// does not read as a video: damaged, or in a container sprocket does not
+// parse. sprocket's own reason follows it in the error for the logs.
+var errUnreadableVideo = errors.New("can't read this video: it may be damaged or in a format the device doesn't read")
+
+// checkEdit applies the access an edit that writes a new file beside a video
+// needs: read on the video (404 without it) and write on its folder (403).
+// The caller's own private video is missing while their private collection
+// is locked (#3499), so a locked session cannot copy it out from under the
+// lock.
+func checkEdit(access accessutil.Access, view visibilityutil.View, serial, relPath string) *serverutil.Response {
+	if !access.Check(serial, relPath, accessutil.Read).Readable || !view.Servable(serial, relPath) {
+		return serverutil.NotFound(apiutil.ErrVideoNotFound)
+	}
+	if !access.Check(serial, path.Dir(accessutil.Canonical(relPath)), accessutil.Write).Allowed {
+		return serverutil.Forbidden(apiutil.ErrReadOnly)
+	}
+	return nil
+}
+
+// openVideo opens the video at relPath on the device with serial through that
+// device's files namespace (#2639), and answers the request itself when it
+// cannot: 404 for a device that is not attached, a missing file or a folder,
+// 400 for the device root or a path escaping it. The caller closes the video.
+func (r *router) openVideo(c *gin.Context, serial, relPath string) (Source, *serverutil.Response) {
+	// The caller's own private video reads as missing while their private
+	// collection is locked (#3499).
+	view, resp := apiutil.LoadView(c, r.deps.Database, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return Source{}, resp
+	}
+	if !view.Servable(serial, relPath) {
+		return Source{}, serverutil.NotFound(apiutil.ErrVideoNotFound)
+	}
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
+	if err != nil {
+		return Source{}, serverutil.NotFound(fmt.Errorf("video not found: %s", relPath))
+	}
+	if isRoot(relPath) {
+		return Source{}, serverutil.BadRequest(errInvalidPath)
+	}
+	video, err := OpenSource(c.Request.Context(), OpenSourceParams{FS: fsys, Path: relPath})
+	if err != nil {
+		return Source{}, openError(err, relPath)
+	}
+	return video, nil
+}
+
+// openError is the response to a video that could not be opened or read:
+// 404 for a missing file or a folder, and 422 for a file that does not read as
+// a video (#3417).
+func openError(err error, relPath string) *serverutil.Response {
+	switch {
+	case errors.Is(err, vfs.ErrPermissionDenied):
+		return serverutil.BadRequest(errInvalidPath)
+	case errors.Is(err, vfs.ErrNotFound), errors.Is(err, vfs.ErrIsDirectory):
+		return serverutil.NotFound(fmt.Errorf("video not found: %s", relPath))
+	case errors.Is(err, ErrNotAVideo):
+		return refuseVideo(fmt.Errorf("%w: %w", errUnreadableVideo, err))
+	}
+	return serverutil.InternalServerError(err)
+}
+
+// refuseVideo is the 422 for err, a video that is there but can't be read or
+// cut. Its body carries the cause as videoutil.ReasonOf names it, so every
+// route says the same thing about the same file (#3423).
+func refuseVideo(err error) *serverutil.Response {
+	return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).
+		WithData(videoRefusalJSON{Error: err.Error(), Reason: ReasonOf(err)})
+}
+
+// isRoot reports whether relPath names the device root, which is never a
+// video.
+func isRoot(relPath string) bool {
+	return path.Clean("/"+relPath) == "/"
+}
+
+func roundTo(v float64, decimals int) float64 {
+	factor := math.Pow(10, float64(decimals))
+	return math.Round(v*factor) / factor
+}
+
+// VideoMetadataJSON is the response body for GET /videos/metadata.
+type VideoMetadataJSON struct {
+	FileName   string         `json:"fileName"`
+	FileSize   int64          `json:"fileSize"`
+	MTime      int64          `json:"mtime"`
+	Duration   float64        `json:"duration"` // seconds
+	Width      int            `json:"width"`
+	Height     int            `json:"height"`
+	VideoCodec string         `json:"videoCodec,omitempty"`
+	AudioCodec string         `json:"audioCodec,omitempty"`
+	Bitrate    int64          `json:"bitrate"` // bits/s
+	Framerate  float64        `json:"framerate"`
+	Rotation   int            `json:"rotation"` // degrees
+	IsFavorite bool           `json:"isFavorite"`
+	Albums     []albumRefJSON `json:"albums"`
+}
+
+func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
+	relPath := c.Query("relPath")
+	if relPath == "" {
+		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
+	}
+	serial := c.Query("serial")
+
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if !access.Check(serial, relPath, accessutil.Read).Readable {
+		return serverutil.NotFound(apiutil.ErrVideoNotFound)
+	}
+
+	video, resp := r.openVideo(c, serial, relPath)
+	if resp != nil {
+		return resp
+	}
+	defer video.Close()
+	info, err := ProbeSource(c.Request.Context(), video)
+	if err != nil {
+		return openError(err, relPath)
+	}
+
+	ctx := c.Request.Context()
+
+	isFavorite, err := r.deps.Database.Queries.IsFavorite(
+		ctx,
+		db.IsFavoriteParams{UserID: access.Principal().UserID, DeviceSerial: serial, RelPath: relPath},
+	)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		_ = c.Error(fmt.Errorf("check favorite for %q: %w", relPath, err))
+	}
+
+	albums, err := r.deps.Database.Queries.ListAlbumsContainingPhoto(
+		ctx,
+		db.ListAlbumsContainingPhotoParams{
+			UserID:       access.Principal().UserID,
+			DeviceSerial: serial,
+			RelPath:      relPath,
+		},
+	)
+	if err != nil {
+		_ = c.Error(fmt.Errorf("list albums for %q: %w", relPath, err))
+		albums = nil
+	}
+	albumRefs := make([]albumRefJSON, 0, len(albums))
+	for _, a := range albums {
+		albumRefs = append(albumRefs, albumRefJSON{ID: a.ID, Name: a.Name})
+	}
+
+	return serverutil.Ok().WithData(VideoMetadataJSON{
+		FileName:   path.Base(relPath),
+		FileSize:   video.Size,
+		MTime:      video.ModTime.Unix(),
+		Duration:   roundTo(info.Duration.Seconds(), 3),
+		Width:      info.Width,
+		Height:     info.Height,
+		VideoCodec: info.VideoCodec,
+		AudioCodec: info.AudioCodec,
+		Bitrate:    info.Bitrate,
+		Framerate:  roundTo(info.Framerate, 3),
+		Rotation:   info.Rotation,
+		IsFavorite: isFavorite,
+		Albums:     albumRefs,
+	})
+}
+
+func (r *router) listTranscodeFormats(c *gin.Context) *serverutil.Response {
+	formats := Formats()
+	if relPath := c.Query("relPath"); relPath != "" {
+		serial := c.Query("serial")
+		access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+		if resp != nil {
+			return resp
+		}
+		if !access.Check(serial, relPath, accessutil.Read).Readable {
+			return serverutil.NotFound(apiutil.ErrVideoNotFound)
+		}
+		video, resp := r.openVideo(c, serial, relPath)
+		if resp != nil {
+			return resp
+		}
+		defer video.Close()
+		var err error
+		if formats, err = Targets(video); err != nil {
+			return openError(err, relPath)
+		}
+	}
+	resp := transcodeFormatsResponse{Formats: make([]transcodeFormatJSON, 0, len(formats))}
+	for _, f := range formats {
+		resp.Formats = append(resp.Formats, transcodeFormatJSON{Format: string(f), Label: f.Label()})
+	}
+	return serverutil.Ok().WithData(resp)
+}
+
+func (r *router) transcodeVideo(c *gin.Context) *serverutil.Response {
+	var req transcodeVideoRequest
+	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+
+	// Access comes before validation, so a caller who can't read the video
+	// can't tell a missing file from a bad request.
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	if resp := checkEdit(access, view, req.Serial, req.RelPath); resp != nil {
+		return resp
+	}
+
+	result, err := Enqueue(c.Request.Context(), EnqueueParams{
+		Queue:    r.deps.JobQueue,
+		Registry: r.deps.VFSRegistry,
+		Params: Params{
+			RelPath: req.RelPath,
+			Serial:  req.Serial,
+			Format:  Format(req.Format),
+			Quality: req.Quality,
+		},
+		UserID: access.Principal().UserID,
+	})
+	switch {
+	case errors.Is(err, ErrInvalidFormat), errors.Is(err, ErrInvalidQuality),
+		errors.Is(err, ErrInvalidPath):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, ErrSourceNotFound):
+		return serverutil.NotFound(err)
+	case errors.Is(err, ErrNotAVideo):
+		return openError(err, req.RelPath)
+	case err != nil:
+		// Nothing else records why, and the job was never created (#3422).
+		slog.Error("transcode: could not queue the conversion", "path", req.RelPath, "serial", req.Serial, "format", req.Format, "err", err)
+		return serverutil.InternalServerError(fmt.Errorf("couldn't queue the conversion: %w", err))
+	}
+
+	return serverutil.Accepted().WithData(transcodeVideoResponse{JobID: result.Job.ID})
+}
+
+func (r *router) trimVideo(c *gin.Context) *serverutil.Response {
+	var req trimVideoRequest
+	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	if req.RelPath == "" {
+		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
+	}
+	if req.StartMs < 0 {
+		return serverutil.BadRequest(fmt.Errorf("startMs must be >= 0"))
+	}
+	if req.EndMs <= req.StartMs {
+		return serverutil.BadRequest(fmt.Errorf("endMs must be greater than startMs"))
+	}
+
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	if resp := checkEdit(access, view, req.Serial, req.RelPath); resp != nil {
+		return resp
+	}
+
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, req.Serial)
+	if err != nil {
+		return serverutil.NotFound(fmt.Errorf("video not found: %s", req.RelPath))
+	}
+	if isRoot(req.RelPath) {
+		return serverutil.BadRequest(errInvalidPath)
+	}
+
+	// Stream copy is fast (header rewrite only); 5 minutes is generous headroom.
+	trimCtx, trimCancel := context.WithTimeout(c.Request.Context(), 5*time.Minute)
+	defer trimCancel()
+
+	result, err := TrimFile(trimCtx, TrimFileParams{
+		FS:    fsys,
+		Path:  req.RelPath,
+		Start: time.Duration(req.StartMs) * time.Millisecond,
+		End:   time.Duration(req.EndMs) * time.Millisecond,
+	})
+	switch {
+	case errors.Is(err, ErrStartPastEnd):
+		return serverutil.BadRequest(fmt.Errorf("startMs (%d) is at or past the end of the video: %w", req.StartMs, err))
+	case errors.Is(err, ErrCannotTrim):
+		return refuseVideo(err)
+	case err != nil:
+		return openError(err, req.RelPath)
+	}
+	// TrimFile wrote the clip under a name nothing had, so it is always a new
+	// file and never takes ownership of one that was already there.
+	accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, req.Serial, result.Path)
+	// The event a conversion publishes for its output, so open file browsers
+	// list the clip now rather than at their next refresh.
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: result.Path, DeviceSerial: req.Serial})
+	}
+
+	return serverutil.Ok().WithData(trimVideoResponse{RelPath: result.Path, ActualStartMs: result.Start.Milliseconds()})
+}

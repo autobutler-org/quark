@@ -14,8 +14,6 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/pkg/util/notificationutil"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 )
 
@@ -133,7 +131,7 @@ func TestSave_RefusesInvalidThemeColor(t *testing.T) {
 func TestDisabledNotifications_RoundTrip(t *testing.T) {
 	queries := dbtest.NewDB(t).Queries
 	id := addUser(t, queries, "first")
-	disabled := []notificationutil.Type{notificationutil.TypeBackupStale, notificationutil.TypeBackupDue}
+	disabled := []usersettingsutil.NotificationType{usersettingsutil.NotificationTypeBackupStale, usersettingsutil.NotificationTypeBackupDue}
 	save(t, queries, id, usersettingsutil.Settings{ThemeColor: "teal", DisabledNotifications: disabled})
 	if got := load(t, queries, id); !reflect.DeepEqual(got.DisabledNotifications, disabled) || got.ThemeColor != "teal" {
 		t.Fatalf("Load = %+v; want %v disabled and theme color teal", got, disabled)
@@ -153,10 +151,10 @@ func TestDisabledNotifications_RoundTrip(t *testing.T) {
 func TestSave_RefusesInvalidNotificationTypes(t *testing.T) {
 	queries := dbtest.NewDB(t).Queries
 	id := addUser(t, queries, "first")
-	for name, disabled := range map[string][]notificationutil.Type{
+	for name, disabled := range map[string][]usersettingsutil.NotificationType{
 		"unknown":  {"backup_complete"},
 		"empty":    {""},
-		"repeated": {notificationutil.TypeBackupDue, notificationutil.TypeBackupDue},
+		"repeated": {usersettingsutil.NotificationTypeBackupDue, usersettingsutil.NotificationTypeBackupDue},
 	} {
 		if _, err := usersettingsutil.Save(context.Background(), usersettingsutil.SaveParams{
 			Queries: queries, UserID: id, Settings: usersettingsutil.Settings{DisabledNotifications: disabled},
@@ -174,15 +172,15 @@ func TestSave_RefusesInvalidNotificationTypes(t *testing.T) {
 func TestDecode_DisabledNotifications(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
-		want       []notificationutil.Type
+		want       []usersettingsutil.NotificationType
 		valid      bool
 	}{
-		{"one type", `{"disabledNotifications":["backup_due"]}`, []notificationutil.Type{notificationutil.TypeBackupDue}, true},
+		{"one type", `{"disabledNotifications":["backup_due"]}`, []usersettingsutil.NotificationType{usersettingsutil.NotificationTypeBackupDue}, true},
 		{
 			"every type", `{"themeColor":"teal","disabledNotifications":["backup_due","backup_stale"]}`,
-			[]notificationutil.Type{notificationutil.TypeBackupDue, notificationutil.TypeBackupStale}, true,
+			[]usersettingsutil.NotificationType{usersettingsutil.NotificationTypeBackupDue, usersettingsutil.NotificationTypeBackupStale}, true,
 		},
-		{"empty list", `{"disabledNotifications":[]}`, []notificationutil.Type{}, true},
+		{"empty list", `{"disabledNotifications":[]}`, []usersettingsutil.NotificationType{}, true},
 		{"null", `{"disabledNotifications":null}`, nil, true},
 		{"unknown type", `{"disabledNotifications":["backup_complete"]}`, nil, false},
 		{"repeated type", `{"disabledNotifications":["backup_due","backup_due"]}`, nil, false},
@@ -280,7 +278,7 @@ func TestImport_MovesTheFilesIntoTheDatabase(t *testing.T) {
 		t.Errorf("Import read %d files, want 3", n)
 	}
 
-	want := usersettingsutil.Settings{ThemeColor: "teal", DisabledNotifications: []notificationutil.Type{notificationutil.TypeBackupDue}}
+	want := usersettingsutil.Settings{ThemeColor: "teal", DisabledNotifications: []usersettingsutil.NotificationType{usersettingsutil.NotificationTypeBackupDue}}
 	if got := load(t, queries, fromFile); !reflect.DeepEqual(got, want) {
 		t.Errorf("imported settings = %+v, want %+v", got, want)
 	}
@@ -501,8 +499,8 @@ func TestPhotoFolders_RoundTrip(t *testing.T) {
 	}
 	save(t, queries, id, got)
 	folders := load(t, queries, id).PhotoFolders
-	want := []photoutil.FolderRule{{Path: "Camera"}, {Serial: "USB-1", Path: "Camera"}}
-	if folders == nil || folders.Mode != photoutil.FolderModeInclude || !slices.Equal(folders.Folders, want) {
+	want := []usersettingsutil.FolderRule{{Path: "Camera"}, {Serial: "USB-1", Path: "Camera"}}
+	if folders == nil || folders.Mode != usersettingsutil.FolderModeInclude || !slices.Equal(folders.Folders, want) {
 		t.Errorf("photo folders = %+v, want include %v", folders, want)
 	}
 

@@ -1,0 +1,222 @@
+// Package settings owns Quark-wide settings, per-user settings endpoints, remote access, and device provisioning.
+package settings
+
+import (
+	"errors"
+	"fmt"
+	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
+	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
+	"github.com/gin-gonic/gin"
+	"io"
+	"log"
+	"net/http"
+)
+
+func (r *adminRouter) disableRemoteAccess(c *gin.Context) *serverutil.Response {
+	if err := r.deps.Remote.Disable(); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if err := r.deps.Settings.SetRemoteAccess(false); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, false))
+}
+
+// errRemoteAccessStart is what the client reads when the node fails to start.
+// The Go error is a diagnostic: it goes to the log, and GET reports it as the
+// status's error field.
+var errRemoteAccessStart = errors.New("remote access could not start, the Quark's log has the details")
+
+func (r *adminRouter) enableRemoteAccess(c *gin.Context) *serverutil.Response {
+	var req RemoteAccessRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		return serverutil.BadRequest(err)
+	}
+	provision := r.provisionAuthKey
+	if req.AuthKey != "" {
+		provision = func() (string, error) { return req.AuthKey, nil }
+	}
+	if err := r.deps.Remote.Enable(
+		serverutil.ServingPort(),
+		serverutil.ServingTLS(),
+		provision,
+	); err != nil {
+		log.Printf("[remote] failed to enable: %v", err)
+		return serverutil.InternalServerError(errRemoteAccessStart)
+	}
+	if err := r.deps.Settings.SetRemoteAccess(true); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, true))
+}
+
+func (r *router) getMySettings(c *gin.Context) *serverutil.Response {
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	result, err := usersettingsutil.Load(c.Request.Context(), usersettingsutil.LoadParams{Queries: r.deps.Database.Queries, UserID: userID})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result.Settings)
+}
+
+func (r *router) getPhotoMap(c *gin.Context) *serverutil.Response {
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	result, err := usersettingsutil.ResolvePhotoMap(usersettingsutil.ResolvePhotoMapParams{
+		Ctx:      c.Request.Context(),
+		Queries:  r.deps.Database.Queries,
+		UserID:   userID,
+		Settings: r.deps.Settings,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result)
+}
+
+func (r *router) getPublicSettings(_ *gin.Context) *serverutil.Response {
+	s, err := r.deps.Settings.Load()
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(PublicSettingsResponse{ThemeColor: s.ThemeColor})
+}
+
+func (r *router) getRemoteAccess(c *gin.Context) *serverutil.Response {
+	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, r.deps.Settings.GetRemoteAccess()))
+}
+
+func (r *adminRouter) getRemoteAccessPaths(c *gin.Context) *serverutil.Response {
+	report, err := r.deps.Remote.PathReport(PathReportParams{
+		RefreshNetwork: c.Query("refresh") == "true",
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(report)
+}
+
+func (r *router) listFeatures(_ *gin.Context) *serverutil.Response {
+	return serverutil.Ok().WithData(ListFeaturesResponse{Features: []any{}})
+}
+
+// errPairDevice is what the client reads when the provisioning service could
+// not mint a key. The Go error goes to the log.
+var errPairDevice = errors.New("the Quark could not get a key for this device, the Quark's log has the details")
+
+func (r *router) pairDevice(c *gin.Context) *serverutil.Response {
+	username, ok := ctxutil.Get[string](c, "username")
+	if !ok || username == "" {
+		return serverutil.Unauthorized(apiutil.ErrNotAuthenticated)
+	}
+	result, err := r.deps.Remote.PairDevice(PairDeviceParams{
+		Account: username,
+		Limiter: r.deps.PairDeviceRateLimiter,
+	})
+	switch {
+	case errors.Is(err, ErrCustomTailnet),
+		errors.Is(err, ErrRemoteAccessOff),
+		errors.Is(err, ErrNoHousehold):
+		return serverutil.Conflict(err)
+	case errors.Is(err, ErrNotConnected):
+		return serverutil.ServiceUnavailable(err)
+	case errors.Is(err, ErrTooManyPairs):
+		return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(err)
+	case err != nil:
+		log.Printf("[remote] failed to pair a device: %v", err)
+		return serverutil.InternalServerError(errPairDevice)
+	}
+	return serverutil.Ok().WithData(PairDeviceResponse(result))
+}
+
+func (r *adminRouter) updateAccessRequests(c *gin.Context) *serverutil.Response {
+	var body accessRequestsSetting
+	if err := c.ShouldBindJSON(&body); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	if err := r.deps.Settings.SetAccessRequestsEnabled(*body.Enabled); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(body)
+}
+
+func (r *adminRouter) updateFeature(c *gin.Context) *serverutil.Response {
+	var body featureSetting
+	if err := c.ShouldBindJSON(&body); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	return serverutil.NotFound(errors.New("unknown feature flag"))
+}
+
+func (r *router) updateMySettings(c *gin.Context) *serverutil.Response {
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	settings, err := usersettingsutil.Decode(http.MaxBytesReader(c.Writer, c.Request.Body, usersettingsutil.MaxRequestBytes))
+	if err != nil {
+		return serverutil.BadRequest(err)
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	result, err := usersettingsutil.Save(c.Request.Context(), usersettingsutil.SaveParams{
+		Queries:  r.deps.Database.Queries,
+		UserID:   userID,
+		Settings: settings,
+	})
+	if errors.Is(err, usersettingsutil.ErrInvalid) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(result.Settings)
+}
+
+func (r *adminRouter) updatePhotoMapDefaults(c *gin.Context) *serverutil.Response {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, usersettingsutil.MaxRequestBytes)
+	var body photoMapDefaultsSetting
+	if err := c.ShouldBindJSON(&body); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	defaults := settingsutil.PhotoMapDefaults{Enabled: *body.Enabled, OpenStreetMapAllowed: *body.OpenStreetMapAllowed}
+	if err := r.deps.Settings.SetPhotoMapDefaults(defaults); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(defaults)
+}
+
+func (r *adminRouter) updateThemeColor(c *gin.Context) *serverutil.Response {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, usersettingsutil.MaxRequestBytes)
+	var body themeColorSetting
+	if err := c.ShouldBindJSON(&body); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	err := r.deps.Settings.SetThemeColor(*body.ThemeColor)
+	if errors.Is(err, settingsutil.ErrInvalidThemeColor) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventPublicSettingsChanged})
+	}
+	return serverutil.Ok().WithData(PublicSettingsResponse{ThemeColor: *body.ThemeColor})
+}

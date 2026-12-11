@@ -42,8 +42,8 @@ jobs:
       - name: Check formatting
         run: |
           make check/format/go
-      # Runs golangci-lint (govet, errcheck, ineffassign, staticcheck, unused, revive)
-      # and scripts/check-go-structure.bash, which check/lint/go depends on.
+      # Runs golangci-lint (govet, errcheck, ineffassign, staticcheck, unused,
+      # revive, and depguard architectural layer rules).
       - name: Lint go
         run: |
           make check/lint/go

@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/auth"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
 	"github.com/autobutler-org/quark/internal/server/frame"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
@@ -37,7 +37,7 @@ func TestServerAcceptsTheKeyThePageDerives(t *testing.T) {
 	}
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
-	serverutil.RegisterRouterWithGroup(e.Group("/api/v0"), v0_auth.NewRouter(v0_auth.Deps{
+	serverutil.RegisterRouterWithGroup(e.Group("/api/v0"), auth.NewRouter(auth.Deps{
 		Database:    database,
 		Settings:    settingsutil.NewStore(database.Queries),
 		VFSRegistry: registry,

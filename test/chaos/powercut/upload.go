@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
@@ -150,7 +150,7 @@ func uploadToDevice(ctx context.Context, device vfs.VFS, name string, i int) err
 	}()
 	defer func() { _ = pr.Close() }()
 
-	_, err := uploadutil.WriteMultipartVFS(uploadutil.WriteMultipartParams{
+	_, err := files.WriteMultipartVFS(files.WriteMultipartParams{
 		Ctx:    ctx,
 		FS:     device,
 		Reader: multipart.NewReader(pr, mw.Boundary()),

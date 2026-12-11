@@ -16,8 +16,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	github "github.com/autobutler-org/quark/pkg/util/githubutil"
 )
 
 var defaultUpdateSource = DefaultUpdateSources[0]
@@ -325,9 +323,9 @@ func TestReplaceSelf_WithRealTarball(t *testing.T) {
 }
 
 func TestGetLatestVersion_GithubSource(t *testing.T) {
-	mockRelease := github.Release{
+	mockRelease := GitHubRelease{
 		TagName: "v0.99.0",
-		Assets: []github.Asset{
+		Assets: []GitHubAsset{
 			{BrowserDownloadURL: fmt.Sprintf("https://example.com/v0.99.0/%s", ConstructArchiveName())},
 		},
 	}
@@ -343,7 +341,7 @@ func TestGetLatestVersion_GithubSource(t *testing.T) {
 		)
 	}))
 	defer server.Close()
-	reset := github.SetBaseURLForTesting(server.URL)
+	reset := SetGitHubBaseURLForTesting(server.URL)
 	defer reset()
 
 	githubSource := NewUpdateSource(UpdateSourceKindGithub, "test-org", "test-repo")
@@ -362,7 +360,7 @@ func TestGetLatestVersion_GithubSource_NoAsset(t *testing.T) {
 		fmt.Fprint(w, `{"tag_name":"v1.0.0","assets":[]}`)
 	}))
 	defer server.Close()
-	reset := github.SetBaseURLForTesting(server.URL)
+	reset := SetGitHubBaseURLForTesting(server.URL)
 	defer reset()
 
 	source := NewUpdateSource(UpdateSourceKindGithub, "test-org", "test-repo")
@@ -394,7 +392,7 @@ func TestListPossibleUpdates_GithubSource_WithReleases(t *testing.T) {
 		]`, archiveName, archiveName)
 	}))
 	defer server.Close()
-	reset := github.SetBaseURLForTesting(server.URL)
+	reset := SetGitHubBaseURLForTesting(server.URL)
 	defer reset()
 
 	source := NewUpdateSource(UpdateSourceKindGithub, "test-org", "test-repo")
@@ -418,7 +416,7 @@ func TestListPossibleUpdates_GithubSource_SkipsNoAsset(t *testing.T) {
 		]`, archiveName)
 	}))
 	defer server.Close()
-	reset := github.SetBaseURLForTesting(server.URL)
+	reset := SetGitHubBaseURLForTesting(server.URL)
 	defer reset()
 
 	source := NewUpdateSource(UpdateSourceKindGithub, "test-org", "test-repo")
@@ -441,7 +439,7 @@ func TestUpdateFromDefaultSources_AllFail(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer server.Close()
-	reset := github.SetBaseURLForTesting(server.URL)
+	reset := SetGitHubBaseURLForTesting(server.URL)
 	defer reset()
 
 	err := UpdateFromDefaultSources("v9.9.9")
@@ -582,7 +580,7 @@ func TestListPossibleUpdates_FilteredToEmpty_ReturnsEmptySliceNotNil(t *testing.
 		fmt.Fprint(w, `[{"tag_name":"v1.0.0","assets":[{"browser_download_url":"https://example.com/other-platform.zip"}]}]`)
 	}))
 	defer server.Close()
-	reset := github.SetBaseURLForTesting(server.URL)
+	reset := SetGitHubBaseURLForTesting(server.URL)
 	defer reset()
 
 	source := NewUpdateSource(UpdateSourceKindGithub, "test-org", "test-repo")

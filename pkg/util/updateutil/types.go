@@ -3,8 +3,6 @@ package updateutil
 import (
 	"fmt"
 	"strings"
-
-	"github.com/autobutler-org/quark/pkg/util/githubutil"
 )
 
 // NewUpdateSource creates a new UpdateSource with the specified kind, account, and path
@@ -77,7 +75,7 @@ func (s *UpdateSource) BlobPrefix() *string {
 	return nil
 }
 
-func getAssetURLFromRelease(release *githubutil.Release, archiveName string) string {
+func getAssetURLFromRelease(release *GitHubRelease, archiveName string) string {
 	for _, asset := range release.Assets {
 		if strings.HasSuffix(asset.BrowserDownloadURL, archiveName) {
 			return asset.BrowserDownloadURL

@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
-	"github.com/autobutler-org/quark/pkg/util/sshutil"
+	"github.com/autobutler-org/quark/internal/system"
+
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
@@ -246,10 +246,10 @@ func Install(systemOnly bool) error {
 		if err := ensureLoginShell(); err != nil {
 			return fmt.Errorf("failed to give the service account a login shell: %w", err)
 		}
-		if err := installRootHelper(sshutil.HelperPath, sshAccessHelperContent); err != nil {
+		if err := installRootHelper(system.SSHHelperPath, sshAccessHelperContent); err != nil {
 			return fmt.Errorf("failed to install the SSH access helper: %w", err)
 		}
-		if err := installRootHelper(hostnameutil.HelperPath, hostnameHelperContent); err != nil {
+		if err := installRootHelper(system.HostnameHelperPath, hostnameHelperContent); err != nil {
 			return fmt.Errorf("failed to install the hostname helper: %w", err)
 		}
 		if err := installRootHelper(storageutil.HelperPath, driveHealthHelperContent); err != nil {

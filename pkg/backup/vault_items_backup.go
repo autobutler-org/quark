@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/vaultutil"
+	"github.com/autobutler-org/quark/internal/vault"
 )
 
 // backupVaultFilename is the per-account vault's backup file. Not
@@ -55,7 +55,7 @@ var (
 // maxRestoredCiphertextBytes bounds a restored item's ciphertext. No API write
 // can store a longer one: the item's body is at most
 // vaultutil.MaxItemRequestBytes, and the ciphertext travels in it as base64.
-const maxRestoredCiphertextBytes = vaultutil.MaxItemRequestBytes
+const maxRestoredCiphertextBytes = vault.MaxItemRequestBytes
 
 // vaultBackup is the per-account vault's table backup,
 // vault_items_backup.db.
@@ -145,13 +145,13 @@ func invalidVaultAccounts(ctx context.Context, conn *sql.Conn) ([]string, error)
 	}
 	for keys.Next() {
 		var username, kdfParams string
-		var key vaultutil.Key
+		var key vault.Key
 		if err := keys.Scan(&username, &key.WrappedByPassword, &key.SaltPw, &key.WrappedByPhrase, &key.SaltRp, &kdfParams); err != nil {
 			keys.Close()
 			return nil, fmt.Errorf("scan backup vault key: %w", err)
 		}
 		key.KdfParams = json.RawMessage(kdfParams)
-		if vaultutil.ValidateKey(key) != nil {
+		if vault.ValidateKey(key) != nil {
 			invalid[username] = true
 		}
 	}
@@ -182,11 +182,11 @@ func invalidVaultAccounts(ctx context.Context, conn *sql.Conn) ([]string, error)
 	defer items.Close()
 	for items.Next() {
 		var username string
-		var fields vaultutil.ItemFields
+		var fields vault.ItemFields
 		if err := items.Scan(&username, &fields.Ciphertext, &fields.Nonce, &fields.FormatVersion); err != nil {
 			return nil, fmt.Errorf("scan backup vault item: %w", err)
 		}
-		if vaultutil.ValidateItem(fields) != nil {
+		if vault.ValidateItem(fields) != nil {
 			invalid[username] = true
 		}
 	}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cspell:ignore placeutil
-# Builds pkg/util/placeutil/places.tsv.gz, the offline place table the Quark
+# Builds internal/photos/places.tsv.gz, the offline place table the Quark
 # names a photo's GPS position from (#4334), out of Natural Earth's 10m
 # populated places: public domain, about 7,300 cities and towns. Each line is
 # latitude, longitude (two decimals, about a kilometer), name and country,
@@ -13,7 +13,7 @@ set -euo pipefail
 
 commit=789c9904087846cc3361302857aa2e76b0ae71ff
 url="https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${commit}/geojson/ne_10m_populated_places_simple.geojson"
-out="$(dirname "$0")/../pkg/util/placeutil/places.tsv.gz"
+out="$(dirname "$0")/../internal/photos/places.tsv.gz"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

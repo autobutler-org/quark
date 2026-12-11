@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
-	"github.com/autobutler-org/quark/pkg/util/sshutil"
+	"github.com/autobutler-org/quark/internal/system"
+
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
@@ -32,12 +32,12 @@ const (
 	// this file lands inside it.
 	sshdDropInContent = `# Written by quark install. Changes are overwritten on the next install.
 PermitRootLogin no
-AllowUsers ` + sshutil.LoginUser + `
+AllowUsers ` + system.LoginUser + `
 MaxAuthTries 3
 LoginGraceTime 30
 
-Match User ` + sshutil.LoginUser + `
-	AuthorizedKeysFile ` + sshutil.AuthorizedKeysPath + `
+Match User ` + system.LoginUser + `
+	AuthorizedKeysFile ` + system.AuthorizedKeysPath + `
 	PasswordAuthentication yes
 Match all
 `
@@ -79,7 +79,7 @@ ignoreregex =
 journalmatch = _SYSTEMD_UNIT=ssh.service
 `
 
-	// sshAccessHelperContent is the root helper behind sshutil.HelperPath: the
+	// sshAccessHelperContent is the root helper behind sshutil.SSHHelperPath: the
 	// only root actions the service may take for SSH, each fixed. The one
 	// sudoers entry for it takes any argument, so the script validates its
 	// own. It never takes a username: the password it sets is always quark's,
@@ -87,12 +87,12 @@ journalmatch = _SYSTEMD_UNIT=ssh.service
 	sshAccessHelperContent = `#!/bin/sh
 # Written by quark install. Changes are overwritten on the next install.
 # Turns SSH access to this Quark on and off, and sets or clears the password
-# of the ` + sshutil.LoginUser + ` login account.
+# of the ` + system.LoginUser + ` login account.
 set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-LOGIN_USER=` + sshutil.LoginUser + `
+LOGIN_USER=` + system.LoginUser + `
 
 usage() {
 	echo "usage: $0 enable|disable|set-password|clear-password" >&2
@@ -160,8 +160,8 @@ func sudoersContent() string {
 			"%s ALL=(root) NOPASSWD: %s \"\"\n"+
 			"%s ALL=(root) NOPASSWD: %s\n",
 		serviceUserName, mountsDir, mountsDir,
-		serviceUserName, sshutil.HelperPath,
-		serviceUserName, hostnameutil.HelperPath,
+		serviceUserName, system.SSHHelperPath,
+		serviceUserName, system.HostnameHelperPath,
 		serviceUserName, storageutil.HelperPath,
 	)
 }

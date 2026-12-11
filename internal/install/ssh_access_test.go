@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/autobutler-org/quark/pkg/util/sshutil"
+	"github.com/autobutler-org/quark/internal/system"
 )
 
 // The mount rule must not move, and SSH adds exactly one exact-path entry: no
@@ -37,11 +37,11 @@ func TestSudoersContent(t *testing.T) {
 // Root runs the helper, so the service must not be able to rewrite it: it
 // cannot live in the directory self-update writes to.
 func TestSSHHelperOutsideSelfUpdatableDir(t *testing.T) {
-	if !filepath.IsAbs(sshutil.HelperPath) {
-		t.Fatalf("helper path %s is not absolute", sshutil.HelperPath)
+	if !filepath.IsAbs(system.SSHHelperPath) {
+		t.Fatalf("helper path %s is not absolute", system.SSHHelperPath)
 	}
-	if strings.HasPrefix(sshutil.HelperPath, serviceBinDir+"/") || strings.HasPrefix(sshutil.HelperPath, serviceDataDir+"/") {
-		t.Errorf("helper %s sits somewhere the service can write", sshutil.HelperPath)
+	if strings.HasPrefix(system.SSHHelperPath, serviceBinDir+"/") || strings.HasPrefix(system.SSHHelperPath, serviceDataDir+"/") {
+		t.Errorf("helper %s sits somewhere the service can write", system.SSHHelperPath)
 	}
 }
 
@@ -75,7 +75,7 @@ func TestSSHDropIn(t *testing.T) {
 		"\nPermitRootLogin no\n",
 		"\nAllowUsers quark\n",
 		"\nMatch User quark\n",
-		"AuthorizedKeysFile " + sshutil.AuthorizedKeysPath + "\n",
+		"AuthorizedKeysFile " + system.AuthorizedKeysPath + "\n",
 	} {
 		if !strings.Contains(sshdDropInContent, want) {
 			t.Errorf("drop-in is missing %q:\n%s", want, sshdDropInContent)
