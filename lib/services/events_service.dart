@@ -154,6 +154,27 @@ class EventsService {
   static WebSocketChannel Function(Uri uri, {Map<String, dynamic>? headers})
   connectChannel = connectLocalTrustWs;
 
+  /// The socket address for the Quark at [base]: `/api/v0/events` with `ws`
+  /// for an `http` Quark and `wss` for an `https` one, and [token] in the
+  /// query when there is one. [token] is null for a cookie session: the
+  /// browser sends the `session` cookie with the handshake.
+  ///
+  /// A [base] with no server of its own, the web build's `/`, is resolved
+  /// against [page] (the page's own address, [Uri.base] by default) first.
+  /// Unlike an HTTP request, a socket address is not resolved by the browser,
+  /// so `/` alone would become `ws://api/v0/events` (#4521).
+  @visibleForTesting
+  static Uri eventsUri(Uri base, {String? token, Uri? page}) {
+    final origin = base.hasAuthority
+        ? base
+        : (page ?? Uri.base).resolveUri(base);
+    final httpUri = origin.resolve('/api/v0/events');
+    return httpUri.replace(
+      scheme: httpUri.scheme == 'https' ? 'wss' : 'ws',
+      queryParameters: token == null ? null : {'token': token},
+    );
+  }
+
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _sub;
   Timer? _reconnectTimer;
@@ -259,13 +280,7 @@ class EventsService {
 
     final token = AppSettings.instance.bearerToken;
     try {
-      final httpUri = Uri.parse(host).resolve('/api/v0/events');
-      final wsUri = httpUri.replace(
-        scheme: httpUri.scheme == 'https' ? 'wss' : 'ws',
-        // Null for a cookie session: the browser sends the `session` cookie
-        // with the handshake, so the URL carries no token.
-        queryParameters: token == null ? null : {'token': token},
-      );
+      final wsUri = eventsUri(apiBaseUri, token: token);
       // connectLocalTrustWs is resolved at compile time:
       //   - dart.library.io  → ws_connect_io.dart  (native: trusts local self-signed certs)
       //   - otherwise        → ws_connect_stub.dart (web: browser handles cert trust)
