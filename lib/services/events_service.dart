@@ -163,6 +163,8 @@ class EventsService {
   /// against [page] (the page's own address, [Uri.base] by default) first.
   /// Unlike an HTTP request, a socket address is not resolved by the browser,
   /// so `/` alone would become `ws://api/v0/events` (#4521).
+  ///
+  /// api: GET /api/v0/events
   @visibleForTesting
   static Uri eventsUri(Uri base, {String? token, Uri? page}) {
     final origin = base.hasAuthority
