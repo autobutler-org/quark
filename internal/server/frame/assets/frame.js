@@ -18,9 +18,10 @@
   var MENU_MS = 10 * 1000;
   var FADE_MS = 1500;
 
-  // Shown as a screen-sized preview, or as they are when the Quark has none. RAW is asked for as a JPEG, and HEIC
-  // shows its stored thumbnail: the Quark does not decode HEIC (#2382). A GIF is always shown as it is, because a
-  // preview is a still. Anything else (video, documents) is skipped.
+  // Shown as a screen-sized preview, or as they are when the Quark has none. RAW is asked for as a JPEG. The Quark
+  // does not decode HEIC (#2382), so a HEIC's preview is one a client uploaded (#4470), and without one the frame
+  // shows its stored thumbnail. A GIF is always shown as it is, because a preview is a still. Anything else (video,
+  // documents) is skipped.
   var SHOWN = /\.(jpe?g|png|gif|webp|bmp|avif)$/i;
   var CONVERTED = /\.(dng|cr2|cr3|nef|arw|orf|rw2|raf)$/i;
   var HEIC = /\.hei[cf]$/i;
@@ -69,7 +70,7 @@
   // The file itself comes second, for a photo the Quark cannot make a preview of.
   function photoUrls(item) {
     if (HEIC.test(item.relPath)) {
-      return [thumbnailUrl(item, 'lg')];
+      return [thumbnailUrl(item, 'preview'), thumbnailUrl(item, 'lg')];
     }
     var serial = item.deviceSerial ? '&serial=' + encodeURIComponent(item.deviceSerial) : '';
     var file = API + '/files/download?filePath=' + encodeURIComponent(item.relPath) + serial;

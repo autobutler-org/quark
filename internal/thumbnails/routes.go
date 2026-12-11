@@ -1,4 +1,5 @@
-// Package thumbnails serves HTTP endpoints for fetching and uploading file thumbnails.
+// Package thumbnails serves HTTP endpoints for fetching and uploading file thumbnails, and the screen-sized
+// previews clients render for HEIC and video (#4470).
 package thumbnails
 
 import (
@@ -123,16 +124,22 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 
 	size := photos.ParseSize(c.Query("size"))
 	// A preview is a screen-sized rendition of the photo (#4220), and a
-	// client's thumbnail is a 400px one, so the preview is only ever made
-	// from the file.
+	// client's thumbnail is a 400px one, so the preview is never made from
+	// it. A HEIC's or a video's is the rendition a client uploaded (#4470).
 	isPreview := size == photos.SizePreview
+	takesClientPreview := isPreview && photos.TakesClientPreview(relPath)
 
-	// A thumbnail a client rendered comes first (#2379); generating one here
-	// is the fallback.
-	if !isPreview {
-		if resp := r.getClientThumbnail(c, relPath, filePath, serial, srcInfo.ModTime, version); resp != clientThumbnailFallthrough {
-			return resp
-		}
+	// A picture a client rendered comes first (#2379, #4470); generating one
+	// here is the fallback.
+	clientResp := clientThumbnailFallthrough
+	switch {
+	case takesClientPreview:
+		clientResp = getClientPreview(c, relPath, serial, srcInfo.ModTime, version)
+	case !isPreview:
+		clientResp = r.getClientThumbnail(c, relPath, filePath, serial, srcInfo.ModTime, version)
+	}
+	if clientResp != clientThumbnailFallthrough {
+		return clientResp
 	}
 	// The device draws no 3D model: only a client can make its thumbnail.
 	if isModel {
@@ -184,10 +191,10 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 			CachedPath:       prepared.CachedPath,
 		})
 		// A video or HEIC the device could not render is one a client can:
-		// say so, so it renders one and PUTs it (#2379). Its thumbnail would
-		// not make a preview, so a preview is a plain 404 the viewer answers
-		// by showing the original.
-		if genErr != nil && photos.NeedsClientRender(relPath) && isPreview {
+		// say so, so it renders one and PUTs it (#2379), the preview as well
+		// as the thumbnail (#4470). Anything else's preview is a plain 404
+		// the viewer answers by showing the original.
+		if genErr != nil && photos.NeedsClientRender(relPath) && isPreview && !takesClientPreview {
 			return serverutil.NotFound(genErr)
 		}
 		if genErr != nil && photos.NeedsClientRender(relPath) {
@@ -396,6 +403,27 @@ func (r *router) getClientThumbnail(c *gin.Context, relPath, filePath, serial st
 	return serveCachedThumbnail(c, result.CachedPath, result.CachedModTime, "image/jpeg", version)
 }
 
+// getClientPreview serves the screen-sized rendition a client uploaded for a
+// HEIC or a video, modified at srcModTime, as its preview (#4470), or falls
+// through when there is none. It is served as it was uploaded: a JPEG no
+// larger than the preview tier, uncropped, with the file's orientation and
+// not the user's rotation, as a generated preview is. version is as for
+// serveCachedThumbnail.
+func getClientPreview(c *gin.Context, relPath, serial string, srcModTime time.Time, version string) *serverutil.Response {
+	result, err := photos.FromClientPreview(photos.FromClientPreviewParams{
+		Serial:        serial,
+		RelPath:       relPath,
+		SourceModTime: srcModTime,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if !result.Found {
+		return clientThumbnailFallthrough
+	}
+	return serveCachedThumbnail(c, result.CachedPath, result.CachedModTime, "image/jpeg", version)
+}
+
 // clientRenderNotFound is the 404 for a video or HEIC the device could not
 // render a thumbnail for, marked so a client knows to render one and PUT it.
 func clientRenderNotFound(filePath string, modTime time.Time, cause error) *serverutil.Response {
@@ -505,20 +533,21 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "path", Required: true, Description: "Path to the image file"},
 			{Name: "serial", In: "query", Description: "Device serial number (for device-specific files)"},
-			{Name: "size", In: "query", Description: "Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file's EXIF orientation applied but not the user's rotation, which a viewer applies to it as it does to the original. A preview is never made from a client's thumbnail, so one the device cannot render is a plain 404. Defaults to lg.", Enum: []string{"sm", "md", "lg", "preview"}},
+			{Name: "size", In: "query", Description: "Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file's EXIF orientation applied but not the user's rotation, which a viewer applies to it as it does to the original. A preview is never made from a client's 400px thumbnail: for a HEIC or a video it is the screen-sized rendition a client uploaded (a video's is a poster frame), served whole, and without one the 404 carries \"clientRender\": true, telling a client to PUT one as a \"preview\" part. Defaults to lg.", Enum: []string{"sm", "md", "lg", "preview"}},
 			{Name: "v", In: "query", Description: "The photo's version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag"},
 		},
 		ResponseType: "image/png",
 		Errors:       []int{304, 404, 500},
 	},
 	"PUT /thumbnails/{filePath}": {
-		Summary:     "Upload a client-rendered thumbnail for a file",
-		Description: "Stores the thumbnail a client rendered for a photo, video or 3D model (STL, OBJ, PLY), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named \"thumbnail\". The sm, md and lg sizes are resized from it, and a photo's thumbnail feeds near-duplicate detection. It lives in the thumbnail cache, so a move, rename or cache clear drops it and a client renders it again on view. Needs write access on the file.",
+		Summary:     "Upload a client-rendered thumbnail or preview for a file",
+		Description: "Stores the thumbnail a client rendered for a photo, video or 3D model (STL, OBJ, PLY), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named \"thumbnail\". The sm, md and lg sizes are resized from it, and a photo's thumbnail feeds near-duplicate detection. For a HEIC or a video, a part named \"preview\" carries a screen-sized rendition (a video's poster frame): a JPEG, the whole picture uncropped, its long edge at most 2048 and never upscaled, the file's orientation applied and no user rotation; it is served as size=preview. Either part may come alone. Both live in the thumbnail cache, so a move, rename or cache clear drops them and a client renders them again on view. Needs write access on the file.",
 		Tags:        []string{"thumbnails"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "path", Required: true, Description: "Path to the photo, video or 3D model"},
 			{Name: "serial", In: "query", Description: "Device serial number (for device-specific files)"},
-			{Name: "thumbnail", In: "formData", Type: "file", Required: true, Description: "Thumbnail JPEG or PNG, long edge 400"},
+			{Name: "thumbnail", In: "formData", Type: "file", Description: "Thumbnail JPEG or PNG, long edge 400"},
+			{Name: "preview", In: "formData", Type: "file", Description: "Preview JPEG of a HEIC or video, long edge at most 2048"},
 		},
 		ResponseStatus: 204,
 		ResponseDesc:   "No Content",
@@ -553,7 +582,7 @@ func (r *router) putThumbnail(c *gin.Context) *serverutil.Response {
 	case errors.Is(err, photos.ErrSourceNotFound):
 		return serverutil.NotFound(err)
 	case errors.Is(err, photos.ErrNotMedia), errors.Is(err, photos.ErrNoThumbnail),
-		errors.Is(err, photos.ErrInvalidThumbnail):
+		errors.Is(err, photos.ErrInvalidThumbnail), errors.Is(err, photos.ErrNoClientPreview):
 		return serverutil.BadRequest(err)
 	case err != nil:
 		return serverutil.InternalServerError(err)
@@ -590,7 +619,9 @@ type router struct {
 type clientRenderResponse struct {
 	Error string `json:"error"`
 	// ClientRender tells a client that may write the file to render its
-	// thumbnail (JPEG, long edge 400) and PUT it to /thumbnails/{filePath}.
+	// thumbnail (JPEG, long edge 400), or for a size=preview request its
+	// preview (JPEG, long edge at most 2048), and PUT it to
+	// /thumbnails/{filePath}.
 	ClientRender bool `json:"clientRender"`
 	// ModTime is the file's modification time, so a client can remember a
 	// render that failed for this version of the file and not retry it.

@@ -663,8 +663,9 @@ photo frame or a tablet, on the same network as the Quark.
   app sign-in does (30 days, renewed as the screen uses it).
 - A photo arrives as a screen-sized copy, its long edge at most 2048 px, a few hundred KB instead of the several MB
   of the original. A photo the Quark cannot make that copy of is shown from the original instead, and a GIF always is.
-- RAW photos are shown as JPEG, from the preview the camera embedded in the file (#4198), and HEIC photos as their stored thumbnail; a HEIC no app has made a thumbnail for
-  yet is skipped. Videos and other files in the album are skipped.
+- RAW photos are shown as JPEG, from the preview the camera embedded in the file (#4198). A HEIC is shown whole at
+  screen size from the copy the app that uploaded or opened it made (#4470), and without one as its stored thumbnail;
+  a HEIC no app has made either for yet is skipped. Videos and other files in the album are skipped.
 - If the Quark cannot be reached, the screen keeps the picture it has, says so at the bottom, and tries again every
   thirty seconds. If the sign-in has ended, the screen goes back to the sign-in form.
 - The menu has **Albums**, **Full screen**, **Sign out** and **Close**, and closes itself after ten seconds.
@@ -802,8 +803,8 @@ results (JN-PH-023).
 - **Slideshow** in the library, a category, and search results plays the photos that grid shows, in its order. On a phone it is in the Tools menu.
 - **Slideshow** in the photo viewer's menu starts at the photo that is open.
 - On a desktop, the arrow keys step, space pauses and Escape exits.
-- Videos are skipped. Photos show as their screen-sized preview (#4220); RAW shows as JPEG and HEIC as its stored
-  preview, as in the viewer.
+- Videos are skipped. Photos show as their screen-sized preview (#4220); RAW shows as JPEG, and HEIC as the
+  screen-sized copy an app made of it (#4470) or else its stored thumbnail, as in the viewer.
 - After the last photo it starts over.
 - The music button is hidden when the Quark has no music. It lists the music library's albums.
 - The screen stays on during the slideshow on a phone.
