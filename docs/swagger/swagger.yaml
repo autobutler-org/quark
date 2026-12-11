@@ -12253,7 +12253,7 @@ paths:
       description: Matches the query against title, artist, album artist, album and
         genre, best ranked first, and returns only tracks the caller can read. The
         snippet is tag text with the matched terms in <b>…</b>; escape it before rendering
-        it as HTML. Answers 501 when the database is PostgreSQL (#2958).
+        it as HTML.
       parameters:
       - description: Search text; FTS5 column filters such as artist:nina pass through
         in: query
@@ -12277,10 +12277,6 @@ paths:
             $ref: '#/definitions/serverutil.Response'
         "500":
           description: Internal Server Error
-          schema:
-            $ref: '#/definitions/serverutil.Response'
-        "501":
-          description: Not Implemented
           schema:
             $ref: '#/definitions/serverutil.Response'
       security:
@@ -15951,10 +15947,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/serverutil.Response'
-        "501":
-          description: the Quark runs on PostgreSQL
-          schema:
-            $ref: '#/definitions/serverutil.Response'
       security:
       - BearerAuth: []
       summary: Restore the chat from a snapshot backup
@@ -16075,10 +16067,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/serverutil.Response'
-        "501":
-          description: the Quark runs on PostgreSQL
-          schema:
-            $ref: '#/definitions/serverutil.Response'
       security:
       - BearerAuth: []
       summary: Restore albums, favorites and account settings from a snapshot backup
@@ -16148,10 +16136,6 @@ paths:
             $ref: '#/definitions/serverutil.Response'
         "500":
           description: Internal Server Error
-          schema:
-            $ref: '#/definitions/serverutil.Response'
-        "501":
-          description: the Quark runs on PostgreSQL
           schema:
             $ref: '#/definitions/serverutil.Response'
       security:

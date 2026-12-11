@@ -187,10 +187,12 @@ func serveFirstRun(t *testing.T, backend db.Backend, postgresURL string) map[str
 	code, _ = do("snapshot backup", http.MethodPost, "/api/v0/storage/devices/snapshot-backup", map[string]string{"targetDeviceSerial": "no-such-device"})
 	expect("snapshot backup", code, http.StatusBadRequest)
 
-	// Content search runs on both (#2958). Nothing is indexed, so both find
-	// nothing.
+	// Content search and music search run on both (#2958, #4606). Nothing is
+	// indexed, so both find nothing.
 	code, _ = do("content search", http.MethodGet, "/api/v0/files/search/content?q=anything", nil)
 	expect("content search", code, http.StatusOK)
+	code, _ = do("music search", http.MethodGet, "/api/v0/music/search?q=anything", nil)
+	expect("music search", code, http.StatusOK)
 
 	// What PostgreSQL cannot do yet. SQLite answers; PostgreSQL says which
 	// feature it is and where that is tracked, and stays up.

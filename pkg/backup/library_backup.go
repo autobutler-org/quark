@@ -68,6 +68,7 @@ var libraryBackup = tableBackup{
 		    OR EXISTS (SELECT 1 FROM main.photo_tags)`,
 	errOccupied: ErrLibraryNotEmpty,
 	steps:       libraryRestoreSteps,
+	pgClear:     `DELETE FROM photo_albums`,
 }
 
 // libraryRestoreSteps is the library's restore, albums before their items.
@@ -261,12 +262,12 @@ func movedSerials(drives []ManifestDrive, attached map[string]string) map[string
 }
 
 // ExportLibrary writes each account's albums, favorites, archive and private marks, tags and settings in
-// liveDB to library_backup.db in targetDir and returns its path (#4214). It
-// asks for no password: the rows name albums and photos, which the files
-// beside them on the drive already show.
+// liveDB to library_backup.db (SQLite) or library_backup.dump (PostgreSQL) in
+// targetDir and returns its path (#4214, #4606). It asks for no password: the
+// rows name albums and photos, which the files beside them on the drive
+// already show.
 //
-// A failed export leaves the previous backup whole, and a PostgreSQL-backed
-// Quark gets [ErrDatabaseBackedUpSeparately] and nothing written.
+// A failed export leaves the previous backup whole.
 func ExportLibrary(ctx context.Context, liveDB *sql.DB, targetDir string) (string, error) {
 	return libraryBackup.export(ctx, liveDB, targetDir, nil)
 }
@@ -286,8 +287,9 @@ func ExportLibrary(ctx context.Context, liveDB *sql.DB, targetDir string) (strin
 // result. Every row keeps the drive serial the backup has; [RestoreLibrary]
 // is what follows a drive to a new serial.
 //
-// Like [ExportLibrary] it attaches the file to the live connection, and
-// returns [ErrDatabaseBackedUpSeparately] on a PostgreSQL-backed Quark.
+// On SQLite it attaches library_backup.db to the live connection; on
+// PostgreSQL it restores library tables via pg_restore from library_backup.dump
+// or the full snapshot dump postgres_backup.dump (#4606).
 func ImportLibrary(ctx context.Context, liveDB *sql.DB, backupDir string) (LibraryImportResult, error) {
 	return importLibrary(ctx, liveDB, backupDir, libraryDrives{})
 }
@@ -301,6 +303,14 @@ func importLibrary(ctx context.Context, liveDB *sql.DB, backupDir string, drives
 		var err error
 		albums, unattached, err = drives.count(ctx, conn)
 		return restoreReport{}, err
+	}
+	b.pgSettle = func(ctx context.Context, pgDB *sql.DB) (restoreReport, error) {
+		if err := pgDB.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM photo_albums WHERE smart_type IS NULL OR rules IS NOT NULL`,
+		).Scan(&albums); err != nil {
+			return restoreReport{}, fmt.Errorf("count restored albums: %w", err)
+		}
+		return restoreReport{}, nil
 	}
 	rows, unmatched, _, err := b.restore(ctx, liveDB, backupDir)
 	if err != nil {

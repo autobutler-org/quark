@@ -75,6 +75,7 @@ var vaultBackup = tableBackup{
 	check:       checkVaultRestore,
 	steps:       vaultRestoreSteps,
 	settle:      settleVaultRestore,
+	pgSettle:    settleVaultRestorePostgres,
 }
 
 // vaultRestoreSteps is the vault's restore, keys before the items under them.
@@ -277,15 +278,38 @@ func restoredVaultAccounts(ctx context.Context, conn *sql.Conn) ([]restoredAccou
 	return restored, rows.Err()
 }
 
+// settleVaultRestorePostgres lists the restored vault accounts after a
+// PostgreSQL pg_restore.
+func settleVaultRestorePostgres(ctx context.Context, liveDB *sql.DB) (restoreReport, error) {
+	rows, err := liveDB.QueryContext(ctx, `
+		SELECT u.id, u.username
+		FROM vault_keys AS k
+		JOIN users AS u ON u.id = k.user_id
+		ORDER BY u.username`)
+	if err != nil {
+		return restoreReport{}, fmt.Errorf("list restored vault accounts: %w", err)
+	}
+	defer rows.Close()
+	var restored []restoredAccount
+	for rows.Next() {
+		var account restoredAccount
+		if err := rows.Scan(&account.userID, &account.username); err != nil {
+			return restoreReport{}, fmt.Errorf("scan restored vault account: %w", err)
+		}
+		restored = append(restored, account)
+	}
+	return restoreReport{restored: restored}, rows.Err()
+}
+
 // ExportVault writes every account's vault key and items in liveDB to
-// vault_items_backup.db in targetDir and returns its path (#3460). Like
-// [ExportChat] it asks for no password: the items are ciphertext under each
-// account's vault key, and the key is stored only wrapped under the account's
-// password or recovery phrase, so the copy is as private as the database it
-// came from and a restored vault opens with what opened it before.
+// vault_items_backup.db (SQLite) or vault_items_backup.dump (PostgreSQL) in
+// targetDir and returns its path (#3460, #4606). Like [ExportChat] it asks for
+// no password: the items are ciphertext under each account's vault key, and
+// the key is stored only wrapped under the account's password or recovery
+// phrase, so the copy is as private as the database it came from and a
+// restored vault opens with what opened it before.
 //
-// A failed export leaves the previous backup whole, and a PostgreSQL-backed
-// Quark gets [ErrDatabaseBackedUpSeparately] and nothing written.
+// A failed export leaves the previous backup whole.
 func ExportVault(ctx context.Context, liveDB *sql.DB, targetDir string) (string, error) {
 	return vaultBackup.export(ctx, liveDB, targetDir, nil)
 }

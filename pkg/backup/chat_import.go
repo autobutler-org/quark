@@ -36,9 +36,9 @@ var (
 // NULL where the foreign key says SET NULL, and is skipped where it says
 // CASCADE. Their usernames come back in the result.
 //
-// Like [ExportChat] it attaches the file to the live connection, and returns
-// [ErrDatabaseBackedUpSeparately] on a PostgreSQL-backed Quark: a SQLite
-// install's backup restores onto SQLite only.
+// On SQLite it attaches chat_backup.db to the live connection; on PostgreSQL
+// it restores chat tables via pg_restore from chat_backup.dump or the full
+// snapshot dump postgres_backup.dump (#4606).
 func ImportChat(ctx context.Context, liveDB *sql.DB, backupDir string) (ChatImportResult, error) {
 	rows, unmatched, _, err := chatBackup.restore(ctx, liveDB, backupDir)
 	if err != nil {

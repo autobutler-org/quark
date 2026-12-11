@@ -8,8 +8,6 @@ package pgdb
 import (
 	"context"
 	"database/sql"
-
-	"github.com/lib/pq"
 )
 
 const listJobs = `-- name: ListJobs :many
@@ -18,7 +16,7 @@ SELECT
 FROM
     jobs
 WHERE
-    kind = ANY ($1::TEXT[])
+    kind IN (SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)))
 ORDER BY
     id DESC
 `
@@ -28,8 +26,12 @@ ORDER BY
 // parameter has no form both accept (rule 15 in sql/queries/AGENTS.md). This
 // is the PostgreSQL form and sql/queries/sqlite/jobs_sqlite.sql the SQLite
 // one: change both together.
-func (q *Queries) ListJobs(ctx context.Context, kinds []string) ([]Job, error) {
-	rows, err := q.db.QueryContext(ctx, listJobs, pq.Array(kinds))
+//
+// Kinds travels as a JSON array in TEXT rather than TEXT[] so sqlc's
+// database/sql backend does not import github.com/lib/pq for pq.Array;
+// postgresQueries encodes []string to JSON before calling pgdb.
+func (q *Queries) ListJobs(ctx context.Context, kinds string) ([]Job, error) {
+	rows, err := q.db.QueryContext(ctx, listJobs, kinds)
 	if err != nil {
 		return nil, err
 	}
@@ -75,20 +77,20 @@ FROM
     jobs
 WHERE
     user_id = $1
-    AND kind = ANY ($2::TEXT[])
+    AND kind IN (SELECT jsonb_array_elements_text(CAST(CAST($2 AS TEXT) AS JSONB)))
 ORDER BY
     id DESC
 `
 
 type ListUserJobsParams struct {
 	UserID sql.NullInt64
-	Kinds  []string
+	Kinds  string
 }
 
 // ListJobs for one account, so a non-admin's listing never loads every other
 // account's jobs (#2756).
 func (q *Queries) ListUserJobs(ctx context.Context, arg ListUserJobsParams) ([]Job, error) {
-	rows, err := q.db.QueryContext(ctx, listUserJobs, arg.UserID, pq.Array(arg.Kinds))
+	rows, err := q.db.QueryContext(ctx, listUserJobs, arg.UserID, arg.Kinds)
 	if err != nil {
 		return nil, err
 	}
