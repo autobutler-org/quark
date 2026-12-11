@@ -1554,6 +1554,18 @@ func (a *postgresQueries) ListPhotoLocations(ctx context.Context) ([]ListPhotoLo
 	return items, nil
 }
 
+func (a *postgresQueries) ListPhotoMediaKinds(ctx context.Context) ([]ListPhotoMediaKindsRow, error) {
+	rows, err := a.q.ListPhotoMediaKinds(ctx)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListPhotoMediaKindsRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListPhotoMediaKindsRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListPhotoTagItems(ctx context.Context, userID int64) ([]ListPhotoTagItemsRow, error) {
 	rows, err := a.q.ListPhotoTagItems(ctx, userID)
 	if err != nil || rows == nil {
@@ -1973,6 +1985,10 @@ func (a *postgresQueries) SetPhotoBackupLastUpload(ctx context.Context, arg SetP
 
 func (a *postgresQueries) SetPhotoBackupLibrary(ctx context.Context, arg SetPhotoBackupLibraryParams) error {
 	return a.q.SetPhotoBackupLibrary(ctx, pgdb.SetPhotoBackupLibraryParams(arg))
+}
+
+func (a *postgresQueries) SetPhotoMediaKinds(ctx context.Context, arg SetPhotoMediaKindsParams) error {
+	return a.q.SetPhotoMediaKinds(ctx, pgdb.SetPhotoMediaKindsParams(arg))
 }
 
 func (a *postgresQueries) SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error {

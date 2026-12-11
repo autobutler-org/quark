@@ -30,6 +30,9 @@ type exifFacts struct {
 	// projection is [ProjectionPanorama] or [ProjectionSphere], empty for a
 	// flat photo (#4505).
 	projection string
+	// kinds is what [MediaKinds] makes of the photo's name and headers
+	// (#4178).
+	kinds MediaKind
 }
 
 // setParams records facts on photo's existing row.

@@ -650,6 +650,9 @@ type Querier interface {
 	// ListPhotoLocations returns every GPS position known, for the Locations
 	// view (#3557). Callers drop the photos the account cannot read.
 	ListPhotoLocations(ctx context.Context) ([]ListPhotoLocationsRow, error)
+	// ListPhotoMediaKinds returns the kinds of every photo and video whose file
+	// has been read for them, for the Media types views to filter and count by.
+	ListPhotoMediaKinds(ctx context.Context) ([]ListPhotoMediaKindsRow, error)
 	// ListPhotoTagItems is every photo one account has tagged, with the tag each
 	// row belongs to: the source of a tag filter and of the per-tag counts. The
 	// caller checks access to each path and folds the rows into sets, so no order
@@ -888,6 +891,9 @@ type Querier interface {
 	// SetPhotoBackupLibrary stores what a device said about its own photo
 	// library. All three are NULL for a device that cannot read it.
 	SetPhotoBackupLibrary(ctx context.Context, arg SetPhotoBackupLibraryParams) error
+	// SetPhotoMediaKinds records the kinds of media a photo whose row is already
+	// stored is, a photoutil.MediaKind bit set (#4178).
+	SetPhotoMediaKinds(ctx context.Context, arg SetPhotoMediaKindsParams) error
 	// SetPhotoMotionVideo records the size of the video embedded in a photo whose
 	// hashes are already stored, 0 for a photo holding none (#3502).
 	SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error
@@ -978,7 +984,8 @@ type Querier interface {
 	// position when taken_checked says the EXIF was read. A write that did not
 	// read it keeps the date and position already stored. motion_video_bytes is
 	// kept the same way: NULL says the file was not looked at for an embedded
-	// video (#3502). So is projection: NULL says it was not read for one (#4505).
+	// video (#3502). So is projection: NULL says it was not read for one (#4505),
+	// and media_kinds: NULL says the file was not read for its kinds (#4178).
 	UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error
 	UpsertPhotoRotation(ctx context.Context, arg UpsertPhotoRotationParams) error
 	UpsertPlaybackState(ctx context.Context, arg UpsertPlaybackStateParams) error

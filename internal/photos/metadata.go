@@ -520,6 +520,11 @@ func DecodeExif(r io.ReadSeeker, format imagemeta.ImageFormat) (*ExifData, error
 		empty = false
 	}
 
+	if v, ok := exifString(exif, "UserComment"); ok {
+		data.UserComment = v
+		empty = false
+	}
+
 	if v, ok := exifFloat(exif, "FNumber"); ok {
 		data.Aperture = v
 		empty = false
