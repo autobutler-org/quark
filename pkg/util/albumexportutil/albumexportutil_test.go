@@ -21,6 +21,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // fixture is an account with albums over photos on the internal drive, and an
@@ -47,8 +48,8 @@ func newFixture(t *testing.T) fixture {
 		queries:  database.Queries,
 		registry: vfs.NewRegistry(),
 		queue:    jobutil.NewQueue(jobutil.NewQueueParams{Database: database}),
-		internal: vfs.NewMemVFS(vfs.FilesNamespace("")),
-		usb:      vfs.NewMemVFS(vfs.FilesNamespace(usbSerial)),
+		internal: vfstest.NewMemVFS(vfs.FilesNamespace("")),
+		usb:      vfstest.NewMemVFS(vfs.FilesNamespace(usbSerial)),
 	}
 	for serial, fsys := range map[string]vfs.VFS{"": f.internal, usbSerial: f.usb} {
 		if err := f.registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {

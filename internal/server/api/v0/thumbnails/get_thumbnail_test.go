@@ -25,6 +25,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -44,7 +45,7 @@ func newThumbnailEngine(t *testing.T, withVFS bool) (*gin.Engine, string, *db.Da
 	reg := store.Registry
 	if withVFS {
 		dir = t.TempDir()
-		local, err := vfs.NewLocalVFS(dir, vfs.FilesNamespace(""))
+		local, err := vfstest.NewLocalVFS(dir, vfs.FilesNamespace(""))
 		if err != nil {
 			t.Fatalf("NewLocalVFS: %v", err)
 		}
@@ -258,8 +259,8 @@ func TestGetThumbnail_DeviceFile(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	ctx := context.Background()
 	reg := vfs.NewRegistry()
-	usb := vfs.NewMemVFS(vfs.FilesNamespace(serial))
-	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewMemVFS(vfs.FilesNamespace(""))); err != nil {
+	usb := vfstest.NewMemVFS(vfs.FilesNamespace(serial))
+	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfstest.NewMemVFS(vfs.FilesNamespace(""))); err != nil {
 		t.Fatal(err)
 	}
 	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, usb); err != nil {

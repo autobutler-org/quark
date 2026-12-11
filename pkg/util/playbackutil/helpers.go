@@ -2,21 +2,14 @@ package playbackutil
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
+	"database/sql"
+	"errors"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/internal/db"
 )
-
-// metadataKey is the per-account key a video's state is stored under, which
-// is what keeps one account's state out of another's.
-func metadataKey(userID int64) string {
-	return "playback." + strconv.FormatInt(userID, 10)
-}
 
 // cleanRelPath spells a path one way, slash-separated with no leading slash,
 // so "/a.mp4" and "a.mp4" share a row and ".." cannot leave the files root.
@@ -24,33 +17,42 @@ func cleanRelPath(p string) string {
 	return strings.TrimPrefix(path.Clean("/"+p), "/")
 }
 
-func load(ctx context.Context, store vfs.MetadataStore, userID int64, serial, relPath string) (State, error) {
-	meta, err := store.Get(ctx, vfs.FilesNamespace(serial), cleanRelPath(relPath))
+func load(ctx context.Context, queries db.Querier, userID int64, serial, relPath string) (State, error) {
+	row, err := queries.GetPlaybackState(ctx, db.GetPlaybackStateParams{
+		UserID:       userID,
+		DeviceSerial: serial,
+		RelPath:      cleanRelPath(relPath),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return State{}, nil
+	}
 	if err != nil {
 		return State{}, err
 	}
-	raw, ok := meta[metadataKey(userID)]
-	if !ok {
-		return State{}, nil
-	}
-	var state State
-	if err := json.Unmarshal(raw, &state); err != nil {
-		return State{}, fmt.Errorf("decode playback state: %w", err)
-	}
-	return state, nil
+	return State{
+		PositionMs: row.PositionMs,
+		DurationMs: row.DurationMs,
+		Watched:    row.Watched,
+		UpdatedAt:  row.UpdatedAt.UTC().Format(time.RFC3339),
+	}, nil
 }
 
 // save stamps state with the current time, writes it, and returns it as
 // written.
-func save(ctx context.Context, store vfs.MetadataStore, userID int64, serial, relPath string, state State) (State, error) {
-	state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	raw, err := json.Marshal(state)
+func save(ctx context.Context, queries db.Querier, userID int64, serial, relPath string, state State) (State, error) {
+	now := time.Now().UTC().Truncate(time.Second)
+	err := queries.UpsertPlaybackState(ctx, db.UpsertPlaybackStateParams{
+		UserID:       userID,
+		DeviceSerial: serial,
+		RelPath:      cleanRelPath(relPath),
+		PositionMs:   state.PositionMs,
+		DurationMs:   state.DurationMs,
+		Watched:      state.Watched,
+		UpdatedAt:    now,
+	})
 	if err != nil {
 		return State{}, err
 	}
-	err = store.Set(ctx, vfs.FilesNamespace(serial), cleanRelPath(relPath), map[string]json.RawMessage{metadataKey(userID): raw})
-	if err != nil {
-		return State{}, err
-	}
+	state.UpdatedAt = now.Format(time.RFC3339)
 	return state, nil
 }

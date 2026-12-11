@@ -1,22 +1,18 @@
 // Package vfs provides the virtual filesystem layer: a common file interface
-// over local disk, in-memory and storage-service namespaces, a registry that
-// maps namespaces to implementations, and per-path metadata.
+// over storage-service namespaces and a registry that maps namespaces to
+// implementations.
 package vfs
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"io"
 	"mime"
-	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
-	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs/internal/hostfs"
 )
 
 // VFS is the host-side interface backing a namespace.
@@ -247,14 +243,14 @@ const (
 )
 
 var (
-	ErrNotFound          = errors.New("vfs: not found")
-	ErrNotEmpty          = errors.New("vfs: directory not empty")
-	ErrPermissionDenied  = errors.New("vfs: permission denied")
+	ErrNotFound          = hostfs.ErrNotFound
+	ErrNotEmpty          = hostfs.ErrNotEmpty
+	ErrPermissionDenied  = hostfs.ErrPermissionDenied
 	ErrWatchNotSupported = errors.New("vfs: watch not supported by this implementation")
 	ErrNamespaceConflict = errors.New("vfs: namespace already registered")
-	ErrConflict          = errors.New("vfs: conflict")
+	ErrConflict          = hostfs.ErrConflict
 	// ErrIsDirectory reports a file operation, such as Copy, on a directory.
-	ErrIsDirectory = errors.New("vfs: is a directory")
+	ErrIsDirectory = hostfs.ErrIsDirectory
 	// ErrTooLarge reports a write over [MaxInMemoryWriteBytes] into a namespace
 	// that holds content in memory.
 	ErrTooLarge = errors.New("vfs: content too large for an in-memory namespace")
@@ -306,84 +302,6 @@ func NewRegistry() Registry {
 		namespaces: make(map[string]Namespace),
 		impls:      make(map[string]VFS),
 	}
-}
-
-// MetadataStore stores arbitrary JSON key-value pairs keyed by (namespace, path).
-// Permission enforcement (key prefix ownership) is the caller's responsibility.
-type MetadataStore interface {
-	// Get returns all metadata for (namespace, path).
-	// Returns an empty map (not an error) if no metadata is set.
-	Get(ctx context.Context, namespace, path string) (map[string]json.RawMessage, error)
-
-	// Set merges kv into existing metadata for (namespace, path).
-	// Keys in kv overwrite existing values; absent keys are unchanged.
-	Set(ctx context.Context, namespace, path string, kv map[string]json.RawMessage) error
-
-	// DeleteKeys removes specific keys from metadata for (namespace, path).
-	// Deleting a non-existent key is a no-op.
-	DeleteKeys(ctx context.Context, namespace, path string, keys []string) error
-
-	// Query returns all (namespace, path) entries where the given key equals value.
-	// Pass value=nil to match any entry that has the key set (existence check).
-	Query(ctx context.Context, namespace, key string, value json.RawMessage) ([]MetaEntry, error)
-}
-
-// MetaEntry is a single result row from MetadataStore.Query.
-type MetaEntry struct {
-	Namespace string                     `json:"namespace"`
-	Path      string                     `json:"path"`
-	Meta      map[string]json.RawMessage `json:"meta"`
-}
-
-// SQLiteMetadataStore implements MetadataStore on the vfs_metadata table.
-type SQLiteMetadataStore struct {
-	// db opens the transaction a multi-key write runs in.
-	db      *sql.DB
-	queries db.Querier
-}
-
-// NewSQLiteMetadataStore returns a MetadataStore backed by the given *sql.DB.
-func NewSQLiteMetadataStore(conn *sql.DB) *SQLiteMetadataStore {
-	return &SQLiteMetadataStore{db: conn, queries: db.NewQueries(conn)}
-}
-
-// LocalVFS is a VFS backed by a directory on the host filesystem.
-type LocalVFS struct {
-	root        string
-	namespaceID string
-}
-
-// NewLocalVFS creates a LocalVFS rooted at the given directory.
-// The root directory is created if it does not exist.
-func NewLocalVFS(root string, namespaceID string) (*LocalVFS, error) {
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(abs, 0o755); err != nil {
-		return nil, err
-	}
-	return &LocalVFS{root: abs, namespaceID: namespaceID}, nil
-}
-
-// MemVFS is an in-memory VFS implementation for testing.
-type MemVFS struct {
-	mu          sync.RWMutex
-	files       map[string]memEntry // path -> entry (files only)
-	dirs        map[string]bool     // path -> true (directories)
-	namespaceID string
-}
-
-// NewMemVFS creates a new MemVFS with the given namespace ID.
-func NewMemVFS(namespaceID string) *MemVFS {
-	m := &MemVFS{
-		files:       make(map[string]memEntry),
-		dirs:        make(map[string]bool),
-		namespaceID: namespaceID,
-	}
-	// Root directory always exists
-	m.dirs[""] = true
-	return m
 }
 
 // StorageServiceVFS adapts storageutil.StorageService to the VFS interface

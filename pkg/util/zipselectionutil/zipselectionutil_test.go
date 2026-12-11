@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/zipselectionutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // filesRegistry is an internal drive served from a temp directory, the
@@ -26,7 +27,7 @@ import (
 func filesRegistry(t *testing.T) (vfs.Registry, string) {
 	t.Helper()
 	dir := t.TempDir()
-	local, err := vfs.NewLocalVFS(dir, "files")
+	local, err := vfstest.NewLocalVFS(dir, "files")
 	if err != nil {
 		t.Fatal(err)
 	}

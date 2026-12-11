@@ -1,4 +1,4 @@
-package vfs
+package vfstest
 
 import (
 	"bytes"
@@ -9,21 +9,33 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/internal/hostfs"
 )
 
 // memEntry holds the data and metadata for a MemVFS entry.
 type memEntry struct {
 	data []byte
-	info FileInfo
+	info vfs.FileInfo
 }
 
-// cleanPath is the one path form every implementation accepts and returns:
-// relative, slash-separated, no leading or trailing slash, "" for the root —
-// accessutil.Canonical's form (#2640).
-func cleanPath(path string) string {
-	p := filepath.ToSlash(filepath.Clean("/" + path))
-	p = strings.TrimPrefix(p, "/")
-	return p
+// bytesFile is the [vfs.File] MemVFS hands out over content held in memory.
+type bytesFile struct {
+	*bytes.Reader
+}
+
+func (bytesFile) Close() error { return nil }
+
+func readBounded(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, vfs.MaxInMemoryWriteBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > vfs.MaxInMemoryWriteBytes {
+		return nil, vfs.ErrTooLarge
+	}
+	return data, nil
 }
 
 func hashBytes(data []byte) string {
@@ -32,21 +44,20 @@ func hashBytes(data []byte) string {
 }
 
 // List returns entries in the given directory.
-func (m *MemVFS) List(ctx context.Context, path string, filter *ListFilter) ([]FileInfo, error) {
+func (m *MemVFS) List(ctx context.Context, path string, filter *vfs.ListFilter) ([]vfs.FileInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	dir := cleanPath(path)
+	dir := hostfs.CleanPath(path)
 
-	// Check directory exists
 	if dir != "" && !m.dirs[dir] {
-		return nil, ErrNotFound
+		return nil, vfs.ErrNotFound
 	}
 
+	recursive := filter != nil && filter.Recursive
 	seen := make(map[string]bool)
-	var results []FileInfo
+	var results []vfs.FileInfo
 
-	// Collect matching files
 	prefix := dir
 	if prefix != "" {
 		prefix += "/"
@@ -66,19 +77,14 @@ func (m *MemVFS) List(ctx context.Context, path string, filter *ListFilter) ([]F
 			continue
 		}
 
-		if !filter.GetRecursive() {
-			// Non-recursive: only direct children
-			if strings.Contains(rel, "/") {
-				continue
-			}
+		if !recursive && strings.Contains(rel, "/") {
+			continue
 		}
 
-		// Apply AfterPath cursor
 		if filter != nil && filter.AfterPath != "" && p <= filter.AfterPath {
 			continue
 		}
 
-		// Apply MimePrefix filter
 		if filter != nil && filter.MimePrefix != "" {
 			if !strings.HasPrefix(entry.info.MimeType, filter.MimePrefix) {
 				continue
@@ -96,7 +102,6 @@ func (m *MemVFS) List(ctx context.Context, path string, filter *ListFilter) ([]F
 		}
 	}
 
-	// Collect matching directories
 	for d := range m.dirs {
 		if d == "" {
 			continue
@@ -114,14 +119,10 @@ func (m *MemVFS) List(ctx context.Context, path string, filter *ListFilter) ([]F
 			continue
 		}
 
-		if !filter.GetRecursive() {
-			// Non-recursive: only direct child dirs
-			if strings.Contains(rel, "/") {
-				continue
-			}
+		if !recursive && strings.Contains(rel, "/") {
+			continue
 		}
 
-		// Apply AfterPath cursor
 		if filter != nil && filter.AfterPath != "" && d <= filter.AfterPath {
 			continue
 		}
@@ -133,7 +134,7 @@ func (m *MemVFS) List(ctx context.Context, path string, filter *ListFilter) ([]F
 
 		parts := strings.Split(d, "/")
 		name := parts[len(parts)-1]
-		info := FileInfo{
+		info := vfs.FileInfo{
 			Name:      name,
 			Path:      d,
 			IsDir:     true,
@@ -150,20 +151,12 @@ func (m *MemVFS) List(ctx context.Context, path string, filter *ListFilter) ([]F
 	return results, nil
 }
 
-// GetRecursive is a helper for nil-safe filter access.
-func (f *ListFilter) GetRecursive() bool {
-	if f == nil {
-		return false
-	}
-	return f.Recursive
-}
-
 // Stat returns file metadata for the given path.
-func (m *MemVFS) Stat(ctx context.Context, path string) (FileInfo, error) {
+func (m *MemVFS) Stat(ctx context.Context, path string) (vfs.FileInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	p := cleanPath(path)
+	p := hostfs.CleanPath(path)
 
 	if entry, ok := m.files[p]; ok {
 		return entry.info, nil
@@ -174,43 +167,42 @@ func (m *MemVFS) Stat(ctx context.Context, path string) (FileInfo, error) {
 		if p == "" {
 			name = ""
 		}
-		return FileInfo{
+		return vfs.FileInfo{
 			Name:      name,
 			Path:      p,
 			IsDir:     true,
 			Namespace: m.namespaceID,
 		}, nil
 	}
-	return FileInfo{}, ErrNotFound
+	return vfs.FileInfo{}, vfs.ErrNotFound
 }
 
 // Open opens the file at the given path for reading.
-func (m *MemVFS) Open(ctx context.Context, path string) (File, error) {
+func (m *MemVFS) Open(ctx context.Context, path string) (vfs.File, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	p := cleanPath(path)
+	p := hostfs.CleanPath(path)
 	entry, ok := m.files[p]
 	if !ok {
 		if m.dirs[p] {
-			return nil, ErrIsDirectory
+			return nil, vfs.ErrIsDirectory
 		}
-		return nil, ErrNotFound
+		return nil, vfs.ErrNotFound
 	}
 	return bytesFile{bytes.NewReader(entry.data)}, nil
 }
 
 // Write writes the content of r to the given path.
-func (m *MemVFS) Write(ctx context.Context, path string, r io.Reader, opts WriteOptions) error {
+func (m *MemVFS) Write(ctx context.Context, path string, r io.Reader, opts vfs.WriteOptions) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p := cleanPath(path)
+	p := hostfs.CleanPath(path)
 
-	// Honor IfNoneMatch: "*"
 	if opts.IfNoneMatch == "*" {
 		if _, ok := m.files[p]; ok {
-			return ErrConflict
+			return vfs.ErrConflict
 		}
 	}
 
@@ -219,7 +211,6 @@ func (m *MemVFS) Write(ctx context.Context, path string, r io.Reader, opts Write
 		return err
 	}
 
-	// Ensure all parent directories exist
 	parts := strings.Split(p, "/")
 	for i := 1; i < len(parts); i++ {
 		parentPath := strings.Join(parts[:i], "/")
@@ -228,11 +219,11 @@ func (m *MemVFS) Write(ctx context.Context, path string, r io.Reader, opts Write
 
 	mimeType := opts.ContentType
 	if mimeType == "" {
-		mimeType = MimeTypeForName(p)
+		mimeType = vfs.MimeTypeForName(p)
 	}
 
 	name := parts[len(parts)-1]
-	info := FileInfo{
+	info := vfs.FileInfo{
 		Name:        name,
 		Path:        p,
 		Size:        int64(len(data)),
@@ -248,31 +239,28 @@ func (m *MemVFS) Write(ctx context.Context, path string, r io.Reader, opts Write
 }
 
 // Delete removes the file or directory at the given path. The root is
-// [ErrPermissionDenied].
-func (m *MemVFS) Delete(ctx context.Context, path string, opts DeleteOptions) error {
+// vfs.ErrPermissionDenied.
+func (m *MemVFS) Delete(ctx context.Context, path string, opts vfs.DeleteOptions) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p := cleanPath(path)
+	p := hostfs.CleanPath(path)
 	if p == "" {
-		return ErrPermissionDenied
+		return vfs.ErrPermissionDenied
 	}
 
-	// Check if it's a file
 	if _, ok := m.files[p]; ok {
 		delete(m.files, p)
 		return nil
 	}
 
-	// Check if it's a directory
 	if !m.dirs[p] {
-		return ErrNotFound
+		return vfs.ErrNotFound
 	}
 
 	prefix := p + "/"
 
 	if opts.Recursive {
-		// Remove all children
 		for fp := range m.files {
 			if strings.HasPrefix(fp, prefix) {
 				delete(m.files, fp)
@@ -287,15 +275,14 @@ func (m *MemVFS) Delete(ctx context.Context, path string, opts DeleteOptions) er
 		return nil
 	}
 
-	// Check if directory is empty
 	for fp := range m.files {
 		if strings.HasPrefix(fp, prefix) {
-			return ErrNotEmpty
+			return vfs.ErrNotEmpty
 		}
 	}
 	for dp := range m.dirs {
 		if strings.HasPrefix(dp, prefix) {
-			return ErrNotEmpty
+			return vfs.ErrNotEmpty
 		}
 	}
 
@@ -308,7 +295,7 @@ func (m *MemVFS) MkdirAll(ctx context.Context, path string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p := cleanPath(path)
+	p := hostfs.CleanPath(path)
 	parts := strings.Split(p, "/")
 	for i := 1; i <= len(parts); i++ {
 		dirPath := strings.Join(parts[:i], "/")
@@ -322,10 +309,9 @@ func (m *MemVFS) Move(_ context.Context, src, dst string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	s := cleanPath(src)
-	d := cleanPath(dst)
+	s := hostfs.CleanPath(src)
+	d := hostfs.CleanPath(dst)
 
-	// Move a single file.
 	if entry, ok := m.files[s]; ok {
 		entry.info.Path = d
 		entry.info.Name = filepath.Base(d)
@@ -334,9 +320,8 @@ func (m *MemVFS) Move(_ context.Context, src, dst string) error {
 		return nil
 	}
 
-	// Move a directory and all its descendants.
 	if !m.dirs[s] {
-		return ErrNotFound
+		return vfs.ErrNotFound
 	}
 
 	prefix := s + "/"
@@ -362,12 +347,12 @@ func (m *MemVFS) Move(_ context.Context, src, dst string) error {
 	return nil
 }
 
-// Copy copies the file at src to dst through Write. See [VFS.Copy].
-func (m *MemVFS) Copy(ctx context.Context, src, dst string, opts CopyOptions) error {
-	return copyFile(ctx, m, src, m, dst, opts)
+// Copy copies the file at src to dst through Write.
+func (m *MemVFS) Copy(ctx context.Context, src, dst string, opts vfs.CopyOptions) error {
+	return vfs.CopyBetween(ctx, m, src, m, dst, opts)
 }
 
-// Watch is not supported by MemVFS and always returns ErrWatchNotSupported.
-func (m *MemVFS) Watch(ctx context.Context, path string) (<-chan WatchEvent, error) {
-	return nil, ErrWatchNotSupported
+// Watch is not supported by MemVFS and always returns vfs.ErrWatchNotSupported.
+func (m *MemVFS) Watch(ctx context.Context, path string) (<-chan vfs.WatchEvent, error) {
+	return nil, vfs.ErrWatchNotSupported
 }

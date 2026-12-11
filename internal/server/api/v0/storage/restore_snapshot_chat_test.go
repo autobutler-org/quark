@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // chatQuark is vaultQuark's Quark, with alice and bob, holding a chat: a
@@ -91,7 +92,7 @@ func dumpChatState(t *testing.T, database *db.DatabaseSqlc) []string {
 // its chat and vault backups to source, as a scheduled backup does.
 func snapshot(t *testing.T, source *db.DatabaseSqlc, driveDir string) {
 	t.Helper()
-	target, err := vfs.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
+	target, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
 	if err != nil {
 		t.Fatal(err)
 	}

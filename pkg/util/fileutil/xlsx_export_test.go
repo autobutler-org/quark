@@ -13,6 +13,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // twoTabSheet is a .qsheet as the editor saves it, with a formatted cell.
@@ -32,7 +33,7 @@ func newExportFixture(t *testing.T, name, body string) (string, fileutil.ExportX
 	if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	fsys, err := vfs.NewLocalVFS(root, "files")
+	fsys, err := vfstest.NewLocalVFS(root, "files")
 	if err != nil {
 		t.Fatalf("NewLocalVFS failed: %v", err)
 	}

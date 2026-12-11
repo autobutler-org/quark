@@ -15,7 +15,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // TestAuthKeyCommand_SignsInAScript is #2713's acceptance: the key
@@ -47,7 +47,7 @@ func TestAuthKeyCommand_SignsInAScript(t *testing.T) {
 	// The account is made with the key the command derives before it exists,
 	// as the app's setup page does with the salt of a name nobody has yet.
 	key := authKey()
-	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "script", AuthKey: key, SaltSecret: settings.AuthSaltSecret}); err != nil {
+	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "script", AuthKey: key, SaltSecret: settings.AuthSaltSecret}); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
 	if again := authKey(); again != key {

@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 const (
@@ -66,7 +67,7 @@ func writeUploads(ctx context.Context, dir string, l *ledger) error {
 			return err
 		}
 	}
-	fsys, err := vfs.NewLocalVFS(layout.files, "files")
+	fsys, err := vfstest.NewLocalVFS(layout.files, "files")
 	if err != nil {
 		return err
 	}
@@ -77,8 +78,8 @@ func writeUploads(ctx context.Context, dir string, l *ledger) error {
 	if _, err := vfs.SyncDeviceNamespaces(vfs.SyncDeviceNamespacesParams{Registry: registry, Storage: svc}); err != nil {
 		return err
 	}
-	device := uploadutil.Destination{Registry: registry}.FilesVFS(powercutSerial)
-	if device == nil {
+	device, err := vfs.FilesFS(registry, powercutSerial)
+	if err != nil {
 		return errors.New("the device namespace was not registered")
 	}
 
@@ -115,7 +116,7 @@ func writeUploads(ctx context.Context, dir string, l *ledger) error {
 // accumulates chunks, without a flush of its own, and hands it to MoveFileIn.
 // Whether the staged bytes reach the disk before the name does is MoveFileIn's
 // job, so it is not done for it here.
-func stageAndMoveIn(ctx context.Context, fsys *vfs.LocalVFS, staging, name string, i int) error {
+func stageAndMoveIn(ctx context.Context, fsys *vfstest.LocalVFS, staging, name string, i int) error {
 	staged, err := os.CreateTemp(staging, "upload-*.part")
 	if err != nil {
 		return err

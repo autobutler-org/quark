@@ -277,6 +277,7 @@ type Querier interface {
 	// DeletePhotoVisibilityUnder drops the marks on a path that is gone for good,
 	// and every mark under it when the path is a folder, for every account.
 	DeletePhotoVisibilityUnder(ctx context.Context, arg DeletePhotoVisibilityUnderParams) error
+	DeletePlaybackState(ctx context.Context, arg DeletePlaybackStateParams) error
 	DeleteSession(ctx context.Context, token string) error
 	// DeleteStaleIndexedSerial drops what a reconcile of the device did not write.
 	DeleteStaleIndexedSerial(ctx context.Context, arg DeleteStaleIndexedSerialParams) error
@@ -296,7 +297,6 @@ type Querier interface {
 	// folders that hold it stay.
 	DeleteUserPathAccess(ctx context.Context, arg DeleteUserPathAccessParams) (int64, error)
 	DeleteUserSessions(ctx context.Context, userID int64) error
-	DeleteVFSMetadataKey(ctx context.Context, arg DeleteVFSMetadataKeyParams) error
 	// DeleteVaultItem removes one of an account's items. Another account's id
 	// deletes nothing.
 	DeleteVaultItem(ctx context.Context, arg DeleteVaultItemParams) (int64, error)
@@ -383,6 +383,8 @@ type Querier interface {
 	GetPhotoRotation(ctx context.Context, arg GetPhotoRotationParams) (int64, error)
 	GetPhotoTag(ctx context.Context, arg GetPhotoTagParams) (PhotoTag, error)
 	GetPhotoTagByKey(ctx context.Context, arg GetPhotoTagByKeyParams) (PhotoTag, error)
+	// Queries behind pkg/util/playbackutil: per-user video resume position and watched flag.
+	GetPlaybackState(ctx context.Context, arg GetPlaybackStateParams) (PlaybackState, error)
 	// GetPreviousChatMessageTime is when an author last posted to a channel
 	// before message id, a reply or a deleted message included, for slow mode
 	// (#4434). No row means they never have.
@@ -697,10 +699,6 @@ type Querier interface {
 	// For a folder move, which keeps every account's photo folders on it (#4172).
 	ListUserSettings(ctx context.Context) ([]UserSetting, error)
 	ListUsers(ctx context.Context) ([]ListUsersRow, error)
-	// Queries behind pkg/vfs: vfs_metadata (SQLiteMetadataStore).
-	ListVFSMetadata(ctx context.Context, arg ListVFSMetadataParams) ([]ListVFSMetadataRow, error)
-	ListVFSMetadataPathsByKey(ctx context.Context, arg ListVFSMetadataPathsByKeyParams) ([]string, error)
-	ListVFSMetadataPathsByKeyValue(ctx context.Context, arg ListVFSMetadataPathsByKeyValueParams) ([]string, error)
 	// ListVaultItems returns every item of an account, oldest first.
 	ListVaultItems(ctx context.Context, userID int64) ([]VaultItem, error)
 	// LockActiveAdmins changes nothing: it is a no-op UPDATE run for the row locks
@@ -983,10 +981,10 @@ type Querier interface {
 	// video (#3502). So is projection: NULL says it was not read for one (#4505).
 	UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error
 	UpsertPhotoRotation(ctx context.Context, arg UpsertPhotoRotationParams) error
+	UpsertPlaybackState(ctx context.Context, arg UpsertPlaybackStateParams) error
 	// UpsertUserChatKeys creates or replaces an account's chat identity row.
 	// created_at survives a replace, so it dates the account's first key.
 	UpsertUserChatKeys(ctx context.Context, arg UpsertUserChatKeysParams) (UserChatKey, error)
-	UpsertVFSMetadata(ctx context.Context, arg UpsertVFSMetadataParams) error
 }
 
 var _ Querier = (*Queries)(nil)

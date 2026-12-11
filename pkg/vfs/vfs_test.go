@@ -10,12 +10,13 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 func makeLocalVFS(t *testing.T, namespaceID string) vfs.VFS {
 	t.Helper()
 	dir := t.TempDir()
-	v, err := vfs.NewLocalVFS(dir, namespaceID)
+	v, err := vfstest.NewLocalVFS(dir, namespaceID)
 	if err != nil {
 		t.Fatalf("NewLocalVFS: %v", err)
 	}
@@ -24,7 +25,7 @@ func makeLocalVFS(t *testing.T, namespaceID string) vfs.VFS {
 
 func makeMemVFS(t *testing.T, namespaceID string) vfs.VFS {
 	t.Helper()
-	return vfs.NewMemVFS(namespaceID)
+	return vfstest.NewMemVFS(namespaceID)
 }
 
 type vfsFactory struct {
@@ -383,7 +384,7 @@ func TestWriteIfNoneMatchNewFile(t *testing.T) {
 
 func TestLocalVFSPathTraversal(t *testing.T) {
 	dir := t.TempDir()
-	v, err := vfs.NewLocalVFS(dir, "ns")
+	v, err := vfstest.NewLocalVFS(dir, "ns")
 	if err != nil {
 		t.Fatalf("NewLocalVFS: %v", err)
 	}
@@ -398,7 +399,7 @@ func TestLocalVFSPathTraversal(t *testing.T) {
 func TestRegistryRegisterGetUnregister(t *testing.T) {
 	reg := vfs.NewRegistry()
 	ns := vfs.Namespace{ID: "ns1", PluginID: "plugin1", MountPath: "/ns1"}
-	impl := vfs.NewMemVFS("ns1")
+	impl := vfstest.NewMemVFS("ns1")
 	if err := reg.Register(ns, impl); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
@@ -483,7 +484,7 @@ func TestMoveDir(t *testing.T) {
 func TestRegistryNamespaceConflict(t *testing.T) {
 	reg := vfs.NewRegistry()
 	ns := vfs.Namespace{ID: "ns1"}
-	impl := vfs.NewMemVFS("ns1")
+	impl := vfstest.NewMemVFS("ns1")
 	if err := reg.Register(ns, impl); err != nil {
 		t.Fatalf("first Register: %v", err)
 	}
@@ -506,7 +507,7 @@ func TestLocalVFSListSkipsInternalEntriesButNotDotfiles(t *testing.T) {
 			t.Fatalf("write %s: %v", rel, err)
 		}
 	}
-	v, err := vfs.NewLocalVFS(root, "test-ns")
+	v, err := vfstest.NewLocalVFS(root, "test-ns")
 	if err != nil {
 		t.Fatalf("NewLocalVFS: %v", err)
 	}

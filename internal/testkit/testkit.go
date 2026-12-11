@@ -25,6 +25,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -259,9 +260,9 @@ func NewSystemStorage(t testing.TB) Storage {
 
 // NewMemRegistry creates a VFS registry with an in-memory internal files
 // namespace.
-func NewMemRegistry(t testing.TB) (vfs.Registry, *vfs.MemVFS) {
+func NewMemRegistry(t testing.TB) (vfs.Registry, *vfstest.MemVFS) {
 	t.Helper()
-	mem := vfs.NewMemVFS("files")
+	mem := vfstest.NewMemVFS("files")
 	registry := vfs.NewRegistry()
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, mem); err != nil {
 		t.Fatalf("testkit: register mem files namespace: %v", err)
@@ -314,7 +315,7 @@ func CreateUserWithAuthKey(t testing.TB, database *db.DatabaseSqlc, username, pa
 func CreateAdmin(t testing.TB, database *db.DatabaseSqlc, username, password string, files vfs.VFS) (db.User, *authutil.SetupResult) {
 	t.Helper()
 	if files == nil {
-		files = vfs.NewMemVFS("files")
+		files = vfstest.NewMemVFS("files")
 	}
 	ctx := context.Background()
 	setup, err := authutil.Setup(ctx, authutil.SetupParams{

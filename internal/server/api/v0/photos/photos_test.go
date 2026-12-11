@@ -12,6 +12,7 @@ import (
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -25,7 +26,7 @@ func newPhotosEngine(t *testing.T, reg vfs.Registry) *gin.Engine {
 	)
 }
 
-func newPhotosEngineWithNS(t *testing.T) (*gin.Engine, *vfs.MemVFS) {
+func newPhotosEngineWithNS(t *testing.T) (*gin.Engine, *vfstest.MemVFS) {
 	t.Helper()
 	reg, mem := testkit.NewMemRegistry(t)
 	return newPhotosEngine(t, reg), mem
@@ -150,9 +151,9 @@ func TestDevicePhoto_ReadAndCopiedOnItsDevice(t *testing.T) {
 	const serial = "USB-1"
 	ctx := context.Background()
 	reg := vfs.NewRegistry()
-	internal := vfs.NewMemVFS(vfs.FilesNamespace(""))
-	usb := vfs.NewMemVFS(vfs.FilesNamespace(serial))
-	for id, ns := range map[string]*vfs.MemVFS{vfs.FilesNamespace(""): internal, vfs.FilesNamespace(serial): usb} {
+	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	usb := vfstest.NewMemVFS(vfs.FilesNamespace(serial))
+	for id, ns := range map[string]*vfstest.MemVFS{vfs.FilesNamespace(""): internal, vfs.FilesNamespace(serial): usb} {
 		if err := reg.Register(vfs.Namespace{ID: id}, ns); err != nil {
 			t.Fatal(err)
 		}

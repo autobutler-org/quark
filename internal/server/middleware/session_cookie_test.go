@@ -15,7 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,7 +27,7 @@ func newCookieEngine(t *testing.T) (*gin.Engine, string) {
 	database := dbtest.NewDB(t)
 	settings := settingsutil.NewStore(database.Queries)
 	result, err := authutil.Setup(context.Background(), authutil.SetupParams{
-		Database: database, Files: vfs.NewMemVFS("files"),
+		Database: database, Files: vfstest.NewMemVFS("files"),
 		Username: "admin", AuthKey: dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // A ListFilter field that one implementation honors and another silently drops
@@ -81,7 +82,7 @@ func seedWrites(t *testing.T, v vfs.VFS, prefix string) {
 }
 
 func newMemTarget(t *testing.T) conformanceTarget {
-	v := vfs.NewMemVFS("mem")
+	v := vfstest.NewMemVFS("mem")
 	seedWrites(t, v, "")
 	return conformanceTarget{
 		name:               "MemVFS",
@@ -96,7 +97,7 @@ func newMemTarget(t *testing.T) conformanceTarget {
 func newLocalTarget(t *testing.T) conformanceTarget {
 	root := t.TempDir()
 	seedOnDisk(t, root)
-	v, err := vfs.NewLocalVFS(root, "local")
+	v, err := vfstest.NewLocalVFS(root, "local")
 	if err != nil {
 		t.Fatalf("NewLocalVFS: %v", err)
 	}

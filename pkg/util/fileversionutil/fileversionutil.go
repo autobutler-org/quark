@@ -13,10 +13,10 @@ import (
 	"log/slog"
 	"path"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/sidecarutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -90,14 +90,10 @@ type Version struct {
 }
 
 // Store serializes the work on each file's history. One Store serves the
-// whole server, from deputil.Dependencies.
+// whole server, from server.Deps.
 type Store struct {
-	now   func() time.Time
-	locks [lockStripes]sync.Mutex
-	// pending holds the folders a file was trashed from since startup, the
-	// only places a later permanent delete can orphan a store.
-	pendingMu sync.Mutex
-	pending   map[string]bool
+	now     func() time.Time
+	sidecar *sidecarutil.Manager
 }
 
 // NewStoreParams builds a Store.
@@ -112,7 +108,16 @@ func NewStore(params NewStoreParams) *Store {
 	if now == nil {
 		now = time.Now
 	}
-	return &Store{now: now, pending: make(map[string]bool)}
+	return &Store{
+		now: now,
+		sidecar: sidecarutil.NewManager(sidecarutil.ManagerConfig{
+			DirName:      storageutil.VersionsDirName,
+			Subscriber:   "file-versions",
+			LogPrefix:    "versions",
+			InternalOnly: true,
+			OnConflict:   mergeStore,
+		}),
+	}
 }
 
 // IsVersioned reports whether saving over the file at p snapshots it first:
@@ -161,7 +166,7 @@ func (s *Store) Snapshot(params SnapshotParams) (SnapshotResult, error) {
 	if err != nil {
 		return SnapshotResult{}, err
 	}
-	unlock := s.lock(p)
+	unlock := s.sidecar.Lock(p)
 	defer unlock()
 	return s.snapshotLocked(snapshotRequest{
 		ctx: params.Ctx, fsys: params.FS, path: p, kind: params.Kind, label: label, authorID: params.AuthorID,
@@ -263,7 +268,7 @@ func (s *Store) Restore(params RestoreParams) (RestoreResult, error) {
 	if !validID(params.ID) {
 		return RestoreResult{}, ErrInvalidID
 	}
-	unlock := s.lock(p)
+	unlock := s.sidecar.Lock(p)
 	defer unlock()
 
 	dir := storeDir(p)
@@ -312,7 +317,7 @@ func (s *Store) Delete(params DeleteParams) (DeleteResult, error) {
 	if !validID(params.ID) {
 		return DeleteResult{}, ErrInvalidID
 	}
-	unlock := s.lock(p)
+	unlock := s.sidecar.Lock(p)
 	defer unlock()
 
 	dir := storeDir(p)
@@ -351,7 +356,7 @@ func (s *Store) Prune(params PruneParams) (PruneResult, error) {
 	if err != nil {
 		return PruneResult{}, err
 	}
-	unlock := s.lock(p)
+	unlock := s.sidecar.Lock(p)
 	defer unlock()
 	dir := storeDir(p)
 	versions, err := readIndex(params.Ctx, params.FS, dir)
@@ -381,38 +386,14 @@ type FollowResult struct {
 // already at NewPath belonged to the file the move replaced; the two are
 // merged, so the snapshot taken of the replaced file is not lost with it.
 func (s *Store) Follow(params FollowParams) (FollowResult, error) {
-	oldPath, err := cleanPath(params.OldPath)
-	if err != nil {
-		return FollowResult{}, err
-	}
-	newPath, err := cleanPath(params.NewPath)
-	if err != nil {
-		return FollowResult{}, err
-	}
-	if oldPath == newPath {
-		return FollowResult{}, nil
-	}
-	unlock := s.lock(oldPath, newPath)
-	defer unlock()
-
-	ctx, fsys := params.Ctx, params.FS
-	oldStore, newStore := storeDir(oldPath), storeDir(newPath)
-	if !exists(ctx, fsys, oldStore) || exists(ctx, fsys, oldPath) {
-		return FollowResult{}, nil
-	}
-	if info, err := fsys.Stat(ctx, newPath); err != nil || info.IsDir {
-		return FollowResult{}, nil
-	}
-	if exists(ctx, fsys, newStore) {
-		err = mergeStore(ctx, fsys, oldStore, newStore)
-	} else {
-		err = fsys.Move(ctx, oldStore, newStore)
-	}
-	if err != nil {
-		return FollowResult{}, err
-	}
-	removeIfEmpty(ctx, fsys, path.Dir(oldStore))
-	return FollowResult{Moved: true}, nil
+	moved, err := s.sidecar.Follow(sidecarutil.FollowParams{
+		Ctx:        params.Ctx,
+		FS:         params.FS,
+		OldPath:    params.OldPath,
+		NewPath:    params.NewPath,
+		ErrInvalid: ErrInvalidPath,
+	})
+	return FollowResult{Moved: moved}, err
 }
 
 // SweepParams removes the stores in one folder whose file is gone for good.
@@ -434,37 +415,13 @@ type SweepResult struct {
 // Sweep removes every store in Dir whose file neither exists nor waits in
 // the trash.
 func (s *Store) Sweep(params SweepParams) (SweepResult, error) {
-	var result SweepResult
-	ctx, fsys := params.Ctx, params.FS
-	versionsDir := path.Join(cleanDir(params.Dir), storageutil.VersionsDirName)
-	entries, err := fsys.List(ctx, versionsDir, nil)
-	if err != nil {
-		if errors.Is(err, vfs.ErrNotFound) {
-			return result, nil
-		}
-		return result, err
-	}
-	for _, entry := range entries {
-		file := path.Join(cleanDir(params.Dir), entry.Name)
-		if _, err := cleanPath(file); err != nil {
-			continue
-		}
-		unlock := s.lock(file)
-		gone := !exists(ctx, fsys, file) && (params.Restorable == nil || !params.Restorable(file))
-		var removeErr error
-		if gone {
-			removeErr = removeAll(ctx, fsys, storeDir(file))
-		}
-		unlock()
-		if removeErr != nil {
-			return result, removeErr
-		}
-		if gone {
-			result.Removed = append(result.Removed, file)
-		}
-	}
-	removeIfEmpty(ctx, fsys, versionsDir)
-	return result, nil
+	removed, err := s.sidecar.Sweep(sidecarutil.SweepParams{
+		Ctx:        params.Ctx,
+		FS:         params.FS,
+		Dir:        params.Dir,
+		Restorable: params.Restorable,
+	})
+	return SweepResult{Removed: removed}, err
 }
 
 // BeforeSaveParams builds the hook an upload calls before it overwrites a
@@ -505,26 +462,8 @@ type WatchParams struct {
 // good, the folders a file was trashed from are swept. The subscription is
 // made before Watch returns, so no event published afterwards is missed.
 func (s *Store) Watch(params WatchParams) {
-	if s == nil || params.Bus == nil {
+	if s == nil {
 		return
 	}
-	ctx := params.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	events, unsub := params.Bus.Subscribe("file-versions")
-	go func() {
-		defer unsub()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case evt, ok := <-events:
-				if !ok {
-					return
-				}
-				s.handleEvent(params, evt)
-			}
-		}
-	}()
+	s.sidecar.Watch(sidecarutil.WatchParams{Ctx: params.Ctx, Bus: params.Bus, Registry: params.Registry})
 }

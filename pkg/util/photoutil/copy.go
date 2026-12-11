@@ -40,7 +40,7 @@ type CopyPhotoResult struct {
 // copies at once land under two names. A missing photo, or a device with no
 // namespace, is [vfs.ErrNotFound].
 func CopyPhoto(params CopyPhotoParams) (CopyPhotoResult, error) {
-	fsys, err := DeviceFS(params.Registry, params.Serial)
+	fsys, err := vfs.FilesFS(params.Registry, params.Serial)
 	if err != nil {
 		return CopyPhotoResult{}, err
 	}

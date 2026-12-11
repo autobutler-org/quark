@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/grouputil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // groupRows maps "<rel_path> <group_id>" to the level of every group row on
@@ -164,7 +165,7 @@ func TestRenameGroupOnlyChangingCase(t *testing.T) {
 // caseInsensitiveFiles is a files namespace on a case-insensitive disk: a
 // path finds an entry whose name differs only in case, as on macOS.
 type caseInsensitiveFiles struct {
-	*vfs.MemVFS
+	*vfstest.MemVFS
 }
 
 func (f caseInsensitiveFiles) Stat(ctx context.Context, rel string) (vfs.FileInfo, error) {
@@ -189,7 +190,7 @@ func (f caseInsensitiveFiles) Stat(ctx context.Context, rel string) (vfs.FileInf
 // new name, which is what a case-insensitive disk answers.
 func TestRenameGroupOnlyChangingCaseOnACaseInsensitiveDisk(t *testing.T) {
 	database := dbtest.NewDB(t)
-	files := caseInsensitiveFiles{vfs.NewMemVFS("files")}
+	files := caseInsensitiveFiles{vfstest.NewMemVFS("files")}
 	useFiles(t, database, files)
 	family := create(t, database, "Family")
 	if !exists(t, files, "groups/family") {
@@ -242,7 +243,7 @@ func (s slashDirs) List(ctx context.Context, p string, filter *vfs.ListFilter) (
 // files namespace does (#4043).
 func TestRenameGroupOnlyChangingCaseOntoAnotherFolderIsRefusedOnDisk(t *testing.T) {
 	database := dbtest.NewDB(t)
-	files := slashDirs{vfs.NewMemVFS("files")}
+	files := slashDirs{vfstest.NewMemVFS("files")}
 	useFiles(t, database, files)
 	family := create(t, database, "Family")
 	writeFile(t, files, "groups/family/theirs.txt")
@@ -332,7 +333,7 @@ func TestDeleteGroupKeepsItsFolder(t *testing.T) {
 func TestRepairGroupFolders(t *testing.T) {
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
-	files := vfs.NewMemVFS("files")
+	files := vfstest.NewMemVFS("files")
 	everyone := everyoneID(t, database)
 	// Groups made before groups had folders: no directory, no row. One of
 	// them already has a hand-made folder, which is adopted.

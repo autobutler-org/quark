@@ -21,6 +21,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -126,7 +127,7 @@ func TestPhotoIndex_StatusReportsThePass(t *testing.T) {
 	engine, deps := newIndexEngine(t, &username)
 	ctx := context.Background()
 	reg := vfs.NewRegistry()
-	mem := vfs.NewMemVFS("files")
+	mem := vfstest.NewMemVFS("files")
 	if err := reg.Register(vfs.Namespace{ID: "files", Description: "files"}, mem); err != nil {
 		t.Fatal(err)
 	}

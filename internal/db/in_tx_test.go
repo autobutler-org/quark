@@ -2,6 +2,7 @@ package db_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -12,20 +13,36 @@ import (
 
 // writeKey is the write every test here makes inside its transaction.
 func writeKey(ctx context.Context, q db.Querier, key string) error {
-	return q.UpsertVFSMetadata(ctx, db.UpsertVFSMetadataParams{Namespace: "ns", Path: "p", Key: key, Value: `"v"`})
+	return q.UpsertPlaybackState(ctx, db.UpsertPlaybackStateParams{
+		UserID:       1,
+		DeviceSerial: "",
+		RelPath:      key,
+		PositionMs:   1000,
+		DurationMs:   5000,
+		Watched:      false,
+		UpdatedAt:    time.Now().UTC().Truncate(time.Second),
+	})
 }
 
 // keys lists what is stored outside any transaction, so it sees only what was
 // committed.
 func keys(t *testing.T, database *db.DatabaseSqlc) []string {
 	t.Helper()
-	rows, err := database.Queries.ListVFSMetadata(context.Background(), db.ListVFSMetadataParams{Namespace: "ns", Path: "p"})
+	rows, err := database.Db.QueryContext(context.Background(), `SELECT rel_path FROM playback_state WHERE user_id = 1 ORDER BY rel_path`)
 	if err != nil {
-		t.Fatalf("list metadata: %v", err)
+		t.Fatalf("list playback state: %v", err)
 	}
-	found := make([]string, 0, len(rows))
-	for _, row := range rows {
-		found = append(found, row.Key)
+	defer rows.Close()
+	var found []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			t.Fatalf("scan rel_path: %v", err)
+		}
+		found = append(found, p)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows: %v", err)
 	}
 	return found
 }
@@ -124,11 +141,11 @@ func TestInTx_ReadThenWriteSurvivesAnotherWriter(t *testing.T) {
 
 	otherDone := make(chan error, 1)
 	err := db.InTx(ctx, database.Db, func(q db.Querier) error {
-		if _, err := q.ListVFSMetadata(ctx, db.ListVFSMetadataParams{Namespace: "ns", Path: "p"}); err != nil {
+		if _, err := q.GetPlaybackState(ctx, db.GetPlaybackStateParams{UserID: 1, DeviceSerial: "", RelPath: "mine"}); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		go func() {
-			_, err := database.Db.ExecContext(ctx, `INSERT INTO vfs_metadata (namespace, path, key, value) VALUES ('ns', 'p', 'other', '"v"')`)
+			_, err := database.Db.ExecContext(ctx, `INSERT INTO playback_state (user_id, device_serial, rel_path, position_ms, duration_ms, watched) VALUES (1, '', 'other', 1000, 5000, 0)`)
 			otherDone <- err
 		}()
 		// Let the other writer take its place behind this transaction.

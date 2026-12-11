@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // copyRenderer draws the photo unchanged, through Photo.At.
@@ -260,7 +261,7 @@ func readAll(t *testing.T, fsys vfs.VFS, p string) []byte {
 
 func TestSaveKeepsTheOriginalForRevert(t *testing.T) {
 	ctx := context.Background()
-	fsys, err := vfs.NewLocalVFS(t.TempDir(), "files")
+	fsys, err := vfstest.NewLocalVFS(t.TempDir(), "files")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	_ "modernc.org/sqlite"
 )
 
@@ -490,7 +491,7 @@ func TestRestoreLibrary_ReadsTheBackupDrive(t *testing.T) {
 	}, nil, target.VFS); err != nil {
 		t.Fatalf("SnapshotBackup: %v", err)
 	}
-	reg := memNamespaces(t, map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace("")), "BACKUP-1": target.VFS})
+	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BACKUP-1": target.VFS})
 
 	live := dbtest.NewDB(t)
 	addChatUsers(t, live.Db, "alice", "bob", "carol")

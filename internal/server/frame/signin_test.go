@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -31,7 +32,7 @@ func post(e *gin.Engine, target string, body any) *httptest.ResponseRecorder {
 func TestServerAcceptsTheKeyThePageDerives(t *testing.T) {
 	database := dbtest.NewDB(t)
 	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewMemVFS("files")); err != nil {
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfstest.NewMemVFS("files")); err != nil {
 		t.Fatal(err)
 	}
 	gin.SetMode(gin.TestMode)

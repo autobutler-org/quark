@@ -103,7 +103,7 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 
 	// Every file, on any device and in its trash, is read through the
 	// namespace of the device it is on (#2645).
-	fsys, err := photoutil.DeviceFS(r.deps.VFSRegistry, serial)
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
 	if err != nil {
 		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 func cat(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
@@ -72,7 +73,7 @@ func (c *countingVFS) Open(ctx context.Context, path string) (vfs.File, error) {
 // memFS is an in-memory namespace holding files.
 func memFS(t *testing.T, files map[string][]byte) *countingVFS {
 	t.Helper()
-	fsys := &countingVFS{VFS: vfs.NewMemVFS(vfs.FilesNamespace(""))}
+	fsys := &countingVFS{VFS: vfstest.NewMemVFS(vfs.FilesNamespace(""))}
 	for p, data := range files {
 		write(t, fsys, p, data)
 	}

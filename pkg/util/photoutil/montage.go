@@ -84,7 +84,7 @@ type montageDest struct {
 // after it with suffix ("IMG_1 collage.jpg"). destDir is a folder on first's
 // device; empty is first's own.
 func newMontageDest(ctx context.Context, registry vfs.Registry, bus *eventbus.Bus, first MontageSource, destDir, suffix, ext string) (montageDest, error) {
-	fsys, err := DeviceFS(registry, first.Serial)
+	fsys, err := vfs.FilesFS(registry, first.Serial)
 	if err != nil {
 		return montageDest{}, err
 	}
@@ -165,7 +165,7 @@ type montagePhoto struct {
 // thumbnail is. A photo that does not exist is [vfs.ErrNotFound]; one that
 // exists but does not decode is [ErrUndecodable].
 func openMontagePhoto(ctx context.Context, registry vfs.Registry, queries db.Querier, src MontageSource) (montagePhoto, error) {
-	fsys, err := DeviceFS(registry, src.Serial)
+	fsys, err := vfs.FilesFS(registry, src.Serial)
 	if err != nil {
 		return montagePhoto{}, err
 	}

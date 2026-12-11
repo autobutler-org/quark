@@ -12,7 +12,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // TestRequireAuth_ConcurrentSessionsSurviveDeviceWrites is the CI-sized smoke
@@ -25,7 +25,7 @@ import (
 func TestRequireAuth_ConcurrentSessionsSurviveDeviceWrites(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	database := &db.DatabaseSqlc{Db: sqlDB, Queries: queries}
-	result, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"),
+	result, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})

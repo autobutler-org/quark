@@ -13,13 +13,14 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // runsFixture is a backup drive BK holding two complete runs and a partial
 // one, the snapshot-backup role, and a database to check the run cache in.
 type runsFixture struct {
 	queries db.Querier
-	drive   *vfs.MemVFS
+	drive   *vfstest.MemVFS
 	reg     vfs.Registry
 	older   time.Time
 	newer   time.Time
@@ -31,7 +32,7 @@ func newRunsFixture(t *testing.T) runsFixture {
 	if err := queries.UpsertDeviceRole(t.Context(), db.UpsertDeviceRoleParams{DeviceSerial: "BK", Role: "snapshot-backup"}); err != nil {
 		t.Fatal(err)
 	}
-	drive := vfs.NewMemVFS(vfs.FilesNamespace("BK"))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
 	older := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	newer := older.Add(24 * time.Hour)
 	putRun(t, drive, "2026-11-01 09.00", older, []ManifestDrive{
@@ -115,7 +116,7 @@ func TestDeleteRun(t *testing.T) {
 	}
 
 	// The drive is away now: its copies come from the cache the delete rewrote.
-	away := backupRegistry(t, "OTHER", vfs.NewMemVFS(vfs.FilesNamespace("OTHER")))
+	away := backupRegistry(t, "OTHER", vfstest.NewMemVFS(vfs.FilesNamespace("OTHER")))
 	want := []RunCopy{{Serial: "", Name: "Pi", CompletedAt: f.newer}}
 	if got := driveCopies(t, f.queries, away, "BK"); !reflect.DeepEqual(got, want) {
 		t.Errorf("copies after the delete = %+v, want %+v (Photos was only in the deleted run)", got, want)

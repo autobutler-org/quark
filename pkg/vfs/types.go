@@ -1,20 +1,6 @@
 package vfs
 
-import (
-	"bytes"
-
-	"github.com/autobutler-org/quark/pkg/util/storageutil"
-)
-
-// bytesFile is the [File] MemVFS hands out over content it already
-// hold in memory, bounded by [MaxInMemoryWriteBytes]. Closing it releases
-// nothing.
-type bytesFile struct {
-	*bytes.Reader
-}
-
-// Close implements io.Closer.
-func (bytesFile) Close() error { return nil }
+import "github.com/autobutler-org/quark/pkg/util/storageutil"
 
 // walkedFile is one entry produced by hostWalkDir: the entry itself plus
 // its path relative to the directory the walk started from.

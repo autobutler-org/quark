@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // bindFixture is a Quark that took a snapshot of alice's vault onto the
@@ -43,7 +44,7 @@ func newBindFixture(t *testing.T) bindFixture {
 	}
 
 	reg := vfs.NewRegistry()
-	drive, err := vfs.NewLocalVFS(target.FilesDir, vfs.FilesNamespace("BACKUP-1"))
+	drive, err := vfstest.NewLocalVFS(target.FilesDir, vfs.FilesNamespace("BACKUP-1"))
 	if err != nil {
 		t.Fatal(err)
 	}

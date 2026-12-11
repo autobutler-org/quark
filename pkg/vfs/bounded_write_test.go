@@ -8,13 +8,14 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // MemVFS holds content in memory by design. Before #1723 it never
 // bounded a write, so an oversized one was an OOM with nothing to diagnose it
 // by. It has to come back as ErrTooLarge instead.
 func TestMemVFSRefusesAWriteOverTheCap(t *testing.T) {
-	fsys := vfs.NewMemVFS("test")
+	fsys := vfstest.NewMemVFS("test")
 	oversized := io.LimitReader(neverEndingReader{}, vfs.MaxInMemoryWriteBytes+1)
 
 	err := fsys.Write(context.Background(), "big.bin", oversized, vfs.WriteOptions{})
@@ -28,7 +29,7 @@ func TestMemVFSRefusesAWriteOverTheCap(t *testing.T) {
 
 // An ordinary write is untouched by the cap.
 func TestMemVFSAcceptsAnOrdinaryWrite(t *testing.T) {
-	fsys := vfs.NewMemVFS("test")
+	fsys := vfstest.NewMemVFS("test")
 
 	if err := fsys.Write(context.Background(), "small.txt", strings.NewReader("hello"), vfs.WriteOptions{}); err != nil {
 		t.Fatalf("Write: %v", err)

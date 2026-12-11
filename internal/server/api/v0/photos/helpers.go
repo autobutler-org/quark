@@ -116,7 +116,7 @@ func photoEditError(err error) *serverutil.Response {
 	case errors.Is(err, photoeditutil.ErrInvalidPath), errors.Is(err, photoadjustutil.ErrInvalidAdjustments),
 		errors.Is(err, photogeometryutil.ErrInvalidGeometry), errors.Is(err, photoretouchutil.ErrInvalidRetouch):
 		return serverutil.BadRequest(err)
-	case errors.Is(err, photoeditutil.ErrNotFound), errors.Is(err, vfs.ErrNotFound):
+	case errors.Is(err, photoeditutil.ErrNotFound), errors.Is(err, vfs.ErrNotFound), errors.Is(err, vfs.ErrNoFilesNamespace):
 		return serverutil.NotFound(err)
 	case errors.Is(err, photoeditutil.ErrNoOriginal), errors.Is(err, photoeditutil.ErrNoFreeName):
 		return serverutil.Conflict(err)

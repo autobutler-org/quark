@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -25,7 +26,7 @@ func newBackupJobEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 	reg := vfs.NewRegistry()
 	for _, serial := range []string{"", backupSerial} {
 		id := vfs.FilesNamespace(serial)
-		if err := reg.Register(vfs.Namespace{ID: id}, vfs.NewMemVFS(id)); err != nil {
+		if err := reg.Register(vfs.Namespace{ID: id}, vfstest.NewMemVFS(id)); err != nil {
 			t.Fatal(err)
 		}
 	}

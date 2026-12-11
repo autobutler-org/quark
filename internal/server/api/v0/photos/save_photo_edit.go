@@ -5,8 +5,8 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
-	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -42,7 +42,7 @@ func (r *router) savePhotoEdit(c *gin.Context) *serverutil.Response {
 		return refused
 	}
 
-	fsys, err := photoutil.DeviceFS(r.deps.VFSRegistry, serial)
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
 	if err != nil {
 		return photoEditError(err)
 	}

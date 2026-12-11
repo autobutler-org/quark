@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/grouputil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 func everyoneID(t *testing.T, database *db.DatabaseSqlc) int64 {
@@ -32,7 +33,7 @@ func filesFor(t *testing.T, database *db.DatabaseSqlc) vfs.VFS {
 	if files, ok := filesByDB[database]; ok {
 		return files
 	}
-	files := vfs.NewMemVFS("files")
+	files := vfstest.NewMemVFS("files")
 	useFiles(t, database, files)
 	return files
 }

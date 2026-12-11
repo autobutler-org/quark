@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // TestRecoveryPhraseWords covers the word count a client reports beside a
@@ -18,7 +18,7 @@ func TestRecoveryPhraseWords(t *testing.T) {
 	database := newTestDB(t)
 	queries := database.Queries
 	if _, err := authutil.Setup(ctx, authutil.SetupParams{
-		Database: database, Files: vfs.NewMemVFS("files"), Username: "ada",
+		Database: database, Files: vfstest.NewMemVFS("files"), Username: "ada",
 		AuthKey: authKeyOf(1), RecoveryKey: authKeyOf(9), RecoveryPhraseWords: authutil.RecoveryPhraseWords, SaltSecret: saltSecret,
 	}); err != nil {
 		t.Fatalf("Setup: %v", err)
@@ -28,7 +28,7 @@ func TestRecoveryPhraseWords(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{Database: database, Username: "cy", AuthKey: authKeyOf(3), SaltSecret: saltSecret, Files: vfs.NewMemVFS("files")}); err != nil {
+	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{Database: database, Username: "cy", AuthKey: authKeyOf(3), SaltSecret: saltSecret, Files: vfstest.NewMemVFS("files")}); err != nil {
 		t.Fatal(err)
 	}
 	addLegacy(t, queries)

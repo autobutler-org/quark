@@ -13,6 +13,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // TestSetModTimeKeepsAccessTime checks every host-backed namespace dates a
@@ -21,7 +22,7 @@ import (
 func TestSetModTimeKeepsAccessTime(t *testing.T) {
 	ctx := context.Background()
 	localRoot := t.TempDir()
-	local, err := vfs.NewLocalVFS(localRoot, "files")
+	local, err := vfstest.NewLocalVFS(localRoot, "files")
 	if err != nil {
 		t.Fatal(err)
 	}

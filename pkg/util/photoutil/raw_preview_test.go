@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // tinyJPEG encodes a w × h JPEG, its top-left pixel red and the rest blue,
@@ -268,7 +269,7 @@ func TestDecodeRaw_FromNamespace(t *testing.T) {
 	at := f.put(jpg)
 	data := f.setIFD0(f.ifd(0, append(jpegAt(at, jpg), orientationEntry(6))...))
 	ctx := context.Background()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	if err := fsys.Write(ctx, "photo.cr2", bytes.NewReader(data), vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}

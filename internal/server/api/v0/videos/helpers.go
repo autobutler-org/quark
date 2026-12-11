@@ -54,8 +54,8 @@ func (r *router) openVideo(c *gin.Context, serial, relPath string) (videoutil.So
 	if !view.Servable(serial, relPath) {
 		return videoutil.Source{}, serverutil.NotFound(v0.ErrVideoNotFound)
 	}
-	fsys := r.filesVFS(serial)
-	if fsys == nil {
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
+	if err != nil {
 		return videoutil.Source{}, serverutil.NotFound(fmt.Errorf("video not found: %s", relPath))
 	}
 	if isRoot(relPath) {
@@ -89,16 +89,6 @@ func openError(err error, relPath string) *serverutil.Response {
 func refuseVideo(err error) *serverutil.Response {
 	return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).
 		WithData(videoRefusalJSON{Error: err.Error(), Reason: videoutil.ReasonOf(err)})
-}
-
-// filesVFS is the files namespace of the device with serial, the internal
-// drive for the empty one, or nil when no such device is attached.
-func (r *router) filesVFS(serial string) vfs.VFS {
-	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
-	if err != nil {
-		return nil
-	}
-	return fsys
 }
 
 // isRoot reports whether relPath names the device root, which is never a

@@ -8,10 +8,11 @@ import (
 	"strings"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs/internal/hostfs"
 )
 
 func walk(ctx context.Context, fsys VFS, path string, visit WalkFunc) error {
-	path = cleanPath(path)
+	path = hostfs.CleanPath(path)
 	if storageutil.IsTrashPath(path) {
 		return ErrPermissionDenied
 	}

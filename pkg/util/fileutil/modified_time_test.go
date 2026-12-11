@@ -10,6 +10,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // newDatedRegistry is a registry whose internal namespace is a host directory
@@ -17,7 +18,7 @@ import (
 func newDatedRegistry(t *testing.T) (vfs.Registry, vfs.VFS) {
 	t.Helper()
 	ctx := context.Background()
-	fsys, err := vfs.NewLocalVFS(t.TempDir(), vfs.FilesNamespace(""))
+	fsys, err := vfstest.NewLocalVFS(t.TempDir(), vfs.FilesNamespace(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestSetModifiedTimeNormalizesPathAndAllowsNilEventBus(t *testing.T) {
 func TestSetModifiedTimeRefusals(t *testing.T) {
 	registry, _ := newDatedRegistry(t)
 	memRegistry := vfs.NewRegistry()
-	if err := memRegistry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewMemVFS(vfs.FilesNamespace(""))); err != nil {
+	if err := memRegistry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfstest.NewMemVFS(vfs.FilesNamespace(""))); err != nil {
 		t.Fatal(err)
 	}
 	valid := time.Date(2015, 6, 1, 0, 0, 0, 0, time.UTC)

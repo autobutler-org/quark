@@ -11,13 +11,14 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // A move that replaces a file runs BeforeOverwrite while the old content is
 // still there (#2992). A move to a free name, or onto a folder, does not.
 func TestMoveFileRunsBeforeOverwriteOnlyWhenReplacingAFile(t *testing.T) {
 	ctx := context.Background()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	registry := vfs.NewRegistry()
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
 		t.Fatal(err)
@@ -56,9 +57,9 @@ func TestMoveFileRunsBeforeOverwriteOnlyWhenReplacingAFile(t *testing.T) {
 func TestMoveFileCarriesDocumentMediaMarkerAcrossDevices(t *testing.T) {
 	ctx := context.Background()
 	registry := vfs.NewRegistry()
-	devices := map[string]*vfs.MemVFS{
-		"":    vfs.NewMemVFS(vfs.FilesNamespace("")),
-		"USB": vfs.NewMemVFS(vfs.FilesNamespace("USB")),
+	devices := map[string]*vfstest.MemVFS{
+		"":    vfstest.NewMemVFS(vfs.FilesNamespace("")),
+		"USB": vfstest.NewMemVFS(vfs.FilesNamespace("USB")),
 	}
 	for serial, fsys := range devices {
 		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {

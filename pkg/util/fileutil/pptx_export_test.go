@@ -16,6 +16,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // pictureDeck shows a picture beside the deck, one in a private folder, one
@@ -41,7 +42,7 @@ func newPptxFixture(t *testing.T, files map[string][]byte) (string, fileutil.Exp
 			t.Fatal(err)
 		}
 	}
-	fsys, err := vfs.NewLocalVFS(root, "files")
+	fsys, err := vfstest.NewLocalVFS(root, "files")
 	if err != nil {
 		t.Fatalf("NewLocalVFS failed: %v", err)
 	}

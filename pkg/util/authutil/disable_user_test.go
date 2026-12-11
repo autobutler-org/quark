@@ -9,7 +9,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 func userID(t *testing.T, q db.Querier, name string) int64 {
@@ -28,7 +28,7 @@ func TestDisableUser_EndsSessionsAndKeepsOwnership(t *testing.T) {
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	ctx := context.Background()
-	setupFounder(t, database, vfs.NewMemVFS("files"))
+	setupFounder(t, database, vfstest.NewMemVFS("files"))
 	mkStatusUser(t, q, "bob", authutil.StatusActive)
 	adminID, bobID := userID(t, q, "admin"), userID(t, q, "bob")
 
@@ -94,7 +94,7 @@ func TestDisableUser_Refusals(t *testing.T) {
 	database := dbtest.NewDB(t)
 	q := database.Queries
 	ctx := context.Background()
-	setupFounder(t, database, vfs.NewMemVFS("files"))
+	setupFounder(t, database, vfstest.NewMemVFS("files"))
 	mkStatusUser(t, q, "member", authutil.StatusActive)
 	mkStatusUser(t, q, "waiting", authutil.StatusPending)
 	adminID, memberID := userID(t, q, "admin"), userID(t, q, "member")

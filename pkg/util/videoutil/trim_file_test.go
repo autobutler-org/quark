@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // memWith returns a MemVFS holding the host file src at p.
-func memWith(t *testing.T, src, p string) *vfs.MemVFS {
+func memWith(t *testing.T, src, p string) *vfstest.MemVFS {
 	t.Helper()
-	fsys := vfs.NewMemVFS("files")
+	fsys := vfstest.NewMemVFS("files")
 	put(t, fsys, p, openFixture(t, src).File)
 	return fsys
 }
@@ -94,7 +95,7 @@ func TestTrimFileKeepsEveryTakenName(t *testing.T) {
 // commitConflictVFS refuses the first write at commit, after reading all of
 // it: another file took the name while the clip was being written.
 type commitConflictVFS struct {
-	*vfs.MemVFS
+	*vfstest.MemVFS
 	refused []string
 }
 
@@ -153,7 +154,7 @@ func TestTrimFileFailuresLeaveNothingBehind(t *testing.T) {
 }
 
 func TestTrimFileRefusesANonVideo(t *testing.T) {
-	fsys := vfs.NewMemVFS("files")
+	fsys := vfstest.NewMemVFS("files")
 	put(t, fsys, "notes.mp4", strings.NewReader("not a video"))
 	if _, err := TrimFile(context.Background(), TrimFileParams{FS: fsys, Path: "notes.mp4", End: time.Second}); !errors.Is(err, ErrNotAVideo) {
 		t.Fatalf("err = %v, want ErrNotAVideo", err)

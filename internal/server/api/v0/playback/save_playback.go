@@ -31,7 +31,7 @@ func (r *router) savePlayback(c *gin.Context) *serverutil.Response {
 		return refusal
 	}
 	result, err := playbackutil.Save(c.Request.Context(), playbackutil.SaveParams{
-		Store:        t.store,
+		Queries:      t.queries,
 		UserID:       t.userID,
 		DeviceSerial: t.deviceSerial,
 		RelPath:      t.relPath,

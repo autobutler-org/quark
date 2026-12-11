@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // photoOwner creates an account to own favorites and albums.
@@ -71,7 +72,7 @@ func favorite(t *testing.T, q db.Querier, userID int64, serial, relPath string) 
 // that already had rows and a sibling folder sharing the moved folder's prefix.
 func TestMoveFileCarriesFavoritesAndAlbumItems(t *testing.T) {
 	ctx := context.Background()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for _, p := range []string{"a.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"} {
 		if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
@@ -267,7 +268,7 @@ func hashPhoto(t *testing.T, q db.Querier, serial, relPath string) {
 // so the duplicates view never lists a path that is no longer there (#1666).
 func TestMoveFileDropsPhotoHashes(t *testing.T) {
 	ctx := context.Background()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for _, p := range []string{"a.jpg", "trip/b.jpg", "trips/c.jpg"} {
 		if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
@@ -385,8 +386,8 @@ func rotate(t *testing.T, q db.Querier, serial, relPath string, quarters int64) 
 func TestMoveFileCarriesPhotoRotation(t *testing.T) {
 	const usb = "USB-4284"
 	ctx := context.Background()
-	internal := vfs.NewMemVFS(vfs.FilesNamespace(""))
-	drive := vfs.NewMemVFS(vfs.FilesNamespace(usb))
+	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(usb))
 	registry := vfs.NewRegistry()
 	for serial, fsys := range map[string]vfs.VFS{"": internal, usb: drive} {
 		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
@@ -531,7 +532,7 @@ func backupCount(t *testing.T, q db.Querier, deviceID int64) int64 {
 // follows it to the new path (#3569).
 func TestMoveFileCarriesBackupRecords(t *testing.T) {
 	ctx := context.Background()
-	internal := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	registry := vfs.NewRegistry()
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, internal); err != nil {
 		t.Fatal(err)
@@ -645,7 +646,7 @@ func newCollection(t *testing.T, q db.Querier, userID int64, serial string, excl
 // stays out when it, or its folder, is moved or renamed (#3570).
 func TestMoveFileCarriesCollectionExclusions(t *testing.T) {
 	ctx := context.Background()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for _, p := range []string{"a.jpg", "trip/b.jpg", "trips/d.jpg"} {
 		if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)

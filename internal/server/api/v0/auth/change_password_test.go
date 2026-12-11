@@ -11,7 +11,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // TestChangePassword drives PUT /auth/password for a member: refused without
@@ -24,7 +24,7 @@ func TestChangePassword(t *testing.T) {
 	engine, database := newAuthKeyEngine(t)
 	queries := database.Queries
 	oldKey, newKey := dbtest.AuthKey("original-password"), dbtest.AuthKey("new-password")
-	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{Database: database, Username: "bob", AuthKey: oldKey, SaltSecret: dbtest.SaltSecret, Files: vfs.NewMemVFS("files")}); err != nil {
+	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{Database: database, Username: "bob", AuthKey: oldKey, SaltSecret: dbtest.SaltSecret, Files: vfstest.NewMemVFS("files")}); err != nil {
 		t.Fatal(err)
 	}
 	bob := userByName(t, queries, "bob")

@@ -33,7 +33,7 @@ type renderFunc func(w io.Writer) (photoutil.RenderResult, error)
 // closes it. A missing photo is [ErrPhotoNotFound]; one that cannot be
 // decoded fails the render with [ErrNotAnImage].
 func openRender(ctx context.Context, queries db.Querier, registry vfs.Registry, photo Photo, o Options) (renderFunc, func(), error) {
-	fsys, err := photoutil.DeviceFS(registry, photo.Serial)
+	fsys, err := vfs.FilesFS(registry, photo.Serial)
 	if err != nil {
 		return nil, nil, ErrPhotoNotFound
 	}

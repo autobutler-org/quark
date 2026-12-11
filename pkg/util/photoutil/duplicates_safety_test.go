@@ -27,6 +27,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // The tests in this file prove duplicate detection safe end to end on a
@@ -208,7 +209,7 @@ func flipBits(h uint64, n int) uint64 {
 // of the namespace and keeps its bytes; a path in fail is refused, the way a
 // read-only or failing disk refuses a rename, and stops the batch there.
 type safetyTrashFS struct {
-	*vfs.MemVFS
+	*vfstest.MemVFS
 	vfs.Trasher // the rest of the trash API is never called here
 	fail        map[string]bool
 	trashed     map[string][]byte
@@ -264,7 +265,7 @@ func newSafetyLibrary(t *testing.T, files map[string]map[string][]byte) *safetyL
 	}
 	for serial, byPath := range files {
 		fsys := &safetyTrashFS{
-			MemVFS:  vfs.NewMemVFS(vfs.FilesNamespace(serial)),
+			MemVFS:  vfstest.NewMemVFS(vfs.FilesNamespace(serial)),
 			fail:    map[string]bool{},
 			trashed: map[string][]byte{},
 		}

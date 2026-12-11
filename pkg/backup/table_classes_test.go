@@ -84,7 +84,7 @@ var tableClasses = map[string]string{
 	"calendar_events":          "not in a snapshot yet (#2627)",
 	"feeds":                    "not in a snapshot yet (#2627)",
 	"feed_entries":             "fetched again from each feed",
-	"vfs_metadata":             "not in a snapshot yet (#2627)",
+	"playback_state":           "not in a snapshot yet (#2627)",
 }
 
 // tableClass is the class tableClasses gives table, or of the table an FTS5

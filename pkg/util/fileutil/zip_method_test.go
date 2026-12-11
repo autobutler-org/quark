@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // --- ZipMethod ---
@@ -69,7 +70,7 @@ func TestZipDirsStoreCompressedEntries(t *testing.T) {
 	contents := map[string]string{"notes.txt": text, "photo.jpg": jpeg, "sub/v.mp4": jpeg, "sub/ok.txt": "ok"}
 
 	dir, device := deviceFolder(t)
-	fsys := vfs.NewMemVFS("files")
+	fsys := vfstest.NewMemVFS("files")
 	for name, content := range contents {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
 			t.Fatal(err)

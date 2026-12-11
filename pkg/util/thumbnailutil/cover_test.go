@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // coverImage is a w×h image of one color, encoded as JPEG or PNG.
@@ -73,7 +74,7 @@ func library(t *testing.T, files map[string][]byte) (vfs.VFS, db.Querier) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	ctx := context.Background()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for p, data := range files {
 		if dir := path.Dir(p); dir != "." {
 			if err := fsys.MkdirAll(ctx, dir); err != nil {

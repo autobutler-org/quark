@@ -13,6 +13,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // slashVFS ends every folder's name in a listing with "/", as the files
@@ -123,7 +124,7 @@ func TestSnapshotBackup_WritesADatedRunUnderBackups(t *testing.T) {
 
 func TestNewRunFolder_SuffixesASharedMinute(t *testing.T) {
 	ctx := context.Background()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace("B"))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace("B"))
 	at := time.Date(2026, 11, 7, 21, 57, 30, 0, time.Local)
 	if got, err := newRunFolder(ctx, fsys, at); err != nil || got != "2026-11-07 21.57" {
 		t.Errorf("first run = %q, %v", got, err)
@@ -236,7 +237,7 @@ func sameFile(t *testing.T, a, b string) bool {
 // A drive that cannot link gets a full copy of every file in every run.
 func TestSnapshotBackup_CopiesWhereTheDriveCannotLink(t *testing.T) {
 	for name, target := range map[string]vfs.VFS{
-		"no link operation":     vfs.NewMemVFS(vfs.FilesNamespace("TARGET")),
+		"no link operation":     vfstest.NewMemVFS(vfs.FilesNamespace("TARGET")),
 		"filesystem refuses it": refusingLinker{makeTarget(t).VFS},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -267,7 +268,7 @@ func TestSnapshotBackup_LeavesOutEverySourcesBackups(t *testing.T) {
 		"backups/2026-01-01 00.00/Built-in storage/x.txt": "old run",
 		"photos/backups/keep.txt":                         "keep",
 	})
-	target := vfs.NewMemVFS(vfs.FilesNamespace("TARGET"))
+	target := vfstest.NewMemVFS(vfs.FilesNamespace("TARGET"))
 	job := snapshot(t, target, SourceDevice{Name: "Pi", Files: builtIn})
 	if job.TotalFiles != 2 || job.FilesCopied != 2 {
 		t.Errorf("counted %d and copied %d files, want 2 and 2", job.TotalFiles, job.FilesCopied)
@@ -285,7 +286,7 @@ func TestSnapshotBackup_LeavesOutEverySourcesBackups(t *testing.T) {
 // run sized by its manifest. A
 // manifest's drive folder that is not one entry in the run is dropped.
 func TestListRuns(t *testing.T) {
-	mem := vfs.NewMemVFS(vfs.FilesNamespace("B"))
+	mem := vfstest.NewMemVFS(vfs.FilesNamespace("B"))
 	older := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	newer := older.Add(24 * time.Hour)
 	drives := []ManifestDrive{{Folder: "Built-in storage"}, {Folder: "../escape", Serial: "X"}, {Folder: ".hidden", Serial: "Y"}}
@@ -308,7 +309,7 @@ func TestListRuns(t *testing.T) {
 		t.Errorf("runs = %+v\nwant %+v", runs, want)
 	}
 
-	if runs, err := ListRuns(context.Background(), vfs.NewMemVFS(vfs.FilesNamespace("E"))); err != nil || len(runs) != 0 {
+	if runs, err := ListRuns(context.Background(), vfstest.NewMemVFS(vfs.FilesNamespace("E"))); err != nil || len(runs) != 0 {
 		t.Errorf("a drive with no backups/ = %+v, %v; want none", runs, err)
 	}
 }
@@ -316,14 +317,14 @@ func TestListRuns(t *testing.T) {
 // Verify checks the newest complete run unless told which, and never a
 // partial one or a path out of backups/.
 func TestVerifyBackup_ChoosesARun(t *testing.T) {
-	mem := vfs.NewMemVFS(vfs.FilesNamespace("BACKUP"))
+	mem := vfstest.NewMemVFS(vfs.FilesNamespace("BACKUP"))
 	at := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	putRun(t, mem, "2026-11-01 08.00", at, nil, map[string]string{"Built-in storage/a.txt": "aaa"})
 	putRun(t, mem, "2026-11-02 08.00", at.Add(24*time.Hour), nil, map[string]string{"Built-in storage/a.txt": "bbb"})
 	putRun(t, mem, ".2026-11-03 08.00.partial", at.Add(48*time.Hour), nil, map[string]string{"Built-in storage/a.txt": "ccc"})
 	// The older run's file goes bad after its manifest was written.
 	putFile(t, mem, path.Join(runDir("2026-11-01 08.00"), "Built-in storage/a.txt"), "xyz")
-	reg := memNamespaces(t, map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace("")), "BACKUP": slashVFS{mem}})
+	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BACKUP": slashVFS{mem}})
 	verify := func(run string) (*VerifyResult, error) {
 		return VerifyBackup(VerifyBackupParams{Ctx: context.Background(), Registry: reg, DeviceSerial: "BACKUP", Full: true, Run: run})
 	}
@@ -342,7 +343,7 @@ func TestVerifyBackup_ChoosesARun(t *testing.T) {
 		}
 	}
 
-	empty := memNamespaces(t, map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace("")), "BACKUP": vfs.NewMemVFS(vfs.FilesNamespace("BACKUP"))})
+	empty := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BACKUP": vfstest.NewMemVFS(vfs.FilesNamespace("BACKUP"))})
 	if _, err := VerifyBackup(VerifyBackupParams{Ctx: context.Background(), Registry: empty, DeviceSerial: "BACKUP"}); !errors.Is(err, ErrNoManifest) {
 		t.Errorf("verify of a drive with no run = %v, want ErrNoManifest", err)
 	}
@@ -367,7 +368,7 @@ func TestRestoreVault_ReadsTheChosenRun(t *testing.T) {
 	seedVault(t, source, vaultOwner{"bob", randomBytes(t, 32), []string{"c"}})
 	snap()
 
-	reg := memNamespaces(t, map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace("")), "BACKUP-1": target.VFS})
+	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BACKUP-1": target.VFS})
 	restore := func(run string) (VaultImportResult, error) {
 		live := dbtest.NewDB(t)
 		addChatUsers(t, live.Db, "alice", "bob")

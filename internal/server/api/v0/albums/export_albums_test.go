@@ -20,6 +20,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -38,7 +39,7 @@ func TestExportAlbums(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	internal := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	if err := internal.Write(ctx, "beach.jpg", strings.NewReader("beach"), vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestExportAlbums(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	usb := vfs.NewMemVFS(vfs.FilesNamespace("USB-1"))
+	usb := vfstest.NewMemVFS(vfs.FilesNamespace("USB-1"))
 	reg := vfs.NewRegistry()
 	for serial, fsys := range map[string]vfs.VFS{"": internal, "USB-1": usb} {
 		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {

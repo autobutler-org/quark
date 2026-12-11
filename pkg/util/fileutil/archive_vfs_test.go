@@ -20,6 +20,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // archiveSerial names the USB drive the device cases run against.
@@ -40,8 +41,8 @@ var archiveTargets = []archiveTarget{{name: "internal"}, {name: "device", serial
 func archiveRegistry(t *testing.T, target archiveTarget) (vfs.Registry, vfs.VFS, vfs.VFS) {
 	t.Helper()
 	registry := vfs.NewRegistry()
-	internal := vfs.NewMemVFS(vfs.FilesNamespace(""))
-	device := vfs.NewMemVFS(vfs.FilesNamespace(archiveSerial))
+	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	device := vfstest.NewMemVFS(vfs.FilesNamespace(archiveSerial))
 	for id, fsys := range map[string]vfs.VFS{vfs.FilesNamespace(""): internal, vfs.FilesNamespace(archiveSerial): device} {
 		if err := registry.Register(vfs.Namespace{ID: id}, fsys); err != nil {
 			t.Fatal(err)
@@ -411,7 +412,7 @@ func TestLargeArchiveEntriesStream(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			writeZeroArchive(t, filepath.Join(root, name), entrySize)
-			local, err := vfs.NewLocalVFS(root, vfs.FilesNamespace(archiveSerial))
+			local, err := vfstest.NewLocalVFS(root, vfs.FilesNamespace(archiveSerial))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -468,7 +469,7 @@ func TestOpenArchiveEntryVFSOutlivesTheCall(t *testing.T) {
 	})), 0o600); err != nil {
 		t.Fatalf("failed to seed the archive: %v", err)
 	}
-	fsys, err := vfs.NewLocalVFS(root, "files")
+	fsys, err := vfstest.NewLocalVFS(root, "files")
 	if err != nil {
 		t.Fatalf("NewLocalVFS failed: %v", err)
 	}
@@ -483,7 +484,7 @@ func TestOpenArchiveEntryVFSOutlivesTheCall(t *testing.T) {
 // "zip: unsupported compression algorithm" behind a 500; it is now a 400 that
 // names the method and the way out.
 func TestExtractArchiveRejectsUnsupportedCompression(t *testing.T) {
-	fsys := vfs.NewMemVFS("files")
+	fsys := vfstest.NewMemVFS("files")
 	writeMem(t, fsys, "bundle.zip", zipWithMethod(t, "audio.mp3", "payload", 9))
 
 	_, err := fileutil.ExtractArchive(fileutil.ExtractArchiveParams{

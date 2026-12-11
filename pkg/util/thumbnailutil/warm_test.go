@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // warmLibrary is a registry whose internal drive holds files, a database,
@@ -19,7 +20,7 @@ func warmLibrary(t *testing.T, files map[string][]byte) (vfs.Registry, vfs.VFS, 
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	ctx := context.Background()
-	fsys := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for p, data := range files {
 		if err := fsys.Write(ctx, p, bytes.NewReader(data), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // serialUsb implements only GetSerial; any other call panics on the nil
@@ -170,7 +171,7 @@ func TestUnknownSerialIsDeviceNotFound(t *testing.T) {
 // rather than deleting for good.
 func TestNamespaceWithoutTrash(t *testing.T) {
 	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: "files"}, vfs.NewMemVFS("files")); err != nil {
+	if err := registry.Register(vfs.Namespace{ID: "files"}, vfstest.NewMemVFS("files")); err != nil {
 		t.Fatal(err)
 	}
 	_, err := trashutil.List(trashutil.ListParams{Device: trashutil.Device{Registry: registry}})

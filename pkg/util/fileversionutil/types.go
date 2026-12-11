@@ -6,11 +6,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
-// lockStripes is how many mutexes the Store spreads files over. A file always
-// maps to the same one, so work on one file is serialized while work on most
-// others runs alongside it, with no lock map to grow or clean up.
-const lockStripes = 64
-
 // maxIndexBytes bounds what is read of an index. The store writes a few KiB at
 // most; anything bigger was not written by it.
 const maxIndexBytes = 1 << 20

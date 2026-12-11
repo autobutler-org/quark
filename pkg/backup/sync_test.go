@@ -10,6 +10,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 const targetSerial = "target-drive"
@@ -20,7 +21,7 @@ func localNamespaces(t *testing.T, dirs map[string]string) vfs.Registry {
 	t.Helper()
 	reg := vfs.NewRegistry()
 	for serial, dir := range dirs {
-		fsys, err := vfs.NewLocalVFS(dir, vfs.FilesNamespace(serial))
+		fsys, err := vfstest.NewLocalVFS(dir, vfs.FilesNamespace(serial))
 		if err != nil {
 			t.Fatal(err)
 		}

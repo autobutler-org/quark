@@ -9,6 +9,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // setupFounder sets a Quark up with the founding admin, whose home lands in
@@ -52,7 +53,7 @@ func TestRequestAccount_RefusedWhenOffOrBeforeSetup(t *testing.T) {
 		t.Fatal("a refused request completed setup")
 	}
 
-	setupFounder(t, database, vfs.NewMemVFS("files"))
+	setupFounder(t, database, vfstest.NewMemVFS("files"))
 	_, err := authutil.RequestAccount(ctx, q, authutil.RequestAccountParams{Username: "bob", AuthKey: dbtest.AuthKey("bob-password"), SaltSecret: dbtest.SaltSecret})
 	if !errors.Is(err, authutil.ErrAccessRequestsOff) {
 		t.Errorf("request with requests off = %v, want ErrAccessRequestsOff", err)
@@ -66,7 +67,7 @@ func TestRequestAccount_PendingUntilApproved(t *testing.T) {
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
-	setupFounder(t, database, vfs.NewMemVFS("files"))
+	setupFounder(t, database, vfstest.NewMemVFS("files"))
 
 	if _, err := request(q, "bob", "bob-password"); err != nil {
 		t.Fatalf("request: %v", err)
@@ -85,7 +86,7 @@ func TestRequestAccount_PendingUntilApproved(t *testing.T) {
 	if _, err := authutil.ApproveRequest(ctx, authutil.ApproveRequestParams{
 		Database: database,
 		Username: "bob",
-		Files:    vfs.NewMemVFS("files"),
+		Files:    vfstest.NewMemVFS("files"),
 	}); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
@@ -98,7 +99,7 @@ func TestRequestAccount_PendingUntilApproved(t *testing.T) {
 	if _, err := authutil.ApproveRequest(ctx, authutil.ApproveRequestParams{
 		Database: database,
 		Username: "bob",
-		Files:    vfs.NewMemVFS("files"),
+		Files:    vfstest.NewMemVFS("files"),
 	}); !errors.Is(err, authutil.ErrRequestNotFound) {
 		t.Errorf("approve an active account = %v, want ErrRequestNotFound", err)
 	}
@@ -111,7 +112,7 @@ func TestRequestAccount_TakenAndDenied(t *testing.T) {
 	database := newTestDB(t)
 	q := database.Queries
 	ctx := context.Background()
-	setupFounder(t, database, vfs.NewMemVFS("files"))
+	setupFounder(t, database, vfstest.NewMemVFS("files"))
 
 	if _, err := request(q, "admin", "whatever-password"); !errors.Is(err, authutil.ErrUsernameTaken) {
 		t.Errorf("request an existing account's name = %v, want ErrUsernameTaken", err)
@@ -141,7 +142,7 @@ func TestRequestAccount_TakenAndDenied(t *testing.T) {
 func TestRequestAccount_Validation(t *testing.T) {
 	database := newTestDB(t)
 	q := database.Queries
-	setupFounder(t, database, vfs.NewMemVFS("files"))
+	setupFounder(t, database, vfstest.NewMemVFS("files"))
 
 	for _, name := range []string{"../x", "a/b", ".trash", "Bob"} {
 		if _, err := request(q, name, "long-enough"); !errors.Is(err, authutil.ErrInvalidUsername) {

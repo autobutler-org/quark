@@ -12,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 func TestBuildPopulatesIndex(t *testing.T) {
@@ -58,7 +59,7 @@ func TestBuildSkipsUnreadableSubtree(t *testing.T) {
 // Any namespace walks the same, an in-memory one included.
 func TestBuildFromMemVFS(t *testing.T) {
 	ctx := context.Background()
-	mem := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	mem := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for _, p := range []string{"b.txt", "a/c.txt", "a/.trash/old.txt"} {
 		if err := mem.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
@@ -147,7 +148,7 @@ func TestHandleMove(t *testing.T) {
 	idx := newIndex(t)
 	idx.HandleAdd("ABC", "old_name.txt", 0, 0)
 
-	idx.HandleMove(context.Background(), vfs.NewMemVFS("files:ABC"), "ABC", "old_name.txt", "new_name.txt")
+	idx.HandleMove(context.Background(), vfstest.NewMemVFS("files:ABC"), "ABC", "old_name.txt", "new_name.txt")
 
 	if results := idx.Search("old_name", nil); len(results) != 0 {
 		t.Fatalf("expected 0 results for old name after move, got %d", len(results))
@@ -205,7 +206,7 @@ func TestHandleDeleteFolderDropsDescendants(t *testing.T) {
 func TestHandleMoveFolderRewritesDescendants(t *testing.T) {
 	idx := buildTree(t, "a/b.txt", "a/c/d.txt", "ab.txt")
 
-	idx.HandleMove(context.Background(), vfs.NewMemVFS("files"), "", "a", "x/c")
+	idx.HandleMove(context.Background(), vfstest.NewMemVFS("files"), "", "a", "x/c")
 
 	want := []string{"ab.txt", "x/c/b.txt", "x/c/c/d.txt"}
 	if got := relPaths(idx.Search("", nil)); !slices.Equal(got, want) {
@@ -433,7 +434,7 @@ func TestFolderSizeFollowsEvents(t *testing.T) {
 		t.Errorf("after the upload: %+v, want a/b.txt at 100 bytes, %v", got, mtime)
 	}
 
-	idx.HandleMove(context.Background(), vfs.NewMemVFS("files"), "", "a/c", "x/c")
+	idx.HandleMove(context.Background(), vfstest.NewMemVFS("files"), "", "a/c", "x/c")
 	wantFolderSize(t, idx, "a", 100)
 	wantFolderSize(t, idx, "x", 20)
 	wantFolderSize(t, idx, "x/c", 20)

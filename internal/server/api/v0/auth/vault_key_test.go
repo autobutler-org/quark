@@ -17,7 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // vaultKeyOf is a well-formed wrapped vault key whose bytes are all fill.
@@ -50,7 +50,7 @@ func TestChangePassword_VaultKey(t *testing.T) {
 	engine, database := newAuthKeyEngine(t)
 	queries := database.Queries
 	oldKey, newKey := dbtest.AuthKey("original-password"), dbtest.AuthKey("new-password")
-	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{Database: database, Username: "bob", AuthKey: oldKey, SaltSecret: dbtest.SaltSecret, Files: vfs.NewMemVFS("files")}); err != nil {
+	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{Database: database, Username: "bob", AuthKey: oldKey, SaltSecret: dbtest.SaltSecret, Files: vfstest.NewMemVFS("files")}); err != nil {
 		t.Fatal(err)
 	}
 	bob := userByName(t, queries, "bob")
@@ -117,7 +117,7 @@ func TestSetRecoveryKey_VaultKey(t *testing.T) {
 	_, database := newAuthKeyEngine(t)
 	queries := database.Queries
 	key := dbtest.AuthKey("original-password")
-	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{Database: database, Username: "bob", AuthKey: key, SaltSecret: dbtest.SaltSecret, Files: vfs.NewMemVFS("files")}); err != nil {
+	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{Database: database, Username: "bob", AuthKey: key, SaltSecret: dbtest.SaltSecret, Files: vfstest.NewMemVFS("files")}); err != nil {
 		t.Fatal(err)
 	}
 	bob := userByName(t, queries, "bob")
@@ -150,7 +150,7 @@ func TestSetRecoveryKey_VaultKey(t *testing.T) {
 func TestRecover_VaultKey(t *testing.T) {
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret}); err != nil {
+	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), SaltSecret: dbtest.SaltSecret}); err != nil {
 		t.Fatal(err)
 	}
 	const phrase = "apple-bread-cloud-delta-eagle-flame"

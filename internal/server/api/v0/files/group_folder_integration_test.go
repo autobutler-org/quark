@@ -12,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/grouputil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // A group's folder, groups/<name>, carries the group's grant. A member moving
@@ -23,7 +24,7 @@ func newGroupHarness(t *testing.T, admin bool) accessHarness {
 	t.Helper()
 	h := newAccessHarness(t, admin)
 	ctx := context.Background()
-	files, err := vfs.NewLocalVFS(h.filesDir, vfs.FilesNamespace(""))
+	files, err := vfstest.NewLocalVFS(h.filesDir, vfs.FilesNamespace(""))
 	if err != nil {
 		t.Fatal(err)
 	}

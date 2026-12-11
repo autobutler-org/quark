@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/notificationutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -30,7 +31,7 @@ func (h harness) backedUp(t *testing.T, at time.Time) {
 	if err := h.queries.UpsertDeviceRole(ctx, db.UpsertDeviceRoleParams{DeviceSerial: "BK", Role: "snapshot-backup"}); err != nil {
 		t.Fatal(err)
 	}
-	drive := vfs.NewMemVFS(vfs.FilesNamespace("BK"))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
 	dir := path.Join(backup.BackupsDir, "2026-10-01 09.00")
 	if err := drive.MkdirAll(ctx, dir); err != nil {
 		t.Fatal(err)

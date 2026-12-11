@@ -303,7 +303,7 @@ func comparePhotos(a, b DuplicatePhoto) int {
 func ExistsIn(ctx context.Context, registry vfs.Registry) func(serial, relPath string) bool {
 	legacyChecked := false
 	return func(serial, relPath string) bool {
-		fsys, err := DeviceFS(registry, serial)
+		fsys, err := vfs.FilesFS(registry, serial)
 		if err != nil {
 			return false
 		}

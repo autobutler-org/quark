@@ -11,12 +11,13 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // memFS is an in-memory namespace holding paths.
 func memFS(t *testing.T, paths ...string) vfs.VFS {
 	t.Helper()
-	mem := vfs.NewMemVFS("files")
+	mem := vfstest.NewMemVFS("files")
 	for _, p := range paths {
 		if err := mem.Write(context.Background(), p, strings.NewReader("content"), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
@@ -84,7 +85,7 @@ func TestFindBooks_CarriesFileInfo(t *testing.T) {
 }
 
 func TestFindBooks_MissingRoot(t *testing.T) {
-	_, err := FindBooks(context.Background(), FindBooksParams{FS: missingFS{vfs.NewMemVFS("files")}})
+	_, err := FindBooks(context.Background(), FindBooksParams{FS: missingFS{vfstest.NewMemVFS("files")}})
 	if !errors.Is(err, vfs.ErrNotFound) {
 		t.Errorf("FindBooks = %v, want ErrNotFound", err)
 	}
@@ -113,7 +114,7 @@ func TestFindBooks_UsesFileIndexWithoutWalkingFS(t *testing.T) {
 
 	// Pass missingFS to prove FindBooks queries file_index without walking FS.
 	internalRes, err := FindBooks(context.Background(), FindBooksParams{
-		FS: missingFS{vfs.NewMemVFS("files")}, Index: idx, Serial: "",
+		FS: missingFS{vfstest.NewMemVFS("files")}, Index: idx, Serial: "",
 	})
 	if err != nil {
 		t.Fatalf("FindBooks(internal): %v", err)

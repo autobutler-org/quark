@@ -25,6 +25,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/transcodeutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -424,7 +425,7 @@ func TestGetMetadata(t *testing.T) {
 // to another one.
 func TestAnUnattachedDeviceIsNotFound(t *testing.T) {
 	h := newHarness(t)
-	internal := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	clip, err := os.Open(gopFixture)
 	if err != nil {
 		t.Fatal(err)

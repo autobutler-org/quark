@@ -53,7 +53,6 @@ type Deps struct {
 	IOSemaphore           *iosemutil.Semaphore
 	JobQueue              *jobutil.Queue
 	LoginGuard            *ratelimitutil.LoginGuard
-	MetadataStore         vfs.MetadataStore
 	PairDeviceRateLimiter *ratelimitutil.Limiter
 	PhotoEdits            *photoeditutil.Store
 	PhotoIndex            *photoutil.IndexControl
@@ -127,7 +126,6 @@ func DefaultDeps() (*Deps, error) {
 	svc.OnDevicesChanged(syncDevices)
 	syncDevices()
 	deps.VFSRegistry = registry
-	deps.MetadataStore = vfs.NewSQLiteMetadataStore(database.Db)
 	deps.EventBus = eventbus.New()
 	deps.JobQueue = jobutil.NewQueue(jobutil.NewQueueParams{
 		Database: database,

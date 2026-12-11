@@ -245,7 +245,7 @@ func ExportPhoto(params ExportPhotoParams) (ExportPhotoResult, error) {
 	if !params.Access.Check(dest.Serial, dest.RelPath, accessutil.Write).Allowed {
 		return ExportPhotoResult{}, ErrDestinationForbidden
 	}
-	dst, err := photoutil.DeviceFS(params.Registry, dest.Serial)
+	dst, err := vfs.FilesFS(params.Registry, dest.Serial)
 	if err != nil {
 		return ExportPhotoResult{}, ErrFolderNotFound
 	}

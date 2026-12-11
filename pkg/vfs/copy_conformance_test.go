@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // readFile opens p in v and returns its content.
@@ -100,7 +101,7 @@ func (f failingFile) Read(p []byte) (int, error) {
 }
 
 // failingVFS is a MemVFS whose files fail partway through a read.
-type failingVFS struct{ *vfs.MemVFS }
+type failingVFS struct{ *vfstest.MemVFS }
 
 func (v failingVFS) Open(ctx context.Context, p string) (vfs.File, error) {
 	f, err := v.MemVFS.Open(ctx, p)
@@ -113,7 +114,7 @@ func (v failingVFS) Open(ctx context.Context, p string) (vfs.File, error) {
 // A copy that fails partway leaves nothing under the destination name: not a
 // truncated file, and not a temp file in the listing either (#2640).
 func TestVFSConformance_CopyBetweenNeverLeavesAPartialFile(t *testing.T) {
-	src := failingVFS{vfs.NewMemVFS("src")}
+	src := failingVFS{vfstest.NewMemVFS("src")}
 	if err := src.Write(context.Background(), "big.bin", strings.NewReader(strings.Repeat("x", 64)), vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +144,7 @@ func TestVFSConformance_CopyBetweenNeverLeavesAPartialFile(t *testing.T) {
 }
 
 func TestVFSConformance_CopyBetweenNamespaces(t *testing.T) {
-	src := vfs.NewMemVFS("src")
+	src := vfstest.NewMemVFS("src")
 	if err := src.Write(context.Background(), "a/photo.jpg", strings.NewReader("jpeg bytes"), vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}

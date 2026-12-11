@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // seedWorkbook writes a minimal but complete .xlsx into root and returns its
@@ -82,7 +83,7 @@ func newXlsxFixture(t *testing.T, workbook string) xlsxFixture {
 	root := t.TempDir()
 	path := seedWorkbook(t, root, workbook)
 
-	fsys, err := vfs.NewLocalVFS(root, "files")
+	fsys, err := vfstest.NewLocalVFS(root, "files")
 	if err != nil {
 		t.Fatalf("NewLocalVFS failed: %v", err)
 	}
@@ -282,7 +283,7 @@ func TestConvertXlsxToQsheetLeavesNothingBehindWhenALaterSheetFails(t *testing.T
 // file where it was writing. The conversion has to be safe on that namespace
 // too, which is what the temporary name and the closing move are for.
 type bluntVFS struct {
-	*vfs.LocalVFS
+	*vfstest.LocalVFS
 	root string
 }
 
@@ -318,7 +319,7 @@ func TestConvertXlsxToQsheetSurvivesANonAtomicNamespace(t *testing.T) {
 		t.Fatalf("seed existing sheet: %v", err)
 	}
 
-	local, err := vfs.NewLocalVFS(f.root, "files")
+	local, err := vfstest.NewLocalVFS(f.root, "files")
 	if err != nil {
 		t.Fatalf("NewLocalVFS failed: %v", err)
 	}

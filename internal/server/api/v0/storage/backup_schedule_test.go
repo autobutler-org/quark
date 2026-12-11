@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 func (e runsEngine) getSchedule(query string) *httptest.ResponseRecorder {
@@ -81,7 +82,7 @@ func TestBackupSchedule_SetAndGet(t *testing.T) {
 // A schedule that is due on an attached drive starts the backup at once; one
 // on a drive that is away is saved and waits for the drive.
 func TestBackupSchedule_DueStartsOrWaits(t *testing.T) {
-	e := newRunsEngine(t, vfs.NewMemVFS(vfs.FilesNamespace(backupSerial))).withQueue(t)
+	e := newRunsEngine(t, vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial))).withQueue(t)
 	w := e.putSchedule(`{"deviceSerial":"` + backupSerial + `","cadence":"daily"}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"jobId":"`) {
 		t.Fatalf("put on an attached drive with no run = %d %s, want 200 and a job", w.Code, w.Body.String())

@@ -7,7 +7,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // TestLoginUser_NoPhraseFromTheQuark checks POST /auth/login never hands out
@@ -17,7 +17,7 @@ import (
 func TestLoginUser_NoPhraseFromTheQuark(t *testing.T) {
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
-	files := vfs.NewMemVFS("files")
+	files := vfstest.NewMemVFS("files")
 	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: files, Username: "admin", AuthKey: dbtest.AuthKey("admin-password"), RecoveryKey: dbtest.AuthKey("admin-phrase"), SaltSecret: dbtest.SaltSecret}); err != nil {
 		t.Fatal(err)
 	}

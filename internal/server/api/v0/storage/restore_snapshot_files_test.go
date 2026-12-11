@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,13 +29,13 @@ func newRestoreFilesEngine(t *testing.T, role string) *gin.Engine {
 		db.UpsertDeviceRoleParams{DeviceSerial: backupSerial, Role: role}); err != nil {
 		t.Fatal(err)
 	}
-	drive := vfs.NewMemVFS(vfs.FilesNamespace(backupSerial))
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace(backupSerial))
 	putRun(t, drive, testRun, []backup.ManifestDrive{
 		{Folder: "Built-in storage", Serial: "", Name: "Pi"},
 		{Folder: "Gone (USB GONE1234)", Serial: "GONE12345678", Name: "Gone"},
 	}, map[string]string{"Built-in storage/a.txt": "x", "Gone (USB GONE1234)/b.txt": "x"})
 	reg := vfs.NewRegistry()
-	for serial, fsys := range map[string]vfs.VFS{"": vfs.NewMemVFS(vfs.FilesNamespace("")), backupSerial: drive} {
+	for serial, fsys := range map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), backupSerial: drive} {
 		if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
 			t.Fatal(err)
 		}

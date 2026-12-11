@@ -16,6 +16,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/sprocket/pkg/sprocket"
 )
 
@@ -214,7 +215,7 @@ func StoreClientThumbnails(params StoreClientThumbnailsParams) (StoreClientThumb
 		return StoreClientThumbnailsResult{}, ErrNotMedia
 	}
 	ctx := context.Background()
-	fsys, err := photoutil.DeviceFS(params.Registry, params.Serial)
+	fsys, err := vfs.FilesFS(params.Registry, params.Serial)
 	if err != nil {
 		return StoreClientThumbnailsResult{}, fmt.Errorf("%w: %w", ErrSourceNotFound, err)
 	}

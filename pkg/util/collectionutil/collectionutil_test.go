@@ -24,6 +24,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 func day(s string) time.Time {
@@ -212,7 +213,7 @@ func fullAccess(t *testing.T) accessutil.Access {
 func library(t *testing.T, paths ...string) (vfs.Registry, db.Querier, *db.DatabaseSqlc, int64) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	mem := vfs.NewMemVFS(vfs.FilesNamespace(""))
+	mem := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for _, p := range paths {
 		if err := mem.Write(context.Background(), p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)

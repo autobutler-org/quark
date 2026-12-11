@@ -175,10 +175,9 @@ func setupRouters(engine *gin.Engine, systemCollector *healthutil.Collector, dep
 			VFSRegistry:  deps.VFSRegistry,
 		}),
 		v0_playback.NewRouter(v0_playback.Deps{
-			Database:      deps.Database,
-			MetadataStore: deps.MetadataStore,
-			Storage:       deps.StorageService,
-			VFSRegistry:   deps.VFSRegistry,
+			Database:    deps.Database,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
 		}),
 		v0_previews.NewRouter(v0_previews.Deps{
 			Database:    deps.Database,

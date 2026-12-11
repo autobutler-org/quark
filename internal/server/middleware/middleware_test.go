@@ -20,7 +20,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 	_ "modernc.org/sqlite"
 )
@@ -177,7 +177,7 @@ func TestRequireAuth_SetupNotCompletePassesThrough(t *testing.T) {
 func TestRequireAuth_UnauthorizedAfterSetup(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	_, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	_, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -199,7 +199,7 @@ func TestRequireAuth_UnauthorizedAfterSetup(t *testing.T) {
 func TestRequireAuth_BearerTokenGrantsAccess(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -222,7 +222,7 @@ func TestRequireAuth_BearerTokenGrantsAccess(t *testing.T) {
 func TestRequireAuth_CookieGrantsAccess(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -245,7 +245,7 @@ func TestRequireAuth_CookieGrantsAccess(t *testing.T) {
 func TestRequireAuth_QueryTokenGrantsAccess(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -268,7 +268,7 @@ func TestRequireAuth_QueryTokenGrantsAccess(t *testing.T) {
 func TestRequireAuth_QueryTokenGrantsThumbnailAccess(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -290,7 +290,7 @@ func TestRequireAuth_QueryTokenGrantsThumbnailAccess(t *testing.T) {
 func TestRequireAuth_InvalidTokenReturns401(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	_, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	_, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -314,7 +314,7 @@ func TestRequireAuth_InvalidTokenReturns401(t *testing.T) {
 func TestRequireAuth_DisabledAccountReturns401(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -356,7 +356,7 @@ func TestRequireAuth_DisabledAccountReturns401(t *testing.T) {
 func TestRequireAuth_BasicAuthGrantsAccess(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	_, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	_, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -397,7 +397,7 @@ func TestRequireAuth_BasicAuthGrantsAccess(t *testing.T) {
 func TestRequireAuth_SetsUserIDOnContext(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -476,7 +476,7 @@ func TestRequireAuth_SetsUserIDOnContext(t *testing.T) {
 func TestRequireAuth_SetsPrincipalOnContext(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	result, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -535,7 +535,7 @@ func TestRequireAuth_SetsPrincipalOnContext(t *testing.T) {
 func TestRequireAuth_DownloadTokenGrantsOneDownload(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	}); err != nil {
@@ -603,7 +603,7 @@ func TestRequireAuth_DownloadTokenGrantsOneDownload(t *testing.T) {
 func TestRequireAuth_DownloadTokenAuthenticatesASelectionForm(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	}); err != nil {
@@ -659,7 +659,7 @@ func TestRequireAuth_DownloadTokenAuthenticatesASelectionForm(t *testing.T) {
 func TestRequireAuth_DownloadTokenResumesAnInterruptedDownload(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	}); err != nil {
@@ -734,7 +734,7 @@ func TestRequireAuth_DownloadTokenResumesAnInterruptedDownload(t *testing.T) {
 func TestRequireAuth_DownloadTokenRestartsAnInterruptedZip(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	}); err != nil {
@@ -796,7 +796,7 @@ func expectUnavailable(t *testing.T, name string, w *httptest.ResponseRecorder) 
 // works again once the database answers.
 func TestRequireAuth_LookupErrorReturns503(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
-	result, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfs.NewMemVFS("files"),
+	result, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: &db.DatabaseSqlc{Db: sqlDB, Queries: queries}, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	})
@@ -884,7 +884,7 @@ func TestRequireAdmin_LookupErrorReturns503(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	ctx := context.Background()
 	database := &db.DatabaseSqlc{Db: sqlDB, Queries: queries}
-	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"),
+	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	}); err != nil {
@@ -934,7 +934,7 @@ func TestRequireAdmin_LookupErrorReturns503(t *testing.T) {
 func TestRequireAuth_BasicAuthLockout(t *testing.T) {
 	sqlDB, queries := newMiddlewareTestDB(t)
 	database := &db.DatabaseSqlc{Db: sqlDB, Queries: queries}
-	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfs.NewMemVFS("files"),
+	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
 		Username: "admin",
 		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
 	}); err != nil {

@@ -384,7 +384,8 @@ func (s *SessionStore) StagingDir() string {
 func (s *SessionStore) stagingDirFor(ctx context.Context, dest Destination, serial string) (string, error) {
 	dir := s.stagingDir
 	var err error
-	if mover, ok := dest.FilesVFS(serial).(vfs.FileMover); ok && serial != "" {
+	fsys, fsErr := vfs.FilesFS(dest.Registry, serial)
+	if mover, ok := fsys.(vfs.FileMover); fsErr == nil && ok && serial != "" {
 		dir, err = mover.StagingDir(ctx, stagingDirName)
 	} else {
 		err = os.MkdirAll(dir, 0o755)

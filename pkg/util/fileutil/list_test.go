@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
 // usbDetector presents a single USB device rooted at a temp dir.
@@ -493,7 +494,7 @@ func TestArchiveListingsCarryModifiedAt(t *testing.T) {
 	ctx := context.Background()
 	registry := vfs.NewRegistry()
 	for _, id := range []string{vfs.FilesNamespace(""), vfs.FilesNamespace(serial)} {
-		mem := vfs.NewMemVFS(id)
+		mem := vfstest.NewMemVFS(id)
 		if err := mem.Write(ctx, "bundle.zip", bytes.NewReader(buf.Bytes()), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
 		}
