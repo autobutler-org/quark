@@ -13,19 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// createSelectionDownloadToken godoc
-// @Summary Issue a download token for a selection
-// @Description Issues a token that authenticates one POST /files/download-selection of the same paths, passed as the downloadToken query parameter with the returned selection as filePath. It is the selection counterpart of POST /files/download-token, for a browser form that cannot send an Authorization header. The paths may be on any devices; each is checked for read access when the zip is built, not here. A selection names 1 to 2000 paths.
-// @Tags files
-// @Accept json
-// @Produce json
-// @Param request body selectionRequest true "The selected files"
-// @Success 200 {object} createSelectionDownloadTokenResponse "OK"
-// @Failure 400 {object} serverutil.Response "No paths, or more than 2000"
-// @Failure 401 {object} serverutil.Response "Unauthorized"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /files/download-selection-token [post]
 func (r *router) createSelectionDownloadToken(c *gin.Context) *serverutil.Response {
 	username, ok := ctxutil.Get[string](c, "username")
 	if !ok || username == "" {

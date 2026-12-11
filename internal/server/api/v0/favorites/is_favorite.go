@@ -10,19 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// isFavorite godoc
-// @Summary Check if a photo is favorited
-// @Description Returns whether the specified photo is in the caller's own favorites. Needs read access on the photo.
-// @Tags favorites
-// @Produce json
-// @Param serial query string false "Device serial"
-// @Param relPath query string true "Relative path to the photo"
-// @Success 200 {object} favoriteResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /photos/favorite [get]
 func (r *router) isFavorite(c *gin.Context) *serverutil.Response {
 	relPath := c.Query("relPath")
 	if relPath == "" {

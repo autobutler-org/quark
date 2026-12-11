@@ -1,9 +1,9 @@
 package v0_health
 
 import (
+	"context"
+
 	"github.com/autobutler-org/quark/pkg/util/healthutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/gin-gonic/gin"
 )
 
 // HealthJSON is the response for the health endpoint.
@@ -25,18 +25,10 @@ type HealthJSON struct {
 	Hostname string `json:"hostname"`
 }
 
-// getHealth godoc
-// @Summary Get system health status
-// @Description Returns current hardware health: CPU, memory, disk usage and temperature. Sets healthy=false with alert messages when any metric exceeds its critical threshold, or when the database (SQLite or PostgreSQL) does not answer a ping within 2 seconds.
-// @Tags health
-// @Produce json
-// @Success 200 {object} HealthJSON
-// @Security BearerAuth
-// @Router /health [get]
-func (r *router) getHealth(c *gin.Context) *serverutil.Response {
+func (r *router) getHealth(ctx context.Context, _ *struct{}) (*healthOutput, error) {
 	status := r.deps.Collector.CurrentHealth()
 	if r.deps.Database != nil {
-		healthutil.CheckDatabase(c.Request.Context(), r.deps.Database.Db, &status)
+		healthutil.CheckDatabase(ctx, r.deps.Database.Db, &status)
 	}
 	alerts := status.Alerts
 	if alerts == nil {
@@ -46,19 +38,21 @@ func (r *router) getHealth(c *gin.Context) *serverutil.Response {
 	if corePercents == nil {
 		corePercents = []float64{}
 	}
-	return serverutil.Ok().WithData(HealthJSON{
-		Healthy:            status.Healthy,
-		Alerts:             alerts,
-		CPUPercent:         status.CPUPercent,
-		CPUCorePercents:    corePercents,
-		CPUCoreCount:       len(corePercents),
-		MemPercent:         status.MemPercent,
-		MemUsedBytes:       status.MemUsedBytes,
-		MemTotalBytes:      status.MemTotalBytes,
-		DiskPercent:        status.DiskPercent,
-		DiskUsedBytes:      status.DiskUsedBytes,
-		DiskTotalBytes:     status.DiskTotalBytes,
-		TemperatureCelsius: status.TemperatureCelsius,
-		Hostname:           status.Hostname,
-	})
+	return &healthOutput{
+		Body: HealthJSON{
+			Healthy:            status.Healthy,
+			Alerts:             alerts,
+			CPUPercent:         status.CPUPercent,
+			CPUCorePercents:    corePercents,
+			CPUCoreCount:       len(corePercents),
+			MemPercent:         status.MemPercent,
+			MemUsedBytes:       status.MemUsedBytes,
+			MemTotalBytes:      status.MemTotalBytes,
+			DiskPercent:        status.DiskPercent,
+			DiskUsedBytes:      status.DiskUsedBytes,
+			DiskTotalBytes:     status.DiskTotalBytes,
+			TemperatureCelsius: status.TemperatureCelsius,
+			Hostname:           status.Hostname,
+		},
+	}, nil
 }

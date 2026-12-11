@@ -11,31 +11,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// removeGroupMember godoc
-// @Summary Take an account out of a group
-// @Description Takes an account out of a group, whatever the account's status, so it loses what only the group gave it. Members of the everyone group can't be changed. Publishes access_changed with no path. Admin-only.
-// @Tags admin
-// @Param id path int true "Group id"
-// @Param userId path int true "Account id"
-// @Success 204
-// @Failure 400 {object} serverutil.Response "the everyone group"
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response
-// @Failure 404 {object} serverutil.Response "no group has that id, or that account isn't in the group"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /admin/groups/{id}/members/{userId} [delete]
 func (r *router) removeGroupMember(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
 	}
 	groupID, err := idParam(c, "id", grouputil.ErrGroupNotFound)
 	if err != nil {
-		return groupErrorResponse(err)
+		return serverutil.ErrorResponse(err)
 	}
 	userID, err := idParam(c, "userId", grouputil.ErrNotMember)
 	if err != nil {
-		return groupErrorResponse(err)
+		return serverutil.ErrorResponse(err)
 	}
 
 	if _, err := grouputil.RemoveMember(c.Request.Context(), grouputil.RemoveMemberParams{
@@ -43,7 +29,7 @@ func (r *router) removeGroupMember(c *gin.Context) *serverutil.Response {
 		GroupID:  groupID,
 		UserID:   userID,
 	}); err != nil {
-		return groupErrorResponse(err)
+		return serverutil.ErrorResponse(err)
 	}
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccessChanged})

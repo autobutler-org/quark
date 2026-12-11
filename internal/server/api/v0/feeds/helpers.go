@@ -43,26 +43,14 @@ func bindBody(c *gin.Context, out any) *serverutil.Response {
 	return nil
 }
 
-// feedError maps a feedutil error onto its status. Anything else becomes a
-// fixed sentence, so a database detail that repeats a feed URL is not sent.
+// feedError delegates typed domain HTTP errors to serverutil.ErrorResponse.
+// Anything else becomes a fixed sentence, so a database detail that repeats a
+// feed URL is not sent.
 func feedError(err error) *serverutil.Response {
-	switch {
-	case errors.Is(err, feedutil.ErrInvalidURL),
-		errors.Is(err, feedutil.ErrForbiddenAddress),
-		errors.Is(err, feedutil.ErrUnresolved),
-		errors.Is(err, feedutil.ErrFetchFailed),
-		errors.Is(err, feedutil.ErrNoFeed),
-		errors.Is(err, feedutil.ErrInvalidLabel),
-		errors.Is(err, feedutil.ErrLabelTooLong),
-		errors.Is(err, feedutil.ErrNoChange):
-		return serverutil.BadRequest(err)
-	case errors.Is(err, feedutil.ErrAlreadySubscribed):
-		return serverutil.Conflict(err)
-	case errors.Is(err, feedutil.ErrNotFound):
-		return serverutil.NotFound(err)
-	default:
-		return serverutil.InternalServerError(feedutil.ErrStoreFailed)
+	if serverutil.HTTPStatusOf(err) != 0 {
+		return serverutil.ErrorResponse(err)
 	}
+	return serverutil.InternalServerError(feedutil.ErrStoreFailed)
 }
 
 func (r *router) publish(userID, feedID int64) {

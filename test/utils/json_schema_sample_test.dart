@@ -45,6 +45,34 @@ void main() {
 
   test('an example wins over the type', () {
     expect(jsonSchemaSample({'type': 'string', 'example': 'ada'}), 'ada');
+    expect(
+      jsonSchemaSample({
+        'type': 'string',
+        'examples': ['grace'],
+      }),
+      'grace',
+    );
+  });
+
+  test('handles OpenAPI 3.1 nullable type arrays', () {
+    expect(
+      jsonSchemaSample({
+        'type': 'object',
+        'properties': {
+          'note': {
+            'type': ['string', 'null'],
+          },
+          'tags': {
+            'type': ['array', 'null'],
+            'items': {'type': 'string'},
+          },
+        },
+      }),
+      {
+        'note': '',
+        'tags': [''],
+      },
+    );
   });
 
   test('allOf merges its parts and the schema beside it', () {

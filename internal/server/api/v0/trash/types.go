@@ -13,14 +13,14 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/trash", r.listTrash),
 		serverutil.ApiRoute("GET", "/trash/contents", r.listTrashContents),
 		serverutil.ApiRoute("GET", "/trash/photos", r.listTrashPhotos),
 		serverutil.ApiRoute("POST", "/trash/restore", r.restoreTrash),
 		serverutil.ApiRoute("POST", "/trash/delete", r.deleteTrash),
 		serverutil.ApiRoute("POST", "/trash/empty", r.emptyTrash),
-	}
+	}, routeOps)
 }
 
 // listTrashResponse is a device's trash and how long anything stays in it.

@@ -13,10 +13,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -25,20 +27,20 @@ import (
 // unwrapped.
 var (
 	// ErrGroupNotFound reports a group id that names no group.
-	ErrGroupNotFound = errors.New("no group has that id")
+	ErrGroupNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no group has that id")
 	// ErrGroupNameTaken reports a name another group already has, ignoring case.
-	ErrGroupNameTaken = errors.New("a group with that name already exists")
+	ErrGroupNameTaken error = serverutil.NewHttpError(http.StatusConflict, "a group with that name already exists")
 	// ErrInvalidGroupName reports a name that is empty, too long, holds a
 	// control character or a slash, or is . or .. once trimmed. The name is
 	// also the group's folder, so it has to be one path segment.
-	ErrInvalidGroupName = errors.New("a group name has 1 to 64 characters, isn't . or .., and has no slashes, line breaks or tabs")
+	ErrInvalidGroupName error = serverutil.NewHttpError(http.StatusBadRequest, "a group name has 1 to 64 characters, isn't . or .., and has no slashes, line breaks or tabs")
 	// ErrGroupFolderTaken reports a rename onto a name whose folder already
 	// exists in groups/ and is not the group's own.
-	ErrGroupFolderTaken = errors.New("a folder with that name is already in groups; move or rename it first")
+	ErrGroupFolderTaken error = serverutil.NewHttpError(http.StatusConflict, "a folder with that name is already in groups; move or rename it first")
 	// ErrBuiltinGroup reports a change to the everyone group.
-	ErrBuiltinGroup = errors.New("the everyone group always includes every account")
+	ErrBuiltinGroup error = serverutil.NewHttpError(http.StatusBadRequest, "the everyone group always includes every account")
 	// ErrNotMember reports removing an account that is not in the group.
-	ErrNotMember = errors.New("that account isn't in this group")
+	ErrNotMember error = serverutil.NewHttpError(http.StatusNotFound, "that account isn't in this group")
 )
 
 // Member is an account in a group.

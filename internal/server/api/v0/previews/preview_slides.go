@@ -13,21 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// previewSlides godoc
-// @Summary Preview a presentation
-// @Description Converts a .pptx, .pptm or .ppsx presentation to .qslide JSON for the read-only presentation viewer: what "Open as Quark slides" would write, but stored nowhere. A picture is named by its entry in the package, as part:ppt/media/image3.png, which GET /previews/part serves. Macros are never opened. The import's warnings are counted in the X-Quark-Import-Warnings header, so the viewer can say that some things were not shown. A file that is not what its name says is a 400. Needs read access on the presentation.
-// @Tags previews
-// @Produce json
-// @Param filePath query string true "Path to the presentation"
-// @Param serial query string false "Device serial number"
-// @Success 200 {string} string ".qslide JSON"
-// @Header 200 {integer} X-Quark-Import-Warnings "How many things the import left out or approximated"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Failure 503 {object} serverutil.Response "Server busy converting other documents"
-// @Security BearerAuth
-// @Router /previews/slides [get]
 func (r *router) previewSlides(c *gin.Context) *serverutil.Response {
 	filePath, serial, refusal := r.readableDocument(c)
 	if refusal != nil {
@@ -55,7 +40,7 @@ func (r *router) previewSlides(c *gin.Context) *serverutil.Response {
 	})
 	if err != nil {
 		slog.Error("previews: slides preview failed", "path", filePath, "err", err)
-		return previewError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	c.Header(importWarningsHeader, strconv.Itoa(len(result.Warnings)))
 	c.Header("X-Content-Type-Options", "nosniff")

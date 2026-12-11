@@ -12,8 +12,10 @@ package sshutil
 
 import (
 	"context"
-	"errors"
 	"io"
+	"net/http"
+
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
 const (
@@ -60,17 +62,17 @@ const (
 var (
 	// ErrUnavailable is returned by every change while SSH access cannot be
 	// managed; GetStatus says why.
-	ErrUnavailable = errors.New("SSH access can't be managed on this Quark")
+	ErrUnavailable error = serverutil.NewHttpError(http.StatusConflict, "SSH access can't be managed on this Quark")
 	// ErrInvalidKey is a key that is not one OpenSSH public key.
-	ErrInvalidKey = errors.New("that is not an SSH public key")
+	ErrInvalidKey error = serverutil.NewHttpError(http.StatusBadRequest, "that is not an SSH public key")
 	// ErrKeyExists is a key that is already allowed.
-	ErrKeyExists = errors.New("that key is already allowed")
+	ErrKeyExists error = serverutil.NewHttpError(http.StatusConflict, "that key is already allowed")
 	// ErrKeyNotFound is a fingerprint no allowed key has.
-	ErrKeyNotFound = errors.New("no allowed key has that fingerprint")
+	ErrKeyNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no allowed key has that fingerprint")
 	// ErrPasswordTooShort is a password under MinPasswordLength characters.
-	ErrPasswordTooShort = errors.New("password must be at least 12 characters")
+	ErrPasswordTooShort error = serverutil.NewHttpError(http.StatusBadRequest, "password must be at least 12 characters")
 	// ErrInvalidPassword is a password too long or holding control characters.
-	ErrInvalidPassword = errors.New("password is too long or contains control characters")
+	ErrInvalidPassword error = serverutil.NewHttpError(http.StatusBadRequest, "password is too long or contains control characters")
 )
 
 // System is everything sshutil touches on the host, so tests can swap it.

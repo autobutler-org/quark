@@ -10,14 +10,14 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/ssh/status", r.getSSHStatus),
 		serverutil.ApiRoute("PUT", "/ssh/enabled", r.setSSHEnabled),
 		serverutil.ApiRoute("POST", "/ssh/keys", r.addSSHKey),
 		serverutil.ApiRoute("DELETE", "/ssh/keys", r.removeSSHKey),
 		serverutil.ApiRoute("PUT", "/ssh/password", r.setSSHPassword),
 		serverutil.ApiRoute("DELETE", "/ssh/password", r.clearSSHPassword),
-	}
+	}, routeOps)
 }
 
 // sshStatusResponse is whether SSH access can be managed, whether it is on,

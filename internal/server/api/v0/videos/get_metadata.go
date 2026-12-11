@@ -31,20 +31,6 @@ type VideoMetadataJSON struct {
 	Albums     []albumRefJSON `json:"albums"`
 }
 
-// getMetadata godoc
-// @Summary Get metadata for a single video file
-// @Description Returns duration, resolution, codec, bitrate, framerate, rotation, and the caller's own favorite state and album membership for the specified video.
-// @Tags videos
-// @Produce json
-// @Param serial query string false "Device serial"
-// @Param relPath query string true "Relative path to the video file"
-// @Success 200 {object} VideoMetadataJSON
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 422 {object} videoRefusalJSON "Unprocessable Entity — the file can't be read as a video"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /videos/metadata [get]
 func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 	relPath := c.Query("relPath")
 	if relPath == "" {

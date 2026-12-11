@@ -13,12 +13,12 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/previews/document", r.previewDocument),
 		serverutil.ApiRoute("GET", "/previews/part", r.getPart),
 		serverutil.ApiRoute("GET", "/previews/properties", r.getProperties),
 		serverutil.ApiRoute("GET", "/previews/slides", r.previewSlides),
-	}
+	}, routeOps)
 }
 
 // previewDeadline bounds one conversion, so a hostile document costs one

@@ -24,15 +24,6 @@ type BookJSON struct {
 	DeviceSerial string `json:"deviceSerial"`
 }
 
-// listBooks godoc
-// @Summary List books
-// @Description Finds every PDF and EPUB on every managed drive. deviceSerial is empty for the internal drive.
-// @Tags books
-// @Produce json
-// @Success 200 {array} BookJSON
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /books [get]
 func (r *router) listBooks(c *gin.Context) *serverutil.Response {
 	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {

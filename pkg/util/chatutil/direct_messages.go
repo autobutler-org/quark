@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"slices"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
 // The kinds of channel (#2423).
@@ -27,13 +29,13 @@ var (
 	// ErrDirectMessage reports a change a direct message doesn't take:
 	// renaming it, deleting it, or adding, changing or removing a member,
 	// leaving included. Its people never change under its history.
-	ErrDirectMessage = errors.New("a direct message keeps the same people for good; start a new one with the people you want")
+	ErrDirectMessage error = serverutil.NewHttpError(http.StatusBadRequest, "a direct message keeps the same people for good; start a new one with the people you want")
 	// ErrDirectMessageMembers reports opening a direct message with no one
 	// else, or with more accounts than MaxDirectMessageMembers.
-	ErrDirectMessageMembers = errors.New("a direct message is with 1 to 15 other people")
+	ErrDirectMessageMembers error = serverutil.NewHttpError(http.StatusBadRequest, "a direct message is with 1 to 15 other people")
 	// ErrDirectMessageFork reports adding people to a direct message without
 	// keeping everyone already in it, or without adding anyone.
-	ErrDirectMessageFork = errors.New("a new conversation from this one keeps everyone in it and adds someone")
+	ErrDirectMessageFork error = serverutil.NewHttpError(http.StatusBadRequest, "a new conversation from this one keeps everyone in it and adds someone")
 )
 
 // OpenDirectMessageParams names the accounts to message.

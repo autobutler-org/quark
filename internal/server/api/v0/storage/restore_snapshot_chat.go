@@ -14,30 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// restoreSnapshotChat godoc
-// @Summary Restore the chat from a snapshot backup
-// @Description Re-confirms the caller with password, which carries the auth key of the admin's login password, exactly as POST /storage/devices/snapshot-backup/restore-vault takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is restored. Shares the sign-in rate limit, and the body is at most 1 KiB.
-// @Description Then restores the chat backup a snapshot wrote into one run on the drive, which must have the snapshot-backup role: run, a folder under backups/, or the newest complete run when it is empty. The answer names the run.
-// @Description The restore replaces an empty chat: one with no message and no channel but general. A chat that already has messages or channels is refused, and a refused or failed restore changes nothing.
-// @Description The backup does not carry accounts. Every account it names is matched by username on this Quark; unmatchedUsers names the ones that are not here, whose messages stay with no author and whose memberships, reactions and chat keys are not restored.
-// @Description Also refused, changing nothing, when this Quark did not write the backup: its MAC is another Quark's, the file changed after the snapshot, or it has no MAC. Every snapshot this Quark writes has one.
-// @Description Every channel's members are sent chat_channel_changed. Every attempt past the password check is written to the server log.
-// @Tags storage
-// @Accept json
-// @Produce json
-// @Param body body restoreSnapshotBody true "The backup drive, the run, and the admin's auth key"
-// @Success 200 {object} backup.ChatImportResult
-// @Failure 400 {object} serverutil.Response "bad request, a drive without the snapshot-backup role, a backup this version cannot read, or a backup this Quark did not write"
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response "password is not the caller's auth key"
-// @Failure 404 {object} serverutil.Response "the device is not attached, holds no complete run or none of that name, or the run holds no chat backup"
-// @Failure 409 {object} serverutil.Response "the chat already has messages or channels"
-// @Failure 413 {object} serverutil.Response "a body over 1 KiB"
-// @Failure 426 {object} serverutil.Response "password is a raw password: the app is too old"
-// @Failure 429 {object} serverutil.Response
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /storage/devices/snapshot-backup/restore-chat [post]
 func (r *adminRouter) restoreSnapshotChat(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

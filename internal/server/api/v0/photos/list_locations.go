@@ -8,16 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listLocations godoc
-// @Summary List where photos were taken
-// @Description Returns every photo the caller can read that has a GPS position in its EXIF data, for the Locations view's map, newest first. Positions come only from each photo's own EXIF, read by the library index; a photo with no position, or a 0,0 one, is never placed. total counts the caller's photos, located those placed, unlocated the rest, and pending those among the rest whose EXIF the index has not read yet. A photo the caller cannot read, has archived or put in the private collection, or keeps in a folder that does not feed Photos is neither placed nor counted.
-// @Tags photos
-// @Produce json
-// @Param serial query string false "Restrict to one device"
-// @Success 200 {object} photoutil.LocationsResult
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /photos/locations [get]
 func (r *router) listLocations(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

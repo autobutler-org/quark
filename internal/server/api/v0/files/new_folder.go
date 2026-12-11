@@ -11,22 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// newFolder godoc
-// @Summary Create a new folder
-// @Description Enqueue create-folder operation under the given folder directory. Needs write access on that directory; the caller owns the new folder.
-// @Tags files
-// @Accept multipart/form-data
-// @Produce json
-// @Param folderDir path string true "Folder directory"
-// @Param folderName formData string true "Name of the new folder"
-// @Param serial query string false "Device serial number to create folder on"
-// @Success 202 {object} serverutil.Response "Ok"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /files/folder/{folderDir} [post]
 func (r *router) newFolder(c *gin.Context) *serverutil.Response {
 	folderDir := c.Param("folderDir")
 	folderName := c.PostForm("folderName")
@@ -56,7 +40,7 @@ func (r *router) newFolder(c *gin.Context) *serverutil.Response {
 		Serial:     serial,
 	})
 	if err != nil {
-		return fileError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	if result.Created {
 		accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, result.Path)

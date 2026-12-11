@@ -11,25 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// exportPhotos godoc
-// @Summary Export photos as new files: size, format, quality and metadata
-// @Description Writes each photo anew as a new file, beside the photo under its name followed by " (export)" (numbered " (1)", " (2)", ... when taken) or in the folder given; the photos are never touched (#4209). The export is upright, scaled down to longEdge and never up, in JPEG (quality 1-100, default 90) or PNG, with the EXIF metadata allows: keep, remove-location (the default) or remove-location-camera. An edit saved over a photo is exported as edited. One photo is exported in the request and answered with the new file; several are a photo-file-export job, answered 202 with its id. webp, avif and heic are 422: the Quark cannot encode them. Needs read access on each photo and write access on where its export goes.
-// @Tags photos
-// @Accept json
-// @Produce json
-// @Param body body exportPhotosRequest true "Photos, options and destination"
-// @Success 200 {object} exportPhotosResponse "One photo, exported"
-// @Success 202 {object} exportPhotosResponse "Several photos, queued"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden: the caller cannot add files there"
-// @Failure 404 {object} serverutil.Response "No such photo, or no such folder"
-// @Failure 409 {object} serverutil.Response "No free name for the export"
-// @Failure 415 {object} serverutil.Response "The Quark cannot read the photo"
-// @Failure 422 {object} serverutil.Response "The Quark cannot encode that format"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Failure 503 {object} serverutil.Response "Server busy, retry"
-// @Security BearerAuth
-// @Router /photos/export [post]
 func (r *router) exportPhotos(c *gin.Context) *serverutil.Response {
 	var req exportPhotosRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

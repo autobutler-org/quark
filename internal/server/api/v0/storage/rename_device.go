@@ -10,19 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// renameDevice godoc
-// @Summary Rename a storage device
-// @Description Sets a custom display name for a storage device identified by its serial number
-// @Tags storage
-// @Accept json
-// @Produce json
-// @Param serial query string true "Device serial (empty string for internal device)"
-// @Param body body object true "{name: string}"
-// @Success 200 {object} object
-// @Failure 400 {object} serverutil.Response
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /storage/devices/rename [patch]
 func (r *adminRouter) renameDevice(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

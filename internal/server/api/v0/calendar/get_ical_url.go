@@ -9,15 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getICalURL godoc
-// @Summary Get the calendar's subscription link
-// @Description Returns a link to GET /calendar/ical that a calendar app (Apple Calendar, Google Calendar, Thunderbird) can subscribe to (#1151). The link carries the caller's own session token as ?token=, which the subscribing app presents on every fetch and which stays alive as long as it is used; signing that session out ends the subscription. A request signed in some other way than a session (Basic, a download token) has no token to hand out and is a 404.
-// @Tags calendar
-// @Produce json
-// @Success 200 {object} ICalURLJSON
-// @Failure 404 {object} serverutil.Response "Not Found: the request carries no session"
-// @Security BearerAuth
-// @Router /calendar/ical/url [get]
 func (r *router) getICalURL(c *gin.Context) *serverutil.Response {
 	token, _ := ctxutil.Get[string](c, "sessionToken")
 	if token == "" {

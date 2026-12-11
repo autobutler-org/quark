@@ -10,14 +10,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func applyRouteOptions(opts []RouteOption) RoutePolicy {
-	var p RoutePolicy
+func applyRouteOptions(route *Route, opts []RouteOption) {
 	for _, opt := range opts {
 		if opt != nil {
-			opt(&p)
+			opt(route)
 		}
 	}
-	return p
 }
 
 // joinRoutePath matches Gin's RouterGroup.calculateAbsolutePath so recorded

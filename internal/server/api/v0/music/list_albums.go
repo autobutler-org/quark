@@ -7,19 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listAlbums godoc
-// @Summary List music albums
-// @Description Returns a page of albums ordered by album artist and title, and how many there are. An album is listed when the caller can read one of its tracks, and its counts, year and cover come from those tracks alone. coverSerial and coverPath name the track to ask the thumbnail endpoint for.
-// @Tags music
-// @Produce json
-// @Param artist query string false "Keep one album artist's albums, compared without case; empty names the untagged artist"
-// @Param offset query int false "Albums to skip"
-// @Param limit query int false "Page size: 50 when absent, at most 200"
-// @Success 200 {object} AlbumsResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /music/albums [get]
 func (r *router) listAlbums(c *gin.Context) *serverutil.Response {
 	offset, limit, err := paging(c)
 	if err != nil {

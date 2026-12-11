@@ -12,21 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// deleteUser godoc
-// @Summary Delete an account
-// @Description Deletes an account, its sessions, its shares and its group memberships. Its files stay where they are, and every path it owned becomes owned by the admin deleting it. An admin cannot delete their own account here, and the only active admin cannot be deleted. Admin-only.
-// @Tags admin
-// @Produce json
-// @Param username path string true "Username to delete"
-// @Success 200 {object} deleteUserResponse
-// @Failure 400 {object} serverutil.Response "the caller's own account"
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response
-// @Failure 404 {object} serverutil.Response "no account has that username"
-// @Failure 409 {object} serverutil.Response "the only active admin"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /admin/users/{username} [delete]
 func (r *router) deleteUser(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
@@ -42,7 +27,7 @@ func (r *router) deleteUser(c *gin.Context) *serverutil.Response {
 		Username:    c.Param("username"),
 	})
 	if err != nil {
-		return accountErrorResponse(err)
+		return serverutil.ErrorResponse(err)
 	}
 	// After the account: SQLite can hand its id out again, and the next
 	// account must not inherit its picture. Its settings went with its row.

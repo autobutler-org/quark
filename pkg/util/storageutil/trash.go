@@ -1,12 +1,21 @@
 package storageutil
 
 import (
-	"errors"
+	"net/http"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
 )
+
+type statusError struct {
+	status  int
+	message string
+}
+
+func (e statusError) Error() string   { return e.message }
+func (e statusError) HTTPStatus() int { return e.status }
+func (e statusError) GetStatus() int  { return e.status }
 
 // TrashDir is the directory where a device's trashed files live: a visible
 // sibling of its FilesDir, next to files/ and tmp/ in the data directory, so
@@ -25,24 +34,24 @@ const TrashRetentionDays = 30
 
 var (
 	// ErrDeviceNotFound reports a serial no managed device answers to.
-	ErrDeviceNotFound = errors.New("device not found")
+	ErrDeviceNotFound error = statusError{status: http.StatusNotFound, message: "device not found"}
 	// ErrInvalidTrashName reports a trash name that could point outside the
 	// trash: empty, "." or "..", or carrying a path separator.
-	ErrInvalidTrashName = errors.New("invalid trash name")
+	ErrInvalidTrashName error = statusError{status: http.StatusBadRequest, message: "invalid trash name"}
 	// ErrInvalidTrashPath reports a path inside a trashed item that could
 	// point outside it: absolute, climbing out with "..", or through a
 	// symlink.
-	ErrInvalidTrashPath = errors.New("invalid path inside trash item")
+	ErrInvalidTrashPath error = statusError{status: http.StatusBadRequest, message: "invalid path inside trash item"}
 	// ErrTrashItemNotFound reports a well-formed trash name, or a path inside
 	// a trashed item, with nothing in the trash under it.
-	ErrTrashItemNotFound = errors.New("trash item not found")
+	ErrTrashItemNotFound error = statusError{status: http.StatusNotFound, message: "trash item not found"}
 	// ErrNotATrashFolder reports a contents listing of something that is not
 	// a folder.
-	ErrNotATrashFolder = errors.New("not a folder")
+	ErrNotATrashFolder error = statusError{status: http.StatusBadRequest, message: "not a folder"}
 	// ErrRestoreConflict reports a trash item that cannot go back where it
 	// came from: something else now occupies that path, or the item's
 	// original location is unknown.
-	ErrRestoreConflict = errors.New("cannot restore")
+	ErrRestoreConflict error = statusError{status: http.StatusConflict, message: "cannot restore"}
 )
 
 // TrashEntry is the metadata stored alongside each trashed item.

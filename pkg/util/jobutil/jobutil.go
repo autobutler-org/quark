@@ -64,8 +64,8 @@ type Job struct {
 	Name string `json:"name"`
 	// Params is the kind-specific JSON object the job was enqueued with, so a
 	// client can build its own label from Kind and Params.
-	Params   json.RawMessage `json:"params" swaggertype:"object"`
-	Status   Status          `json:"status" enums:"pending,running,completed,failed,canceled"`
+	Params   json.RawMessage `json:"params"`
+	Status   Status          `json:"status" enum:"pending,running,completed,failed,canceled"`
 	Progress float64         `json:"progress"`
 	// Attempts is how many times the job has started running: 0 before its
 	// first run. A retry leaves it alone; the next run bumps it.

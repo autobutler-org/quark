@@ -9,20 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// restoreVersion godoc
-// @Summary Restore a version
-// @Description Put a version's content back in the file. The file's current content is snapshotted first, labeled "Before restore", so restoring that snapshot undoes this. The file is replaced atomically, and an upload event announces it. Needs write access on the file.
-// @Tags versions
-// @Produce json
-// @Param id path string true "Version id"
-// @Param path query string true "Files-relative path of the file"
-// @Success 200 {object} RestoreJSON
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /versions/{id}/restore [post]
 func (r *router) restoreVersion(c *gin.Context) *serverutil.Response {
 	p := c.Query("path")
 	fsys, refused := r.prepare(c, p, accessutil.Write)
@@ -38,7 +24,7 @@ func (r *router) restoreVersion(c *gin.Context) *serverutil.Response {
 		AuthorID: v0.OptionalCallerID(c),
 	})
 	if err != nil {
-		return versionError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Ok().WithData(RestoreJSON{Restored: res.Restored, Backup: res.Backup})
 }

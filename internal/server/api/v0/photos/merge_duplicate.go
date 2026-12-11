@@ -11,20 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// mergeDuplicate godoc
-// @Summary Delete a duplicate copy, keeping what was done with it
-// @Description Moves one copy of a duplicated photo to the trash after carrying its favorites, album memberships and rotation onto a copy that is kept (#4185). Every account's favorite and album membership is carried when that account can read the kept copy, and dropped otherwise; an album that held both copies holds the kept one once; the kept copy's own rotation wins. The carry and the trash happen in one transaction, so a failure leaves both copies and their rows as they were. Needs read access on the kept copy and write access on the deleted one.
-// @Tags photos
-// @Accept json
-// @Produce json
-// @Param body body mergeDuplicateRequest true "The copy to keep and the copy to delete"
-// @Success 200 {object} serverutil.Response
-// @Failure 400 {object} serverutil.Response "Bad Request: a missing or invalid path, or the same copy twice"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /photos/duplicates/merge [post]
 func (r *router) mergeDuplicate(c *gin.Context) *serverutil.Response {
 	var req mergeDuplicateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

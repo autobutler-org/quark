@@ -93,60 +93,13 @@ func messageID(c *gin.Context) (int64, *serverutil.Response) {
 	return id, nil
 }
 
-// chatError maps an error from chatutil to its status code. The sentinels'
-// text is written for the app to show, so it goes out unwrapped. Anything else
-// is logged and answered with a generic 500, because its text can carry host
-// paths (#4050).
+// chatError delegates typed domain HTTP errors to serverutil.ErrorResponse.
+// Anything else is logged and answered with a generic 500, because its text
+// can carry host paths (#4050).
 func chatError(err error) *serverutil.Response {
-	switch {
-	case errors.Is(err, chatutil.ErrChannelNotFound), errors.Is(err, chatutil.ErrMemberNotFound),
-		errors.Is(err, accessutil.ErrPrincipalNotFound), errors.Is(err, chatutil.ErrKeysNotFound):
-		return serverutil.NotFound(err)
-	case errors.Is(err, chatutil.ErrEventNotFound), errors.Is(err, chatutil.ErrMessageNotFound),
-		errors.Is(err, chatutil.ErrReactionNotFound), errors.Is(err, chatutil.ErrGrantNotFound),
-		errors.Is(err, chatutil.ErrNotPoll), errors.Is(err, chatutil.ErrAttachmentNotFound),
-		errors.Is(err, chatutil.ErrRootNotFound):
-		return serverutil.NotFound(err)
-	case errors.Is(err, chatutil.ErrForbidden), errors.Is(err, chatutil.ErrNotHeld),
-		errors.Is(err, chatutil.ErrNotSubset), errors.Is(err, chatutil.ErrCreatorRow),
-		errors.Is(err, chatutil.ErrNotHolder), errors.Is(err, chatutil.ErrAdminOnly),
-		errors.Is(err, chatutil.ErrRegenerateForbidden),
-		errors.Is(err, chatutil.ErrReadOnly), errors.Is(err, chatutil.ErrNotMessageAuthor),
-		errors.Is(err, chatutil.ErrNoReactions), errors.Is(err, chatutil.ErrNotReactionAuthor),
-		errors.Is(err, chatutil.ErrNoAnswers), errors.Is(err, chatutil.ErrNotPollAuthor),
-		errors.Is(err, chatutil.ErrCannotAttach), errors.Is(err, chatutil.ErrNotEditAuthor):
-		return serverutil.Forbidden(err)
-	case errors.Is(err, chatutil.ErrInvalidPerms), errors.Is(err, chatutil.ErrNoPerms):
-		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(err)
-	case errors.Is(err, chatutil.ErrMessageTooLarge), errors.Is(err, chatutil.ErrAttachmentTooLarge):
-		return serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).WithError(err)
-	case errors.Is(err, chatutil.ErrNameTaken), errors.Is(err, chatutil.ErrVersionConflict), errors.Is(err, chatutil.ErrRotationNotNeeded),
-		errors.Is(err, chatutil.ErrEventSigned),
-		errors.Is(err, chatutil.ErrMessageDeleted), errors.Is(err, chatutil.ErrTooManyReactions),
-		errors.Is(err, chatutil.ErrDuplicateMessage),
-		errors.Is(err, chatutil.ErrPollClosed), errors.Is(err, chatutil.ErrAlreadyAnswered),
-		errors.Is(err, chatutil.ErrAttachmentExists), errors.Is(err, chatutil.ErrPollNotEditable),
-		errors.Is(err, chatutil.ErrAliasTaken), errors.Is(err, chatutil.ErrChannelKeysSet),
-		errors.Is(err, chatutil.ErrNestedReply):
-		return serverutil.Conflict(err)
-	case errors.Is(err, chatutil.ErrSlowMode):
-		return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(err)
-	case errors.Is(err, chatutil.ErrInvalidName), errors.Is(err, chatutil.ErrInvalidTopic),
-		errors.Is(err, chatutil.ErrInvalidSlowMode),
-		errors.Is(err, chatutil.ErrDefaultChannel), errors.Is(err, chatutil.ErrDefaultEveryone), errors.Is(err, chatutil.ErrLastOwner),
-		errors.Is(err, chatutil.ErrDirectMessage), errors.Is(err, chatutil.ErrDirectMessageMembers),
-		errors.Is(err, chatutil.ErrDirectMessageFork),
-		errors.Is(err, accessutil.ErrGrantTarget),
-		errors.Is(err, chatutil.ErrInvalidKeys), errors.Is(err, chatutil.ErrInvalidGrant), errors.Is(err, chatutil.ErrGrantSignature),
-		errors.Is(err, chatutil.ErrInvalidMessage), errors.Is(err, chatutil.ErrInvalidReaction),
-		errors.Is(err, chatutil.ErrInvalidClientMessageID), errors.Is(err, chatutil.ErrInvalidPollAnswer),
-		errors.Is(err, chatutil.ErrMalformedPoll), errors.Is(err, chatutil.ErrPollClosesAt),
-		errors.Is(err, chatutil.ErrInvalidAttachment), errors.Is(err, chatutil.ErrTooManyAttachments),
-		errors.Is(err, chatutil.ErrInvalidAlias), errors.Is(err, chatutil.ErrNotAnonymous),
-		errors.Is(err, chatutil.ErrPollReply):
-		return serverutil.BadRequest(err)
-	default:
-		log.Printf("[chat] %v", err)
-		return serverutil.InternalServerError(errors.New("internal server error"))
+	if serverutil.HTTPStatusOf(err) != 0 {
+		return serverutil.ErrorResponse(err)
 	}
+	log.Printf("[chat] %v", err)
+	return serverutil.InternalServerError(errors.New("internal server error"))
 }

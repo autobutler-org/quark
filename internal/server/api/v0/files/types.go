@@ -21,7 +21,7 @@ func (r *router) Routes() []*serverutil.Route {
 	// route actually registered is /api/v0/files/upload/*rootDir, and any static
 	// child under /files/upload/ panics at startup with a wildcard conflict.
 	// Verified by TestUploadSessionRoutesRegisterWithoutConflict.
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/files/convert/document", r.convertDocument, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/convert/xlsx", r.convertXlsx, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/download-token", r.createDownloadToken, serverutil.WithQueryToken()),
@@ -51,7 +51,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute(http.MethodGet, "/files/upload-session/:"+sessionIDParam, r.getUploadSession, serverutil.WithQueryToken()),
 		serverutil.ApiRoute(http.MethodDelete, "/files/upload-session/:"+sessionIDParam, r.deleteUploadSession, serverutil.WithQueryToken()),
 		serverutil.ApiRoute(http.MethodGet, "/files/upload-sessions", r.listUploadSessions, serverutil.WithQueryToken()),
-	}
+	}, routeOps)
 }
 
 // slidesRouter holds the PowerPoint export and import routes.
@@ -60,10 +60,10 @@ type slidesRouter struct {
 }
 
 func (r *slidesRouter) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/files/export/pptx", r.exportPptx, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/import/pptx", r.importPptx, serverutil.WithQueryToken()),
-	}
+	}, routeOps)
 }
 
 // ConvertDocumentJSON reports the .qdoc a document was converted to. The
@@ -135,7 +135,7 @@ type uploadSessionSummaryResponse struct {
 	Offset int64 `json:"offset"`
 	// State is uploading or committing for a session in flight, and
 	// completed, failed, canceled or expired for one that ended.
-	State     string    `json:"state" enums:"uploading,committing,completed,failed,canceled,expired"`
+	State     string    `json:"state" enum:"uploading,committing,completed,failed,canceled,expired"`
 	CreatedAt time.Time `json:"createdAt"`
 	// UpdatedAt is when the last chunk landed, or when the session ended.
 	UpdatedAt time.Time `json:"updatedAt"`

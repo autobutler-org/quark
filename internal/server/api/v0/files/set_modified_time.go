@@ -12,21 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// setModifiedTime godoc
-// @Summary Set a file's modification time
-// @Description Sets one file's modification time, so a client that uploads a file can keep its real date: phone backup sets a photo's capture date (#4170). Needs write access on the file. A folder, a trashed item, or a time before 1970 or more than a day ahead is 400, and a device that cannot keep a modification time is 501.
-// @Tags files
-// @Accept json
-// @Produce json
-// @Param body body setModifiedTimeRequest true "The file and its new modification time"
-// @Success 200 {object} ModifiedTimeJSON
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Failure 501 {object} serverutil.Response "Not Implemented"
-// @Security BearerAuth
-// @Router /files/modified-time [put]
 func (r *router) setModifiedTime(c *gin.Context) *serverutil.Response {
 	var req setModifiedTimeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -52,7 +37,7 @@ func (r *router) setModifiedTime(c *gin.Context) *serverutil.Response {
 		return serverutil.NewResponse().WithStatusCode(http.StatusNotImplemented).WithError(err)
 	}
 	if err != nil {
-		return fileError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Ok().WithData(ModifiedTimeJSON{
 		Name:       result.Info.Name,

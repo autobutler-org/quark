@@ -14,21 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// removePhotoFromAlbum godoc
-// @Summary Remove a photo from an album
-// @Description Removes the album membership pointer. Does not delete the photo from disk. In a rule-based collection (#3570) it takes the photo out of the collection whatever its rules say, until DELETE /albums/{id}/exclusions puts it back. In an album that fills itself (#3568) it also keeps the auto-add rule from putting the photo back.
-// @Tags albums
-// @Accept json
-// @Produce json
-// @Param id path int true "Album ID"
-// @Param body body addPhotoRequest true "Photo reference"
-// @Success 204 {object} serverutil.Response "No Content"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden: system album"
-// @Failure 404 {object} serverutil.Response "Not Found: no album of the caller's has that id"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /albums/{id}/items [delete]
 func (r *router) removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

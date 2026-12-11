@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
 	"time"
 
@@ -35,16 +36,17 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 var (
 	// ErrInvalidRule reports a rule Validate refuses.
-	ErrInvalidRule = errors.New("invalid auto-add rule")
+	ErrInvalidRule error = serverutil.NewHttpError(http.StatusBadRequest, "invalid auto-add rule")
 	// ErrNotAlbum reports an album that cannot carry a rule: a collection, a
 	// system album, or one that is not the caller's.
-	ErrNotAlbum = errors.New("album cannot fill itself")
+	ErrNotAlbum error = serverutil.NewHttpError(http.StatusNotFound, "album cannot fill itself")
 )
 
 // Rule chooses the photos an album fills itself with. A photo has to match

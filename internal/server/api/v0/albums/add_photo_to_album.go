@@ -15,23 +15,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// addPhotoToAlbum godoc
-// @Summary Add a photo to an album
-// @Description Adds a photo (by device serial + relative path) to an album. Idempotent: a photo already in the album
-// @Description answers 200 rather than 201, so the client can say nothing changed. Needs read access on the photo.
-// @Tags albums
-// @Accept json
-// @Produce json
-// @Param id path int true "Album ID"
-// @Param body body addPhotoRequest true "Photo reference"
-// @Success 200 {object} AlbumItemJSON "Already in the album"
-// @Success 201 {object} AlbumItemJSON "Added"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden: a system album or a collection, whose photos follow its rules"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /albums/{id}/items [post]
 func (r *router) addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

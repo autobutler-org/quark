@@ -37,9 +37,11 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"net/http"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
 // Repeat is how an event repeats: never, or a simple preset.
@@ -77,7 +79,7 @@ const (
 
 // ErrInvalidEvent reports an event that breaks one of the rules above. It is
 // wrapped with the rule that failed, and that text is the copy a client shows.
-var ErrInvalidEvent = errors.New("invalid event")
+var ErrInvalidEvent error = serverutil.NewHttpError(http.StatusBadRequest, "invalid event")
 
 // EventInput is what a caller sets on an event, for a create or an update.
 type EventInput struct {

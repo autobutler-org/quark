@@ -150,7 +150,7 @@ type DataDrive struct {
 	// Serial is empty for built-in storage.
 	Serial string `json:"serial"`
 	Name   string `json:"name"`
-	Level  Level  `json:"level" enums:"unprotected,basic,protected"`
+	Level  Level  `json:"level" enum:"unprotected,basic,protected"`
 	// Copies is one per backup drive with a copy of this drive, newest first.
 	Copies []DataDriveCopy `json:"copies"`
 }
@@ -166,7 +166,7 @@ type HeldCopy struct {
 type BackupDrive struct {
 	Serial string      `json:"serial"`
 	Name   string      `json:"name"`
-	State  BackupState `json:"state" enums:"no-copies,receiving,current,behind,away,retired"`
+	State  BackupState `json:"state" enum:"no-copies,receiving,current,behind,away,retired"`
 	// Holds is one per current data drive this drive has a copy of, newest first.
 	Holds []HeldCopy `json:"holds"`
 	// NewestCopy is the newest of Holds. Nil when Holds is empty.
@@ -176,9 +176,9 @@ type BackupDrive struct {
 // StatusResult is how protected the files are, and what to do next.
 type StatusResult struct {
 	// Level is the weakest data drive's. Unprotected when there is none.
-	Level    Level    `json:"level" enums:"unprotected,basic,protected"`
+	Level    Level    `json:"level" enum:"unprotected,basic,protected"`
 	Sentence string   `json:"sentence"`
-	NextStep NextStep `json:"nextStep" enums:"assign-backup-role,start-backup,keep-one-elsewhere"`
+	NextStep NextStep `json:"nextStep" enum:"assign-backup-role,start-backup,keep-one-elsewhere"`
 	// DataDrives is ordered by serial, so built-in storage comes first.
 	DataDrives []DataDrive `json:"dataDrives"`
 	// BackupDrives is ordered by serial.

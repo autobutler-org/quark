@@ -12,13 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getAuthStatus godoc
-// @Summary Check auth setup status
-// @Description Returns whether initial setup has been completed and, once it has, accessRequestsEnabled: whether the sign-in page may offer to request an account. For a caller with a valid session it also returns that caller's username, userId, isAdmin flag and shortRecoveryPhrase, true when the account has a recovery key whose phrase had fewer than 16 words or an unknown count (one stored before #3183), so the app prompts for a new phrase through PUT /auth/recovery-key, and avatarUpdatedAt (Unix milliseconds) when they have a profile picture.
-// @Tags auth
-// @Produce json
-// @Success 200 {object} object
-// @Router /auth/status [get]
 func (r *router) getAuthStatus(c *gin.Context) *serverutil.Response {
 	if r.deps.Database == nil {
 		return serverutil.Ok().WithData(gin.H{"setup": false})

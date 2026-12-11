@@ -49,19 +49,6 @@ func bindBody(c *gin.Context, out any) *serverutil.Response {
 	return nil
 }
 
-// tagError maps a phototagutil error onto its status.
-func tagError(err error) *serverutil.Response {
-	switch {
-	case errors.Is(err, phototagutil.ErrInvalidName), errors.Is(err, phototagutil.ErrTooManyPhotos):
-		return serverutil.BadRequest(err)
-	case errors.Is(err, phototagutil.ErrNameConflict), errors.Is(err, phototagutil.ErrTooManyTags):
-		return serverutil.Conflict(err)
-	case errors.Is(err, phototagutil.ErrNotFound):
-		return serverutil.NotFound(err)
-	}
-	return serverutil.InternalServerError(err)
-}
-
 // publish tells the account's sessions its tags changed.
 func (r *router) publish(userID int64) {
 	if r.deps.EventBus != nil {

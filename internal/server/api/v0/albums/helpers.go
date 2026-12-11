@@ -15,7 +15,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
 	"github.com/autobutler-org/quark/pkg/util/autoaddutil"
 	"github.com/autobutler-org/quark/pkg/util/collectionutil"
@@ -27,20 +26,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// albumWriteError maps an albumutil create, rename or move error onto its
-// status: 400 for a '/' in the name, 409 for a sibling holding the name, 404
-// for a missing album, and 500 for anything else.
+// albumWriteError maps sql.ErrNoRows to 404 and delegates domain HTTP errors
+// to serverutil.ErrorResponse.
 func albumWriteError(err error) *serverutil.Response {
-	switch {
-	case errors.Is(err, albumutil.ErrNameHasSlash):
-		return serverutil.BadRequest(err)
-	case errors.Is(err, albumutil.ErrNameConflict):
-		return serverutil.Conflict(err)
-	case errors.Is(err, sql.ErrNoRows):
+	if errors.Is(err, sql.ErrNoRows) {
 		return serverutil.NotFound(err)
-	default:
-		return serverutil.InternalServerError(err)
 	}
+	return serverutil.ErrorResponse(err)
 }
 
 // toAlbumJSON converts an album row plus its item count for a response. A
@@ -112,20 +104,6 @@ func (r *router) collectionListParams(c *gin.Context, access accessutil.Access, 
 	}
 }
 
-// collectionError maps a collectionutil error onto its status: 400 for rules
-// that cannot be read or an unknown preset, 404 for an album that is not a
-// collection, and albumWriteError's for the rest.
-func collectionError(err error) *serverutil.Response {
-	switch {
-	case errors.Is(err, collectionutil.ErrInvalidRules), errors.Is(err, collectionutil.ErrUnknownPreset):
-		return serverutil.BadRequest(err)
-	case errors.Is(err, collectionutil.ErrNotCollection):
-		return serverutil.NotFound(err)
-	default:
-		return albumWriteError(err)
-	}
-}
-
 // errSystemAlbum is why a system album (Favorites) refuses a user edit. Its
 // contents follow photo_favorites, which only favoritesutil writes.
 var errSystemAlbum = errors.New("system albums cannot be changed")
@@ -179,19 +157,6 @@ func (r *router) loadExcluding(c *gin.Context, id int64) (db.PhotoAlbum, *server
 		resp = serverutil.NotFound(collectionutil.ErrNotCollection)
 	}
 	return album, resp
-}
-
-// autoAddError maps an autoaddutil error onto its status: 400 for a rule it
-// refuses, 404 for an album that cannot carry one.
-func autoAddError(err error) *serverutil.Response {
-	switch {
-	case errors.Is(err, autoaddutil.ErrInvalidRule):
-		return serverutil.BadRequest(err)
-	case errors.Is(err, autoaddutil.ErrNotAlbum):
-		return serverutil.NotFound(err)
-	default:
-		return serverutil.InternalServerError(err)
-	}
 }
 
 // loadCollection loads the caller's rule-based collection. A missing album,
@@ -277,20 +242,6 @@ func inAlbum(q db.Querier, album db.PhotoAlbum, serial, relPath string) (bool, e
 // exist, is not an export, or is not theirs to see.
 var errExportNotFound = errors.New("export not found")
 
-// exportError maps an albumexportutil.StartExport error onto its status.
-func exportError(err error) *serverutil.Response {
-	switch {
-	case errors.Is(err, albumexportutil.ErrNothingToExport):
-		return serverutil.BadRequest(err)
-	case errors.Is(err, albumexportutil.ErrDestinationForbidden):
-		return serverutil.Forbidden(err)
-	case errors.Is(err, albumexportutil.ErrAlbumNotFound), errors.Is(err, albumexportutil.ErrFolderNotFound):
-		return serverutil.NotFound(err)
-	default:
-		return serverutil.InternalServerError(err)
-	}
-}
-
 // listCollectionItems answers GET /albums/{id}/items for a collection: its
 // photos, worked out now, in the album item shape. An item has no row, so its
 // id is 0 and its addedAt is when the file arrived.
@@ -350,7 +301,7 @@ func (r *router) writeAutoAdd(c *gin.Context, id int64, rule *autoaddutil.Rule, 
 		Paused:  paused,
 	})
 	if err != nil {
-		return autoAddError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	r.fillNow(c, id)
 	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)

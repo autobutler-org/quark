@@ -15,9 +15,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"path"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sidecarutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -25,22 +27,22 @@ import (
 
 var (
 	// ErrNotFound is a photo that does not exist, or is a folder.
-	ErrNotFound = errors.New("photo not found")
+	ErrNotFound error = serverutil.NewHttpError(http.StatusNotFound, "photo not found")
 	// ErrNoOriginal is a revert of a photo that has no kept original: it was
 	// never saved over, or was reverted already.
-	ErrNoOriginal = errors.New("photo has no original to revert to")
+	ErrNoOriginal error = serverutil.NewHttpError(http.StatusConflict, "photo has no original to revert to")
 	// ErrInvalidPath is a path that is empty, or inside Quark's own
 	// bookkeeping (the trash, a version store, the originals folder).
-	ErrInvalidPath = errors.New("invalid photo path")
+	ErrInvalidPath error = serverutil.NewHttpError(http.StatusBadRequest, "invalid photo path")
 	// ErrUnsupportedFormat is edited content that is not an image in a format
 	// the Quark can name: JPEG, PNG, WebP, GIF or BMP.
-	ErrUnsupportedFormat = errors.New("the edited photo is not a supported image")
+	ErrUnsupportedFormat error = serverutil.NewHttpError(http.StatusUnsupportedMediaType, "the edited photo is not a supported image")
 	// ErrFormatMismatch is a save over a photo with content in another format.
 	// The photo keeps its name, so a JPEG cannot take the place of a HEIC;
 	// SaveCopy can hold it instead.
-	ErrFormatMismatch = errors.New("the edited photo is not in the photo's own format")
+	ErrFormatMismatch error = serverutil.NewHttpError(http.StatusUnprocessableEntity, "the edited photo is not in the photo's own format")
 	// ErrNoFreeName is a copy that found every name it tried taken.
-	ErrNoFreeName = errors.New("no free name for the edited copy")
+	ErrNoFreeName error = serverutil.NewHttpError(http.StatusConflict, "no free name for the edited copy")
 )
 
 // Store serializes the work on each photo's kept original. One Store serves

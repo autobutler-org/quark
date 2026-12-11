@@ -8,16 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// deleteDevice godoc
-// @Summary Remove a connected device record
-// @Description Deletes a connected device entry by ID
-// @Tags devices
-// @Param id path int true "Device ID"
-// @Success 200 {object} serverutil.Response
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /devices/{id} [delete]
 func (r *adminRouter) deleteDevice(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

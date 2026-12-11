@@ -13,20 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// copyPhoto godoc
-// @Summary Duplicate a photo file
-// @Description Creates a copy of the photo in the same directory with a non-conflicting name (e.g. photo_copy.jpg). Needs read access on the photo and write access on its folder; the caller owns the copy.
-// @Tags photos
-// @Accept json
-// @Produce json
-// @Param body body copyPhotoRequest true "Copy request"
-// @Success 200 {object} copyPhotoResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /photos/copy [post]
 func (r *router) copyPhoto(c *gin.Context) *serverutil.Response {
 	var req copyPhotoRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

@@ -10,13 +10,13 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/feeds", r.addFeed),
 		serverutil.ApiRoute("GET", "/feeds", r.listFeeds),
 		serverutil.ApiRoute("GET", "/feeds/:id", r.getFeed),
 		serverutil.ApiRoute("PATCH", "/feeds/:id", r.updateFeed),
 		serverutil.ApiRoute("DELETE", "/feeds/:id", r.deleteFeed),
-	}
+	}, routeOps)
 }
 
 // addRequest is the body of POST /feeds. discover asks for a site page rather

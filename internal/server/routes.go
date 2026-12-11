@@ -41,6 +41,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/healthutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 )
 
@@ -52,7 +53,8 @@ func setupRoutes(engine *gin.Engine, systemCollector *healthutil.Collector, deps
 	return setupStaticRoutes(engine)
 }
 
-func setupRouters(engine *gin.Engine, systemCollector *healthutil.Collector, deps *Deps, policies *serverutil.RoutePolicies) {
+func setupRouters(engine *gin.Engine, systemCollector *healthutil.Collector, deps *Deps, policies *serverutil.RoutePolicies) huma.API {
+	api := newHumaAPI(engine)
 	storageDeps := v0_storage.Deps{
 		Database:    deps.Database,
 		EventBus:    deps.EventBus,
@@ -232,7 +234,7 @@ func setupRouters(engine *gin.Engine, systemCollector *healthutil.Collector, dep
 		}),
 	}
 	for _, r := range apiRouters {
-		policies.RegisterRouter(group, r)
+		policies.RegisterRouterHuma(api, group, r)
 	}
 
 	// Admin-only routes — wrapped with RequireAdmin middleware.
@@ -267,8 +269,9 @@ func setupRouters(engine *gin.Engine, systemCollector *healthutil.Collector, dep
 		v0_version.NewAdminRouter(),
 	}
 	for _, r := range adminRouters {
-		policies.RegisterRouter(adminGroup, r)
+		policies.RegisterRouterHuma(api, adminGroup, r)
 	}
+	return api
 }
 
 func setupStaticRoutes(engine *gin.Engine) error {

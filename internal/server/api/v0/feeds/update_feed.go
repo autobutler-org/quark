@@ -7,22 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// updateFeed godoc
-// @Summary Rename a feed or file it in a folder
-// @Description Changes the caller's label, the folder they file the subscription under, or both. A missing field is left as it is. An empty name clears the label, so the publisher's title shows, and an empty folder takes the feed out of its folder. Another account's id, or one that names nothing, is a 404, for an admin too, and changes nothing. The feed URL is not changed. Publishes feed_changed to the caller's sessions.
-// @Tags feeds
-// @Accept json
-// @Produce json
-// @Param id path int true "Subscription id"
-// @Param body body updateRequest true "The label, the folder, or both"
-// @Success 200 {object} feedutil.Feed
-// @Failure 400 {object} serverutil.Response "a label that is not valid, or a body that changes nothing"
-// @Failure 401 {object} serverutil.Response
-// @Failure 404 {object} serverutil.Response "the caller has no subscription with that id"
-// @Failure 413 {object} serverutil.Response "a body over 16 KiB"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /feeds/{id} [patch]
 func (r *router) updateFeed(c *gin.Context) *serverutil.Response {
 	if failed := v0.RequireDatabase(r.deps.Database); failed != nil {
 		return failed

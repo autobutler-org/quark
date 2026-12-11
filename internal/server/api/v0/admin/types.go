@@ -9,7 +9,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/admin/users", r.listUsers),
 		serverutil.ApiRoute("POST", "/admin/users", r.createUser),
 		serverutil.ApiRoute("PUT", "/admin/promote/:username", r.promoteUser),
@@ -30,7 +30,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/admin/repair", r.repairInstallation),
 		serverutil.ApiRoute("GET", "/admin/restart", r.getRestartStatus),
 		serverutil.ApiRoute("POST", "/admin/restart", r.restartQuark),
-	}
+	}, routeOps)
 }
 
 // groupNameBody names a group being created or renamed.

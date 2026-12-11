@@ -1,27 +1,18 @@
 package v0_version
 
 import (
+	"context"
+	"net/http"
+
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/updateutil"
-	"github.com/gin-gonic/gin"
 )
 
-// listVersions godoc
-// @Summary List available versions
-// @Description Lists all available versions for update
-// @Tags version
-// @Produce json
-// @Param all query bool false "Include all versions, including old and development versions"
-// @Success 200 {array} updateutil.UpdateVersion "List of available versions"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /version/available [get]
-func (r *router) listVersions(c *gin.Context) *serverutil.Response {
-	all := c.Query("all") == "true"
-	result, err := updateutil.ListPossibleUpdatesFromDefaultSources(all)
+func (r *router) listVersions(_ context.Context, input *listVersionsInput) (*listVersionsOutput, error) {
+	result, err := updateutil.ListPossibleUpdatesFromDefaultSources(input.All)
 	if err != nil {
-		return serverutil.InternalServerError(err)
+		return nil, serverutil.NewHttpError(http.StatusInternalServerError, err.Error())
 	}
 
-	return serverutil.Ok().WithData(result.Versions)
+	return &listVersionsOutput{Body: result.Versions}, nil
 }

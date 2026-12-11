@@ -23,12 +23,12 @@ type clientRenderResponse struct {
 	// Reason says why the device could not render a video: "unsupported"
 	// for a codec it has no decoder for, "unreadable" for a file that does
 	// not parse as a video. Absent when it is neither, and for a photo.
-	Reason string `json:"reason,omitempty" enums:"unsupported,unreadable"`
+	Reason string `json:"reason,omitempty" enum:"unsupported,unreadable"`
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/thumbnails/*filePath", r.getThumbnail, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("PUT", "/thumbnails/*filePath", r.putThumbnail, serverutil.WithQueryToken()),
-	}
+	}, routeOps)
 }

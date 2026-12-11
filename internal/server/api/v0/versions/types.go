@@ -7,13 +7,13 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/versions", r.createVersion),
 		serverutil.ApiRoute("DELETE", "/versions/:id", r.deleteVersion),
 		serverutil.ApiRoute("GET", "/versions/:id/content", r.getVersionContent),
 		serverutil.ApiRoute("GET", "/versions", r.listVersions),
 		serverutil.ApiRoute("POST", "/versions/:id/restore", r.restoreVersion),
-	}
+	}, routeOps)
 }
 
 // createVersionRequest asks for a snapshot of the file at Path.

@@ -8,14 +8,15 @@ package fileversionutil
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"path"
 	"strings"
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sidecarutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -58,23 +59,23 @@ const (
 var (
 	// ErrInvalidPath reports a path that names no file a store can sit beside:
 	// empty, the files root, or inside Quark's own bookkeeping.
-	ErrInvalidPath = errors.New("fileversionutil: invalid path")
+	ErrInvalidPath error = serverutil.NewHttpError(http.StatusBadRequest, "fileversionutil: invalid path")
 	// ErrInvalidID reports a version id not in the shape the store mints.
-	ErrInvalidID = errors.New("fileversionutil: invalid version id")
+	ErrInvalidID error = serverutil.NewHttpError(http.StatusBadRequest, "fileversionutil: invalid version id")
 	// ErrInvalidLabel reports a label that is too long or carries control
 	// characters, or a named snapshot without one.
-	ErrInvalidLabel = errors.New("fileversionutil: invalid label")
+	ErrInvalidLabel error = serverutil.NewHttpError(http.StatusBadRequest, "fileversionutil: invalid label")
 	// ErrInvalidKind reports a kind that is neither auto nor named.
-	ErrInvalidKind = errors.New("fileversionutil: invalid kind")
+	ErrInvalidKind error = serverutil.NewHttpError(http.StatusBadRequest, "fileversionutil: invalid kind")
 	// ErrNotFound reports a file, or a version of it, that does not exist.
-	ErrNotFound = errors.New("fileversionutil: not found")
+	ErrNotFound error = serverutil.NewHttpError(http.StatusNotFound, "fileversionutil: not found")
 	// ErrNotAFile reports a path that is a folder.
-	ErrNotAFile = errors.New("fileversionutil: not a file")
+	ErrNotAFile error = serverutil.NewHttpError(http.StatusBadRequest, "fileversionutil: not a file")
 	// ErrNotNamed reports a delete of an auto snapshot; retention owns those.
-	ErrNotNamed = errors.New("fileversionutil: only named versions can be deleted")
+	ErrNotNamed error = serverutil.NewHttpError(http.StatusBadRequest, "fileversionutil: only named versions can be deleted")
 	// ErrTooLarge reports a snapshot that cannot fit in the store: a file
 	// over MaxStoreBytes, or a named snapshot the named ones already fill.
-	ErrTooLarge = errors.New("fileversionutil: version history is full")
+	ErrTooLarge error = serverutil.NewHttpError(http.StatusRequestEntityTooLarge, "fileversionutil: version history is full")
 )
 
 // Version is one snapshot of a file.

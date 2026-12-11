@@ -15,22 +15,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// createAlbum godoc
-// @Summary Create a photo album or a rule-based collection
-// @Description Creates a photo album owned by the caller, optionally nested under one of the caller's albums. The name cannot contain / and must be unique among its siblings ignoring case; the caller's root albums, their Favorites album included, are siblings of each other.
-// @Description With rules, the album is a rule-based collection (#3570): its photos are the library's photos the rules keep, worked out each time it is listed, and no file is copied or moved. With preset (screenshots or documents) it is a collection started from that preset's name and rules, and name and rules are ignored; starting a preset the caller already has answers 200 with that collection.
-// @Tags albums
-// @Accept json
-// @Produce json
-// @Param body body createAlbumRequest true "Album name and optional parent ID, rules or preset"
-// @Success 200 {object} AlbumJSON "The preset the caller had already started"
-// @Success 201 {object} AlbumJSON
-// @Failure 400 {object} serverutil.Response "Bad Request: missing name, a / in the name, rules that cannot be read, an unknown preset, or parent not found among the caller's albums"
-// @Failure 403 {object} serverutil.Response "Forbidden: a system album or a collection as the parent"
-// @Failure 409 {object} serverutil.Response "Conflict: an album with that name already exists here"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /albums [post]
 func (r *router) createAlbum(c *gin.Context) *serverutil.Response {
 	var req createAlbumRequest
 	if err := c.ShouldBindJSON(&req); err != nil || (strings.TrimSpace(req.Name) == "" && req.Preset == "") {
@@ -76,7 +60,7 @@ func (r *router) createAlbum(c *gin.Context) *serverutil.Response {
 	}
 	result, err := collectionutil.Create(params)
 	if err != nil {
-		return collectionError(err)
+		return albumWriteError(err)
 	}
 	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {

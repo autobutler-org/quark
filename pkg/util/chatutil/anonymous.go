@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/http"
 	"slices"
 	"strings"
 	"unicode"
@@ -16,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 )
 
@@ -35,19 +37,19 @@ const MaxAliasLength = 32
 var (
 	// ErrInvalidAlias reports an alias that is empty, too long, or holds a
 	// control character once trimmed.
-	ErrInvalidAlias = errors.New("an alias has 1 to 32 characters and no line breaks or tabs")
+	ErrInvalidAlias error = serverutil.NewHttpError(http.StatusBadRequest, "an alias has 1 to 32 characters and no line breaks or tabs")
 	// ErrAliasTaken reports an alias someone else in the channel goes by, or
 	// an account's username, in any case.
-	ErrAliasTaken = errors.New("someone already goes by that name")
+	ErrAliasTaken error = serverutil.NewHttpError(http.StatusConflict, "someone already goes by that name")
 	// errNoFreePseudonym reports eight draws of a default alias in a row
 	// that were all usernames.
 	errNoFreePseudonym = errors.New("no default alias left that isn't a username")
 	// ErrNotAnonymous reports setting an alias in a channel that isn't
 	// anonymous.
-	ErrNotAnonymous = errors.New("only an anonymous channel has aliases")
+	ErrNotAnonymous error = serverutil.NewHttpError(http.StatusBadRequest, "only an anonymous channel has aliases")
 	// ErrChannelKeysSet reports publishing channel keys other than the ones
 	// the caller already published in that anonymous channel.
-	ErrChannelKeysSet = errors.New("you already published other keys for this channel")
+	ErrChannelKeysSet error = serverutil.NewHttpError(http.StatusConflict, "you already published other keys for this channel")
 )
 
 // PutChannelKeysParams publishes the public keys the caller's app derived for

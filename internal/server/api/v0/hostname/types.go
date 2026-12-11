@@ -7,10 +7,10 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/hostname", r.getHostname),
 		serverutil.ApiRoute("PUT", "/hostname", r.setHostname),
-	}
+	}, routeOps)
 }
 
 // hostnameResponse is what the device is called and whether it can be

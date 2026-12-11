@@ -7,21 +7,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getHostname godoc
-// @Summary Get the device hostname
-// @Description The device's hostname, the name it answers to on the local network when that differs (another device already had the name, so Avahi took the next free one), and whether this Quark can be renamed. A Quark that is not the installed Linux service reports available false with a reason. Admin-only.
-// @Tags hostname
-// @Produce json
-// @Success 200 {object} hostnameResponse
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /hostname [get]
 func (r *router) getHostname(c *gin.Context) *serverutil.Response {
 	result, err := hostnameutil.GetHostname(c.Request.Context(), hostnameutil.GetHostnameParams{System: r.deps.HostnameSystem})
 	if err != nil {
-		return hostnameErrorResponse(err)
+		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Ok().WithData(hostnameResponse{
 		Available:          result.Available,

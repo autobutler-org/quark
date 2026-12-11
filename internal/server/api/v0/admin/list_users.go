@@ -11,17 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listUsers godoc
-// @Summary List all users
-// @Description Returns all registered users. Admin-only. shortRecoveryPhrase is true for an account whose recovery key's phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.
-// @Tags admin
-// @Produce json
-// @Success 200 {array} userSummary
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /admin/users [get]
 func (r *router) listUsers(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

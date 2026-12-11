@@ -13,49 +13,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// uploadFiles godoc
-// @Summary Upload files to the top-level directory
-// @Description Upload one or more files via multipart/form-data. Needs write access on the top-level directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename. A photo or video's client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file's; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.
-// @Tags files
-// @Accept multipart/form-data
-// @Produce json
-// @Param serial query string false "Device serial number to upload to"
-// @Param overwrite query boolean false "Replace a file of the same name"
-// @Param keepBoth query boolean false "Land under the first free name, e.g. file_(1).txt, when the name is taken"
-// @Param files formData []file true "One file per part; repeat the part to upload more than one" collectionFormat(multi)
-// @Param thumbnail formData file false "Thumbnail JPEG for the file of the same filename sent before it"
-// @Success 200 {object} uploadFilesResponse "OK"
-// @Failure 400 {object} uploadFailedResponse "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} uploadFailedResponse "Not Found"
-// @Failure 409 {object} uploadFailedResponse "Conflict"
-// @Failure 500 {object} uploadFailedResponse "Internal Server Error"
-// @Security BearerAuth
-// @Router /files/upload [post]
 func (r *router) uploadFiles(c *gin.Context) *serverutil.Response {
 	return r.uploadFilesNested(c, "")
 }
 
-// uploadFilesNested godoc
-// @Summary Upload files to a nested directory
-// @Description Upload one or more files via multipart/form-data. Needs write access on the directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename. A photo or video's client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file's; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.
-// @Tags files
-// @Accept multipart/form-data
-// @Produce json
-// @Param rootDir path string true "Directory to upload into"
-// @Param serial query string false "Device serial number to upload to"
-// @Param overwrite query boolean false "Replace a file of the same name"
-// @Param keepBoth query boolean false "Land under the first free name, e.g. file_(1).txt, when the name is taken"
-// @Param files formData []file true "One file per part; repeat the part to upload more than one" collectionFormat(multi)
-// @Param thumbnail formData file false "Thumbnail JPEG for the file of the same filename sent before it"
-// @Success 200 {object} uploadFilesResponse "OK"
-// @Failure 400 {object} uploadFailedResponse "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} uploadFailedResponse "Not Found"
-// @Failure 409 {object} uploadFailedResponse "Conflict"
-// @Failure 500 {object} uploadFailedResponse "Internal Server Error"
-// @Security BearerAuth
-// @Router /files/upload/{rootDir} [post]
 func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.Response {
 	serial := c.Query("serial")
 	overwrite := c.Query("overwrite") == "true"

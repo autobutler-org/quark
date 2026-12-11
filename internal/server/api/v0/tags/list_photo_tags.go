@@ -11,20 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listPhotoTags godoc
-// @Summary List every account's tags on one photo
-// @Description Returns every account's tags on a photo the caller can read, ordered by name ignoring case, each with its owner's username and whether the caller owns it. Only the owner may rename, remove or apply a tag; the others are read-only here. A photo the caller cannot read, or one in their locked private collection, is a 404, the same as one that does not exist.
-// @Tags photo-tags
-// @Produce json
-// @Param serial query string false "Device serial; empty for the internal drive"
-// @Param relPath query string true "Photo path on the device"
-// @Success 200 {array} photoTagJSON
-// @Failure 400 {object} serverutil.Response "relPath is missing"
-// @Failure 401 {object} serverutil.Response
-// @Failure 404 {object} serverutil.Response "the caller cannot read the photo"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /photos/tags/photo [get]
 func (r *router) listPhotoTags(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
@@ -50,7 +36,7 @@ func (r *router) listPhotoTags(c *gin.Context) *serverutil.Response {
 		Photo:      phototagutil.Photo{DeviceSerial: c.Query("serial"), RelPath: relPath},
 	})
 	if err != nil {
-		return tagError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	tags := make([]photoTagJSON, 0, len(result.Tags))
 	for _, tag := range result.Tags {

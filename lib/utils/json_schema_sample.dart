@@ -1,12 +1,15 @@
-/// A sample value shaped like [schema], a JSON schema as the Swagger spec
+/// A sample value shaped like [schema], a JSON schema as the OpenAPI spec
 /// writes one with every `$ref` already resolved: what the API explorer's
 /// body field starts from (#4077).
 ///
 /// An object gets every property, an array one sample item, a string its
 /// first `enum` value or `''`, a number `0`, a boolean `false`. A schema's
-/// own `example` wins, and `allOf` merges its parts. Anything else is null.
+/// own `example` (or first `examples` entry) wins, and `allOf` merges its
+/// parts. Anything else is null.
 Object? jsonSchemaSample(Map<String, dynamic> schema) {
   if (schema.containsKey('example')) return schema['example'];
+  final examples = schema['examples'];
+  if (examples is List && examples.isNotEmpty) return examples.first;
   final allOf = schema['allOf'];
   if (allOf is List) {
     return {
@@ -23,7 +26,16 @@ Object? jsonSchemaSample(Map<String, dynamic> schema) {
   if (enumValues is List && enumValues.isNotEmpty) return enumValues.first;
   final properties = schema['properties'];
   final items = schema['items'];
-  return switch (schema['type']) {
+  final rawType = schema['type'];
+  final type = switch (rawType) {
+    final String s => s,
+    final List types => types.whereType<String>().firstWhere(
+      (t) => t != 'null',
+      orElse: () => 'null',
+    ),
+    _ => null,
+  };
+  return switch (type) {
     'object' || null when properties is Map<String, dynamic> => {
       for (final MapEntry(:key, :value) in properties.entries)
         key: value is Map<String, dynamic> ? jsonSchemaSample(value) : null,

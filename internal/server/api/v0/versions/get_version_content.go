@@ -12,19 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getVersionContent godoc
-// @Summary Download a version
-// @Description Stream one version's content, typed by the file's extension. Needs read access on the file.
-// @Tags versions
-// @Produce octet-stream
-// @Param id path string true "Version id"
-// @Param path query string true "Files-relative path of the file"
-// @Success 200 {file} binary "The version's content"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /versions/{id}/content [get]
 func (r *router) getVersionContent(c *gin.Context) *serverutil.Response {
 	p := c.Query("path")
 	fsys, refused := r.prepare(c, p, accessutil.Read)
@@ -38,7 +25,7 @@ func (r *router) getVersionContent(c *gin.Context) *serverutil.Response {
 		ID:   c.Param("id"),
 	})
 	if err != nil {
-		return versionError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	defer func() { _ = res.Reader.Close() }()
 	contentType := mime.TypeByExtension(path.Ext(p))

@@ -9,17 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// deleteEvent godoc
-// @Summary Delete a calendar event
-// @Description Deletes an event, every occurrence of a repeating one included, and tells every open client it changed.
-// @Tags calendar
-// @Param id path int true "Event ID"
-// @Success 204
-// @Failure 400 {object} serverutil.Response "Bad Request: id is not a number"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /calendar/events/{id} [delete]
 func (r *router) deleteEvent(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

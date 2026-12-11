@@ -9,23 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listTracks godoc
-// @Summary List music tracks
-// @Description Returns a sorted page of the tracks the caller can read, and how many there are. The default order is album order: album artist, album, disc, track; every sort breaks ties that way.
-// @Tags music
-// @Produce json
-// @Param albumKey query string false "Keep one album's tracks"
-// @Param artist query string false "Keep one album artist's tracks, compared without case; empty names the untagged artist"
-// @Param genre query string false "Keep one genre's tracks, compared without case; empty names the untagged genre"
-// @Param sort query string false "Sort key; album order when absent" Enums(title, artist, album, added, year)
-// @Param order query string false "Sort direction" Enums(asc, desc)
-// @Param offset query int false "Tracks to skip"
-// @Param limit query int false "Page size: 50 when absent, at most 200"
-// @Success 200 {object} TracksResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /music/tracks [get]
 func (r *router) listTracks(c *gin.Context) *serverutil.Response {
 	offset, limit, err := paging(c)
 	if err != nil {

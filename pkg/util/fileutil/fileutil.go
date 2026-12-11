@@ -14,6 +14,7 @@ package fileutil
 
 import (
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -53,6 +54,10 @@ func (e *NotFoundError) Error() string { return e.Err.Error() }
 
 func (e *NotFoundError) Unwrap() error { return e.Err }
 
+func (e *NotFoundError) HTTPStatus() int { return http.StatusNotFound }
+
+func (e *NotFoundError) GetStatus() int { return http.StatusNotFound }
+
 // UnsupportedError reports something the request asked for that this build
 // cannot do — an archive compressed with a method Go's archive/zip does not
 // implement, say. The caller is at fault, not the server, so the handler
@@ -65,6 +70,10 @@ func (e *UnsupportedError) Error() string { return e.Err.Error() }
 
 func (e *UnsupportedError) Unwrap() error { return e.Err }
 
+func (e *UnsupportedError) HTTPStatus() int { return http.StatusBadRequest }
+
+func (e *UnsupportedError) GetStatus() int { return http.StatusBadRequest }
+
 // InvalidRequestError reports a request that can never succeed as written —
 // a path that climbs out of the files directory, say, or a batch over its
 // limit. The caller is at fault, so the handler answers it with 400 (#2573).
@@ -75,6 +84,10 @@ type InvalidRequestError struct {
 func (e *InvalidRequestError) Error() string { return e.Err.Error() }
 
 func (e *InvalidRequestError) Unwrap() error { return e.Err }
+
+func (e *InvalidRequestError) HTTPStatus() int { return http.StatusBadRequest }
+
+func (e *InvalidRequestError) GetStatus() int { return http.StatusBadRequest }
 
 // ErrNoDevice reports a serial with no files namespace: a storage device that
 // is not attached. The handler answers it with 404.

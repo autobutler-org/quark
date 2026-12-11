@@ -1,5 +1,5 @@
 // Package server assembles the HTTP server: the gin engine and its middleware, every /api/v0 router (mounted in
-// routes.go), Swagger, and the embedded web build served as a single-page app.
+// routes.go), Huma OpenAPI 3.1 docs, and the embedded web build served as a single-page app.
 package server
 
 // cspell:ignore photoexportutil
@@ -19,8 +19,6 @@ import (
 	"syscall"
 	"time"
 
-	// Registers the generated spec that ginSwagger serves at /swagger/doc.json.
-	_ "github.com/autobutler-org/quark/docs/swagger"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -51,8 +49,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/workerutil"
 
 	"github.com/gin-gonic/gin"
-	swaggerfiles "github.com/swaggo/files"
-	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -586,16 +582,6 @@ func mountedUsbSerials(devices []storageutil.UsbDevice) map[string]bool {
 	return out
 }
 
-func setupSwagger(router *gin.Engine) {
-	router.GET("/swagger", func(c *gin.Context) {
-		c.Redirect(302, "/swagger/index.html")
-	})
-	router.GET("/swagger/", func(c *gin.Context) {
-		c.Redirect(302, "/swagger/index.html")
-	})
-	router.GET("/swagger/:any", ginSwagger.WrapHandler(swaggerfiles.Handler))
-}
-
 // StartOptions controls optional server startup behavior.
 type StartOptions struct {
 	// Insecure disables TLS and serves over plain HTTP.
@@ -777,7 +763,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		shutdownAll()
 		return fmt.Errorf("failed to set up routes: %w", err)
 	}
-	setupSwagger(router)
+	setupDocsRedirects(router)
 
 	var srv *http.Server
 	var serve func() error

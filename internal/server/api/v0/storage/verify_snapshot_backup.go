@@ -10,20 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// verifySnapshotBackup godoc
-// @Summary Verify integrity of a snapshot backup
-// @Description Checks one run on the backup device, a folder under backups/, against the manifest it holds: by size, or by SHA-256 when full is true.
-// @Description run names the run; empty is the newest complete one. A run still being written is never verified. The answer names the run it checked.
-// @Tags storage
-// @Accept json
-// @Produce json
-// @Param body body verifySnapshotBackupBody true "The backup drive, the run, and whether to hash every file"
-// @Success 200 {object} backup.VerifyResult
-// @Failure 400 {object} serverutil.Response "bad request, or a drive with no complete run"
-// @Failure 404 {object} serverutil.Response "the device is not attached, or holds no complete run of that name"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /storage/devices/snapshot-backup/verify [post]
 func (r *adminRouter) verifySnapshotBackup(c *gin.Context) *serverutil.Response {
 	var req verifySnapshotBackupBody
 	if err := c.ShouldBindJSON(&req); err != nil {

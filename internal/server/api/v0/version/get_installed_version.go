@@ -1,27 +1,20 @@
 package v0_version
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"context"
+
 	"github.com/autobutler-org/quark/pkg/util/versionutil"
-	"github.com/gin-gonic/gin"
 )
 
-// getInstalledVersion godoc
-// @Summary Get installed version
-// @Description Retrieves the installed version of the application
-// @Tags version
-// @Produce json
-// @Success 200 {object} VersionJSON
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /version [get]
-func (r *router) getInstalledVersion(c *gin.Context) *serverutil.Response {
+func (r *router) getInstalledVersion(_ context.Context, _ *struct{}) (*versionOutput, error) {
 	version := versionutil.GetVersion()
 
-	return serverutil.Ok().WithData(VersionJSON{
-		Semver:    version.Semver,
-		GitCommit: version.GitCommit,
-		GoVersion: version.GoVersion,
-		BuildDate: version.BuildDate,
-	})
+	return &versionOutput{
+		Body: VersionJSON{
+			Semver:    version.Semver,
+			GitCommit: version.GitCommit,
+			GoVersion: version.GoVersion,
+			BuildDate: version.BuildDate,
+		},
+	}, nil
 }

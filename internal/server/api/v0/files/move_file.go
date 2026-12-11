@@ -11,20 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// moveFile godoc
-// @Summary Move or rename a file
-// @Description Enqueue a file move operation between paths/devices. Needs write access on the file and on the folder it moves into. A file already at the new path is replaced; a .qslide, .qsheet or .qdoc on the internal device is first snapshotted into its version history.
-// @Tags files
-// @Accept json
-// @Produce json
-// @Param body body moveFileRequest true "Move file request"
-// @Success 202 {object} serverutil.Response "Ok"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /files [put]
 func (r *router) moveFile(c *gin.Context) *serverutil.Response {
 	var req moveFileRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -60,7 +46,7 @@ func (r *router) moveFile(c *gin.Context) *serverutil.Response {
 		// A move that lands on an editor document snapshots it first (#2992).
 		BeforeOverwrite: r.beforeSave(c, req.NewDeviceSerial),
 	}); err != nil {
-		return fileError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Ok()
 }

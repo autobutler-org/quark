@@ -11,20 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getPart godoc
-// @Summary Get an image from inside a document
-// @Description Streams one image a document preview's image block names. This is not a general zip browser: only a PNG, JPEG, GIF, WebP or BMP entry under the document's media folder (word/media/ for .docx and .docm, ppt/media/ for .pptx, .pptm and .ppsx, Pictures/ for .odt), named without any climbing, is served, and anything else is a 404. Needs read access on the document.
-// @Tags previews
-// @Produce png,jpeg,gif,image/webp,image/bmp
-// @Param filePath query string true "Path to the document"
-// @Param part query string true "The image's entry inside the document, e.g. word/media/image1.png"
-// @Param serial query string false "Device serial number"
-// @Success 200 {file} binary "Image content"
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /previews/part [get]
 func (r *router) getPart(c *gin.Context) *serverutil.Response {
 	part := c.Query("part")
 	if part == "" {
@@ -43,7 +29,7 @@ func (r *router) getPart(c *gin.Context) *serverutil.Response {
 		Part:     part,
 	})
 	if err != nil {
-		return previewError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	defer func() {
 		if err := opened.Close(); err != nil {

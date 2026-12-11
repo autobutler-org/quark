@@ -7,16 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getPhotoMap godoc
-// @Summary Get your photo map
-// @Description Returns the photo map the caller gets (#4277): their own choices from PUT /settings/me (photoMapEnabled, photoMapTiles, photoMapCustomTileUrl) with the Quark's defaults applied. enabled is the account's own on/off, or the admin default when it never chose. tiles is quark (the Quark's own tile pack), openStreetMap or custom; it is quark when the account never chose, when it chose openStreetMap and an admin has not allowed OpenStreetMap, and when it chose custom with no customTileUrl. defaults is what an admin set: enabled, the on/off an account that never chose follows, and openStreetMapAllowed, whether OpenStreetMap may be offered at all.
-// @Tags settings
-// @Produce json
-// @Success 200 {object} usersettingsutil.ResolvePhotoMapResult
-// @Failure 401 {object} serverutil.Response
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /settings/photo-map [get]
 func (r *router) getPhotoMap(c *gin.Context) *serverutil.Response {
 	userID, resp := v0.CallerID(c)
 	if resp != nil {

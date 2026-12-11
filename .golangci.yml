@@ -50,12 +50,11 @@ linters:
 
   exclusions:
     # Generated files carry a "Code generated ... DO NOT EDIT." header: sqlc output
-    # under internal/db and swag output under docs/swagger both do. A lint there is
+    # under internal/db does. A lint there is
     # a bug in the generator's template, not something to fix in the file.
     generated: lax
     paths:
       - build
-      - docs/swagger
       # cspell's install pulls in flatted, which ships a Go package with no go.mod,
       # so ./... walks into it once make check/spelling has run.
       - node_modules

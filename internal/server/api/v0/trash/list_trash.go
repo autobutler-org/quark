@@ -9,17 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listTrash godoc
-// @Summary List the trash
-// @Description Lists a device's trashed items, most recently trashed first, with how many days anything stays before the hourly purge deletes it. A non-admin sees what they trashed and what was trashed from a place they can read.
-// @Tags trash
-// @Produce json
-// @Param serial query string false "Device serial; empty for internal storage"
-// @Success 200 {object} listTrashResponse
-// @Failure 404 {object} serverutil.Response "Unknown device"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /trash [get]
 func (r *router) listTrash(c *gin.Context) *serverutil.Response {
 	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
@@ -29,7 +18,7 @@ func (r *router) listTrash(c *gin.Context) *serverutil.Response {
 
 	result, err := trashutil.List(trashutil.ListParams{Device: r.trashDevice(c, serial)})
 	if err != nil {
-		return trashError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	visible := accessutil.VisibleTrash(accessutil.VisibleTrashParams{
 		Access:       access,

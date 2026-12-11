@@ -6,7 +6,6 @@ import (
 
 	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -46,18 +45,4 @@ func (r *router) acquireDecode(c *gin.Context) (release func(), busy *serverutil
 		return nil, serverutil.ServiceUnavailable(errors.New("server busy, please retry"))
 	}
 	return sem.Release, nil
-}
-
-// previewError maps what fileutil reports onto status codes: a document that
-// is missing, or not one Quark can read, is the caller's, not the server's.
-func previewError(err error) *serverutil.Response {
-	var notFound *fileutil.NotFoundError
-	if errors.As(err, &notFound) {
-		return serverutil.NotFound(err)
-	}
-	var unsupported *fileutil.UnsupportedError
-	if errors.As(err, &unsupported) {
-		return serverutil.BadRequest(err)
-	}
-	return serverutil.InternalServerError(err)
 }

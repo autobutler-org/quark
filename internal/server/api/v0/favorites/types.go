@@ -7,11 +7,11 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/photos/favorite", r.toggleFavorite),
 		serverutil.ApiRoute("GET", "/photos/favorite", r.isFavorite),
 		serverutil.ApiRoute("GET", "/photos/favorites", r.listFavorites),
-	}
+	}, routeOps)
 }
 
 type favoriteRequest struct {

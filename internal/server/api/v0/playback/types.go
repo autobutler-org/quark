@@ -10,11 +10,11 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/playback", r.getPlayback),
 		serverutil.ApiRoute("PUT", "/playback", r.savePlayback),
 		serverutil.ApiRoute("PUT", "/playback/watched", r.setWatched),
-	}
+	}, routeOps)
 }
 
 // target is the video a request names, once the caller is known to be able to

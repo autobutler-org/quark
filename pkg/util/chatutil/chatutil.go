@@ -84,6 +84,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -91,7 +92,9 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
+	"github.com/danielgtaylor/huma/v2"
 	"golang.org/x/crypto/blake2b"
 )
 
@@ -111,48 +114,48 @@ const MaxSlowModeSeconds = 6 * 60 * 60
 var (
 	// ErrChannelNotFound reports a channel that doesn't exist or on which the
 	// caller's set is empty, so a non-member can't learn a channel's name.
-	ErrChannelNotFound = errors.New("no channel has that id")
+	ErrChannelNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no channel has that id")
 	// ErrForbidden reports a member without the permission a change needs.
-	ErrForbidden = errors.New("you don't have the permission this needs in this channel")
+	ErrForbidden error = serverutil.NewHttpError(http.StatusForbidden, "you don't have the permission this needs in this channel")
 	// ErrNotHeld reports granting a permission the caller doesn't hold.
-	ErrNotHeld = errors.New("you can only grant permissions you hold")
+	ErrNotHeld error = serverutil.NewHttpError(http.StatusForbidden, "you can only grant permissions you hold")
 	// ErrNotSubset reports removing or downgrading a member whose set isn't a
 	// strict subset of the caller's, for a caller without manage_channel.
-	ErrNotSubset = errors.New("you can only remove or demote members who hold less than you do")
+	ErrNotSubset error = serverutil.NewHttpError(http.StatusForbidden, "you can only remove or demote members who hold less than you do")
 	// ErrCreatorRow reports anyone but an admin removing or downgrading the
 	// row of the account that created the channel.
-	ErrCreatorRow = errors.New("only an admin can remove or demote the channel's creator")
+	ErrCreatorRow error = serverutil.NewHttpError(http.StatusForbidden, "only an admin can remove or demote the channel's creator")
 	// ErrInvalidPerms reports a set of permissions that is unknown or
 	// incoherent; the wrapping error names the problem.
-	ErrInvalidPerms = errors.New("that set of permissions isn't valid")
+	ErrInvalidPerms error = serverutil.NewHttpError(http.StatusUnprocessableEntity, "that set of permissions isn't valid")
 	// ErrNoPerms reports giving a member the empty set, which is removing
 	// them.
-	ErrNoPerms = errors.New("a member needs at least one permission; remove them instead")
+	ErrNoPerms error = serverutil.NewHttpError(http.StatusUnprocessableEntity, "a member needs at least one permission; remove them instead")
 	// ErrInvalidName reports a name that is empty, too long, or holds a
 	// control character once trimmed.
-	ErrInvalidName = errors.New("a channel name has 1 to 64 characters and no line breaks or tabs")
+	ErrInvalidName error = serverutil.NewHttpError(http.StatusBadRequest, "a channel name has 1 to 64 characters and no line breaks or tabs")
 	// ErrInvalidTopic reports a topic that is too long.
-	ErrInvalidTopic = errors.New("a channel topic has at most 512 characters")
+	ErrInvalidTopic error = serverutil.NewHttpError(http.StatusBadRequest, "a channel topic has at most 512 characters")
 	// ErrInvalidSlowMode reports a slow mode below 0 or over
 	// MaxSlowModeSeconds, or one set on a direct message.
-	ErrInvalidSlowMode = errors.New("slow mode is 0 to 21600 seconds")
+	ErrInvalidSlowMode error = serverutil.NewHttpError(http.StatusBadRequest, "slow mode is 0 to 21600 seconds")
 	// ErrNameTaken reports a name another channel already has, ignoring case.
-	ErrNameTaken = errors.New("a channel with that name already exists")
+	ErrNameTaken error = serverutil.NewHttpError(http.StatusConflict, "a channel with that name already exists")
 	// ErrDefaultChannel reports deleting general.
-	ErrDefaultChannel = errors.New("the general channel can't be deleted")
+	ErrDefaultChannel error = serverutil.NewHttpError(http.StatusBadRequest, "the general channel can't be deleted")
 	// ErrDefaultEveryone reports removing everyone from general, or leaving it
 	// without read_messages there.
-	ErrDefaultEveryone = errors.New("everyone stays in the general channel and can always read it")
+	ErrDefaultEveryone error = serverutil.NewHttpError(http.StatusBadRequest, "everyone stays in the general channel and can always read it")
 	// ErrMemberNotFound reports removing an account or group that has no row
 	// on the channel.
-	ErrMemberNotFound = errors.New("that account or group isn't a member of this channel")
+	ErrMemberNotFound error = serverutil.NewHttpError(http.StatusNotFound, "that account or group isn't a member of this channel")
 	// ErrLastOwner reports a member who isn't an admin removing, demoting or
 	// leaving as the last holder of manage_channel on a channel that still has
 	// members, which would leave no one but admins able to manage it.
-	ErrLastOwner = errors.New("this would leave no one who can manage the channel; give someone else manage_channel first")
+	ErrLastOwner error = serverutil.NewHttpError(http.StatusBadRequest, "this would leave no one who can manage the channel; give someone else manage_channel first")
 	// ErrAdminOnly reports a member who isn't an admin asking for every
 	// channel.
-	ErrAdminOnly = errors.New("only an admin can list every channel")
+	ErrAdminOnly error = serverutil.NewHttpError(http.StatusForbidden, "only an admin can list every channel")
 )
 
 // Perms is a set of chat channel permissions (#2415), stored in
@@ -293,12 +296,24 @@ func (p *Perms) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// Schema describes Perms for OpenAPI 3.1 as an array of permission names.
+func (Perms) Schema(_ huma.Registry) *huma.Schema {
+	enum := make([]any, len(permNames))
+	for i, name := range permNames {
+		enum[i] = name
+	}
+	return &huma.Schema{
+		Type:  huma.TypeArray,
+		Items: &huma.Schema{Type: huma.TypeString, Enum: enum},
+	}
+}
+
 // Channel is one channel as the caller sees it.
 type Channel struct {
 	ID       int64 `json:"id"`
 	ServerID int64 `json:"serverId"`
 	// Kind is channel, or dm for a direct message (#2423).
-	Kind  string `json:"kind" enums:"channel,dm"`
+	Kind  string `json:"kind" enum:"channel,dm"`
 	Name  string `json:"name"`
 	Topic string `json:"topic"`
 	// IsDefault marks general.
@@ -307,7 +322,7 @@ type Channel struct {
 	IsPrivate bool `json:"isPrivate"`
 	// Permissions is the caller's effective set: the union of every row that
 	// reaches them. Empty for an admin managing a channel they are not in.
-	Permissions Perms `json:"permissions" swaggertype:"array,string" enums:"read_messages,send_messages,add_reactions,delete_messages,manage_channel,manage_members,manage_reactions,attach_files,mention_everyone"`
+	Permissions Perms `json:"permissions"`
 	// CreatedBy is the account that created the channel; absent for general
 	// and for a channel whose creator was deleted.
 	CreatedBy int64     `json:"createdBy,omitempty"`
@@ -372,7 +387,7 @@ type Member struct {
 	// Builtin marks the everyone group.
 	Builtin bool `json:"builtin"`
 	// Permissions is this row's set, not anyone's effective one.
-	Permissions Perms `json:"permissions" swaggertype:"array,string" enums:"read_messages,send_messages,add_reactions,delete_messages,manage_channel,manage_members,manage_reactions,attach_files,mention_everyone"`
+	Permissions Perms `json:"permissions"`
 	// AvatarUpdatedAt is an account's profile picture version in Unix
 	// milliseconds, absent when it has none.
 	AvatarUpdatedAt int64 `json:"avatarUpdatedAt,omitempty"`
@@ -1036,9 +1051,9 @@ const (
 var (
 	// ErrKeysNotFound reports an account with no chat identity yet, or asking
 	// for the public keys of an account that doesn't exist or isn't active.
-	ErrKeysNotFound = errors.New("no chat keys for that account")
+	ErrKeysNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no chat keys for that account")
 	// ErrInvalidKeys reports keys of the wrong size or shape.
-	ErrInvalidKeys = errors.New("chat keys have the wrong size or shape")
+	ErrInvalidKeys error = serverutil.NewHttpError(http.StatusBadRequest, "chat keys have the wrong size or shape")
 )
 
 // Keys is an account's stored chat identity: its public keys, and its private
@@ -1054,7 +1069,7 @@ type Keys struct {
 	WrappedByPhrase []byte `json:"wrappedByPhrase,omitempty"`
 	SaltRp          []byte `json:"saltRp,omitempty"`
 	// KdfParams is the client's JSON object recording the Argon2id cost.
-	KdfParams json.RawMessage `json:"kdfParams" swaggertype:"object"`
+	KdfParams json.RawMessage `json:"kdfParams"`
 	CreatedAt time.Time       `json:"createdAt"`
 	UpdatedAt time.Time       `json:"updatedAt"`
 }
@@ -1222,29 +1237,29 @@ const (
 var (
 	// ErrNotHolder reports granting a key version the caller holds no grant
 	// for.
-	ErrNotHolder = errors.New("you don't hold that version of the channel key")
+	ErrNotHolder error = serverutil.NewHttpError(http.StatusForbidden, "you don't hold that version of the channel key")
 	// ErrVersionConflict reports creating a key version that isn't the next
 	// one, usually because another member created it first.
-	ErrVersionConflict = errors.New("another member already created that key version")
+	ErrVersionConflict error = serverutil.NewHttpError(http.StatusConflict, "another member already created that key version")
 	// ErrRotationNotNeeded reports creating a key version after the first
 	// while nobody outside the channel holds the current one.
-	ErrRotationNotNeeded = errors.New("the channel key doesn't need rotating")
+	ErrRotationNotNeeded error = serverutil.NewHttpError(http.StatusConflict, "the channel key doesn't need rotating")
 	// ErrRegenerateForbidden reports a member who isn't an admin asking to
 	// create the next key version without a rotation (#3455).
-	ErrRegenerateForbidden = errors.New("only an admin can regenerate a channel's keys")
+	ErrRegenerateForbidden error = serverutil.NewHttpError(http.StatusForbidden, "only an admin can regenerate a channel's keys")
 	// ErrInvalidGrant reports a grant of the wrong size, or for an account
 	// that isn't a member with published chat keys.
-	ErrInvalidGrant = errors.New("that key grant is malformed or names someone who can't receive it")
+	ErrInvalidGrant error = serverutil.NewHttpError(http.StatusBadRequest, "that key grant is malformed or names someone who can't receive it")
 	// ErrGrantSignature reports a grant whose signature doesn't verify
 	// against the caller's published signing key.
-	ErrGrantSignature = errors.New("that key grant's signature doesn't match your chat keys")
+	ErrGrantSignature error = serverutil.NewHttpError(http.StatusBadRequest, "that key grant's signature doesn't match your chat keys")
 	// ErrGrantNotFound reports rejecting a grant the caller doesn't have.
-	ErrGrantNotFound = errors.New("you have no grant of that key version")
+	ErrGrantNotFound error = serverutil.NewHttpError(http.StatusNotFound, "you have no grant of that key version")
 	// ErrEventNotFound reports an event that doesn't exist on the channel or
 	// wasn't the caller's to sign.
-	ErrEventNotFound = errors.New("no event with that id for you to sign")
+	ErrEventNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no event with that id for you to sign")
 	// ErrEventSigned reports signing an event that already has a signature.
-	ErrEventSigned = errors.New("that event is already signed")
+	ErrEventSigned error = serverutil.NewHttpError(http.StatusConflict, "that event is already signed")
 )
 
 // KeyVersion is one version of a channel's key. The key itself never reaches
@@ -1954,38 +1969,38 @@ const (
 
 var (
 	// ErrMessageTooLarge reports ciphertext over MaxCiphertextBytes.
-	ErrMessageTooLarge = errors.New("a message can be at most 16 KiB once encrypted")
+	ErrMessageTooLarge error = serverutil.NewHttpError(http.StatusRequestEntityTooLarge, "a message can be at most 16 KiB once encrypted")
 	// ErrInvalidMessage reports ciphertext too short to be one, or a key
 	// version the channel doesn't have.
-	ErrInvalidMessage = errors.New("a message needs ciphertext under one of the channel's key versions")
+	ErrInvalidMessage error = serverutil.NewHttpError(http.StatusBadRequest, "a message needs ciphertext under one of the channel's key versions")
 	// ErrInvalidClientMessageID reports a client message id over
 	// MaxClientMessageIDBytes.
-	ErrInvalidClientMessageID = errors.New("a client message id can be at most 64 bytes")
+	ErrInvalidClientMessageID error = serverutil.NewHttpError(http.StatusBadRequest, "a client message id can be at most 64 bytes")
 	// ErrReadOnly reports a post from a member without send_messages.
-	ErrReadOnly = errors.New("you can read this channel but not send messages in it")
+	ErrReadOnly error = serverutil.NewHttpError(http.StatusForbidden, "you can read this channel but not send messages in it")
 	// ErrMessageNotFound reports a message that doesn't exist or is in a
 	// channel the caller doesn't read.
-	ErrMessageNotFound = errors.New("no message has that id")
+	ErrMessageNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no message has that id")
 	// ErrNotMessageAuthor reports deleting someone else's message without
 	// delete_messages.
-	ErrNotMessageAuthor = errors.New("only its author or a member with delete_messages can delete a message")
+	ErrNotMessageAuthor error = serverutil.NewHttpError(http.StatusForbidden, "only its author or a member with delete_messages can delete a message")
 	// ErrDuplicateMessage reports a post whose nonce the channel already
 	// holds under that key version (#2487): a replay of another message,
 	// deleted ones included, or a client reusing a nonce.
-	ErrDuplicateMessage = errors.New("this channel already has a message with that nonce; encrypt it again to send it")
+	ErrDuplicateMessage error = serverutil.NewHttpError(http.StatusConflict, "this channel already has a message with that nonce; encrypt it again to send it")
 	// ErrRootNotFound reports a reply whose root doesn't exist or is in
 	// another channel (#4345). A root the caller can't read is in a channel
 	// they don't read, so it is this too.
-	ErrRootNotFound = errors.New("no message in this channel has that id to reply to")
+	ErrRootNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no message in this channel has that id to reply to")
 	// ErrNestedReply reports a reply to a message that is itself a reply:
 	// side conversations are one level deep.
-	ErrNestedReply = errors.New("a reply in a side conversation can't start one of its own")
+	ErrNestedReply error = serverutil.NewHttpError(http.StatusConflict, "a reply in a side conversation can't start one of its own")
 	// ErrPollReply reports a poll posted as a reply in a side conversation.
-	ErrPollReply = errors.New("a poll can't be posted in a side conversation")
+	ErrPollReply error = serverutil.NewHttpError(http.StatusBadRequest, "a poll can't be posted in a side conversation")
 	// ErrSlowMode reports a post sooner after the poster's previous one in
 	// the channel than its slow mode allows (#4434). PostMessage returns it
 	// as a *SlowModeError, which says when they may post again.
-	ErrSlowMode = errors.New("slow mode is on in this channel; wait before posting again")
+	ErrSlowMode error = serverutil.NewHttpError(http.StatusTooManyRequests, "slow mode is on in this channel; wait before posting again")
 )
 
 // SlowModeError is ErrSlowMode with the time slow mode next lets the poster
@@ -2687,10 +2702,10 @@ func DeleteMessage(params DeleteMessageParams) (DeleteMessageResult, error) {
 var (
 	// ErrNotEditAuthor reports editing someone else's message. Editing is
 	// authorship, not a permission: no set lets anyone else do it.
-	ErrNotEditAuthor = errors.New("only its author can edit a message")
+	ErrNotEditAuthor error = serverutil.NewHttpError(http.StatusForbidden, "only its author can edit a message")
 	// ErrPollNotEditable reports editing a poll, whose answers were given to
 	// the question as it was posted.
-	ErrPollNotEditable = errors.New("a poll can't be edited")
+	ErrPollNotEditable error = serverutil.NewHttpError(http.StatusConflict, "a poll can't be edited")
 )
 
 // EditMessageParams replaces one message's ciphertext.
@@ -2789,21 +2804,21 @@ const (
 var (
 	// ErrInvalidReaction reports ciphertext too short or too long to be a
 	// reaction, or a key version the channel doesn't have.
-	ErrInvalidReaction = errors.New("a reaction needs ciphertext under one of the channel's key versions")
+	ErrInvalidReaction error = serverutil.NewHttpError(http.StatusBadRequest, "a reaction needs ciphertext under one of the channel's key versions")
 	// ErrNoReactions reports a reader without add_reactions reacting, or
 	// removing a reaction of their own.
-	ErrNoReactions = errors.New("you can read this channel but not react in it")
+	ErrNoReactions error = serverutil.NewHttpError(http.StatusForbidden, "you can read this channel but not react in it")
 	// ErrTooManyReactions reports an account at MaxReactionsPerUser on one
 	// message.
-	ErrTooManyReactions = errors.New("you have reacted to this message as many times as you can")
+	ErrTooManyReactions error = serverutil.NewHttpError(http.StatusConflict, "you have reacted to this message as many times as you can")
 	// ErrMessageDeleted reports reacting to a deleted message.
-	ErrMessageDeleted = errors.New("that message was deleted")
+	ErrMessageDeleted error = serverutil.NewHttpError(http.StatusConflict, "that message was deleted")
 	// ErrReactionNotFound reports a reaction that doesn't exist or is in a
 	// channel the caller doesn't read.
-	ErrReactionNotFound = errors.New("no reaction has that id")
+	ErrReactionNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no reaction has that id")
 	// ErrNotReactionAuthor reports removing someone else's reaction without
 	// manage_reactions.
-	ErrNotReactionAuthor = errors.New("only its author or a member with manage_reactions can remove a reaction")
+	ErrNotReactionAuthor error = serverutil.NewHttpError(http.StatusForbidden, "only its author or a member with manage_reactions can remove a reaction")
 )
 
 // Reaction is one stored reaction. The Quark sees who reacted to which
@@ -2976,27 +2991,27 @@ const (
 var (
 	// ErrNotPoll reports a message that isn't a poll, or a poll deleted with
 	// its message.
-	ErrNotPoll = errors.New("that message isn't a poll")
+	ErrNotPoll error = serverutil.NewHttpError(http.StatusNotFound, "that message isn't a poll")
 	// ErrPollClosed reports answering a poll its author closed or whose
 	// closing time has passed.
-	ErrPollClosed = errors.New("that poll is closed")
+	ErrPollClosed error = serverutil.NewHttpError(http.StatusConflict, "that poll is closed")
 	// ErrAlreadyAnswered reports a second answer to a poll that doesn't allow
 	// changing one.
-	ErrAlreadyAnswered = errors.New("you already answered this poll, and it doesn't allow changing an answer")
+	ErrAlreadyAnswered error = serverutil.NewHttpError(http.StatusConflict, "you already answered this poll, and it doesn't allow changing an answer")
 	// ErrInvalidPollAnswer reports ciphertext that isn't exactly
 	// PollAnswerCiphertextBytes, or a key version the channel doesn't have.
-	ErrInvalidPollAnswer = errors.New("a poll answer needs a padded answer encrypted under one of the channel's key versions")
+	ErrInvalidPollAnswer error = serverutil.NewHttpError(http.StatusBadRequest, "a poll answer needs a padded answer encrypted under one of the channel's key versions")
 	// ErrNoAnswers reports a reader without add_reactions answering a poll.
-	ErrNoAnswers = errors.New("you can read this channel but not answer polls in it")
+	ErrNoAnswers error = serverutil.NewHttpError(http.StatusForbidden, "you can read this channel but not answer polls in it")
 	// ErrNotPollAuthor reports closing someone else's poll.
-	ErrNotPollAuthor = errors.New("only its author can close a poll")
+	ErrNotPollAuthor error = serverutil.NewHttpError(http.StatusForbidden, "only its author can close a poll")
 	// ErrMalformedPoll reports poll settings that are not the object a post
 	// takes: a field of the wrong type, or one the Quark does not know
 	// (#3944). The text is the whole answer a client sees.
-	ErrMalformedPoll = errors.New("poll settings are malformed")
+	ErrMalformedPoll error = serverutil.NewHttpError(http.StatusBadRequest, "poll settings are malformed")
 	// ErrPollClosesAt reports a closesAt that is not after the post, or is
 	// more than MaxPollClosesAfter ahead of it (#3944).
-	ErrPollClosesAt = errors.New("a poll's close time has to be in the future and at most a year away")
+	ErrPollClosesAt error = serverutil.NewHttpError(http.StatusBadRequest, "a poll's close time has to be in the future and at most a year away")
 )
 
 // PollSettings are the rules the Quark enforces on a poll. Its question and

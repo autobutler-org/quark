@@ -21,7 +21,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/photos", r.listPhotos, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/timeline", r.getPhotoTimeline, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/metadata", r.getMetadata, serverutil.WithQueryToken()),
@@ -59,7 +59,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/photos/map-tiles/:z/:x/:y", r.getMapTile, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/collage", r.createCollage, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/animation", r.createAnimation, serverutil.WithQueryToken()),
-	}
+	}, routeOps)
 }
 
 // adminRouter holds the photo library index routes.
@@ -68,11 +68,11 @@ type adminRouter struct {
 }
 
 func (r *adminRouter) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/photos/index-status", r.getIndexStatus, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/index/pause", r.pauseIndex, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/index/resume", r.resumeIndex, serverutil.WithQueryToken()),
-	}
+	}, routeOps)
 }
 
 // mergeDuplicateRequest names the copy of a duplicated photo to keep and the
@@ -119,7 +119,7 @@ type savePhotoAdjustmentsRequest struct {
 	RelPath string `json:"relPath" binding:"required"`
 	Serial  string `json:"serial"`
 	// Mode is replace or copy, as for POST /photos/edit.
-	Mode editMode `json:"mode" binding:"required" enums:"replace,copy"`
+	Mode editMode `json:"mode" binding:"required" enum:"replace,copy"`
 	// DestDir is, with mode copy, the folder the copy goes to.
 	DestDir     string                      `json:"destDir"`
 	Adjustments photoadjustutil.Adjustments `json:"adjustments"`
@@ -141,7 +141,7 @@ type savePhotoGeometryRequest struct {
 	RelPath string `json:"relPath" binding:"required"`
 	Serial  string `json:"serial"`
 	// Mode is replace or copy, as for POST /photos/edit.
-	Mode editMode `json:"mode" binding:"required" enums:"replace,copy"`
+	Mode editMode `json:"mode" binding:"required" enum:"replace,copy"`
 	// DestDir is, with mode copy, the folder the copy goes to.
 	DestDir  string                     `json:"destDir"`
 	Geometry photogeometryutil.Geometry `json:"geometry"`
@@ -163,7 +163,7 @@ type savePhotoRetouchRequest struct {
 	RelPath string `json:"relPath" binding:"required"`
 	Serial  string `json:"serial"`
 	// Mode is replace or copy, as for POST /photos/edit.
-	Mode editMode `json:"mode" binding:"required" enums:"replace,copy"`
+	Mode editMode `json:"mode" binding:"required" enum:"replace,copy"`
 	// DestDir is, with mode copy, the folder the copy goes to.
 	DestDir string      `json:"destDir"`
 	Retouch retouchEdit `json:"retouch"`
@@ -179,8 +179,8 @@ type retouchEdit struct {
 type retouchRegion struct {
 	// Effect redEye takes an ellipse and ignores Strength. Effects clone
 	// and heal take a stroke, a Brush and an Offset, and ignore Strength.
-	Effect string `json:"effect" enums:"blur,pixelate,redEye,clone,heal"`
-	Shape  string `json:"shape" enums:"rectangle,ellipse,freehand,stroke"`
+	Effect string `json:"effect" enum:"blur,pixelate,redEye,clone,heal"`
+	Shape  string `json:"shape" enum:"rectangle,ellipse,freehand,stroke"`
 	// Points are two opposite corners of a rectangle or an ellipse, a
 	// freehand outline, or the path of a stroke, in fractions of the upright
 	// photo.
@@ -242,7 +242,7 @@ func (e retouchEdit) toRetouch() photoretouchutil.Retouch {
 type applyPhotoAdjustmentsRequest struct {
 	Photos []photopresetutil.ApplyPhoto `json:"photos" binding:"required"`
 	// Mode is replace, over each photo with its original kept, or copy.
-	Mode editMode `json:"mode" binding:"required" enums:"replace,copy"`
+	Mode editMode `json:"mode" binding:"required" enum:"replace,copy"`
 	// PresetName names the job in the jobs list.
 	PresetName  string                      `json:"presetName"`
 	Adjustments photoadjustutil.Adjustments `json:"adjustments"`

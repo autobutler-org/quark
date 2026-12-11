@@ -7,16 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// exportICal godoc
-// @Summary Export the calendar as iCalendar
-// @Description Streams the household calendar as an RFC 5545 iCalendar file (#1151), one VEVENT per event with a stable UID. A repeating event carries its RRULE and the occurrences it skips as EXDATEs; reminders and colors are left out. The URL is also a subscription feed that Apple Calendar, Google Calendar and Thunderbird can poll, and it accepts ?token= in place of the Authorization header because those apps cannot send one; GET /calendar/ical/url hands out such a link.
-// @Tags calendar
-// @Produce text/calendar
-// @Param token query string false "Session token, for a calendar app that cannot send an Authorization header"
-// @Success 200 {file} file
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /calendar/ical [get]
 func (r *router) exportICal(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

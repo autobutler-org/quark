@@ -13,31 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// restoreSnapshotLibrary godoc
-// @Summary Restore albums, favorites and account settings from a snapshot backup
-// @Description Re-confirms the caller with password, which carries the auth key of the admin's login password, exactly as POST /storage/devices/snapshot-backup/restore-chat takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is restored. Shares the sign-in rate limit, and the body is at most 1 KiB.
-// @Description Then restores the library backup a snapshot wrote into one run on the drive, which must have the snapshot-backup role: run, a folder under backups/, or the newest complete run when it is empty. The answer names the run.
-// @Description The restore replaces an empty library: one where no account has an album of its own or a favorite. The empty Favorites album each account starts with does not count. A Quark that already has albums or favorites is refused, and a refused or failed restore changes nothing. An account's settings are replaced by the ones the backup has for it.
-// @Description The backup does not carry accounts. Every account it names is matched by username on this Quark; unmatchedUsers names the ones that are not here, whose albums, favorites and settings are not restored.
-// @Description A favorite or album item names its photo's drive. One whose drive the run's manifest names, and which is now attached under another serial, is rewritten to that serial. One whose drive is not attached is kept as it is and counted in unattachedDriveItems.
-// @Description Also refused, changing nothing, when this Quark did not write the backup: its MAC is another Quark's, the file changed after the snapshot, or it has no MAC. Every snapshot this Quark writes has one.
-// @Description Every attempt past the password check is written to the server log.
-// @Tags storage
-// @Accept json
-// @Produce json
-// @Param body body restoreSnapshotBody true "The backup drive, the run, and the admin's auth key"
-// @Success 200 {object} backup.LibraryImportResult
-// @Failure 400 {object} serverutil.Response "bad request, a drive without the snapshot-backup role, a backup this version cannot read, or a backup this Quark did not write"
-// @Failure 401 {object} serverutil.Response
-// @Failure 403 {object} serverutil.Response "password is not the caller's auth key"
-// @Failure 404 {object} serverutil.Response "the device is not attached, holds no complete run or none of that name, or the run holds no library backup"
-// @Failure 409 {object} serverutil.Response "an account already has albums or favorites"
-// @Failure 413 {object} serverutil.Response "a body over 1 KiB"
-// @Failure 426 {object} serverutil.Response "password is a raw password: the app is too old"
-// @Failure 429 {object} serverutil.Response
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /storage/devices/snapshot-backup/restore-library [post]
 func (r *adminRouter) restoreSnapshotLibrary(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

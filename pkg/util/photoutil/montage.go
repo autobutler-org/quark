@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"net/http"
 	"path"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"golang.org/x/image/draw"
@@ -29,14 +31,14 @@ var (
 	// something it cannot have: too few or too many photos, a size, border,
 	// speed or rectangle out of range, or a folder inside Quark's own
 	// bookkeeping.
-	ErrInvalidMontage = errors.New("invalid collage or animation")
+	ErrInvalidMontage error = serverutil.NewHttpError(http.StatusBadRequest, "invalid collage or animation")
 	// ErrUndecodable is a photo the Quark cannot decode, such as a HEIC
 	// (#2382) or a damaged file. A collage or an animation leaves such a photo
 	// out and names it; it fails with this error only when too few are left.
-	ErrUndecodable = errors.New("the Quark cannot decode this photo")
+	ErrUndecodable error = serverutil.NewHttpError(http.StatusUnprocessableEntity, "the Quark cannot decode this photo")
 	// ErrNoFreeMontageName is a collage or animation whose every candidate
 	// name is taken.
-	ErrNoFreeMontageName = errors.New("no free name for the new file")
+	ErrNoFreeMontageName error = serverutil.NewHttpError(http.StatusConflict, "no free name for the new file")
 )
 
 // MontageSource is a library photo a collage or an animation is made from.

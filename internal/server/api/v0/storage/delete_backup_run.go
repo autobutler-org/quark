@@ -9,22 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// deleteBackupRun godoc
-// @Summary Delete a backup from a backup drive
-// @Description Permanently deletes one complete run, a folder under backups/ on a drive with the snapshot-backup role, as GET /storage/devices/snapshot-backup/runs names it. It does not go to the trash. Every run is complete on its own, so no other run loses a file, and because unchanged files are hard-linked between runs, the space freed can be less than the run's size.
-// @Description Only a listed run is deleted: any other name, a run still being written or a path out of backups/ included, is 404. While a backup onto the drive is pending or running, or a restore reads the run, it is 409. The drive's protection status reads without the run afterwards, and backup_deleted is published with the drive's serial and the run.
-// @Tags storage
-// @Accept json
-// @Produce json
-// @Param body body deleteBackupRunBody true "The backup drive and the run"
-// @Success 200 {object} backup.DeleteRunResult
-// @Failure 400 {object} serverutil.Response "bad request, or a drive without the snapshot-backup role"
-// @Failure 401 {object} serverutil.Response
-// @Failure 404 {object} serverutil.Response "the drive is not attached, or holds no complete run of that name"
-// @Failure 409 {object} serverutil.Response "a backup onto the drive or a restore of the run is pending or running"
-// @Failure 500 {object} serverutil.Response
-// @Security BearerAuth
-// @Router /storage/devices/snapshot-backup/runs [delete]
 func (r *adminRouter) deleteBackupRun(c *gin.Context) *serverutil.Response {
 	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
@@ -42,7 +26,7 @@ func (r *adminRouter) deleteBackupRun(c *gin.Context) *serverutil.Response {
 		Run:          req.Run,
 	})
 	if err != nil {
-		return backupRunsError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Ok().WithData(result)
 }

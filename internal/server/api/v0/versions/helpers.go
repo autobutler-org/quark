@@ -2,12 +2,10 @@ package v0_versions
 
 import (
 	"errors"
-	"net/http"
 
 	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
-	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -34,23 +32,4 @@ func (r *router) prepare(c *gin.Context, p string, level accessutil.Level) (vfs.
 		return nil, serverutil.InternalServerError(errNoFilesNamespace)
 	}
 	return fsys, nil
-}
-
-// versionError maps what fileversionutil reports onto status codes.
-func versionError(err error) *serverutil.Response {
-	switch {
-	case errors.Is(err, fileversionutil.ErrNotFound):
-		return serverutil.NotFound(err)
-	case errors.Is(err, fileversionutil.ErrTooLarge):
-		return serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).WithError(err)
-	case errors.Is(err, fileversionutil.ErrInvalidPath),
-		errors.Is(err, fileversionutil.ErrInvalidID),
-		errors.Is(err, fileversionutil.ErrInvalidLabel),
-		errors.Is(err, fileversionutil.ErrInvalidKind),
-		errors.Is(err, fileversionutil.ErrNotAFile),
-		errors.Is(err, fileversionutil.ErrNotNamed):
-		return serverutil.BadRequest(err)
-	default:
-		return serverutil.InternalServerError(err)
-	}
 }

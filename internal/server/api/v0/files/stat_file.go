@@ -19,18 +19,6 @@ type StatFileJSON struct {
 	Name     string `json:"name"`
 }
 
-// statFile godoc
-// @Summary Stat a file or directory
-// @Description Returns filesystem metadata for the given files-relative path: whether it is a directory and its file type. Useful for deep-link resolution when the path extension alone is ambiguous (e.g. a folder named "things.qdoc").
-// @Tags files
-// @Produce json
-// @Param filePath query string true "Files-relative path to stat"
-// @Param serial query string false "Device serial number"
-// @Success 200 {object} StatFileJSON
-// @Failure 404 {object} serverutil.Response "Not Found"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /files/stat [get]
 func (r *router) statFile(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 
@@ -49,7 +37,7 @@ func (r *router) statFile(c *gin.Context) *serverutil.Response {
 	// dropped here, so a device path was stat-ed on the internal drive (#2642).
 	fsys, err := fileutil.FilesVFS(r.deps.VFSRegistry, c.Query("serial"))
 	if err != nil {
-		return fileError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	fi, err := fsys.Stat(c.Request.Context(), filePath)
 	if errors.Is(err, vfs.ErrNotFound) {

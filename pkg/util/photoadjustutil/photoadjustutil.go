@@ -17,20 +17,21 @@ package photoadjustutil
 
 import (
 	"context"
-	"errors"
 	"image"
 	"image/jpeg"
 	"io"
+	"net/http"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photorenderutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 // ErrInvalidAdjustments is an adjustment outside its range, a curve that is
 // not one, or a save with nothing to apply.
-var ErrInvalidAdjustments = errors.New("invalid photo adjustments")
+var ErrInvalidAdjustments error = serverutil.NewHttpError(http.StatusBadRequest, "invalid photo adjustments")
 
 // Adjustments are the light and color sliders, each from -1 to 1, and the
 // levels and curves. The zero value changes nothing.

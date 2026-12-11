@@ -16,26 +16,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// downloadPhotoExport godoc
-// @Summary Download a photo exported with a size, format, quality and metadata
-// @Description Streams the photo rendered as POST /photos/export would write it, as an attachment named after the photo followed by " (export)", and writes nothing on the Quark (#4209). Needs read access on the photo.
-// @Tags photos
-// @Produce image/jpeg,image/png
-// @Param serial query string false "Device serial"
-// @Param relPath query string true "Relative path to the photo"
-// @Param format query string true "jpeg or png; webp, avif and heic are 422" Enums(jpeg, png, webp, avif, heic)
-// @Param longEdge query int false "Long edge in pixels; 0 or absent keeps the photo's size, which is never upscaled"
-// @Param quality query int false "JPEG quality, 1-100; default 90"
-// @Param metadata query string false "keep, remove-location (default) or remove-location-camera" Enums(keep, remove-location, remove-location-camera)
-// @Success 200 {file} file
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 404 {object} serverutil.Response "No such photo"
-// @Failure 415 {object} serverutil.Response "The Quark cannot read the photo"
-// @Failure 422 {object} serverutil.Response "The Quark cannot encode that format"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Failure 503 {object} serverutil.Response "Server busy, retry"
-// @Security BearerAuth
-// @Router /photos/export [get]
 func (r *router) downloadPhotoExport(c *gin.Context) *serverutil.Response {
 	photo := photoexportutil.Photo{Serial: c.Query("serial"), RelPath: c.Query("relPath")}
 	if photo.RelPath == "" {

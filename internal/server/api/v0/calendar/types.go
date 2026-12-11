@@ -98,7 +98,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/calendar/events", r.listEvents),
 		serverutil.ApiRoute("GET", "/calendar/events/:id", r.getEvent),
 		serverutil.ApiRoute("POST", "/calendar/events", r.createEvent),
@@ -108,5 +108,5 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/calendar/ical", r.exportICal, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/calendar/ical/url", r.getICalURL, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/calendar/ical", r.importICal),
-	}
+	}, routeOps)
 }

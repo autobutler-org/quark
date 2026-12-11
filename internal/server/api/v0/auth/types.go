@@ -11,7 +11,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		// Local auth
 		serverutil.ApiRoute("GET", "/auth/status", r.getAuthStatus, serverutil.WithAuthExempt()),
 		serverutil.ApiRoute("POST", "/auth/setup", r.setupAuth, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
@@ -29,7 +29,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/auth/sessions", r.listSessions),
 		serverutil.ApiRoute("DELETE", "/auth/sessions/:id", r.revokeSession),
 		serverutil.ApiRoute("DELETE", "/auth/sessions", r.revokeAllSessions),
-	}
+	}, routeOps)
 }
 
 // loginResponse is a successful sign-in.

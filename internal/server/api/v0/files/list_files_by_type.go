@@ -10,18 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// listFilesByType godoc
-// @Summary List all files of a given type
-// @Description Recursively walks all managed devices and returns files whose fileType matches the given value, sorted newest-first. A live-sync copy on the default-storage drive of a file on the internal drive is listed once, as the internal file.
-// @Tags files
-// @Produce json
-// @Param fileType query string true "File type to filter by (e.g. qdoc, qsheet)"
-// @Param serial query []string false "Filter by device serial(s)"
-// @Success 200 {array} FileNodeJSON
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /files/by-type [get]
 func (r *router) listFilesByType(c *gin.Context) *serverutil.Response {
 	fileTypeParam := c.Query("fileType")
 	if fileTypeParam == "" {
@@ -50,7 +38,7 @@ func (r *router) listFilesByType(c *gin.Context) *serverutil.Response {
 		Index:        r.deps.FileIndex,
 	})
 	if err != nil {
-		return fileError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Ok().WithData(result.Files)
 }

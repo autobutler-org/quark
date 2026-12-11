@@ -14,22 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// moveAlbum godoc
-// @Summary Move a photo album to a new parent
-// @Description Changes the parent of one of the caller's albums. Pass null parentId to move to root. The new parent must be the caller's own and must not already hold an album with the same name ignoring case; the caller's root albums, their Favorites album included, are siblings of each other.
-// @Tags albums
-// @Accept json
-// @Produce json
-// @Param id path int true "Album ID"
-// @Param body body moveAlbumRequest true "New parent ID (null for root)"
-// @Success 200 {object} AlbumJSON
-// @Failure 400 {object} serverutil.Response "Bad Request: invalid id or body, or parent not found among the caller's albums"
-// @Failure 403 {object} serverutil.Response "Forbidden: system album, or a system album or a collection as the parent"
-// @Failure 404 {object} serverutil.Response "Not Found: no album of the caller's has that id"
-// @Failure 409 {object} serverutil.Response "Conflict: an album with that name already exists here"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /albums/{id}/move [patch]
 func (r *router) moveAlbum(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

@@ -19,7 +19,7 @@ const PanoramaMinAspect = 2.5
 // panorama or a sphere view instead of as a flat image.
 type ProjectionInfo struct {
 	// Kind is [ProjectionPanorama] or [ProjectionSphere].
-	Kind string `json:"kind" enums:"panorama,sphere"`
+	Kind string `json:"kind" enum:"panorama,sphere"`
 	// CoverTop and CoverBottom are, for a sphere, how far down the full
 	// sphere's height the image starts and ends, from 0 at the zenith to 1 at
 	// the nadir: a phone's photo sphere often leaves out the sky and the

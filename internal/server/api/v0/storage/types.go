@@ -10,11 +10,11 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/storage/devices/status", r.listDeviceStatuses),
 		serverutil.ApiRoute("GET", "/storage/protection", r.getProtectionStatus),
 		serverutil.ApiRoute("GET", "/storage/devices/snapshot-backup/status/:jobId", r.getSnapshotBackupStatus),
-	}
+	}, routeOps)
 }
 
 // adminRouter holds the routes that mount, re-role, rename or back up drives.
@@ -23,7 +23,7 @@ type adminRouter struct {
 }
 
 func (r *adminRouter) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
+	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("DELETE", "/storage/devices/usb/:serial", r.disableUsbStorageDevice),
 		serverutil.ApiRoute("POST", "/storage/devices/usb/:serial", r.enableUsbStorageDevice),
 		serverutil.ApiRoute("PATCH", "/storage/devices/rename", r.renameDevice),
@@ -38,7 +38,7 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("DELETE", "/storage/devices/snapshot-backup/runs", r.deleteBackupRun),
 		serverutil.ApiRoute("GET", "/storage/devices/snapshot-backup/schedule", r.getBackupSchedule),
 		serverutil.ApiRoute("PUT", "/storage/devices/snapshot-backup/schedule", r.setBackupSchedule),
-	}
+	}, routeOps)
 }
 
 // setBackupScheduleBody is what setting a backup drive's schedule reads.

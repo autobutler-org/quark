@@ -72,20 +72,20 @@ var (
 	// ErrAccountDisabled refuses a sign-in to an account an admin turned off.
 	ErrAccountDisabled = errors.New("this account is turned off")
 	// ErrInvalidUsername refuses a username a new account cannot have.
-	ErrInvalidUsername = errors.New("a username has up to 32 lowercase letters, numbers, dots, dashes or underscores, and starts with a letter or number")
+	ErrInvalidUsername error = serverutil.NewHttpError(http.StatusBadRequest, "a username has up to 32 lowercase letters, numbers, dots, dashes or underscores, and starts with a letter or number")
 	// ErrReservedUsername refuses a username chat gives another meaning,
 	// such as everyone (#4293).
-	ErrReservedUsername = errors.New("that username is reserved: @everyone mentions everyone in a chat channel")
+	ErrReservedUsername error = serverutil.NewHttpError(http.StatusBadRequest, "that username is reserved: @everyone mentions everyone in a chat channel")
 	// ErrLastAdmin refuses a change that would leave no active admin.
-	ErrLastAdmin = errors.New("this Quark needs at least one active admin")
+	ErrLastAdmin error = serverutil.NewHttpError(http.StatusConflict, "this Quark needs at least one active admin")
 	// ErrUserNotFound reports a username that names no account the action
 	// applies to.
-	ErrUserNotFound = errors.New("no account has that username")
+	ErrUserNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no account has that username")
 	// ErrRequestNotFound reports a username that names no pending request.
-	ErrRequestNotFound = errors.New("no account request has that username")
+	ErrRequestNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no account request has that username")
 	// ErrUsernameTaken refuses a new account whose username an account or a
 	// pending request already holds.
-	ErrUsernameTaken = errors.New("that username is taken")
+	ErrUsernameTaken error = serverutil.NewHttpError(http.StatusConflict, "that username is taken")
 	// ErrAccessRequestsOff refuses an account request while an admin has
 	// turned requests off, or before the Quark is set up.
 	ErrAccessRequestsOff = errors.New("this Quark isn't taking account requests right now")
@@ -94,14 +94,14 @@ var (
 	// because that is what the person typed.
 	ErrInvalidRecoveryPhrase = errors.New("invalid recovery phrase")
 	// ErrSelfAction refuses an admin action aimed at the admin's own account.
-	ErrSelfAction = errors.New("use Settings to change your own account")
+	ErrSelfAction error = serverutil.NewHttpError(http.StatusBadRequest, "use Settings to change your own account")
 	// ErrIncorrectPassword refuses a destructive action whose auth key is not
 	// the caller's (#2346). It names the password because that is what the
 	// person typed.
 	ErrIncorrectPassword = errors.New("incorrect password")
 	// ErrInvalidAuthKey refuses an auth key that is missing or is not the
 	// standard base64 of exactly 32 bytes (#2430).
-	ErrInvalidAuthKey = errors.New("authKey must be the base64 of 32 bytes")
+	ErrInvalidAuthKey error = serverutil.NewHttpError(http.StatusBadRequest, "authKey must be the base64 of 32 bytes")
 	// ErrInvalidRecoveryPhraseWords refuses a recoveryPhraseWords below zero
 	// or above any phrase a client makes (#3183).
 	ErrInvalidRecoveryPhraseWords = errors.New("recoveryPhraseWords must be between 0 and 64")

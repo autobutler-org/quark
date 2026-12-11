@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,15 +28,27 @@ const (
 )
 
 // HttpError is an error type that carries an HTTP status code.
-// When returned from a service function and detected by WrapApiRoute,
-// its StatusCode will be used instead of the default 500.
+// When returned from a service function and detected by WrapApiRoute or Huma,
+// its StatusCode is used instead of the default 500, and its JSON wire shape
+// matches {"error": "..."}.
 type HttpError struct {
-	StatusCode int
-	Message    string
+	StatusCode int    `json:"-"`
+	Message    string `json:"error"`
 }
 
 func (e *HttpError) Error() string {
 	return e.Message
+}
+
+// GetStatus satisfies huma.StatusError so *HttpError works directly as a Huma
+// handler error without wrapping.
+func (e *HttpError) GetStatus() int {
+	return e.StatusCode
+}
+
+// HTTPStatus returns the HTTP status code associated with this error.
+func (e *HttpError) HTTPStatus() int {
+	return e.StatusCode
 }
 
 // NewHttpError creates an HttpError with the given status code and message.
@@ -44,6 +57,38 @@ func NewHttpError(statusCode int, message string) *HttpError {
 		StatusCode: statusCode,
 		Message:    message,
 	}
+}
+
+// HTTPStatusOf returns the HTTP status code carried by err via *HttpError,
+// huma.StatusError, or a domain error implementing HTTPStatus() int, or 0 when
+// err carries no HTTP status.
+func HTTPStatusOf(err error) int {
+	if err == nil {
+		return 0
+	}
+	if httpErr, ok := errors.AsType[*HttpError](err); ok {
+		return httpErr.StatusCode
+	}
+	if se, ok := errors.AsType[huma.StatusError](err); ok {
+		return se.GetStatus()
+	}
+	if se, ok := errors.AsType[statusError](err); ok {
+		return se.HTTPStatus()
+	}
+	return 0
+}
+
+// ErrorResponse builds an error Response using err's HTTP status code when err
+// carries one (via *HttpError, huma.StatusError, or HTTPStatus() int), falling
+// back to 500 Internal Server Error.
+func ErrorResponse(err error) *Response {
+	if err == nil {
+		return Ok()
+	}
+	if status := HTTPStatusOf(err); status != 0 {
+		return NewResponse().WithStatusCode(status).WithError(err)
+	}
+	return InternalServerError(err)
 }
 
 type Response struct {
@@ -138,34 +183,45 @@ type RoutePolicy struct {
 	DownloadToken bool
 }
 
-// RouteOption configures a Route's RoutePolicy.
-type RouteOption func(*RoutePolicy)
+// RouteOption configures a Route's policy or OpenAPI operation metadata.
+type RouteOption func(*Route)
 
 // WithAuthExempt marks a route as reachable without a session.
 func WithAuthExempt() RouteOption {
-	return func(p *RoutePolicy) { p.AuthExempt = true }
+	return func(r *Route) { r.Policy.AuthExempt = true }
 }
 
 // WithAuthRateLimit applies the per-IP auth rate limiter to this route.
 func WithAuthRateLimit() RouteOption {
-	return func(p *RoutePolicy) { p.AuthRateLimit = true }
+	return func(r *Route) { r.Policy.AuthRateLimit = true }
 }
 
 // WithQueryToken allows authentication via the ?token= query parameter.
 func WithQueryToken() RouteOption {
-	return func(p *RoutePolicy) { p.QueryToken = true }
+	return func(r *Route) { r.Policy.QueryToken = true }
 }
 
 // WithDownloadToken allows authentication via the ?downloadToken= query parameter.
 func WithDownloadToken() RouteOption {
-	return func(p *RoutePolicy) { p.DownloadToken = true }
+	return func(r *Route) { r.Policy.DownloadToken = true }
+}
+
+// WithOperation attaches runtime OpenAPI 3.1 operation metadata and Go
+// request/response types to a Route.
+func WithOperation(spec OperationSpec) RouteOption {
+	return func(r *Route) {
+		copied := spec
+		r.Op = &copied
+	}
 }
 
 type Route struct {
-	Path    string
-	Method  string
-	Handler gin.HandlerFunc
-	Policy  RoutePolicy
+	Path      string
+	Method    string
+	Handler   gin.HandlerFunc
+	Policy    RoutePolicy
+	Op        *OperationSpec
+	humaMount func(api huma.API, group *gin.RouterGroup, policies *RoutePolicies)
 }
 
 type Router interface {
@@ -173,25 +229,35 @@ type Router interface {
 }
 
 func NewRoute(method, path string, handler gin.HandlerFunc, opts ...RouteOption) *Route {
-	return &Route{
+	route := &Route{
 		Method:  method,
 		Path:    path,
 		Handler: handler,
-		Policy:  applyRouteOptions(opts),
 	}
+	applyRouteOptions(route, opts)
+	return route
 }
 
 func ApiRoute(method, path string, handler func(c *gin.Context) *Response, opts ...RouteOption) *Route {
-	return &Route{
+	route := &Route{
 		Method:  method,
 		Path:    path,
 		Handler: WrapApiRoute(handler),
-		Policy:  applyRouteOptions(opts),
 	}
+	applyRouteOptions(route, opts)
+	return route
 }
 
 func RegisterRouterWithGroup(group *gin.RouterGroup, router Router) {
+	var api huma.API
 	for _, route := range router.Routes() {
+		if route.humaMount != nil {
+			if api == nil {
+				api = newGroupTestHumaAPI(group)
+			}
+			route.humaMount(api, group, nil)
+			continue
+		}
 		group.Handle(route.Method, route.Path, route.Handler)
 	}
 }
@@ -211,6 +277,10 @@ func NewRoutePolicies() *RoutePolicies {
 // RegisterRoute mounts route onto group and records its RoutePolicy under the
 // resulting Gin full path.
 func (p *RoutePolicies) RegisterRoute(group *gin.RouterGroup, route *Route) {
+	if route.humaMount != nil {
+		route.humaMount(newGroupTestHumaAPI(group), group, p)
+		return
+	}
 	group.Handle(route.Method, route.Path, route.Handler)
 	if p != nil {
 		p.Record(route.Method, joinRoutePath(group.BasePath(), route.Path), route.Policy)
@@ -220,8 +290,41 @@ func (p *RoutePolicies) RegisterRoute(group *gin.RouterGroup, route *Route) {
 // RegisterRouter mounts every route of router onto group and records its
 // RoutePolicy.
 func (p *RoutePolicies) RegisterRouter(group *gin.RouterGroup, router Router) {
+	var api huma.API
 	for _, route := range router.Routes() {
+		if route.humaMount != nil {
+			if api == nil {
+				api = newGroupTestHumaAPI(group)
+			}
+			route.humaMount(api, group, p)
+			continue
+		}
 		p.RegisterRoute(group, route)
+	}
+}
+
+// RegisterRouterHuma mounts every route of router onto group, records its
+// RoutePolicy, and registers its OpenAPI 3.1 operation onto api.
+func (p *RoutePolicies) RegisterRouterHuma(api huma.API, group *gin.RouterGroup, router Router) {
+	for _, route := range router.Routes() {
+		p.RegisterRouteHuma(api, group, route)
+	}
+}
+
+// RegisterRouteHuma mounts route onto group, records its RoutePolicy, and
+// registers its OpenAPI 3.1 operation onto api.
+func (p *RoutePolicies) RegisterRouteHuma(api huma.API, group *gin.RouterGroup, route *Route) {
+	if route.humaMount != nil {
+		route.humaMount(api, group, p)
+		return
+	}
+	group.Handle(route.Method, route.Path, route.Handler)
+	fullPath := joinRoutePath(group.BasePath(), route.Path)
+	if p != nil {
+		p.Record(route.Method, fullPath, route.Policy)
+	}
+	if api != nil {
+		documentRouteOperation(api, fullPath, route)
 	}
 }
 
@@ -277,19 +380,26 @@ func WrapApiRoute(handler func(c *gin.Context) *Response) gin.HandlerFunc {
 			c.Status(resp.StatusCode)
 			return
 		}
-		// If the error wraps an HttpError, its status code takes precedence over
-		// whatever status code the handler passed in. This means service functions
-		// can signal HTTP semantics with fmt.Errorf("...: %w", httpErr) and the
-		// HTTP layer will pick it up automatically.
-		//
-		// So does the status of any other error that names one, which is how a
-		// feature a backend cannot do yet answers 501 from every handler that
-		// reaches it without each one having to know (db.UnsupportedError).
+		// When the handler left the status generic (0 or 500, e.g. via
+		// InternalServerError or ErrorResponse), let a status-bearing error
+		// (*HttpError, huma.StatusError, or HTTPStatus() int) pick the HTTP
+		// status. Server/protocol-level refusals (5xx and 426 Upgrade Required)
+		// always take precedence over any handler-picked status; other explicit
+		// handler 4xx statuses (e.g. Conflict or NotFound) are preserved even
+		// when wrapping a sentinel with a different default.
 		if resp.Error != nil {
-			if httpErr, ok := errors.AsType[*HttpError](resp.Error); ok {
-				resp.StatusCode = httpErr.StatusCode
-			} else if statusErr, ok := errors.AsType[statusError](resp.Error); ok {
-				resp.StatusCode = statusErr.HTTPStatus()
+			if he, ok := errors.AsType[huma.HeadersError](resp.Error); ok {
+				for k, values := range he.GetHeaders() {
+					for _, v := range values {
+						c.Writer.Header().Add(k, v)
+					}
+				}
+			}
+			if status := HTTPStatusOf(resp.Error); status != 0 {
+				if resp.StatusCode == 0 || resp.StatusCode == http.StatusInternalServerError ||
+					status >= http.StatusInternalServerError || status == http.StatusUpgradeRequired {
+					resp.StatusCode = status
+				}
 			}
 		}
 		switch resp.ContentType {

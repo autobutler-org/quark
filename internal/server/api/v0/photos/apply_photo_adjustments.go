@@ -7,20 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// applyPhotoAdjustments godoc
-// @Summary Apply one set of adjustments, a preset's, to many photos as one job
-// @Description Queues one job that renders the light and color adjustments onto each photo, as POST /photos/edit/adjust does for one (#4205). With mode=replace each edit is saved over its photo, whose original is kept for revert; a photo in a format the Quark cannot save over (anything but JPEG or PNG) gets a copy instead. With mode=copy every edit is a new photo beside its own. Each photo is checked as POST /photos/edit/adjust checks it before anything is queued, and again when the job reaches it. Its progress and outcome are on GET /jobs. 1 to 5000 photos.
-// @Tags photos
-// @Accept json
-// @Produce json
-// @Param body body applyPhotoAdjustmentsRequest true "The photos, how to save, and the adjustments"
-// @Success 202 {object} applyPhotoAdjustmentsResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden: a photo the caller may not change"
-// @Failure 404 {object} serverutil.Response "Not Found: a photo the caller cannot see"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /photos/edit/adjust/batch [post]
 func (r *router) applyPhotoAdjustments(c *gin.Context) *serverutil.Response {
 	var req applyPhotoAdjustmentsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -46,7 +32,7 @@ func (r *router) applyPhotoAdjustments(c *gin.Context) *serverutil.Response {
 		},
 	})
 	if err != nil {
-		return presetError(err)
+		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Accepted().WithData(applyPhotoAdjustmentsResponse{JobID: result.JobID})
 }

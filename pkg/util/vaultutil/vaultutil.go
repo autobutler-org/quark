@@ -13,11 +13,12 @@ package vaultutil
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"net/http"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
 // Sizes a stored vault key and item must keep to. The salts are libsodium's
@@ -59,17 +60,17 @@ var kdfAlgorithms = map[string]bool{
 var (
 	// ErrKeyNotFound reports an account with no vault key, which is an
 	// account with no vault.
-	ErrKeyNotFound = errors.New("this account has no vault yet")
+	ErrKeyNotFound error = serverutil.NewHttpError(http.StatusNotFound, "this account has no vault yet")
 	// ErrKeyExists reports a second vault key for an account. The key its
 	// items are encrypted under is never replaced, only re-wrapped.
-	ErrKeyExists = errors.New("this account already has a vault")
+	ErrKeyExists error = serverutil.NewHttpError(http.StatusConflict, "this account already has a vault")
 	// ErrInvalidKey reports a vault key of the wrong size or shape.
-	ErrInvalidKey = errors.New("vault key has the wrong size or shape")
+	ErrInvalidKey error = serverutil.NewHttpError(http.StatusBadRequest, "vault key has the wrong size or shape")
 	// ErrItemNotFound reports an item id the account has no item behind,
 	// another account's included.
-	ErrItemNotFound = errors.New("vault item not found")
+	ErrItemNotFound error = serverutil.NewHttpError(http.StatusNotFound, "vault item not found")
 	// ErrInvalidItem reports an item of the wrong size or shape.
-	ErrInvalidItem = errors.New("vault item has the wrong size or shape")
+	ErrInvalidItem error = serverutil.NewHttpError(http.StatusBadRequest, "vault item has the wrong size or shape")
 )
 
 // Key is an account's vault key as the Quark stores it: wrapped on the client
@@ -82,7 +83,7 @@ type Key struct {
 	WrappedByPhrase []byte `json:"wrappedByPhrase,omitempty"`
 	SaltRp          []byte `json:"saltRp,omitempty"`
 	// KdfParams is the client's JSON object recording the Argon2id cost.
-	KdfParams json.RawMessage `json:"kdfParams" swaggertype:"object"`
+	KdfParams json.RawMessage `json:"kdfParams"`
 	CreatedAt time.Time       `json:"createdAt"`
 	UpdatedAt time.Time       `json:"updatedAt"`
 }

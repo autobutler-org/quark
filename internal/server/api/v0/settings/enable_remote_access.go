@@ -14,19 +14,6 @@ import (
 // status's error field.
 var errRemoteAccessStart = errors.New("remote access could not start, the Quark's log has the details")
 
-// enableRemoteAccess godoc
-// @Summary Enable remote access via Tailscale
-// @Description Starts a Tailscale tsnet node and proxies traffic to the local server. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.
-// @Tags settings
-// @Accept json
-// @Produce json
-// @Param body body RemoteAccessRequest false "Optional pre-auth key override"
-// @Success 200 {object} RemoteAccessResponse
-// @Failure 400 {object} serverutil.Response "Bad Request"
-// @Failure 403 {object} serverutil.Response "Forbidden"
-// @Failure 500 {object} serverutil.Response "Internal Server Error"
-// @Security BearerAuth
-// @Router /settings/remote-access [post]
 func (r *adminRouter) enableRemoteAccess(c *gin.Context) *serverutil.Response {
 	var req RemoteAccessRequest
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {

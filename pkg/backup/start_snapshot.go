@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"slices"
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -24,7 +26,7 @@ var (
 	ErrTargetNotManaged   = errors.New("target device not found or not managed")
 	// ErrSourceNotDataDrive reports a chosen source that is the target,
 	// another backup drive, or not attached (#3984).
-	ErrSourceNotDataDrive = errors.New("a source must be an attached data drive, not a backup drive")
+	ErrSourceNotDataDrive error = serverutil.NewHttpError(http.StatusBadRequest, "a source must be an attached data drive, not a backup drive")
 )
 
 // BackupInProgressError reports a target device that already has a backup
@@ -36,6 +38,10 @@ type BackupInProgressError struct {
 func (e *BackupInProgressError) Error() string {
 	return fmt.Sprintf("backup already running for this device (job %s)", e.JobID)
 }
+
+func (e *BackupInProgressError) HTTPStatus() int { return http.StatusConflict }
+
+func (e *BackupInProgressError) GetStatus() int { return http.StatusConflict }
 
 // StartSnapshotBackupParams starts a snapshot backup onto a target device. It
 // asks for no password: the chat and vault tables travel as the ciphertext
