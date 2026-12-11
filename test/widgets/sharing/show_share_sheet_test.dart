@@ -7,8 +7,12 @@ import 'package:http/testing.dart';
 import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/files_service.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../support/tap_target_guidelines.dart' show setViewport;
 import '../../support/text_scale.dart';
@@ -89,7 +93,11 @@ void main() {
     sharedHttpClientFactory = buildLocalTrustHttpClient;
   });
 
-  Future<void> openSheet(WidgetTester tester, {bool setView = true}) async {
+  Future<void> openSheet(
+    WidgetTester tester, {
+    bool setView = true,
+    bool offerSendCopy = false,
+  }) async {
     if (setView) {
       setViewport(tester, const Size(1280, 800));
     }
@@ -105,6 +113,7 @@ void main() {
                 deviceSerial: 'ssd1',
                 relPath: 'Family',
                 name: 'Family',
+                offerSendCopy: offerSendCopy,
               ),
               child: const Text('open'),
             ),
@@ -554,5 +563,86 @@ void main() {
 
     await tapKey(tester, 'share_level_user_2');
     expect(tester.takeException(), isNull);
+  });
+
+  group('send a copy', () {
+    late List<String> downloads;
+    late List<ShareParams> shared;
+
+    void fakeSend({bool locationKept = false, Object? failure}) {
+      downloads = [];
+      shared = [];
+      downloadCopyToSend = (path, {serial, required fileName}) async {
+        if (failure != null) throw failure;
+        downloads.add('$serial:$path:$fileName');
+        return (savedAt: '/tmp/x/$fileName', locationKept: locationKept);
+      };
+      shareThroughSystem = (params) async {
+        shared.add(params);
+        return const ShareResult('', ShareResultStatus.success);
+      };
+      addTearDown(() {
+        downloadCopyToSend = FilesService.downloadForSending;
+        shareThroughSystem = SharePlus.instance.share;
+      });
+    }
+
+    testWidgets('is offered only when asked for', (tester) async {
+      await openSheet(tester);
+      expect(find.byKey(const ValueKey('share_send_copy')), findsNothing);
+    });
+
+    testWidgets('sends the item through the system share menu', (tester) async {
+      fakeSend();
+      await openSheet(tester, offerSendCopy: true);
+
+      await tapKey(tester, 'share_send_copy');
+
+      expect(downloads, ['ssd1:Family:Family']);
+      expect(shared.single.files!.single.path, '/tmp/x/Family');
+      expect(shared.single.sharePositionOrigin, isNotNull);
+      expect(changes(), isEmpty);
+    });
+
+    testWidgets('asks before sending a location it could not remove', (
+      tester,
+    ) async {
+      fakeSend(locationKept: true);
+      await openSheet(tester, offerSendCopy: true);
+
+      // The button keeps spinning under the question, so nothing settles.
+      Future<void> pumpDialog() async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      await tester.ensureVisible(find.byKey(const ValueKey('share_send_copy')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('share_send_copy')));
+      await pumpDialog();
+      expect(find.text('Send Family with its location?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('send_copy_location_cancel')));
+      await tester.pumpAndSettle();
+      expect(shared, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('share_send_copy')));
+      await pumpDialog();
+      await tester.tap(
+        find.byKey(const ValueKey('send_copy_location_confirm')),
+      );
+      await tester.pumpAndSettle();
+      expect(shared, hasLength(1));
+    });
+
+    testWidgets('a failure shows in the sheet', (tester) async {
+      final failure = Exception('offline');
+      fakeSend(failure: failure);
+      await openSheet(tester, offerSendCopy: true);
+
+      await tapKey(tester, 'share_send_copy');
+
+      expect(find.text(Errors.message(failure, 'send a copy')), findsOneWidget);
+      expect(shared, isEmpty);
+    });
   });
 }

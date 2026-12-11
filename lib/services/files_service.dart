@@ -1273,18 +1273,32 @@ class FilesService with AuthenticatedService {
   /// The file is leaving for another app, so a photo loses what the account
   /// chose to remove from downloads ([AppSettings.downloadStrip], #4177).
   ///
-  /// api: GET /api/v0/files/download
+  /// api: none
   static Future<String> downloadForOpenWith(
     String filePath, {
     String? serial,
     required String fileName,
+  }) async => (await downloadForSending(
+    filePath,
+    serial: serial,
+    fileName: fileName,
+  )).savedAt;
+
+  /// [downloadForOpenWith] for Send a copy, which hands the file to the
+  /// system's share menu: also says whether the photo kept its location
+  /// although the account asked for it to be removed, because the Quark
+  /// cannot remove it from that type (#4177). It shares the one file on disk
+  /// with [downloadForOpenWith]. Not available on web.
+  ///
+  /// api: GET /api/v0/files/download
+  static Future<SavedDownload> downloadForSending(
+    String filePath, {
+    String? serial,
+    required String fileName,
   }) async {
+    final strip = AppSettings.instance.downloadStrip;
     final downloaded = await instance.authenticatedDownload(
-      _buildDownloadUri(
-        filePath,
-        serial: serial,
-        query: AppSettings.instance.downloadStrip.query,
-      ),
+      _buildDownloadUri(filePath, serial: serial, query: strip.query),
     );
     final previous = _openWithDownload;
     _openWithDownload = downloaded;
@@ -1292,7 +1306,13 @@ class FilesService with AuthenticatedService {
     // The other app picks a handler by extension, so the file needs its name.
     final source = File(downloaded.path);
     final named = await source.rename('${source.parent.path}/$fileName');
-    return named.path;
+    return (
+      savedAt: named.path,
+      locationKept:
+          strip.location &&
+          carriesLocation(fileName) &&
+          downloaded.headers[metadataRemovedHeader] == 'false',
+    );
   }
 
   static DownloadedFile? _openWithDownload;

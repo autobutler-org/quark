@@ -5635,7 +5635,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['CodeViewerService.readRange', 'FilesService._downloadBytes', 'FilesService.constructMediaUrl', 'FilesService.downloadFileBytes', 'FilesService.downloadForOpenWith', 'FilesService.downloadOriginalBytes', 'FilesService.downloadToTemporaryFile', 'FilesService.fetchPhotoBytes', 'FilesService.saveFile', 'SlidesService.readImageSize', 'downloadPhotoAsJpeg'],
+    callers: ['CodeViewerService.readRange', 'FilesService._downloadBytes', 'FilesService.constructMediaUrl', 'FilesService.downloadFileBytes', 'FilesService.downloadForSending', 'FilesService.downloadOriginalBytes', 'FilesService.downloadToTemporaryFile', 'FilesService.fetchPhotoBytes', 'FilesService.saveFile', 'SlidesService.readImageSize', 'downloadPhotoAsJpeg'],
   ),
   ApiEndpoint(
     method: 'GET',

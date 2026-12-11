@@ -6,19 +6,44 @@ import 'package:quark/controllers/share_target.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Opens the share sheet for the file or folder at [relPath] on the device
 /// [deviceSerial], titled with its [name] (#1911).
+///
+/// With [offerSendCopy], on a device with a system share menu
+/// ([canSendCopy]), the sheet also sends a copy of the file to another app,
+/// for someone outside the Quark. A photo whose location could not be
+/// removed asks first.
 Future<void> showShareSheet(
   BuildContext context, {
   required String deviceSerial,
   required String relPath,
   required String name,
+  bool offerSendCopy = false,
 }) => showShareSheetFor(
   context,
   target: PathShareTarget(deviceSerial: deviceSerial, relPath: relPath),
   name: name,
+  sendCopy: offerSendCopy && canSendCopy
+      ? (sheetContext, origin) => sendFileCopy(
+          path: relPath,
+          serial: deviceSerial.isEmpty ? null : deviceSerial,
+          name: name,
+          origin: origin,
+          confirmKeepLocation: () => confirmDestructive(
+            sheetContext,
+            title: 'Send $name with its location?',
+            body:
+                'Location could not be removed from this file type, so '
+                'whoever gets the copy can see where it was taken.',
+            keyPrefix: 'send_copy_location',
+            confirmLabel: 'Send',
+            destructive: false,
+          ),
+        )
+      : null,
 );
 
 /// Opens the share sheet for [target], a path or a chat channel (#2422),
@@ -31,10 +56,15 @@ Future<void> showShareSheet(
 /// instead, and taking `read_messages` away from someone who had it, by
 /// removing them or changing their set, warns first that the key will
 /// rotate and that they keep what they already downloaded.
+///
+/// With [sendCopy], the sheet also offers to send a copy outside the Quark:
+/// it is called with the sheet's context and the button's bounds, and
+/// answers why it failed, or null, which the sheet shows like a refusal.
 Future<void> showShareSheetFor(
   BuildContext context, {
   required ShareTarget target,
   required String name,
+  Future<Object?> Function(BuildContext sheetContext, Rect origin)? sendCopy,
 }) async {
   final settings = AppSettings.instance;
   final controller = ShareController(
@@ -43,13 +73,14 @@ Future<void> showShareSheetFor(
     isAdmin: settings.isAdmin.value,
   );
   final message = ValueNotifier<String?>(null);
+  final sendingCopy = ValueNotifier<bool>(false);
   unawaited(controller.load());
 
   await showQuarkSheet<void>(
     context,
     title: 'Share $name',
     builder: (sheetContext) => ListenableBuilder(
-      listenable: Listenable.merge([controller, message]),
+      listenable: Listenable.merge([controller, message, sendingCopy]),
       builder: (sheetContext, _) {
         Future<void> report(Future<Object?> change, String action) async {
           final error = await change;
@@ -120,6 +151,18 @@ Future<void> showShareSheetFor(
               setPermissions(principal, permissions, 'add them'),
           onSetPermissions: (principal, permissions) =>
               setPermissions(principal, permissions, 'change permissions'),
+          onSendCopy: sendCopy == null
+              ? null
+              : (origin) async {
+                  sendingCopy.value = true;
+                  final error = await sendCopy(sheetContext, origin);
+                  if (!sheetContext.mounted) return;
+                  sendingCopy.value = false;
+                  message.value = error == null
+                      ? null
+                      : Errors.message(error, 'send a copy');
+                },
+          isSendingCopy: sendingCopy.value,
           onRevoke: (principal) async {
             // A channel warns about its key, a path about its owners.
             final confirmed = controller.heldPermissions != null
@@ -146,6 +189,7 @@ Future<void> showShareSheetFor(
   );
 
   message.dispose();
+  sendingCopy.dispose();
   controller.dispose();
 }
 
