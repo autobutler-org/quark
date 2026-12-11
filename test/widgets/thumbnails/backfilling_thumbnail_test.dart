@@ -13,7 +13,7 @@ import 'package:quark_widgets/quark_widgets.dart' show ThumbnailIssue;
 void main() {
   /// A backfill whose Quark says to render, and whose render succeeds.
   ThumbnailBackfill backfill(List<String> probes) => ThumbnailBackfill(
-    probe: (path, {serial}) async {
+    probe: (path, {serial, size = 'sm'}) async {
       probes.add(path);
       return const ThumbnailProbe(
         served: false,
@@ -23,7 +23,7 @@ void main() {
     },
     renderVideoFromUrl: (name, url) async => Uint8List.fromList([1]),
     mediaUrl: (path, {serial}) => Uri.parse('https://quark/$path'),
-    putThumbnail: ({required path, serial, required thumbnail}) async {},
+    putThumbnail: ({required path, serial, thumbnail, preview}) async {},
   );
 
   testWidgets('a failed load is backfilled once, then built again', (
@@ -56,7 +56,7 @@ void main() {
   ) async {
     final gate = Completer<void>();
     final slow = ThumbnailBackfill(
-      probe: (path, {serial}) async {
+      probe: (path, {serial, size = 'sm'}) async {
         await gate.future;
         return const ThumbnailProbe(served: true);
       },
@@ -166,7 +166,7 @@ void main() {
   group('a thumbnail no one could render', () {
     ThumbnailBackfill failing(String reason, Completer<void>? gate) =>
         ThumbnailBackfill(
-          probe: (path, {serial}) async => ThumbnailProbe(
+          probe: (path, {serial, size = 'sm'}) async => ThumbnailProbe(
             served: false,
             clientRender: true,
             modTime: 't',
@@ -177,7 +177,7 @@ void main() {
             return null;
           },
           mediaUrl: (path, {serial}) => Uri.parse('https://quark/$path'),
-          putThumbnail: ({required path, serial, required thumbnail}) async {},
+          putThumbnail: ({required path, serial, thumbnail, preview}) async {},
         );
 
     Future<void> pump(WidgetTester tester, ThumbnailBackfill backfill) =>

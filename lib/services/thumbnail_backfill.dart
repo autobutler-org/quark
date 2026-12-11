@@ -34,19 +34,29 @@ import 'package:quark_widgets/quark_widgets.dart'
 /// otherwise a format this device cannot picture. A 3D model that renders
 /// nothing — over the viewer's caps, or not a valid model — records nothing
 /// and keeps its file icon.
+///
+/// A HEIC or a video also gets a screen-sized preview (#4470), rendered from
+/// the same download as its thumbnail and sent in the same request, and
+/// [fillPreview] renders one alone when a viewer finds a file with a
+/// thumbnail but no preview. A device that cannot decode one HEIC is not
+/// asked to download another for a preview this session.
 class ThumbnailBackfill {
   ThumbnailBackfill({
-    Future<ThumbnailProbe> Function(String path, {String? serial})? probe,
+    Future<ThumbnailProbe> Function(String path, {String? serial, String size})?
+    probe,
     Future<Uint8List> Function(String path, {String? serial})? downloadOriginal,
     Future<Uint8List?> Function(String name, Uint8List bytes)? renderFromBytes,
     Future<Uint8List?> Function(String name, Uri url)? renderVideoFromUrl,
+    Future<Uint8List?> Function(String name, Uint8List bytes)? previewFromBytes,
+    Future<Uint8List?> Function(String name, Uri url)? videoPreviewFromUrl,
     Uri Function(String path, {String? serial})? mediaUrl,
     Future<Uint8List?> Function(String path, {String? serial})? renderModelFile,
     Future<Uint8List?> Function(QuarkModelMesh mesh)? renderModel,
     Future<void> Function({
       required String path,
       String? serial,
-      required Uint8List thumbnail,
+      Uint8List? thumbnail,
+      Uint8List? preview,
     })?
     putThumbnail,
     this.budget = ClientThumbnailConfig.renderTimeout,
@@ -55,6 +65,9 @@ class ThumbnailBackfill {
            downloadOriginal ?? FilesService.downloadOriginalBytes,
        _renderFromBytes = renderFromBytes ?? renderThumbnailFromBytes,
        _renderVideoFromUrl = renderVideoFromUrl ?? renderVideoThumbnailFromUrl,
+       _renderPreviewFromBytes = previewFromBytes ?? renderPreviewFromBytes,
+       _renderVideoPreviewFromUrl =
+           videoPreviewFromUrl ?? renderVideoPreviewFromUrl,
        _mediaUrl = mediaUrl ?? FilesService.constructMediaUrl,
        _renderModelFile = renderModelFile ?? renderModelFileThumbnail,
        _renderModel = renderModel ?? renderModelThumbnail,
@@ -69,12 +82,21 @@ class ThumbnailBackfill {
   /// How long one file may take, download and render included.
   final Duration budget;
 
-  final Future<ThumbnailProbe> Function(String path, {String? serial}) _probe;
+  final Future<ThumbnailProbe> Function(
+    String path, {
+    String? serial,
+    String size,
+  })
+  _probe;
   final Future<Uint8List> Function(String path, {String? serial})
   _downloadOriginal;
   final Future<Uint8List?> Function(String name, Uint8List bytes)
   _renderFromBytes;
   final Future<Uint8List?> Function(String name, Uri url) _renderVideoFromUrl;
+  final Future<Uint8List?> Function(String name, Uint8List bytes)
+  _renderPreviewFromBytes;
+  final Future<Uint8List?> Function(String name, Uri url)
+  _renderVideoPreviewFromUrl;
   final Uri Function(String path, {String? serial}) _mediaUrl;
   final Future<Uint8List?> Function(String path, {String? serial})
   _renderModelFile;
@@ -82,7 +104,8 @@ class ThumbnailBackfill {
   final Future<void> Function({
     required String path,
     String? serial,
-    required Uint8List thumbnail,
+    Uint8List? thumbnail,
+    Uint8List? preview,
   })
   _putThumbnail;
 
@@ -95,8 +118,13 @@ class ThumbnailBackfill {
   /// Folders whose upload was refused, as `serial|folder`.
   final Set<String> _readOnlyFolders = {};
 
-  /// Attempts in flight, by `serial|path`, so two tiles share one.
+  /// Attempts in flight, by `serial|path` (and `|preview` for
+  /// [fillPreview]), so two tiles share one.
   final Map<String, Future<bool>> _inFlight = {};
+
+  /// A HEIC preview failed to render here: this device or browser cannot
+  /// decode HEIC, so no more originals are downloaded to find that out again.
+  bool _heicUndecodable = false;
 
   final Queue<Completer<void>> _waiting = Queue();
   int _running = 0;
@@ -146,8 +174,13 @@ class ThumbnailBackfill {
       if (!probe.clientRender) return false;
       if (!_attempted.add('$key|${probe.modTime}')) return false;
       Uint8List? thumbnail;
+      Uint8List? preview;
       try {
-        thumbnail = await _render(path, serial, mesh).timeout(budget);
+        (thumbnail, preview) = await _render(
+          path,
+          serial,
+          mesh,
+        ).timeout(budget);
       } catch (e) {
         debugPrint('[thumbnail_backfill.dart] Cannot render $path: $e');
       }
@@ -160,7 +193,12 @@ class ThumbnailBackfill {
         return false;
       }
       _failures.remove(key);
-      await _putThumbnail(path: path, serial: serial, thumbnail: thumbnail);
+      await _putThumbnail(
+        path: path,
+        serial: serial,
+        thumbnail: thumbnail,
+        preview: preview,
+      );
       return true;
     } on ApiException catch (e) {
       if (e.statusCode == 403) _readOnlyFolders.add(_folderKey(path, serial));
@@ -173,26 +211,96 @@ class ThumbnailBackfill {
     }
   }
 
-  Future<Uint8List?> _render(
+  /// The thumbnail of the file at [path] and, for a HEIC or a video, its
+  /// preview, rendered from one download.
+  Future<(Uint8List?, Uint8List?)> _render(
     String path,
     String? serial,
     QuarkModelMesh? mesh,
   ) async {
     final name = path.split('/').last;
     if (isRenderedModel(name)) {
-      return mesh != null
-          ? _renderModel(mesh)
-          : _renderModelFile(path, serial: serial);
+      final thumbnail = mesh != null
+          ? await _renderModel(mesh)
+          : await _renderModelFile(path, serial: serial);
+      return (thumbnail, null);
     }
     if (fileKindForName(name) == FileKind.video) {
       // Streamed: the platform reads only what the frame needs.
-      return _renderVideoFromUrl(name, _mediaUrl(path, serial: serial));
+      final url = _mediaUrl(path, serial: serial);
+      final thumbnail = await _renderVideoFromUrl(name, url);
+      if (thumbnail == null) return (null, null);
+      return (thumbnail, await _renderVideoPreviewFromUrl(name, url));
     }
     // A HEIC is a few MB, and no decoder here takes it as a stream.
-    return _renderFromBytes(
-      name,
-      await _downloadOriginal(path, serial: serial),
-    );
+    final bytes = await _downloadOriginal(path, serial: serial);
+    final thumbnail = await _renderFromBytes(name, bytes);
+    if (thumbnail == null) return (null, null);
+    return (thumbnail, await _renderPreviewFromBytes(name, bytes));
+  }
+
+  /// Fills in the screen-sized preview of the HEIC or video at [path] if the
+  /// Quark has none and says a client may render it (#4470). True when the
+  /// Quark now has one to serve. Bounded as [fill] is: one attempt per file
+  /// version this session, [maxConcurrent] at once, within [budget].
+  Future<bool> fillPreview({required String path, String? serial}) {
+    if (!wantsClientPreview(path)) return Future.value(false);
+    final isVideo = fileKindForName(path) == FileKind.video;
+    if (!isVideo && _heicUndecodable) return Future.value(false);
+    if (_readOnlyFolders.contains(_folderKey(path, serial))) {
+      return Future.value(false);
+    }
+    final key = '${serial ?? ''}|$path|preview';
+    return _inFlight[key] ??= _fillPreview(path, serial, isVideo, key)
+        .whenComplete(() {
+          _inFlight.remove(key);
+        });
+  }
+
+  Future<bool> _fillPreview(
+    String path,
+    String? serial,
+    bool isVideo,
+    String key,
+  ) async {
+    await _acquire();
+    try {
+      final probe = await _probe(path, serial: serial, size: 'preview');
+      if (probe.served) return true;
+      if (!probe.clientRender) return false;
+      if (!_attempted.add('$key|${probe.modTime}')) return false;
+      final name = path.split('/').last;
+      Uint8List? preview;
+      try {
+        preview =
+            await (isVideo
+                    ? _renderVideoPreviewFromUrl(
+                        name,
+                        _mediaUrl(path, serial: serial),
+                      )
+                    : _downloadOriginal(
+                        path,
+                        serial: serial,
+                      ).then((bytes) => _renderPreviewFromBytes(name, bytes)))
+                .timeout(budget);
+      } catch (e) {
+        debugPrint('[thumbnail_backfill.dart] Cannot render $path: $e');
+      }
+      if (preview == null) {
+        if (!isVideo) _heicUndecodable = true;
+        return false;
+      }
+      await _putThumbnail(path: path, serial: serial, preview: preview);
+      return true;
+    } on ApiException catch (e) {
+      if (e.statusCode == 403) _readOnlyFolders.add(_folderKey(path, serial));
+      return false;
+    } catch (e) {
+      debugPrint('[thumbnail_backfill.dart] No preview for $path: $e');
+      return false;
+    } finally {
+      _release();
+    }
   }
 
   String _folderKey(String path, String? serial) {

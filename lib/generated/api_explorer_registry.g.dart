@@ -11532,7 +11532,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'size',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file\'s EXIF orientation applied but not the user\'s rotation, which a viewer applies to it as it does to the original. A preview is never made from a client\'s thumbnail, so one the device cannot render is a plain 404. Defaults to lg.',
+        description: 'Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file\'s EXIF orientation applied but not the user\'s rotation, which a viewer applies to it as it does to the original. A preview is never made from a client\'s 400px thumbnail: for a HEIC or a video it is the screen-sized rendition a client uploaded (a video\'s is a poster frame), served whole, and without one the 404 carries "clientRender": true, telling a client to PUT one as a "preview" part. Defaults to lg.',
       ),
       ApiParameter(
         name: 'v',
@@ -11570,8 +11570,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/thumbnails/{filePath}',
     inSwagger: true,
     tags: ['thumbnails'],
-    summary: 'Upload a client-rendered thumbnail for a file',
-    description: 'Stores the thumbnail a client rendered for a photo, video or 3D model (STL, OBJ, PLY), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named "thumbnail". The sm, md and lg sizes are resized from it, and a photo\'s thumbnail feeds near-duplicate detection. It lives in the thumbnail cache, so a move, rename or cache clear drops it and a client renders it again on view. Needs write access on the file.',
+    summary: 'Upload a client-rendered thumbnail or preview for a file',
+    description: 'Stores the thumbnail a client rendered for a photo, video or 3D model (STL, OBJ, PLY), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named "thumbnail". The sm, md and lg sizes are resized from it, and a photo\'s thumbnail feeds near-duplicate detection. For a HEIC or a video, a part named "preview" carries a screen-sized rendition (a video\'s poster frame): a JPEG, the whole picture uncropped, its long edge at most 2048 and never upscaled, the file\'s orientation applied and no user rotation; it is served as size=preview. Either part may come alone. Both live in the thumbnail cache, so a move, rename or cache clear drops them and a client renders them again on view. Needs write access on the file.',
     parameters: [
       ApiParameter(
         name: 'filePath',
@@ -11587,9 +11587,14 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'Device serial number (for device-specific files)',
       ),
       ApiParameter(
+        name: 'preview',
+        location: ApiParameterLocation.formData,
+        type: 'file',
+        description: 'Preview JPEG of a HEIC or video, long edge at most 2048',
+      ),
+      ApiParameter(
         name: 'thumbnail',
         location: ApiParameterLocation.formData,
-        required: true,
         type: 'file',
         description: 'Thumbnail JPEG or PNG, long edge 400',
       ),

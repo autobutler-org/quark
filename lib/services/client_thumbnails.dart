@@ -2,7 +2,9 @@
 /// (#2379), with the platform's own decoders, so the Quark never has to decode
 /// H.264, HEVC or HEIC itself: a JPEG with a long edge of 400, rotation
 /// applied. The same decoders turn a HEIC into a full-size JPEG for
-/// "Download as JPEG" (#4188).
+/// "Download as JPEG" (#4188), and render a HEIC's or a video's screen-sized
+/// preview (#4470): a JPEG, long edge at most 2048, never enlarged, which the
+/// Quark serves as the file's preview because it cannot make one itself.
 ///
 /// Every function here returns null rather than throwing when it cannot
 /// render: the file uploads either way, and one without a thumbnail gets
@@ -26,6 +28,21 @@ import 'package:quark/services/client_thumbnails_io.dart'
 /// The thumbnail of the file [name] whose bytes are already in memory.
 Future<Uint8List?> renderThumbnailFromBytes(String name, Uint8List bytes) =>
     platform.renderThumbnailFromBytesPlatform(name, bytes);
+
+/// The preview of the HEIC or video [name] whose bytes are already in
+/// memory. Null for any other file, and where the platform cannot decode it.
+Future<Uint8List?> renderPreviewFromBytes(String name, Uint8List bytes) =>
+    platform.renderPreviewFromBytesPlatform(name, bytes);
+
+/// The preview of the HEIC or video [name] on disk at [path], on iOS and
+/// Android. The web has no paths, and the desktop renders none.
+Future<Uint8List?> renderPreviewFromPath(String name, String path) =>
+    platform.renderPreviewFromPathPlatform(name, path);
+
+/// The preview of the video [name] streamed from [url], which carries its
+/// own authentication, as for [renderVideoThumbnailFromUrl].
+Future<Uint8List?> renderVideoPreviewFromUrl(String name, Uri url) =>
+    platform.renderVideoPreviewFromUrlPlatform(name, url);
 
 /// The image [name], whose bytes are [bytes], as a full-size JPEG with its
 /// EXIF rotation applied (#4188), for "Download as JPEG". The JPEG carries
@@ -59,3 +76,9 @@ Future<Uint8List?> renderDroppedFileThumbnail(DropItemFile file) =>
 /// so it must come after the file it belongs to.
 http.MultipartFile thumbnailPart(String fileName, Uint8List thumbnail) =>
     http.MultipartFile.fromBytes('thumbnail', thumbnail, filename: fileName);
+
+/// The multipart part that carries [preview] after the file named
+/// [fileName] in an upload (#4470), paired to it by filename like
+/// [thumbnailPart].
+http.MultipartFile previewPart(String fileName, Uint8List preview) =>
+    http.MultipartFile.fromBytes('preview', preview, filename: fileName);

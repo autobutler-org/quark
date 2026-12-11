@@ -162,6 +162,7 @@ List<PendingUpload> _uploadsFromInput(web.HTMLInputElement input) {
         ),
         // Rendered by the browser from the same Blob, when the file goes.
         renderThumbnail: () => renderBlobThumbnail(file, name),
+        renderPreview: () => renderBlobPreview(file, name),
       ),
     );
   }

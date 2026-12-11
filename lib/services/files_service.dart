@@ -20,6 +20,7 @@ import 'package:quark/models/trim_result.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/file_save.dart';
+import 'package:quark/services/client_thumbnails.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/thumbnail_backfill.dart';
 import 'package:quark/services/upload_batch.dart';
@@ -950,14 +951,16 @@ class FilesService with AuthenticatedService {
   );
 
   /// Uploads a photo or video's client-rendered [thumbnail] for the file at
-  /// [path] (#2379): `PUT /api/v0/thumbnails/{path}`. Used after a resumable
-  /// upload, whose session ends when the file lands.
+  /// [path] (#2379), and a HEIC's or video's screen-sized [preview] (#4470),
+  /// either or both: `PUT /api/v0/thumbnails/{path}`. Used after a resumable
+  /// upload, whose session ends when the file lands, and by the backfill.
   ///
   /// api: PUT /api/v0/thumbnails/{filePath}
   static Future<void> putThumbnail({
     required String path,
     String? serial,
-    required Uint8List thumbnail,
+    Uint8List? thumbnail,
+    Uint8List? preview,
   }) async {
     final normalized = path.trim().replaceFirst(RegExp(r'^/+'), '');
     final encodedPath = normalized
@@ -971,14 +974,12 @@ class FilesService with AuthenticatedService {
           queryParameters: serialValue.isEmpty ? null : {'serial': serialValue},
         );
 
+    final name = normalized.split('/').last;
     final request = http.MultipartRequest('PUT', uri)
-      ..files.add(
-        http.MultipartFile.fromBytes(
-          'thumbnail',
-          thumbnail,
-          filename: normalized.split('/').last,
-        ),
-      );
+      ..files.addAll([
+        if (thumbnail != null) thumbnailPart(name, thumbnail),
+        if (preview != null) previewPart(name, preview),
+      ]);
     final response = await instance.authenticatedSend(request);
     await response.stream.drain<void>();
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -1424,15 +1425,32 @@ class FilesService with AuthenticatedService {
     return response.bodyBytes;
   }
 
-  /// The stored preview of the HEIC at [filePath]: its largest thumbnail, a
-  /// JPEG a client rendered, since the Quark decodes no HEIC (#2382). With
-  /// none stored yet, this client renders and uploads one first.
+  /// The stored preview of the HEIC at [filePath], since the Quark decodes
+  /// no HEIC (#2382): the screen-sized one a client rendered (#4470), which
+  /// this client renders and uploads first where it can, and otherwise its
+  /// largest thumbnail, rendered and uploaded first with none stored yet.
   ///
   /// api: GET /api/v0/thumbnails/{filePath}
   static Future<Uint8List> _storedPreviewBytes(
     String filePath, {
     String? serial,
   }) async {
+    final previewUri = constructThumbnailUrl(
+      filePath,
+      serial: serial,
+      size: 'preview',
+    );
+    var preview = await instance.authenticatedGet(previewUri);
+    if (preview.statusCode == 404 &&
+        await ThumbnailBackfill.instance.fillPreview(
+          path: filePath,
+          serial: serial,
+        )) {
+      preview = await instance.authenticatedGet(previewUri);
+    }
+    if (preview.statusCode >= 200 && preview.statusCode < 300) {
+      return preview.bodyBytes;
+    }
     final uri = constructThumbnailUrl(filePath, serial: serial, size: 'lg');
     var response = await instance.authenticatedGet(uri);
     if (response.statusCode == 404 &&
@@ -1445,8 +1463,9 @@ class FilesService with AuthenticatedService {
     return response.bodyBytes;
   }
 
-  /// Asks the Quark for the small thumbnail of [filePath] and reads what the
-  /// answer says about it (#2381): served, missing, or missing with
+  /// Asks the Quark for the small thumbnail of [filePath], or the [size]
+  /// named (`preview` for a HEIC's or video's preview, #4470), and reads what
+  /// the answer says about it (#2381): served, missing, or missing with
   /// `clientRender`, meaning a client may render one and PUT it, and with the
   /// `reason` the Quark could not (#3559).
   ///
@@ -1454,8 +1473,9 @@ class FilesService with AuthenticatedService {
   static Future<ThumbnailProbe> probeThumbnail(
     String filePath, {
     String? serial,
+    String size = 'sm',
   }) async {
-    final uri = constructThumbnailUrl(filePath, serial: serial, size: 'sm');
+    final uri = constructThumbnailUrl(filePath, serial: serial, size: size);
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return const ThumbnailProbe(served: true);

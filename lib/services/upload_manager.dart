@@ -110,13 +110,15 @@ typedef UploadSender =
       UploadConflictChoice? conflict,
     });
 
-/// Uploads a client-rendered thumbnail for a file that has already landed at
-/// [path]. Swapped out in tests; in the app it is [FilesService.putThumbnail].
+/// Uploads a client-rendered thumbnail and preview, either or both, for a
+/// file that has already landed at [path]. Swapped out in tests; in the app
+/// it is [FilesService.putThumbnail].
 typedef ThumbnailSender =
     Future<void> Function({
       required String path,
       String? serial,
-      required Uint8List thumbnail,
+      Uint8List? thumbnail,
+      Uint8List? preview,
     });
 
 /// Asks the user what to do about [fileName], whose name the Quark says is
@@ -409,26 +411,31 @@ class UploadManager extends ChangeNotifier {
   /// Sends one file, by whichever route its size calls for.
   Future<void> _attempt(_QueuedUpload queued) async {
     final source = await _openChunkSource(queued.upload);
-    final thumbnail = await _renderThumbnail(queued.upload);
+    final rendered = (
+      thumbnail: await _render(queued.upload, queued.upload.renderThumbnail),
+      preview: await _render(queued.upload, queued.upload.renderPreview),
+    );
     if (source == null) {
-      return _uploadWhole(queued, thumbnail);
+      return _uploadWhole(queued, rendered);
     }
 
     try {
       if (source.size < _chunkedThresholdBytes) {
-        return await _uploadWhole(queued, thumbnail);
+        return await _uploadWhole(queued, rendered);
       }
-      return await _uploadChunked(queued, source, thumbnail);
+      return await _uploadChunked(queued, source, rendered);
     } finally {
       source.release();
     }
   }
 
-  /// The thumbnail [upload] carries (#2379), or null. Never a failure: a file
-  /// the platform cannot render still uploads, and the Quark makes what
-  /// thumbnail it can, as for an older client.
-  Future<Uint8List?> _renderThumbnail(PendingUpload upload) async {
-    final render = upload.renderThumbnail;
+  /// The thumbnail (#2379) or preview (#4470) [upload] carries, from
+  /// [render], or null. Never a failure: a file the platform cannot render
+  /// still uploads, and the Quark makes what it can, as for an older client.
+  Future<Uint8List?> _render(
+    PendingUpload upload,
+    Future<Uint8List?> Function()? render,
+  ) async {
     if (render == null) {
       return null;
     }
@@ -440,15 +447,17 @@ class UploadManager extends ChangeNotifier {
     }
   }
 
-  /// Uploads [thumbnail] for the chunked file that landed at [path]. Best
-  /// effort: the file is in place, and a failure here only costs it the
-  /// client-rendered thumbnail.
+  /// Uploads what was [rendered] for the chunked file that landed at [path].
+  /// Best effort: the file is in place, and a failure here only costs it the
+  /// client-rendered thumbnail and preview.
   Future<void> _attachThumbnail(
     String? path,
     String? serial,
-    Uint8List? thumbnail,
+    _Rendered rendered,
   ) async {
-    if (path == null || path.isEmpty || thumbnail == null) {
+    if (path == null ||
+        path.isEmpty ||
+        (rendered.thumbnail == null && rendered.preview == null)) {
       return;
     }
     final send = _thumbnailSender ?? FilesService.putThumbnail;
@@ -456,7 +465,8 @@ class UploadManager extends ChangeNotifier {
       await send(
         path: path,
         serial: serial,
-        thumbnail: thumbnail,
+        thumbnail: rendered.thumbnail,
+        preview: rendered.preview,
       ).timeout(_attemptTimeout);
     } catch (e) {
       debugPrint(
@@ -488,7 +498,7 @@ class UploadManager extends ChangeNotifier {
   /// it.
   Future<void> _uploadWhole(
     _QueuedUpload queued, [
-    Uint8List? thumbnail,
+    _Rendered rendered = (thumbnail: null, preview: null),
   ]) async {
     Object? lastError;
 
@@ -508,11 +518,14 @@ class UploadManager extends ChangeNotifier {
         try {
           await _send(
             currentPath: queued.targetPath,
-            // The thumbnail follows its file: the Quark pairs them by name.
+            // The thumbnail and preview follow their file: the Quark pairs
+            // them by name.
             selectedFiles: [
               file,
-              if (thumbnail != null)
+              if (rendered.thumbnail case final thumbnail?)
                 thumbnailPart(queued.upload.name, thumbnail),
+              if (rendered.preview case final preview?)
+                previewPart(queued.upload.name, preview),
             ],
             serial: queued.serial,
             conflict: queued.conflict,
@@ -567,7 +580,7 @@ class UploadManager extends ChangeNotifier {
   Future<void> _uploadChunked(
     _QueuedUpload queued,
     UploadChunkSource source,
-    Uint8List? thumbnail,
+    _Rendered rendered,
   ) async {
     final total = source.size;
     final name = queued.upload.name;
@@ -599,7 +612,7 @@ class UploadManager extends ChangeNotifier {
           _store.remove(fileKey);
           // The session ended at the commit, so the thumbnail goes to the
           // file where the last chunk said it landed.
-          await _attachThumbnail(committed.path, queued.serial, thumbnail);
+          await _attachThumbnail(committed.path, queued.serial, rendered);
           _consecutiveFailures = 0;
           _completed++;
           notifyListeners();
@@ -948,6 +961,10 @@ class _UploadStopped implements Exception {
 class _CanceledElsewhere implements Exception {
   const _CanceledElsewhere();
 }
+
+/// What a file uploads with beside it: its thumbnail (#2379) and, for a
+/// HEIC or a video, its preview (#4470). Either may be null.
+typedef _Rendered = ({Uint8List? thumbnail, Uint8List? preview});
 
 class _QueuedUpload {
   const _QueuedUpload(
