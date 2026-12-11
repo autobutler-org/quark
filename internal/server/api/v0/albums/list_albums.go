@@ -3,8 +3,7 @@ package v0_albums
 import (
 	"context"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -21,38 +20,29 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums [get]
-func listAlbums(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
-	access, view, err := callerAccess(c, deps)
-	if err != nil {
-		return serverutil.InternalServerError(err)
+func (r *router) listAlbums(c *gin.Context) *serverutil.Response {
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
 	// Each account's Favorites album is created the first time it lists its
 	// albums. A failure only leaves it out of this listing.
-	if _, err := favoritesutil.EnsureFavoritesAlbum(c.Request.Context(), deps.Database().Queries, access.Principal().UserID); err != nil {
+	if _, err := favoritesutil.EnsureFavoritesAlbum(c.Request.Context(), r.deps.Database.Queries, access.Principal().UserID); err != nil {
 		_ = c.Error(err)
 	}
-	albums, err := deps.Database().Queries.ListAlbums(context.Background(), access.Principal().UserID)
+	albums, err := r.deps.Database.Queries.ListAlbums(context.Background(), access.Principal().UserID)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 
 	result := make([]AlbumJSON, 0, len(albums))
 	for _, a := range albums {
-		result = append(result, toAlbumJSON(a, countItems(c, deps, access, view, a)))
+		result = append(result, toAlbumJSON(a, r.countItems(c, access, view, a)))
 	}
 
 	wantTree := c.Query("tree") == "true"
 	if wantTree {
-		return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(buildTree(result))
+		return serverutil.Ok().WithData(buildTree(result))
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(result)
+	return serverutil.Ok().WithData(result)
 }
-
-var listAlbumsRoute = serverutil.ApiRoute(
-	"GET", "/albums", listAlbums,
-)

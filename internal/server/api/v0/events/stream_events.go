@@ -4,10 +4,7 @@ import (
 	"net/http"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/gin-gonic/gin"
@@ -23,9 +20,8 @@ import (
 // @Failure 400 {object} serverutil.Response "Bad Request"
 // @Security BearerAuth
 // @Router /events [get]
-func streamEvents(c *gin.Context) {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
+func (r *router) streamEvents(c *gin.Context) {
+	if r.deps.EventBus == nil {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
@@ -34,14 +30,14 @@ func streamEvents(c *gin.Context) {
 	// still heard and reloads it. The subscriber ID only has to be unique
 	// within the bus, so mint it per connection rather than from a
 	// package-global counter (#1674).
-	ch, unsub := deps.EventBus().SubscribeLossy(uuid.NewString())
+	ch, unsub := r.deps.EventBus.SubscribeLossy(uuid.NewString())
 	defer unsub()
 
 	// The filter runs here rather than in the bus: the file index, content
 	// indexer and backup sync subscribe to the same bus and must keep hearing
 	// everything (#1906). The snapshot is loaded once per connection, and an
 	// admin's load makes no query.
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
+	access, err := accessutil.LoadRequest(c, r.deps.Database, r.deps.Storage)
 	if err != nil {
 		c.Status(http.StatusInternalServerError)
 		return
@@ -79,7 +75,7 @@ func streamEvents(c *gin.Context) {
 			previous := access
 			switch evt.Kind {
 			case eventbus.EventAccountChanged, eventbus.EventAccessChanged, eventbus.EventResync:
-				if access, ok = reload(ctx, deps, access, evt.Seq); !ok {
+				if access, ok = r.reload(ctx, access, evt.Seq); !ok {
 					return
 				}
 			}
@@ -97,7 +93,3 @@ func streamEvents(c *gin.Context) {
 		}
 	}
 }
-
-var streamEventsRoute = serverutil.NewRoute(
-	"GET", "/events", streamEvents,
-)

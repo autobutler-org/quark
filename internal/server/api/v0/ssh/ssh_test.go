@@ -16,7 +16,6 @@ import (
 
 	v0_ssh "github.com/autobutler-org/quark/internal/server/api/v0/ssh"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/sshutil"
 
 	"github.com/gin-gonic/gin"
@@ -48,10 +47,8 @@ func newSSHHarness(t *testing.T, reason sshutil.Reason) sshHarness {
 		},
 		AuthorizedKeysPath: filepath.Join(t.TempDir(), ".ssh", "authorized_keys"),
 	}
-	deps := deputil.NewDependencies().WithSSHSystem(system)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
-		testkit.WithRouter(v0_ssh.NewRouter()),
+		testkit.WithRouter(v0_ssh.NewRouter(v0_ssh.Deps{SSHSystem: system})),
 	)
 	return sshHarness{engine: engine, calls: calls}
 }

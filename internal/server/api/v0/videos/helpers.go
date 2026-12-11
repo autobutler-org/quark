@@ -7,18 +7,14 @@ import (
 	"net/http"
 	"path"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
-
-// errNoAccess is what a caller hears about a video they may not see. It reads
-// the same as a video that does not exist, because to them it does not.
-var errNoAccess = errors.New("video not found")
 
 // errInvalidPath answers a relPath that cannot name a video: the device root,
 // or a path that escapes it.
@@ -29,10 +25,6 @@ var errInvalidPath = errors.New("invalid relPath")
 // parse. sprocket's own reason follows it in the error for the logs.
 var errUnreadableVideo = errors.New("can't read this video: it may be damaged or in a format the device doesn't read")
 
-// errReadOnly is what a caller hears when they may see a video but not write
-// beside it.
-var errReadOnly = errors.New("you do not have permission to change this")
-
 // checkEdit applies the access an edit that writes a new file beside a video
 // needs: read on the video (404 without it) and write on its folder (403).
 // The caller's own private video is missing while their private collection
@@ -40,10 +32,10 @@ var errReadOnly = errors.New("you do not have permission to change this")
 // lock.
 func checkEdit(access accessutil.Access, view visibilityutil.View, serial, relPath string) *serverutil.Response {
 	if !access.Check(serial, relPath, accessutil.Read).Readable || !view.Servable(serial, relPath) {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrVideoNotFound)
 	}
 	if !access.Check(serial, path.Dir(accessutil.Canonical(relPath)), accessutil.Write).Allowed {
-		return serverutil.Forbidden(errReadOnly)
+		return serverutil.Forbidden(v0.ErrReadOnly)
 	}
 	return nil
 }
@@ -52,17 +44,17 @@ func checkEdit(access accessutil.Access, view visibilityutil.View, serial, relPa
 // device's files namespace (#2639), and answers the request itself when it
 // cannot: 404 for a device that is not attached, a missing file or a folder,
 // 400 for the device root or a path escaping it. The caller closes the video.
-func openVideo(c *gin.Context, deps deputil.Dependencies, serial, relPath string) (videoutil.Source, *serverutil.Response) {
+func (r *router) openVideo(c *gin.Context, serial, relPath string) (videoutil.Source, *serverutil.Response) {
 	// The caller's own private video reads as missing while their private
 	// collection is locked (#3499).
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return videoutil.Source{}, serverutil.InternalServerError(err)
+	view, resp := v0.LoadView(c, r.deps.Database, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return videoutil.Source{}, resp
 	}
 	if !view.Servable(serial, relPath) {
-		return videoutil.Source{}, serverutil.NotFound(errNoAccess)
+		return videoutil.Source{}, serverutil.NotFound(v0.ErrVideoNotFound)
 	}
-	fsys := filesVFS(deps, serial)
+	fsys := r.filesVFS(serial)
 	if fsys == nil {
 		return videoutil.Source{}, serverutil.NotFound(fmt.Errorf("video not found: %s", relPath))
 	}
@@ -101,8 +93,8 @@ func refuseVideo(err error) *serverutil.Response {
 
 // filesVFS is the files namespace of the device with serial, the internal
 // drive for the empty one, or nil when no such device is attached.
-func filesVFS(deps deputil.Dependencies, serial string) vfs.VFS {
-	fsys, err := vfs.FilesFS(deps.VFSRegistry(), serial)
+func (r *router) filesVFS(serial string) vfs.VFS {
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
 	if err != nil {
 		return nil
 	}

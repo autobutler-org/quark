@@ -3,7 +3,6 @@ package v0_events_test
 import (
 	"context"
 	"database/sql"
-	"net/http/httptest"
 	"reflect"
 	"testing"
 	"time"
@@ -11,11 +10,9 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_events "github.com/autobutler-org/quark/internal/server/api/v0/events"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -67,24 +64,21 @@ func TestStreamEvents_FilteredPerSubscriber(t *testing.T) {
 	grant("carol", "private")
 
 	bus := eventbus.New()
-	deps := deputil.NewDependencies().
-		WithEventBus(bus).
-		WithDatabase(database).
-		WithStorageService(storageutil.NewStorageService(systemDevice{}))
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		principal := accessutil.System
-		if id, ok := users[c.Query("as")]; ok {
-			principal = accessutil.Principal{UserID: id}
-		}
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_events.NewRouter())
-	srv := httptest.NewServer(engine)
-	t.Cleanup(srv.Close)
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
+			if id, ok := users[c.Query("as")]; ok {
+				return accessutil.Principal{UserID: id}
+			}
+			return accessutil.System
+		}),
+		testkit.WithRouter(v0_events.NewRouter(v0_events.Deps{
+			AccessCache: accessutil.NewCache(accessutil.CacheParams{}),
+			Database:    database,
+			EventBus:    bus,
+			Storage:     storageutil.NewStorageService(systemDevice{}),
+		})),
+	)
+	srv := testkit.NewServer(t, engine)
 
 	conns := map[string]*websocket.Conn{}
 	for _, name := range []string{"admin", "bob", "carol"} {

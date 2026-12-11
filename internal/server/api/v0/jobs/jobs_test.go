@@ -14,7 +14,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_jobs "github.com/autobutler-org/quark/internal/server/api/v0/jobs"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/gin-gonic/gin"
@@ -58,7 +57,8 @@ type harness struct {
 // not started, so jobs stay pending unless a test calls runWorker.
 func newHarness(t *testing.T) harness {
 	t.Helper()
-	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: dbtest.NewDB(t), EventBus: eventbus.New()})
+	database := dbtest.NewDB(t)
+	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database, EventBus: eventbus.New()})
 	handler := &blockingHandler{started: make(chan struct{}, 4), stopped: make(chan struct{}, 4)}
 	queue.Register(jobutil.RegisterParams{Kind: testKind, Handler: jobutil.Handler{
 		Run: handler.run,
@@ -70,11 +70,12 @@ func newHarness(t *testing.T) harness {
 		},
 	}})
 	queue.Register(jobutil.RegisterParams{Kind: otherKind, Handler: jobutil.Handler{Run: handler.run}})
-	deps := deputil.NewDependencies().WithJobQueue(queue)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_jobs.NewRouter()),
+		testkit.WithRouter(v0_jobs.NewRouter(v0_jobs.Deps{
+			Database: database,
+			JobQueue: queue,
+		})),
 	)
 	return harness{engine: engine, queue: queue, handler: handler}
 }

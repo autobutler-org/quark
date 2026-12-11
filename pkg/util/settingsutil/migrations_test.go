@@ -23,9 +23,9 @@ func TestMigrate_RunsOnceOnImport(t *testing.T) {
 	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
-	settingsutil.ResetForTesting(path)
+	store, _ := openTestStore(t, path)
 
-	s, err := settingsutil.Load()
+	s, err := store.Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -37,8 +37,8 @@ func TestMigrate_RunsOnceOnImport(t *testing.T) {
 		t.Errorf("settings.json.imported = %q, %v; want the file as it was", kept, err)
 	}
 
-	settingsutil.ResetForTesting(path)
-	if settingsutil.GetThemeColor() != "ocean" {
+	restarted, _ := openTestStore(t, path)
+	if restarted.GetThemeColor() != "ocean" {
 		t.Error("the migrated value did not survive a restart")
 	}
 	if runs != 1 {
@@ -57,8 +57,8 @@ func TestMigrate_UpToDateFileNotMigrated(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"settingsVersion":1,"remoteAccessEnabled":true}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	settingsutil.ResetForTesting(path)
-	if !settingsutil.GetRemoteAccess() {
+	store, _ := openTestStore(t, path)
+	if !store.GetRemoteAccess() {
 		t.Error("remoteAccessEnabled lost")
 	}
 }
@@ -72,20 +72,20 @@ func TestMigrate_MissingFileStartsCurrent(t *testing.T) {
 		return nil
 	})
 	path := settingsFile(t)
-	settingsutil.ResetForTesting(path)
+	store, _ := openTestStore(t, path)
 
-	s, err := settingsutil.Load()
+	s, err := store.Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	if s.SettingsVersion != 1 {
 		t.Errorf("version = %d; want 1", s.SettingsVersion)
 	}
-	if err := settingsutil.SetRemoteAccess(true); err != nil {
+	if err := store.SetRemoteAccess(true); err != nil {
 		t.Fatal(err)
 	}
-	settingsutil.ResetForTesting(path)
-	if !settingsutil.GetRemoteAccess() {
+	restarted, _ := openTestStore(t, path)
+	if !restarted.GetRemoteAccess() {
 		t.Error("remoteAccessEnabled lost")
 	}
 	if runs != 0 {

@@ -3,6 +3,7 @@ package v0_chat
 import (
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -26,12 +27,15 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/channels/{id}/keys/grants [post]
-func uploadGrants(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) uploadGrants(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
-	if limited := rateLimited(deps, principal, "grants"); limited != nil {
+	if limited := r.rateLimited(principal, "grants"); limited != nil {
 		return limited
 	}
 	id, failed := channelID(c)
@@ -45,8 +49,8 @@ func uploadGrants(c *gin.Context) *serverutil.Response {
 	}
 	result, err := chatutil.UploadGrants(chatutil.UploadGrantsParams{
 		Ctx:       c.Request.Context(),
-		Database:  deps.Database(),
-		EventBus:  deps.EventBus(),
+		Database:  r.deps.Database,
+		EventBus:  r.deps.EventBus,
 		Principal: principal,
 		ChannelID: id,
 		Grants:    body.Grants,
@@ -56,5 +60,3 @@ func uploadGrants(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var uploadGrantsRoute = serverutil.ApiRoute("POST", "/chat/channels/:id/keys/grants", uploadGrants)

@@ -61,33 +61,37 @@ type ListFeaturesResponse struct {
 	Features []any `json:"features"`
 }
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		getRemoteAccessRoute,
-		pairDeviceRoute,
-		listFeaturesRoute,
-		getPublicSettingsRoute,
-		getMySettingsRoute,
-		updateMySettingsRoute,
-		getPhotoMapRoute,
+		serverutil.ApiRoute("GET", "/settings/remote-access", r.getRemoteAccess),
+		serverutil.ApiRoute("POST", "/settings/remote-access/devices", r.pairDevice),
+		serverutil.ApiRoute("GET", "/settings/features", r.listFeatures),
+		serverutil.ApiRoute("GET", "/settings/public", r.getPublicSettings, serverutil.WithAuthExempt()),
+		serverutil.ApiRoute("GET", "/settings/me", r.getMySettings),
+		serverutil.ApiRoute("PUT", "/settings/me", r.updateMySettings),
+		serverutil.ApiRoute("GET", "/settings/photo-map", r.getPhotoMap),
 	}
 }
 
 // adminRouter holds the routes that change appliance-wide settings or the
 // Quark's network exposure.
-type adminRouter struct{}
+type adminRouter struct {
+	deps Deps
+}
 
 func (r *adminRouter) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		enableRemoteAccessRoute,
-		disableRemoteAccessRoute,
-		getRemoteAccessPathsRoute,
-		updateAccessRequestsRoute,
-		updateFeatureRoute,
-		updateThemeColorRoute,
-		updatePhotoMapDefaultsRoute,
+		serverutil.ApiRoute("POST", "/settings/remote-access", r.enableRemoteAccess),
+		serverutil.ApiRoute("DELETE", "/settings/remote-access", r.disableRemoteAccess),
+		serverutil.ApiRoute("GET", "/settings/remote-access/paths", r.getRemoteAccessPaths),
+		serverutil.ApiRoute("PUT", "/settings/access-requests", r.updateAccessRequests),
+		serverutil.ApiRoute("PUT", "/settings/features/:key", r.updateFeature),
+		serverutil.ApiRoute("PUT", "/settings/theme-color", r.updateThemeColor),
+		serverutil.ApiRoute("PUT", "/settings/photo-map", r.updatePhotoMapDefaults),
 	}
 }
 

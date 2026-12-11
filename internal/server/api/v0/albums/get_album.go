@@ -7,8 +7,7 @@ import (
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/gin-gonic/gin"
@@ -26,22 +25,17 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id} [get]
-func getAlbum(c *gin.Context) *serverutil.Response {
+func (r *router) getAlbum(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return serverutil.BadRequest(errors.New("invalid album id"))
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
-
-	access, view, err := callerAccess(c, deps)
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	album, err := deps.Database().Queries.GetAlbum(context.Background(), db.GetAlbumParams{ID: id, UserID: access.Principal().UserID})
+	album, err := r.deps.Database.Queries.GetAlbum(context.Background(), db.GetAlbumParams{ID: id, UserID: access.Principal().UserID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return serverutil.NotFound(errAlbumNotFound)
 	}
@@ -49,15 +43,11 @@ func getAlbum(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
-	children, _ := deps.Database().Queries.ListChildAlbums(context.Background(), sql.NullInt64{Int64: album.ID, Valid: true})
-	result := toAlbumJSON(album, countItems(c, deps, access, view, album))
+	children, _ := r.deps.Database.Queries.ListChildAlbums(context.Background(), sql.NullInt64{Int64: album.ID, Valid: true})
+	result := toAlbumJSON(album, r.countItems(c, access, view, album))
 	result.Children = make([]AlbumJSON, 0, len(children))
 	for _, ch := range children {
-		result.Children = append(result.Children, toAlbumJSON(ch, countItems(c, deps, access, view, ch)))
+		result.Children = append(result.Children, toAlbumJSON(ch, r.countItems(c, access, view, ch)))
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(result)
+	return serverutil.Ok().WithData(result)
 }
-
-var getAlbumRoute = serverutil.ApiRoute(
-	"GET", "/albums/:id", getAlbum,
-)

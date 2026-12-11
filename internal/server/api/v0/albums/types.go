@@ -53,27 +53,29 @@ type addPhotoRequest struct {
 	RelPath      string `json:"relPath"`
 }
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listAlbumsRoute,
-		getAlbumRoute,
-		createAlbumRoute,
-		renameAlbumRoute,
-		moveAlbumRoute,
-		deleteAlbumRoute,
-		listAlbumItemsRoute,
-		addPhotoToAlbumRoute,
-		removePhotoFromAlbumRoute,
-		exportAlbumsRoute,
-		getAlbumExportRoute,
-		setAlbumRulesRoute,
-		listAlbumExclusionsRoute,
-		restoreAlbumExclusionRoute,
-		convertAlbumRoute,
-		setAlbumAutoAddRoute,
-		removeAlbumAutoAddRoute,
+		serverutil.ApiRoute("GET", "/albums", r.listAlbums),
+		serverutil.ApiRoute("GET", "/albums/:id", r.getAlbum),
+		serverutil.ApiRoute("POST", "/albums", r.createAlbum),
+		serverutil.ApiRoute("PATCH", "/albums/:id/rename", r.renameAlbum),
+		serverutil.ApiRoute("PATCH", "/albums/:id/move", r.moveAlbum),
+		serverutil.ApiRoute("DELETE", "/albums/:id", r.deleteAlbum),
+		serverutil.ApiRoute("GET", "/albums/:id/items", r.listAlbumItems),
+		serverutil.ApiRoute("POST", "/albums/:id/items", r.addPhotoToAlbum),
+		serverutil.ApiRoute("DELETE", "/albums/:id/items", r.removePhotoFromAlbum),
+		serverutil.ApiRoute("POST", "/albums/exports", r.exportAlbums),
+		serverutil.ApiRoute("GET", "/albums/exports/:jobId", r.getAlbumExport),
+		serverutil.ApiRoute("PUT", "/albums/:id/rules", r.setAlbumRules),
+		serverutil.ApiRoute("GET", "/albums/:id/exclusions", r.listAlbumExclusions),
+		serverutil.ApiRoute("DELETE", "/albums/:id/exclusions", r.restoreAlbumExclusion),
+		serverutil.ApiRoute("POST", "/albums/:id/convert", r.convertAlbum),
+		serverutil.ApiRoute("PUT", "/albums/:id/auto-add", r.setAlbumAutoAdd),
+		serverutil.ApiRoute("DELETE", "/albums/:id/auto-add", r.removeAlbumAutoAdd),
 	}
 }
 

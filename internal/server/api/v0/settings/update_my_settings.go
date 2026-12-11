@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/gin-gonic/gin"
@@ -22,21 +23,20 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /settings/me [put]
-func updateMySettings(c *gin.Context) *serverutil.Response {
-	userID, err := callerID(c)
-	if err != nil {
-		return serverutil.Unauthorized(err)
+func (r *router) updateMySettings(c *gin.Context) *serverutil.Response {
+	userID, resp := v0.CallerID(c)
+	if resp != nil {
+		return resp
 	}
 	settings, err := usersettingsutil.Decode(http.MaxBytesReader(c.Writer, c.Request.Body, usersettingsutil.MaxRequestBytes))
 	if err != nil {
 		return serverutil.BadRequest(err)
 	}
-	queries, err := callerQueries(c)
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	result, err := usersettingsutil.Save(c.Request.Context(), usersettingsutil.SaveParams{
-		Queries:  queries,
+		Queries:  r.deps.Database.Queries,
 		UserID:   userID,
 		Settings: settings,
 	})
@@ -48,5 +48,3 @@ func updateMySettings(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result.Settings)
 }
-
-var updateMySettingsRoute = serverutil.ApiRoute("PUT", "/settings/me", updateMySettings)

@@ -6,10 +6,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_health "github.com/autobutler-org/quark/internal/server/api/v0/health"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/healthutil"
 	"github.com/gin-gonic/gin"
 )
@@ -17,18 +17,21 @@ import (
 // newHealthEngine creates a gin engine with the health routes registered.
 // Uses healthutil.Register() which attaches to the default no-op OTel provider —
 // safe for unit tests and avoids real process monitoring.
-func newHealthEngine(t *testing.T, opts ...testkit.EngineOption) *gin.Engine {
+func newHealthEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 	t.Helper()
 	collector, err := healthutil.Register()
 	if err != nil {
 		t.Fatalf("healthutil.Register() failed: %v", err)
 	}
-	return testkit.NewTestEngine(append(opts, testkit.WithRouter(v0_health.NewRouter(collector)))...)
+	return testkit.NewTestEngine(testkit.WithRouter(v0_health.NewRouter(v0_health.Deps{
+		Collector: collector,
+		Database:  database,
+	})))
 }
 
 // TestGetHealth_Returns200 verifies that GET /health returns 200 with a valid JSON body.
 func TestGetHealth_Returns200(t *testing.T) {
-	engine := newHealthEngine(t)
+	engine := newHealthEngine(t, nil)
 	w := testkit.DoGet(engine, "/api/v0/health")
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
@@ -37,7 +40,7 @@ func TestGetHealth_Returns200(t *testing.T) {
 
 // TestGetHealth_BodyShape verifies the response contains the expected top-level fields.
 func TestGetHealth_BodyShape(t *testing.T) {
-	engine := newHealthEngine(t)
+	engine := newHealthEngine(t, nil)
 	w := testkit.DoGet(engine, "/api/v0/health")
 
 	var body map[string]any
@@ -61,7 +64,7 @@ func TestGetHealth_BodyShape(t *testing.T) {
 // TestGetHealth_AlertsIsArray verifies that the alerts field is always a JSON array,
 // never null — important for Flutter client parsing.
 func TestGetHealth_AlertsIsArray(t *testing.T) {
-	engine := newHealthEngine(t)
+	engine := newHealthEngine(t, nil)
 	w := testkit.DoGet(engine, "/api/v0/health")
 
 	var body struct {
@@ -77,7 +80,7 @@ func TestGetHealth_AlertsIsArray(t *testing.T) {
 
 // TestGetHealth_CPUCorePercentsIsArray verifies cpuCorePercents is always a JSON array.
 func TestGetHealth_CPUCorePercentsIsArray(t *testing.T) {
-	engine := newHealthEngine(t)
+	engine := newHealthEngine(t, nil)
 	w := testkit.DoGet(engine, "/api/v0/health")
 
 	var body struct {
@@ -98,7 +101,7 @@ func TestGetHealth_CPUCorePercentsIsArray(t *testing.T) {
 
 // TestGetHealth_HostnamePresent verifies that hostname is a non-empty string.
 func TestGetHealth_HostnamePresent(t *testing.T) {
-	engine := newHealthEngine(t)
+	engine := newHealthEngine(t, nil)
 	w := testkit.DoGet(engine, "/api/v0/health")
 
 	var body struct {
@@ -128,8 +131,7 @@ func TestGetHealth_ReportsTheDatabase(t *testing.T) {
 			if tc.closed {
 				database.Db.Close()
 			}
-			deps := deputil.NewDependencies().WithDatabase(database)
-			engine := newHealthEngine(t, testkit.WithDeps(deps))
+			engine := newHealthEngine(t, database)
 
 			var body struct {
 				Healthy bool     `json:"healthy"`

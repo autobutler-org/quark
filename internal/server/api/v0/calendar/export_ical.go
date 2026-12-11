@@ -1,9 +1,8 @@
 package v0_calendar
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/calendarutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -18,15 +17,14 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /calendar/ical [get]
-func exportICal(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
+func (r *router) exportICal(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	c.Header("Content-Type", "text/calendar; charset=utf-8")
 	c.Header("Content-Disposition", `attachment; filename="quark.ics"`)
 	_, err := calendarutil.ExportICal(c.Request.Context(), calendarutil.ExportICalParams{
-		Queries: deps.Database().Queries,
+		Queries: r.deps.Database.Queries,
 		Writer:  c.Writer,
 	})
 	if err != nil && !c.Writer.Written() {
@@ -37,7 +35,3 @@ func exportICal(c *gin.Context) *serverutil.Response {
 	// Once the body has begun, an error can only cut it short.
 	return nil
 }
-
-var exportICalRoute = serverutil.ApiRoute(
-	"GET", "/calendar/ical", exportICal,
-)

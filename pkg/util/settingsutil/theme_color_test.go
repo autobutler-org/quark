@@ -57,39 +57,39 @@ func TestValidateThemeColor(t *testing.T) {
 // without storing it, and clears with the empty string.
 func TestThemeColor_RoundTrip(t *testing.T) {
 	path := settingsFile(t)
-	settingsutil.ResetForTesting(path)
-	if got := settingsutil.GetThemeColor(); got != "" {
+	store, _ := openTestStore(t, path)
+	if got := store.GetThemeColor(); got != "" {
 		t.Errorf("theme color with no settings file = %q, want empty", got)
 	}
-	if err := settingsutil.SetRemoteAccess(true); err != nil {
+	if err := store.SetRemoteAccess(true); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, themeColor := range []string{"teal", "#0ea5e9"} {
-		if err := settingsutil.SetThemeColor(themeColor); err != nil {
+		if err := store.SetThemeColor(themeColor); err != nil {
 			t.Fatalf("SetThemeColor(%q): %v", themeColor, err)
 		}
-		settingsutil.ResetForTesting(path)
-		if got := settingsutil.GetThemeColor(); got != themeColor {
+		store, _ = openTestStore(t, path)
+		if got := store.GetThemeColor(); got != themeColor {
 			t.Errorf("theme color after a reload = %q, want %q", got, themeColor)
 		}
 	}
-	if !settingsutil.GetRemoteAccess() {
+	if !store.GetRemoteAccess() {
 		t.Error("setting the theme color lost another setting")
 	}
 
-	if err := settingsutil.SetThemeColor("Not A Color"); !errors.Is(err, settingsutil.ErrInvalidThemeColor) {
+	if err := store.SetThemeColor("Not A Color"); !errors.Is(err, settingsutil.ErrInvalidThemeColor) {
 		t.Errorf("SetThemeColor with a malformed value = %v, want ErrInvalidThemeColor", err)
 	}
-	if got := settingsutil.GetThemeColor(); got != "#0ea5e9" {
+	if got := store.GetThemeColor(); got != "#0ea5e9" {
 		t.Errorf("a refused theme color changed the stored one to %q", got)
 	}
 
-	if err := settingsutil.SetThemeColor(""); err != nil {
+	if err := store.SetThemeColor(""); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
-	settingsutil.ResetForTesting(path)
-	if got := settingsutil.GetThemeColor(); got != "" {
+	store, _ = openTestStore(t, path)
+	if got := store.GetThemeColor(); got != "" {
 		t.Errorf("theme color after clearing = %q, want empty", got)
 	}
 }

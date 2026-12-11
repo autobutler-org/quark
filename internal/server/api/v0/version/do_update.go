@@ -26,7 +26,7 @@ type UpdateRequest struct {
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /version/update [post]
-func doUpdate(c *gin.Context) *serverutil.Response {
+func (r *adminRouter) doUpdate(c *gin.Context) *serverutil.Response {
 	params := UpdateParams{}
 	if err := c.ShouldBind(&params); err != nil {
 		return serverutil.BadRequest(err)
@@ -47,7 +47,3 @@ func doUpdate(c *gin.Context) *serverutil.Response {
 	go updateutil.ExitForRestart()
 	return serverutil.Ok().WithData(params)
 }
-
-var doUpdateRoute = serverutil.ApiRoute(
-	"POST", "/version/update", doUpdate,
-)

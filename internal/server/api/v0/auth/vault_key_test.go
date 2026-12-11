@@ -11,15 +11,13 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
-	"github.com/gin-gonic/gin"
 )
 
 // vaultKeyOf is a well-formed wrapped vault key whose bytes are all fill.
@@ -159,20 +157,14 @@ func TestRecover_VaultKey(t *testing.T) {
 	createRecoverableUser(t, database.Queries, "bob", phrase)
 	bob := userByName(t, database.Queries, "bob")
 
-	// newPublicAuthEngine resets the settings the salt secret lives in; this
-	// engine carries an event bus besides.
-	newPublicAuthEngine(t, database)
-	bus := eventbus.New()
-	events, unsubscribe := bus.Subscribe("auth-vault-key-test")
-	t.Cleanup(unsubscribe)
-	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(bus)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_auth.NewRouter())
+	bus, events := testkit.NewEventBus(t)
+	engine := testkit.NewTestEngine(
+		testkit.WithRouter(v0_auth.NewRouter(v0_auth.Deps{
+			Database: database,
+			EventBus: bus,
+			Settings: settingsutil.NewStore(database.Queries),
+		})),
+	)
 	post := func(path string, body any) *httptest.ResponseRecorder {
 		return postJSON(engine, "/api/v0"+path, body)
 	}

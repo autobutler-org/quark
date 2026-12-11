@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"tailscale.com/ipn/ipnstate"
 )
@@ -85,11 +86,9 @@ func TestStateDir_LinuxServicePath(t *testing.T) {
 // TestIsRunning_FalseByDefault verifies that IsRunning returns false before
 // Start is ever called.
 func TestIsRunning_FalseByDefault(t *testing.T) {
-	// This test relies on the package-level `running` var being false at
-	// program start. It is not safe to call Stop() here — that operates on
-	// a nil server pointer and must not be called without a running tsnet.
-	if IsRunning() {
-		t.Skip("tsnet appears to be running in this process — skipping state test")
+	mgr := NewManager(nil)
+	if mgr.IsRunning() {
+		t.Error("IsRunning() = true on a fresh Manager; want false")
 	}
 }
 
@@ -226,40 +225,37 @@ func TestNeedsInteractiveLogin(t *testing.T) {
 // restarts a node that was stopped, or turned off, while its fresh key was
 // being provisioned (#2466). None of these cases reach tsnet.
 func TestRestartIfUnchanged(t *testing.T) {
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	settings := settingsutil.NewStore(dbtest.NewDB(t).Queries)
+	mgr := NewManager(settings)
 	stopCount := func() uint64 {
-		mu.Lock()
-		defer mu.Unlock()
-		return stops
+		mgr.mu.Lock()
+		defer mgr.mu.Unlock()
+		return mgr.stops
 	}
 
-	if err := settingsutil.SetRemoteAccess(true); err != nil {
+	if err := settings.SetRemoteAccess(true); err != nil {
 		t.Fatalf("SetRemoteAccess(true) = %v", err)
 	}
 	gen := stopCount()
-	Stop() // a Disable lands during provisioning
-	if acted, err := restartIfUnchanged(gen, "tskey-test", nil, 0, false); acted || err != nil || IsRunning() {
-		t.Errorf("after a stop: restartIfUnchanged() = %v, %v, running %v; want no restart", acted, err, IsRunning())
+	mgr.Stop() // a Disable lands during provisioning
+	if acted, err := mgr.restartIfUnchanged(gen, "tskey-test", nil, 0, false); acted || err != nil || mgr.IsRunning() {
+		t.Errorf("after a stop: restartIfUnchanged() = %v, %v, running %v; want no restart", acted, err, mgr.IsRunning())
 	}
 
-	if err := settingsutil.SetRemoteAccess(false); err != nil {
+	if err := settings.SetRemoteAccess(false); err != nil {
 		t.Fatalf("SetRemoteAccess(false) = %v", err)
 	}
-	if acted, err := restartIfUnchanged(stopCount(), "tskey-test", nil, 0, false); acted || err != nil || IsRunning() {
-		t.Errorf("with remote access off: restartIfUnchanged() = %v, %v, running %v; want no restart", acted, err, IsRunning())
+	if acted, err := mgr.restartIfUnchanged(stopCount(), "tskey-test", nil, 0, false); acted || err != nil || mgr.IsRunning() {
+		t.Errorf("with remote access off: restartIfUnchanged() = %v, %v, running %v; want no restart", acted, err, mgr.IsRunning())
 	}
 
-	if err := settingsutil.SetRemoteAccess(true); err != nil {
+	if err := settings.SetRemoteAccess(true); err != nil {
 		t.Fatalf("SetRemoteAccess(true) = %v", err)
 	}
-	acted, err := restartIfUnchanged(stopCount(), "", errors.New("no secret"), 0, false)
-	if !acted || err == nil || !strings.Contains(Status().Error, "no secret") {
-		t.Errorf("provision failure: restartIfUnchanged() = %v, %v, Status %+v; want the error recorded", acted, err, Status())
+	acted, err := mgr.restartIfUnchanged(stopCount(), "", errors.New("no secret"), 0, false)
+	if !acted || err == nil || !strings.Contains(mgr.Status().Error, "no secret") {
+		t.Errorf("provision failure: restartIfUnchanged() = %v, %v, Status %+v; want the error recorded", acted, err, mgr.Status())
 	}
-	mu.Lock()
-	lastErr = nil
-	mu.Unlock()
 }
 
 // TestDeriveAccessState verifies the switch is not the stored flag. On
@@ -294,9 +290,9 @@ func TestEnsureStarted_DoesNotProvisionWhenNotEnrolled(t *testing.T) {
 		}
 	}
 	t.Setenv("HOME", t.TempDir())
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
-	if err := settingsutil.SetRemoteAccess(true); err != nil {
+	settings := settingsutil.NewStore(dbtest.NewDB(t).Queries)
+	mgr := NewManager(settings)
+	if err := settings.SetRemoteAccess(true); err != nil {
 		t.Fatalf("SetRemoteAccess: %v", err)
 	}
 	// Saved node state is what a Quark enabled before households still has.
@@ -313,12 +309,12 @@ func TestEnsureStarted_DoesNotProvisionWhenNotEnrolled(t *testing.T) {
 	}
 
 	asked := 0
-	err := EnsureStarted(0, false, func() (string, error) {
+	err := mgr.EnsureStarted(0, false, func() (string, error) {
 		asked++
 		return "", errors.New("should not be asked")
 	})
-	if err != nil || asked != 0 || IsRunning() {
-		t.Fatalf("EnsureStarted() = %v after %d key requests, running %v; want no start and no provisioning", err, asked, IsRunning())
+	if err != nil || asked != 0 || mgr.IsRunning() {
+		t.Fatalf("EnsureStarted() = %v after %d key requests, running %v; want no start and no provisioning", err, asked, mgr.IsRunning())
 	}
 }
 
@@ -331,21 +327,21 @@ func TestEnsureStarted_RecordsProvisionFailure(t *testing.T) {
 		}
 	}
 	t.Setenv("HOME", t.TempDir())
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	settings := settingsutil.NewStore(dbtest.NewDB(t).Queries)
+	mgr := NewManager(settings)
 	// The boot path provisions only after setup has enrolled the Quark.
-	if err := settingsutil.SetHousehold("household", "token"); err != nil {
+	if err := settings.SetHousehold("household", "token"); err != nil {
 		t.Fatalf("SetHousehold: %v", err)
 	}
 
-	err := EnsureStarted(0, false, func() (string, error) { return "", errors.New("no secret") })
+	err := mgr.EnsureStarted(0, false, func() (string, error) { return "", errors.New("no secret") })
 	if err == nil || !strings.Contains(err.Error(), "no secret") {
 		t.Fatalf("EnsureStarted() = %v; want the provisioning error", err)
 	}
-	if got := Status(); !strings.Contains(got.Error, "no secret") || got.Connected {
+	if got := mgr.Status(); !strings.Contains(got.Error, "no secret") || got.Connected {
 		t.Errorf("Status() = %+v; want the provisioning error, not connected", got)
 	}
-	if err := Disable(); err != nil {
+	if err := mgr.Disable(); err != nil {
 		t.Fatalf("Disable() = %v", err)
 	}
 }
@@ -374,18 +370,19 @@ func TestStatus_ReportsProxyFailureUntilDisable(t *testing.T) {
 		t.Fatal("HasPersistedState() = false with a state file present")
 	}
 
+	mgr := NewManager(nil)
 	// No node is running, so the proxy has nothing to listen on.
-	if err := StartProxy(0, false); err == nil {
+	if err := mgr.StartProxy(0, false); err == nil {
 		t.Fatal("StartProxy() = nil; want an error with no node started")
 	}
-	if got := Status(); got.Error == "" || got.Connected || got.RemoteURL != "" {
+	if got := mgr.Status(); got.Error == "" || got.Connected || got.RemoteURL != "" {
 		t.Errorf("Status() after a failed start = %+v; want an error and not connected", got)
 	}
 
-	if err := Disable(); err != nil {
+	if err := mgr.Disable(); err != nil {
 		t.Fatalf("Disable() = %v", err)
 	}
-	if got := Status(); got.Error != "" {
+	if got := mgr.Status(); got.Error != "" {
 		t.Errorf("Status().Error after Disable = %q; want empty", got.Error)
 	}
 	if !HasPersistedState() {
@@ -412,18 +409,19 @@ func TestEnable_ProvisionsDespitePersistedState(t *testing.T) {
 		t.Fatalf("write state file: %v", err)
 	}
 
+	mgr := NewManager(nil)
 	asked := 0
-	err := Enable(0, false, func() (string, error) {
+	err := mgr.Enable(0, false, func() (string, error) {
 		asked++
 		return "", errors.New("no secret")
 	})
 	if asked != 1 || err == nil || !strings.Contains(err.Error(), "no secret") {
 		t.Errorf("Enable() = %v after %d key requests; want one request and its error", err, asked)
 	}
-	if IsRunning() {
+	if mgr.IsRunning() {
 		t.Error("IsRunning() = true after a failed provision")
 	}
-	if err := Disable(); err != nil {
+	if err := mgr.Disable(); err != nil {
 		t.Fatalf("Disable() = %v", err)
 	}
 }

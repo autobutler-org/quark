@@ -4,15 +4,17 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listAccessRoute,
-		setAccessRoute,
-		revokeAccessRoute,
-		listPrincipalsRoute,
-		listSharedWithMeRoute,
+		serverutil.ApiRoute("GET", "/access", r.listAccess),
+		serverutil.ApiRoute("PUT", "/access", r.setAccess),
+		serverutil.ApiRoute("DELETE", "/access", r.revokeAccess),
+		serverutil.ApiRoute("GET", "/access/principals", r.listPrincipals),
+		serverutil.ApiRoute("GET", "/access/mine", r.listSharedWithMe),
 	}
 }
 

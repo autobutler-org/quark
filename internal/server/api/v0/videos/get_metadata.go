@@ -7,9 +7,8 @@ import (
 	"path"
 
 	"github.com/autobutler-org/quark/internal/db"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
 	"github.com/gin-gonic/gin"
@@ -46,27 +45,22 @@ type VideoMetadataJSON struct {
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /videos/metadata [get]
-func getMetadata(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 	relPath := c.Query("relPath")
 	if relPath == "" {
 		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
 	}
 	serial := c.Query("serial")
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	if !access.Check(serial, relPath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrVideoNotFound)
 	}
 
-	video, resp := openVideo(c, deps, serial, relPath)
+	video, resp := r.openVideo(c, serial, relPath)
 	if resp != nil {
 		return resp
 	}
@@ -78,7 +72,7 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 
 	ctx := c.Request.Context()
 
-	isFavorite, err := deps.Database().Queries.IsFavorite(
+	isFavorite, err := r.deps.Database.Queries.IsFavorite(
 		ctx,
 		db.IsFavoriteParams{UserID: access.Principal().UserID, DeviceSerial: serial, RelPath: relPath},
 	)
@@ -86,7 +80,7 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 		_ = c.Error(fmt.Errorf("check favorite for %q: %w", relPath, err))
 	}
 
-	albums, err := deps.Database().Queries.ListAlbumsContainingPhoto(
+	albums, err := r.deps.Database.Queries.ListAlbumsContainingPhoto(
 		ctx,
 		db.ListAlbumsContainingPhotoParams{
 			UserID:       access.Principal().UserID,
@@ -103,7 +97,7 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 		albumRefs = append(albumRefs, albumRefJSON{ID: a.ID, Name: a.Name})
 	}
 
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(VideoMetadataJSON{
+	return serverutil.Ok().WithData(VideoMetadataJSON{
 		FileName:   path.Base(relPath),
 		FileSize:   video.Size,
 		MTime:      video.ModTime.Unix(),
@@ -119,7 +113,3 @@ func getMetadata(c *gin.Context) *serverutil.Response {
 		Albums:     albumRefs,
 	})
 }
-
-var getMetadataRoute = serverutil.ApiRoute(
-	"GET", "/videos/metadata", getMetadata,
-)

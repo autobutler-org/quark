@@ -1,9 +1,7 @@
 package v0_settings
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/remoteutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -17,14 +15,12 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /settings/remote-access [delete]
-func disableRemoteAccess(c *gin.Context) *serverutil.Response {
-	if err := remoteutil.Disable(); err != nil {
+func (r *adminRouter) disableRemoteAccess(c *gin.Context) *serverutil.Response {
+	if err := r.deps.Remote.Disable(); err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	if err := settingsutil.SetRemoteAccess(false); err != nil {
+	if err := r.deps.Settings.SetRemoteAccess(false); err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithData(remoteAccessResponse(false))
+	return serverutil.Ok().WithData(remoteAccessResponse(r.deps.Remote, false))
 }
-
-var disableRemoteAccessRoute = serverutil.ApiRoute("DELETE", "/settings/remote-access", disableRemoteAccess)

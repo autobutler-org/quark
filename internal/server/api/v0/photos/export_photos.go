@@ -4,14 +4,10 @@ package v0_photos
 
 import (
 	"errors"
-	"net/http"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -34,64 +30,53 @@ import (
 // @Failure 503 {object} serverutil.Response "Server busy, retry"
 // @Security BearerAuth
 // @Router /photos/export [post]
-func exportPhotos(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) exportPhotos(c *gin.Context) *serverutil.Response {
 	var req exportPhotosRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(errors.New("invalid export request"))
 	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 
 	if len(req.Photos) != 1 {
-		view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-		if err != nil {
-			return serverutil.InternalServerError(err)
+		view, resp := v0.LoadView(c, r.deps.Database, r.deps.PhotoUnlocks)
+		if resp != nil {
+			return resp
 		}
 		for _, photo := range req.Photos {
 			if !view.Servable(photo.Serial, photo.RelPath) {
-				return serverutil.NotFound(errNoAccess)
+				return serverutil.NotFound(v0.ErrPhotoNotFound)
 			}
 		}
 		result, err := photoexportutil.StartExport(photoexportutil.StartExportParams{
-			Ctx: c.Request.Context(), Queue: deps.JobQueue(), Access: access,
+			Ctx: c.Request.Context(), Queue: r.deps.JobQueue, Access: access,
 			Photos: req.Photos, Options: req.Options, Folder: req.Folder,
 		})
 		if err != nil {
 			return photoExportError(err)
 		}
-		return serverutil.NewResponse().
-			WithStatusCode(http.StatusAccepted).
-			WithContentType(serverutil.ContentTypeJSON).
-			WithData(exportPhotosResponse{JobID: result.JobID})
+		return serverutil.Accepted().WithData(exportPhotosResponse{JobID: result.JobID})
 	}
 
 	photo := req.Photos[0]
-	view, resp := servableView(c, deps, photo.Serial, photo.RelPath)
+	view, resp := r.servableView(c, photo.Serial, photo.RelPath)
 	if resp != nil {
 		return resp
 	}
-	release, busy := acquireDecode(c, deps)
+	release, busy := r.acquireDecode(c)
 	if busy != nil {
 		return busy
 	}
 	result, err := photoexportutil.ExportPhoto(photoexportutil.ExportPhotoParams{
-		Ctx: c.Request.Context(), Database: deps.Database(), Registry: deps.VFSRegistry(), EventBus: deps.EventBus(),
+		Ctx: c.Request.Context(), Database: r.deps.Database, Registry: r.deps.VFSRegistry, EventBus: r.deps.EventBus,
 		Access: access, Photo: photo, Options: req.Options, Folder: req.Folder,
 	})
 	release()
 	if err != nil {
 		return photoExportError(err)
 	}
-	carryMarks(c, deps, view, photo.Serial, photo.RelPath, result.Serial, result.RelPath)
-	return serverutil.Ok().
-		WithContentType(serverutil.ContentTypeJSON).
-		WithData(exportPhotosResponse{Serial: result.Serial, RelPath: result.RelPath})
+	r.carryMarks(c, view, photo.Serial, photo.RelPath, result.Serial, result.RelPath)
+	return serverutil.Ok().WithData(exportPhotosResponse{Serial: result.Serial, RelPath: result.RelPath})
 }
-
-var exportPhotosRoute = serverutil.ApiRoute("POST", "/photos/export", exportPhotos)

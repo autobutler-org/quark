@@ -249,7 +249,7 @@ func TestChatDelivery_ResyncOverlap(t *testing.T) {
 	_, room := roomWithKey(t, h)
 	messages := room + "/messages"
 	h.drainMessages()
-	socket, unsub := h.deps.EventBus().SubscribeLossy("resync-overlap")
+	socket, unsub := h.bus.SubscribeLossy("resync-overlap")
 	defer unsub()
 
 	post := func(fill byte) int64 {

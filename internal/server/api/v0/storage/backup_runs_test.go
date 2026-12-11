@@ -16,7 +16,6 @@ import (
 	v0_storage "github.com/autobutler-org/quark/internal/server/api/v0/storage"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -42,7 +41,7 @@ func (s slashVFS) List(ctx context.Context, p string, filter *vfs.ListFilter) ([
 type runsEngine struct {
 	*gin.Engine
 	database *db.DatabaseSqlc
-	deps     deputil.Dependencies
+	deps     v0_storage.Deps
 	events   <-chan eventbus.Event
 }
 
@@ -65,10 +64,13 @@ func newRunsEngine(t *testing.T, backupDrive vfs.VFS) runsEngine {
 		}
 	}
 	bus, events := testkit.NewEventBus(t)
-	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(database).WithEventBus(bus)
+	deps := v0_storage.Deps{
+		Database:    database,
+		EventBus:    bus,
+		VFSRegistry: reg,
+	}
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
-		testkit.WithRouter(v0_storage.NewAdminRouter()),
+		testkit.WithRouter(v0_storage.NewAdminRouter(deps)),
 	)
 	return runsEngine{Engine: engine, database: database, deps: deps, events: events}
 }

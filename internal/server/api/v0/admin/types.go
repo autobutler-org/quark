@@ -4,30 +4,32 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listUsersRoute,
-		createUserRoute,
-		promoteUserRoute,
-		demoteUserRoute,
-		approveUserRoute,
-		denyUserRoute,
-		listAccountRequestHistoryRoute,
-		disableUserRoute,
-		enableUserRoute,
-		deleteUserRoute,
-		listGroupsRoute,
-		createGroupRoute,
-		renameGroupRoute,
-		deleteGroupRoute,
-		addGroupMemberRoute,
-		removeGroupMemberRoute,
-		getRepairStatusRoute,
-		repairInstallationRoute,
-		getRestartStatusRoute,
-		restartQuarkRoute,
+		serverutil.ApiRoute("GET", "/admin/users", r.listUsers),
+		serverutil.ApiRoute("POST", "/admin/users", r.createUser),
+		serverutil.ApiRoute("PUT", "/admin/promote/:username", r.promoteUser),
+		serverutil.ApiRoute("PUT", "/admin/demote/:username", r.demoteUser),
+		serverutil.ApiRoute("PUT", "/admin/approve/:username", r.approveUser),
+		serverutil.ApiRoute("PUT", "/admin/deny/:username", r.denyUser),
+		serverutil.ApiRoute("GET", "/admin/account-requests/history", r.listAccountRequestHistory),
+		serverutil.ApiRoute("PUT", "/admin/disable/:username", r.disableUser),
+		serverutil.ApiRoute("PUT", "/admin/enable/:username", r.enableUser),
+		serverutil.ApiRoute("DELETE", "/admin/users/:username", r.deleteUser),
+		serverutil.ApiRoute("GET", "/admin/groups", r.listGroups),
+		serverutil.ApiRoute("POST", "/admin/groups", r.createGroup),
+		serverutil.ApiRoute("PUT", "/admin/groups/:id", r.renameGroup),
+		serverutil.ApiRoute("DELETE", "/admin/groups/:id", r.deleteGroup),
+		serverutil.ApiRoute("PUT", "/admin/groups/:id/members/:userId", r.addGroupMember),
+		serverutil.ApiRoute("DELETE", "/admin/groups/:id/members/:userId", r.removeGroupMember),
+		serverutil.ApiRoute("GET", "/admin/repair", r.getRepairStatus),
+		serverutil.ApiRoute("POST", "/admin/repair", r.repairInstallation),
+		serverutil.ApiRoute("GET", "/admin/restart", r.getRestartStatus),
+		serverutil.ApiRoute("POST", "/admin/restart", r.restartQuark),
 	}
 }
 

@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"time"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/grouputil"
 	"github.com/autobutler-org/quark/pkg/util/requestlogutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -63,12 +63,12 @@ func idParam(c *gin.Context, name string, notFound error) (int64, error) {
 // recordDecision adds an approval or a denial to the account request history
 // (#2730). The decision has already been made and cannot be taken back, so a
 // history that cannot be written is logged rather than failing the request.
-func recordDecision(c *gin.Context, username, outcome string) {
+func (r *router) recordDecision(c *gin.Context, username, outcome string) {
 	decidedBy, _ := ctxutil.Get[string](c, "username")
-	err := errors.New("database unavailable")
-	if deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps"); ok && deps.Database() != nil {
+	err := v0.ErrDatabaseUnavailable
+	if r.deps.Database != nil {
 		_, err = requestlogutil.Append(c.Request.Context(), requestlogutil.AppendParams{
-			Queries: deps.Database().Queries,
+			Queries: r.deps.Database.Queries,
 			Entry: requestlogutil.Entry{
 				Username:  username,
 				Outcome:   outcome,
@@ -85,10 +85,10 @@ func recordDecision(c *gin.Context, username, outcome string) {
 // copyCallerSettings starts a new account from the acting admin's settings
 // (#1914). The account exists either way, so a copy that fails is logged
 // rather than failing the request.
-func copyCallerSettings(c *gin.Context, deps deputil.Dependencies, toUserID int64) {
-	fromUserID, _ := ctxutil.Get[int64](c, "userID")
+func (r *router) copyCallerSettings(c *gin.Context, toUserID int64) {
+	fromUserID := v0.OptionalCallerID(c)
 	if _, err := usersettingsutil.Copy(c.Request.Context(), usersettingsutil.CopyParams{
-		Queries:    deps.Database().Queries,
+		Queries:    r.deps.Database.Queries,
 		FromUserID: fromUserID,
 		ToUserID:   toUserID,
 	}); err != nil {

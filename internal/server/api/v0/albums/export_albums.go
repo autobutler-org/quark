@@ -3,10 +3,8 @@ package v0_albums
 import (
 	"errors"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/albumexportutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -27,24 +25,20 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/exports [post]
-func exportAlbums(c *gin.Context) *serverutil.Response {
+func (r *router) exportAlbums(c *gin.Context) *serverutil.Response {
 	var req exportAlbumsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(errors.New("invalid export request"))
 	}
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	result, err := albumexportutil.StartExport(albumexportutil.StartExportParams{
 		Ctx:      c.Request.Context(),
-		Queries:  deps.Database().Queries,
-		Registry: deps.VFSRegistry(),
-		Queue:    deps.JobQueue(),
+		Queries:  r.deps.Database.Queries,
+		Registry: r.deps.VFSRegistry,
+		Queue:    r.deps.JobQueue,
 		Access:   access,
 		AlbumIDs: req.AlbumIDs,
 		Library:  req.Library,
@@ -54,14 +48,12 @@ func exportAlbums(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return exportError(err)
 	}
-	deps.EventBus().Publish(eventbus.Event{Kind: eventbus.EventNewFolder, Path: result.RelPath, DeviceSerial: result.Serial})
-	return serverutil.Accepted().WithContentType(serverutil.ContentTypeJSON).WithData(AlbumExportJSON{
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventNewFolder, Path: result.RelPath, DeviceSerial: result.Serial})
+	}
+	return serverutil.Accepted().WithData(AlbumExportJSON{
 		JobID:        result.JobID,
 		DeviceSerial: result.Serial,
 		RelPath:      result.RelPath,
 	})
 }
-
-var exportAlbumsRoute = serverutil.ApiRoute(
-	"POST", "/albums/exports", exportAlbums,
-)

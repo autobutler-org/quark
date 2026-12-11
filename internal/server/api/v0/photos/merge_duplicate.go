@@ -4,9 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -26,37 +25,28 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/duplicates/merge [post]
-func mergeDuplicate(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) mergeDuplicate(c *gin.Context) *serverutil.Response {
 	var req mergeDuplicateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
 	}
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	if !access.Check(req.Keep.DeviceSerial, req.Keep.RelPath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrPhotoNotFound)
 	}
-	deleted := access.Check(req.Delete.DeviceSerial, req.Delete.RelPath, accessutil.Write)
-	if !deleted.Readable {
-		return serverutil.NotFound(errNoAccess)
-	}
-	if !deleted.Allowed {
-		return serverutil.Forbidden(errReadOnly)
+	if resp := v0.CheckAccess(access, req.Delete.DeviceSerial, req.Delete.RelPath, accessutil.Write, v0.ErrPhotoNotFound); resp != nil {
+		return resp
 	}
 
-	_, err = fileutil.MergeDuplicate(fileutil.MergeDuplicateParams{
+	_, err := fileutil.MergeDuplicate(fileutil.MergeDuplicateParams{
 		Ctx:          c.Request.Context(),
-		Registry:     deps.VFSRegistry(),
-		EventBus:     deps.EventBus(),
-		Database:     deps.Database(),
+		Registry:     r.deps.VFSRegistry,
+		EventBus:     r.deps.EventBus,
+		Database:     r.deps.Database,
 		KeepSerial:   req.Keep.DeviceSerial,
 		KeepPath:     req.Keep.RelPath,
 		DeleteSerial: req.Delete.DeviceSerial,
@@ -64,8 +54,8 @@ func mergeDuplicate(c *gin.Context) *serverutil.Response {
 		TrashedBy:    access.Principal().UserID,
 		ReadableBy: accessutil.AccountReads(accessutil.AccountReadsParams{
 			Ctx:      c.Request.Context(),
-			Database: deps.Database(),
-			Storage:  deps.StorageService(),
+			Database: r.deps.Database,
+			Storage:  r.deps.Storage,
 		}),
 	})
 	var invalid *fileutil.InvalidRequestError
@@ -81,5 +71,3 @@ func mergeDuplicate(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 }
-
-var mergeDuplicateRoute = serverutil.ApiRoute("POST", "/photos/duplicates/merge", mergeDuplicate)

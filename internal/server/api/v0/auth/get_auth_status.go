@@ -7,7 +7,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 
 	"github.com/gin-gonic/gin"
@@ -20,9 +19,8 @@ import (
 // @Produce json
 // @Success 200 {object} object
 // @Router /auth/status [get]
-func getAuthStatus(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok || (*deps).Database() == nil {
+func (r *router) getAuthStatus(c *gin.Context) *serverutil.Response {
+	if r.deps.Database == nil {
 		return serverutil.Ok().WithData(gin.H{"setup": false})
 	}
 
@@ -33,7 +31,7 @@ func getAuthStatus(c *gin.Context) *serverutil.Response {
 		token, _ = c.Cookie("session")
 	}
 
-	status, err := authutil.GetAuthStatus(c.Request.Context(), (*deps).Database().Queries, authutil.GetAuthStatusParams{
+	status, err := authutil.GetAuthStatus(c.Request.Context(), r.deps.Database.Queries, authutil.GetAuthStatusParams{
 		SessionToken: token,
 	})
 	if err != nil {
@@ -41,7 +39,7 @@ func getAuthStatus(c *gin.Context) *serverutil.Response {
 	}
 	body := gin.H{"setup": status.Setup}
 	if status.Setup {
-		body["accessRequestsEnabled"] = settingsutil.GetAccessRequestsEnabled()
+		body["accessRequestsEnabled"] = r.deps.Settings.GetAccessRequestsEnabled()
 	}
 	if status.Authenticated {
 		body["username"] = status.Username
@@ -59,5 +57,3 @@ func getAuthStatus(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(body)
 }
-
-var getAuthStatusRoute = serverutil.ApiRoute("GET", "/auth/status", getAuthStatus)

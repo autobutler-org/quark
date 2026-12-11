@@ -5,8 +5,22 @@
 // is admin-only.
 package v0_previews
 
-import "github.com/autobutler-org/quark/pkg/util/serverutil"
+import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/iosemutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+)
 
-func NewRouter() serverutil.Router {
-	return &router{}
+// Deps holds the dependencies required by the previews router.
+type Deps struct {
+	Database    *db.DatabaseSqlc
+	IOSemaphore *iosemutil.Semaphore
+	Storage     *storageutil.StorageService
+	VFSRegistry vfs.Registry
+}
+
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
 }

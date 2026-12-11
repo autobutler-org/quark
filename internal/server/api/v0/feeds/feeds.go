@@ -6,9 +6,19 @@
 // None of the routes are admin-only. Entries are not read here.
 package v0_feeds
 
-import "github.com/autobutler-org/quark/pkg/util/serverutil"
+import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+)
+
+// Deps holds the dependencies used by the feeds router.
+type Deps struct {
+	Database *db.DatabaseSqlc
+	EventBus *eventbus.Bus
+}
 
 // NewRouter returns the router for /api/v0/feeds.
-func NewRouter() serverutil.Router {
-	return &router{}
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
 }

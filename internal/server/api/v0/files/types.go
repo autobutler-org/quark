@@ -1,53 +1,68 @@
 package v0_files
 
 import (
+	"net/http"
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/zipselectionutil"
+	"github.com/gin-gonic/gin"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
+	// The session endpoints sit at /files/upload-session, not the more obvious
+	// /files/upload/session. POST /files//upload/*rootDir looks like it reserves
+	// a different subtree, but gin runs the group prefix and the route path
+	// through path.Join, which collapses that deliberate double slash — so the
+	// route actually registered is /api/v0/files/upload/*rootDir, and any static
+	// child under /files/upload/ panics at startup with a wildcard conflict.
+	// Verified by TestUploadSessionRoutesRegisterWithoutConflict.
 	return []*serverutil.Route{
-		convertDocumentRoute,
-		convertXlsxRoute,
-		createDownloadTokenRoute,
-		createSelectionDownloadTokenRoute,
-		deleteFilesRoute,
-		downloadArchiveFileRoute,
-		downloadFileRoute,
-		downloadSelectionRoute,
-		exportXlsxRoute,
-		extractFileRoute,
-		listArchiveRoute,
-		listFilesByTypeRoute,
-		listFilesRoute,
-		listRecentFilesRoute,
-		moveFileRoute,
-		setModifiedTimeRoute,
-		newFolderRoute,
-		searchFilesRoute,
-		searchContentRoute,
-		statFileRoute,
-		uploadFilesRoute,
-		uploadFilesNestedRoute,
-		createUploadSessionRoute,
-		uploadSessionChunkRoute,
-		getUploadSessionRoute,
-		deleteUploadSessionRoute,
-		listUploadSessionsRoute,
+		serverutil.ApiRoute("POST", "/files/convert/document", r.convertDocument, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/files/convert/xlsx", r.convertXlsx, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/files/download-token", r.createDownloadToken, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/files/download-selection-token", r.createSelectionDownloadToken, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("DELETE", "/files", r.deleteFiles, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files/download-archive-file", r.downloadArchiveFile, serverutil.WithQueryToken(), serverutil.WithDownloadToken()),
+		serverutil.ApiRoute("GET", "/files/download", r.downloadFile, serverutil.WithQueryToken(), serverutil.WithDownloadToken()),
+		serverutil.ApiRoute("POST", "/files/download-selection", r.downloadSelection, serverutil.WithQueryToken(), serverutil.WithDownloadToken()),
+		serverutil.ApiRoute("GET", "/files/export/xlsx", r.exportXlsx, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/files/extract", r.extractFile, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files/list-archive", r.listArchive, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files/by-type", r.listFilesByType, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files", r.listFiles, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files/recent", r.listRecentFiles, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PUT", "/files", r.moveFile, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PUT", "/files/modified-time", r.setModifiedTime, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/files/folder/*folderDir", r.newFolder, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files/search", r.searchFiles, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files/search/content", r.searchContent, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files/stat", r.statFile, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/files/upload", r.uploadFiles, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/files//upload/*rootDir", func(c *gin.Context) *serverutil.Response {
+			return r.uploadFilesNested(c, c.Param("rootDir"))
+		}, serverutil.WithQueryToken()),
+		serverutil.ApiRoute(http.MethodPost, "/files/upload-session", r.createUploadSession, serverutil.WithQueryToken()),
+		serverutil.ApiRoute(http.MethodPut, "/files/upload-session/:"+sessionIDParam, r.uploadSessionChunk, serverutil.WithQueryToken()),
+		serverutil.ApiRoute(http.MethodGet, "/files/upload-session/:"+sessionIDParam, r.getUploadSession, serverutil.WithQueryToken()),
+		serverutil.ApiRoute(http.MethodDelete, "/files/upload-session/:"+sessionIDParam, r.deleteUploadSession, serverutil.WithQueryToken()),
+		serverutil.ApiRoute(http.MethodGet, "/files/upload-sessions", r.listUploadSessions, serverutil.WithQueryToken()),
 	}
 }
 
 // slidesRouter holds the PowerPoint export and import routes.
-type slidesRouter struct{}
+type slidesRouter struct {
+	deps SlidesDeps
+}
 
 func (r *slidesRouter) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		exportPptxRoute,
-		importPptxRoute,
+		serverutil.ApiRoute("GET", "/files/export/pptx", r.exportPptx, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/files/import/pptx", r.importPptx, serverutil.WithQueryToken()),
 	}
 }
 

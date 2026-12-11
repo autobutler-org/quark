@@ -5,6 +5,7 @@ package v0_tags
 import (
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -25,10 +26,13 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /photos/tags [post]
-func createTag(c *gin.Context) *serverutil.Response {
-	deps, userID, failed := callerContext(c)
-	if failed != nil {
-		return failed
+func (r *router) createTag(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, resp := v0.Principal(c)
+	if resp != nil {
+		return resp
 	}
 	var req tagNameRequest
 	if failed := bindBody(c, &req); failed != nil {
@@ -36,15 +40,13 @@ func createTag(c *gin.Context) *serverutil.Response {
 	}
 	result, err := phototagutil.CreateTag(phototagutil.CreateTagParams{
 		Ctx:      c.Request.Context(),
-		Database: deps.Database(),
-		UserID:   userID,
+		Database: r.deps.Database,
+		UserID:   principal.UserID,
 		Name:     req.Name,
 	})
 	if err != nil {
 		return tagError(err)
 	}
-	publish(deps, userID)
+	r.publish(principal.UserID)
 	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(toTagJSON(result.Tag))
 }
-
-var createTagRoute = serverutil.ApiRoute("POST", "/photos/tags", createTag)

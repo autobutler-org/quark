@@ -5,14 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
 	"github.com/autobutler-org/quark/internal/server/frame"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -32,20 +29,18 @@ func post(e *gin.Engine, target string, body any) *httptest.ResponseRecorder {
 // created with a key the page derived, and the page's key for the same password signs in. A different password's key
 // is refused. This is what the sign-in on the frame depends on, with nothing in between faked.
 func TestServerAcceptsTheKeyThePageDerives(t *testing.T) {
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
+	database := dbtest.NewDB(t)
 	registry := vfs.NewRegistry()
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewMemVFS("files")); err != nil {
 		t.Fatal(err)
 	}
-	deps := deputil.NewDependencies().WithDatabase(dbtest.NewDB(t)).WithVFSRegistry(registry)
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
-	e.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(e.Group("/api/v0"), v0_auth.NewRouter())
+	serverutil.RegisterRouterWithGroup(e.Group("/api/v0"), v0_auth.NewRouter(v0_auth.Deps{
+		Database:    database,
+		Settings:    settingsutil.NewStore(database.Queries),
+		VFSRegistry: registry,
+	}))
 	frame.Register(e)
 
 	// The salt a username gets is the same before and after the account exists.

@@ -14,8 +14,6 @@ import (
 // @Failure 401 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /settings/features [get]
-func listFeatures(_ *gin.Context) *serverutil.Response {
+func (r *router) listFeatures(_ *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(ListFeaturesResponse{Features: []any{}})
 }
-
-var listFeaturesRoute = serverutil.ApiRoute("GET", "/settings/features", listFeatures)

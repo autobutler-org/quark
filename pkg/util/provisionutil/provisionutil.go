@@ -61,14 +61,14 @@ func DeviceID() string {
 // credential stored in settings when there is one, so a Quark re-enabled
 // after Disable rejoins its own household; otherwise the service creates a
 // household, and its credential is stored for next time (#2358).
-func Enroll() (EnrollResult, error) {
-	household, token := settingsutil.GetHousehold()
+func Enroll(settings *settingsutil.Store) (EnrollResult, error) {
+	household, token := settings.GetHousehold()
 	result, err := ProvisionAuthKey(ProvisionAuthKeyParams{Household: household, HouseholdToken: token})
 	if err != nil {
 		return EnrollResult{}, err
 	}
 	if result.Household != household || result.HouseholdToken != token {
-		if err := settingsutil.SetHousehold(result.Household, result.HouseholdToken); err != nil {
+		if err := settings.SetHousehold(result.Household, result.HouseholdToken); err != nil {
 			return EnrollResult{}, fmt.Errorf("store household credential: %w", err)
 		}
 	}

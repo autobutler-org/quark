@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -24,10 +25,10 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /users/me/avatar [put]
-func setAvatar(c *gin.Context) *serverutil.Response {
-	userID, err := callerID(c)
-	if err != nil {
-		return serverutil.Unauthorized(err)
+func (r *router) setAvatar(c *gin.Context) *serverutil.Response {
+	userID, resp := v0.CallerID(c)
+	if resp != nil {
+		return resp
 	}
 	part, err := filePart(c)
 	if err != nil {
@@ -48,8 +49,6 @@ func setAvatar(c *gin.Context) *serverutil.Response {
 	case err != nil:
 		return serverutil.InternalServerError(err)
 	}
-	publishAccountChanged(c)
+	r.publishAccountChanged()
 	return serverutil.Ok().WithData(SetAvatarResponse{AvatarUpdatedAt: result.UpdatedAt.UnixMilli()})
 }
-
-var setAvatarRoute = serverutil.ApiRoute("PUT", "/users/me/avatar", setAvatar)

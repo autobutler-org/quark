@@ -1,3 +1,124 @@
 // Package v0 holds the version-0 HTTP API: one handler package per URL segment under
-// /api/v0, each mounted in internal/server/routes.go.
+// /api/v0, each mounted in internal/server/routes.go, plus shared request helpers for
+// caller identity, path access, photo visibility, and query parsing.
 package v0
+
+import (
+	"errors"
+	"strconv"
+
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
+	"github.com/gin-gonic/gin"
+)
+
+// Shared HTTP error sentinels used across /api/v0 handler packages.
+var (
+	// ErrFileNotFound is answered when a file is absent or unreadable by the caller.
+	ErrFileNotFound = errors.New("file not found")
+	// ErrPhotoNotFound is answered when a photo is absent, unreadable, or behind a locked private collection.
+	ErrPhotoNotFound = errors.New("photo not found")
+	// ErrVideoNotFound is answered when a video is absent or unreadable by the caller.
+	ErrVideoNotFound = errors.New("video not found")
+	// ErrReadOnly is answered when the caller may read a path but lacks permission to modify it.
+	ErrReadOnly = errors.New("you do not have permission to change this")
+	// ErrNotAuthenticated is answered when a route requires a signed-in account and none is present.
+	ErrNotAuthenticated = errors.New("not authenticated")
+	// ErrDatabaseUnavailable is answered when a handler's database dependency is nil.
+	ErrDatabaseUnavailable = errors.New("database unavailable")
+)
+
+// RequireDatabase returns a 500 response when database is nil.
+func RequireDatabase(database *db.DatabaseSqlc) *serverutil.Response {
+	if database == nil {
+		return serverutil.InternalServerError(ErrDatabaseUnavailable)
+	}
+	return nil
+}
+
+// Principal extracts the authenticated caller's Principal from c, returning 401
+// when no user is authenticated.
+func Principal(c *gin.Context) (accessutil.Principal, *serverutil.Response) {
+	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
+	if principal.UserID == 0 {
+		return accessutil.Principal{}, serverutil.Unauthorized(ErrNotAuthenticated)
+	}
+	return principal, nil
+}
+
+// CallerID extracts the authenticated caller's user ID from c (checking "userID"
+// and falling back to the authenticated principal), returning 401 when unset.
+func CallerID(c *gin.Context) (int64, *serverutil.Response) {
+	if id := OptionalCallerID(c); id != 0 {
+		return id, nil
+	}
+	return 0, serverutil.Unauthorized(ErrNotAuthenticated)
+}
+
+// OptionalCallerID returns the caller's user ID from "userID" or "principal",
+// or 0 when the request has no authenticated account.
+func OptionalCallerID(c *gin.Context) int64 {
+	if userID, ok := ctxutil.Get[int64](c, "userID"); ok && userID != 0 {
+		return userID
+	}
+	if principal, ok := ctxutil.Get[accessutil.Principal](c, "principal"); ok && principal.UserID != 0 {
+		return principal.UserID
+	}
+	return 0
+}
+
+// LoadAccess resolves the caller's filesystem access grants for this request.
+func LoadAccess(c *gin.Context, database *db.DatabaseSqlc, storage *storageutil.StorageService) (accessutil.Access, *serverutil.Response) {
+	access, err := accessutil.LoadRequest(c, database, storage)
+	if err != nil {
+		return accessutil.Access{}, serverutil.InternalServerError(err)
+	}
+	return access, nil
+}
+
+// LoadView resolves the caller's archive and private photo visibility for this request.
+func LoadView(c *gin.Context, database *db.DatabaseSqlc, unlocks *visibilityutil.UnlockStore) (visibilityutil.View, *serverutil.Response) {
+	view, err := visibilityutil.LoadRequest(c, database, unlocks)
+	if err != nil {
+		return visibilityutil.View{}, serverutil.InternalServerError(err)
+	}
+	return view, nil
+}
+
+// LoadAccessAndView loads both the caller's path access and photo visibility view.
+func LoadAccessAndView(c *gin.Context, database *db.DatabaseSqlc, storage *storageutil.StorageService, unlocks *visibilityutil.UnlockStore) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
+	access, resp := LoadAccess(c, database, storage)
+	if resp != nil {
+		return accessutil.Access{}, visibilityutil.View{}, resp
+	}
+	view, resp := LoadView(c, database, unlocks)
+	if resp != nil {
+		return accessutil.Access{}, visibilityutil.View{}, resp
+	}
+	return access, view, nil
+}
+
+// CheckAccess verifies that access permits level on (serial, path). An unreadable
+// path returns 404 with notFound; a readable path without sufficient permission
+// returns 403 with ErrReadOnly.
+func CheckAccess(access accessutil.Access, serial, p string, level accessutil.Level, notFound error) *serverutil.Response {
+	check := access.Check(serial, p, level)
+	if !check.Readable {
+		return serverutil.NotFound(notFound)
+	}
+	if !check.Allowed {
+		return serverutil.Forbidden(ErrReadOnly)
+	}
+	return nil
+}
+
+// ParseLimit parses the optional ?limit= query parameter as an int64, returning
+// 0 when absent or non-numeric.
+func ParseLimit(c *gin.Context) int64 {
+	limit, _ := strconv.ParseInt(c.Query("limit"), 10, 64)
+	return limit
+}

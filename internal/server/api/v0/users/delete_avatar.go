@@ -3,6 +3,7 @@ package v0_users
 import (
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -18,10 +19,10 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /users/me/avatar [delete]
-func deleteAvatar(c *gin.Context) *serverutil.Response {
-	userID, err := callerID(c)
-	if err != nil {
-		return serverutil.Unauthorized(err)
+func (r *router) deleteAvatar(c *gin.Context) *serverutil.Response {
+	userID, resp := v0.CallerID(c)
+	if resp != nil {
+		return resp
 	}
 	result, err := avatarutil.Remove(avatarutil.RemoveParams{
 		DataDir: storageutil.GetDataDir(),
@@ -31,9 +32,7 @@ func deleteAvatar(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	if result.Removed {
-		publishAccountChanged(c)
+		r.publishAccountChanged()
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
-
-var deleteAvatarRoute = serverutil.ApiRoute("DELETE", "/users/me/avatar", deleteAvatar)

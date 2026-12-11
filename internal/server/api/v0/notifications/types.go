@@ -2,10 +2,12 @@ package v0_notifications
 
 import "github.com/autobutler-org/quark/pkg/util/serverutil"
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listNotificationsRoute,
+		serverutil.ApiRoute("GET", "/notifications", r.listNotifications),
 	}
 }

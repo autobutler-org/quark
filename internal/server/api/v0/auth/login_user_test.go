@@ -11,7 +11,7 @@ import (
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -21,11 +21,11 @@ import (
 // lives in a temporary settings file.
 func newPublicAuthEngine(t *testing.T, database *db.DatabaseSqlc) *gin.Engine {
 	t.Helper()
-	testkit.ResetSettings(t)
-	deps := deputil.NewDependencies().WithDatabase(database)
 	return testkit.NewTestEngine(
-		testkit.WithDeps(deps),
-		testkit.WithRouter(v0_auth.NewRouter()),
+		testkit.WithRouter(v0_auth.NewRouter(v0_auth.Deps{
+			Database: database,
+			Settings: settingsutil.NewStore(database.Queries),
+		})),
 	)
 }
 

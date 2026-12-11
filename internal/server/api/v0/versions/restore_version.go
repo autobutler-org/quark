@@ -1,6 +1,7 @@
 package v0_versions
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -22,26 +23,22 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /versions/{id}/restore [post]
-func restoreVersion(c *gin.Context) *serverutil.Response {
+func (r *router) restoreVersion(c *gin.Context) *serverutil.Response {
 	p := c.Query("path")
-	deps, fsys, refused := prepare(c, p, accessutil.Write)
+	fsys, refused := r.prepare(c, p, accessutil.Write)
 	if refused != nil {
 		return refused
 	}
-	res, err := deps.FileVersions().Restore(fileversionutil.RestoreParams{
+	res, err := r.deps.FileVersions.Restore(fileversionutil.RestoreParams{
 		Ctx:      c.Request.Context(),
 		FS:       fsys,
-		EventBus: deps.EventBus(),
+		EventBus: r.deps.EventBus,
 		Path:     p,
 		ID:       c.Param("id"),
-		AuthorID: callerID(c),
+		AuthorID: v0.OptionalCallerID(c),
 	})
 	if err != nil {
 		return versionError(err)
 	}
 	return serverutil.Ok().WithData(RestoreJSON{Restored: res.Restored, Backup: res.Backup})
 }
-
-var restoreVersionRoute = serverutil.ApiRoute(
-	"POST", "/versions/:id/restore", restoreVersion,
-)

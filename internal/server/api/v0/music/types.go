@@ -1,36 +1,29 @@
 package v0_music
 
-import (
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-)
+import "github.com/autobutler-org/quark/pkg/util/serverutil"
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listTracksRoute,
-		listAlbumsRoute,
-		listArtistsRoute,
-		listGenresRoute,
-		searchMusicRoute,
-		getStatusRoute,
+		serverutil.ApiRoute("GET", "/music/tracks", r.listTracks),
+		serverutil.ApiRoute("GET", "/music/albums", r.listAlbums),
+		serverutil.ApiRoute("GET", "/music/artists", r.listArtists),
+		serverutil.ApiRoute("GET", "/music/genres", r.listGenres),
+		serverutil.ApiRoute("GET", "/music/search", r.searchMusic),
+		serverutil.ApiRoute("GET", "/music/status", r.getStatus),
 	}
 }
 
 // adminRouter holds the route that queues a library scan.
-type adminRouter struct{}
+type adminRouter struct {
+	deps AdminDeps
+}
 
 func (r *adminRouter) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		rescanLibraryRoute,
+		serverutil.ApiRoute("POST", "/music/rescan", r.rescanLibrary),
 	}
-}
-
-// caller is what every music route needs: the dependencies and what the
-// caller may read.
-type caller struct {
-	deps   deputil.Dependencies
-	access accessutil.Access
 }

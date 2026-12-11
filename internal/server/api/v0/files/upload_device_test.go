@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -33,7 +33,7 @@ type deviceUploadHarness struct {
 // newDeviceUploadDeps builds the dependency graph behind the harness, for a
 // test that has to add to it. It returns the internal and USB files
 // directories.
-func newDeviceUploadDeps(t *testing.T) (deputil.Dependencies, string, string) {
+func newDeviceUploadDeps(t *testing.T) (v0_files.Deps, string, string) {
 	t.Helper()
 	mountPoint := t.TempDir()
 	usbMount := t.TempDir()
@@ -50,16 +50,17 @@ func newDeviceUploadDeps(t *testing.T) (deputil.Dependencies, string, string) {
 			Name: "USB", MountPoint: usbMount, UsbInfo: fakeUsb{serial: testUsbSerial},
 		}},
 	})
-	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(newFilesRegistry(t, svc)).
-		WithEventBus(eventbus.New()).
-		WithUploadSessions(newTestSessionStore(mountPoint))
+	deps := v0_files.Deps{
+		EventBus:       eventbus.New(),
+		Storage:        svc,
+		UploadSessions: newTestSessionStore(mountPoint),
+		VFSRegistry:    newFilesRegistry(t, svc),
+	}
 	return deps, internalDir, usbDir
 }
 
 // newFilesRegistry registers a files namespace for every managed device of
-// svc, the way deputil.DefaultDependencies does.
+// svc, the way the server does in production.
 func newFilesRegistry(t *testing.T, svc *storageutil.StorageService) vfs.Registry {
 	t.Helper()
 	registry := vfs.NewRegistry()
@@ -75,7 +76,7 @@ func newFilesRegistry(t *testing.T, svc *storageutil.StorageService) vfs.Registr
 func newDeviceUploadHarness(t *testing.T) deviceUploadHarness {
 	t.Helper()
 	deps, internalDir, usbDir := newDeviceUploadDeps(t)
-	events, unsubscribe := deps.EventBus().Subscribe(t.Name())
+	events, unsubscribe := deps.EventBus.Subscribe(t.Name())
 	t.Cleanup(unsubscribe)
 	return deviceUploadHarness{engine: newEngineForDeps(deps), internalDir: internalDir, usbDir: usbDir, events: events}
 }

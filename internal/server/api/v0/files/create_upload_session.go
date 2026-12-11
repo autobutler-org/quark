@@ -2,11 +2,9 @@ package v0_files
 
 import (
 	"errors"
-	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 
@@ -29,12 +27,8 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/upload-session [post]
-func createUploadSession(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	store := deps.UploadSessions()
+func (r *router) createUploadSession(c *gin.Context) *serverutil.Response {
+	store := r.deps.UploadSessions
 	if store == nil {
 		return serverutil.InternalServerError(errors.New("upload sessions are not configured"))
 	}
@@ -43,17 +37,17 @@ func createUploadSession(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&request); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	access, resp := loadAccess(c, deps)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
-	if resp := gate(access, request.Serial, request.RootDir, accessutil.Write); resp != nil {
+	if resp := v0.CheckAccess(access, request.Serial, request.RootDir, accessutil.Write, v0.ErrFileNotFound); resp != nil {
 		return resp
 	}
 
 	result, err := store.CreateSession(uploadutil.CreateSessionParams{
 		Ctx:         c.Request.Context(),
-		Destination: uploadDestination(deps),
+		Destination: r.uploadDestination(),
 		RootDir:     request.RootDir,
 		FileName:    request.FileName,
 		TotalSize:   request.TotalSize,
@@ -66,21 +60,10 @@ func createUploadSession(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return uploadSessionError(c, err)
 	}
-	publishUploadSessionChanged(deps, access.Principal().UserID, result.SessionID)
+	r.publishUploadSessionChanged(access.Principal().UserID, result.SessionID)
 	return serverutil.Ok().WithData(createUploadSessionResponse{
 		SessionID: result.SessionID,
 		Offset:    result.Offset,
 		ExpiresAt: result.ExpiresAt.UTC(),
 	})
 }
-
-// The session endpoints sit at /files/upload-session, not the more obvious
-// /files/upload/session. POST /files//upload/*rootDir looks like it reserves a
-// different subtree, but gin runs the group prefix and the route path through
-// path.Join, which collapses that deliberate double slash — so the route
-// actually registered is /api/v0/files/upload/*rootDir, and any static child
-// under /files/upload/ panics at startup with a wildcard conflict. Verified by
-// TestUploadSessionRoutesRegisterWithoutConflict.
-var createUploadSessionRoute = serverutil.ApiRoute(
-	http.MethodPost, "/files/upload-session", createUploadSession,
-)

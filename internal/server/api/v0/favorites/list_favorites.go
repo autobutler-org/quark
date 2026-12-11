@@ -1,12 +1,10 @@
 package v0_favorites
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
-	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -19,21 +17,16 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/favorites [get]
-func listFavorites(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
+func (r *router) listFavorites(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	items, err := deps.Database().Queries.ListFavorites(c.Request.Context(), access.Principal().UserID)
+	items, err := r.deps.Database.Queries.ListFavorites(c.Request.Context(), access.Principal().UserID)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -53,7 +46,5 @@ func listFavorites(c *gin.Context) *serverutil.Response {
 		})
 	}
 
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(result)
+	return serverutil.Ok().WithData(result)
 }
-
-var listFavoritesRoute = serverutil.ApiRoute("GET", "/photos/favorites", listFavorites)

@@ -8,9 +8,8 @@ import (
 	"mime"
 	"strconv"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/internal/db"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/photoexportutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -37,11 +36,7 @@ import (
 // @Failure 503 {object} serverutil.Response "Server busy, retry"
 // @Security BearerAuth
 // @Router /photos/export [get]
-func downloadPhotoExport(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) downloadPhotoExport(c *gin.Context) *serverutil.Response {
 	photo := photoexportutil.Photo{Serial: c.Query("serial"), RelPath: c.Query("relPath")}
 	if photo.RelPath == "" {
 		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
@@ -59,14 +54,14 @@ func downloadPhotoExport(c *gin.Context) *serverutil.Response {
 			*field = v
 		}
 	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	if _, resp := servableView(c, deps, photo.Serial, photo.RelPath); resp != nil {
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
 		return resp
 	}
-	release, busy := acquireDecode(c, deps)
+	if _, resp := r.servableView(c, photo.Serial, photo.RelPath); resp != nil {
+		return resp
+	}
+	release, busy := r.acquireDecode(c)
 	if busy != nil {
 		return busy
 	}
@@ -79,8 +74,12 @@ func downloadPhotoExport(c *gin.Context) *serverutil.Response {
 		"Content-Disposition": mime.FormatMediaType("attachment", map[string]string{"filename": photoexportutil.FileName(photo.RelPath, options)}),
 		"Cache-Control":       "no-store",
 	}}
-	_, err = photoexportutil.RenderPhoto(photoexportutil.RenderPhotoParams{
-		Ctx: c.Request.Context(), Queries: deps.Database().Queries, Registry: deps.VFSRegistry(),
+	var queries db.Querier
+	if r.deps.Database != nil {
+		queries = r.deps.Database.Queries
+	}
+	_, err := photoexportutil.RenderPhoto(photoexportutil.RenderPhotoParams{
+		Ctx: c.Request.Context(), Queries: queries, Registry: r.deps.VFSRegistry,
 		Access: access, Photo: photo, Options: options, Dst: w,
 	})
 	if err != nil && errors.Is(err, photoutil.ErrRenderNotStarted) {
@@ -92,5 +91,3 @@ func downloadPhotoExport(c *gin.Context) *serverutil.Response {
 	}
 	return nil
 }
-
-var downloadPhotoExportRoute = serverutil.ApiRoute("GET", "/photos/export", downloadPhotoExport)

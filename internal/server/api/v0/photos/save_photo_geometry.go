@@ -2,8 +2,6 @@ package v0_photos
 
 import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photogeometryutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -29,11 +27,7 @@ import (
 // @Failure 503 {object} serverutil.Response "Server busy, retry"
 // @Security BearerAuth
 // @Router /photos/edit/geometry [post]
-func savePhotoGeometry(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) savePhotoGeometry(c *gin.Context) *serverutil.Response {
 	var req savePhotoGeometryRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
@@ -41,21 +35,21 @@ func savePhotoGeometry(c *gin.Context) *serverutil.Response {
 	if err := req.Geometry.Validate(); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	access, view, refused := checkEditAccess(c, deps, req.Serial, req.RelPath, req.Mode, req.DestDir)
+	access, view, refused := r.checkEditAccess(c, req.Serial, req.RelPath, req.Mode, req.DestDir)
 	if refused != nil {
 		return refused
 	}
-	fsys, err := photoutil.DeviceFS(deps.VFSRegistry(), req.Serial)
+	fsys, err := photoutil.DeviceFS(r.deps.VFSRegistry, req.Serial)
 	if err != nil {
 		return photoEditError(err)
 	}
-	release, busy := acquireDecode(c, deps)
+	release, busy := r.acquireDecode(c)
 	if busy != nil {
 		return busy
 	}
 	result, err := photogeometryutil.Save(photogeometryutil.SaveParams{
-		Ctx: c.Request.Context(), FS: fsys, Bus: deps.EventBus(), Serial: req.Serial,
-		Store: deps.PhotoEdits(), Path: req.RelPath, AsCopy: req.Mode == editModeCopy,
+		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: req.Serial,
+		Store: r.deps.PhotoEdits, Path: req.RelPath, AsCopy: req.Mode == editModeCopy,
 		DestDir: req.DestDir, Geometry: req.Geometry,
 	})
 	release()
@@ -64,12 +58,8 @@ func savePhotoGeometry(c *gin.Context) *serverutil.Response {
 	}
 	saved := accessutil.Canonical(result.Path)
 	if req.Mode == editModeCopy {
-		recordCopy(c, deps, access, view, req.Serial, req.RelPath, saved)
+		r.recordCopy(c, access, view, req.Serial, req.RelPath, saved)
 	}
 
-	return serverutil.Ok().
-		WithContentType(serverutil.ContentTypeJSON).
-		WithData(savePhotoEditResponse{RelPath: saved})
+	return serverutil.Ok().WithData(savePhotoEditResponse{RelPath: saved})
 }
-
-var savePhotoGeometryRoute = serverutil.ApiRoute("POST", "/photos/edit/geometry", savePhotoGeometry)

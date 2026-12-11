@@ -19,8 +19,8 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /playback [get]
-func getPlayback(c *gin.Context) *serverutil.Response {
-	t, refusal := resolveTarget(c, c.Query("deviceSerial"), c.Query("relPath"))
+func (r *router) getPlayback(c *gin.Context) *serverutil.Response {
+	t, refusal := r.resolveTarget(c, c.Query("deviceSerial"), c.Query("relPath"))
 	if refusal != nil {
 		return refusal
 	}
@@ -32,5 +32,3 @@ func getPlayback(c *gin.Context) *serverutil.Response {
 	})
 	return stateResponse(result.State, err)
 }
-
-var getPlaybackRoute = serverutil.ApiRoute("GET", "/playback", getPlayback)

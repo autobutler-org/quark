@@ -9,7 +9,6 @@ import (
 	v0_auth "github.com/autobutler-org/quark/internal/server/api/v0/auth"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 )
@@ -19,14 +18,16 @@ import (
 // for a taken or invalid name, and refused once an admin turns requests off.
 // GET /auth/status reports the toggle as it changes.
 func TestRequestAccount_Endpoint(t *testing.T) {
-	testkit.ResetSettings(t)
 	database := dbtest.NewDB(t)
+	settings := settingsutil.NewStore(database.Queries)
 	ctx := context.Background()
 	bus, events := testkit.NewEventBus(t)
-	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(bus)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
-		testkit.WithRouter(v0_auth.NewRouter()),
+		testkit.WithRouter(v0_auth.NewRouter(v0_auth.Deps{
+			Database: database,
+			EventBus: bus,
+			Settings: settings,
+		})),
 	)
 	post := func(username, authKey string) int {
 		t.Helper()
@@ -84,7 +85,7 @@ func TestRequestAccount_Endpoint(t *testing.T) {
 		}
 	}
 
-	if err := settingsutil.SetAccessRequestsEnabled(false); err != nil {
+	if err := settings.SetAccessRequestsEnabled(false); err != nil {
 		t.Fatal(err)
 	}
 	if got := post("carol", dbtest.AuthKey("carol-password")); got != http.StatusNotFound {

@@ -3,9 +3,8 @@ package v0_storage
 import (
 	"fmt"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/backup"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -26,10 +25,9 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /storage/devices/snapshot-backup/runs [delete]
-func deleteBackupRun(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *adminRouter) deleteBackupRun(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	var req deleteBackupRunBody
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -37,9 +35,9 @@ func deleteBackupRun(c *gin.Context) *serverutil.Response {
 	}
 	result, err := backup.DeleteRun(backup.DeleteRunParams{
 		Ctx:          c.Request.Context(),
-		Queries:      deps.Database().Queries,
-		Registry:     deps.VFSRegistry(),
-		EventBus:     deps.EventBus(),
+		Queries:      r.deps.Database.Queries,
+		Registry:     r.deps.VFSRegistry,
+		EventBus:     r.deps.EventBus,
 		DeviceSerial: req.DeviceSerial,
 		Run:          req.Run,
 	})
@@ -48,7 +46,3 @@ func deleteBackupRun(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var deleteBackupRunRoute = serverutil.ApiRoute(
-	"DELETE", "/storage/devices/snapshot-backup/runs", deleteBackupRun,
-)

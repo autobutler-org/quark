@@ -4,9 +4,8 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -14,49 +13,27 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// errNoAccess is what a caller hears about a file they may not see. It reads
-// the same as a file that does not exist, because to them it does not.
-var errNoAccess = errors.New("file not found")
-
-// errReadOnly is what a caller hears when they may see a file but not change
-// it.
-var errReadOnly = errors.New("you do not have permission to change this")
-
 // errNoFilesNamespace reports a server with no files namespace to keep
 // versions in.
 var errNoFilesNamespace = errors.New("version history is unavailable")
 
-// prepare resolves what every versions handler needs: the dependencies, the
-// files namespace, and the caller's access to the file at p at level. A
-// non-nil response is the answer to send instead.
-func prepare(c *gin.Context, p string, level accessutil.Level) (deputil.Dependencies, vfs.VFS, *serverutil.Response) {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return nil, nil, serverutil.InternalServerError(nil)
-	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return nil, nil, serverutil.InternalServerError(err)
+// prepare resolves what every versions handler needs: the files namespace and
+// the caller's access to the file at p at level. A non-nil response is the
+// answer to send instead.
+func (r *router) prepare(c *gin.Context, p string, level accessutil.Level) (vfs.VFS, *serverutil.Response) {
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return nil, resp
 	}
 	// Versions live on the internal device only, so there is no serial.
-	check := access.Check("", p, level)
-	if !check.Readable {
-		return nil, nil, serverutil.NotFound(errNoAccess)
+	if resp := v0.CheckAccess(access, "", p, level, v0.ErrFileNotFound); resp != nil {
+		return nil, resp
 	}
-	if !check.Allowed {
-		return nil, nil, serverutil.Forbidden(errReadOnly)
-	}
-	fsys, err := fileutil.FilesVFS(deps.VFSRegistry(), "")
+	fsys, err := fileutil.FilesVFS(r.deps.VFSRegistry, "")
 	if err != nil {
-		return nil, nil, serverutil.InternalServerError(errNoFilesNamespace)
+		return nil, serverutil.InternalServerError(errNoFilesNamespace)
 	}
-	return deps, fsys, nil
-}
-
-// callerID is the signed-in user, recorded as a snapshot's author.
-func callerID(c *gin.Context) int64 {
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
-	return principal.UserID
+	return fsys, nil
 }
 
 // versionError maps what fileversionutil reports onto status codes.

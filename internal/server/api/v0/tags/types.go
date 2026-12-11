@@ -2,16 +2,18 @@ package v0_tags
 
 import "github.com/autobutler-org/quark/pkg/util/serverutil"
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listTagsRoute,
-		createTagRoute,
-		renameTagRoute,
-		deleteTagRoute,
-		applyTagsRoute,
-		listPhotoTagsRoute,
+		serverutil.ApiRoute("GET", "/photos/tags", r.listTags),
+		serverutil.ApiRoute("POST", "/photos/tags", r.createTag),
+		serverutil.ApiRoute("PATCH", "/photos/tags/:id", r.renameTag),
+		serverutil.ApiRoute("DELETE", "/photos/tags/:id", r.deleteTag),
+		serverutil.ApiRoute("POST", "/photos/tags/apply", r.applyTags),
+		serverutil.ApiRoute("GET", "/photos/tags/photo", r.listPhotoTags),
 	}
 }
 

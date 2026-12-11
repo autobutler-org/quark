@@ -172,7 +172,7 @@ func TestChatChannelKeys_AdminRegenerates(t *testing.T) {
 		t.Errorf("carol's grants = %+v, want version 2 from admin", keys.Grants)
 	}
 
-	h.deps.WithChatRateLimiter(ratelimitutil.NewWithRate(0, 1))
+	h.setRateLimiter(ratelimitutil.NewWithRate(0, 1))
 	h.expect(t, http.StatusOK, http.MethodPost, keysPath+"/regenerate", "admin",
 		createKeyBody('a', general, 3, h.users["admin"]), nil)
 	h.expect(t, http.StatusTooManyRequests, http.MethodPost, keysPath+"/regenerate", "admin",

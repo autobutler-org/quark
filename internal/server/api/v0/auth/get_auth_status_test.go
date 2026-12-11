@@ -15,7 +15,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
@@ -27,7 +27,6 @@ import (
 // no word count (#3183).
 func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	testkit.ResetSettings(t)
 	database := dbtest.NewDB(t)
 	ctx := context.Background()
 	founderRow, founder := testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
@@ -52,10 +51,11 @@ func TestGetAuthStatus_ReportsCaller(t *testing.T) {
 	founderID, bobID := float64(founderRow.ID), float64(bobRow.ID)
 	bobAvatar := float64(saved.UpdatedAt.UnixMilli())
 
-	deps := deputil.NewDependencies().WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
-		testkit.WithRouter(v0_auth.NewRouter()),
+		testkit.WithRouter(v0_auth.NewRouter(v0_auth.Deps{
+			Database: database,
+			Settings: settingsutil.NewStore(database.Queries),
+		})),
 	)
 
 	status := func(t *testing.T, prepare func(*http.Request)) map[string]any {

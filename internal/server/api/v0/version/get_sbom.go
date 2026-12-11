@@ -16,7 +16,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /sbom [get]
-func getSbom(c *gin.Context) *serverutil.Response {
+func (r *router) getSbom(c *gin.Context) *serverutil.Response {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return serverutil.InternalServerError(nil)
@@ -50,7 +50,3 @@ func getSbom(c *gin.Context) *serverutil.Response {
 		Dependencies: deps,
 	})
 }
-
-var getSbomRoute = serverutil.ApiRoute(
-	"GET", "/sbom", getSbom,
-)

@@ -3,6 +3,7 @@ package v0_chat
 import (
 	"strconv"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -22,8 +23,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/channels/{id}/keys/grants/{version} [delete]
-func deleteKeyGrant(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) deleteKeyGrant(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
@@ -36,7 +40,7 @@ func deleteKeyGrant(c *gin.Context) *serverutil.Response {
 		return serverutil.NotFound(chatutil.ErrGrantNotFound)
 	}
 	result, err := chatutil.RejectGrant(chatutil.RejectGrantParams{
-		Ctx: c.Request.Context(), Database: deps.Database(), EventBus: deps.EventBus(),
+		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus,
 		Principal: principal, ChannelID: id, Version: version,
 	})
 	if err != nil {
@@ -44,5 +48,3 @@ func deleteKeyGrant(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var deleteKeyGrantRoute = serverutil.ApiRoute("DELETE", "/chat/channels/:id/keys/grants/:version", deleteKeyGrant)

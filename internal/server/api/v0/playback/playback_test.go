@@ -12,7 +12,6 @@ import (
 	v0_playback "github.com/autobutler-org/quark/internal/server/api/v0/playback"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/playbackutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -40,12 +39,6 @@ func newPlaybackHarness(t *testing.T) playbackHarness {
 			t.Fatal(err)
 		}
 	}
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithVFSRegistry(store.Registry).
-		WithMetadataStore(vfs.NewSQLiteMetadataStore(database.Db)).
-		WithDatabase(database)
-
 	h := playbackHarness{
 		principal: &accessutil.Principal{},
 		founder:   accessutil.Principal{UserID: founder.ID, IsAdmin: true},
@@ -53,9 +46,13 @@ func newPlaybackHarness(t *testing.T) playbackHarness {
 	}
 	*h.principal = h.founder
 	h.engine = testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *h.principal }),
-		testkit.WithRouter(v0_playback.NewRouter()),
+		testkit.WithRouter(v0_playback.NewRouter(v0_playback.Deps{
+			Database:      database,
+			MetadataStore: vfs.NewSQLiteMetadataStore(database.Db),
+			Storage:       store.Service,
+			VFSRegistry:   store.Registry,
+		})),
 	)
 	return h
 }

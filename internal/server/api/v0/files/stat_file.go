@@ -3,6 +3,7 @@ package v0_files
 import (
 	"errors"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -30,23 +31,23 @@ type StatFileJSON struct {
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/stat [get]
-func statFile(c *gin.Context) *serverutil.Response {
+func (r *router) statFile(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
 	if !access.Check(c.Query("serial"), filePath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrFileNotFound)
 	}
-	if _, resp := gateServable(c, deps, c.Query("serial"), filePath); resp != nil {
+	if _, resp := r.gateServable(c, c.Query("serial"), filePath); resp != nil {
 		return resp
 	}
 
 	// The namespace of the device the request names: the serial used to be
 	// dropped here, so a device path was stat-ed on the internal drive (#2642).
-	fsys, err := fileutil.FilesVFS(deps.VFSRegistry(), c.Query("serial"))
+	fsys, err := fileutil.FilesVFS(r.deps.VFSRegistry, c.Query("serial"))
 	if err != nil {
 		return fileError(err)
 	}
@@ -63,13 +64,9 @@ func statFile(c *gin.Context) *serverutil.Response {
 	if !fi.IsDir {
 		fileType = storageutil.DetermineFileTypeFromPath(fi.Path)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(StatFileJSON{
+	return serverutil.Ok().WithData(StatFileJSON{
 		IsDir:    fi.IsDir,
 		FileType: string(fileType),
 		Name:     fi.Name,
 	})
 }
-
-var statFileRoute = serverutil.ApiRoute(
-	"GET", "/files/stat", statFile,
-)

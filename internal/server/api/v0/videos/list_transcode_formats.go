@@ -1,9 +1,8 @@
 package v0_videos
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
 	"github.com/gin-gonic/gin"
@@ -23,26 +22,23 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /videos/transcode/formats [get]
-func listTranscodeFormats(c *gin.Context) *serverutil.Response {
+func (r *router) listTranscodeFormats(c *gin.Context) *serverutil.Response {
 	formats := videoutil.Formats()
 	if relPath := c.Query("relPath"); relPath != "" {
-		deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-		if !ok {
-			return serverutil.InternalServerError(nil)
-		}
 		serial := c.Query("serial")
-		access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-		if err != nil {
-			return serverutil.InternalServerError(err)
+		access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+		if resp != nil {
+			return resp
 		}
 		if !access.Check(serial, relPath, accessutil.Read).Readable {
-			return serverutil.NotFound(errNoAccess)
+			return serverutil.NotFound(v0.ErrVideoNotFound)
 		}
-		video, resp := openVideo(c, deps, serial, relPath)
+		video, resp := r.openVideo(c, serial, relPath)
 		if resp != nil {
 			return resp
 		}
 		defer video.Close()
+		var err error
 		if formats, err = videoutil.Targets(video); err != nil {
 			return openError(err, relPath)
 		}
@@ -51,9 +47,5 @@ func listTranscodeFormats(c *gin.Context) *serverutil.Response {
 	for _, f := range formats {
 		resp.Formats = append(resp.Formats, transcodeFormatJSON{Format: string(f), Label: f.Label()})
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(resp)
+	return serverutil.Ok().WithData(resp)
 }
-
-var listTranscodeFormatsRoute = serverutil.ApiRoute(
-	"GET", "/videos/transcode/formats", listTranscodeFormats,
-)

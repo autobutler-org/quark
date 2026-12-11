@@ -5,9 +5,8 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photogeometryutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
@@ -32,11 +31,7 @@ import (
 // @Failure 503 {object} serverutil.Response "Server busy, retry"
 // @Security BearerAuth
 // @Router /photos/edit/geometry/preview [post]
-func previewPhotoGeometry(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) previewPhotoGeometry(c *gin.Context) *serverutil.Response {
 	var req previewPhotoGeometryRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
@@ -44,17 +39,17 @@ func previewPhotoGeometry(c *gin.Context) *serverutil.Response {
 	if err := req.Geometry.Validate(); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	if !access.Check(req.Serial, req.RelPath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
-	}
-	if _, resp := servableView(c, deps, req.Serial, req.RelPath); resp != nil {
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
 		return resp
 	}
-	fsys, err := photoutil.DeviceFS(deps.VFSRegistry(), req.Serial)
+	if !access.Check(req.Serial, req.RelPath, accessutil.Read).Readable {
+		return serverutil.NotFound(v0.ErrPhotoNotFound)
+	}
+	if _, resp := r.servableView(c, req.Serial, req.RelPath); resp != nil {
+		return resp
+	}
+	fsys, err := photoutil.DeviceFS(r.deps.VFSRegistry, req.Serial)
 	if err != nil {
 		return photoEditError(err)
 	}
@@ -67,7 +62,7 @@ func previewPhotoGeometry(c *gin.Context) *serverutil.Response {
 	}
 	defer func() { _ = f.Close() }()
 
-	release, busy := acquireDecode(c, deps)
+	release, busy := r.acquireDecode(c)
 	if busy != nil {
 		return busy
 	}
@@ -86,5 +81,3 @@ func previewPhotoGeometry(c *gin.Context) *serverutil.Response {
 	c.Data(http.StatusOK, "image/jpeg", out.Bytes())
 	return nil
 }
-
-var previewPhotoGeometryRoute = serverutil.ApiRoute("POST", "/photos/edit/geometry/preview", previewPhotoGeometry)

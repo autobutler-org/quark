@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"path"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -29,14 +30,14 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/convert/xlsx [post]
-func convertXlsx(c *gin.Context) *serverutil.Response {
+func (r *router) convertXlsx(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
 	}
 	serial := c.Query("serial")
 
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
@@ -46,13 +47,13 @@ func convertXlsx(c *gin.Context) *serverutil.Response {
 
 	result, err := fileutil.ConvertXlsxToQsheet(fileutil.ConvertXlsxParams{
 		Ctx:       c.Request.Context(),
-		Registry:  deps.VFSRegistry(),
-		EventBus:  deps.EventBus(),
+		Registry:  r.deps.VFSRegistry,
+		EventBus:  r.deps.EventBus,
 		FilePath:  filePath,
 		Serial:    serial,
 		Overwrite: c.Query("overwrite") == "true",
 		// A conversion over a .qsheet snapshots it first (#2992).
-		BeforeOverwrite: beforeSave(c, deps, serial),
+		BeforeOverwrite: r.beforeSave(c, serial),
 	})
 	if err != nil {
 		// A conversion runs for as long as the workbook is large, and the
@@ -65,17 +66,13 @@ func convertXlsx(c *gin.Context) *serverutil.Response {
 		return fileError(err)
 	}
 	if !result.Replaced {
-		accessutil.RecordOwner(c.Request.Context(), deps.Database(), access, serial, result.Path)
+		accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, result.Path)
 	}
 
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(ConvertXlsxJSON{
+	return serverutil.Ok().WithData(ConvertXlsxJSON{
 		Path:  result.Path,
 		Tabs:  result.Tabs,
 		Rows:  result.Rows,
 		Cells: result.Cells,
 	})
 }
-
-var convertXlsxRoute = serverutil.ApiRoute(
-	"POST", "/files/convert/xlsx", convertXlsx,
-)

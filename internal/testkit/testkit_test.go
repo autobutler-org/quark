@@ -11,13 +11,12 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
@@ -29,19 +28,16 @@ type stubRouter struct {
 func (s stubRouter) Routes() []*serverutil.Route { return s.routes }
 
 func TestNewTestEngine_InjectsContextAndRoutes(t *testing.T) {
-	deps := deputil.NewDependencies()
 	principal := accessutil.Principal{UserID: 42, IsAdmin: true}
 
 	router := stubRouter{routes: []*serverutil.Route{
 		serverutil.ApiRoute(http.MethodGet, "/ping", func(c *gin.Context) *serverutil.Response {
-			gotDeps, hasDeps := ctxutil.Get[deputil.Dependencies](c, "deps")
 			gotPrincipal, hasPrincipal := ctxutil.Get[accessutil.Principal](c, "principal")
 			gotUserID, _ := ctxutil.Get[int64](c, "userID")
 			gotUsername, _ := ctxutil.Get[string](c, "username")
 			gotSessionID, _ := ctxutil.Get[string](c, "sessionID")
 			gotSessionToken, _ := ctxutil.Get[string](c, "sessionToken")
 			return serverutil.Ok().WithData(map[string]any{
-				"hasDeps":      hasDeps && gotDeps != nil,
 				"hasPrincipal": hasPrincipal,
 				"principalID":  gotPrincipal.UserID,
 				"isAdmin":      gotPrincipal.IsAdmin,
@@ -54,7 +50,6 @@ func TestNewTestEngine_InjectsContextAndRoutes(t *testing.T) {
 	}}
 
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipal(principal),
 		testkit.WithUser(42, "alice"),
 		testkit.WithSession("sid-1", "tok-1"),
@@ -66,8 +61,8 @@ func TestNewTestEngine_InjectsContextAndRoutes(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
 	}
 	got := testkit.DecodeJSON[map[string]any](t, w)
-	if got["hasDeps"] != true || got["hasPrincipal"] != true {
-		t.Fatalf("missing deps or principal: %v", got)
+	if got["hasPrincipal"] != true {
+		t.Fatalf("missing principal: %v", got)
 	}
 	if got["principalID"] != float64(42) || got["isAdmin"] != true {
 		t.Errorf("unexpected principal: %v", got)
@@ -84,7 +79,6 @@ func TestNewTestEngine_DynamicPrincipalAndAdminRoute(t *testing.T) {
 	database := dbtest.NewDB(t)
 	admin, _ := testkit.CreateAdmin(t, database, "admin", "admin-password", nil)
 	member := testkit.CreateUser(t, database, "bob")
-	deps := deputil.NewDependencies().WithDatabase(database)
 
 	current := accessutil.Principal{UserID: member.ID}
 	adminRouter := stubRouter{routes: []*serverutil.Route{
@@ -94,7 +88,6 @@ func TestNewTestEngine_DynamicPrincipalAndAdminRoute(t *testing.T) {
 	}}
 
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return current }),
 		testkit.WithMiddleware(func(c *gin.Context) {
 			if current.IsAdmin {
@@ -104,7 +97,7 @@ func TestNewTestEngine_DynamicPrincipalAndAdminRoute(t *testing.T) {
 			}
 			c.Next()
 		}),
-		testkit.WithAdminRouter(deps, adminRouter),
+		testkit.WithAdminRouter(database, adminRouter),
 	)
 
 	if w := testkit.DoGet(engine, "/api/v0/admin-only"); w.Code != http.StatusForbidden {
@@ -117,10 +110,8 @@ func TestNewTestEngine_DynamicPrincipalAndAdminRoute(t *testing.T) {
 }
 
 func TestNewAuthEngine_BearerAndCookieAuth(t *testing.T) {
-	testkit.ResetSettings(t)
 	database := dbtest.NewDB(t)
 	_, setup := testkit.CreateAdmin(t, database, "admin", "secret-pass", nil)
-	deps := deputil.NewDependencies().WithDatabase(database)
 
 	router := stubRouter{routes: []*serverutil.Route{
 		serverutil.ApiRoute(http.MethodPost, "/whoami", func(c *gin.Context) *serverutil.Response {
@@ -134,7 +125,7 @@ func TestNewAuthEngine_BearerAndCookieAuth(t *testing.T) {
 		}),
 	}}
 
-	engine := testkit.NewAuthEngine(t, deps, router)
+	engine := testkit.NewAuthEngine(t, middleware.Config{Database: database}, router)
 
 	// Unauthenticated request is rejected by requireAuth.
 	if w := testkit.DoJSON(engine, http.MethodPost, "/api/v0/whoami", map[string]string{"msg": "hi"}); w.Code != http.StatusUnauthorized {
@@ -224,11 +215,11 @@ func TestUserAccessAndBusHelpers(t *testing.T) {
 		t.Fatal("expected event on bus channel")
 	}
 
-	testkit.ResetSettings(t)
-	if err := settingsutil.SetRemoteAccess(true); err != nil {
+	settings := testkit.NewSettingsStore(t)
+	if err := settings.SetRemoteAccess(true); err != nil {
 		t.Fatal(err)
 	}
-	if !settingsutil.GetRemoteAccess() {
+	if !settings.GetRemoteAccess() {
 		t.Fatal("expected isolated settings store to persist SetRemoteAccess(true)")
 	}
 }

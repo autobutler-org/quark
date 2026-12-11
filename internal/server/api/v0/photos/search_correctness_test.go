@@ -24,7 +24,6 @@ import (
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -112,25 +111,30 @@ func newSearchHarness(t *testing.T) searchHarness {
 		t.Fatal(err)
 	}
 	h.userID = user.ID
-	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(registry).
-		WithDatabase(h.database).
-		WithEventBus(bus).
-		WithFileIndex(index)
 	system := accessutil.System
 	h.principal = &system
 
 	gin.SetMode(gin.TestMode)
 	h.engine = gin.New()
 	h.engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
 		c = ctxutil.With(c, "principal", *h.principal)
 		c.Next()
 	})
 	group := h.engine.Group("/api/v0")
-	serverutil.RegisterRouterWithGroup(group, v0_photos.NewRouter())
-	serverutil.RegisterRouterWithGroup(group, v0_files.NewRouter())
+	serverutil.RegisterRouterWithGroup(group, v0_photos.NewRouter(v0_photos.Deps{
+		Database:    h.database,
+		EventBus:    bus,
+		FileIndex:   index,
+		Storage:     svc,
+		VFSRegistry: registry,
+	}))
+	serverutil.RegisterRouterWithGroup(group, v0_files.NewRouter(v0_files.Deps{
+		Database:    h.database,
+		EventBus:    bus,
+		FileIndex:   index,
+		Storage:     svc,
+		VFSRegistry: registry,
+	}))
 	return h
 }
 

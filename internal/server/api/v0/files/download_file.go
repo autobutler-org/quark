@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
@@ -38,19 +39,19 @@ import (
 // @Header 503 {integer} Retry-After "seconds to wait before retrying"
 // @Security BearerAuth
 // @Router /files/download [get]
-func downloadFile(c *gin.Context) *serverutil.Response {
+func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	serial := c.Query("serial")
 	wantsJPEG := c.Query("format") == "jpeg"
 
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
 	if !access.Check(serial, filePath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrFileNotFound)
 	}
-	view, resp := gateServable(c, deps, serial, filePath)
+	view, resp := r.gateServable(c, serial, filePath)
 	if resp != nil {
 		return resp
 	}
@@ -68,7 +69,7 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 
 	// One path for every device: the namespace of the device the request
 	// names (#2642).
-	fsys, err := fileutil.FilesVFS(deps.VFSRegistry(), serial)
+	fsys, err := fileutil.FilesVFS(r.deps.VFSRegistry, serial)
 	if err != nil {
 		return fileError(err)
 	}
@@ -83,14 +84,14 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 		return fileError(err)
 	}
 	viaToken, _ := ctxutil.Get[bool](c, "downloadToken")
-	strip, resp := resolveStrip(c, deps, access, viaToken || opened.Kind == fileutil.DownloadFolder)
+	strip, resp := r.resolveStrip(c, access, viaToken || opened.Kind == fileutil.DownloadFolder)
 	if resp != nil {
 		return resp
 	}
 
 	switch opened.Kind {
 	case fileutil.DownloadFolder:
-		release, ok := acquireZipSlot(c, deps, filePath)
+		release, ok := r.acquireZipSlot(c, filePath)
 		if !ok {
 			return nil
 		}
@@ -128,7 +129,7 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 		if opened.Kind == fileutil.DownloadRawJPEG {
 			class = iosemutil.Raw
 		}
-		if sem := deps.IOSemaphore().For(class); sem != nil {
+		if sem := r.deps.IOSemaphore.For(class); sem != nil {
 			if !sem.AcquireDefault(ctx) {
 				slog.Warn("download: IO semaphore timed out for JPEG conversion",
 					"path", filePath,
@@ -148,12 +149,12 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 		if opened.Kind == fileutil.DownloadRawJPEG {
 			img, err = fileutil.DecodeRaw(ctx, fsys, filePath)
 		} else {
-			r, openErr := fsys.Open(ctx, filePath)
+			rc, openErr := fsys.Open(ctx, filePath)
 			if openErr != nil {
 				return serverutil.NotFound(openErr)
 			}
-			defer r.Close()
-			img, err = fileutil.DecodeImage(r)
+			defer rc.Close()
+			img, err = fileutil.DecodeImage(rc)
 		}
 		if err != nil {
 			return decodeError(err)
@@ -169,7 +170,7 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 		return nil
 	}
 
-	r, err := fileutil.OpenStripped(fileutil.OpenStrippedParams{
+	stripped, err := fileutil.OpenStripped(fileutil.OpenStrippedParams{
 		Ctx:      ctx,
 		FS:       fsys,
 		FilePath: filePath,
@@ -179,21 +180,17 @@ func downloadFile(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return stripError(err)
 	}
-	defer r.Source.Close()
+	defer stripped.Source.Close()
 
 	c.Header("Content-Disposition", contentDisposition(c, opened.FileName, fmt.Sprintf("inline; filename=%s", opened.FileName)))
 	c.Header("Content-Type", opened.ContentType)
-	if r.Attempted {
-		c.Header(fileutil.MetadataRemovedHeader, strconv.FormatBool(r.Removed))
+	if stripped.Attempted {
+		c.Header(fileutil.MetadataRemovedHeader, strconv.FormatBool(stripped.Removed))
 	}
 
 	// A vfs.File seeks, and a stripped copy is the same length and seeks
 	// too, so http.ServeContent honors HTTP range requests (RFC 7233) —
 	// required for video seeking and resumable downloads.
-	http.ServeContent(c.Writer, c.Request, opened.Info.Name, opened.Info.ModTime, r.File)
+	http.ServeContent(c.Writer, c.Request, opened.Info.Name, opened.Info.ModTime, stripped.File)
 	return nil
 }
-
-var downloadFileRoute = serverutil.ApiRoute(
-	"GET", "/files/download", downloadFile,
-)

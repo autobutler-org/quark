@@ -6,13 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/transcodeutil"
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
-	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -31,12 +28,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error — the job could not be queued; the cause is logged"
 // @Security BearerAuth
 // @Router /videos/transcode [post]
-func transcodeVideo(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) transcodeVideo(c *gin.Context) *serverutil.Response {
 	var req transcodeVideoRequest
 	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
@@ -44,21 +36,17 @@ func transcodeVideo(c *gin.Context) *serverutil.Response {
 
 	// Access comes before validation, so a caller who can't read the video
 	// can't tell a missing file from a bad request.
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
 	if resp := checkEdit(access, view, req.Serial, req.RelPath); resp != nil {
 		return resp
 	}
 
 	result, err := transcodeutil.Enqueue(c.Request.Context(), transcodeutil.EnqueueParams{
-		Queue:    deps.JobQueue(),
-		Registry: deps.VFSRegistry(),
+		Queue:    r.deps.JobQueue,
+		Registry: r.deps.VFSRegistry,
 		Params: transcodeutil.Params{
 			RelPath: req.RelPath,
 			Serial:  req.Serial,
@@ -81,10 +69,5 @@ func transcodeVideo(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(fmt.Errorf("couldn't queue the conversion: %w", err))
 	}
 
-	return serverutil.Accepted().WithContentType(serverutil.ContentTypeJSON).
-		WithData(transcodeVideoResponse{JobID: result.Job.ID})
+	return serverutil.Accepted().WithData(transcodeVideoResponse{JobID: result.Job.ID})
 }
-
-var transcodeVideoRoute = serverutil.ApiRoute(
-	"POST", "/videos/transcode", transcodeVideo,
-)

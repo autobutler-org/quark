@@ -4,9 +4,8 @@ import (
 	"context"
 	"log/slog"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
@@ -27,24 +26,20 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /trash/delete [post]
-func deleteTrash(c *gin.Context) *serverutil.Response {
+func (r *router) deleteTrash(c *gin.Context) *serverutil.Response {
 	req, err := bindTrashItems(c.ShouldBindJSON)
 	if err != nil {
 		return serverutil.BadRequest(err)
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	// Deleting for good is for the user who trashed an item, anyone who can
 	// write where it came from, and admins (#1905). Every item is checked
 	// before any is deleted.
-	device := trashDevice(c, deps, req.Serial)
+	device := r.trashDevice(c, req.Serial)
 	for _, item := range req.Items {
 		recorded, err := trashutil.ReadEntry(trashutil.ReadEntryParams{
 			Device:    device,
@@ -58,21 +53,21 @@ func deleteTrash(c *gin.Context) *serverutil.Response {
 			return serverutil.NotFound(storageutil.ErrTrashItemNotFound)
 		}
 		if !access.CanDeleteTrash(req.Serial, entry.OriginalPath, entry.TrashedBy) {
-			return serverutil.Forbidden(errTrashReadOnly)
+			return serverutil.Forbidden(v0.ErrReadOnly)
 		}
 	}
 
 	result, err := trashutil.Delete(trashutil.DeleteParams{
 		Device:   device,
 		Items:    req.Items,
-		EventBus: deps.EventBus(),
+		EventBus: r.deps.EventBus,
 	})
 	// Rows go with what was deleted for good, so something created at that
 	// path later starts with none (#1905).
 	if _, rowErr := accessutil.DeleteRows(accessutil.DeleteRowsParams{
 		Ctx:          context.WithoutCancel(c.Request.Context()),
-		Database:     deps.Database(),
-		EventBus:     deps.EventBus(),
+		Database:     r.deps.Database,
+		EventBus:     r.deps.EventBus,
 		DeviceSerial: req.Serial,
 		Paths:        result.Removed,
 	}); rowErr != nil {
@@ -81,9 +76,7 @@ func deleteTrash(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return trashError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(deletedResponse{
+	return serverutil.Ok().WithData(deletedResponse{
 		Deleted: result.Deleted,
 	})
 }
-
-var deleteTrashRoute = serverutil.ApiRoute("POST", "/trash/delete", deleteTrash)

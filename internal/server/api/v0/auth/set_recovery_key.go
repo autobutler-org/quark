@@ -2,9 +2,9 @@ package v0_auth
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
@@ -30,15 +30,14 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /auth/recovery-key [put]
-func setRecoveryKey(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok || (*deps).Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *router) setRecoveryKey(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
-	userID, ok := ctxutil.Get[int64](c, "userID")
+	userID, failed := v0.CallerID(c)
 	username, hasName := ctxutil.Get[string](c, "username")
-	if !ok || userID == 0 || !hasName || username == "" {
-		return serverutil.Unauthorized(fmt.Errorf("not authenticated"))
+	if failed != nil || !hasName || username == "" {
+		return serverutil.Unauthorized(v0.ErrNotAuthenticated)
 	}
 
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, chatutil.MaxKeysRequestBytes)
@@ -49,7 +48,7 @@ func setRecoveryKey(c *gin.Context) *serverutil.Response {
 	// Checked before anything is written: a stolen session must not be able to
 	// swap the recovery credential for one the thief holds.
 	_, err := authutil.VerifyPassword(c.Request.Context(), authutil.VerifyPasswordParams{
-		Queries:  (*deps).Database().Queries,
+		Queries:  r.deps.Database.Queries,
 		Username: username,
 		Password: req.Password,
 	})
@@ -59,12 +58,12 @@ func setRecoveryKey(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	afterSet, announce, err := storeRewrappedKeys(c.Request.Context(), *deps, req.ChatKeys, req.VaultKey)
+	afterSet, announce, err := r.storeRewrappedKeys(c.Request.Context(), req.ChatKeys, req.VaultKey)
 	if err != nil {
 		return serverutil.BadRequest(err)
 	}
 
-	_, err = authutil.SetRecoveryKey(c.Request.Context(), (*deps).Database(), authutil.SetRecoveryKeyParams{
+	_, err = authutil.SetRecoveryKey(c.Request.Context(), r.deps.Database, authutil.SetRecoveryKeyParams{
 		UserID:              userID,
 		RecoveryKey:         req.RecoveryKey,
 		RecoveryPhraseWords: req.RecoveryPhraseWords,
@@ -76,7 +75,7 @@ func setRecoveryKey(c *gin.Context) *serverutil.Response {
 	case errors.Is(err, authutil.ErrNoAuthSalt):
 		return serverutil.Conflict(err)
 	case errors.Is(err, authutil.ErrUserNotFound):
-		return serverutil.Unauthorized(fmt.Errorf("not authenticated"))
+		return serverutil.Unauthorized(v0.ErrNotAuthenticated)
 	case err != nil:
 		return serverutil.InternalServerError(err)
 	}
@@ -84,5 +83,3 @@ func setRecoveryKey(c *gin.Context) *serverutil.Response {
 	announce()
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
-
-var setRecoveryKeyRoute = serverutil.ApiRoute("PUT", "/auth/recovery-key", setRecoveryKey)

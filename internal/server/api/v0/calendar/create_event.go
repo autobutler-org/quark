@@ -3,9 +3,8 @@ package v0_calendar
 import (
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/calendarutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -22,7 +21,10 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /calendar/events [post]
-func createEvent(c *gin.Context) *serverutil.Response {
+func (r *router) createEvent(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
 	var req eventRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(bindError(err))
@@ -32,23 +34,15 @@ func createEvent(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+	caller := v0.OptionalCallerID(c)
 	result, err := calendarutil.CreateEvent(c.Request.Context(), calendarutil.CreateEventParams{
-		Queries:   deps.Database().Queries,
+		Queries:   r.deps.Database.Queries,
 		Input:     input,
-		CreatedBy: callerID(c),
+		CreatedBy: caller,
 	})
 	if err != nil {
 		return eventError(err)
 	}
-	publishChanged(deps, result.Event.ID)
-	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithContentType(serverutil.ContentTypeJSON).WithData(toEventJSON(result.Event, callerID(c)))
+	r.publishChanged(result.Event.ID)
+	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(toEventJSON(result.Event, caller))
 }
-
-var createEventRoute = serverutil.ApiRoute(
-	"POST", "/calendar/events", createEvent,
-)

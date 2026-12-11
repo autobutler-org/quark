@@ -3,6 +3,7 @@ package v0_files
 import (
 	"errors"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -26,24 +27,24 @@ const pptxContentType = "application/vnd.openxmlformats-officedocument.presentat
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files/export/pptx [get]
-func exportPptx(c *gin.Context) *serverutil.Response {
+func (r *slidesRouter) exportPptx(c *gin.Context) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
 	}
 	serial := c.Query("serial")
 
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
 	if !access.Check(serial, filePath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrFileNotFound)
 	}
 	return writeExport(c, filePath, pptxContentType, fileutil.PptxExportName(filePath), "export: pptx export stopped partway", func() error {
 		_, err := fileutil.ExportQslideToPptx(fileutil.ExportPptxParams{
 			Ctx:      c.Request.Context(),
-			Registry: deps.VFSRegistry(),
+			Registry: r.deps.VFSRegistry,
 			FilePath: filePath,
 			Serial:   serial,
 			CanRead: func(imagePath string) bool {
@@ -54,7 +55,3 @@ func exportPptx(c *gin.Context) *serverutil.Response {
 		return err
 	})
 }
-
-var exportPptxRoute = serverutil.ApiRoute(
-	"GET", "/files/export/pptx", exportPptx,
-)

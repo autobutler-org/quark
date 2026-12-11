@@ -23,7 +23,7 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /photos/map-tiles/{z}/{x}/{y} [get]
-func getMapTile(c *gin.Context) *serverutil.Response {
+func (r *router) getMapTile(c *gin.Context) *serverutil.Response {
 	tile, err := photoutil.OpenMapTile(photoutil.OpenMapTileParams{
 		Z: c.Param("z"), X: c.Param("x"), Y: c.Param("y"),
 	})
@@ -43,5 +43,3 @@ func getMapTile(c *gin.Context) *serverutil.Response {
 	c.DataFromReader(http.StatusOK, tile.Size, "image/png", tile.Reader, nil)
 	return nil
 }
-
-var getMapTileRoute = serverutil.ApiRoute("GET", "/photos/map-tiles/:z/:x/:y", getMapTile)

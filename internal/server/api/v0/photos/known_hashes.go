@@ -4,9 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -24,27 +22,22 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/known-hashes [post]
-func knownHashes(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) knownHashes(c *gin.Context) *serverutil.Response {
 	var req knownHashesRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
 	}
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	result, err := photoutil.KnownHashes(photoutil.KnownHashesParams{
 		Ctx:     c.Request.Context(),
-		Queries: deps.Database().Queries,
+		Queries: r.deps.Database.Queries,
 		Hashes:  req.Hashes,
 		Access:  access,
-		Exists:  photoutil.ExistsIn(c.Request.Context(), deps.VFSRegistry()),
+		Exists:  photoutil.ExistsIn(c.Request.Context(), r.deps.VFSRegistry),
 	})
 	if errors.Is(err, photoutil.ErrInvalidHashes) {
 		return serverutil.BadRequest(err)
@@ -53,9 +46,5 @@ func knownHashes(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
-	return serverutil.Ok().
-		WithContentType("application/json").
-		WithData(knownHashesResponse{Known: result.Known})
+	return serverutil.Ok().WithData(knownHashesResponse{Known: result.Known})
 }
-
-var knownHashesRoute = serverutil.ApiRoute("POST", "/photos/known-hashes", knownHashes)

@@ -14,9 +14,10 @@ import (
 
 // ResolvePhotoMapParams names the account whose photo map is wanted.
 type ResolvePhotoMapParams struct {
-	Ctx     context.Context
-	Queries db.Querier
-	UserID  int64
+	Ctx      context.Context
+	Queries  db.Querier
+	UserID   int64
+	Settings *settingsutil.Store
 }
 
 // ResolvePhotoMapResult is the photo map an account gets: its own choices
@@ -43,8 +44,12 @@ func ResolvePhotoMap(params ResolvePhotoMapParams) (ResolvePhotoMapResult, error
 		return ResolvePhotoMapResult{}, err
 	}
 	s := loaded.Settings
+	settings := params.Settings
+	if settings == nil {
+		settings = settingsutil.NewStore(params.Queries)
+	}
 	result := ResolvePhotoMapResult{
-		Defaults: settingsutil.GetPhotoMapDefaults(),
+		Defaults: settings.GetPhotoMapDefaults(),
 		Tiles:    PhotoMapTilesQuark,
 	}
 	result.Enabled = result.Defaults.Enabled

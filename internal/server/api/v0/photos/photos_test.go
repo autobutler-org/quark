@@ -11,18 +11,17 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
 func newPhotosEngine(t *testing.T, reg vfs.Registry) *gin.Engine {
 	t.Helper()
-	deps := deputil.NewDependencies().WithVFSRegistry(reg)
 	return testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_photos.NewRouter()),
+		testkit.WithRouter(v0_photos.NewRouter(v0_photos.Deps{
+			VFSRegistry: reg,
+		})),
 	)
 }
 
@@ -161,11 +160,12 @@ func TestDevicePhoto_ReadAndCopiedOnItsDevice(t *testing.T) {
 	_ = internal.Write(ctx, "a.jpg", strings.NewReader("internal"), vfs.WriteOptions{})
 	_ = usb.Write(ctx, "a.jpg", strings.NewReader("usb photo"), vfs.WriteOptions{})
 	_ = usb.Write(ctx, "a.mov", strings.NewReader("live"), vfs.WriteOptions{})
-	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(dbtest.NewDB(t))
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_photos.NewRouter()),
+		testkit.WithRouter(v0_photos.NewRouter(v0_photos.Deps{
+			Database:    dbtest.NewDB(t),
+			VFSRegistry: reg,
+		})),
 	)
 
 	body, _ := json.Marshal(map[string]string{"relPath": "a.jpg", "serial": serial})

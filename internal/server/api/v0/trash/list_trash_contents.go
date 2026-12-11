@@ -1,9 +1,7 @@
 package v0_trash
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
@@ -24,19 +22,15 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /trash/contents [get]
-func listTrashContents(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+func (r *router) listTrashContents(c *gin.Context) *serverutil.Response {
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	serial := c.Query("serial")
 	trashName := c.Query("trashName")
 
-	device := trashDevice(c, deps, serial)
+	device := r.trashDevice(c, serial)
 	recorded, err := trashutil.ReadEntry(trashutil.ReadEntryParams{Device: device, TrashName: trashName})
 	if err != nil {
 		return trashError(err)
@@ -52,11 +46,9 @@ func listTrashContents(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return trashError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(listTrashContentsResponse{
+	return serverutil.Ok().WithData(listTrashContentsResponse{
 		Items:        result.Contents.Items,
 		OriginalPath: result.Contents.OriginalPath,
 		ExpiresAt:    result.Contents.ExpiresAt,
 	})
 }
-
-var listTrashContentsRoute = serverutil.ApiRoute("GET", "/trash/contents", listTrashContents)

@@ -18,12 +18,8 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /ssh/status [get]
-func getSSHStatus(c *gin.Context) *serverutil.Response {
-	system, errResp := sshSystem(c)
-	if errResp != nil {
-		return errResp
-	}
-	result, err := sshutil.GetStatus(c.Request.Context(), sshutil.GetStatusParams{System: system})
+func (r *router) getSSHStatus(c *gin.Context) *serverutil.Response {
+	result, err := sshutil.GetStatus(c.Request.Context(), sshutil.GetStatusParams{System: r.deps.SSHSystem})
 	if err != nil {
 		return sshErrorResponse(err)
 	}
@@ -38,5 +34,3 @@ func getSSHStatus(c *gin.Context) *serverutil.Response {
 		Keys:      keys,
 	})
 }
-
-var getSSHStatusRoute = serverutil.ApiRoute("GET", "/ssh/status", getSSHStatus)

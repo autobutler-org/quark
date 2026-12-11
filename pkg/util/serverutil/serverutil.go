@@ -13,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/gin-gonic/gin"
@@ -127,29 +128,65 @@ func (r *Response) WithError(err error) *Response {
 	return r
 }
 
+// RoutePolicy declares authentication and rate-limit rules directly on a Route,
+// so middleware reads policies from the registered route table instead of
+// maintaining out-of-band path lists.
+type RoutePolicy struct {
+	AuthExempt    bool
+	AuthRateLimit bool
+	QueryToken    bool
+	DownloadToken bool
+}
+
+// RouteOption configures a Route's RoutePolicy.
+type RouteOption func(*RoutePolicy)
+
+// WithAuthExempt marks a route as reachable without a session.
+func WithAuthExempt() RouteOption {
+	return func(p *RoutePolicy) { p.AuthExempt = true }
+}
+
+// WithAuthRateLimit applies the per-IP auth rate limiter to this route.
+func WithAuthRateLimit() RouteOption {
+	return func(p *RoutePolicy) { p.AuthRateLimit = true }
+}
+
+// WithQueryToken allows authentication via the ?token= query parameter.
+func WithQueryToken() RouteOption {
+	return func(p *RoutePolicy) { p.QueryToken = true }
+}
+
+// WithDownloadToken allows authentication via the ?downloadToken= query parameter.
+func WithDownloadToken() RouteOption {
+	return func(p *RoutePolicy) { p.DownloadToken = true }
+}
+
 type Route struct {
 	Path    string
 	Method  string
 	Handler gin.HandlerFunc
+	Policy  RoutePolicy
 }
 
 type Router interface {
 	Routes() []*Route
 }
 
-func NewRoute(method, path string, handler gin.HandlerFunc) *Route {
+func NewRoute(method, path string, handler gin.HandlerFunc, opts ...RouteOption) *Route {
 	return &Route{
 		Method:  method,
 		Path:    path,
 		Handler: handler,
+		Policy:  applyRouteOptions(opts),
 	}
 }
 
-func ApiRoute(method, path string, handler func(c *gin.Context) *Response) *Route {
+func ApiRoute(method, path string, handler func(c *gin.Context) *Response, opts ...RouteOption) *Route {
 	return &Route{
 		Method:  method,
 		Path:    path,
 		Handler: WrapApiRoute(handler),
+		Policy:  applyRouteOptions(opts),
 	}
 }
 
@@ -157,6 +194,59 @@ func RegisterRouterWithGroup(group *gin.RouterGroup, router Router) {
 	for _, route := range router.Routes() {
 		group.Handle(route.Method, route.Path, route.Handler)
 	}
+}
+
+// RoutePolicies stores the RoutePolicy for each registered (method, fullPath)
+// route so middleware can enforce route-attached auth and rate-limit rules.
+type RoutePolicies struct {
+	mu      sync.RWMutex
+	entries map[routeKey]RoutePolicy
+}
+
+// NewRoutePolicies creates an empty RoutePolicies registry.
+func NewRoutePolicies() *RoutePolicies {
+	return &RoutePolicies{entries: make(map[routeKey]RoutePolicy)}
+}
+
+// RegisterRoute mounts route onto group and records its RoutePolicy under the
+// resulting Gin full path.
+func (p *RoutePolicies) RegisterRoute(group *gin.RouterGroup, route *Route) {
+	group.Handle(route.Method, route.Path, route.Handler)
+	if p != nil {
+		p.Record(route.Method, joinRoutePath(group.BasePath(), route.Path), route.Policy)
+	}
+}
+
+// RegisterRouter mounts every route of router onto group and records its
+// RoutePolicy.
+func (p *RoutePolicies) RegisterRouter(group *gin.RouterGroup, router Router) {
+	for _, route := range router.Routes() {
+		p.RegisterRoute(group, route)
+	}
+}
+
+// Record stores policy for a (method, fullPath) pair directly.
+func (p *RoutePolicies) Record(method, fullPath string, policy RoutePolicy) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.entries == nil {
+		p.entries = make(map[routeKey]RoutePolicy)
+	}
+	p.entries[routeKey{method: strings.ToUpper(method), path: fullPath}] = policy
+}
+
+// Lookup returns the RoutePolicy registered for (method, fullPath), or the
+// zero policy when none was recorded.
+func (p *RoutePolicies) Lookup(method, fullPath string) RoutePolicy {
+	if p == nil || fullPath == "" {
+		return RoutePolicy{}
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.entries[routeKey{method: strings.ToUpper(method), path: fullPath}]
 }
 
 // AccessLogger is the request logger every route runs behind: gin's access

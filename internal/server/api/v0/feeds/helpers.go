@@ -5,9 +5,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/feedutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -21,20 +18,6 @@ var errBadRequest = errors.New("the request is not valid")
 var errBodyTooLarge = errors.New("request body is too large")
 
 const maxBodyBytes = 16 << 10
-
-// callerContext is what every feeds handler reads first: the dependencies,
-// and the signed-in account the request acts on.
-func callerContext(c *gin.Context) (deputil.Dependencies, int64, *serverutil.Response) {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return deps, 0, serverutil.InternalServerError(errors.New("database unavailable"))
-	}
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
-	if principal.UserID == 0 {
-		return deps, 0, serverutil.Unauthorized(errors.New("not authenticated"))
-	}
-	return deps, principal.UserID, nil
-}
 
 // feedID reads the :id path parameter. One that isn't a positive integer
 // names no subscription.
@@ -82,6 +65,6 @@ func feedError(err error) *serverutil.Response {
 	}
 }
 
-func publish(deps deputil.Dependencies, userID, feedID int64) {
-	feedutil.PublishChanged(feedutil.PublishChangedParams{EventBus: deps.EventBus(), UserID: userID, FeedID: feedID})
+func (r *router) publish(userID, feedID int64) {
+	feedutil.PublishChanged(feedutil.PublishChangedParams{EventBus: r.deps.EventBus, UserID: userID, FeedID: feedID})
 }

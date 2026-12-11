@@ -4,9 +4,19 @@
 // account's vault as not found, like anyone else.
 package v0_vault
 
-import "github.com/autobutler-org/quark/pkg/util/serverutil"
+import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+)
+
+// Deps holds the dependencies required by the vault router.
+type Deps struct {
+	Database *db.DatabaseSqlc
+	EventBus *eventbus.Bus
+}
 
 // NewRouter returns every vault route. Mount it in the signed-in group.
-func NewRouter() serverutil.Router {
-	return &router{}
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
 }

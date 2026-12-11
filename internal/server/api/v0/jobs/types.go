@@ -5,14 +5,16 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/videoutil"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		listJobsRoute,
-		getJobRoute,
-		cancelJobRoute,
-		retryJobRoute,
+		serverutil.ApiRoute("GET", "/jobs", r.listJobs),
+		serverutil.ApiRoute("GET", "/jobs/:id", r.getJob),
+		serverutil.ApiRoute("DELETE", "/jobs/:id", r.cancelJob),
+		serverutil.ApiRoute("POST", "/jobs/:id/retry", r.retryJob),
 	}
 }
 

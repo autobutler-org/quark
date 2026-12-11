@@ -162,7 +162,7 @@ func TestPathTracker_LogsNetworkCheckOnChange(t *testing.T) {
 // TestPathReport_Stopped reports a stopped node as not connected with no
 // peers, so the endpoint answers before remote access is on.
 func TestPathReport_Stopped(t *testing.T) {
-	got, err := PathReport(PathReportParams{RefreshNetwork: true})
+	got, err := NewManager(nil).PathReport(PathReportParams{RefreshNetwork: true})
 	if err != nil || got.Connected || got.Peers == nil || len(got.Peers) != 0 || got.Network != nil {
 		t.Errorf("PathReport(refresh) = %+v, %v; want not connected, an empty peer list, no error", got, err)
 	}

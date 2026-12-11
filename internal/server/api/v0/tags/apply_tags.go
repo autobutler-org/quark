@@ -3,6 +3,7 @@
 package v0_tags
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -24,16 +25,19 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /photos/tags/apply [post]
-func applyTags(c *gin.Context) *serverutil.Response {
-	deps, userID, failed := callerContext(c)
-	if failed != nil {
-		return failed
+func (r *router) applyTags(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, resp := v0.Principal(c)
+	if resp != nil {
+		return resp
 	}
 	var req applyTagsRequest
 	if failed := bindBody(c, &req); failed != nil {
 		return failed
 	}
-	access, view, failed := callerAccess(c, deps)
+	access, view, failed := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if failed != nil {
 		return failed
 	}
@@ -43,8 +47,8 @@ func applyTags(c *gin.Context) *serverutil.Response {
 	}
 	result, err := phototagutil.ApplyTags(phototagutil.ApplyTagsParams{
 		Ctx:        c.Request.Context(),
-		Database:   deps.Database(),
-		UserID:     userID,
+		Database:   r.deps.Database,
+		UserID:     principal.UserID,
 		Access:     access,
 		Visibility: view,
 		Photos:     photos,
@@ -54,12 +58,10 @@ func applyTags(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return tagError(err)
 	}
-	publish(deps, userID)
+	r.publish(principal.UserID)
 	response := applyTagsResponse{Tagged: result.Updated, Skipped: result.Skipped, Tags: make([]tagJSON, 0, len(result.Added))}
 	for _, tag := range result.Added {
 		response.Tags = append(response.Tags, toTagJSON(tag))
 	}
 	return serverutil.Ok().WithData(response)
 }
-
-var applyTagsRoute = serverutil.ApiRoute("POST", "/photos/tags/apply", applyTags)

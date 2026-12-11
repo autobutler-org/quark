@@ -2,10 +2,8 @@ package v0_files
 
 import (
 	"errors"
-	"net/http"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 
@@ -22,19 +20,15 @@ import (
 // @Failure 404 {object} serverutil.Response "Not Found"
 // @Security BearerAuth
 // @Router /files/upload-session/{sessionId} [get]
-func getUploadSession(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	store := deps.UploadSessions()
+func (r *router) getUploadSession(c *gin.Context) *serverutil.Response {
+	store := r.deps.UploadSessions
 	if store == nil {
 		return serverutil.InternalServerError(errors.New("upload sessions are not configured"))
 	}
 
 	result, err := store.DescribeSession(uploadutil.DescribeSessionParams{
 		SessionID: c.Param(sessionIDParam),
-		UserID:    callerID(c),
+		UserID:    v0.OptionalCallerID(c),
 	})
 	if err != nil {
 		return uploadSessionError(c, err)
@@ -48,7 +42,3 @@ func getUploadSession(c *gin.Context) *serverutil.Response {
 		ExpiresAt: result.ExpiresAt.UTC(),
 	})
 }
-
-var getUploadSessionRoute = serverutil.ApiRoute(
-	http.MethodGet, "/files/upload-session/:"+sessionIDParam, getUploadSession,
-)

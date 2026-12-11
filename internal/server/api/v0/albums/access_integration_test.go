@@ -13,11 +13,9 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_albums "github.com/autobutler-org/quark/internal/server/api/v0/albums"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
@@ -75,18 +73,14 @@ func TestAlbums_Access(t *testing.T) {
 		}
 	}
 
-	deps := deputil.NewDependencies().
-		WithStorageService(storageutil.NewStorageService(systemDevice{})).
-		WithDatabase(database)
 	principal := accessutil.Principal{UserID: user.ID, IsAdmin: true}
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_albums.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
+		testkit.WithRouter(v0_albums.NewRouter(v0_albums.Deps{
+			Database: database,
+			Storage:  storageutil.NewStorageService(systemDevice{}),
+		})),
+	)
 
 	do := func(method, path, body string, out any) int {
 		t.Helper()

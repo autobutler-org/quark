@@ -3,9 +3,8 @@ package v0_calendar
 import (
 	"errors"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/calendarutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -24,7 +23,10 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /calendar/events/{id}/move [post]
-func moveEvent(c *gin.Context) *serverutil.Response {
+func (r *router) moveEvent(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
 	id, ok := eventID(c)
 	if !ok {
 		return serverutil.BadRequest(errBadID)
@@ -46,13 +48,8 @@ func moveEvent(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
 	result, err := calendarutil.MoveEvent(c.Request.Context(), calendarutil.MoveEventParams{
-		Database:        deps.Database(),
+		Database:        r.deps.Database,
 		ID:              id,
 		Scope:           req.Scope,
 		OccurrenceStart: occurrence,
@@ -62,15 +59,12 @@ func moveEvent(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return eventError(err)
 	}
-	publishChanged(deps, id)
-	body := MoveJSON{Series: toEventJSON(result.Series, callerID(c))}
+	r.publishChanged(id)
+	caller := v0.OptionalCallerID(c)
+	body := MoveJSON{Series: toEventJSON(result.Series, caller)}
 	if result.Created != nil {
-		created := toEventJSON(*result.Created, callerID(c))
+		created := toEventJSON(*result.Created, caller)
 		body.Created = &created
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(body)
+	return serverutil.Ok().WithData(body)
 }
-
-var moveEventRoute = serverutil.ApiRoute(
-	"POST", "/calendar/events/:id/move", moveEvent,
-)

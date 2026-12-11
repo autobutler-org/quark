@@ -1,23 +1,19 @@
 package v0_playback
 
 import (
-	"errors"
-
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
-// errNoAccess is what a caller hears about a video they may not see. It reads
-// the same as a video that does not exist, because to them it does not.
-var errNoAccess = errors.New("video not found")
-
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		getPlaybackRoute,
-		savePlaybackRoute,
-		setWatchedRoute,
+		serverutil.ApiRoute("GET", "/playback", r.getPlayback),
+		serverutil.ApiRoute("PUT", "/playback", r.savePlayback),
+		serverutil.ApiRoute("PUT", "/playback/watched", r.setWatched),
 	}
 }
 

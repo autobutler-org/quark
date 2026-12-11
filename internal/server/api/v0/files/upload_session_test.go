@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/gin-gonic/gin"
 )
@@ -55,7 +55,7 @@ type sessionResponse struct {
 func newUploadSessionEngine(t *testing.T) (*gin.Engine, string, *uploadutil.SessionStore) {
 	t.Helper()
 	deps, filesDir := newStorageVFSDeps(t)
-	return newEngineForDeps(deps), filesDir, deps.UploadSessions()
+	return newEngineForDeps(deps), filesDir, deps.UploadSessions
 }
 
 // randomContent is a seeded pseudo-random stream. Deterministic so a failure
@@ -710,13 +710,14 @@ func TestResumableUploadToADevice(t *testing.T) {
 	}
 }
 
-// deputil.NewDependencies gives every dependency graph a store, so no test
-// engine has to be edited to get one — and nothing in the constructor touches
-// disk or starts a goroutine.
-func TestNewDependenciesCarriesAnUploadSessionStore(t *testing.T) {
+// v0_files.NewRouter gives every router a default upload session store when
+// Deps.UploadSessions is nil, so tests do not have to wire one explicitly.
+func TestNewRouterCarriesDefaultUploadSessionStore(t *testing.T) {
 	t.Parallel()
 
-	if deputil.NewDependencies().UploadSessions() == nil {
-		t.Fatal("NewDependencies left the upload session store nil")
+	engine := newEngineForDeps(v0_files.Deps{})
+	w := doRequest(engine, http.MethodGet, "/api/v0/files/upload-sessions", nil, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /files/upload-sessions with default deps returned %d: %s", w.Code, w.Body.String())
 	}
 }

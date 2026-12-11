@@ -14,7 +14,6 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -35,8 +34,7 @@ func putAs(t *testing.T, database *db.DatabaseSqlc, caller db.User, path string,
 func putAsSession(t *testing.T, database *db.DatabaseSqlc, caller db.User, session, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	opts := []testkit.EngineOption{
-		testkit.WithDeps(deputil.NewDependencies().WithDatabase(database)),
-		testkit.WithRouter(v0_auth.NewRouter()),
+		testkit.WithRouter(v0_auth.NewRouter(v0_auth.Deps{Database: database})),
 	}
 	if caller.ID != 0 {
 		opts = append(opts, testkit.WithUser(caller.ID, caller.Username))

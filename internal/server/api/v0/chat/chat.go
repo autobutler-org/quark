@@ -17,9 +17,24 @@
 // are for members alone. A channel the caller may not see is a 404.
 package v0_chat
 
-import "github.com/autobutler-org/quark/pkg/util/serverutil"
+import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+)
+
+// Deps holds the dependencies for the /api/v0/chat router.
+type Deps struct {
+	ChatRateLimiter *ratelimitutil.Limiter
+	Database        *db.DatabaseSqlc
+	EventBus        *eventbus.Bus
+}
 
 // NewRouter returns the chat routes.
-func NewRouter() serverutil.Router {
-	return &router{}
+func NewRouter(deps Deps) serverutil.Router {
+	if deps.ChatRateLimiter == nil {
+		deps.ChatRateLimiter = ratelimitutil.NewWithRate(10, 100)
+	}
+	return &router{deps: deps}
 }

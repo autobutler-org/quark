@@ -4,9 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/backup"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -28,10 +27,9 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /storage/devices/snapshot-backup [post]
-func startSnapshotBackup(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *adminRouter) startSnapshotBackup(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	var req struct {
@@ -44,14 +42,12 @@ func startSnapshotBackup(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
 	}
 
-	// The account the job is recorded under. Absent means 0, a system job.
-	userID, _ := ctxutil.Get[int64](c, "userID")
 	// A target that does not hold the role keeps the role error. A Replace soon
 	// target that does is refused until acknowledgeHealth is set.
-	if role, err := deps.Database().Queries.GetDeviceRole(c.Request.Context(), req.TargetDeviceSerial); err == nil && role == "snapshot-backup" {
+	if role, err := r.deps.Database.Queries.GetDeviceRole(c.Request.Context(), req.TargetDeviceSerial); err == nil && role == "snapshot-backup" {
 		if err := deviceutil.RefuseReplaceSoonTarget(deviceutil.BackupHealthParams{
 			Ctx:               c.Request.Context(),
-			Storage:           deps.StorageService(),
+			Storage:           r.deps.Storage,
 			Serial:            req.TargetDeviceSerial,
 			AcknowledgeHealth: req.AcknowledgeHealth,
 		}); err != nil {
@@ -60,13 +56,13 @@ func startSnapshotBackup(c *gin.Context) *serverutil.Response {
 	}
 	result, err := backup.StartSnapshotBackup(backup.StartSnapshotBackupParams{
 		Ctx:                c.Request.Context(),
-		Queries:            deps.Database().Queries,
-		Registry:           deps.VFSRegistry(),
-		Queue:              deps.JobQueue(),
-		UserID:             userID,
+		Queries:            r.deps.Database.Queries,
+		Registry:           r.deps.VFSRegistry,
+		Queue:              r.deps.JobQueue,
+		UserID:             v0.OptionalCallerID(c),
 		TargetDeviceSerial: req.TargetDeviceSerial,
 		SourceSerials:      req.SourceSerials,
-		Storage:            deps.StorageService(),
+		Storage:            r.deps.Storage,
 	})
 	var inProgress *backup.BackupInProgressError
 	switch {
@@ -84,7 +80,3 @@ func startSnapshotBackup(c *gin.Context) *serverutil.Response {
 		"jobId": result.JobID,
 	})
 }
-
-var startSnapshotBackupRoute = serverutil.ApiRoute(
-	"POST", "/storage/devices/snapshot-backup", startSnapshotBackup,
-)

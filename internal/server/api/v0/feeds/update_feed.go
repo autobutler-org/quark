@@ -1,6 +1,7 @@
 package v0_feeds
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/feedutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -22,8 +23,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /feeds/{id} [patch]
-func updateFeed(c *gin.Context) *serverutil.Response {
-	deps, userID, failed := callerContext(c)
+func (r *router) updateFeed(c *gin.Context) *serverutil.Response {
+	if failed := v0.RequireDatabase(r.deps.Database); failed != nil {
+		return failed
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
@@ -37,8 +41,8 @@ func updateFeed(c *gin.Context) *serverutil.Response {
 	}
 	result, err := feedutil.Update(feedutil.UpdateParams{
 		Ctx:     c.Request.Context(),
-		Queries: deps.Database().Queries,
-		UserID:  userID,
+		Queries: r.deps.Database.Queries,
+		UserID:  principal.UserID,
 		ID:      id,
 		Name:    body.Name,
 		Folder:  body.Folder,
@@ -46,8 +50,6 @@ func updateFeed(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return feedError(err)
 	}
-	publish(deps, userID, result.Feed.ID)
+	r.publish(principal.UserID, result.Feed.ID)
 	return serverutil.Ok().WithData(result.Feed)
 }
-
-var updateFeedRoute = serverutil.ApiRoute("PATCH", "/feeds/:id", updateFeed)

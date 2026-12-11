@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
@@ -42,10 +42,11 @@ func stripEngine(t *testing.T, viaToken bool) (*gin.Engine, string) {
 	if err := os.MkdirAll(filepath.Join(mountPoint, "quark", "data", "files"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	deps := deputil.NewDependencies().
-		WithStorageService(storageutil.NewStorageService(&fakeDetector{mountPoint: mountPoint})).
-		WithEventBus(eventbus.New()).
-		WithVFSRegistry(reg)
+	deps := v0_files.Deps{
+		EventBus:    eventbus.New(),
+		Storage:     storageutil.NewStorageService(&fakeDetector{mountPoint: mountPoint}),
+		VFSRegistry: reg,
+	}
 
 	for _, name := range []string{"gps.jpg", "gps.png"} {
 		b, err := os.ReadFile(filepath.Join("testdata", name))

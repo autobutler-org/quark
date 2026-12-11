@@ -2,19 +2,16 @@ package v0_events_test
 
 import (
 	"context"
-	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_events "github.com/autobutler-org/quark/internal/server/api/v0/events"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/gin-gonic/gin"
@@ -45,17 +42,17 @@ func TestStreamEvents_ClosesWhenTheAdminRoleChanges(t *testing.T) {
 	principals["boss"] = accessutil.Principal{UserID: principals["boss"].UserID, IsAdmin: true}
 
 	bus := eventbus.New()
-	deps := deputil.NewDependencies().WithEventBus(bus).WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", principals[c.Query("as")])
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_events.NewRouter())
-	srv := httptest.NewServer(engine)
-	t.Cleanup(srv.Close)
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
+			return principals[c.Query("as")]
+		}),
+		testkit.WithRouter(v0_events.NewRouter(v0_events.Deps{
+			AccessCache: accessutil.NewCache(accessutil.CacheParams{}),
+			Database:    database,
+			EventBus:    bus,
+		})),
+	)
+	srv := testkit.NewServer(t, engine)
 
 	conns := map[string]*websocket.Conn{}
 	for _, name := range []string{"boss", "bob", "carol"} {

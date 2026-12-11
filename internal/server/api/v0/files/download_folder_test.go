@@ -110,13 +110,12 @@ func TestDownloadFolder_MarksAnInterruptedZip(t *testing.T) {
 
 	var interrupted bool
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
 		testkit.WithMiddleware(func(c *gin.Context) {
 			c.Next()
 			interrupted, _ = ctxutil.Get[bool](c, "downloadInterrupted")
 		}),
-		testkit.WithRouter(v0_files.NewRouter()),
+		testkit.WithRouter(v0_files.NewRouter(deps)),
 	)
 	request := func() *http.Request {
 		return httptest.NewRequest(http.MethodGet, "/api/v0/files/download?filePath=big", nil)

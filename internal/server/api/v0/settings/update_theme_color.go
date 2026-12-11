@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
@@ -28,23 +26,21 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /settings/theme-color [put]
-func updateThemeColor(c *gin.Context) *serverutil.Response {
+func (r *adminRouter) updateThemeColor(c *gin.Context) *serverutil.Response {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, usersettingsutil.MaxRequestBytes)
 	var body themeColorSetting
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
 	}
-	err := settingsutil.SetThemeColor(*body.ThemeColor)
+	err := r.deps.Settings.SetThemeColor(*body.ThemeColor)
 	if errors.Is(err, settingsutil.ErrInvalidThemeColor) {
 		return serverutil.BadRequest(err)
 	}
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	if deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps"); ok && deps.EventBus() != nil {
-		deps.EventBus().Publish(eventbus.Event{Kind: eventbus.EventPublicSettingsChanged})
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventPublicSettingsChanged})
 	}
 	return serverutil.Ok().WithData(PublicSettingsResponse{ThemeColor: *body.ThemeColor})
 }
-
-var updateThemeColorRoute = serverutil.ApiRoute("PUT", "/settings/theme-color", updateThemeColor)

@@ -3,10 +3,10 @@ package v0_auth
 import (
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -23,10 +23,9 @@ import (
 // @Failure 403 {object} accountRefusal "status is pending or disabled"
 // @Failure 426 {object} serverutil.Response "the body carried newPassword, or a phrase without both new keys: the app is too old"
 // @Router /auth/recover [post]
-func recoverAccount(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok || (*deps).Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *router) recoverAccount(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, chatutil.MaxKeysRequestBytes)
@@ -37,19 +36,19 @@ func recoverAccount(c *gin.Context) *serverutil.Response {
 	if err := authutil.RefuseRawSecrets(req.NewPassword); err != nil {
 		return serverutil.UpgradeRequired(err)
 	}
-	afterReset, announce, err := storeRewrappedKeys(c.Request.Context(), *deps, req.ChatKeys, req.VaultKey)
+	afterReset, announce, err := r.storeRewrappedKeys(c.Request.Context(), req.ChatKeys, req.VaultKey)
 	if err != nil {
 		return serverutil.BadRequest(err)
 	}
 
-	result, err := authutil.Recover(c.Request.Context(), (*deps).Database(), authutil.RecoverParams{
+	result, err := authutil.Recover(c.Request.Context(), r.deps.Database, authutil.RecoverParams{
 		Username:               req.Username,
 		RecoveryPhrase:         req.RecoveryPhrase,
 		RecoveryKey:            req.RecoveryKey,
 		NewAuthKey:             req.NewAuthKey,
 		NewRecoveryKey:         req.NewRecoveryKey,
 		NewRecoveryPhraseWords: req.RecoveryPhraseWords,
-		SaltSecret:             settingsutil.AuthSaltSecret,
+		SaltSecret:             r.deps.Settings.AuthSaltSecret,
 		AfterReset:             afterReset,
 	})
 	if refusal := accountRefusalResponse(err); refusal != nil {
@@ -63,5 +62,3 @@ func recoverAccount(c *gin.Context) *serverutil.Response {
 	setSessionCookie(c, result.SessionToken)
 	return serverutil.Ok().WithData(gin.H{"token": result.SessionToken})
 }
-
-var recoverAccountRoute = serverutil.ApiRoute("POST", "/auth/recover", recoverAccount)

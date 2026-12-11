@@ -19,7 +19,6 @@ import (
 	v0_photos "github.com/autobutler-org/quark/internal/server/api/v0/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -119,19 +118,17 @@ func newScaleHarness(t *testing.T, n int) scaleHarness {
 	if err := registry.Register(vfs.Namespace{ID: "files"}, vfs.NewStorageServiceVFS(svc, "files")); err != nil {
 		t.Fatal(err)
 	}
-	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(registry).
-		WithDatabase(dbtest.NewDB(t))
-
 	gin.SetMode(gin.TestMode)
 	h.engine = gin.New()
 	h.engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
 		c = ctxutil.With(c, "principal", accessutil.System)
 		c.Next()
 	})
-	serverutil.RegisterRouterWithGroup(h.engine.Group("/api/v0"), v0_photos.NewRouter())
+	serverutil.RegisterRouterWithGroup(h.engine.Group("/api/v0"), v0_photos.NewRouter(v0_photos.Deps{
+		Database:    dbtest.NewDB(t),
+		Storage:     svc,
+		VFSRegistry: registry,
+	}))
 	return h
 }
 

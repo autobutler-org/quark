@@ -1,9 +1,8 @@
 package v0_calendar
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/calendarutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -20,27 +19,21 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /calendar/events/{id} [get]
-func getEvent(c *gin.Context) *serverutil.Response {
+func (r *router) getEvent(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
 	id, ok := eventID(c)
 	if !ok {
 		return serverutil.BadRequest(errBadID)
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
 	result, err := calendarutil.GetEvent(c.Request.Context(), calendarutil.GetEventParams{
-		Queries: deps.Database().Queries,
+		Queries: r.deps.Database.Queries,
 		ID:      id,
 	})
 	if err != nil {
 		return eventError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(toEventJSON(result.Event, callerID(c)))
+	return serverutil.Ok().WithData(toEventJSON(result.Event, v0.OptionalCallerID(c)))
 }
-
-var getEventRoute = serverutil.ApiRoute(
-	"GET", "/calendar/events/:id", getEvent,
-)

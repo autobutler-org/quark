@@ -24,17 +24,15 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /settings/photo-map [put]
-func updatePhotoMapDefaults(c *gin.Context) *serverutil.Response {
+func (r *adminRouter) updatePhotoMapDefaults(c *gin.Context) *serverutil.Response {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, usersettingsutil.MaxRequestBytes)
 	var body photoMapDefaultsSetting
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
 	}
 	defaults := settingsutil.PhotoMapDefaults{Enabled: *body.Enabled, OpenStreetMapAllowed: *body.OpenStreetMapAllowed}
-	if err := settingsutil.SetPhotoMapDefaults(defaults); err != nil {
+	if err := r.deps.Settings.SetPhotoMapDefaults(defaults); err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(defaults)
 }
-
-var updatePhotoMapDefaultsRoute = serverutil.ApiRoute("PUT", "/settings/photo-map", updatePhotoMapDefaults)

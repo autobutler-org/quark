@@ -5,6 +5,7 @@ package v0_devices
 import (
 	"time"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
@@ -21,12 +22,17 @@ type ConnectedDeviceJSON struct {
 	Current bool `json:"current"`
 }
 
-func NewRouter() serverutil.Router {
-	return &router{}
+// Deps holds the dependencies required by the /api/v0/devices routers.
+type Deps struct {
+	Database *db.DatabaseSqlc
+}
+
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
 }
 
 // NewAdminRouter returns the route that deletes connected-device records.
 // Mount it behind middleware.RequireAdmin.
-func NewAdminRouter() serverutil.Router {
-	return &adminRouter{}
+func NewAdminRouter(deps Deps) serverutil.Router {
+	return &adminRouter{deps: deps}
 }

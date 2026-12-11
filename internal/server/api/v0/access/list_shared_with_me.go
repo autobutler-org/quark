@@ -1,11 +1,9 @@
 package v0_access
 
 import (
-	"errors"
-
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/gin-gonic/gin"
@@ -21,24 +19,19 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /access/mine [get]
-func listSharedWithMe(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
+func (r *router) listSharedWithMe(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
-	}
-	access, err := accessutil.LoadRequest(c, database, deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	username, _ := ctxutil.Get[string](c, "username")
 
 	result, err := accessutil.ListSharedWithMe(accessutil.ListSharedWithMeParams{
 		Ctx:      c.Request.Context(),
-		Database: database,
+		Database: r.deps.Database,
 		Access:   access,
 		Username: username,
 	})
@@ -47,5 +40,3 @@ func listSharedWithMe(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var listSharedWithMeRoute = serverutil.ApiRoute("GET", "/access/mine", listSharedWithMe)

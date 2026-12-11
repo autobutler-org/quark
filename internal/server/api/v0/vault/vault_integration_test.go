@@ -16,7 +16,6 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
 	"github.com/gin-gonic/gin"
@@ -38,9 +37,7 @@ func newHarness(t *testing.T) harness {
 		users[name] = testkit.CreateUserWithAuthKey(t, database, name, name+"-password").ID
 	}
 	bus, events := testkit.NewEventBus(t)
-	deps := deputil.NewDependencies().WithEventBus(bus).WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
 			as := c.Query("as")
 			return accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"}
@@ -49,7 +46,10 @@ func newHarness(t *testing.T) harness {
 			c = ctxutil.With(c, "username", c.Query("as"))
 			c.Next()
 		}),
-		testkit.WithRouter(v0_vault.NewRouter()),
+		testkit.WithRouter(v0_vault.NewRouter(v0_vault.Deps{
+			Database: database,
+			EventBus: bus,
+		})),
 	)
 	return harness{srv: testkit.NewServer(t, engine), users: users, events: events}
 }

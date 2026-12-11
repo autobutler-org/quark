@@ -5,8 +5,8 @@ import (
 	"log"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/remoteutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -29,18 +29,14 @@ var errPairDevice = errors.New("the Quark could not get a key for this device, t
 // @Failure 503 {object} serverutil.Response "Remote access is still connecting"
 // @Security BearerAuth
 // @Router /settings/remote-access/devices [post]
-func pairDevice(c *gin.Context) *serverutil.Response {
+func (r *router) pairDevice(c *gin.Context) *serverutil.Response {
 	username, ok := ctxutil.Get[string](c, "username")
 	if !ok || username == "" {
-		return serverutil.Unauthorized(errors.New("authentication required"))
+		return serverutil.Unauthorized(v0.ErrNotAuthenticated)
 	}
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(errors.New("dependencies unavailable"))
-	}
-	result, err := remoteutil.PairDevice(remoteutil.PairDeviceParams{
+	result, err := r.deps.Remote.PairDevice(remoteutil.PairDeviceParams{
 		Account: username,
-		Limiter: deps.PairDeviceRateLimiter(),
+		Limiter: r.deps.PairDeviceRateLimiter,
 	})
 	switch {
 	case errors.Is(err, remoteutil.ErrCustomTailnet),
@@ -57,5 +53,3 @@ func pairDevice(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(PairDeviceResponse(result))
 }
-
-var pairDeviceRoute = serverutil.ApiRoute("POST", "/settings/remote-access/devices", pairDevice)

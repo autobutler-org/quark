@@ -5,9 +5,8 @@ import (
 	"log/slog"
 	"path"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
@@ -29,23 +28,19 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /trash/restore [post]
-func restoreTrash(c *gin.Context) *serverutil.Response {
+func (r *router) restoreTrash(c *gin.Context) *serverutil.Response {
 	req, err := bindTrashItems(c.ShouldBindJSON)
 	if err != nil {
 		return serverutil.BadRequest(err)
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	// Every item is checked before any is restored, the way the restore
 	// checks the batch itself (#1905).
-	device := trashDevice(c, deps, req.Serial)
+	device := r.trashDevice(c, req.Serial)
 	for _, item := range req.Items {
 		recorded, err := trashutil.ReadEntry(trashutil.ReadEntryParams{
 			Device:    device,
@@ -60,22 +55,22 @@ func restoreTrash(c *gin.Context) *serverutil.Response {
 		}
 		destination := path.Dir(path.Join(entry.OriginalPath, item.Path))
 		if !access.Check(req.Serial, destination, accessutil.Write).Allowed {
-			return serverutil.Forbidden(errTrashReadOnly)
+			return serverutil.Forbidden(v0.ErrReadOnly)
 		}
 	}
 
 	result, err := trashutil.Restore(trashutil.RestoreParams{
 		Device:   device,
 		Items:    req.Items,
-		EventBus: deps.EventBus(),
+		EventBus: r.deps.EventBus,
 	})
 	// Access rows come back out with each item, including the ones a failed
 	// batch restored before it stopped (#1905).
 	for _, item := range result.Restored {
 		if _, rowErr := accessutil.MoveRows(accessutil.MoveRowsParams{
 			Ctx:       context.WithoutCancel(c.Request.Context()),
-			Database:  deps.Database(),
-			EventBus:  deps.EventBus(),
+			Database:  r.deps.Database,
+			EventBus:  r.deps.EventBus,
 			OldSerial: req.Serial,
 			OldPath:   item.Source,
 			NewSerial: req.Serial,
@@ -91,9 +86,7 @@ func restoreTrash(c *gin.Context) *serverutil.Response {
 	for i, item := range result.Restored {
 		paths[i] = item.Path
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(restoreTrashResponse{
+	return serverutil.Ok().WithData(restoreTrashResponse{
 		RestoredPaths: paths,
 	})
 }
-
-var restoreTrashRoute = serverutil.ApiRoute("POST", "/trash/restore", restoreTrash)

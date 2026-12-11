@@ -21,7 +21,6 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
@@ -66,23 +65,30 @@ func newHarness(t *testing.T) harness {
 	store := testkit.NewTempStorage(t)
 	bus, events := testkit.NewEventBus(t)
 	database := dbtest.NewDB(t)
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithVFSRegistry(store.Registry).
-		WithEventBus(bus).
-		WithDatabase(database)
 
 	system := accessutil.System
 	principal := &system
 	privateUnlocked := new(bool)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
 		testkit.WithMiddleware(func(c *gin.Context) {
 			c = ctxutil.With(c, "privateUnlocked", *privateUnlocked)
 			c.Next()
 		}),
-		testkit.WithRouter(v0_trash.NewRouter(), v0_files.NewRouter()),
+		testkit.WithRouter(
+			v0_trash.NewRouter(v0_trash.Deps{
+				Database:    database,
+				EventBus:    bus,
+				Storage:     store.Service,
+				VFSRegistry: store.Registry,
+			}),
+			v0_files.NewRouter(v0_files.Deps{
+				Database:    database,
+				EventBus:    bus,
+				Storage:     store.Service,
+				VFSRegistry: store.Registry,
+			}),
+		),
 	)
 	return harness{
 		engine: engine, filesDir: store.FilesPath, files: store.Files,

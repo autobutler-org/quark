@@ -1,8 +1,6 @@
 package v0_jobs
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -19,18 +17,10 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /jobs/{id} [get]
-func getJob(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	access, job, resp := loadJob(c, deps)
+func (r *router) getJob(c *gin.Context) *serverutil.Response {
+	access, job, resp := r.loadJob(c)
 	if resp != nil {
 		return resp
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(access.RedactJob(job))
+	return serverutil.Ok().WithData(access.RedactJob(job))
 }
-
-var getJobRoute = serverutil.ApiRoute(
-	"GET", "/jobs/:id", getJob,
-)

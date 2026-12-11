@@ -1,6 +1,7 @@
 package v0_versions
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -23,12 +24,12 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /versions [post]
-func createVersion(c *gin.Context) *serverutil.Response {
+func (r *router) createVersion(c *gin.Context) *serverutil.Response {
 	var req createVersionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	deps, fsys, refused := prepare(c, req.Path, accessutil.Write)
+	fsys, refused := r.prepare(c, req.Path, accessutil.Write)
 	if refused != nil {
 		return refused
 	}
@@ -36,20 +37,16 @@ func createVersion(c *gin.Context) *serverutil.Response {
 	if kind == "" {
 		kind = fileversionutil.KindNamed
 	}
-	res, err := deps.FileVersions().Snapshot(fileversionutil.SnapshotParams{
+	res, err := r.deps.FileVersions.Snapshot(fileversionutil.SnapshotParams{
 		Ctx:      c.Request.Context(),
 		FS:       fsys,
 		Path:     req.Path,
 		Kind:     kind,
 		Label:    req.Label,
-		AuthorID: callerID(c),
+		AuthorID: v0.OptionalCallerID(c),
 	})
 	if err != nil {
 		return versionError(err)
 	}
 	return serverutil.Ok().WithData(SnapshotJSON{Version: res.Version, Created: res.Created})
 }
-
-var createVersionRoute = serverutil.ApiRoute(
-	"POST", "/versions", createVersion,
-)

@@ -25,19 +25,19 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /previews/part [get]
-func getPart(c *gin.Context) *serverutil.Response {
+func (r *router) getPart(c *gin.Context) *serverutil.Response {
 	part := c.Query("part")
 	if part == "" {
 		return serverutil.BadRequest(errors.New("part query parameter is required"))
 	}
-	deps, filePath, serial, refusal := readableDocument(c)
+	filePath, serial, refusal := r.readableDocument(c)
 	if refusal != nil {
 		return refusal
 	}
 
 	opened, err := fileutil.OpenDocumentPart(fileutil.OpenDocumentPartParams{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		FilePath: filePath,
 		Serial:   serial,
 		Part:     part,
@@ -55,7 +55,3 @@ func getPart(c *gin.Context) *serverutil.Response {
 	c.DataFromReader(http.StatusOK, -1, opened.ContentType, opened.Reader, nil)
 	return nil
 }
-
-var getPartRoute = serverutil.ApiRoute(
-	"GET", "/previews/part", getPart,
-)

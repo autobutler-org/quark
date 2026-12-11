@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/server/middleware"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
 )
@@ -26,8 +26,14 @@ func newLoginEngine(t *testing.T) *gin.Engine {
 	if err != nil {
 		t.Fatalf("newEngine: %v", err)
 	}
-	middleware.Use(engine, deputil.NewDependencies())
-	engine.POST(loginPath, func(c *gin.Context) { c.Status(http.StatusOK) })
+	policies := serverutil.NewRoutePolicies()
+	middleware.Use(engine, NewDeps().MiddlewareConfig(policies))
+	policies.RegisterRoute(engine.Group("/api/v0"), serverutil.NewRoute(
+		http.MethodPost, "/auth/login",
+		func(c *gin.Context) { c.Status(http.StatusOK) },
+		serverutil.WithAuthExempt(),
+		serverutil.WithAuthRateLimit(),
+	))
 	return engine
 }
 

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 )
 
@@ -37,7 +36,6 @@ func TestPhotoMap_AdminDefaultAndAccountChoice(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT defaults = %d: %s", w.Code, w.Body.String())
 	}
-	settingsutil.ResetForTesting(h.path)
 	if got := h.photoMapOf(t, "member"); got.Enabled || got.Defaults.Enabled {
 		t.Errorf("after the admin turned it off, an account that never chose = %+v; want off", got)
 	}
@@ -80,7 +78,7 @@ func TestPhotoMap_Refusals(t *testing.T) {
 			t.Errorf("%s: %d, want %d: %s", tc.name, w.Code, tc.want, w.Body.String())
 		}
 	}
-	if got := settingsutil.GetPhotoMapDefaults(); !got.Enabled || !got.OpenStreetMapAllowed {
+	if got := h.settings.GetPhotoMapDefaults(); !got.Enabled || !got.OpenStreetMapAllowed {
 		t.Errorf("a refused request changed the defaults: %+v", got)
 	}
 }

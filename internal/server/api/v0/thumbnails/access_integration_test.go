@@ -14,10 +14,9 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_thumbnails "github.com/autobutler-org/quark/internal/server/api/v0/thumbnails"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -65,20 +64,22 @@ func newThumbnailHarness(t *testing.T) thumbnailHarness {
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
 		t.Fatal(err)
 	}
-	deps := deputil.NewDependencies().WithStorageService(svc).WithDatabase(database).WithVFSRegistry(registry)
 	system := accessutil.System
 	principal := &system
 	privateUnlocked := new(bool)
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *principal)
-		c = ctxutil.With(c, "privateUnlocked", *privateUnlocked)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_thumbnails.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
+		testkit.WithMiddleware(func(c *gin.Context) {
+			c = ctxutil.With(c, "privateUnlocked", *privateUnlocked)
+			c.Next()
+		}),
+		testkit.WithRouter(v0_thumbnails.NewRouter(v0_thumbnails.Deps{
+			Database:    database,
+			Storage:     svc,
+			VFSRegistry: registry,
+		})),
+	)
 	return thumbnailHarness{
 		engine: engine, filesDir: filesDir, database: database,
 		userID: user.ID, principal: principal, privateUnlocked: privateUnlocked,

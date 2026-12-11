@@ -7,19 +7,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
 
 type adminRouterMount struct {
-	deps    deputil.Dependencies
-	routers []serverutil.Router
+	database *db.DatabaseSqlc
+	routers  []serverutil.Router
 }
 
 type engineConfig struct {
-	deps         deputil.Dependencies
 	principalFn  func(*gin.Context) accessutil.Principal
 	userID       int64
 	username     string
@@ -31,8 +30,7 @@ type engineConfig struct {
 }
 
 func (c engineConfig) hasContextInjection() bool {
-	return c.deps != nil ||
-		c.principalFn != nil ||
+	return c.principalFn != nil ||
 		c.userID != 0 ||
 		c.username != "" ||
 		c.sessionID != "" ||

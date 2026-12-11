@@ -4,8 +4,6 @@ import (
 	"fmt"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoeditutil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -33,46 +31,38 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/edit [post]
-func savePhotoEdit(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) savePhotoEdit(c *gin.Context) *serverutil.Response {
 	relPath, serial := c.Query("relPath"), c.Query("serial")
 	if relPath == "" {
 		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
 	}
 	mode := editMode(c.Query("mode"))
-	access, view, refused := checkEditAccess(c, deps, serial, relPath, mode, c.Query("destDir"))
+	access, view, refused := r.checkEditAccess(c, serial, relPath, mode, c.Query("destDir"))
 	if refused != nil {
 		return refused
 	}
 
-	fsys, err := photoutil.DeviceFS(deps.VFSRegistry(), serial)
+	fsys, err := photoutil.DeviceFS(r.deps.VFSRegistry, serial)
 	if err != nil {
 		return photoEditError(err)
 	}
 	saved := accessutil.Canonical(relPath)
 	if mode == editModeCopy {
-		result, err := deps.PhotoEdits().SaveCopy(photoeditutil.SaveCopyParams{
-			Ctx: c.Request.Context(), FS: fsys, Bus: deps.EventBus(), Serial: serial,
+		result, err := r.deps.PhotoEdits.SaveCopy(photoeditutil.SaveCopyParams{
+			Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: serial,
 			Path: relPath, DestDir: c.Query("destDir"), Content: c.Request.Body,
 		})
 		if err != nil {
 			return photoEditError(err)
 		}
 		saved = result.Path
-		recordCopy(c, deps, access, view, serial, relPath, saved)
-	} else if _, err := deps.PhotoEdits().Save(photoeditutil.SaveParams{
-		Ctx: c.Request.Context(), FS: fsys, Bus: deps.EventBus(), Serial: serial,
+		r.recordCopy(c, access, view, serial, relPath, saved)
+	} else if _, err := r.deps.PhotoEdits.Save(photoeditutil.SaveParams{
+		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: serial,
 		Path: relPath, Content: c.Request.Body,
 	}); err != nil {
 		return photoEditError(err)
 	}
 
-	return serverutil.Ok().
-		WithContentType(serverutil.ContentTypeJSON).
-		WithData(savePhotoEditResponse{RelPath: saved})
+	return serverutil.Ok().WithData(savePhotoEditResponse{RelPath: saved})
 }
-
-var savePhotoEditRoute = serverutil.ApiRoute("POST", "/photos/edit", savePhotoEdit)

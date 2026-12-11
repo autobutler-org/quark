@@ -3,6 +3,7 @@
 package v0_tags
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -25,10 +26,13 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /photos/tags/{id} [patch]
-func renameTag(c *gin.Context) *serverutil.Response {
-	deps, userID, failed := callerContext(c)
-	if failed != nil {
-		return failed
+func (r *router) renameTag(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, resp := v0.Principal(c)
+	if resp != nil {
+		return resp
 	}
 	id, failed := tagID(c)
 	if failed != nil {
@@ -40,16 +44,14 @@ func renameTag(c *gin.Context) *serverutil.Response {
 	}
 	result, err := phototagutil.RenameTag(phototagutil.RenameTagParams{
 		Ctx:      c.Request.Context(),
-		Database: deps.Database(),
-		UserID:   userID,
+		Database: r.deps.Database,
+		UserID:   principal.UserID,
 		ID:       id,
 		Name:     req.Name,
 	})
 	if err != nil {
 		return tagError(err)
 	}
-	publish(deps, userID)
+	r.publish(principal.UserID)
 	return serverutil.Ok().WithData(toTagJSON(result.Tag))
 }
-
-var renameTagRoute = serverutil.ApiRoute("PATCH", "/photos/tags/:id", renameTag)

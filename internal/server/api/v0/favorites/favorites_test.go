@@ -11,7 +11,6 @@ import (
 	v0_favorites "github.com/autobutler-org/quark/internal/server/api/v0/favorites"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
 	"github.com/gin-gonic/gin"
 )
@@ -20,11 +19,9 @@ func newFavoritesEngine(t *testing.T) *gin.Engine {
 	t.Helper()
 	database := dbtest.NewDB(t)
 	founder := testkit.CreateUser(t, database, "founder")
-	deps := deputil.NewDependencies().WithDatabase(database)
 	return testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipal(accessutil.Principal{UserID: founder.ID, IsAdmin: true}),
-		testkit.WithRouter(v0_favorites.NewRouter()),
+		testkit.WithRouter(v0_favorites.NewRouter(v0_favorites.Deps{Database: database})),
 	)
 }
 
@@ -155,12 +152,10 @@ func TestFavorites_PerUser(t *testing.T) {
 		"ann": testkit.CreateUser(t, database, "ann").ID,
 		"ben": testkit.CreateUser(t, database, "ben").ID,
 	}
-	deps := deputil.NewDependencies().WithDatabase(database)
 	principal := accessutil.Principal{}
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
-		testkit.WithRouter(v0_favorites.NewRouter()),
+		testkit.WithRouter(v0_favorites.NewRouter(v0_favorites.Deps{Database: database})),
 	)
 
 	as := func(name string) { principal = accessutil.Principal{UserID: ids[name], IsAdmin: true} }

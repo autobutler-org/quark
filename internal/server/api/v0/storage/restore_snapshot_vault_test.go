@@ -25,7 +25,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -118,13 +117,15 @@ func newRestoreEngine(t *testing.T, live *db.DatabaseSqlc, driveDir string) rest
 		}
 	}
 	bus, events := testkit.NewEventBus(t)
-	deps := deputil.NewDependencies().WithVFSRegistry(reg).WithDatabase(live).WithEventBus(bus)
 
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithUser(admin.ID, "admin"),
 		testkit.WithPrincipal(accessutil.Principal{UserID: admin.ID, IsAdmin: true}),
-		testkit.WithRouter(v0_storage.NewAdminRouter()),
+		testkit.WithRouter(v0_storage.NewAdminRouter(v0_storage.Deps{
+			Database:    live,
+			EventBus:    bus,
+			VFSRegistry: reg,
+		})),
 	)
 	return restoreEngine{Engine: engine, events: events}
 }

@@ -5,9 +5,9 @@ import (
 	"io/fs"
 	"log/slog"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -38,30 +38,29 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /storage/devices/snapshot-backup/restore-library [post]
-func restoreSnapshotLibrary(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *adminRouter) restoreSnapshotLibrary(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	// Nothing goes before this: a restore replaces every account's settings.
-	req, failed := confirmRestore(c, deps)
+	req, failed := r.confirmRestore(c)
 	if failed != nil {
 		return failed
 	}
 	username, _ := ctxutil.Get[string](c, "username")
-	adminID, _ := ctxutil.Get[int64](c, "userID")
+	adminID := v0.OptionalCallerID(c)
 
 	result, err := backup.RestoreLibrary(backup.RestoreLibraryParams{
 		RestoreVaultParams: backup.RestoreVaultParams{
 			Ctx:          c.Request.Context(),
-			LiveDB:       deps.Database().Db,
-			Queries:      deps.Database().Queries,
-			Registry:     deps.VFSRegistry(),
+			LiveDB:       r.deps.Database.Db,
+			Queries:      r.deps.Database.Queries,
+			Registry:     r.deps.VFSRegistry,
 			DeviceSerial: req.DeviceSerial,
 			Run:          req.Run,
 		},
-		Storage: deps.StorageService(),
+		Storage: r.deps.Storage,
 	})
 	// Audited to the log, as the chat restore is, whichever way it ends.
 	if err != nil {
@@ -89,7 +88,3 @@ func restoreSnapshotLibrary(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var restoreSnapshotLibraryRoute = serverutil.ApiRoute(
-	"POST", "/storage/devices/snapshot-backup/restore-library", restoreSnapshotLibrary,
-)

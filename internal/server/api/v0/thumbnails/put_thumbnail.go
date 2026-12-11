@@ -6,18 +6,13 @@ import (
 	"net/http"
 	"strings"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/thumbnailutil"
 
 	"github.com/gin-gonic/gin"
 )
-
-// errReadOnly is what a caller hears when they may see a file but not attach
-// a thumbnail to it.
-var errReadOnly = errors.New("you do not have permission to change this")
 
 // putThumbnail godoc
 // @Summary Upload a client-rendered thumbnail for a file
@@ -34,24 +29,16 @@ var errReadOnly = errors.New("you do not have permission to change this")
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /thumbnails/{filePath} [put]
-func putThumbnail(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) putThumbnail(c *gin.Context) *serverutil.Response {
 	serial := c.Query("serial")
 	relPath := strings.TrimPrefix(c.Param("filePath"), "/")
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
-	check := access.Check(serial, relPath, accessutil.Write)
-	if !check.Readable {
-		return serverutil.NotFound(fmt.Errorf("file not found: %s", relPath))
-	}
-	if !check.Allowed {
-		return serverutil.Forbidden(errReadOnly)
+	if resp := v0.CheckAccess(access, serial, relPath, accessutil.Write, fmt.Errorf("file not found: %s", relPath)); resp != nil {
+		return resp
 	}
 	reader, err := c.Request.MultipartReader()
 	if err != nil {
@@ -59,8 +46,8 @@ func putThumbnail(c *gin.Context) *serverutil.Response {
 	}
 
 	_, err = thumbnailutil.StoreClientThumbnails(thumbnailutil.StoreClientThumbnailsParams{
-		Queries:  deps.Database().Queries,
-		Registry: deps.VFSRegistry(),
+		Queries:  r.queries(),
+		Registry: r.deps.VFSRegistry,
 		Serial:   serial,
 		RelPath:  relPath,
 		Reader:   reader,
@@ -76,5 +63,3 @@ func putThumbnail(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
-
-var putThumbnailRoute = serverutil.ApiRoute("PUT", "/thumbnails/*filePath", putThumbnail)

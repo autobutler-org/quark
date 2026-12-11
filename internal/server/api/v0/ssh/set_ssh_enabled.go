@@ -21,19 +21,13 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /ssh/enabled [put]
-func setSSHEnabled(c *gin.Context) *serverutil.Response {
-	system, errResp := sshSystem(c)
-	if errResp != nil {
-		return errResp
-	}
+func (r *router) setSSHEnabled(c *gin.Context) *serverutil.Response {
 	var req setSSHEnabledBody
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	if _, err := sshutil.SetEnabled(c.Request.Context(), sshutil.SetEnabledParams{System: system, Enabled: *req.Enabled}); err != nil {
+	if _, err := sshutil.SetEnabled(c.Request.Context(), sshutil.SetEnabledParams{System: r.deps.SSHSystem, Enabled: *req.Enabled}); err != nil {
 		return sshErrorResponse(err)
 	}
 	return serverutil.Ok()
 }
-
-var setSSHEnabledRoute = serverutil.ApiRoute("PUT", "/ssh/enabled", setSSHEnabled)

@@ -1,8 +1,10 @@
 package v0_chat
 
 import (
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 
@@ -26,11 +28,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/channels/{id}/members [put]
-func setMember(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := requestContext(c)
-	if failed != nil {
-		return failed
+func (r *router) setMember(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
+	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
 	id, failed := channelID(c)
 	if failed != nil {
 		return failed
@@ -45,8 +47,8 @@ func setMember(c *gin.Context) *serverutil.Response {
 	}
 	result, err := chatutil.SetMember(chatutil.SetMemberParams{
 		Ctx:         c.Request.Context(),
-		Database:    deps.Database(),
-		EventBus:    deps.EventBus(),
+		Database:    r.deps.Database,
+		EventBus:    r.deps.EventBus,
 		Principal:   principal,
 		ChannelID:   id,
 		UserID:      body.UserID,
@@ -59,5 +61,3 @@ func setMember(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var setMemberRoute = serverutil.ApiRoute("PUT", "/chat/channels/:id/members", setMember)

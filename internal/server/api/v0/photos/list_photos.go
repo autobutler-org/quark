@@ -6,8 +6,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/thumbversionutil"
@@ -66,13 +64,8 @@ type PhotoListing struct {
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos [get]
-func listPhotos(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
-	params, resp := libraryParams(c, deps)
+func (r *router) listPhotos(c *gin.Context) *serverutil.Response {
+	params, resp := r.libraryParams(c)
 	if resp != nil {
 		return resp
 	}
@@ -104,7 +97,7 @@ func listPhotos(c *gin.Context) *serverutil.Response {
 		photos[i].RotationQuarters = rotation.Quarters
 	}
 
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(PaginatedPhotosResponse{
+	return serverutil.Ok().WithData(PaginatedPhotosResponse{
 		Photos:       photos,
 		Total:        result.Total,
 		Offset:       result.Offset,
@@ -113,7 +106,3 @@ func listPhotos(c *gin.Context) *serverutil.Response {
 		FolderFilter: params.Folders.Active(),
 	})
 }
-
-var listPhotosRoute = serverutil.ApiRoute(
-	"GET", "/photos", listPhotos,
-)

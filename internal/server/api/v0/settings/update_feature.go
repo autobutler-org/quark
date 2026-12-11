@@ -23,12 +23,10 @@ import (
 // @Failure 404 {object} serverutil.Response "unknown feature flag"
 // @Security BearerAuth
 // @Router /settings/features/{key} [put]
-func updateFeature(c *gin.Context) *serverutil.Response {
+func (r *adminRouter) updateFeature(c *gin.Context) *serverutil.Response {
 	var body featureSetting
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
 	}
 	return serverutil.NotFound(errors.New("unknown feature flag"))
 }
-
-var updateFeatureRoute = serverutil.ApiRoute("PUT", "/settings/features/:key", updateFeature)

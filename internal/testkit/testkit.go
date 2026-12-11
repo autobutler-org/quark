@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -19,7 +20,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
@@ -30,11 +30,6 @@ import (
 
 // EngineOption configures a Gin engine built by NewTestEngine.
 type EngineOption func(*engineConfig)
-
-// WithDeps injects deps under the "deps" context key on every request.
-func WithDeps(deps deputil.Dependencies) EngineOption {
-	return func(cfg *engineConfig) { cfg.deps = deps }
-}
 
 // WithPrincipal injects a fixed access principal on every request.
 func WithPrincipal(principal accessutil.Principal) EngineOption {
@@ -83,10 +78,10 @@ func WithRouter(routers ...serverutil.Router) EngineOption {
 }
 
 // WithAdminRouter mounts one or more routers under /api/v0 behind
-// middleware.RequireAdmin(deps).
-func WithAdminRouter(deps deputil.Dependencies, routers ...serverutil.Router) EngineOption {
+// middleware.RequireAdmin(database).
+func WithAdminRouter(database *db.DatabaseSqlc, routers ...serverutil.Router) EngineOption {
 	return func(cfg *engineConfig) {
-		cfg.adminRouters = append(cfg.adminRouters, adminRouterMount{deps: deps, routers: routers})
+		cfg.adminRouters = append(cfg.adminRouters, adminRouterMount{database: database, routers: routers})
 	}
 }
 
@@ -104,9 +99,6 @@ func NewTestEngine(opts ...EngineOption) *gin.Engine {
 	engine := gin.New()
 	if cfg.hasContextInjection() {
 		engine.Use(func(c *gin.Context) {
-			if cfg.deps != nil {
-				c = ctxutil.With(c, "deps", cfg.deps)
-			}
 			if cfg.principalFn != nil {
 				c = ctxutil.With(c, "principal", cfg.principalFn(c))
 			}
@@ -134,7 +126,7 @@ func NewTestEngine(opts ...EngineOption) *gin.Engine {
 		serverutil.RegisterRouterWithGroup(group, r)
 	}
 	for _, admin := range cfg.adminRouters {
-		adminGroup := group.Group("", middleware.RequireAdmin(admin.deps))
+		adminGroup := group.Group("", middleware.RequireAdmin(admin.database))
 		for _, r := range admin.routers {
 			serverutil.RegisterRouterWithGroup(adminGroup, r)
 		}
@@ -143,17 +135,23 @@ func NewTestEngine(opts ...EngineOption) *gin.Engine {
 }
 
 // NewAuthEngine creates a Gin test engine wired with the full production
-// middleware stack (middleware.Use) and registers cleanup to drain background
-// tasks before the test's temp directory and database close.
-func NewAuthEngine(t testing.TB, deps deputil.Dependencies, routers ...serverutil.Router) *gin.Engine {
+// middleware stack (middleware.Use), route-attached policies, and cleanup to
+// drain background tasks before the test's temp directory and database close.
+func NewAuthEngine(t testing.TB, cfg middleware.Config, routers ...serverutil.Router) *gin.Engine {
 	t.Helper()
+	if cfg.Background == nil {
+		cfg.Background = &sync.WaitGroup{}
+	}
+	if cfg.Policies == nil {
+		cfg.Policies = serverutil.NewRoutePolicies()
+	}
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	middleware.Use(engine, deps)
-	t.Cleanup(deps.Background().Wait)
+	middleware.Use(engine, cfg)
+	t.Cleanup(cfg.Background.Wait)
 	group := engine.Group("/api/v0")
 	for _, r := range routers {
-		serverutil.RegisterRouterWithGroup(group, r)
+		cfg.Policies.RegisterRouter(group, r)
 	}
 	return engine
 }
@@ -271,13 +269,10 @@ func NewMemRegistry(t testing.TB) (vfs.Registry, *vfs.MemVFS) {
 	return registry, mem
 }
 
-// ResetSettings isolates settingsutil to a temp file and restores it on cleanup.
-func ResetSettings(t testing.TB) string {
+// NewSettingsStore creates an isolated database-backed settingsutil.Store for tests.
+func NewSettingsStore(t testing.TB) *settingsutil.Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "settings.json")
-	settingsutil.ResetForTesting(path)
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
-	return path
+	return settingsutil.NewStore(dbtest.NewDB(t).Queries)
 }
 
 // CreateUser inserts a user with placeholder password hashes.

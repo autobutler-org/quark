@@ -25,12 +25,12 @@ import (
 // @Failure 503 {object} serverutil.Response "Server busy converting other documents"
 // @Security BearerAuth
 // @Router /previews/document [get]
-func previewDocument(c *gin.Context) *serverutil.Response {
-	deps, filePath, serial, refusal := readableDocument(c)
+func (r *router) previewDocument(c *gin.Context) *serverutil.Response {
+	filePath, serial, refusal := r.readableDocument(c)
 	if refusal != nil {
 		return refusal
 	}
-	release, busy := acquireDecode(c, deps)
+	release, busy := r.acquireDecode(c)
 	if busy != nil {
 		return busy
 	}
@@ -40,7 +40,7 @@ func previewDocument(c *gin.Context) *serverutil.Response {
 	defer cancel()
 	_, err := fileutil.PreviewDocument(fileutil.PreviewDocumentParams{
 		Ctx:      ctx,
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		FilePath: filePath,
 		Serial:   serial,
 		Out:      streamWriter{c: c, contentType: docreadutil.NDJSONContentType},
@@ -56,7 +56,3 @@ func previewDocument(c *gin.Context) *serverutil.Response {
 	slog.Error("previews: document preview failed", "path", filePath, "err", err)
 	return previewError(err)
 }
-
-var previewDocumentRoute = serverutil.ApiRoute(
-	"GET", "/previews/document", previewDocument,
-)

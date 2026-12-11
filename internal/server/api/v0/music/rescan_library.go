@@ -1,9 +1,7 @@
 package v0_music
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/musicutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -19,21 +17,14 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /music/rescan [post]
-func rescanLibrary(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
+func (r *adminRouter) rescanLibrary(c *gin.Context) *serverutil.Response {
 	result, err := musicutil.Rescan(musicutil.RescanParams{
 		Ctx:    c.Request.Context(),
-		Jobs:   deps.JobQueue(),
-		UserID: principal.UserID,
+		Jobs:   r.deps.JobQueue,
+		UserID: v0.OptionalCallerID(c),
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Accepted().WithContentType(serverutil.ContentTypeJSON).WithData(result.Job)
+	return serverutil.Accepted().WithData(result.Job)
 }
-
-var rescanLibraryRoute = serverutil.ApiRoute("POST", "/music/rescan", rescanLibrary)

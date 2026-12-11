@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -18,27 +17,17 @@ import (
 // authSaltSecretKey is the settings key of the salt secret.
 const authSaltSecretKey = "authSaltSecret"
 
-var (
-	// store is the database Bind gave the package. It is a handle, not state:
-	// every instance's points at the same rows. A pointer to the interface,
-	// because atomic.Pointer holds a pointer and db.Querier is not one.
-	store        atomic.Pointer[db.Querier]
-	testDB       *sql.DB // opened by ResetForTesting only
-	pathOverride string  // set by ResetForTesting only
-)
-
-// bound returns the database the settings live in, or ErrNotBound.
-func bound() (db.Querier, error) {
-	queries := store.Load()
-	if queries == nil {
+// bound returns the database the store reads from, or ErrNotBound.
+func (s *Store) bound() (db.Querier, error) {
+	if s == nil || s.queries == nil {
 		return nil, ErrNotBound
 	}
-	return *queries, nil
+	return s.queries, nil
 }
 
 // set stores one setting as its JSON, leaving every other row alone.
-func set(key string, value any) error {
-	queries, err := bound()
+func (s *Store) set(key string, value any) error {
+	queries, err := s.bound()
 	if err != nil {
 		return err
 	}
@@ -89,8 +78,8 @@ func storedSaltSecret(ctx context.Context, queries db.Querier) ([]byte, error) {
 // row, and a setting the database already has is kept: a second instance
 // importing its own copy does not overwrite what the first one stored. No
 // file means nothing to do.
-func importFile(path string) error {
-	queries, err := bound()
+func (s *Store) importFile(path string) error {
+	queries, err := s.bound()
 	if err != nil {
 		return err
 	}
@@ -106,13 +95,13 @@ func importFile(path string) error {
 	if err != nil {
 		return err
 	}
-	s := &Settings{}
-	if err := json.Unmarshal(data, s); err != nil {
+	parsed := &Settings{}
+	if err := json.Unmarshal(data, parsed); err != nil {
 		return fmt.Errorf("failed to parse settings file: %w", err)
 	}
 	// Through Settings and back, so its omitempty tags decide what has a
 	// value and a key it does not know is dropped.
-	known, err := json.Marshal(s)
+	known, err := json.Marshal(parsed)
 	if err != nil {
 		return fmt.Errorf("failed to marshal settings: %w", err)
 	}
@@ -133,10 +122,7 @@ func importFile(path string) error {
 	return nil
 }
 
-func settingsPath() string {
-	if pathOverride != "" {
-		return pathOverride
-	}
+func defaultSettingsPath() string {
 	dataDir := storageutil.GetDataDir()
 	return filepath.Join(dataDir, settingsFileName)
 }

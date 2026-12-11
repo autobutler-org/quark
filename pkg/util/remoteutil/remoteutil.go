@@ -26,7 +26,11 @@ const defaultControlURL = "https://quark.ts.autobutler.org"
 // errKeyRejected is Status's error for a node stuck in NeedsLogin.
 const errKeyRejected = "the tailnet rejected the auth key, or it expired"
 
-var (
+// Manager owns the embedded Tailscale node, its local reverse proxy, and the
+// settings store used to check remote-access enrollment.
+type Manager struct {
+	settings *settingsutil.Store
+
 	mu      sync.Mutex
 	srv     *tsnet.Server
 	proxyLn net.Listener
@@ -34,16 +38,18 @@ var (
 	// lastErr is the most recent start or proxy failure, so a boot that only
 	// logged it can still be shown in Settings (#1815). Cleared by a successful
 	// Start and by Disable.
-	//
-	// ponytail: package state like the rest of this file; it belongs on
-	// deputil.Dependencies (#1674) once remote access is reworked there.
 	lastErr error
 	// stops counts stops of the node, so superviseLogin can tell whether a
 	// Disable or Stop landed while it was provisioning a fresh key.
 	stops uint64
 	// testStatus, when set, is what Status reports; see SetStatusForTesting.
 	testStatus *StatusResult
-)
+}
+
+// NewManager creates a Manager backed by settings.
+func NewManager(settings *settingsutil.Store) *Manager {
+	return &Manager{settings: settings}
+}
 
 // PairDevice's refusals. Each says what to do next.
 var (
@@ -104,8 +110,11 @@ func DeriveAccessState(enabled, enrolled bool) AccessState {
 // Enrolled reports whether setup stored a household credential. That
 // credential is what enrollment writes, and what a Quark enabled before
 // households, or with a key an admin supplied, does not have.
-func Enrolled() bool {
-	household, token := settingsutil.GetHousehold()
+func (m *Manager) Enrolled() bool {
+	if m == nil {
+		return false
+	}
+	household, token := m.settings.GetHousehold()
 	return household != "" && token != ""
 }
 
@@ -121,11 +130,11 @@ type SupportIdentity struct {
 
 // Identity returns this Quark's household and node name, or an empty
 // SupportIdentity when it has not enrolled.
-func Identity() SupportIdentity {
-	if !Enrolled() {
+func (m *Manager) Identity() SupportIdentity {
+	if !m.Enrolled() {
 		return SupportIdentity{}
 	}
-	household, _ := settingsutil.GetHousehold()
+	household, _ := m.settings.GetHousehold()
 	return SupportIdentity{Household: household, NodeName: nodeHostname(provisionutil.DeviceID())}
 }
 
@@ -158,19 +167,19 @@ type PairDeviceResult struct {
 // call when a key could not be used, and with ErrTooManyPairs when the account
 // has spent its budget. Only a request that reaches the provisioning service
 // spends from the budget.
-func PairDevice(params PairDeviceParams) (PairDeviceResult, error) {
+func (m *Manager) PairDevice(params PairDeviceParams) (PairDeviceResult, error) {
 	control := controlURL()
 	if control != defaultControlURL {
 		return PairDeviceResult{}, ErrCustomTailnet
 	}
-	if !settingsutil.GetRemoteAccess() {
+	if m == nil || !m.settings.GetRemoteAccess() {
 		return PairDeviceResult{}, ErrRemoteAccessOff
 	}
-	household, token := settingsutil.GetHousehold()
+	household, token := m.settings.GetHousehold()
 	if household == "" || token == "" {
 		return PairDeviceResult{}, ErrNoHousehold
 	}
-	status := Status()
+	status := m.Status()
 	if !status.Connected || status.RemoteURL == "" {
 		return PairDeviceResult{}, ErrNotConnected
 	}
@@ -198,14 +207,14 @@ func PairDevice(params PairDeviceParams) (PairDeviceResult, error) {
 
 // SetStatusForTesting makes Status report s until the returned function is
 // called, so a handler test can stand in a connected node without a tailnet.
-func SetStatusForTesting(s StatusResult) (restore func()) {
-	mu.Lock()
-	defer mu.Unlock()
-	testStatus = &s
+func (m *Manager) SetStatusForTesting(s StatusResult) (restore func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.testStatus = &s
 	return func() {
-		mu.Lock()
-		defer mu.Unlock()
-		testStatus = nil
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.testStatus = nil
 	}
 }
 
@@ -220,40 +229,49 @@ type StatusResult struct {
 	Error string
 }
 
-func Start(authKey string) error {
-	mu.Lock()
-	defer mu.Unlock()
-	return startLocked(authKey)
+func (m *Manager) Start(authKey string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.startLocked(authKey)
 }
 
-func Stop() {
-	mu.Lock()
-	defer mu.Unlock()
-	stopLocked()
+func (m *Manager) Stop() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stopLocked()
 }
 
-func IsRunning() bool {
-	mu.Lock()
-	defer mu.Unlock()
-	return running
+func (m *Manager) IsRunning() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.running
 }
 
 // Status reports whether the node reached the tailnet, and the last start
 // failure. The mutex is held only long enough to snapshot state; the call to
 // the local Tailscale backend happens outside the lock so that Stop() and
 // IsRunning() are never blocked by I/O.
-func Status() StatusResult {
-	mu.Lock()
-	if testStatus != nil {
-		defer mu.Unlock()
-		return *testStatus
+func (m *Manager) Status() StatusResult {
+	if m == nil {
+		return StatusResult{}
 	}
-	s := srv
+	m.mu.Lock()
+	if m.testStatus != nil {
+		defer m.mu.Unlock()
+		return *m.testStatus
+	}
+	s := m.srv
 	result := StatusResult{}
-	if lastErr != nil {
-		result.Error = lastErr.Error()
+	if m.lastErr != nil {
+		result.Error = m.lastErr.Error()
 	}
-	mu.Unlock()
+	m.mu.Unlock()
 	if s == nil {
 		return result
 	}
@@ -281,10 +299,13 @@ func Status() StatusResult {
 // presents that key again with a fresh pre-auth key, and Headscale
 // re-registers the same node with the same tailnet IPs (#2469). Stop is the
 // shutdown path and keeps the node logged in; this is the user saying "off".
-func Disable() error {
-	mu.Lock()
-	s := srv
-	mu.Unlock()
+func (m *Manager) Disable() error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	s := m.srv
+	m.mu.Unlock()
 	if s != nil {
 		if lc, err := s.LocalClient(); err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -296,10 +317,10 @@ func Disable() error {
 			cancel()
 		}
 	}
-	Stop()
-	mu.Lock()
-	lastErr = nil
-	mu.Unlock()
+	m.Stop()
+	m.mu.Lock()
+	m.lastErr = nil
+	m.mu.Unlock()
 	return nil
 }
 
@@ -331,10 +352,10 @@ func HasPersistedState() bool {
 // The proxy is intentionally unauthenticated at the tsnet layer — access
 // control is enforced by the proxied quark server's own auth middleware. Only
 // peers on the tailnet can reach this listener.
-func StartProxy(localPort int, localTLS bool) error {
-	mu.Lock()
-	defer mu.Unlock()
-	return startProxyLocked(localPort, localTLS)
+func (m *Manager) StartProxy(localPort int, localTLS bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.startProxyLocked(localPort, localTLS)
 }
 
 // EnsureStarted is the boot path: it starts the tsnet node and its proxy,
@@ -348,15 +369,15 @@ func StartProxy(localPort int, localTLS bool) error {
 // the login in the background. If control rejects the persisted state and
 // asks for an interactive login, the node re-enrolls once with a fresh key; if
 // it still needs a login, it is stopped and Status reports why (#2466).
-func EnsureStarted(localPort int, localTLS bool, provisionFn func() (string, error)) error {
+func (m *Manager) EnsureStarted(localPort int, localTLS bool, provisionFn func() (string, error)) error {
 	// A stored flag from before setup is not consent to connect. Enrollment
 	// is what an admin's setup writes; without it, do not provision a key
 	// and do not start the node (#3611).
-	if !Enrolled() {
+	if !m.Enrolled() {
 		log.Printf("[remote] remote access is not set up; not starting the node")
 		return nil
 	}
-	return ensureStarted(false, localPort, localTLS, provisionFn)
+	return m.ensureStarted(false, localPort, localTLS, provisionFn)
 }
 
 // Enable is the user turning remote access on. It is EnsureStarted, except
@@ -365,8 +386,8 @@ func EnsureStarted(localPort int, localTLS bool, provisionFn func() (string, err
 // same machine key and a fresh pre-auth key, Headscale re-registers the
 // existing node and keeps its tailnet IPs (#2469). A node still logged in
 // ignores the key and reconnects from its state.
-func Enable(localPort int, localTLS bool, provisionFn func() (string, error)) error {
-	return ensureStarted(true, localPort, localTLS, provisionFn)
+func (m *Manager) Enable(localPort int, localTLS bool, provisionFn func() (string, error)) error {
+	return m.ensureStarted(true, localPort, localTLS, provisionFn)
 }
 
 // PeerPath is how traffic between the Quark and one peer, such as a phone,
@@ -467,8 +488,8 @@ const NetworkRefreshTimeout = 10 * time.Second
 // PathReport reads the running node's peers and its network check, a fresh
 // one when params.RefreshNetwork is set. A stopped node reports not connected
 // and no peers, with no error.
-func PathReport(params PathReportParams) (PathReportResult, error) {
-	s := currentServer()
+func (m *Manager) PathReport(params PathReportParams) (PathReportResult, error) {
+	s := m.currentServer()
 	if s == nil {
 		return PathReportResult{Peers: []PeerPath{}}, nil
 	}

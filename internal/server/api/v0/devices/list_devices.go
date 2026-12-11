@@ -1,8 +1,7 @@
 package v0_devices
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -16,12 +15,11 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /devices [get]
-func listDevices(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
+func (r *router) listDevices(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
-	rows, err := deps.Database().Queries.ListConnectedDevices(c.Request.Context())
+	rows, err := r.deps.Database.Queries.ListConnectedDevices(c.Request.Context())
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -41,5 +39,3 @@ func listDevices(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
-
-var listDevicesRoute = serverutil.ApiRoute("GET", "/devices", listDevices)

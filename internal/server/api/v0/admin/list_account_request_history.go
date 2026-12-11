@@ -1,10 +1,7 @@
 package v0_admin
 
 import (
-	"errors"
-
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/requestlogutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -22,16 +19,13 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/account-requests/history [get]
-func listAccountRequestHistory(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+func (r *router) listAccountRequestHistory(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
-	result, err := requestlogutil.List(c.Request.Context(), requestlogutil.ListParams{Queries: deps.Database().Queries})
+	result, err := requestlogutil.List(c.Request.Context(), requestlogutil.ListParams{Queries: r.deps.Database.Queries})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(result.Entries)
 }
-
-var listAccountRequestHistoryRoute = serverutil.ApiRoute("GET", "/admin/account-requests/history", listAccountRequestHistory)

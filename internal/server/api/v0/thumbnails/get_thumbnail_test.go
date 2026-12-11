@@ -23,7 +23,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_thumbnails "github.com/autobutler-org/quark/internal/server/api/v0/thumbnails"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -40,7 +39,6 @@ func newThumbnailEngine(t *testing.T, withVFS bool) (*gin.Engine, string, *db.Da
 
 	store := testkit.NewTempStorage(t)
 	database := dbtest.NewDB(t)
-	deps := deputil.NewDependencies().WithDatabase(database).WithStorageService(store.Service)
 
 	dir := store.FilesPath
 	reg := store.Registry
@@ -55,14 +53,16 @@ func newThumbnailEngine(t *testing.T, withVFS bool) (*gin.Engine, string, *db.Da
 			t.Fatalf("Register: %v", err)
 		}
 	}
-	deps = deps.WithVFSRegistry(reg)
 
 	// These tests are about serving, not access, so they act as an admin
 	// (#1904). access_integration_test.go covers a non-admin.
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_thumbnails.NewRouter()),
+		testkit.WithRouter(v0_thumbnails.NewRouter(v0_thumbnails.Deps{
+			Database:    database,
+			Storage:     store.Service,
+			VFSRegistry: reg,
+		})),
 	)
 	return engine, dir, database
 }
@@ -272,11 +272,12 @@ func TestGetThumbnail_DeviceFile(t *testing.T) {
 		}
 	}
 	database := dbtest.NewDB(t)
-	deps := deputil.NewDependencies().WithDatabase(database).WithVFSRegistry(reg)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_thumbnails.NewRouter()),
+		testkit.WithRouter(v0_thumbnails.NewRouter(v0_thumbnails.Deps{
+			Database:    database,
+			VFSRegistry: reg,
+		})),
 	)
 
 	expectSmallPNG(t, get(engine, "/api/v0/thumbnails/trip/red.png?size=sm&serial="+serial))

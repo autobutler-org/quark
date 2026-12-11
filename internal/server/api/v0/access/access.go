@@ -2,8 +2,20 @@
 // listing, setting and revoking them — and what has been shared with the caller.
 package v0_access
 
-import "github.com/autobutler-org/quark/pkg/util/serverutil"
+import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+)
 
-func NewRouter() serverutil.Router {
-	return &router{}
+// Deps holds the dependencies required by the /api/v0/access router.
+type Deps struct {
+	Database *db.DatabaseSqlc
+	EventBus *eventbus.Bus
+	Storage  *storageutil.StorageService
+}
+
+func NewRouter(deps Deps) serverutil.Router {
+	return &router{deps: deps}
 }

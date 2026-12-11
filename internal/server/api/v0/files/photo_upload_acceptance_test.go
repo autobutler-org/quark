@@ -51,11 +51,16 @@ func newPhotoUploadHarness(t *testing.T) photoUploadHarness {
 	// Nothing here should reach the real ~/quark/data.
 	t.Setenv("HOME", t.TempDir())
 	deps, filesDir := newStorageVFSDeps(t)
-	deps = deps.WithDatabase(dbtest.NewDB(t))
-	events, unsubscribe := deps.EventBus().Subscribe(t.Name())
+	deps.Database = dbtest.NewDB(t)
+	events, unsubscribe := deps.EventBus.Subscribe(t.Name())
 	t.Cleanup(unsubscribe)
 	engine := newEngineForDeps(deps)
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_photos.NewRouter())
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_photos.NewRouter(v0_photos.Deps{
+		Database:    deps.Database,
+		EventBus:    deps.EventBus,
+		Storage:     deps.Storage,
+		VFSRegistry: deps.VFSRegistry,
+	}))
 	return photoUploadHarness{engine: engine, filesDir: filesDir, events: events}
 }
 

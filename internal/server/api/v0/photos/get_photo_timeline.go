@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
@@ -47,11 +45,7 @@ type PhotoTimelineResponse struct {
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/timeline [get]
-func getPhotoTimeline(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
+func (r *router) getPhotoTimeline(c *gin.Context) *serverutil.Response {
 	// ParseSort reads anything it does not know as added, which would count
 	// a name sort's library by date.
 	if raw := c.Query("sort"); raw != "" && raw != photoutil.SortAdded && raw != photoutil.SortTaken {
@@ -66,7 +60,7 @@ func getPhotoTimeline(c *gin.Context) *serverutil.Response {
 		offset = parsed
 	}
 
-	library, resp := libraryParams(c, deps)
+	library, resp := r.libraryParams(c)
 	if resp != nil {
 		return resp
 	}
@@ -79,13 +73,9 @@ func getPhotoTimeline(c *gin.Context) *serverutil.Response {
 	case err != nil:
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(PhotoTimelineResponse{
+	return serverutil.Ok().WithData(PhotoTimelineResponse{
 		Months:       result.Months,
 		Total:        result.Total,
 		PendingDates: result.PendingDates,
 	})
 }
-
-var getPhotoTimelineRoute = serverutil.ApiRoute(
-	"GET", "/photos/timeline", getPhotoTimeline,
-)

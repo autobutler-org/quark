@@ -6,26 +6,32 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/server/middleware"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
 
 // TestRequestAccountPath_ExemptAndRateLimited checks someone with no session
-// can reach the account request path, and that the path shares the per-IP
-// auth limiter with login (#1908).
-//
-// The graph has no database on purpose. requireAuth answers 503 for any path
-// it would authenticate when there is none, so reaching the handler proves the
-// path is exempt; and with no database, trackDevice writes nothing from its
-// goroutine into the test's temporary directory while it is being removed.
+// can reach an auth-exempt route, and that a route marked WithAuthRateLimit
+// shares the per-IP auth limiter (#1908).
 func TestRequestAccountPath_ExemptAndRateLimited(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	middleware.Use(engine, deputil.NewDependencies())
-	const path = "/api/v0/auth/request-account"
-	engine.POST(path, func(c *gin.Context) { c.Status(http.StatusCreated) })
-	engine.POST("/api/v0/protected", func(c *gin.Context) { c.Status(http.StatusOK) })
+	policies := serverutil.NewRoutePolicies()
+	middleware.Use(engine, middleware.Config{Policies: policies})
 
+	group := engine.Group("/api/v0")
+	policies.RegisterRoute(group, serverutil.NewRoute(
+		http.MethodPost, "/auth/request-account",
+		func(c *gin.Context) { c.Status(http.StatusCreated) },
+		serverutil.WithAuthExempt(),
+		serverutil.WithAuthRateLimit(),
+	))
+	policies.RegisterRoute(group, serverutil.NewRoute(
+		http.MethodPost, "/protected",
+		func(c *gin.Context) { c.Status(http.StatusOK) },
+	))
+
+	const path = "/api/v0/auth/request-account"
 	if w := doMiddlewareReq(engine, httptest.NewRequest(http.MethodPost, "/api/v0/protected", nil)); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("control: a non-exempt path = %d, want 503 with no database", w.Code)
 	}
@@ -40,43 +46,40 @@ func TestRequestAccountPath_ExemptAndRateLimited(t *testing.T) {
 	t.Error("50 requests from one IP never hit 429")
 }
 
-// TestVaultKeyPut_SharesTheAuthLimit checks that setting a vault up, which
-// re-confirms the login password, shares the per-IP sign-in limit, while
-// reading the key back does not (#3461).
-func TestVaultKeyPut_SharesTheAuthLimit(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	middleware.Use(engine, deputil.NewDependencies())
-	const path = "/api/v0/vault/key"
-	for range 50 {
-		if doMiddlewareReq(engine, httptest.NewRequest(http.MethodGet, path, nil)).Code == http.StatusTooManyRequests {
-			t.Fatal("GET of the vault key hit the sign-in limit")
-		}
-	}
-	for range 50 {
-		if doMiddlewareReq(engine, httptest.NewRequest(http.MethodPut, path, nil)).Code == http.StatusTooManyRequests {
-			return
-		}
-	}
-	t.Error("50 PUTs from one IP never hit 429")
-}
+// TestRouteRateLimit_PerMethod checks that WithAuthRateLimit applies only to
+// the HTTP method carrying the option (e.g. PUT /vault/key and DELETE /vault),
+// while GET on the same path is not throttled (#3461, #3615).
+func TestRouteRateLimit_PerMethod(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		rel    string
+		method string
+	}{
+		{"vault key PUT", "/vault/key", http.MethodPut},
+		{"vault DELETE", "/vault", http.MethodDelete},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			engine := gin.New()
+			policies := serverutil.NewRoutePolicies()
+			middleware.Use(engine, middleware.Config{Policies: policies})
+			group := engine.Group("/api/v0")
+			ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+			policies.RegisterRoute(group, serverutil.NewRoute(http.MethodGet, tc.rel, ok))
+			policies.RegisterRoute(group, serverutil.NewRoute(tc.method, tc.rel, ok, serverutil.WithAuthRateLimit()))
 
-// TestVaultDelete_SharesTheAuthLimit checks that deleting a vault, which
-// re-confirms the login password, shares the per-IP sign-in limit (#3615).
-func TestVaultDelete_SharesTheAuthLimit(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	middleware.Use(engine, deputil.NewDependencies())
-	const path = "/api/v0/vault"
-	for range 50 {
-		if doMiddlewareReq(engine, httptest.NewRequest(http.MethodGet, path, nil)).Code == http.StatusTooManyRequests {
-			t.Fatal("GET of the vault hit the sign-in limit")
-		}
+			fullPath := "/api/v0" + tc.rel
+			for range 50 {
+				if doMiddlewareReq(engine, httptest.NewRequest(http.MethodGet, fullPath, nil)).Code == http.StatusTooManyRequests {
+					t.Fatalf("GET %s hit the sign-in limit", fullPath)
+				}
+			}
+			for range 50 {
+				if doMiddlewareReq(engine, httptest.NewRequest(tc.method, fullPath, nil)).Code == http.StatusTooManyRequests {
+					return
+				}
+			}
+			t.Errorf("50 %ss on %s from one IP never hit 429", tc.method, fullPath)
+		})
 	}
-	for range 50 {
-		if doMiddlewareReq(engine, httptest.NewRequest(http.MethodDelete, path, nil)).Code == http.StatusTooManyRequests {
-			return
-		}
-	}
-	t.Error("50 DELETEs from one IP never hit 429")
 }

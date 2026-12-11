@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 )
 
 // reload returns a stream's access as of the event with sequence number seq,
@@ -18,20 +17,20 @@ import (
 // Every stream of the account shares one load per change through the access
 // cache (#2764). A stream with no account behind it, as background principals
 // and tests have, keeps what it has.
-func reload(ctx context.Context, deps deputil.Dependencies, access accessutil.Access, seq uint64) (accessutil.Access, bool) {
+func (r *router) reload(ctx context.Context, access accessutil.Access, seq uint64) (accessutil.Access, bool) {
 	principal := access.Principal()
 	if principal.UserID == 0 {
 		return access, true
 	}
-	cache := deps.AccessCache()
+	cache := r.deps.AccessCache
 	if cache == nil {
 		return access, false
 	}
 	result, err := cache.Get(accessutil.CacheGetParams{
 		Ctx:      ctx,
-		Database: deps.Database(),
-		Storage:  deps.StorageService(),
-		Bus:      deps.EventBus(),
+		Database: r.deps.Database,
+		Storage:  r.deps.Storage,
+		Bus:      r.deps.EventBus,
 		UserID:   principal.UserID,
 		Seq:      seq,
 	})

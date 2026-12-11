@@ -8,14 +8,10 @@ import (
 	"strconv"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
-	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,34 +24,6 @@ var errBodyTooLarge = errors.New("request body is too large")
 // maxBodyBytes bounds a request body. An apply names up to
 // phototagutil.MaxPhotosPerApply photos, each a serial and a path.
 const maxBodyBytes = 2 << 20
-
-// callerContext is what every tags handler reads first: the dependencies, and
-// the signed-in account the request acts on.
-func callerContext(c *gin.Context) (deputil.Dependencies, int64, *serverutil.Response) {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return deps, 0, serverutil.InternalServerError(errors.New("database unavailable"))
-	}
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
-	if principal.UserID == 0 {
-		return deps, 0, serverutil.Unauthorized(errors.New("not authenticated"))
-	}
-	return deps, principal.UserID, nil
-}
-
-// callerAccess loads what the caller can read and their archive and private
-// marks (#3499), which decide which photos a tag counts and reaches.
-func callerAccess(c *gin.Context, deps deputil.Dependencies) (accessutil.Access, visibilityutil.View, *serverutil.Response) {
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return accessutil.Access{}, visibilityutil.View{}, serverutil.InternalServerError(err)
-	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return accessutil.Access{}, visibilityutil.View{}, serverutil.InternalServerError(err)
-	}
-	return access, view, nil
-}
 
 // tagID reads the :id path parameter. One that isn't a positive integer
 // names no tag.
@@ -95,9 +63,9 @@ func tagError(err error) *serverutil.Response {
 }
 
 // publish tells the account's sessions its tags changed.
-func publish(deps deputil.Dependencies, userID int64) {
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventPhotoTagsChanged, Data: eventbus.PhotoTagsChanged{UserID: userID}})
+func (r *router) publish(userID int64) {
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventPhotoTagsChanged, Data: eventbus.PhotoTagsChanged{UserID: userID}})
 	}
 }
 

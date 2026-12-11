@@ -24,20 +24,14 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /ssh/keys [post]
-func addSSHKey(c *gin.Context) *serverutil.Response {
-	system, errResp := sshSystem(c)
-	if errResp != nil {
-		return errResp
-	}
+func (r *router) addSSHKey(c *gin.Context) *serverutil.Response {
 	var req addSSHKeyBody
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(err)
 	}
-	result, err := sshutil.AddKey(sshutil.AddKeyParams{System: system, Key: req.Key})
+	result, err := sshutil.AddKey(sshutil.AddKeyParams{System: r.deps.SSHSystem, Key: req.Key})
 	if err != nil {
 		return sshErrorResponse(err)
 	}
 	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(result.Key)
 }
-
-var addSSHKeyRoute = serverutil.ApiRoute("POST", "/ssh/keys", addSSHKey)

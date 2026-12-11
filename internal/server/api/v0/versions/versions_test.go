@@ -21,11 +21,11 @@ import (
 	v0_versions "github.com/autobutler-org/quark/internal/server/api/v0/versions"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/trashutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 )
 
@@ -33,13 +33,15 @@ import (
 // production StorageService-backed VFS and a migrated database, acting as one
 // signed-in user.
 type harness struct {
-	engine    *gin.Engine
-	deps      deputil.Dependencies
-	svc       *storageutil.StorageService
-	filesDir  string
-	database  *db.DatabaseSqlc
-	userID    int64
-	principal *accessutil.Principal
+	engine       *gin.Engine
+	bus          *eventbus.Bus
+	fileVersions *fileversionutil.Store
+	registry     vfs.Registry
+	svc          *storageutil.StorageService
+	filesDir     string
+	database     *db.DatabaseSqlc
+	userID       int64
+	principal    *accessutil.Principal
 }
 
 func newHarness(t *testing.T, admin bool) harness {
@@ -48,19 +50,31 @@ func newHarness(t *testing.T, admin bool) harness {
 	database := dbtest.NewDB(t)
 	user := testkit.CreateUser(t, database, "bob")
 	principal := &accessutil.Principal{UserID: user.ID, IsAdmin: admin}
-	deps := deputil.NewDependencies().
-		WithStorageService(store.Service).
-		WithVFSRegistry(store.Registry).
-		WithEventBus(eventbus.New()).
-		WithDatabase(database)
+	bus := eventbus.New()
+	fileVersions := fileversionutil.NewStore(fileversionutil.NewStoreParams{})
 
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
-		testkit.WithRouter(v0_versions.NewRouter(), v0_files.NewRouter()),
+		testkit.WithRouter(
+			v0_versions.NewRouter(v0_versions.Deps{
+				Database:     database,
+				EventBus:     bus,
+				FileVersions: fileVersions,
+				Storage:      store.Service,
+				VFSRegistry:  store.Registry,
+			}),
+			v0_files.NewRouter(v0_files.Deps{
+				Database:     database,
+				EventBus:     bus,
+				FileVersions: fileVersions,
+				Storage:      store.Service,
+				VFSRegistry:  store.Registry,
+			}),
+		),
 	)
 	return harness{
-		engine: engine, deps: deps, svc: store.Service, filesDir: store.FilesPath,
+		engine: engine, bus: bus, fileVersions: fileVersions, registry: store.Registry,
+		svc: store.Service, filesDir: store.FilesPath,
 		database: database, userID: user.ID, principal: principal,
 	}
 }
@@ -145,7 +159,7 @@ func decode(t *testing.T, w *httptest.ResponseRecorder, v any) {
 func TestVersions_SnapshotListDownloadRestoreDelete(t *testing.T) {
 	h := newHarness(t, false)
 	h.grant(t, "docs", accessutil.Write)
-	events, cancel := h.deps.EventBus().Subscribe("test")
+	events, cancel := h.bus.Subscribe("test")
 	defer cancel()
 
 	h.write(t, "docs/deck.qslide", "A")
@@ -275,8 +289,8 @@ func TestVersions_HostileInputIsRefused(t *testing.T) {
 // files API, survives the trash and goes once the trash is emptied.
 func TestVersions_FollowTheFileThroughMoveTrashAndEmpty(t *testing.T) {
 	h := newHarness(t, true)
-	h.deps.FileVersions().Watch(fileversionutil.WatchParams{
-		Bus: h.deps.EventBus(), Registry: h.deps.VFSRegistry(),
+	h.fileVersions.Watch(fileversionutil.WatchParams{
+		Bus: h.bus, Registry: h.registry,
 	})
 	h.write(t, "docs/deck.qslide", "A")
 	v := h.snapshot(t, "docs/deck.qslide", "A")
@@ -312,8 +326,8 @@ func TestVersions_FollowTheFileThroughMoveTrashAndEmpty(t *testing.T) {
 	}
 
 	if _, err := trashutil.Empty(trashutil.EmptyParams{
-		Device:   trashutil.Device{Registry: h.deps.VFSRegistry()},
-		EventBus: h.deps.EventBus(),
+		Device:   trashutil.Device{Registry: h.registry},
+		EventBus: h.bus,
 	}); err != nil {
 		t.Fatal(err)
 	}

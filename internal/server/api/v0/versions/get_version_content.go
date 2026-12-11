@@ -25,13 +25,13 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /versions/{id}/content [get]
-func getVersionContent(c *gin.Context) *serverutil.Response {
+func (r *router) getVersionContent(c *gin.Context) *serverutil.Response {
 	p := c.Query("path")
-	deps, fsys, refused := prepare(c, p, accessutil.Read)
+	fsys, refused := r.prepare(c, p, accessutil.Read)
 	if refused != nil {
 		return refused
 	}
-	res, err := deps.FileVersions().Open(fileversionutil.OpenParams{
+	res, err := r.deps.FileVersions.Open(fileversionutil.OpenParams{
 		Ctx:  c.Request.Context(),
 		FS:   fsys,
 		Path: p,
@@ -50,7 +50,3 @@ func getVersionContent(c *gin.Context) *serverutil.Response {
 	})
 	return nil
 }
-
-var getVersionContentRoute = serverutil.ApiRoute(
-	"GET", "/versions/:id/content", getVersionContent,
-)

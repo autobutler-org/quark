@@ -10,8 +10,8 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -32,7 +32,7 @@ func TestRequireAuth_ConcurrentSessionsSurviveDeviceWrites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	engine := newMiddlewareEngine(t, deputil.NewDependencies().WithDatabase(database))
+	engine, _ := newMiddlewareEngine(t, middleware.Config{Database: database})
 
 	const workers, perWorker = 16, 8
 	var wg sync.WaitGroup

@@ -1,13 +1,12 @@
 // Package settingsutil reads and writes the Quark's settings. They live in the database's settings table, one
 // row per setting, so every instance serving an install reads the same values and a change to one setting never
-// reverts another (#3083). Nothing is cached: each read is a query. Bind gives the package its database, and
+// reverts another (#3083). Nothing is cached: each read is a query. Open builds a Store against a database and
 // imports the settings.json an older build kept in the data directory.
 package settingsutil
 
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,11 +18,43 @@ import (
 
 const settingsFileName = "settings.json"
 
-// ErrNotBound reports a use of the settings before Bind gave them a database.
-var ErrNotBound = errors.New("settings have no database: call settingsutil.Bind first")
+// ErrNotBound reports a use of a settings Store with no database attached.
+var ErrNotBound = errors.New("settings store has no database: construct with settingsutil.NewStore or settingsutil.Open")
 
 // authSaltSecretSize is the salt secret's length in bytes.
 const authSaltSecretSize = 32
+
+// Store reads and writes settings in a database's settings table. A nil Store
+// or one built with nil queries fails closed: Load and writes return
+// ErrNotBound, and convenience getters answer off/empty.
+type Store struct {
+	queries db.Querier
+}
+
+// NewStore builds a Store backed by queries without running legacy file import.
+func NewStore(queries db.Querier) *Store {
+	return &Store{queries: queries}
+}
+
+// Open builds a Store backed by database and imports any legacy settings.json
+// at importPath (or the default data-directory path when importPath is empty).
+//
+// A file that cannot be imported returns an unbound Store alongside the error,
+// so every read fails and the getters answer off, rather than starting the
+// Quark on defaults (account requests open, new salt secret).
+func Open(database *db.DatabaseSqlc, importPath string) (*Store, error) {
+	if database == nil || database.Queries == nil {
+		return &Store{}, ErrNotBound
+	}
+	s := &Store{queries: database.Queries}
+	if importPath == "" {
+		importPath = defaultSettingsPath()
+	}
+	if err := s.importFile(importPath); err != nil {
+		return &Store{}, err
+	}
+	return s, nil
+}
 
 // Settings holds application-level user-configurable settings.
 type Settings struct {
@@ -71,21 +102,21 @@ type PhotoMapDefaults struct {
 // GetPhotoMapDefaults returns the photo map's admin defaults. Unset values
 // are on. Settings that cannot be read turn both off, so a broken database
 // sends no request to a third party.
-func GetPhotoMapDefaults() PhotoMapDefaults {
-	s, err := Load()
+func (s *Store) GetPhotoMapDefaults() PhotoMapDefaults {
+	loaded, err := s.Load()
 	if err != nil {
 		return PhotoMapDefaults{}
 	}
-	if s.PhotoMapDefaults == nil {
+	if loaded.PhotoMapDefaults == nil {
 		return PhotoMapDefaults{Enabled: true, OpenStreetMapAllowed: true}
 	}
-	return *s.PhotoMapDefaults
+	return *loaded.PhotoMapDefaults
 }
 
 // SetPhotoMapDefaults persists the photo map's admin defaults atomically in
 // one settings row.
-func SetPhotoMapDefaults(defaults PhotoMapDefaults) error {
-	return set("photoMapDefaults", defaults)
+func (s *Store) SetPhotoMapDefaults(defaults PhotoMapDefaults) error {
+	return s.set("photoMapDefaults", defaults)
 }
 
 // ErrInvalidThemeColor reports a theme color that is neither empty, a preset name,
@@ -110,29 +141,11 @@ func ValidateThemeColor(themeColor string) error {
 	return nil
 }
 
-// Bind gives the package the database its settings live in, and brings in the
-// settings.json an older build left in the data directory: see importFile.
-// The server calls it once, before anything reads a setting.
-//
-// A file that cannot be imported leaves the package unbound, so every read
-// fails and the getters answer off, as they did when the file could not be
-// parsed. Binding anyway would start the Quark on defaults: account requests
-// open, and a new salt secret.
-func Bind(database *db.DatabaseSqlc) error {
-	queries := database.Queries
-	store.Store(&queries)
-	if err := importFile(settingsPath()); err != nil {
-		store.Store(nil)
-		return err
-	}
-	return nil
-}
-
 // Load reads every setting from the database. A setting with no row has its
 // zero value. The result is the caller's own: changing it changes nothing
 // stored, which is what the Set functions are for.
-func Load() (*Settings, error) {
-	queries, err := bound()
+func (s *Store) Load() (*Settings, error) {
+	queries, err := s.bound()
 	if err != nil {
 		return nil, err
 	}
@@ -144,93 +157,93 @@ func Load() (*Settings, error) {
 	for _, row := range rows {
 		raw[row.Key] = json.RawMessage(row.Value)
 	}
-	s := &Settings{}
-	if err := decodeRaw(raw, s); err != nil {
+	out := &Settings{}
+	if err := decodeRaw(raw, out); err != nil {
 		return nil, fmt.Errorf("failed to parse settings: %w", err)
 	}
-	s.SettingsVersion = len(migrations)
-	return s, nil
+	out.SettingsVersion = len(migrations)
+	return out, nil
 }
 
 // GetRemoteAccess returns whether remote access is enabled.
-func GetRemoteAccess() bool {
-	s, err := Load()
+func (s *Store) GetRemoteAccess() bool {
+	loaded, err := s.Load()
 	if err != nil {
 		return false
 	}
-	return s.RemoteAccessEnabled
+	return loaded.RemoteAccessEnabled
 }
 
 // SetRemoteAccess sets the remote access enabled flag and persists it.
-func SetRemoteAccess(enabled bool) error {
-	return set("remoteAccessEnabled", enabled)
+func (s *Store) SetRemoteAccess(enabled bool) error {
+	return s.set("remoteAccessEnabled", enabled)
 }
 
 // GetHousehold returns the stored household credential, or two empty strings
 // when the Quark has not enrolled.
-func GetHousehold() (household, token string) {
-	s, err := Load()
+func (s *Store) GetHousehold() (household, token string) {
+	loaded, err := s.Load()
 	if err != nil {
 		return "", ""
 	}
-	return s.RemoteAccessHousehold, s.RemoteAccessHouseholdToken
+	return loaded.RemoteAccessHousehold, loaded.RemoteAccessHouseholdToken
 }
 
 // SetHousehold persists the household credential.
-func SetHousehold(household, token string) error {
-	if err := set("remoteAccessHousehold", household); err != nil {
+func (s *Store) SetHousehold(household, token string) error {
+	if err := s.set("remoteAccessHousehold", household); err != nil {
 		return err
 	}
-	return set("remoteAccessHouseholdToken", token)
+	return s.set("remoteAccessHouseholdToken", token)
 }
 
 // GetAccessRequestsEnabled returns whether account requests are on. An unset
 // value is on; settings that cannot be read are off, so a broken database does
 // not open the sign-in page to requests.
-func GetAccessRequestsEnabled() bool {
-	s, err := Load()
+func (s *Store) GetAccessRequestsEnabled() bool {
+	loaded, err := s.Load()
 	if err != nil {
 		return false
 	}
-	return s.AccessRequestsEnabled == nil || *s.AccessRequestsEnabled
+	return loaded.AccessRequestsEnabled == nil || *loaded.AccessRequestsEnabled
 }
 
 // SetAccessRequestsEnabled turns account requests on or off and persists it.
-func SetAccessRequestsEnabled(enabled bool) error {
-	return set("accessRequestsEnabled", enabled)
+func (s *Store) SetAccessRequestsEnabled(enabled bool) error {
+	return s.set("accessRequestsEnabled", enabled)
 }
 
 // GetThemeColor returns the Quark's theme color, or the empty string when an admin has
 // not chosen one or settings cannot be read.
-func GetThemeColor() string {
-	s, err := Load()
+func (s *Store) GetThemeColor() string {
+	loaded, err := s.Load()
 	if err != nil {
 		return ""
 	}
-	return s.ThemeColor
+	return loaded.ThemeColor
 }
 
 // SetThemeColor validates and persists the Quark's theme color. The empty string
 // clears it.
-func SetThemeColor(themeColor string) error {
+func (s *Store) SetThemeColor(themeColor string) error {
 	if err := ValidateThemeColor(themeColor); err != nil {
 		return err
 	}
-	return set("themeColor", themeColor)
+	return s.set("themeColor", themeColor)
 }
 
 // GetDeviceID returns the persisted device ID, or empty string if not set.
-func GetDeviceID() string {
-	s, err := Load()
+func (s *Store) GetDeviceID() string {
+	loaded, err := s.Load()
 	if err != nil {
 		return ""
 	}
-	return s.DeviceID
+	return loaded.DeviceID
 }
 
 // SetDeviceID persists the device ID.
-func SetDeviceID(id string) error {
-	return set("deviceId", id)
+func (s *Store) SetDeviceID(id string) error {
+	return s.set("deviceId", id)
 }
 
 // AuthSaltSecret returns this install's salt secret, making and persisting it
@@ -241,17 +254,17 @@ func SetDeviceID(id string) error {
 // Two instances on a fresh install may both make one. Each offers its own to
 // the database, which keeps the first, and then both read back what is
 // stored, so they answer /auth/salt alike (#3083).
-func AuthSaltSecret() ([]byte, error) {
-	queries, err := bound()
+func (s *Store) AuthSaltSecret() ([]byte, error) {
+	queries, err := s.bound()
 	if err != nil {
 		return nil, err
 	}
 	return AuthSaltSecretIn(context.Background(), queries)
 }
 
-// AuthSaltSecretIn is [AuthSaltSecret] read from, and made in, queries rather
-// than the database Bind gave the package. pkg/backup keys a snapshot's
-// binding off it with the database it already holds (#4010).
+// AuthSaltSecretIn is [Store.AuthSaltSecret] read from, and made in, queries.
+// pkg/backup keys a snapshot's binding off it with the database it already
+// holds (#4010).
 func AuthSaltSecretIn(ctx context.Context, queries db.Querier) ([]byte, error) {
 	if secret, err := storedSaltSecret(ctx, queries); secret != nil || err != nil {
 		return secret, err
@@ -276,35 +289,4 @@ func AuthSaltSecretIn(ctx context.Context, queries db.Querier) ([]byte, error) {
 		return nil, fmt.Errorf("failed to store the salt secret: %w", err)
 	}
 	return secret, nil
-}
-
-// ResetForTesting gives the package the database beside path, making it if
-// need be, and imports the settings file at path, if there is one, the way
-// Bind does on startup. A second call with the same path is a restart: it
-// reads what the first stored. The empty path leaves the package unbound.
-// Call this at the start of each test that touches settingsutil.
-func ResetForTesting(path string) {
-	if testDB != nil {
-		testDB.Close()
-		testDB = nil
-	}
-	store.Store(nil)
-	pathOverride = ""
-	if path == "" {
-		return
-	}
-	sqlDB, err := sql.Open("sqlite", db.DSN(path+".db"))
-	if err != nil {
-		panic(fmt.Sprintf("settingsutil: open test database: %v", err))
-	}
-	testDB = sqlDB
-	database := &db.DatabaseSqlc{Db: sqlDB, Queries: db.NewQueries(sqlDB)}
-	// On a new file this only runs the migrations, and on one an earlier call
-	// made it keeps the settings, as every reset does.
-	if err := db.ResetDatabase(database); err != nil {
-		panic(fmt.Sprintf("settingsutil: migrate test database: %v", err))
-	}
-	pathOverride = path
-	// A file that cannot be imported leaves the package unbound, as in Bind.
-	_ = Bind(database)
 }

@@ -1,11 +1,9 @@
 package v0_admin
 
 import (
-	"errors"
 	"net/http"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/grouputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -27,14 +25,9 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/groups/{id}/members/{userId} [delete]
-func removeGroupMember(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+func (r *router) removeGroupMember(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	groupID, err := idParam(c, "id", grouputil.ErrGroupNotFound)
 	if err != nil {
@@ -46,16 +39,14 @@ func removeGroupMember(c *gin.Context) *serverutil.Response {
 	}
 
 	if _, err := grouputil.RemoveMember(c.Request.Context(), grouputil.RemoveMemberParams{
-		Database: database,
+		Database: r.deps.Database,
 		GroupID:  groupID,
 		UserID:   userID,
 	}); err != nil {
 		return groupErrorResponse(err)
 	}
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventAccessChanged})
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccessChanged})
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
-
-var removeGroupMemberRoute = serverutil.ApiRoute("DELETE", "/admin/groups/:id/members/:userId", removeGroupMember)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
@@ -38,17 +39,16 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /auth/account [delete]
-func deleteAccount(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok || (*deps).Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *router) deleteAccount(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	// The username is what this handler needs: the password is checked against
 	// it, and the user record is looked up from it below.
 	username, ok := ctxutil.Get[string](c, "username")
 	if !ok || username == "" {
-		return serverutil.Unauthorized(fmt.Errorf("not authenticated"))
+		return serverutil.Unauthorized(v0.ErrNotAuthenticated)
 	}
 
 	deleteAccount, ok := queryBool(c, "account")
@@ -73,17 +73,17 @@ func deleteAccount(c *gin.Context) *serverutil.Response {
 	// Deleting your own account is self-service. The other aspects reset the
 	// whole appliance for every account on it, so they need an admin.
 	if deleteDatabase || deleteFiles || deleteDevices {
-		isAdmin, err := authutil.IsAdmin(c.Request.Context(), (*deps).Database().Queries, username)
+		isAdmin, err := authutil.IsAdmin(c.Request.Context(), r.deps.Database.Queries, username)
 		if err != nil {
 			return serverutil.InternalServerError(err)
 		}
 		if !isAdmin {
-			return serverutil.NewResponse().WithStatusCode(http.StatusForbidden).WithError(errors.New("admin access required"))
+			return serverutil.Forbidden(errors.New("admin access required"))
 		}
 	}
 	// Every attempt spends from the sign-in limiter before the password is
 	// looked at, so this endpoint is no faster a way to guess it than login.
-	if !(*deps).AuthRateLimiter().Allow(ratelimitutil.ExtractIP(c.ClientIP())) {
+	if !r.deps.AuthRateLimiter.Allow(ratelimitutil.ExtractIP(c.ClientIP())) {
 		return serverutil.NewResponse().WithStatusCode(http.StatusTooManyRequests).WithError(errors.New("too many requests, please slow down"))
 	}
 	var body deleteAccountBody
@@ -91,7 +91,7 @@ func deleteAccount(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(fmt.Errorf("password is required"))
 	}
 	_, err := authutil.VerifyPassword(c.Request.Context(), authutil.VerifyPasswordParams{
-		Queries:  (*deps).Database().Queries,
+		Queries:  r.deps.Database.Queries,
 		Username: username,
 		Password: body.Password,
 	})
@@ -102,7 +102,7 @@ func deleteAccount(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
-	database := (*deps).Database()
+	database := r.deps.Database
 	user, err := database.Queries.GetUserByUsername(c.Request.Context(), username)
 	if err != nil {
 		return serverutil.InternalServerError(fmt.Errorf("failed to resolve authenticated user: %w", err))
@@ -112,7 +112,7 @@ func deleteAccount(c *gin.Context) *serverutil.Response {
 	// probes the attached drives, and nothing should touch them otherwise.
 	var deviceDataDirs []string
 	if deleteDevices {
-		deviceDataDirs, err = externalDeviceDataDirs(*deps)
+		deviceDataDirs, err = r.externalDeviceDataDirs()
 		if err != nil {
 			return serverutil.InternalServerError(fmt.Errorf("failed to list external devices: %w", err))
 		}
@@ -155,8 +155,8 @@ func deleteAccount(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	if bus := (*deps).EventBus(); bus != nil && result.AccountDeleted {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+	if r.deps.EventBus != nil && result.AccountDeleted {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
 
 	clearSessionCookie(c)
@@ -174,5 +174,3 @@ func deleteAccount(c *gin.Context) *serverutil.Response {
 		"filesRetained": result.FilesRetained,
 	})
 }
-
-var deleteAccountRoute = serverutil.ApiRoute("DELETE", "/auth/account", deleteAccount)

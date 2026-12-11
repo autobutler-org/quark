@@ -137,7 +137,7 @@ func (h harness) readMarkers() []eventbus.ChatReadMarkerChanged {
 // the end clears it on every session, and one more message counts exactly 1.
 func TestChatUnread_DeepPageMention(t *testing.T) {
 	h := newHarness(t)
-	h.deps.WithChatRateLimiter(ratelimitutil.NewWithRate(0, 1000))
+	h.setRateLimiter(ratelimitutil.NewWithRate(0, 1000))
 	roomID, room := h.badgeRoom(t, "deep")
 	p := &poster{h: h}
 

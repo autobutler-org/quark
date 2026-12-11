@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0_admin "github.com/autobutler-org/quark/internal/server/api/v0/admin"
 	"github.com/autobutler-org/quark/pkg/util/restartutil"
 
 	"github.com/gin-gonic/gin"
@@ -30,7 +30,7 @@ func TestGetRestartStatus(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(restartutil.SupervisedEnv, tc.value)
-			w := serveRestart(newAdminEngine(deputil.NewDependencies()), http.MethodGet)
+			w := serveRestart(newAdminEngine(v0_admin.Deps{}), http.MethodGet)
 			if w.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", w.Code, w.Body)
 			}
@@ -48,7 +48,7 @@ func TestGetRestartStatus(t *testing.T) {
 func TestRestartQuarkRestartsOnce(t *testing.T) {
 	t.Setenv(restartutil.SupervisedEnv, "1")
 	exits := countExits(t)
-	engine := newAdminEngine(deputil.NewDependencies())
+	engine := newAdminEngine(v0_admin.Deps{})
 	if w := serveRestart(engine, http.MethodPost); w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
@@ -63,7 +63,7 @@ func TestRestartQuarkRestartsOnce(t *testing.T) {
 func TestRestartQuarkConflictsWhenUnsupervised(t *testing.T) {
 	t.Setenv(restartutil.SupervisedEnv, "")
 	exits := countExits(t)
-	assertConflict(t, serveRestart(newAdminEngine(deputil.NewDependencies()), http.MethodPost))
+	assertConflict(t, serveRestart(newAdminEngine(v0_admin.Deps{}), http.MethodPost))
 	if exits.Load() != 0 {
 		t.Error("restarted although unsupervised")
 	}
@@ -73,7 +73,7 @@ func TestRestartQuarkConflictsDuringUpdate(t *testing.T) {
 	t.Setenv(restartutil.SupervisedEnv, "1")
 	exits := countExits(t)
 	holdUpdateGuard(t)
-	assertConflict(t, serveRestart(newAdminEngine(deputil.NewDependencies()), http.MethodPost))
+	assertConflict(t, serveRestart(newAdminEngine(v0_admin.Deps{}), http.MethodPost))
 	if exits.Load() != 0 {
 		t.Error("restarted while an update was in progress")
 	}

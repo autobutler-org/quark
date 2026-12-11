@@ -6,8 +6,37 @@
 // recover. Any other body shaped like an app from before auth keys gets 426 (#2430).
 package v0_auth
 
-import "github.com/autobutler-org/quark/pkg/util/serverutil"
+import (
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
+)
 
-func NewRouter() serverutil.Router {
-	return &router{}
+// Deps holds the dependencies for the /api/v0/auth router.
+type Deps struct {
+	AuthRateLimiter *ratelimitutil.Limiter
+	Database        *db.DatabaseSqlc
+	EventBus        *eventbus.Bus
+	LoginGuard      *ratelimitutil.LoginGuard
+	Settings        *settingsutil.Store
+	Storage         *storageutil.StorageService
+	VFSRegistry     vfs.Registry
+}
+
+// NewRouter returns the router for /api/v0/auth.
+func NewRouter(deps Deps) serverutil.Router {
+	if deps.AuthRateLimiter == nil {
+		deps.AuthRateLimiter = ratelimitutil.New()
+	}
+	if deps.LoginGuard == nil {
+		deps.LoginGuard = ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{})
+	}
+	if deps.Settings == nil && deps.Database != nil {
+		deps.Settings = settingsutil.NewStore(deps.Database.Queries)
+	}
+	return &router{deps: deps}
 }

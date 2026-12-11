@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -26,28 +24,23 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/backup-devices/{id} [put]
-func reportBackupLibrary(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) reportBackupLibrary(c *gin.Context) *serverutil.Response {
 	var req reportBackupLibraryRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
 	}
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	var library *photoutil.BackupLibrary
 	if req.Library != nil {
 		library = &photoutil.BackupLibrary{Count: req.Library.Count, NewestAt: req.Library.NewestAt}
 	}
-	_, err = photoutil.ReportBackupLibrary(photoutil.ReportBackupLibraryParams{
+	_, err := photoutil.ReportBackupLibrary(photoutil.ReportBackupLibraryParams{
 		Ctx:     c.Request.Context(),
-		Queries: deps.Database().Queries,
+		Queries: r.deps.Database.Queries,
 		Device: photoutil.BackupDeviceID{
 			UserID:   access.Principal().UserID,
 			ClientID: c.Param("id"),
@@ -64,5 +57,3 @@ func reportBackupLibrary(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithStatusCode(204)
 }
-
-var reportBackupLibraryRoute = serverutil.ApiRoute("PUT", "/photos/backup-devices/:id", reportBackupLibrary)

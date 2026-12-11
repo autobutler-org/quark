@@ -2,9 +2,9 @@ package v0_auth
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
@@ -29,14 +29,13 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /auth/password [put]
-func changePassword(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok || (*deps).Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *router) changePassword(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
-	userID, ok := ctxutil.Get[int64](c, "userID")
-	if !ok || userID == 0 {
-		return serverutil.Unauthorized(fmt.Errorf("not authenticated"))
+	userID, failed := v0.CallerID(c)
+	if failed != nil {
+		return failed
 	}
 
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, chatutil.MaxKeysRequestBytes)
@@ -46,14 +45,14 @@ func changePassword(c *gin.Context) *serverutil.Response {
 	}
 	// Only the shape of the keys is checked here. ChangePassword checks the
 	// caller's auth key before it or this step writes anything.
-	afterChange, announce, err := storeRewrappedKeys(c.Request.Context(), *deps, req.ChatKeys, req.VaultKey)
+	afterChange, announce, err := r.storeRewrappedKeys(c.Request.Context(), req.ChatKeys, req.VaultKey)
 	if err != nil {
 		return serverutil.BadRequest(err)
 	}
 
 	// Absent under HTTP Basic auth, which has no session to keep.
 	sessionID, _ := ctxutil.Get[string](c, "sessionID")
-	_, err = authutil.ChangePassword(c.Request.Context(), (*deps).Database(), authutil.ChangePasswordParams{
+	_, err = authutil.ChangePassword(c.Request.Context(), r.deps.Database, authutil.ChangePasswordParams{
 		UserID:         userID,
 		CurrentAuthKey: req.Password,
 		NewAuthKey:     req.NewAuthKey,
@@ -74,5 +73,3 @@ func changePassword(c *gin.Context) *serverutil.Response {
 	announce()
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
-
-var changePasswordRoute = serverutil.ApiRoute("PUT", "/auth/password", changePassword)

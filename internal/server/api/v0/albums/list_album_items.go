@@ -5,9 +5,8 @@ import (
 	"errors"
 	"strconv"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
@@ -33,34 +32,29 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /albums/{id}/items [get]
-func listAlbumItems(c *gin.Context) *serverutil.Response {
+func (r *router) listAlbumItems(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return serverutil.BadRequest(errors.New("invalid album id"))
 	}
 
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
-	access, view, err := callerAccess(c, deps)
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	album, resp := loadAlbum(c.Request.Context(), deps.Database().Queries, access.Principal().UserID, id)
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {
 		return resp
 	}
-	keep, resp := itemFilter(c, deps, access.Principal().UserID)
+	album, resp := loadAlbum(c.Request.Context(), r.deps.Database.Queries, access.Principal().UserID, id)
+	if resp != nil {
+		return resp
+	}
+	keep, resp := r.itemFilter(c, access.Principal().UserID)
 	if resp != nil {
 		return resp
 	}
 	if album.Rules.Valid {
-		return listCollectionItems(c, deps, access, view, album, keep)
+		return r.listCollectionItems(c, access, view, album, keep)
 	}
 	listResult, err := albumutil.ListItems(context.Background(), albumutil.ListItemsParams{
-		Queries: deps.Database().Queries,
+		Queries: r.deps.Database.Queries,
 		Access:  access,
 		AlbumID: id,
 		Sort:    photoutil.ParseSort(c.Query("sort")),
@@ -90,9 +84,5 @@ func listAlbumItems(c *gin.Context) *serverutil.Response {
 		})
 	}
 
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(result)
+	return serverutil.Ok().WithData(result)
 }
-
-var listAlbumItemsRoute = serverutil.ApiRoute(
-	"GET", "/albums/:id/items", listAlbumItems,
-)

@@ -1,12 +1,9 @@
 package v0_photos
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -20,27 +17,18 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /photos/duplicates [get]
-func listDuplicates(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	view, err := visibilityutil.LoadRequest(c, deps.Database(), deps.PhotoUnlocks())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+func (r *router) listDuplicates(c *gin.Context) *serverutil.Response {
+	access, view, resp := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
 	}
 	result, err := photoutil.ListDuplicates(photoutil.ListDuplicatesParams{
 		Ctx:        c.Request.Context(),
-		Queries:    deps.Database().Queries,
+		Queries:    r.deps.Database.Queries,
 		Threshold:  photoutil.ParseDuplicateThreshold(c.Query("threshold")),
 		Access:     access,
 		Visibility: view,
-		Exists:     photoutil.ExistsIn(c.Request.Context(), deps.VFSRegistry()),
+		Exists:     photoutil.ExistsIn(c.Request.Context(), r.deps.VFSRegistry),
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -48,5 +36,3 @@ func listDuplicates(c *gin.Context) *serverutil.Response {
 
 	return serverutil.Ok().WithData(gin.H{"groups": result.Groups})
 }
-
-var listDuplicatesRoute = serverutil.ApiRoute("GET", "/photos/duplicates", listDuplicates)

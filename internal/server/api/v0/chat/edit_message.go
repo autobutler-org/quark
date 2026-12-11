@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -29,12 +30,15 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/messages/{id} [put]
-func editMessage(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) editMessage(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
-	if limited := rateLimited(deps, principal, "messages"); limited != nil {
+	if limited := r.rateLimited(principal, "messages"); limited != nil {
 		return limited
 	}
 	id, failed := messageID(c)
@@ -50,7 +54,7 @@ func editMessage(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(chatutil.ErrInvalidMessage)
 	}
 	result, err := chatutil.EditMessage(chatutil.EditMessageParams{
-		Ctx: c.Request.Context(), Database: deps.Database(), EventBus: deps.EventBus(), Principal: principal,
+		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus, Principal: principal,
 		MessageID: id, KeyVersion: body.KeyVersion, Ciphertext: body.Ciphertext,
 	})
 	if err != nil {
@@ -58,5 +62,3 @@ func editMessage(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result.Message)
 }
-
-var editMessageRoute = serverutil.ApiRoute("PUT", "/chat/messages/:id", editMessage)

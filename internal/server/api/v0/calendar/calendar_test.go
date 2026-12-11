@@ -11,7 +11,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/gin-gonic/gin"
 )
@@ -23,12 +22,10 @@ func newCalendarEngine(t *testing.T) (*gin.Engine, <-chan eventbus.Event) {
 	bus, events := testkit.NewEventBus(t)
 	database := dbtest.NewDB(t)
 	member := testkit.CreateUser(t, database, "member")
-	deps := deputil.NewDependencies().WithDatabase(database).WithEventBus(bus)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipal(accessutil.Principal{UserID: member.ID}),
 		testkit.WithSession("", "tok"),
-		testkit.WithRouter(NewRouter()),
+		testkit.WithRouter(NewRouter(Deps{Database: database, EventBus: bus})),
 	)
 	return engine, events
 }
@@ -198,11 +195,9 @@ func TestEventOwnerFields(t *testing.T) {
 	maya := testkit.CreateUser(t, database, "maya")
 	sam := testkit.CreateUser(t, database, "sam")
 	engineAs := func(id int64) *gin.Engine {
-		deps := deputil.NewDependencies().WithDatabase(database)
 		return testkit.NewTestEngine(
-			testkit.WithDeps(deps),
 			testkit.WithPrincipal(accessutil.Principal{UserID: id}),
-			testkit.WithRouter(NewRouter()),
+			testkit.WithRouter(NewRouter(Deps{Database: database})),
 		)
 	}
 

@@ -1,8 +1,6 @@
 package v0_photos
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -18,16 +16,10 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /photos/index-status [get]
-func getIndexStatus(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	result, err := photoutil.IndexStatus(photoutil.IndexStatusParams{Control: deps.PhotoIndex()})
+func (r *adminRouter) getIndexStatus(c *gin.Context) *serverutil.Response {
+	result, err := photoutil.IndexStatus(photoutil.IndexStatusParams{Control: r.deps.PhotoIndex})
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(result)
+	return serverutil.Ok().WithData(result)
 }
-
-var getIndexStatusRoute = serverutil.ApiRoute("GET", "/photos/index-status", getIndexStatus)

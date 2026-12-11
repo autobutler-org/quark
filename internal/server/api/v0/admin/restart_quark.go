@@ -21,7 +21,7 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/restart [post]
-func restartQuark(_ *gin.Context) *serverutil.Response {
+func (r *router) restartQuark(_ *gin.Context) *serverutil.Response {
 	if _, err := restartutil.Restart(restartutil.RestartParams{}); err != nil {
 		if errors.Is(err, restartutil.ErrUnsupervised) || errors.Is(err, updateutil.ErrUpdateInProgress) {
 			return serverutil.Conflict(err)
@@ -30,5 +30,3 @@ func restartQuark(_ *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok()
 }
-
-var restartQuarkRoute = serverutil.ApiRoute("POST", "/admin/restart", restartQuark)

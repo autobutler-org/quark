@@ -12,21 +12,18 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_events "github.com/autobutler-org/quark/internal/server/api/v0/events"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/gin-gonic/gin"
 )
 
 // sharedStream is a server whose one account, bob, was shared "shared".
 type sharedStream struct {
 	srv      *httptest.Server
-	deps     deputil.Dependencies
+	cache    *accessutil.Cache
 	bus      *eventbus.Bus
 	database *db.DatabaseSqlc
 	bob      int64
@@ -53,21 +50,18 @@ func newSharedStream(t *testing.T) sharedStream {
 	}
 
 	bus := eventbus.New()
-	deps := deputil.NewDependencies().
-		WithEventBus(bus).
-		WithDatabase(database).
-		WithStorageService(storageutil.NewStorageService(systemDevice{}))
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", accessutil.Principal{UserID: bob.ID})
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_events.NewRouter())
-	srv := httptest.NewServer(engine)
-	t.Cleanup(srv.Close)
-	return sharedStream{srv: srv, deps: deps, bus: bus, database: database, bob: bob.ID}
+	cache := accessutil.NewCache(accessutil.CacheParams{})
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipal(accessutil.Principal{UserID: bob.ID}),
+		testkit.WithRouter(v0_events.NewRouter(v0_events.Deps{
+			AccessCache: cache,
+			Database:    database,
+			EventBus:    bus,
+			Storage:     storageutil.NewStorageService(systemDevice{}),
+		})),
+	)
+	srv := testkit.NewServer(t, engine)
+	return sharedStream{srv: srv, cache: cache, bus: bus, database: database, bob: bob.ID}
 }
 
 func (s sharedStream) dial(ctx context.Context, t *testing.T) *websocket.Conn {
@@ -184,7 +178,7 @@ func TestStreamEvents_OneRefillPerChange(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if got := s.deps.AccessCache().Refills(); got != 1 {
+	if got := s.cache.Refills(); got != 1 {
 		t.Fatalf("Refills() = %d for 200 sockets and one change, want 1", got)
 	}
 }

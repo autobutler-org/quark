@@ -3,8 +3,7 @@ package v0_storage
 import (
 	"time"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/gin-gonic/gin"
@@ -74,19 +73,17 @@ type ProtectionHeldCopy struct {
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /storage/protection [get]
-func getProtectionStatus(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil || deps.StorageService() == nil {
+func (r *router) getProtectionStatus(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	if r.deps.Storage == nil {
 		return serverutil.InternalServerError(nil)
 	}
 
-	result, err := protectionStatus(c.Request.Context(), deps)
+	result, err := r.protectionStatus(c.Request.Context())
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(protectionResponse(result))
 }
-
-var getProtectionStatusRoute = serverutil.ApiRoute(
-	"GET", "/storage/protection", getProtectionStatus,
-)

@@ -1,7 +1,6 @@
 package v0_previews
 
 import (
-	"errors"
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -9,24 +8,22 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type router struct{}
+type router struct {
+	deps Deps
+}
 
 func (r *router) Routes() []*serverutil.Route {
 	return []*serverutil.Route{
-		previewDocumentRoute,
-		getPartRoute,
-		getPropertiesRoute,
-		previewSlidesRoute,
+		serverutil.ApiRoute("GET", "/previews/document", r.previewDocument),
+		serverutil.ApiRoute("GET", "/previews/part", r.getPart),
+		serverutil.ApiRoute("GET", "/previews/properties", r.getProperties),
+		serverutil.ApiRoute("GET", "/previews/slides", r.previewSlides),
 	}
 }
 
 // previewDeadline bounds one conversion, so a hostile document costs one
 // failed request rather than a parser that runs until the client gives up.
 const previewDeadline = 30 * time.Second
-
-// errNoAccess is what a caller hears about a document they may not read: the
-// same as one that does not exist.
-var errNoAccess = errors.New("file not found")
 
 // importWarningsHeader counts what a slides preview left out or
 // approximated.

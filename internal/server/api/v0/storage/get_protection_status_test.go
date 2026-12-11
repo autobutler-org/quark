@@ -16,7 +16,6 @@ import (
 	v0_storage "github.com/autobutler-org/quark/internal/server/api/v0/storage"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/protectionutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -49,14 +48,12 @@ func protectionEngine(t *testing.T, database *db.DatabaseSqlc, devices []storage
 			t.Fatal(err)
 		}
 	}
-	deps := deputil.NewDependencies().
-		WithDatabase(database).
-		WithVFSRegistry(reg).
-		WithStorageService(storageutil.NewStorageService(testkit.StaticDetector{Devices: devices}))
-
 	return testkit.NewTestEngine(
-		testkit.WithDeps(deps),
-		testkit.WithRouter(v0_storage.NewRouter()),
+		testkit.WithRouter(v0_storage.NewRouter(v0_storage.Deps{
+			Database:    database,
+			Storage:     storageutil.NewStorageService(testkit.StaticDetector{Devices: devices}),
+			VFSRegistry: reg,
+		})),
 	)
 }
 

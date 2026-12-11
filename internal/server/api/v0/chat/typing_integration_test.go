@@ -58,7 +58,7 @@ func TestChatTyping_Ephemeral(t *testing.T) {
 	}
 
 	// The chat limiter on Dependencies bounds it per account.
-	h.deps.WithChatRateLimiter(ratelimitutil.NewWithRate(0, 2))
+	h.setRateLimiter(ratelimitutil.NewWithRate(0, 2))
 	for range 2 {
 		h.expect(t, http.StatusNoContent, http.MethodPost, typing, "bob", "", nil)
 	}

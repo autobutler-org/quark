@@ -1,8 +1,6 @@
 package v0_hostname
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -20,12 +18,8 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /hostname [get]
-func getHostname(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	result, err := hostnameutil.GetHostname(c.Request.Context(), hostnameutil.GetHostnameParams{System: deps.HostnameSystem()})
+func (r *router) getHostname(c *gin.Context) *serverutil.Response {
+	result, err := hostnameutil.GetHostname(c.Request.Context(), hostnameutil.GetHostnameParams{System: r.deps.HostnameSystem})
 	if err != nil {
 		return hostnameErrorResponse(err)
 	}
@@ -36,5 +30,3 @@ func getHostname(c *gin.Context) *serverutil.Response {
 		AdvertisedHostname: result.AdvertisedHostname,
 	})
 }
-
-var getHostnameRoute = serverutil.ApiRoute("GET", "/hostname", getHostname)

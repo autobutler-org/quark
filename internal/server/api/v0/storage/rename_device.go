@@ -3,8 +3,7 @@ package v0_storage
 import (
 	"errors"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -24,10 +23,9 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /storage/devices/rename [patch]
-func renameDevice(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *adminRouter) renameDevice(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	serial := c.Query("serial")
@@ -41,7 +39,7 @@ func renameDevice(c *gin.Context) *serverutil.Response {
 
 	result, err := deviceutil.Rename(deviceutil.RenameParams{
 		Ctx:     c.Request.Context(),
-		Queries: deps.Database().Queries,
+		Queries: r.deps.Database.Queries,
 		Serial:  serial,
 		Name:    req.Name,
 	})
@@ -55,7 +53,3 @@ func renameDevice(c *gin.Context) *serverutil.Response {
 
 	return serverutil.Ok().WithData(gin.H{"serial": serial, "name": result.Name})
 }
-
-var renameDeviceRoute = serverutil.ApiRoute(
-	"PATCH", "/storage/devices/rename", renameDevice,
-)

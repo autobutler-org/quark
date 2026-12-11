@@ -4,9 +4,8 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/calendarutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
@@ -27,15 +26,14 @@ const maxICalBytes = 8 << 20
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /calendar/ical [post]
-func importICal(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
+func (r *router) importICal(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	result, err := calendarutil.ImportICal(c.Request.Context(), calendarutil.ImportICalParams{
-		Database:  deps.Database(),
+		Database:  r.deps.Database,
 		Reader:    http.MaxBytesReader(c.Writer, c.Request.Body, maxICalBytes),
-		CreatedBy: callerID(c),
+		CreatedBy: v0.OptionalCallerID(c),
 	})
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 		return serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).WithError(errors.New("the file can be at most 8 MiB"))
@@ -47,11 +45,7 @@ func importICal(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	if result.Imported > 0 {
-		publishChanged(deps, 0)
+		r.publishChanged(0)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(ImportICalJSON{Imported: result.Imported, Skipped: result.Skipped})
+	return serverutil.Ok().WithData(ImportICalJSON{Imported: result.Imported, Skipped: result.Skipped})
 }
-
-var importICalRoute = serverutil.ApiRoute(
-	"POST", "/calendar/ical", importICal,
-)

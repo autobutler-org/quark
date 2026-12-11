@@ -1,8 +1,6 @@
 package v0_storage
 
 import (
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -18,17 +16,12 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /storage/devices/status [get]
-func listDeviceStatuses(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) listDeviceStatuses(c *gin.Context) *serverutil.Response {
 	result, err := deviceutil.ListStatuses(deviceutil.ListStatusesParams{
 		Ctx:      c.Request.Context(),
-		Storage:  deps.StorageService(),
-		Database: deps.Database(),
-		Registry: deps.VFSRegistry(),
+		Storage:  r.deps.Storage,
+		Database: r.deps.Database,
+		Registry: r.deps.VFSRegistry,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -39,7 +32,3 @@ func listDeviceStatuses(c *gin.Context) *serverutil.Response {
 		"count":   len(result.Statuses),
 	})
 }
-
-var listDeviceStatusesRoute = serverutil.ApiRoute(
-	"GET", "/storage/devices/status", listDeviceStatuses,
-)

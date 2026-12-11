@@ -1,10 +1,7 @@
 package v0_admin
 
 import (
-	"errors"
-
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/grouputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -29,14 +26,9 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /admin/groups/{id} [put]
-func renameGroup(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	database := deps.Database()
-	if database == nil {
-		return serverutil.InternalServerError(errors.New("database unavailable"))
+func (r *router) renameGroup(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 	groupID, err := idParam(c, "id", grouputil.ErrGroupNotFound)
 	if err != nil {
@@ -48,19 +40,17 @@ func renameGroup(c *gin.Context) *serverutil.Response {
 	}
 
 	result, err := grouputil.RenameGroup(c.Request.Context(), grouputil.RenameGroupParams{
-		Database: database,
-		Registry: deps.VFSRegistry(),
-		EventBus: deps.EventBus(),
+		Database: r.deps.Database,
+		Registry: r.deps.VFSRegistry,
+		EventBus: r.deps.EventBus,
 		GroupID:  groupID,
 		Name:     body.Name,
 	})
 	if err != nil {
 		return groupErrorResponse(err)
 	}
-	if bus := deps.EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
 	return serverutil.Ok().WithData(result.Group)
 }
-
-var renameGroupRoute = serverutil.ApiRoute("PUT", "/admin/groups/:id", renameGroup)

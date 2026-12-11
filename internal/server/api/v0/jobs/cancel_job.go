@@ -3,8 +3,6 @@ package v0_jobs
 import (
 	"errors"
 
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -23,16 +21,12 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /jobs/{id} [delete]
-func cancelJob(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-	access, job, resp := loadJob(c, deps)
+func (r *router) cancelJob(c *gin.Context) *serverutil.Response {
+	access, job, resp := r.loadJob(c)
 	if resp != nil {
 		return resp
 	}
-	result, err := deps.JobQueue().Cancel(c.Request.Context(), jobutil.CancelParams{ID: job.ID})
+	result, err := r.deps.JobQueue.Cancel(c.Request.Context(), jobutil.CancelParams{ID: job.ID})
 	switch {
 	case errors.Is(err, jobutil.ErrJobNotFound):
 		return serverutil.NotFound(err)
@@ -41,9 +35,5 @@ func cancelJob(c *gin.Context) *serverutil.Response {
 	case err != nil:
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithContentType(serverutil.ContentTypeJSON).WithData(access.RedactJob(result.Job))
+	return serverutil.Ok().WithData(access.RedactJob(result.Job))
 }
-
-var cancelJobRoute = serverutil.ApiRoute(
-	"DELETE", "/jobs/:id", cancelJob,
-)

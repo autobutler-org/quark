@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -26,7 +27,7 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /files [delete]
-func deleteFiles(c *gin.Context) *serverutil.Response {
+func (r *router) deleteFiles(c *gin.Context) *serverutil.Response {
 	filePaths := c.QueryArray("filePaths")
 	if len(filePaths) == 0 {
 		return serverutil.BadRequest(errors.New("filePaths query parameter is required and must contain at least one file path"))
@@ -41,7 +42,7 @@ func deleteFiles(c *gin.Context) *serverutil.Response {
 		return fileError(err)
 	}
 
-	deps, access, resp := loadCaller(c)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
 		return resp
 	}
@@ -51,21 +52,17 @@ func deleteFiles(c *gin.Context) *serverutil.Response {
 		if refused := refuseHomeRoot(access, params.Serial, path.Join(params.RootDir, p)); refused != nil {
 			return refused
 		}
-		if resp := gate(access, params.Serial, path.Join(params.RootDir, p), accessutil.Write); resp != nil {
+		if resp := v0.CheckAccess(access, params.Serial, path.Join(params.RootDir, p), accessutil.Write, v0.ErrFileNotFound); resp != nil {
 			return resp
 		}
 	}
 
-	params.Registry = deps.VFSRegistry()
-	params.EventBus = deps.EventBus()
-	params.Database = deps.Database()
+	params.Registry = r.deps.VFSRegistry
+	params.EventBus = r.deps.EventBus
+	params.Database = r.deps.Database
 	params.TrashedBy = access.Principal().UserID
 	if _, err := fileutil.DeleteFiles(params); err != nil {
 		return fileError(err)
 	}
 	return serverutil.Ok()
 }
-
-var deleteFilesRoute = serverutil.ApiRoute(
-	"DELETE", "/files", deleteFiles,
-)

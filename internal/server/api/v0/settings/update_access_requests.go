@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -22,15 +21,13 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /settings/access-requests [put]
-func updateAccessRequests(c *gin.Context) *serverutil.Response {
+func (r *adminRouter) updateAccessRequests(c *gin.Context) *serverutil.Response {
 	var body accessRequestsSetting
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
 	}
-	if err := settingsutil.SetAccessRequestsEnabled(*body.Enabled); err != nil {
+	if err := r.deps.Settings.SetAccessRequestsEnabled(*body.Enabled); err != nil {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(body)
 }
-
-var updateAccessRequestsRoute = serverutil.ApiRoute("PUT", "/settings/access-requests", updateAccessRequests)

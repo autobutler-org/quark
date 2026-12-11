@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,7 +15,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -33,8 +32,6 @@ import (
 // the Quark stores as ciphertext.
 func TestExtensionContract(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	settingsutil.ResetForTesting(filepath.Join(t.TempDir(), "settings.json"))
-	t.Cleanup(func() { settingsutil.ResetForTesting("") })
 	ctx := context.Background()
 
 	database := dbtest.NewDB(t)
@@ -57,14 +54,17 @@ func TestExtensionContract(t *testing.T) {
 		}
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(database)
+	deps := NewDeps()
+	deps.Database = database
+	deps.Settings = settingsutil.NewStore(database.Queries)
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	middleware.Use(engine, deps)
-	setupRouters(engine, nil, deps)
+	policies := serverutil.NewRoutePolicies()
+	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	setupRouters(engine, nil, deps, policies)
 	// Requests leave connected-device records running; they land before the
 	// database closes (#2772).
-	t.Cleanup(deps.Background().Wait)
+	t.Cleanup(deps.Background.Wait)
 
 	do := func(method, path, token string, body any) (int, any) {
 		t.Helper()

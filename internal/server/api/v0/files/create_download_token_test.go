@@ -12,7 +12,6 @@ import (
 	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/gin-gonic/gin"
 )
@@ -21,9 +20,8 @@ import (
 // context, which the token endpoint needs to know who the download runs as.
 // viaToken marks the request the way requireAuth does when a download token
 // authenticated it.
-func newDownloadTokenEngine(deps deputil.Dependencies, username string, viaToken bool) *gin.Engine {
+func newDownloadTokenEngine(deps v0_files.Deps, username string, viaToken bool) *gin.Engine {
 	return testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
 		testkit.WithUser(0, username),
 		testkit.WithMiddleware(func(c *gin.Context) {
@@ -32,12 +30,13 @@ func newDownloadTokenEngine(deps deputil.Dependencies, username string, viaToken
 			}
 			c.Next()
 		}),
-		testkit.WithRouter(v0_files.NewRouter()),
+		testkit.WithRouter(v0_files.NewRouter(deps)),
 	)
 }
 
 func TestCreateDownloadToken_IssuesATokenForThePath(t *testing.T) {
-	deps := deputil.NewDependencies()
+	tokens := downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{})
+	deps := v0_files.Deps{DownloadTokens: tokens}
 	engine := newDownloadTokenEngine(deps, "alice", false)
 
 	w := httptest.NewRecorder()
@@ -53,7 +52,7 @@ func TestCreateDownloadToken_IssuesATokenForThePath(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 
-	consumed, err := deps.DownloadTokens().ConsumeToken(downloadutil.ConsumeTokenParams{
+	consumed, err := tokens.ConsumeToken(downloadutil.ConsumeTokenParams{
 		Token: body.Token, FilePath: "users/video.mp4", Serial: "disk-1",
 	})
 	if err != nil {
@@ -65,7 +64,7 @@ func TestCreateDownloadToken_IssuesATokenForThePath(t *testing.T) {
 }
 
 func TestCreateDownloadToken_NeedsACaller(t *testing.T) {
-	engine := newDownloadTokenEngine(deputil.NewDependencies(), "", false)
+	engine := newDownloadTokenEngine(v0_files.Deps{}, "", false)
 
 	w := httptest.NewRecorder()
 	engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost,

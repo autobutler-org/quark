@@ -19,7 +19,6 @@ import (
 	v0_users "github.com/autobutler-org/quark/internal/server/api/v0/users"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
@@ -42,11 +41,9 @@ func newHarness(t *testing.T) harness {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	bus, events := testkit.NewEventBus(t)
-	deps := deputil.NewDependencies().WithEventBus(bus)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithUser(callerID, ""),
-		testkit.WithRouter(v0_users.NewRouter()),
+		testkit.WithRouter(v0_users.NewRouter(v0_users.Deps{EventBus: bus})),
 	)
 	return harness{engine: engine, events: events, dataDir: storageutil.GetDataDir()}
 }

@@ -13,11 +13,9 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_videos "github.com/autobutler-org/quark/internal/server/api/v0/videos"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/transcodeutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -67,22 +65,18 @@ func newVideoHarness(t *testing.T) videoHarness {
 		Kind:    transcodeutil.Kind,
 		Handler: transcodeutil.NewHandler(transcodeutil.NewHandlerParams{Storage: storage, Registry: registry, Database: database}),
 	})
-	deps := deputil.NewDependencies().
-		WithStorageService(storage).
-		WithVFSRegistry(registry).
-		WithDatabase(database).
-		WithJobQueue(queue)
 	system := accessutil.System
 	principal := &system
 
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "principal", *principal)
-		c.Next()
-	})
-	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), v0_videos.NewRouter())
+	engine := testkit.NewTestEngine(
+		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
+		testkit.WithRouter(v0_videos.NewRouter(v0_videos.Deps{
+			Database:    database,
+			JobQueue:    queue,
+			Storage:     storage,
+			VFSRegistry: registry,
+		})),
+	)
 
 	h := videoHarness{engine: engine, filesDir: filesDir, database: database, userID: user.ID, principal: principal}
 	h.writeVideo(t, "shared/clip.mp4")

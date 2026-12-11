@@ -19,7 +19,6 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/zipselectionutil"
 	"github.com/gin-gonic/gin"
@@ -27,9 +26,8 @@ import (
 
 // selectionEngine serves the files router as the system principal over deps,
 // marking requests as token-authenticated when viaToken is set.
-func selectionEngine(deps deputil.Dependencies, viaToken bool) *gin.Engine {
+func selectionEngine(deps v0_files.Deps, viaToken bool) *gin.Engine {
 	return testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
 		testkit.WithUser(0, "admin"),
 		testkit.WithMiddleware(func(c *gin.Context) {
@@ -38,7 +36,7 @@ func selectionEngine(deps deputil.Dependencies, viaToken bool) *gin.Engine {
 			}
 			c.Next()
 		}),
-		testkit.WithRouter(v0_files.NewRouter()),
+		testkit.WithRouter(v0_files.NewRouter(deps)),
 	)
 }
 

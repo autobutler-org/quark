@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -23,8 +24,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/keys/me [put]
-func putMyKeys(c *gin.Context) *serverutil.Response {
-	deps, principal, failed := callerContext(c)
+func (r *router) putMyKeys(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := v0.Principal(c)
 	if failed != nil {
 		return failed
 	}
@@ -35,7 +39,7 @@ func putMyKeys(c *gin.Context) *serverutil.Response {
 	}
 	result, err := chatutil.PutKeys(chatutil.PutKeysParams{
 		Ctx:     c.Request.Context(),
-		Queries: deps.Database().Queries,
+		Queries: r.deps.Database.Queries,
 		UserID:  principal.UserID,
 		Keys:    body,
 	})
@@ -45,11 +49,9 @@ func putMyKeys(c *gin.Context) *serverutil.Response {
 	// Newly published or replaced keys make the caller pending in its
 	// channels. Best-effort: clients also check when they open a channel.
 	if _, err := chatutil.NotifyKeyNeeded(chatutil.NotifyKeyNeededParams{
-		Ctx: c.Request.Context(), Database: deps.Database(), EventBus: deps.EventBus(),
+		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus,
 	}); err != nil {
 		log.Printf("[chat] key needs after new keys: %v", err)
 	}
 	return serverutil.Ok().WithData(result.Keys)
 }
-
-var putMyKeysRoute = serverutil.ApiRoute("PUT", "/chat/keys/me", putMyKeys)

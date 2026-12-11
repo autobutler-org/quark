@@ -19,12 +19,11 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	v0_access "github.com/autobutler-org/quark/internal/server/api/v0/access"
 	v0_events "github.com/autobutler-org/quark/internal/server/api/v0/events"
-	v0_files "github.com/autobutler-org/quark/internal/server/api/v0/files"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/coder/websocket"
@@ -32,73 +31,57 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type fakeDetector struct {
-	mountPoint string
-}
-
-func (f *fakeDetector) DetectDevices() ([]storageutil.Device, error) {
-	return []storageutil.Device{{Name: "Test Device", MountPoint: f.mountPoint, IsInternal: true}}, nil
-}
-
-// harness is the access, files and events routers over one real device and a
+// harness is the access and events routers over one real device and a
 // migrated database. Each request acts as the account its ?as= names, as an
 // admin when it carries admin=1.
 type harness struct {
 	srv      *httptest.Server
 	users    map[string]int64
 	database *db.DatabaseSqlc
+	storage  *storageutil.StorageService
+	registry vfs.Registry
 }
 
 func newHarness(t *testing.T) harness {
 	t.Helper()
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	if err := os.MkdirAll(filepath.Join(filesDir, "family"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	svc := storageutil.NewStorageService(&fakeDetector{mountPoint: mountPoint})
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: "files"}, vfs.NewStorageServiceVFS(svc, "files")); err != nil {
+	store := testkit.NewTempStorage(t)
+	if err := os.MkdirAll(filepath.Join(store.FilesPath, "family"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	database := dbtest.NewDB(t)
 	users := map[string]int64{}
 	for _, name := range []string{"bob", "carol", "dave"} {
-		user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{Username: name, PasswordHash: "h", RecoveryPhraseHash: "r"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		users[name] = user.ID
+		users[name] = testkit.CreateUser(t, database, name).ID
 	}
-	if err := database.Queries.SetUserPathAccess(context.Background(), db.SetUserPathAccessParams{
-		RelPath: "family", UserID: sql.NullInt64{Int64: users["bob"], Valid: true}, Level: accessutil.Owner.String(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	testkit.GrantPathAccess(t, database, users["bob"], "family", accessutil.Owner)
 
-	deps := deputil.NewDependencies().
-		WithStorageService(svc).
-		WithVFSRegistry(registry).
-		WithEventBus(eventbus.New()).
-		WithDatabase(database)
-	gin.SetMode(gin.TestMode)
-	engine := gin.New()
-	engine.Use(func(c *gin.Context) {
-		c = ctxutil.With(c, "deps", deps)
-		c = ctxutil.With(c, "username", c.Query("as"))
-		c = ctxutil.With(c, "principal", accessutil.Principal{
-			UserID:  users[c.Query("as")],
-			IsAdmin: c.Query("admin") == "1",
-		})
-		c.Next()
-	})
-	group := engine.Group("/api/v0")
-	for _, r := range []serverutil.Router{v0_access.NewRouter(), v0_files.NewRouter(), v0_events.NewRouter()} {
-		serverutil.RegisterRouterWithGroup(group, r)
-	}
-	srv := httptest.NewServer(engine)
-	t.Cleanup(srv.Close)
-	return harness{srv: srv, users: users, database: database}
+	bus := eventbus.New()
+	cache := accessutil.NewCache(accessutil.CacheParams{})
+	engine := testkit.NewTestEngine(
+		testkit.WithMiddleware(func(c *gin.Context) {
+			c = ctxutil.With(c, "username", c.Query("as"))
+			c = ctxutil.With(c, "principal", accessutil.Principal{
+				UserID:  users[c.Query("as")],
+				IsAdmin: c.Query("admin") == "1",
+			})
+			c.Next()
+		}),
+		testkit.WithRouter(
+			v0_access.NewRouter(v0_access.Deps{
+				Database: database,
+				EventBus: bus,
+				Storage:  store.Service,
+			}),
+			v0_events.NewRouter(v0_events.Deps{
+				AccessCache: cache,
+				Database:    database,
+				EventBus:    bus,
+				Storage:     store.Service,
+			}),
+		),
+	)
+	srv := testkit.NewServer(t, engine)
+	return harness{srv: srv, users: users, database: database, storage: store.Service, registry: store.Registry}
 }
 
 func (h harness) do(t *testing.T, method, path, body string) (int, string) {
@@ -123,18 +106,26 @@ func (h harness) do(t *testing.T, method, path, body string) (int, string) {
 // rootNames lists the device root as one account.
 func (h harness) rootNames(t *testing.T, as string) []string {
 	t.Helper()
-	code, body := h.do(t, http.MethodGet, "/api/v0/files?rootDir=&as="+as, "")
-	if code != http.StatusOK {
-		t.Fatalf("list root as %s = %d %s", as, code, body)
+	ctx := context.Background()
+	loaded, err := accessutil.Load(accessutil.LoadParams{
+		Ctx:       ctx,
+		Database:  h.database,
+		Storage:   h.storage,
+		Principal: accessutil.Principal{UserID: h.users[as]},
+	})
+	if err != nil {
+		t.Fatalf("load access as %s: %v", as, err)
 	}
-	var entries []struct {
-		Name string `json:"name"`
+	listed, err := fileutil.ListFiles(fileutil.ListFilesParams{
+		Ctx:      ctx,
+		Registry: h.registry,
+		Access:   loaded.Access,
+	})
+	if err != nil {
+		t.Fatalf("list root as %s: %v", as, err)
 	}
-	if err := json.Unmarshal([]byte(body), &entries); err != nil {
-		t.Fatalf("decode %s: %v", body, err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
+	names := make([]string, 0, len(listed.Files))
+	for _, e := range listed.Files {
 		names = append(names, strings.TrimRight(e.Name, "/"))
 	}
 	slices.Sort(names)

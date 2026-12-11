@@ -29,3 +29,8 @@ type statusError interface {
 	error
 	HTTPStatus() int
 }
+
+type routeKey struct {
+	method string
+	path   string
+}

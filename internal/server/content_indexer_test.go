@@ -9,7 +9,6 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/searchutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -21,7 +20,7 @@ const contentUSB = "USB-CONTENT"
 // in-memory devices: the internal drive and contentUSB. Events are applied
 // directly, the way the subscriber's loop does.
 type contentFixture struct {
-	deps     deputil.Dependencies
+	deps     *Deps
 	database *db.DatabaseSqlc
 	registry vfs.Registry
 	devices  map[string]vfs.VFS
@@ -39,7 +38,9 @@ func newContentFixture(t *testing.T) *contentFixture {
 			t.Fatal(err)
 		}
 	}
-	deps := deputil.NewDependencies().WithDatabase(database).WithVFSRegistry(registry)
+	deps := NewDeps()
+	deps.Database = database
+	deps.VFSRegistry = registry
 	return &contentFixture{deps: deps, database: database, registry: registry, devices: devices}
 }
 

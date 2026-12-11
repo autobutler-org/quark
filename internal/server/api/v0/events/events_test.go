@@ -9,7 +9,6 @@ import (
 
 	v0_events "github.com/autobutler-org/quark/internal/server/api/v0/events"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -17,11 +16,9 @@ import (
 
 func newEventsServer(t *testing.T, bus *eventbus.Bus) *httptest.Server {
 	t.Helper()
-	deps := deputil.NewDependencies().WithEventBus(bus)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithSystemPrincipal(),
-		testkit.WithRouter(v0_events.NewRouter()),
+		testkit.WithRouter(v0_events.NewRouter(v0_events.Deps{EventBus: bus})),
 	)
 	return testkit.NewServer(t, engine)
 }

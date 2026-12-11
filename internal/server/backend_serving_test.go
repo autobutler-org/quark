@@ -15,8 +15,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/server/middleware"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -50,25 +49,25 @@ func serveFirstRun(t *testing.T, backend db.Backend, postgresURL string) map[str
 	t.Setenv(db.BackendEnv, string(backend))
 	t.Setenv(db.DatabaseURLEnv, postgresURL)
 
-	deps, err := deputil.DefaultDependencies()
+	deps, err := DefaultDeps()
 	if err != nil {
-		t.Fatalf("%s: DefaultDependencies: %v", backend, err)
+		t.Fatalf("%s: DefaultDeps: %v", backend, err)
 	}
 	t.Cleanup(func() {
 		// Requests leave connected-device records running; they land before
 		// the database closes (#2772).
-		deps.Background().Wait()
-		settingsutil.ResetForTesting("")
-		deps.Database().Db.Close()
+		deps.Background.Wait()
+		deps.Database.Db.Close()
 	})
-	if got := deps.Database().Backend(); got != backend {
+	if got := deps.Database.Backend(); got != backend {
 		t.Fatalf("the server opened %q, want %q", got, backend)
 	}
 
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	middleware.Use(engine, deps)
-	setupRouters(engine, nil, deps)
+	policies := serverutil.NewRoutePolicies()
+	middleware.Use(engine, deps.MiddlewareConfig(policies))
+	setupRouters(engine, nil, deps, policies)
 
 	transcript := map[string]string{}
 	token := ""
@@ -213,7 +212,7 @@ func serveFirstRun(t *testing.T, backend db.Backend, postgresURL string) map[str
 	code, _ = do("factory reset", http.MethodDelete, "/api/v0/auth/account?database=true", map[string]string{"password": adminKey})
 	expect("factory reset", code, http.StatusOK)
 	token = ""
-	if _, err := deps.Database().Queries.GetUserByUsername(t.Context(), "ada"); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := deps.Database.Queries.GetUserByUsername(t.Context(), "ada"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("%s: after the factory reset the first account is still there: %v", backend, err)
 	}
 	code, _ = do("login after the reset", http.MethodPost, "/api/v0/auth/login", map[string]string{"username": "ada", "authKey": adminKey})

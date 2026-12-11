@@ -5,9 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/photoutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -28,32 +27,27 @@ import (
 // @Failure 500 {object} serverutil.Response "Internal Server Error"
 // @Security BearerAuth
 // @Router /photos/motion-video [get]
-func getMotionVideo(c *gin.Context) *serverutil.Response {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok {
-		return serverutil.InternalServerError(nil)
-	}
-
+func (r *router) getMotionVideo(c *gin.Context) *serverutil.Response {
 	relPath := c.Query("relPath")
 	if relPath == "" {
 		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
 	}
 	serial := c.Query("serial")
 
-	access, err := accessutil.LoadRequest(c, deps.Database(), deps.StorageService())
-	if err != nil {
-		return serverutil.InternalServerError(err)
+	access, resp := v0.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
 	}
 	if !access.Check(serial, relPath, accessutil.Read).Readable {
-		return serverutil.NotFound(errNoAccess)
+		return serverutil.NotFound(v0.ErrPhotoNotFound)
 	}
-	if _, resp := servableView(c, deps, serial, relPath); resp != nil {
+	if _, resp := r.servableView(c, serial, relPath); resp != nil {
 		return resp
 	}
 
 	result, err := photoutil.OpenMotionVideo(photoutil.OpenMotionVideoParams{
 		Ctx:      c.Request.Context(),
-		Registry: deps.VFSRegistry(),
+		Registry: r.deps.VFSRegistry,
 		Serial:   serial,
 		RelPath:  relPath,
 	})
@@ -78,7 +72,3 @@ func getMotionVideo(c *gin.Context) *serverutil.Response {
 	http.ServeContent(c.Writer, c.Request, result.Name, result.ModTime, result.Video)
 	return nil
 }
-
-var getMotionVideoRoute = serverutil.ApiRoute(
-	"GET", "/photos/motion-video", getMotionVideo,
-)

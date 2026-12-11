@@ -88,9 +88,9 @@ func (s *session) subscribe(t *testing.T, name string) {
 	var events <-chan eventbus.Event
 	var unsub func()
 	if s.lossy {
-		events, unsub = s.h.deps.EventBus().SubscribeLossy(id)
+		events, unsub = s.h.bus.SubscribeLossy(id)
 	} else {
-		events, unsub = s.h.deps.EventBus().Subscribe(id)
+		events, unsub = s.h.bus.Subscribe(id)
 	}
 	s.events = events
 	s.unsub = unsub
@@ -116,7 +116,7 @@ func (s *session) reconnect(t *testing.T) {
 // replaces its backlog with a resync and would drop the barrier.
 func deliver(t *testing.T, h harness, sessions ...*session) {
 	t.Helper()
-	h.deps.EventBus().Publish(eventbus.Event{Kind: eventbus.EventResync, Path: convergeBarrier})
+	h.bus.Publish(eventbus.Event{Kind: eventbus.EventResync, Path: convergeBarrier})
 	for _, s := range sessions {
 		if s.connected && !s.lossy {
 			s.readUntilBarrier(t)

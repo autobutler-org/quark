@@ -5,6 +5,7 @@ package v0_tags
 import (
 	"errors"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/phototagutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -24,23 +25,26 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /photos/tags/photo [get]
-func listPhotoTags(c *gin.Context) *serverutil.Response {
-	deps, userID, failed := callerContext(c)
-	if failed != nil {
-		return failed
+func (r *router) listPhotoTags(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, resp := v0.Principal(c)
+	if resp != nil {
+		return resp
 	}
 	relPath := c.Query("relPath")
 	if relPath == "" {
 		return serverutil.BadRequest(errors.New("relPath is required"))
 	}
-	access, view, failed := callerAccess(c, deps)
+	access, view, failed := v0.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if failed != nil {
 		return failed
 	}
 	result, err := phototagutil.TagsOnPhoto(phototagutil.TagsOnPhotoParams{
 		Ctx:        c.Request.Context(),
-		Database:   deps.Database(),
-		UserID:     userID,
+		Database:   r.deps.Database,
+		UserID:     principal.UserID,
 		Access:     access,
 		Visibility: view,
 		Photo:      phototagutil.Photo{DeviceSerial: c.Query("serial"), RelPath: relPath},
@@ -54,5 +58,3 @@ func listPhotoTags(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(tags)
 }
-
-var listPhotoTagsRoute = serverutil.ApiRoute("GET", "/photos/tags/photo", listPhotoTags)

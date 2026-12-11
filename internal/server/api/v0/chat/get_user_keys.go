@@ -3,6 +3,7 @@ package v0_chat
 import (
 	"strconv"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/chatutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
@@ -21,9 +22,11 @@ import (
 // @Failure 500 {object} serverutil.Response
 // @Security BearerAuth
 // @Router /chat/keys/{userId} [get]
-func getUserKeys(c *gin.Context) *serverutil.Response {
-	deps, _, failed := callerContext(c)
-	if failed != nil {
+func (r *router) getUserKeys(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	if _, failed := v0.Principal(c); failed != nil {
 		return failed
 	}
 	userID, err := strconv.ParseInt(c.Param("userId"), 10, 64)
@@ -32,7 +35,7 @@ func getUserKeys(c *gin.Context) *serverutil.Response {
 	}
 	result, err := chatutil.GetPublicKeys(chatutil.GetPublicKeysParams{
 		Ctx:     c.Request.Context(),
-		Queries: deps.Database().Queries,
+		Queries: r.deps.Database.Queries,
 		UserID:  userID,
 	})
 	if err != nil {
@@ -40,5 +43,3 @@ func getUserKeys(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result.PublicKeys)
 }
-
-var getUserKeysRoute = serverutil.ApiRoute("GET", "/chat/keys/:userId", getUserKeys)

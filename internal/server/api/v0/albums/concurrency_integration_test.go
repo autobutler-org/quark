@@ -11,9 +11,9 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	v0_albums "github.com/autobutler-org/quark/internal/server/api/v0/albums"
+	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/albumutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 )
 
 // TestAlbums_ConcurrentClientsSurviveCanceledNeighbors is the short CI smoke
@@ -45,10 +45,13 @@ func TestAlbums_ConcurrentClientsSurviveCanceledNeighbors(t *testing.T) {
 		}
 	}
 
-	deps := deputil.NewDependencies().WithDatabase(database)
-	// NewAuthEngine drains deps.Background() on cleanup before database and
+	// NewAuthEngine drains background tasks on cleanup before database and
 	// HOME close (#2772).
-	server := testkit.NewServer(t, testkit.NewAuthEngine(t, deps, v0_albums.NewRouter()))
+	server := testkit.NewServer(t, testkit.NewAuthEngine(
+		t,
+		middleware.Config{Database: database},
+		v0_albums.NewRouter(v0_albums.Deps{Database: database}),
+	))
 
 	list := func(ctx context.Context) (int, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/v0/albums", nil)

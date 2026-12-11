@@ -12,7 +12,6 @@ import (
 
 	v0_admin "github.com/autobutler-org/quark/internal/server/api/v0/admin"
 	"github.com/autobutler-org/quark/internal/testkit"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/repairutil"
 	"github.com/autobutler-org/quark/pkg/util/updateutil"
 
@@ -65,10 +64,9 @@ func assertConflict(t *testing.T, w *httptest.ResponseRecorder) {
 }
 
 // newAdminEngine is the admin router over deps.
-func newAdminEngine(deps deputil.Dependencies) *gin.Engine {
+func newAdminEngine(deps v0_admin.Deps) *gin.Engine {
 	return testkit.NewTestEngine(
-		testkit.WithDeps(deps),
-		testkit.WithRouter(v0_admin.NewRouter()),
+		testkit.WithRouter(v0_admin.NewRouter(deps)),
 	)
 }
 
@@ -83,11 +81,13 @@ func newRepairEngine(t *testing.T, service repairutil.Reason, unit string) (*gin
 		t.Fatal(err)
 	}
 	exits := countExits(t)
-	deps := deputil.NewDependencies().WithRepairSystem(repairutil.System{
-		Service:  func() repairutil.Reason { return service },
-		UnitPath: unitPath,
-		Restart:  updateutil.ScheduleRestart,
-	})
+	deps := v0_admin.Deps{
+		RepairSystem: repairutil.System{
+			Service:  func() repairutil.Reason { return service },
+			UnitPath: unitPath,
+			Restart:  updateutil.ScheduleRestart,
+		},
+	}
 	return newAdminEngine(deps), exits
 }
 

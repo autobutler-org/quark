@@ -15,7 +15,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/favoritesutil"
 	"github.com/gin-gonic/gin"
 )
@@ -307,11 +306,9 @@ func newAlbumEngine(t *testing.T) (*gin.Engine, db.Querier, int64) {
 	t.Helper()
 	database := dbtest.NewDB(t)
 	owner := newOwner(t, database.Queries)
-	deps := deputil.NewDependencies().WithDatabase(database)
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipal(accessutil.Principal{UserID: owner, IsAdmin: true}),
-		testkit.WithRouter(NewRouter()),
+		testkit.WithRouter(NewRouter(Deps{Database: database})),
 	)
 	return engine, database.Queries, owner
 }
@@ -476,12 +473,10 @@ func TestAlbums_PerUser(t *testing.T) {
 		"ann": testkit.CreateUser(t, database, "ann").ID,
 		"ben": testkit.CreateUser(t, database, "ben").ID,
 	}
-	deps := deputil.NewDependencies().WithDatabase(database)
 	principal := accessutil.Principal{}
 	engine := testkit.NewTestEngine(
-		testkit.WithDeps(deps),
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return principal }),
-		testkit.WithRouter(NewRouter()),
+		testkit.WithRouter(NewRouter(Deps{Database: database})),
 	)
 
 	as := func(name string) { principal = accessutil.Principal{UserID: ids[name], IsAdmin: true} }

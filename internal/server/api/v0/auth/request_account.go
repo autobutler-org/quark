@@ -4,10 +4,10 @@ import (
 	"errors"
 	"net/http"
 
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 
 	"github.com/gin-gonic/gin"
 )
@@ -27,10 +27,9 @@ import (
 // @Failure 429 {object} serverutil.Response
 // @Failure 500 {object} serverutil.Response
 // @Router /auth/request-account [post]
-func requestAccount(c *gin.Context) *serverutil.Response {
-	deps, ok := getQueries(c)
-	if !ok || (*deps).Database() == nil {
-		return serverutil.InternalServerError(nil)
+func (r *router) requestAccount(c *gin.Context) *serverutil.Response {
+	if resp := v0.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
 	}
 
 	var req newAccountBody
@@ -41,13 +40,13 @@ func requestAccount(c *gin.Context) *serverutil.Response {
 		return serverutil.UpgradeRequired(err)
 	}
 
-	_, err := authutil.RequestAccount(c.Request.Context(), (*deps).Database().Queries, authutil.RequestAccountParams{
+	_, err := authutil.RequestAccount(c.Request.Context(), r.deps.Database.Queries, authutil.RequestAccountParams{
 		Username:            req.Username,
 		AuthKey:             req.AuthKey,
 		RecoveryKey:         req.RecoveryKey,
 		RecoveryPhraseWords: req.RecoveryPhraseWords,
-		SaltSecret:          settingsutil.AuthSaltSecret,
-		RequestsEnabled:     settingsutil.GetAccessRequestsEnabled(),
+		SaltSecret:          r.deps.Settings.AuthSaltSecret,
+		RequestsEnabled:     r.deps.Settings.GetAccessRequestsEnabled(),
 	})
 	switch {
 	case errors.Is(err, authutil.ErrAccessRequestsOff):
@@ -62,10 +61,8 @@ func requestAccount(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
-	if bus := (*deps).EventBus(); bus != nil {
-		bus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusCreated).WithData(gin.H{})
 }
-
-var requestAccountRoute = serverutil.ApiRoute("POST", "/auth/request-account", requestAccount)

@@ -5,10 +5,9 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	v0 "github.com/autobutler-org/quark/internal/server/api/v0"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
-	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/vaultutil"
 	"github.com/gin-gonic/gin"
@@ -17,27 +16,13 @@ import (
 // errBodyTooLarge is the 413 a body over its limit gets.
 var errBodyTooLarge = errors.New("request body is too large")
 
-// callerContext is what every vault handler reads first: the dependencies,
-// and the signed-in account the request acts on.
-func callerContext(c *gin.Context) (deputil.Dependencies, int64, *serverutil.Response) {
-	deps, ok := ctxutil.Get[deputil.Dependencies](c, "deps")
-	if !ok || deps.Database() == nil {
-		return deps, 0, serverutil.InternalServerError(errors.New("database unavailable"))
-	}
-	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
-	if principal.UserID == 0 {
-		return deps, 0, serverutil.Unauthorized(errors.New("not authenticated"))
-	}
-	return deps, principal.UserID, nil
-}
-
 // reconfirm checks that password is the auth key of the caller's login
 // password, so a session alone neither sets up nor wipes a vault. A wrong or
 // empty key is a 403 and a raw password a 426; nil means it matched.
-func reconfirm(c *gin.Context, deps deputil.Dependencies, password string) *serverutil.Response {
+func (r *router) reconfirm(c *gin.Context, password string) *serverutil.Response {
 	username, _ := ctxutil.Get[string](c, "username")
 	_, err := authutil.VerifyPassword(c.Request.Context(), authutil.VerifyPasswordParams{
-		Queries:  deps.Database().Queries,
+		Queries:  r.deps.Database.Queries,
 		Username: username,
 		Password: password,
 	})
@@ -45,9 +30,9 @@ func reconfirm(c *gin.Context, deps deputil.Dependencies, password string) *serv
 	case err == nil:
 		return nil
 	case errors.Is(err, authutil.ErrIncorrectPassword):
-		return serverutil.NewResponse().WithStatusCode(http.StatusForbidden).WithError(err)
+		return serverutil.Forbidden(err)
 	case errors.Is(err, authutil.ErrUserNotFound):
-		return serverutil.Unauthorized(errors.New("not authenticated"))
+		return serverutil.Unauthorized(v0.ErrNotAuthenticated)
 	default:
 		// ErrAppTooOld is a 426 HttpError, whatever status this names.
 		return serverutil.InternalServerError(err)
