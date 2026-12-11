@@ -46,7 +46,6 @@ func (r *router) listFilesByType(c *gin.Context) *serverutil.Response {
 		Access:       access,
 		Visibility:   view,
 		FileType:     storageutil.FileType(fileTypeParam),
-		Cache:        r.deps.ByTypeCache,
 		MirrorSerial: mirror.Serial,
 		Index:        r.deps.FileIndex,
 	})

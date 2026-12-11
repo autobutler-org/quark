@@ -47,7 +47,11 @@ func (r *router) listBooks(c *gin.Context) *serverutil.Response {
 
 	result := make([]BookJSON, 0)
 	for _, serial := range slices.Sorted(maps.Keys(namespaces)) {
-		found, err := bookutil.FindBooks(c.Request.Context(), bookutil.FindBooksParams{FS: namespaces[serial]})
+		found, err := bookutil.FindBooks(c.Request.Context(), bookutil.FindBooksParams{
+			FS:     namespaces[serial],
+			Index:  r.deps.FileIndex,
+			Serial: serial,
+		})
 		if err != nil {
 			return serverutil.InternalServerError(err)
 		}

@@ -10,7 +10,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/fileutil"
 	"github.com/autobutler-org/quark/pkg/util/fileversionutil"
 	"github.com/autobutler-org/quark/pkg/util/hostnameutil"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
@@ -44,7 +43,6 @@ type Deps struct {
 	AccessCache           *accessutil.Cache
 	AuthRateLimiter       *ratelimitutil.Limiter
 	Background            sync.WaitGroup
-	ByTypeCache           *fileutil.ByTypeCache
 	ChatRateLimiter       *ratelimitutil.Limiter
 	Database              *db.DatabaseSqlc
 	DownloadTokens        *downloadutil.TokenStore

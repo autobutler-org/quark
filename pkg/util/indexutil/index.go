@@ -101,6 +101,21 @@ func (idx *FileIndex) SearchEach(query string, serials map[string]bool, visit fu
 	}
 }
 
+// FilesUnder returns every indexed file at relPath or beneath the folder
+// relPath on serial. An empty relPath returns every file on serial.
+func (idx *FileIndex) FilesUnder(serial, relPath string) []IndexedFile {
+	canonical := joinParts(splitRel(relPath))
+	prefix := canonical + "/"
+	var out []IndexedFile
+	idx.SearchEach("", map[string]bool{serial: true}, func(f IndexedFile) bool {
+		if canonical == "" || f.RelPath == canonical || strings.HasPrefix(f.RelPath, prefix) {
+			out = append(out, f)
+		}
+		return true
+	})
+	return out
+}
+
 // HandleAdd adds a file to the index with its size and mtime (Unix nanoseconds),
 // or updates them for a file the index already holds. It takes the place of a
 // folder at that path, and of a file at any folder above it.
@@ -218,12 +233,16 @@ func (idx *FileIndex) HandleMove(ctx context.Context, fsys vfs.VFS, serial, oldR
 // index already holds below the first level are not reread, so an upload into
 // a large tree costs one directory read.
 func (idx *FileIndex) HandleRescan(ctx context.Context, fsys vfs.VFS, serial, relPath string) {
+	idx.rescanWith(ctx, fsys, serial, relPath, nil)
+}
+
+func (idx *FileIndex) rescanWith(ctx context.Context, fsys vfs.VFS, serial, relPath string, onEntry func(vfs.FileInfo)) {
 	parts := splitRel(relPath)
 	if isInternalPath(parts) {
 		return
 	}
 	if len(parts) > 0 {
-		info, err := fsys.Stat(ctx, relPath)
+		info, err := fsys.Stat(ctx, joinParts(parts))
 		switch {
 		case errors.Is(err, vfs.ErrNotFound):
 			idx.HandleDelete(serial, relPath)
@@ -232,6 +251,10 @@ func (idx *FileIndex) HandleRescan(ctx context.Context, fsys vfs.VFS, serial, re
 			return
 		case !info.IsDir:
 			idx.HandleAdd(serial, relPath, info.Size, info.ModTime.UnixNano())
+			if onEntry != nil {
+				info.Path = joinParts(parts)
+				onEntry(info)
+			}
 			return
 		}
 	}
@@ -247,7 +270,7 @@ func (idx *FileIndex) HandleRescan(ctx context.Context, fsys vfs.VFS, serial, re
 		held[name] = true
 	}
 	stamp := idx.stamp()
-	err = idx.walk(ctx, fsys, serial, parts, held, stamp)
+	err = idx.walk(ctx, fsys, serial, parts, held, stamp, onEntry)
 	if errors.Is(err, vfs.ErrNotFound) {
 		idx.HandleDelete(serial, relPath)
 		return
@@ -296,8 +319,16 @@ func (idx *FileIndex) BuildAndWatch(params BuildAndWatchParams) {
 	}
 	go func() {
 		defer unsub()
-		for evt := range events {
-			idx.handleEvent(ctx, params.Registry, evt)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case evt, ok := <-events:
+				if !ok {
+					return
+				}
+				idx.handleEvent(ctx, params.Registry, evt)
+			}
 		}
 	}()
 }
@@ -328,18 +359,25 @@ func (idx *FileIndex) handleEvent(ctx context.Context, registry vfs.Registry, ev
 // did not write. A walk that fails part way keeps only what it read, as the
 // in-memory index did.
 func (idx *FileIndex) reconcile(ctx context.Context, fsys vfs.VFS, serial string) {
+	_ = idx.reconcileWith(ctx, fsys, serial, nil)
+}
+
+func (idx *FileIndex) reconcileWith(ctx context.Context, fsys vfs.VFS, serial string, onEntry func(vfs.FileInfo)) error {
 	stamp := idx.stamp()
-	_ = idx.walk(ctx, fsys, serial, nil, nil, stamp)
-	idx.write(ctx, "reconcile", func(q db.Querier) error {
-		return q.DeleteStaleIndexedSerial(ctx, db.DeleteStaleIndexedSerialParams{Serial: serial, IndexedAt: stamp})
-	})
+	walkErr := idx.walk(ctx, fsys, serial, nil, nil, stamp, onEntry)
+	if ctx.Err() == nil {
+		idx.write(ctx, "reconcile", func(q db.Querier) error {
+			return q.DeleteStaleIndexedSerial(ctx, db.DeleteStaleIndexedSerialParams{Serial: serial, IndexedAt: stamp})
+		})
+	}
+	return walkErr
 }
 
 // walk writes every entry under the folder at parts in fsys, stamped with
 // stamp, a batch per transaction. A subfolder directly in it named in held is
 // written but not walked: its rows are kept as they are. One held name that is
 // now a file loses what the index held under it.
-func (idx *FileIndex) walk(ctx context.Context, fsys vfs.VFS, serial string, parts []string, held map[string]bool, stamp int64) error {
+func (idx *FileIndex) walk(ctx context.Context, fsys vfs.VFS, serial string, parts []string, held map[string]bool, stamp int64, onEntry func(vfs.FileInfo)) error {
 	var batch []db.UpsertIndexedEntryParams
 	var dropped [][]string
 	flush := func() {
@@ -363,6 +401,9 @@ func (idx *FileIndex) walk(ctx context.Context, fsys vfs.VFS, serial string, par
 	}
 	depth := len(parts)
 	err := vfs.Walk(ctx, fsys, joinParts(parts), func(fi vfs.FileInfo) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		rel := splitRel(fi.Path)
 		if len(rel) <= depth {
 			return nil
@@ -384,6 +425,10 @@ func (idx *FileIndex) walk(ctx context.Context, fsys vfs.VFS, serial string, par
 		}
 		if len(batch) >= batchSize {
 			flush()
+		}
+		if onEntry != nil {
+			fi.Path = joinParts(rel)
+			onEntry(fi)
 		}
 		if direct && fi.IsDir {
 			return fs.SkipDir

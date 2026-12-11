@@ -20,10 +20,11 @@ const contentUSB = "USB-CONTENT"
 // in-memory devices: the internal drive and contentUSB. Events are applied
 // directly, the way the subscriber's loop does.
 type contentFixture struct {
-	deps     *Deps
-	database *db.DatabaseSqlc
-	registry vfs.Registry
-	devices  map[string]vfs.VFS
+	deps      *Deps
+	ingestion *ingestionSystem
+	database  *db.DatabaseSqlc
+	registry  vfs.Registry
+	devices   map[string]vfs.VFS
 }
 
 func newContentFixture(t *testing.T) *contentFixture {
@@ -41,7 +42,9 @@ func newContentFixture(t *testing.T) *contentFixture {
 	deps := NewDeps()
 	deps.Database = database
 	deps.VFSRegistry = registry
-	return &contentFixture{deps: deps, database: database, registry: registry, devices: devices}
+	ing := newIngestion(deps)
+	t.Cleanup(ing.stop)
+	return &contentFixture{deps: deps, ingestion: ing, database: database, registry: registry, devices: devices}
 }
 
 func (f *contentFixture) write(t *testing.T, serial, p string, data string) {
@@ -59,7 +62,7 @@ func (f *contentFixture) write(t *testing.T, serial, p string, data string) {
 }
 
 func (f *contentFixture) handle(evt eventbus.Event) {
-	handleContentEvent(f.deps, f.database.Db, f.registry, evt)
+	f.ingestion.pipeline.HandleEvent(context.Background(), evt)
 }
 
 // countOpens wraps each device so later reads are counted. Writes already made

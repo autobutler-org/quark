@@ -493,6 +493,8 @@ func (s *Store) BeforeSave(params BeforeSaveParams) func(p string) {
 
 // WatchParams keeps stores beside their files.
 type WatchParams struct {
+	// Ctx stops the watcher when canceled; nil watches until the bus closes.
+	Ctx context.Context
 	Bus *eventbus.Bus
 	// Registry holds the files namespace the stores are in.
 	Registry vfs.Registry
@@ -506,10 +508,23 @@ func (s *Store) Watch(params WatchParams) {
 	if s == nil || params.Bus == nil {
 		return
 	}
-	events, _ := params.Bus.Subscribe("file-versions")
+	ctx := params.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	events, unsub := params.Bus.Subscribe("file-versions")
 	go func() {
-		for evt := range events {
-			s.handleEvent(params, evt)
+		defer unsub()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case evt, ok := <-events:
+				if !ok {
+					return
+				}
+				s.handleEvent(params, evt)
+			}
 		}
 	}()
 }

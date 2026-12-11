@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -93,4 +95,48 @@ type missingFS struct{ vfs.VFS }
 
 func (missingFS) List(context.Context, string, *vfs.ListFilter) ([]vfs.FileInfo, error) {
 	return nil, vfs.ErrNotFound
+}
+
+func TestFindBooks_UsesFileIndexWithoutWalkingFS(t *testing.T) {
+	registry := vfs.NewRegistry()
+	internal := memFS(t, "shelf.pdf", "notes.txt", "nested/guide.epub", ".trash/old.pdf")
+	usb := memFS(t, "library/usb-book.epub", "readme.md")
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, internal); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("USB1")}, usb); err != nil {
+		t.Fatal(err)
+	}
+
+	idx := indexutil.NewFileIndex(dbtest.NewDB(t))
+	idx.Build(context.Background(), registry)
+
+	// Pass missingFS to prove FindBooks queries file_index without walking FS.
+	internalRes, err := FindBooks(context.Background(), FindBooksParams{
+		FS: missingFS{vfs.NewMemVFS("files")}, Index: idx, Serial: "",
+	})
+	if err != nil {
+		t.Fatalf("FindBooks(internal): %v", err)
+	}
+	var gotInternal []string
+	for _, b := range internalRes.Books {
+		gotInternal = append(gotInternal, b.Path)
+		if b.Size != int64(len("content")) || b.ModTime.IsZero() {
+			t.Errorf("book %s missing metadata: %+v", b.Path, b)
+		}
+	}
+	slices.Sort(gotInternal)
+	if !slices.Equal(gotInternal, []string{"nested/guide.epub", "shelf.pdf"}) {
+		t.Errorf("internal books = %v, want [nested/guide.epub shelf.pdf]", gotInternal)
+	}
+
+	usbRes, err := FindBooks(context.Background(), FindBooksParams{
+		FS: nil, Index: idx, Serial: "USB1",
+	})
+	if err != nil {
+		t.Fatalf("FindBooks(USB1): %v", err)
+	}
+	if len(usbRes.Books) != 1 || usbRes.Books[0].Path != "library/usb-book.epub" || usbRes.Books[0].DeviceSerial != "USB1" {
+		t.Errorf("usb books = %+v, want [library/usb-book.epub on USB1]", usbRes.Books)
+	}
 }

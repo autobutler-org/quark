@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
@@ -51,7 +52,8 @@ func (c *countingVFS) Open(ctx context.Context, p string) (vfs.File, error) {
 // musicFixture is an indexer over a fresh database, a bus and two in-memory
 // devices: the internal drive and musicUSB.
 type musicFixture struct {
-	indexer  *musicIndexer
+	pipeline *indexutil.Pipeline
+	music    *musicExtractor
 	database *db.DatabaseSqlc
 	bus      *eventbus.Bus
 	registry vfs.Registry
@@ -78,13 +80,23 @@ func newMusicFixture(t *testing.T) *musicFixture {
 	deps.EventBus = bus
 	deps.VFSRegistry = registry
 	deps.JobQueue = jobs
-	indexer := newMusicIndexer(deps)
-	indexer.changes.delay = 10 * time.Millisecond
-	indexer.settle = 10 * time.Millisecond
-	jobs.Register(jobutil.RegisterParams{Kind: musicRescanKind, Handler: indexer.rescanHandler()})
+	music := newMusicExtractor(deps, database.Db)
+	music.changes.delay = 10 * time.Millisecond
+	t.Cleanup(music.stop)
+	pipeline := indexutil.NewPipeline(indexutil.PipelineParams{
+		Index:      indexutil.NewFileIndex(database),
+		Bus:        bus,
+		Registry:   registry,
+		Extractors: []indexutil.Extractor{music},
+	})
+	jobs.Register(jobutil.RegisterParams{Kind: musicRescanKind, Handler: music.rescanHandler()})
 	events, unsub := bus.Subscribe("test")
 	t.Cleanup(unsub)
-	return &musicFixture{indexer: indexer, database: database, bus: bus, registry: registry, events: events, devices: devices}
+	return &musicFixture{pipeline: pipeline, music: music, database: database, bus: bus, registry: registry, events: events, devices: devices}
+}
+
+func (f *musicFixture) handle(evt eventbus.Event) {
+	f.pipeline.HandleEvent(context.Background(), evt)
 }
 
 // countOpens wraps each device so later reads are counted. Writes already made
@@ -184,27 +196,27 @@ func TestMusicIndexerFollowsFileEvents(t *testing.T) {
 	f := newMusicFixture(t)
 	f.write(t, musicUSB, "Music/a.flac", flacTrack("Alpha"))
 
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "Music/a.flac", DeviceSerial: musicUSB})
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "Music/a.flac", DeviceSerial: musicUSB})
 	f.wantTitles(t, map[string]string{musicUSB + ":Music/a.flac": "Alpha"})
 	if evt := f.nextLibraryChange(t); evt.DeviceSerial != musicUSB || evt.Path != "" {
 		t.Fatalf("event = %+v, want one for %s with no path", evt, musicUSB)
 	}
 
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "Music", NewPath: "Albums", DeviceSerial: musicUSB})
+	f.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "Music", NewPath: "Albums", DeviceSerial: musicUSB})
 	f.wantTitles(t, map[string]string{musicUSB + ":Albums/a.flac": "Alpha"})
 	f.nextLibraryChange(t)
 
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "Albums/a.flac", NewPath: "Albums/a.txt", DeviceSerial: musicUSB})
+	f.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "Albums/a.flac", NewPath: "Albums/a.txt", DeviceSerial: musicUSB})
 	f.wantTitles(t, map[string]string{})
 	f.nextLibraryChange(t)
 
 	// The file is read again under its audio name, since no row moved.
 	f.write(t, musicUSB, "Albums/a.flac", flacTrack("Alpha"))
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "Albums/a.txt", NewPath: "Albums/a.flac", DeviceSerial: musicUSB})
+	f.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "Albums/a.txt", NewPath: "Albums/a.flac", DeviceSerial: musicUSB})
 	f.wantTitles(t, map[string]string{musicUSB + ":Albums/a.flac": "Alpha"})
 	f.nextLibraryChange(t)
 
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventDelete, Path: "Albums", DeviceSerial: musicUSB})
+	f.handle(eventbus.Event{Kind: eventbus.EventDelete, Path: "Albums", DeviceSerial: musicUSB})
 	f.wantTitles(t, map[string]string{})
 	f.nextLibraryChange(t)
 }
@@ -216,7 +228,7 @@ func TestMusicIndexerFollowsFileEvents(t *testing.T) {
 func TestMusicIndexerFollowsRenameIntoAndOutOfAudio(t *testing.T) {
 	f := newMusicFixture(t)
 	f.write(t, "", "song.mp3", flacTrack("Alpha"))
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "song.mp3"})
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "song.mp3"})
 	f.wantTitles(t, map[string]string{":song.mp3": "Alpha"})
 	f.nextLibraryChange(t)
 
@@ -225,7 +237,7 @@ func TestMusicIndexerFollowsRenameIntoAndOutOfAudio(t *testing.T) {
 	if err := f.devices[""].Move(ctx, "song.mp3", "notes.txt"); err != nil {
 		t.Fatal(err)
 	}
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "song.mp3", NewPath: "notes.txt"})
+	f.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "song.mp3", NewPath: "notes.txt"})
 	f.wantTitles(t, map[string]string{})
 	f.nextLibraryChange(t)
 	if len(opens[""].opened) != 0 {
@@ -235,7 +247,7 @@ func TestMusicIndexerFollowsRenameIntoAndOutOfAudio(t *testing.T) {
 	if err := f.devices[""].Move(ctx, "notes.txt", "song.mp3"); err != nil {
 		t.Fatal(err)
 	}
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "notes.txt", NewPath: "song.mp3"})
+	f.handle(eventbus.Event{Kind: eventbus.EventMove, Path: "notes.txt", NewPath: "song.mp3"})
 	f.wantTitles(t, map[string]string{":song.mp3": "Alpha"})
 	f.nextLibraryChange(t)
 	if got := opens[""].opened; len(got) != 1 || got[0] != "song.mp3" {
@@ -248,36 +260,28 @@ func TestMusicIndexerFollowsRenameIntoAndOutOfAudio(t *testing.T) {
 func TestMusicIndexerIgnoresNonAudio(t *testing.T) {
 	f := newMusicFixture(t)
 	f.write(t, "", "notes.txt", []byte("hello"))
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "notes.txt"})
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "notes.txt"})
 	f.wantTitles(t, map[string]string{})
 	f.noLibraryChange(t)
 }
 
-// TestMusicIndexerFolderUploadBackfillsItsDevice reads every track under an
-// uploaded folder, since an upload event names only the folder it landed in,
-// and leaves a folder with no audio alone.
+// TestMusicIndexerFolderUploadIndexesFolderDirectly reads every track under
+// an uploaded folder during the pipeline's single walk, and leaves a folder
+// with no audio alone.
 func TestMusicIndexerFolderUploadBackfillsItsDevice(t *testing.T) {
 	f := newMusicFixture(t)
 	f.write(t, "", "Photos/beach.jpg", []byte("jpeg"))
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "Photos"})
-	if len(f.indexer.dirty) != 0 {
-		t.Fatalf("dirty = %v after a folder with no audio", f.indexer.dirty)
-	}
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "Photos"})
+	f.wantTitles(t, map[string]string{})
+	f.noLibraryChange(t)
 
 	f.write(t, "", "Albums/One/a.flac", flacTrack("Alpha"))
 	f.write(t, "", "Albums/One/b.flac", flacTrack("Bravo"))
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: ""})
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventNewFolder, Path: "Albums/One"})
-	if !f.indexer.dirty[""] || len(f.indexer.dirty) != 1 {
-		t.Fatalf("dirty = %v, want the internal drive", f.indexer.dirty)
-	}
-	f.indexer.backfillDirty()
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: ""})
+	f.handle(eventbus.Event{Kind: eventbus.EventNewFolder, Path: "Albums/One"})
 	f.wantTitles(t, map[string]string{":Albums/One/a.flac": "Alpha", ":Albums/One/b.flac": "Bravo"})
 	if evt := f.nextLibraryChange(t); evt.DeviceSerial != "" {
 		t.Fatalf("event = %+v, want the internal drive's", evt)
-	}
-	if len(f.indexer.dirty) != 0 {
-		t.Fatalf("dirty = %v after the backfill", f.indexer.dirty)
 	}
 }
 
@@ -293,11 +297,7 @@ func TestMusicIndexerFolderUploadIndexesOnlyAudioUnderIt(t *testing.T) {
 	f.write(t, musicUSB, "Mix/Disc2/notes.txt", []byte("liner notes"))
 	f.write(t, "", "Elsewhere/c.flac", flacTrack("Charlie"))
 
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventUpload, DeviceSerial: musicUSB, Path: "Mix"})
-	if !f.indexer.dirty[musicUSB] || len(f.indexer.dirty) != 1 {
-		t.Fatalf("dirty = %v, want only the drive", f.indexer.dirty)
-	}
-	f.indexer.backfillDirty()
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, DeviceSerial: musicUSB, Path: "Mix"})
 	f.wantTitles(t, map[string]string{
 		musicUSB + ":Mix/a.flac":            "Alpha",
 		musicUSB + ":Mix/Disc2/deep/b.flac": "Bravo",
@@ -313,7 +313,7 @@ func TestMusicIndexerFolderUploadIndexesOnlyAudioUnderIt(t *testing.T) {
 func TestMusicIndexerSkipsADeviceItCannotRead(t *testing.T) {
 	f := newMusicFixture(t)
 	f.write(t, "", "kept.flac", flacTrack("Kept"))
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventUpload, DeviceSerial: "", Path: "kept.flac"})
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, DeviceSerial: "", Path: "kept.flac"})
 	f.nextLibraryChange(t)
 	opens := f.countOpens(t)
 
@@ -324,13 +324,9 @@ func TestMusicIndexerSkipsADeviceItCannotRead(t *testing.T) {
 		{Kind: eventbus.EventDelete, DeviceSerial: gone, Path: "a.flac"},
 		{Kind: eventbus.EventMove, DeviceSerial: gone, Path: "a.flac", NewPath: "b.flac"},
 	} {
-		f.indexer.handle(evt)
+		f.handle(evt)
 	}
-	f.indexer.backfillDirty()
 
-	if len(f.indexer.dirty) != 0 {
-		t.Fatalf("dirty = %v, want none", f.indexer.dirty)
-	}
 	for serial, fsys := range opens {
 		if len(fsys.opened) != 0 {
 			t.Fatalf("device %q opened %v, want no reads", serial, fsys.opened)
@@ -340,17 +336,27 @@ func TestMusicIndexerSkipsADeviceItCannotRead(t *testing.T) {
 	f.noLibraryChange(t)
 }
 
-// TestMusicIndexerRunLoop drives the subscriber through the bus: a folder
-// upload settles into a backfill, and a resync reconciles every device.
+// TestMusicIndexerRunLoop drives the unified pipeline through the bus: a folder
+// upload indexes its audio, and a resync reconciles every device.
 func TestMusicIndexerRunLoop(t *testing.T) {
 	f := newMusicFixture(t)
 	// A row exists, so startup runs the pass in place rather than queueing
 	// the first scan.
 	f.write(t, musicUSB, "old.flac", flacTrack("Old"))
-	f.indexer.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "old.flac", DeviceSerial: musicUSB})
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "old.flac", DeviceSerial: musicUSB})
 	f.nextLibraryChange(t)
 
-	go f.indexer.run(NewDeps())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.pipeline.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
 	f.write(t, "", "Albums/a.flac", flacTrack("Alpha"))
 	// Wait for the subscription before publishing.
 	deadline := time.Now().Add(5 * time.Second)
@@ -383,12 +389,12 @@ func TestMusicIndexerRunLoop(t *testing.T) {
 func TestMusicIndexerSyncDevices(t *testing.T) {
 	f := newMusicFixture(t)
 	f.write(t, musicUSB, "a.flac", flacTrack("Alpha"))
-	f.indexer.backfillAll()
+	f.handle(eventbus.Event{Kind: eventbus.EventResync})
 	f.wantTitles(t, map[string]string{musicUSB + ":a.flac": "Alpha"})
 	f.nextLibraryChange(t)
 
 	f.registry.Unregister(vfs.FilesNamespace(musicUSB))
-	f.indexer.syncDevices()
+	f.pipeline.SyncDevices(context.Background())
 	f.wantTitles(t, map[string]string{})
 	if evt := f.nextLibraryChange(t); evt.DeviceSerial != musicUSB {
 		t.Fatalf("event = %+v, want %s's", evt, musicUSB)
@@ -397,7 +403,7 @@ func TestMusicIndexerSyncDevices(t *testing.T) {
 	if err := f.registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(musicUSB)}, f.devices[musicUSB]); err != nil {
 		t.Fatal(err)
 	}
-	f.indexer.syncDevices()
+	f.pipeline.SyncDevices(context.Background())
 	f.wantTitles(t, map[string]string{musicUSB + ":a.flac": "Alpha"})
 }
 
@@ -406,8 +412,8 @@ func TestMusicIndexerSyncDevices(t *testing.T) {
 func TestMusicIndexerFirstStartQueuesTheScan(t *testing.T) {
 	f := newMusicFixture(t)
 	f.write(t, "", "a.flac", flacTrack("Alpha"))
-	f.indexer.startup()
-	listed, err := f.indexer.jobs.List(context.Background(), jobutil.ListParams{Kinds: []string{musicRescanKind}})
+	f.pipeline.Startup(context.Background())
+	listed, err := f.music.jobs.List(context.Background(), jobutil.ListParams{Kinds: []string{musicRescanKind}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +422,7 @@ func TestMusicIndexerFirstStartQueuesTheScan(t *testing.T) {
 	}
 	// The job reads the files, not startup.
 	f.wantTitles(t, map[string]string{})
-	if f.indexer.firstStart(context.Background()) {
+	if f.music.firstStart(context.Background()) {
 		t.Fatal("firstStart with a scan on record")
 	}
 }
@@ -426,11 +432,11 @@ func TestMusicIndexerFirstStartQueuesTheScan(t *testing.T) {
 func TestMusicIndexerStartupBackfillsAScannedLibrary(t *testing.T) {
 	f := newMusicFixture(t)
 	f.write(t, "", "a.flac", flacTrack("Alpha"))
-	f.indexer.indexPath("", "a.flac")
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "a.flac"})
 	f.write(t, "", "b.flac", flacTrack("Bravo"))
-	f.indexer.startup()
+	f.pipeline.Startup(context.Background())
 	f.wantTitles(t, map[string]string{":a.flac": "Alpha", ":b.flac": "Bravo"})
-	listed, err := f.indexer.jobs.List(context.Background(), jobutil.ListParams{Kinds: []string{musicRescanKind}})
+	listed, err := f.music.jobs.List(context.Background(), jobutil.ListParams{Kinds: []string{musicRescanKind}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +452,7 @@ func TestMusicRescanJob(t *testing.T) {
 	f.write(t, "", "a.flac", flacTrack("Alpha"))
 	f.write(t, musicUSB, "b.flac", flacTrack("Bravo"))
 	var progress []float64
-	run := f.indexer.rescanHandler().Run
+	run := f.music.rescanHandler().Run
 	if err := run(context.Background(), []byte("{}"), func(p float64) { progress = append(progress, p) }); err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +482,7 @@ func prepareDivergedLibrary(t *testing.T, f *musicFixture) {
 	f.write(t, "", "gone.flac", flacTrack("Gone"))
 	f.write(t, "", "edit.flac", flacTrack("Edit"))
 	f.write(t, musicUSB, "usb.flac", flacTrack("USB"))
-	f.indexer.backfillAll()
+	f.handle(eventbus.Event{Kind: eventbus.EventResync})
 	if err := f.devices[""].Delete(context.Background(), "gone.flac", vfs.DeleteOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -499,11 +505,11 @@ func TestMusicRescanJobMatchesAResync(t *testing.T) {
 	// Four rows at the start. The walk then sees edit, keep, new and usb,
 	// and the handler reports again when each device finishes.
 	var progress []float64
-	run := scanned.indexer.rescanHandler().Run
+	run := scanned.music.rescanHandler().Run
 	if err := run(context.Background(), []byte("{}"), func(p float64) { progress = append(progress, p) }); err != nil {
 		t.Fatal(err)
 	}
-	resynced.indexer.handle(eventbus.Event{Kind: eventbus.EventResync})
+	resynced.handle(eventbus.Event{Kind: eventbus.EventResync})
 
 	want := map[string]string{
 		":keep.flac":           "Keep",
@@ -541,7 +547,7 @@ func TestMusicRescanJobCanceled(t *testing.T) {
 	f := newMusicFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := f.indexer.rescan(ctx, func(float64) {}); err == nil {
+	if err := f.music.rescan(ctx, func(float64) {}); err == nil {
 		t.Fatal("rescan with a canceled context succeeded")
 	}
 }
