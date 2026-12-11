@@ -56,6 +56,7 @@ var tableClasses = map[string]string{
 	"photo_visibility":       classLibrary,
 	"photo_tags":             classLibrary,
 	"photo_tag_items":        classLibrary,
+	"photo_captions":         classLibrary,
 
 	"photo_hashes": classDerived,
 	"file_index":   classDerived,
@@ -147,8 +148,8 @@ func TestEveryTableIsClassified(t *testing.T) {
 	}
 
 	// A planted table nobody classified is caught.
-	chatExec(t, live, `CREATE TABLE photo_captions (user_id INTEGER, rel_path TEXT, caption TEXT)`)
-	if missing := unclassifiedTables(t, live); !slices.Equal(missing, []string{"photo_captions"}) {
-		t.Errorf("unclassifiedTables with photo_captions planted = %v, want it alone", missing)
+	chatExec(t, live, `CREATE TABLE photo_doodles (user_id INTEGER, rel_path TEXT, doodle TEXT)`)
+	if missing := unclassifiedTables(t, live); !slices.Equal(missing, []string{"photo_doodles"}) {
+		t.Errorf("unclassifiedTables with photo_doodles planted = %v, want it alone", missing)
 	}
 }

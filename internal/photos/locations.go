@@ -30,6 +30,15 @@ type exifFacts struct {
 	// projection is [ProjectionPanorama] or [ProjectionSphere], empty for a
 	// flat photo (#4505).
 	projection string
+	// caption is the description the file carries, empty without one
+	// (#4176).
+	caption string
+}
+
+// headerState says which of a hashed photo's header facts were already read,
+// so [backfillHeaders] reads only what is missing.
+type headerState struct {
+	dated, projected, captioned bool
 }
 
 // setParams records facts on photo's existing row.

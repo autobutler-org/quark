@@ -256,6 +256,10 @@ type Querier interface {
 	// DeletePhotoBackupUploadsUnder drops the record of a deleted path, and of
 	// everything under it when the path is a folder, for every device.
 	DeletePhotoBackupUploadsUnder(ctx context.Context, arg DeletePhotoBackupUploadsUnderParams) error
+	DeletePhotoCaption(ctx context.Context, arg DeletePhotoCaptionParams) error
+	// DeletePhotoCaptionsUnder drops the caption of a deleted path, and of every
+	// photo under it when the path is a folder.
+	DeletePhotoCaptionsUnder(ctx context.Context, arg DeletePhotoCaptionsUnderParams) error
 	// DeletePhotoFromAllAlbums drops every album row for the path, and for
 	// everything under it when the path is a folder. substr rather than LIKE, so a
 	// '%' or '_' in a file name is not a wildcard.
@@ -380,6 +384,9 @@ type Querier interface {
 	// GetOldestActiveAdmin is the longest-standing active admin other than one
 	// account: the heir of an account that deletes itself (#1909).
 	GetOldestActiveAdmin(ctx context.Context, id int64) (User, error)
+	// Photo captions (#4176). A caption belongs to the photo, so no query names
+	// an account; the caller has checked the photo's access.
+	GetPhotoCaption(ctx context.Context, arg GetPhotoCaptionParams) (string, error)
 	GetPhotoRotation(ctx context.Context, arg GetPhotoRotationParams) (int64, error)
 	GetPhotoTag(ctx context.Context, arg GetPhotoTagParams) (PhotoTag, error)
 	GetPhotoTagByKey(ctx context.Context, arg GetPhotoTagByKeyParams) (PhotoTag, error)
@@ -644,6 +651,11 @@ type Querier interface {
 	// The pending jobs, oldest first, for the dispatcher to pick from by lane.
 	ListPendingJobs(ctx context.Context) ([]ListPendingJobsRow, error)
 	ListPhotoBackupDevices(ctx context.Context, userID int64) ([]PhotoBackupDevice, error)
+	// ListPhotoCaptionTexts is the caption every photo shows: the typed one, or
+	// the one its file carries when nobody has typed one. Search matches it in
+	// Go, so case folds the same way on both engines and for every alphabet. The
+	// caller checks access to each path, so no order is promised.
+	ListPhotoCaptionTexts(ctx context.Context) ([]ListPhotoCaptionTextsRow, error)
 	// ListPhotoHashStates reports what is stored for every photo, for the
 	// backfill to find what is missing.
 	ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error)
@@ -772,6 +784,10 @@ type Querier interface {
 	// in MoveFavorites; DeletePhotoBackupUploadsUnder on the old path clears
 	// those leftovers.
 	MovePhotoBackupUploads(ctx context.Context, arg MovePhotoBackupUploadsParams) error
+	// MovePhotoCaptions points the captions of a moved file or folder at its new
+	// path. The caller clears the destination with DeletePhotoCaptionsUnder
+	// first, so no moved row collides with one already there.
+	MovePhotoCaptions(ctx context.Context, arg MovePhotoCaptionsParams) error
 	// MovePhotoRotations points the rotations of a moved file or folder at its
 	// new path. The caller clears the destination with DeletePhotoRotationsUnder
 	// first, so no moved row collides with one already there.
@@ -888,6 +904,9 @@ type Querier interface {
 	// SetPhotoBackupLibrary stores what a device said about its own photo
 	// library. All three are NULL for a device that cannot read it.
 	SetPhotoBackupLibrary(ctx context.Context, arg SetPhotoBackupLibraryParams) error
+	// SetPhotoEmbeddedCaption records the caption the file of a photo whose
+	// hashes are already stored carries, '' for a photo without one (#4176).
+	SetPhotoEmbeddedCaption(ctx context.Context, arg SetPhotoEmbeddedCaptionParams) error
 	// SetPhotoMotionVideo records the size of the video embedded in a photo whose
 	// hashes are already stored, 0 for a photo holding none (#3502).
 	SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVideoParams) error
@@ -974,11 +993,13 @@ type Querier interface {
 	// UpsertMusicTrack inserts a track or replaces the row already stored for
 	// that file. The id is stable across a replacement.
 	UpsertMusicTrack(ctx context.Context, arg UpsertMusicTrackParams) (MusicTrack, error)
+	UpsertPhotoCaption(ctx context.Context, arg UpsertPhotoCaptionParams) error
 	// UpsertPhotoHash stores a photo's hashes, and its capture date and GPS
 	// position when taken_checked says the EXIF was read. A write that did not
 	// read it keeps the date and position already stored. motion_video_bytes is
 	// kept the same way: NULL says the file was not looked at for an embedded
-	// video (#3502). So is projection: NULL says it was not read for one (#4505).
+	// video (#3502). So is projection: NULL says it was not read for one (#4505),
+	// and embedded_caption: NULL says the file's caption was not read (#4176).
 	UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error
 	UpsertPhotoRotation(ctx context.Context, arg UpsertPhotoRotationParams) error
 	UpsertPlaybackState(ctx context.Context, arg UpsertPlaybackStateParams) error

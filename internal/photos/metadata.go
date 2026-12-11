@@ -1,5 +1,7 @@
 package photos
 
+// cspell:ignore IPTC
+
 import (
 	"bytes"
 	"context"
@@ -100,6 +102,12 @@ type MetadataResult struct {
 	// Projection says the photo is a panorama or a 360 photo, nil for a
 	// flat one (#4192).
 	Projection *ProjectionInfo
+	// Caption is the caption typed onto the photo in Quark, empty for none
+	// (#4176). It overrides EmbeddedCaption.
+	Caption string
+	// EmbeddedCaption is the caption the file itself carries, empty for
+	// none. It is what the photo shows when Caption is empty.
+	EmbeddedCaption string
 	// SoftErrors are lookups that failed without failing the request — the
 	// fields they cover come back zero-valued. Callers log them.
 	SoftErrors []error
@@ -108,7 +116,7 @@ type MetadataResult struct {
 // Metadata gathers everything the photo detail view needs: file stat, EXIF,
 // the server-side rotation, the account's favorite state and albums, the
 // original kept from before a saved edit, whether it is HDR, whether it is a
-// panorama or a 360 photo, and the Live Photo video companion or the video
+// panorama or a 360 photo, its caption, and the Live Photo video companion or the video
 // embedded in the photo itself.
 //
 // A missing file comes back as [storageutil.ErrPathNotFound] and a relPath that
@@ -135,6 +143,13 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 	}
 
 	softErrors := stat.softErrors
+
+	caption, captionErr := params.Queries.GetPhotoCaption(params.Ctx, db.GetPhotoCaptionParams{
+		DeviceSerial: params.Serial, RelPath: accessutil.Canonical(params.RelPath),
+	})
+	if captionErr != nil && !errors.Is(captionErr, sql.ErrNoRows) {
+		softErrors = append(softErrors, fmt.Errorf("read caption of %q: %w", params.RelPath, captionErr))
+	}
 
 	isFavorite, favErr := params.Queries.IsFavorite(
 		params.Ctx,
@@ -186,6 +201,8 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		MotionVideo:        stat.motionVideo,
 		HDR:                stat.hdr,
 		Projection:         stat.projection,
+		Caption:            caption,
+		EmbeddedCaption:    stat.caption,
 		SoftErrors:         softErrors,
 	}, nil
 }
@@ -236,6 +253,8 @@ type photoStat struct {
 	hdr bool
 	// projection is how the photo is projected, nil for a flat one.
 	projection *ProjectionInfo
+	// caption is the caption the file carries, empty without one.
+	caption string
 	// softErrors are reads that failed and left a field above empty.
 	softErrors []error
 }
@@ -273,6 +292,7 @@ func statPhoto(params MetadataParams, fsys vfs.VFS) (photoStat, error) {
 		stat.width = data.Width
 		stat.height = data.Height
 		stat.projection = DetectProjection(data)
+		stat.caption = data.Caption
 	}
 	motionVideo, err := describeMotionVideo(params.Ctx, f, fi.Size, params.RelPath)
 	if err != nil {
@@ -479,7 +499,7 @@ func DecodeExif(r io.ReadSeeker, format imagemeta.ImageFormat) (*ExifData, error
 	result, err := imagemeta.Decode(imagemeta.Options{
 		R:           r,
 		ImageFormat: format,
-		Sources:     imagemeta.EXIF | imagemeta.XMP | imagemeta.CONFIG,
+		Sources:     imagemeta.EXIF | imagemeta.XMP | imagemeta.IPTC | imagemeta.CONFIG,
 		HandleTag: func(info imagemeta.TagInfo) error {
 			tags.Add(info)
 			return nil
@@ -566,6 +586,11 @@ func DecodeExif(r io.ReadSeeker, format imagemeta.ImageFormat) (*ExifData, error
 
 	if gpano, ok := readGPano(tags.XMP()); ok {
 		data.GPano = gpano
+		empty = false
+	}
+
+	if caption := readCaption(&tags); caption != "" {
+		data.Caption = caption
 		empty = false
 	}
 

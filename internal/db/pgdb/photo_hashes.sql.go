@@ -173,7 +173,8 @@ SELECT
     CAST(content_hash IS NOT NULL AS BOOLEAN) AS has_content_hash,
     taken_checked,
     CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked,
-    CAST(projection IS NOT NULL AS BOOLEAN) AS projection_checked
+    CAST(projection IS NOT NULL AS BOOLEAN) AS projection_checked,
+    CAST(embedded_caption IS NOT NULL AS BOOLEAN) AS caption_checked
 FROM photo_hashes
 `
 
@@ -185,6 +186,7 @@ type ListPhotoHashStatesRow struct {
 	TakenChecked      bool
 	MotionChecked     bool
 	ProjectionChecked bool
+	CaptionChecked    bool
 }
 
 // ListPhotoHashStates reports what is stored for every photo, for the
@@ -206,6 +208,7 @@ func (q *Queries) ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashState
 			&i.TakenChecked,
 			&i.MotionChecked,
 			&i.ProjectionChecked,
+			&i.CaptionChecked,
 		); err != nil {
 			return nil, err
 		}
@@ -379,6 +382,25 @@ func (q *Queries) ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhoto
 	return items, nil
 }
 
+const setPhotoEmbeddedCaption = `-- name: SetPhotoEmbeddedCaption :exec
+UPDATE photo_hashes
+SET embedded_caption = $1
+WHERE device_serial = $2 AND rel_path = $3
+`
+
+type SetPhotoEmbeddedCaptionParams struct {
+	EmbeddedCaption sql.NullString
+	DeviceSerial    string
+	RelPath         string
+}
+
+// SetPhotoEmbeddedCaption records the caption the file of a photo whose
+// hashes are already stored carries, ” for a photo without one (#4176).
+func (q *Queries) SetPhotoEmbeddedCaption(ctx context.Context, arg SetPhotoEmbeddedCaptionParams) error {
+	_, err := q.db.ExecContext(ctx, setPhotoEmbeddedCaption, arg.EmbeddedCaption, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
 const setPhotoMotionVideo = `-- name: SetPhotoMotionVideo :exec
 UPDATE photo_hashes
 SET motion_video_bytes = $1
@@ -445,8 +467,8 @@ func (q *Queries) SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams
 }
 
 const upsertPhotoHash = `-- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, embedded_caption)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
@@ -457,6 +479,7 @@ DO UPDATE SET
     taken_checked = photo_hashes.taken_checked OR excluded.taken_checked,
     motion_video_bytes = COALESCE(excluded.motion_video_bytes, photo_hashes.motion_video_bytes),
     projection    = COALESCE(excluded.projection, photo_hashes.projection),
+    embedded_caption = COALESCE(excluded.embedded_caption, photo_hashes.embedded_caption),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now')
 `
 
@@ -471,13 +494,15 @@ type UpsertPhotoHashParams struct {
 	TakenChecked     bool
 	MotionVideoBytes sql.NullInt64
 	Projection       sql.NullString
+	EmbeddedCaption  sql.NullString
 }
 
 // UpsertPhotoHash stores a photo's hashes, and its capture date and GPS
 // position when taken_checked says the EXIF was read. A write that did not
 // read it keeps the date and position already stored. motion_video_bytes is
 // kept the same way: NULL says the file was not looked at for an embedded
-// video (#3502). So is projection: NULL says it was not read for one (#4505).
+// video (#3502). So is projection: NULL says it was not read for one (#4505),
+// and embedded_caption: NULL says the file's caption was not read (#4176).
 func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPhotoHash,
 		arg.DeviceSerial,
@@ -490,6 +515,7 @@ func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams
 		arg.TakenChecked,
 		arg.MotionVideoBytes,
 		arg.Projection,
+		arg.EmbeddedCaption,
 	)
 	return err
 }

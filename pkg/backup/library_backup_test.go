@@ -1,5 +1,7 @@
 package backup
 
+// cspell:ignore Kinkaku
+
 import (
 	"context"
 	"database/sql"
@@ -93,6 +95,10 @@ func seedLibrary(t *testing.T, d *sql.DB) {
 	favorite("alice", "USB-OLD", "camera/fuji.jpg")
 	mark("alice", "", "photos/receipt.jpg", "archived")
 	mark("alice", "USB-OLD", "camera/fuji.jpg", "private")
+	// Captions are the photo's, not an account's (#4176).
+	chatExec(t, d, `
+		INSERT INTO photo_captions (device_serial, rel_path, caption, updated_at)
+		VALUES ('', 'photos/kyoto.jpg', 'Kinkaku-ji in the snow', ?), ('USB-OLD', 'camera/fuji.jpg', 'Grandma''s 90th', ?)`, at, at)
 	// A collection started from a preset, with a photo taken out of it
 	// (#3570).
 	chatExec(t, d, `
@@ -174,6 +180,8 @@ func dumpLibrary(t *testing.T, d *sql.DB) map[string][]string {
 			SELECT u.username, t.name, i.device_serial, i.rel_path, i.added_at
 			FROM photo_tag_items AS i JOIN photo_tags AS t ON t.id = i.tag_id
 			JOIN users AS u ON u.id = t.user_id ORDER BY 1, 2, 3, 4`),
+		"photo_captions": queryRows(t, d, `
+			SELECT device_serial, rel_path, caption, updated_at FROM photo_captions ORDER BY 1, 2`),
 		"user_settings": queryRows(t, d, `
 			SELECT u.username, s.settings
 			FROM user_settings AS s JOIN users AS u ON u.id = s.user_id ORDER BY 1`),
@@ -281,6 +289,7 @@ func TestImportLibrary_RefusesALibraryWithData(t *testing.T) {
 		"a favorite":                 `INSERT INTO photo_favorites (user_id, rel_path) VALUES (1, 'photos/mine.jpg')`,
 		"a private photo":            `INSERT INTO photo_visibility (user_id, rel_path, state) VALUES (1, 'photos/mine.jpg', 'private')`,
 		"a tag":                      `INSERT INTO photo_tags (user_id, name, name_key) VALUES (1, 'Mine', 'mine')`,
+		"a caption":                  `INSERT INTO photo_captions (rel_path, caption) VALUES ('photos/mine.jpg', 'Mine')`,
 	}
 	for name, occupy := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -464,12 +473,14 @@ func TestImportLibrary_FollowsADriveToItsNewSerial(t *testing.T) {
 	assertRows(t, live, `SELECT device_serial, state FROM photo_visibility WHERE rel_path = 'camera/fuji.jpg'`, `["USB-NEW" "private"]`)
 	// So does a tag on it (#3567).
 	assertRows(t, live, `SELECT device_serial FROM photo_tag_items WHERE rel_path = 'camera/fuji.jpg'`, `["USB-NEW"]`)
+	// And its caption (#4176).
+	assertRows(t, live, `SELECT device_serial, caption FROM photo_captions WHERE rel_path = 'camera/fuji.jpg'`, `["USB-NEW" "Grandma's 90th"]`)
 
 	// alice's favorite on the drive, the same photo in Japan and Favorites,
-	// her private mark on it, and her tag on it.
+	// her private mark on it, her tag on it, and its caption.
 	live, result = restore(libraryDrives{attached: []string{""}})
-	if result.UnattachedDriveItems != 5 {
-		t.Errorf("UnattachedDriveItems = %d with the drive away, want 5", result.UnattachedDriveItems)
+	if result.UnattachedDriveItems != 6 {
+		t.Errorf("UnattachedDriveItems = %d with the drive away, want 6", result.UnattachedDriveItems)
 	}
 	assertRows(t, live, `SELECT COUNT(*) FROM photo_favorites WHERE device_serial = 'USB-OLD'`, "[1]")
 	assertRows(t, live, `SELECT COUNT(*) FROM photo_album_items WHERE device_serial = 'USB-OLD'`, "[2]")
@@ -512,8 +523,8 @@ func TestRestoreLibrary_ReadsTheBackupDrive(t *testing.T) {
 		t.Fatalf("RestoreLibrary: %v", err)
 	}
 	// USB-OLD is not attached: alice's five rows on it, her private mark and
-	// her tag among them, are kept and counted.
-	if want := (LibraryImportResult{Albums: 4, AlbumItems: 7, Favorites: 3, Settings: 2, UnattachedDriveItems: 5,
+	// her tag among them, and the caption of the photo, are kept and counted.
+	if want := (LibraryImportResult{Albums: 4, AlbumItems: 7, Favorites: 3, Settings: 2, UnattachedDriveItems: 6,
 		Run: onlyRun(t, target.VFS).Folder}); !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}

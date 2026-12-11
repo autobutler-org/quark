@@ -40,9 +40,10 @@ type StorePhotoHashesParams struct {
 	// [DHashFile]. Empty stores none.
 	DHash string
 	// Source is the photo file. It is rewound and streamed to the end for the
-	// SHA-256, its EXIF read for the capture date and projection, and its
-	// headers for an embedded video. Nil stores no content hash and keeps
-	// whatever capture date, projection and embedded video were stored before.
+	// SHA-256, its EXIF read for the capture date, projection and caption,
+	// and its headers for an embedded video. Nil stores no content hash and
+	// keeps whatever capture date, projection, caption and embedded video
+	// were stored before.
 	Source io.ReadSeeker
 }
 
@@ -59,7 +60,8 @@ type StorePhotoHashesParams struct {
 // The photo's capture date rides along (#2592): the thumbnail paths already
 // hold the file open, so a new photo is dated the first time it renders. So
 // does the size of a video embedded in it (#3502), when Source can be read at
-// an offset, and whether it is a panorama or a 360 photo (#4505).
+// an offset, whether it is a panorama or a 360 photo (#4505), and the
+// caption its file carries, for search (#4176).
 func StorePhotoHashes(params StorePhotoHashesParams) (string,
 
 	error) {
@@ -97,16 +99,17 @@ func StorePhotoHashes(params StorePhotoHashesParams) (string,
 
 		MotionVideoBytes: motionVideoBytes,
 		Projection:       sql.NullString{String: facts.projection, Valid: params.Source != nil},
+		EmbeddedCaption:  sql.NullString{String: facts.caption, Valid: params.Source != nil},
 	}); err != nil {
 		return "", fmt.Errorf("store photo hashes: %w", err)
 	}
 	return content, nil
 }
 
-// readExifFacts reads a photo's EXIF capture date and GPS position from
-// source, spelled as relPath for its format. A photo with no date or no
-// position, or EXIF that will not decode, has none: it sorts by its other
-// date, stays off the map, and is not read again. Only a failure to rewind
+// readExifFacts reads a photo's EXIF capture date, GPS position, projection
+// and caption from source, spelled as relPath for its format. A photo with
+// no date or no position, or EXIF that will not decode, has none: it sorts by
+// its other date, stays off the map, and is not read again. Only a failure to rewind
 // the file is an error.
 func readExifFacts(source io.ReadSeeker, relPath string) (exifFacts, error) {
 	if _, err := source.Seek(0, io.SeekStart); err != nil {
@@ -127,6 +130,7 @@ func readExifFacts(source io.ReadSeeker, relPath string) (exifFacts, error) {
 	if projection := DetectProjection(exif); projection != nil {
 		facts.projection = projection.Kind
 	}
+	facts.caption = exif.Caption
 	return facts, nil
 }
 
