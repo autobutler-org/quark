@@ -71,11 +71,6 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 	}
 	repairHomes(deps)
 	tagAnonymousPollAnswers(deps)
-	go func() {
-		if err := deps.Worker().Process(); err != nil {
-			log.Printf("[server] worker stopped: %v", err)
-		}
-	}()
 	jobs := deps.JobQueue()
 	jobs.Register(jobutil.RegisterParams{
 		Kind: transcodeutil.Kind,
@@ -149,11 +144,6 @@ func setupServices(deps deputil.Dependencies) (*backup.SyncWorker, func(), error
 		cancelJobs()
 		<-jobsDone
 	}
-	go func() {
-		if err := deps.Worker().LogErrors(); err != nil {
-			log.Printf("[server] worker error logger stopped: %v", err)
-		}
-	}()
 	syncWorker := backup.NewSyncWorker(backup.SyncWorkerParams{
 		Bus:         deps.EventBus(),
 		Registry:    deps.VFSRegistry(),
@@ -685,7 +675,6 @@ func StartServer(deps deputil.Dependencies, opts StartOptions) error {
 		return fmt.Errorf("failed to watch for a factory reset: %w", err)
 	}
 
-	deps.WithWorker(workerutil.NewWorker())
 	syncWorker, stopJobs, err := setupServices(deps)
 	if err != nil {
 		return fmt.Errorf("failed to setup services: %w", err)

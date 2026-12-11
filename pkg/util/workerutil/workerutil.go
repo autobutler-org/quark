@@ -1,12 +1,10 @@
-// Package workerutil runs the background worker the server starts beside it: a loop that runs until it is told to
-// quit, and a logger for the errors it reports. RunPeriodically runs a maintenance task once per interval however
+// Package workerutil runs periodic maintenance tasks once per interval however
 // many instances share the database.
 package workerutil
 
 import (
 	"context"
 	"crypto/rand"
-	"log"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -45,42 +43,6 @@ func RunPeriodically(ctx context.Context, params RunPeriodicallyParams) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-		}
-	}
-}
-
-type Worker interface {
-	Process() error
-	GetQuitChannel() chan struct{}
-	GetErrorChannel() chan error
-	LogErrors() error
-}
-
-func NewWorker() Worker {
-	return &worker{
-		quitChannel:  make(chan struct{}),
-		errorChannel: make(chan error),
-	}
-}
-
-func (w *worker) Process() error {
-	<-w.quitChannel
-	return nil
-}
-
-func (w *worker) GetQuitChannel() chan struct{} {
-	return w.quitChannel
-}
-
-func (w *worker) GetErrorChannel() chan error {
-	return w.errorChannel
-}
-
-func (w *worker) LogErrors() error {
-	for {
-		err := <-w.errorChannel
-		if err != nil {
-			log.Printf("Worker service error: %v\n", err)
 		}
 	}
 }

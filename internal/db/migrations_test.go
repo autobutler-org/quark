@@ -157,7 +157,7 @@ func TestMigrationsApplyCleanly(t *testing.T) {
 		"file_content", "file_content_fts",
 		"file_index", "file_index_fts",
 		"music_tracks", "music_tracks_fts",
-		"vfs_metadata", "vfs_db_entries",
+		"vfs_metadata",
 		"groups", "group_members", "path_access",
 		"calendars", "calendar_events",
 	}
@@ -171,6 +171,16 @@ func TestMigrationsApplyCleanly(t *testing.T) {
 		if count != 1 {
 			t.Errorf("table %s missing after migration", table)
 		}
+	}
+
+	var droppedCount int
+	if err := conn.QueryRow(
+		`SELECT COUNT(*) FROM sqlite_master WHERE name = 'vfs_db_entries'`,
+	).Scan(&droppedCount); err != nil {
+		t.Fatalf("look up vfs_db_entries: %v", err)
+	}
+	if droppedCount != 0 {
+		t.Errorf("table vfs_db_entries still exists after migration")
 	}
 
 	columns := map[string][]string{

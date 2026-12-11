@@ -499,18 +499,6 @@ type VaultKey struct {
 	UpdatedAt         time.Time
 }
 
-type VfsDbEntry struct {
-	ID        int64
-	Namespace string
-	Path      string
-	IsDir     bool
-	Size      int64
-	MimeType  string
-	Content   []byte
-	CreatedAt time.Time
-	UpdatedAt time.Time
-}
-
 type VfsMetadatum struct {
 	ID        int64
 	Namespace string

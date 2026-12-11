@@ -16,8 +16,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
-	"github.com/autobutler-org/quark/pkg/util/featureflagutil"
-	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -97,22 +95,16 @@ func (h featuresHarness) published() int {
 	}
 }
 
-// listedFlags returns GET /settings/features as user and fails if a retired
-// flag is still listed.
-func (h featuresHarness) listedFlags(t *testing.T, user string) featureflagutil.ListFlagsResult {
+// listedFlags returns GET /settings/features as user.
+func (h featuresHarness) listedFlags(t *testing.T, user string) v0_settings.ListFeaturesResponse {
 	t.Helper()
 	w := h.do(user, http.MethodGet, "/api/v0/settings/features", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /settings/features as %s = %d: %s", user, w.Code, w.Body.String())
 	}
-	var got featureflagutil.ListFlagsResult
+	var got v0_settings.ListFeaturesResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
-	}
-	for _, f := range got.Features {
-		if f.Key == "chat" || f.Key == "calendar" || f.Key == "slides" {
-			t.Fatalf("retired %s flag still listed: %s", f.Key, w.Body.String())
-		}
 	}
 	return got
 }
@@ -152,10 +144,5 @@ func TestUpdateFeature_Refusals(t *testing.T) {
 	}
 	if n := h.published(); n != 0 {
 		t.Errorf("refused PUTs published %d events", n)
-	}
-	for _, key := range []string{"nope", "chat", "calendar", "slides", "chatEnabled"} {
-		if _, set, _ := settingsutil.GetFeatureFlag(key); set {
-			t.Errorf("refused key %q was stored", key)
-		}
 	}
 }

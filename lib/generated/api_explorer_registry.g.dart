@@ -10064,21 +10064,16 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'List the beta feature flags',
-    description: 'Returns every registered beta feature flag with its admin-facing label and description, its default, the release or issue it was introduced in, the issue that will remove it, and whether it is on now. Open to any signed-in user, so the app can hide a feature that is off.',
+    description: 'Returns an empty list of beta feature flags for client compatibility. Open to any signed-in user.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"type":"object","properties":{"features":{"type":"array","items":{"type":"object","properties":{"default":{"description":"Default is whether the feature is on while no admin has set the flag.","type":"boolean"},"description":{"type":"string"},"enabled":{"type":"boolean"},"introducedIn":{"description":"IntroducedIn is the release or issue the beta started at, so a flag\\nthat has outlived its beta is visible.","type":"string"},"key":{"description":"Key is stable: it is the flag\'s name in the API and in the settings table.","type":"string"},"label":{"description":"Label and Description are admin-facing copy. Description says what\\nturning the flag off actually does.","type":"string"},"sunsetIssue":{"description":"SunsetIssue is the issue that removes the flag. Required.","type":"integer"}}}}}}',
+        schema: '{"type":"object","properties":{"features":{"type":"array","items":{}}}}',
       ),
       ApiResponse(
         status: '401',
         description: 'Unauthorized',
-        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],
@@ -10090,7 +10085,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Turn a beta feature flag on or off',
-    description: 'Sets whether the beta feature named by key is on for everyone on the Quark, and publishes feature_flag_changed. Turning a feature off hides it; nothing it stored is deleted. A key the registry does not declare, including a retired flag\'s, is 404. Admin-only.',
+    description: 'No beta feature flags are registered, so every key answers 404 after request validation. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'key',
@@ -10112,7 +10107,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"type":"object","properties":{"default":{"description":"Default is whether the feature is on while no admin has set the flag.","type":"boolean"},"description":{"type":"string"},"enabled":{"type":"boolean"},"introducedIn":{"description":"IntroducedIn is the release or issue the beta started at, so a flag\\nthat has outlived its beta is visible.","type":"string"},"key":{"description":"Key is stable: it is the flag\'s name in the API and in the settings table.","type":"string"},"label":{"description":"Label and Description are admin-facing copy. Description says what\\nturning the flag off actually does.","type":"string"},"sunsetIssue":{"description":"SunsetIssue is the issue that removes the flag. Required.","type":"integer"}}}',
+        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
       ApiResponse(
         status: '400',
@@ -10132,11 +10127,6 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '404',
         description: 'unknown feature flag',
-        schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
         schema: '{"type":"object","properties":{"contentType":{"type":"string","enum":["text/html","application/json"],"x-enum-varnames":["ContentTypeHTML","ContentTypeJSON"]},"data":{},"error":{},"statusCode":{"type":"integer"}}}',
       ),
     ],

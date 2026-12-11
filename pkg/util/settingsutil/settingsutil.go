@@ -13,16 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
 )
 
 const settingsFileName = "settings.json"
-
-// featureFlagKeyPrefix starts the settings key of a feature flag, which has a
-// row of its own: featureFlags.<flag>.
-const featureFlagKeyPrefix = "featureFlags."
 
 // ErrNotBound reports a use of the settings before Bind gave them a database.
 var ErrNotBound = errors.New("settings have no database: call settingsutil.Bind first")
@@ -46,17 +41,11 @@ type Settings struct {
 	// household.
 	RemoteAccessHousehold      string `json:"remoteAccessHousehold,omitempty"`
 	RemoteAccessHouseholdToken string `json:"remoteAccessHouseholdToken,omitempty"`
-	DevMode                    bool   `json:"devMode"`
-	ActiveBranch               string `json:"activeBranch,omitempty"`
 	DeviceID                   string `json:"deviceId,omitempty"`
 	// AccessRequestsEnabled is whether people may request an account from the
 	// sign-in page (#1908). Nil means on: requests start on, and a file written
 	// before the setting existed carries no value.
 	AccessRequestsEnabled *bool `json:"accessRequestsEnabled,omitempty"`
-	// FeatureFlags holds the beta switches an admin has set, by the key
-	// featureflagutil registers them under (#2542). A missing key means the
-	// registry's default. A retired flag's key is removed by a migration.
-	FeatureFlags map[string]bool `json:"featureFlags,omitempty"`
 	// ThemeColor is the theme color an admin chose for the whole Quark (#2740),
 	// in the form ValidateThemeColor accepts. Empty means the client's default.
 	ThemeColor string `json:"themeColor,omitempty"`
@@ -152,16 +141,11 @@ func Load() (*Settings, error) {
 		return nil, fmt.Errorf("failed to read settings: %w", err)
 	}
 	raw := map[string]json.RawMessage{}
-	flags := map[string]json.RawMessage{}
 	for _, row := range rows {
-		if flag, ok := strings.CutPrefix(row.Key, featureFlagKeyPrefix); ok {
-			flags[flag] = json.RawMessage(row.Value)
-		} else {
-			raw[row.Key] = json.RawMessage(row.Value)
-		}
+		raw[row.Key] = json.RawMessage(row.Value)
 	}
-	s := &Settings{FeatureFlags: map[string]bool{}}
-	if err := decodeRaw(raw, flags, s); err != nil {
+	s := &Settings{}
+	if err := decodeRaw(raw, s); err != nil {
 		return nil, fmt.Errorf("failed to parse settings: %w", err)
 	}
 	s.SettingsVersion = len(migrations)
@@ -214,24 +198,6 @@ func GetAccessRequestsEnabled() bool {
 // SetAccessRequestsEnabled turns account requests on or off and persists it.
 func SetAccessRequestsEnabled(enabled bool) error {
 	return set("accessRequestsEnabled", enabled)
-}
-
-// GetFeatureFlag returns the stored value of the feature flag key, and
-// whether one is stored at all; the caller supplies the default. An error
-// means settings could not be read.
-func GetFeatureFlag(key string) (enabled, set bool, err error) {
-	s, err := Load()
-	if err != nil {
-		return false, false, err
-	}
-	enabled, set = s.FeatureFlags[key]
-	return enabled, set, nil
-}
-
-// SetFeatureFlag stores the feature flag key as on or off and persists it.
-// It does not check key against the registry; featureflagutil does.
-func SetFeatureFlag(key string, enabled bool) error {
-	return set(featureFlagKeyPrefix+key, enabled)
 }
 
 // GetThemeColor returns the Quark's theme color, or the empty string when an admin has

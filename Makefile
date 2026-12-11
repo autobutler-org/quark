@@ -935,10 +935,6 @@ build/provisioning: ## Build provisioning service
 	mkdir -p ./build
 	$(GO) build -o ./build/quark-provisioning ./cmd/provisioning/
 
-.PHONY: build/lsusb
-build/lsusb: ## Build lsusb utility
-	$(GO) build -o ./build/lsusb ./cmd/lsusb/main.go
-
 # The image downloads a published release rather than building from source, so it can only
 # be built for a version that has actually been tagged and released. Override with
 # BUILD_NAME=X.Y.Z. The release workflow builds the multi-arch image and pushes it; this
