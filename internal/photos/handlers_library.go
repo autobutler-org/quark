@@ -619,3 +619,32 @@ func (r *adminRouter) resumeIndex(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(result)
 }
+
+// MediaKindCountsResponse is how many of the caller's photos and videos are
+// each kind of media (#4178).
+type MediaKindCountsResponse struct {
+	// Counts maps each kind, videos, live, screenshots, raw, panoramas,
+	// selfies and slow-motion, to how many are that kind, zero included.
+	Counts map[string]int `json:"counts"`
+	// Pending is how many have not had their headers read yet, so a client
+	// can say the views are still filling in.
+	Pending int `json:"pending"`
+}
+
+// countMediaKinds answers GET /photos/kinds: how many of the caller's
+// photos and videos are each kind of media, from the kinds the library index
+// stored. It opens no file.
+func (r *router) countMediaKinds(c *gin.Context) *serverutil.Response {
+	params, resp := r.libraryParams(c)
+	if resp != nil {
+		return resp
+	}
+	result, err := CountMediaKinds(CountMediaKindsParams{Library: params})
+	if errors.Is(err, visibilityutil.ErrLocked) {
+		return serverutil.Forbidden(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(MediaKindCountsResponse(result))
+}
