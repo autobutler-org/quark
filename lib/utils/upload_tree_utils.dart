@@ -36,6 +36,7 @@ class PendingUpload {
     required this.build,
     this.openChunkSource,
     this.renderThumbnail,
+    this.renderPreview,
   });
 
   /// Directory relative to the upload root, `''` for the root itself.
@@ -59,6 +60,11 @@ class PendingUpload {
   /// where the platform renders none. Called once per file, when it is about
   /// to be sent.
   final Future<Uint8List?> Function()? renderThumbnail;
+
+  /// Renders the screen-sized preview this file uploads with when it is a
+  /// HEIC or a video (#4470), a JPEG, or null where the platform renders
+  /// none. Called once per file, beside [renderThumbnail].
+  final Future<Uint8List?> Function()? renderPreview;
 }
 
 /// The outcome of walking a dropped folder.

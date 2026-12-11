@@ -11,18 +11,62 @@ import 'package:web/web.dart' as web;
 /// decoders: `createImageBitmap` for a photo, which applies its EXIF
 /// orientation, and a `<video>` element seeked to the Quark's frame for a
 /// video. A format the browser cannot decode — HEIC outside Safari, HEVC in
-/// most of them — renders nothing.
-Future<Uint8List?> renderBlobThumbnail(web.Blob blob, String name) async {
+/// most of them — renders nothing. [longEdge] renders a preview instead.
+Future<Uint8List?> renderBlobThumbnail(
+  web.Blob blob,
+  String name, {
+  int longEdge = ClientThumbnailConfig.longEdge,
+}) async {
   if (!wantsClientThumbnail(name)) {
     return null;
   }
   try {
     final render = fileKindForName(name) == FileKind.video
-        ? _renderVideo(blob)
-        : _renderImage(blob);
+        ? _renderVideo(blob, longEdge)
+        : _renderImage(blob, longEdge: longEdge);
     return await render.timeout(ClientThumbnailConfig.renderTimeout);
   } catch (e) {
     debugPrint('[client_thumbnails_web.dart] No thumbnail for $name: $e');
+    return null;
+  }
+}
+
+/// The screen-sized preview of [blob], a HEIC or a video (#4470), or null
+/// for anything else and for what the browser cannot decode.
+Future<Uint8List?> renderBlobPreview(web.Blob blob, String name) async {
+  if (!wantsClientPreview(name)) return null;
+  return renderBlobThumbnail(
+    blob,
+    name,
+    longEdge: ClientThumbnailConfig.previewLongEdge,
+  );
+}
+
+Future<Uint8List?> renderPreviewFromBytesPlatform(
+  String name,
+  Uint8List bytes,
+) {
+  return renderBlobPreview(web.Blob([bytes.toJS].toJS), name);
+}
+
+/// The web has no file paths.
+Future<Uint8List?> renderPreviewFromPathPlatform(
+  String name,
+  String path,
+) async => null;
+
+Future<Uint8List?> renderVideoPreviewFromUrlPlatform(
+  String name,
+  Uri url,
+) async {
+  if (fileKindForName(name) != FileKind.video) return null;
+  try {
+    return await _renderVideoFrom(
+      url.toString(),
+      ClientThumbnailConfig.previewLongEdge,
+    ).timeout(ClientThumbnailConfig.renderTimeout);
+  } catch (e) {
+    debugPrint('[client_thumbnails_web.dart] No preview for $name: $e');
     return null;
   }
 }
@@ -42,6 +86,7 @@ Future<Uint8List?> renderVideoThumbnailFromUrlPlatform(
   try {
     return await _renderVideoFrom(
       url.toString(),
+      ClientThumbnailConfig.longEdge,
     ).timeout(ClientThumbnailConfig.renderTimeout);
   } catch (e) {
     debugPrint('[client_thumbnails_web.dart] No thumbnail for $name: $e');
@@ -113,17 +158,18 @@ Future<Uint8List> _renderImage(
   }
 }
 
-Future<Uint8List?> _renderVideo(web.Blob blob) async {
+Future<Uint8List?> _renderVideo(web.Blob blob, int longEdge) async {
   final url = web.URL.createObjectURL(blob);
   try {
-    return await _renderVideoFrom(url);
+    return await _renderVideoFrom(url, longEdge);
   } finally {
     web.URL.revokeObjectURL(url);
   }
 }
 
-/// Renders the frame of the video at [src], an object URL or a streamed one.
-Future<Uint8List?> _renderVideoFrom(String src) async {
+/// Renders the frame of the video at [src], an object URL or a streamed one,
+/// scaled to [longEdge] and never enlarged.
+Future<Uint8List?> _renderVideoFrom(String src, int longEdge) async {
   final video = web.HTMLVideoElement()
     // A Quark on another origin than the app (a dev server) would taint the
     // canvas and fail the export. Its CORS allows any origin, and the token
@@ -148,7 +194,7 @@ Future<Uint8List?> _renderVideoFrom(String src) async {
       // Audio only, or a container the browser opens but cannot decode.
       return null;
     }
-    return await _encodeJpeg(video, width, height);
+    return await _encodeJpeg(video, width, height, longEdge: longEdge);
   } finally {
     // Drop the element's hold on the source, and any stream it had open.
     video.removeAttribute('src');

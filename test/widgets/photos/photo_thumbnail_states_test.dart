@@ -110,7 +110,7 @@ void main() {
             url: Uri.parse('https://quark.test/t/$name'),
             path: 'photos/$name',
             backfill: ThumbnailBackfill(
-              probe: (path, {serial}) =>
+              probe: (path, {serial, size = 'sm'}) =>
                   fail('asked the Quark about a format it cannot picture'),
             ),
           ),
@@ -168,7 +168,7 @@ void main() {
           url: Uri.parse('https://quark.test/t/a.heic'),
           path: 'photos/a.heic',
           backfill: ThumbnailBackfill(
-            probe: (path, {serial}) async {
+            probe: (path, {serial, size = 'sm'}) async {
               await gate.future;
               return const ThumbnailProbe(served: false, clientRender: false);
             },
@@ -193,7 +193,7 @@ void main() {
           url: Uri.parse('https://quark.test/t/b.heic'),
           path: 'photos/b.heic',
           backfill: ThumbnailBackfill(
-            probe: (path, {serial}) async => const ThumbnailProbe(
+            probe: (path, {serial, size = 'sm'}) async => const ThumbnailProbe(
               served: false,
               clientRender: true,
               modTime: '1',

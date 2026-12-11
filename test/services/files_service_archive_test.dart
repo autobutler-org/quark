@@ -57,8 +57,8 @@ void main() {
     expect(requests.single.url.queryParameters.containsKey('format'), isFalse);
   });
 
-  // A viewer shows a HEIC through the thumbnail a client rendered (#2382).
-  test('loads a HEIC photo from its stored thumbnail', () async {
+  // A viewer shows a HEIC through the preview a client rendered (#4470).
+  test('loads a HEIC photo from its stored preview', () async {
     answer('image/jpeg', [0xff, 0xd8]);
 
     final bytes = await FilesService.downloadFileBytes(
@@ -68,8 +68,33 @@ void main() {
 
     final url = requests.single.url;
     expect(url.path, '/api/v0/thumbnails/Camera/IMG_1.HEIC');
-    expect(url.queryParameters['size'], 'lg');
+    expect(url.queryParameters['size'], 'preview');
     expect(url.queryParameters['serial'], 'S1');
+    expect(bytes, Uint8List.fromList([0xff, 0xd8]));
+  });
+
+  // Without a preview, and with none this device can render (a test host
+  // decodes no HEIC), the stored thumbnail stands in (#2382).
+  test('falls back to a HEIC\'s stored thumbnail without a preview', () async {
+    resetSharedHttpClient();
+    sharedHttpClientFactory = () => MockClient((request) async {
+      requests.add(request);
+      if (request.url.queryParameters['size'] == 'lg') {
+        return http.Response.bytes(
+          [0xff, 0xd8],
+          200,
+          headers: {'content-type': 'image/jpeg'},
+        );
+      }
+      return http.Response('{"error":"no preview"}', 404);
+    });
+
+    final bytes = await FilesService.downloadFileBytes('Camera/IMG_2.HEIC');
+
+    expect(
+      [for (final r in requests) r.url.queryParameters['size']],
+      ['preview', 'preview', 'lg'],
+    );
     expect(bytes, Uint8List.fromList([0xff, 0xd8]));
   });
 

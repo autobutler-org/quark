@@ -15,6 +15,11 @@ class _Fake {
   /// What a probe answers, by path.
   final probes = <String, ThumbnailProbe>{};
   Uint8List? rendered = Uint8List.fromList([1]);
+
+  /// What a preview render returns (#4470), and the renders and puts of
+  /// previews, kept apart from [calls].
+  Uint8List? preview;
+  final previewCalls = <String>[];
   Object? putError;
 
   /// Holds each render until completed, to see how many run at once.
@@ -25,8 +30,8 @@ class _Fake {
 
   ThumbnailBackfill build({Duration budget = const Duration(seconds: 20)}) =>
       ThumbnailBackfill(
-        probe: (path, {serial}) async {
-          calls.add('probe $path');
+        probe: (path, {serial, size = 'sm'}) async {
+          calls.add(size == 'sm' ? 'probe $path' : 'probe $path $size');
           return probes[path] ??
               const ThumbnailProbe(
                 served: false,
@@ -40,11 +45,20 @@ class _Fake {
         },
         renderFromBytes: (name, bytes) => _render('bytes $name'),
         renderVideoFromUrl: (name, url) => _render('url $name ${url.path}'),
+        previewFromBytes: (name, bytes) async {
+          previewCalls.add('render bytes $name');
+          return preview;
+        },
+        videoPreviewFromUrl: (name, url) async {
+          previewCalls.add('render url $name ${url.path}');
+          return preview;
+        },
         mediaUrl: (path, {serial}) => Uri.parse('https://quark/$path'),
         renderModelFile: (path, {serial}) => _render('model file $path'),
         renderModel: (mesh) => _render('model mesh ${mesh.triangleCount}'),
-        putThumbnail: ({required path, serial, required thumbnail}) async {
-          calls.add('put $serial:$path');
+        putThumbnail: ({required path, serial, thumbnail, preview}) async {
+          if (thumbnail != null) calls.add('put $serial:$path');
+          if (preview != null) previewCalls.add('put $serial:$path');
           if (putError case final e?) throw e;
         },
         budget: budget,
@@ -360,5 +374,77 @@ void main() {
       await backfill.fill(path: 'a.mp4');
       expect(backfill.failureFor('a.mp4'), isNull);
     });
+  });
+
+  group('a screen-sized preview (#4470)', () {
+    test('rides along with a HEIC thumbnail from one download', () async {
+      final fake = _Fake()..preview = Uint8List.fromList([5]);
+
+      expect(await fake.build().fill(path: 'p/a.heic'), isTrue);
+
+      expect(fake.calls.where((c) => c.startsWith('download')), hasLength(1));
+      expect(fake.previewCalls, ['render bytes a.heic', 'put null:p/a.heic']);
+    });
+
+    test('rides along with a video thumbnail from its stream', () async {
+      final fake = _Fake()..preview = Uint8List.fromList([5]);
+
+      expect(await fake.build().fill(path: 'p/clip.mov'), isTrue);
+
+      expect(fake.previewCalls, [
+        'render url clip.mov /p/clip.mov',
+        'put null:p/clip.mov',
+      ]);
+    });
+
+    test('is not rendered for a 3D model', () async {
+      final fake = _Fake()..preview = Uint8List.fromList([5]);
+
+      expect(await fake.build().fill(path: 'p/part.stl'), isTrue);
+      expect(await fake.build().fillPreview(path: 'p/part.stl'), isFalse);
+
+      expect(fake.previewCalls, isEmpty);
+    });
+
+    test('alone, for a HEIC that has a thumbnail but no preview', () async {
+      final fake = _Fake()..preview = Uint8List.fromList([5]);
+
+      expect(await fake.build().fillPreview(path: 'p/a.heic'), isTrue);
+
+      expect(fake.calls, ['probe p/a.heic preview', 'download p/a.heic']);
+      expect(fake.previewCalls, ['render bytes a.heic', 'put null:p/a.heic']);
+    });
+
+    test('alone is left alone when the Quark already has one', () async {
+      final fake = _Fake()
+        ..preview = Uint8List.fromList([5])
+        ..probes['p/a.heic'] = const ThumbnailProbe(served: true);
+
+      expect(await fake.build().fillPreview(path: 'p/a.heic'), isTrue);
+
+      expect(fake.calls, ['probe p/a.heic preview']);
+      expect(fake.previewCalls, isEmpty);
+    });
+
+    test('is not asked of a photo the Quark previews itself', () async {
+      final fake = _Fake();
+
+      expect(await fake.build().fillPreview(path: 'p/a.jpg'), isFalse);
+
+      expect(fake.calls, isEmpty);
+    });
+
+    test(
+      'stops downloading HEICs once this device could not decode one',
+      () async {
+        final fake = _Fake();
+        final backfill = fake.build();
+
+        expect(await backfill.fillPreview(path: 'p/a.heic'), isFalse);
+        expect(await backfill.fillPreview(path: 'p/b.heic'), isFalse);
+
+        expect(fake.calls, ['probe p/a.heic preview', 'download p/a.heic']);
+      },
+    );
   });
 }

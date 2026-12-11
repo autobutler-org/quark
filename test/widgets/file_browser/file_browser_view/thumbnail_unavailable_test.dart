@@ -49,7 +49,7 @@ void main() {
   /// opens.
   ThumbnailBackfill backfill(String reason, {Completer<void>? gate}) =>
       ThumbnailBackfill(
-        probe: (path, {serial}) async => ThumbnailProbe(
+        probe: (path, {serial, size = 'sm'}) async => ThumbnailProbe(
           served: false,
           clientRender: true,
           modTime: 't',
@@ -60,7 +60,7 @@ void main() {
           return null;
         },
         mediaUrl: (path, {serial}) => Uri.parse('https://quark/$path'),
-        putThumbnail: ({required path, serial, required thumbnail}) async {},
+        putThumbnail: ({required path, serial, thumbnail, preview}) async {},
       );
 
   /// Pumps [widget] until its thumbnail load has failed and the backfill has
