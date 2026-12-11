@@ -218,9 +218,6 @@ func ImageSources(source io.Reader) (string, []string, error) {
 // read only in part is never found past them. r fails with [ErrTooLarge]
 // past [MaxImageBytes], and a picture that fails that way is skipped with a
 // warning. Any other error fails the import.
-//
-// It has the shape of odputil.StoreMediaFunc, so one function serves both
-// importers.
 type StoreMediaFunc func(part, name string, r io.Reader) (string, error)
 
 // ImportPptxParams is one .pptx on its way to becoming a .qslide.
