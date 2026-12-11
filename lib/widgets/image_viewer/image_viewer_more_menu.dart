@@ -17,7 +17,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// choice for one download, [locationDownload] (#4496).
 /// A photo on the Quark offers "Adjust light and color" through [onAdjust]
 /// (#4204), "Fix perspective and lens" through [onFixGeometry] (#4206), and
-/// "Retouch" through [onRetouch] (#4207, #4512).
+/// "Retouch" through [onRetouch] (#4207, #4512), and "Markup" through
+/// [onMarkup] (#4196).
 ///
 /// A photo paired with a short clip also offers "Export clip…" through
 /// [onExportClip] (#3571).
@@ -57,6 +58,7 @@ class ImageViewerMoreMenu {
     this.onAdjust,
     this.onFixGeometry,
     this.onRetouch,
+    this.onMarkup,
     this.onSlideshow,
     this.onSaveToPhone,
     this.archived = false,
@@ -129,6 +131,10 @@ class ImageViewerMoreMenu {
   /// the entry out, as for a video.
   final VoidCallback? onRetouch;
 
+  /// Opens the markup editor on the photo (#4196). Null leaves the entry
+  /// out, as for a video.
+  final VoidCallback? onMarkup;
+
   /// Plays the list this viewer was opened from, starting at the photo on
   /// screen. Null leaves Slideshow out.
   final VoidCallback? onSlideshow;
@@ -189,6 +195,7 @@ class ImageViewerMoreMenu {
         if (onFixGeometry != null)
           entry('geometry', 'Fix perspective and lens', onFixGeometry),
         if (onRetouch != null) entry('retouch', 'Retouch', onRetouch),
+        if (onMarkup != null) entry('markup', 'Markup', onMarkup),
         if (otherFormatDownload != null)
           entry(
             'download_other_format',
