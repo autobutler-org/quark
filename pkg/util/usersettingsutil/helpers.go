@@ -29,3 +29,21 @@ func readLegacyFile(dir, name string) (string, error) {
 	data, err := json.Marshal(s)
 	return string(data), err
 }
+
+// lookBackKeyBytes is how much of a photo's hash LookBackKey keeps: eight
+// bytes, sixteen hex digits, which one account's dismissals never collide in.
+const lookBackKeyBytes = 8
+
+// validLookBackKey reports whether key is one LookBackKey could have
+// written: sixteen lowercase hex digits.
+func validLookBackKey(key string) bool {
+	if len(key) != 2*lookBackKeyBytes {
+		return false
+	}
+	for _, r := range key {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}

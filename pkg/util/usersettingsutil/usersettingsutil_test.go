@@ -514,3 +514,34 @@ func TestPhotoFolders_RoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// TestLookBackSettings: the look-back is on until an account turns it off,
+// and its dismissals are short keys, capped (#3497).
+func TestLookBackSettings(t *testing.T) {
+	if !(usersettingsutil.Settings{}).ShowsLookBack() {
+		t.Error("an account that never chose should see the look-back")
+	}
+	off := false
+	if (usersettingsutil.Settings{LookBackEnabled: &off}).ShowsLookBack() {
+		t.Error("an account that turned it off should not")
+	}
+	key := usersettingsutil.LookBackKey("", "/Camera/a.jpg")
+	if key != usersettingsutil.LookBackKey("", "Camera/a.jpg") || key == usersettingsutil.LookBackKey("usb1", "Camera/a.jpg") {
+		t.Errorf("a key should follow the canonical path and the device: %q", key)
+	}
+	if err := (usersettingsutil.Settings{LookBackDismissed: []string{key}}).Validate(); err != nil {
+		t.Errorf("a key LookBackKey wrote: %v", err)
+	}
+	for _, bad := range []string{"Camera/a.jpg", "ABCDEF0123456789", "0123"} {
+		if err := (usersettingsutil.Settings{LookBackDismissed: []string{bad}}).Validate(); err == nil {
+			t.Errorf("%q should be refused", bad)
+		}
+	}
+	tooMany := make([]string, usersettingsutil.MaxLookBackDismissed+1)
+	for i := range tooMany {
+		tooMany[i] = key
+	}
+	if err := (usersettingsutil.Settings{LookBackDismissed: tooMany}).Validate(); err == nil {
+		t.Error("more than MaxLookBackDismissed should be refused")
+	}
+}
