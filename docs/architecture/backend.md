@@ -72,7 +72,6 @@ classDiagram
         MetadataStore() vfs.MetadataStore
         EventBus() eventbus.Bus
         JobQueue() jobutil.Queue
-        Worker() workerutil.Worker
         FileIndex() indexutil.FileIndex
         UploadSessions() uploadutil.SessionStore
         AuthRateLimiter() Limiter
@@ -129,7 +128,7 @@ sequenceDiagram
     main->>s: StartServer(deps, opts)
     s->>s: remove stale update backups, register health collector
     s->>s: SetupFilesDir, repairHomes (every account gets a home + grant)
-    s->>bg: worker, job queue (transcode handler), sync worker
+    s->>bg: job queue (transcode handler), sync worker
     s->>bg: FileIndex.BuildAndWatch, content indexer + backfill
     s->>bg: USB monitor (5 s)
     s->>bg: session purge (24 h), trash purge (1 h), upload-session sweeper
@@ -143,7 +142,6 @@ sequenceDiagram
 | Worker                 | Package                         | Trigger              | Effect                                                    |
 | ---------------------- | ------------------------------- | -------------------- | --------------------------------------------------------- |
 | Job queue              | `jobutil` + `transcodeutil`     | enqueued job rows    | runs video transcodes per lane, publishes `job_*` events  |
-| Worker                 | `workerutil`                    | backup requests      | copies files to a backup device off the request path      |
 | Sync worker            | `pkg/backup`                    | file events          | keeps snapshots on a backup device in sync                |
 | File index             | `indexutil.FileIndex`           | VFS walk + events    | `file_index` table of files across managed devices       |
 | Content indexer        | `internal/server/content_indexer.go` | upload / move / delete | FTS5 rows for text documents; backfill at startup  |

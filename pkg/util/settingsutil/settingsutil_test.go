@@ -60,11 +60,13 @@ func TestGetRemoteAccess_PersistsAcrossReset(t *testing.T) {
 
 // TestLegacyKeys_IgnoredAndDropped verifies a settings.json from an older
 // build keeps the settings this build knows on import and brings in none it
-// has retired: remoteAccessAuthKey (#1876), and autoUpdate, the switch
-// nothing read (#2792). A row an earlier import left behind is ignored too.
+// has retired: remoteAccessAuthKey (#1876), autoUpdate (#2792), devMode,
+// activeBranch, chatEnabled, and featureFlags (#4596). Leftover rows in the
+// database are ignored too.
 func TestLegacyKeys_IgnoredAndDropped(t *testing.T) {
 	path := settingsFile(t)
-	legacy := `{"autoUpdate":true,"remoteAccessEnabled":true,"remoteAccessAuthKey":"hskey-old","devMode":false}`
+	legacy := `{"autoUpdate":true,"remoteAccessEnabled":true,"remoteAccessAuthKey":"hskey-old",` +
+		`"devMode":true,"activeBranch":"dev","chatEnabled":false,"featureFlags":{"chat":false,"slides":true}}`
 	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
 		t.Fatalf("write legacy settings: %v", err)
 	}
@@ -74,17 +76,24 @@ func TestLegacyKeys_IgnoredAndDropped(t *testing.T) {
 		t.Fatal("legacy settings did not parse: want remote access on")
 	}
 	queries := settingsutil.QueriesForTesting()
-	for _, key := range []string{"remoteAccessAuthKey", "autoUpdate"} {
+	for _, key := range []string{"remoteAccessAuthKey", "autoUpdate", "devMode", "activeBranch", "chatEnabled", "featureFlags", "featureFlags.chat", "featureFlags.slides"} {
 		if _, err := queries.GetSetting(t.Context(), key); !errors.Is(err, sql.ErrNoRows) {
 			t.Errorf("%s was imported (err=%v); want no row", key, err)
 		}
 	}
 
-	if err := queries.SetSetting(t.Context(), db.SetSettingParams{Key: "autoUpdate", Value: "true"}); err != nil {
-		t.Fatal(err)
+	for _, row := range []db.SetSettingParams{
+		{Key: "autoUpdate", Value: "true"},
+		{Key: "devMode", Value: "true"},
+		{Key: "activeBranch", Value: `"dev"`},
+		{Key: "featureFlags.chat", Value: "false"},
+	} {
+		if err := queries.SetSetting(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if !settingsutil.GetRemoteAccess() {
-		t.Error("a leftover autoUpdate row broke reading the settings")
+		t.Error("leftover legacy rows broke reading the settings")
 	}
 }
 
@@ -106,10 +115,10 @@ func TestImport_BringsInEverySettingOnce(t *testing.T) {
 
 	off := false
 	want := &settingsutil.Settings{
-		SettingsVersion: 4, RemoteAccessEnabled: true,
-		RemoteAccessHousehold: "home", RemoteAccessHouseholdToken: "tok", DevMode: true,
-		ActiveBranch: "dev", DeviceID: "device-1", AccessRequestsEnabled: &off,
-		FeatureFlags: map[string]bool{}, ThemeColor: "#aabbcc", AuthSaltSecret: secret,
+		SettingsVersion: 0, RemoteAccessEnabled: true,
+		RemoteAccessHousehold: "home", RemoteAccessHouseholdToken: "tok",
+		DeviceID: "device-1", AccessRequestsEnabled: &off,
+		ThemeColor: "#aabbcc", AuthSaltSecret: secret,
 	}
 	got, err := settingsutil.Load()
 	if err != nil {
@@ -162,15 +171,14 @@ func TestSet_OneSettingNeverRevertsAnother(t *testing.T) {
 	if err := settingsutil.SetThemeColor("ocean"); err != nil {
 		t.Fatal(err)
 	}
-	if err := settingsutil.SetFeatureFlag("chat", true); err != nil {
+	if err := settingsutil.SetDeviceID("device-2"); err != nil {
 		t.Fatal(err)
 	}
 
 	settingsutil.ResetForTesting(path)
-	chat, set, err := settingsutil.GetFeatureFlag("chat")
-	if !settingsutil.GetRemoteAccess() || settingsutil.GetThemeColor() != "ocean" || !chat || !set || err != nil {
-		t.Errorf("remoteAccess=%v themeColor=%q chat=%v set=%v err=%v; want every change kept",
-			settingsutil.GetRemoteAccess(), settingsutil.GetThemeColor(), chat, set, err)
+	if !settingsutil.GetRemoteAccess() || settingsutil.GetThemeColor() != "ocean" || settingsutil.GetDeviceID() != "device-2" {
+		t.Errorf("remoteAccess=%v themeColor=%q deviceID=%q; want every change kept",
+			settingsutil.GetRemoteAccess(), settingsutil.GetThemeColor(), settingsutil.GetDeviceID())
 	}
 }
 

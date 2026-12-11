@@ -52,16 +52,8 @@ func set(key string, value any) error {
 	return nil
 }
 
-// decodeRaw fills s from the settings rows: raw by key, and flags by flag
-// name, which Settings holds as one featureFlags object.
-func decodeRaw(raw, flags map[string]json.RawMessage, s *Settings) error {
-	if len(flags) > 0 {
-		value, err := json.Marshal(flags)
-		if err != nil {
-			return err
-		}
-		raw["featureFlags"] = value
-	}
+// decodeRaw fills s from the settings rows keyed by setting name.
+func decodeRaw(raw map[string]json.RawMessage, s *Settings) error {
 	data, err := json.Marshal(raw)
 	if err != nil {
 		return err
@@ -129,10 +121,6 @@ func importFile(path string) error {
 		return fmt.Errorf("failed to marshal settings: %w", err)
 	}
 	delete(raw, "settingsVersion")
-	delete(raw, "featureFlags")
-	for flag, enabled := range s.FeatureFlags {
-		raw[featureFlagKeyPrefix+flag] = json.RawMessage(fmt.Sprint(enabled))
-	}
 	ctx := context.Background()
 	for key, value := range raw {
 		if err := queries.AddSetting(ctx, db.AddSettingParams{Key: key, Value: string(value)}); err != nil {
@@ -156,71 +144,8 @@ func settingsPath() string {
 // migrations is the ordered history of settings.json. A file's
 // settingsVersion counts how many it has been through, and importFile runs
 // the rest. A setting that already lives in a row changes in
-// internal/db/migrations. Retiring a flag is both: dropFeatureFlag here, so
-// an unimported file does not write the key back, and a database migration
-// that deletes the row an install already stored.
-var migrations = []migration{
-	moveChatEnabledToFeatureFlags, // 1: #2542
-	dropFeatureFlag("chat"),       // 2: #2577
-	dropFeatureFlag("calendar"),   // 3: #2610
-	dropFeatureFlag("slides"),     // 4: #2869
-}
-
-// moveChatEnabledToFeatureFlags moves the chat switch #2421 stored as
-// chatEnabled into featureFlags.chat, where the flag registry reads it, and
-// drops chatEnabled. A file with no chatEnabled keeps chat's default.
-func moveChatEnabledToFeatureFlags(raw map[string]json.RawMessage) error {
-	value, ok := raw["chatEnabled"]
-	if !ok {
-		return nil
-	}
-	delete(raw, "chatEnabled")
-	var enabled *bool
-	if err := json.Unmarshal(value, &enabled); err != nil {
-		return fmt.Errorf("chatEnabled: %w", err)
-	}
-	if enabled == nil {
-		return nil
-	}
-	return editFeatureFlags(raw, func(flags map[string]bool) {
-		if _, set := flags["chat"]; !set {
-			flags["chat"] = *enabled
-		}
-	})
-}
-
-// dropFeatureFlag is the migration that retires a flag: it removes key's
-// persisted value, so a flag deleted from the registry leaves nothing behind.
-func dropFeatureFlag(key string) migration {
-	return func(raw map[string]json.RawMessage) error {
-		return editFeatureFlags(raw, func(flags map[string]bool) { delete(flags, key) })
-	}
-}
-
-// editFeatureFlags applies edit to the featureFlags object in raw, removing
-// the object when it ends up empty.
-func editFeatureFlags(raw map[string]json.RawMessage, edit func(map[string]bool)) error {
-	flags := map[string]bool{}
-	if value, ok := raw["featureFlags"]; ok {
-		if err := json.Unmarshal(value, &flags); err != nil {
-			return fmt.Errorf("featureFlags: %w", err)
-		}
-		if flags == nil {
-			flags = map[string]bool{}
-		}
-	}
-	edit(flags)
-	if len(flags) == 0 {
-		delete(raw, "featureFlags")
-		return nil
-	}
-	value, err := json.Marshal(flags)
-	if err != nil {
-		return err
-	}
-	raw["featureFlags"] = value
-	return nil
-}
+// internal/db/migrations.
+var migrations []migration
 
 // migrate runs the file migrations data has not been through and returns
 // the result. A file from a newer build, with a higher version than this one

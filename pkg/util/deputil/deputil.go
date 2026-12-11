@@ -29,7 +29,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
-	"github.com/autobutler-org/quark/pkg/util/workerutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -90,7 +89,6 @@ type Dependencies interface {
 	SSHSystem() sshutil.System
 	StorageService() *storageutil.StorageService
 	UploadSessions() *uploadutil.SessionStore
-	Worker() workerutil.Worker
 	// ZipSlots caps how many folder zips are built at once (#2757). Nil
 	// caps nothing.
 	ZipSlots() *downloadutil.ZipSlots
@@ -119,7 +117,6 @@ type Dependencies interface {
 	WithStorageService(s *storageutil.StorageService) Dependencies
 	WithUploadSessions(store *uploadutil.SessionStore) Dependencies
 	WithVFSRegistry(r vfs.Registry) Dependencies
-	WithWorker(worker workerutil.Worker) Dependencies
 	WithZipSlots(slots *downloadutil.ZipSlots) Dependencies
 }
 

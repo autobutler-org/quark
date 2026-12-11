@@ -1,6 +1,5 @@
 // Package middleware is the gin middleware every request passes through — dependency injection, connected-device
-// tracking, and session auth with its short list of exempt paths — plus RequireAdmin for the admin group and
-// RequireFeatureEnabled for the routes of a beta feature.
+// tracking, and session auth with its short list of exempt paths — plus RequireAdmin for the admin group.
 package middleware
 
 import (
@@ -22,7 +21,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/deputil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
-	"github.com/autobutler-org/quark/pkg/util/featureflagutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 
 	"github.com/gin-contrib/cors"
@@ -510,20 +508,6 @@ func RequireAdmin(deps deputil.Dependencies) gin.HandlerFunc {
 		}
 		if !isAdmin {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "admin access required"})
-			return
-		}
-		c.Next()
-	}
-}
-
-// RequireFeatureEnabled answers 404 for every route behind it while an admin
-// has the beta feature flag key turned off (#2421, #2542), as if the feature
-// were not there. Nothing stored is touched, so turning it back on picks up
-// where it left off.
-func RequireFeatureEnabled(key string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if !featureflagutil.Enabled(key) {
-			c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": key + " is turned off"})
 			return
 		}
 		c.Next()

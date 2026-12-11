@@ -55,6 +55,12 @@ type PublicSettingsResponse struct {
 	ThemeColor string `json:"themeColor"`
 }
 
+// ListFeaturesResponse is the empty list GET /settings/features answers with
+// for client compatibility after all beta feature flags retired (#4596).
+type ListFeaturesResponse struct {
+	Features []any `json:"features"`
+}
+
 type router struct{}
 
 func (r *router) Routes() []*serverutil.Route {

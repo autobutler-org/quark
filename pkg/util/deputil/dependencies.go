@@ -22,7 +22,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/uploadutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
-	"github.com/autobutler-org/quark/pkg/util/workerutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -54,7 +53,6 @@ type dependencies struct {
 	vfsRegistry    vfs.Registry
 	metadataStore  vfs.MetadataStore
 	jobQueue       *jobutil.Queue
-	worker         workerutil.Worker
 }
 
 func (d *dependencies) JobQueue() *jobutil.Queue {
@@ -146,11 +144,6 @@ func (d *dependencies) WithFileVersions(store *fileversionutil.Store) Dependenci
 
 func (d *dependencies) WithStorageService(s *storageutil.StorageService) Dependencies {
 	d.storageService = s
-	return d
-}
-
-func (d *dependencies) WithWorker(worker workerutil.Worker) Dependencies {
-	d.worker = worker
 	return d
 }
 
@@ -284,8 +277,4 @@ func (d *dependencies) VFSRegistry() vfs.Registry {
 func (d *dependencies) WithVFSRegistry(r vfs.Registry) Dependencies {
 	d.vfsRegistry = r
 	return d
-}
-
-func (d *dependencies) Worker() workerutil.Worker {
-	return d.worker
 }
