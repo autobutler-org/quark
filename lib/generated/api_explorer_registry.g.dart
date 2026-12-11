@@ -9506,6 +9506,52 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['PhotoTagsService.deleteTag'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/takeout-imports',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Import a Google Takeout photo export',
+    description: 'Queues a takeout-import job that reads a Google Takeout export of Google Photos (#4446): the zip named and every other zip of the same export beside it (takeout-...-001.zip, takeout-...-002.zip and so on), streamed in place. Each photo and video is stored once in a "Google Photos" folder beside the zips, dated by its JSON sidecar\'s photoTakenTime, which wins over its EXIF date without the file being rewritten; one without a sidecar keeps its EXIF date. Every album folder becomes an album of the same name, or adds to the caller\'s album of that name. A photo the caller already has, by content, is not stored again but is added to its albums. Sidecars are never copied. When it ends the job writes "Import summary.txt" into the folder: photos imported, albums created, and each item skipped and why. Running the same import again stores nothing.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'One zip of the export',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/takeout_StartImportRequest.json"],"format":"uri","readOnly":true,"type":"string"},"archivePath":{"type":"string"},"deviceSerial":{"type":"string"}},"required":["deviceSerial","archivePath"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'The import, queued',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/takeout_ImportJSON.json"],"format":"uri","readOnly":true,"type":"string"},"archives":{"items":{"type":"string"},"type":["array","null"]},"deviceSerial":{"type":"string"},"jobId":{"format":"int64","type":"integer"},"relPath":{"type":"string"}},"required":["jobId","deviceSerial","relPath","archives"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['TakeoutImportService.start'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/photos/timeline',
     inSwagger: true,

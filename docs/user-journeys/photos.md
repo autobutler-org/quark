@@ -2259,3 +2259,47 @@ turned on in Settings (JN-ST-040), with some photos or videos on the phone not b
 - "Waiting on iCloud" is known once a run this session has found the original only in iCloud; until then such an
   item reads "Waiting".
 - Albums are not touched.
+
+---
+
+### JN-PH-071: Bring in a Google Photos export from Google Takeout
+
+**Preconditions:** Logged in (JN-AUTH-002), Demo mode off. The zips Google Takeout made of Google Photos
+(`takeout-<date>-001.zip`, `-002.zip` and so on) are in one folder on the Quark: uploaded through Files (JN-FB-006)
+or already there. The account can add files to that folder.
+
+**Steps:**
+
+1. Navigate to `/files` and open the folder holding the zips.
+2. Open the menu of any one of them and tap **Import into Photos**.
+3. Watch the jobs badge until the import finishes.
+4. Open Photos, then the albums list.
+5. Open the new **Google Photos** folder beside the zips in Files and open **Import summary.txt**.
+6. Run **Import into Photos** on the same zip again.
+
+**Expected result:**
+
+- Step 2 says the import has started. The menu item shows only on a zip whose name starts with `takeout-`, and
+  never inside an archive.
+- Every zip of the export is read as one import, whichever of them was chosen. Another export in the same folder is
+  left alone.
+- Step 3 shows the job's progress, and photos appear in Photos while it runs.
+- Each photo and video is in the **Google Photos** folder, in a folder named after the one Takeout put it in
+  ("Photos from 2019", or an album's name).
+- A photo shows the date it was taken in Google Photos, including a date the person corrected there, rather than
+  the date its camera wrote. A photo Takeout gave no date keeps its camera's date. The file itself is not rewritten.
+- Each Takeout album is an album of the same name in step 4, holding its photos. A photo in several albums is
+  stored once and is in each. An album the account already had by that name is added to rather than doubled.
+- No `.json` file from the export is in the **Google Photos** folder, and nothing from the Google Photos trash is
+  imported.
+- The summary in step 5 counts the photos and videos imported, the albums created, and the items skipped, and names
+  each skipped item and why: already on the Quark, in the Google Photos trash, or unreadable.
+- Step 6 imports nothing and creates no album. Its summary lists every photo as already on the Quark.
+
+**Notes:**
+
+- A photo the Quark already held before the import, such as one phone backup sent (JN-PH-038), is not stored a
+  second time. It goes into its Takeout albums where it already is.
+- The date a person set in Google Photos stays with the photo until it is moved or renamed. After that the camera's
+  date shows again.
+- The zips can be deleted once the import has finished.
