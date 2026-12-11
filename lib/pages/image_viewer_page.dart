@@ -44,6 +44,7 @@ import 'package:quark/widgets/image_viewer/image_viewer_app_bar.dart';
 import 'package:quark/widgets/image_viewer/image_viewer_more_menu.dart';
 import 'package:quark/widgets/image_viewer/mobile_body.dart';
 import 'package:quark/widgets/image_viewer/photo_area.dart';
+import 'package:quark/widgets/image_viewer/photo_caption_section.dart';
 import 'package:quark/widgets/image_viewer/photo_tags_section.dart';
 import 'package:quark/widgets/image_viewer/projected_photo.dart';
 import 'package:quark/widgets/image_viewer/shortcut_row.dart';
@@ -194,6 +195,19 @@ class ImageViewerPage extends StatefulWidget {
   @visibleForTesting
   final PhotoTagsController? photoTags;
 
+  /// Reads the metadata of the photo on screen. A test passes a fake.
+  final Future<PhotoMetadata> Function(String relPath, {String? serial})
+  getPhotoMetadata;
+
+  /// Saves the caption of the photo on screen and answers it as stored
+  /// (#4176). A test passes a fake.
+  final Future<String> Function(
+    String relPath, {
+    String? serial,
+    required String caption,
+  })
+  savePhotoCaption;
+
   const ImageViewerPage({
     super.key,
     this.bytes,
@@ -217,6 +231,8 @@ class ImageViewerPage extends StatefulWidget {
     this.onSlideshow,
     this.screenShowsHdr = hdr_layer.screenShowsHdr,
     this.photoTags,
+    this.getPhotoMetadata = FilesService.getPhotoMetadata,
+    this.savePhotoCaption = FilesService.savePhotoCaption,
   });
 
   /// Pushes the video player for [url] over the viewer.
@@ -277,6 +293,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   PhotoMetadata? _metadata;
   bool _metadataLoading = false;
+
+  /// Whether the caption of the photo on screen is being saved, and why the
+  /// last save failed (#4176). Both reset when the viewer steps on.
+  bool _captionSaving = false;
+  Object? _captionError;
 
   /// Every account's tags on the photo on screen, for the info panel's Tags
   /// section, and the account's own for editing them (#3567).
@@ -783,6 +804,39 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     if (changed && mounted) await _loadMetadataForCurrent();
   }
 
+  /// Saves [caption] as the caption of the photo on screen (#4176). The
+  /// panel shows the caption as the Quark stored it; a failure keeps what
+  /// was there and says why.
+  Future<void> _saveCaption(String caption) async {
+    final relPath = _currentRelPath;
+    final serial = _currentSerial;
+    if (relPath == null || _metadata == null) return;
+    setState(() {
+      _captionSaving = true;
+      _captionError = null;
+    });
+    try {
+      final saved = await widget.savePhotoCaption(
+        relPath,
+        serial: serial,
+        caption: caption,
+      );
+      if (!mounted || relPath != _currentRelPath) return;
+      setState(() {
+        _metadata = _metadata?.withCaption(saved);
+        _captionSaving = false;
+      });
+      // A search over the list behind the viewer may now match it or not.
+      _listChanged = true;
+    } catch (e) {
+      if (!mounted || relPath != _currentRelPath) return;
+      setState(() {
+        _captionSaving = false;
+        _captionError = e;
+      });
+    }
+  }
+
   Future<void> _loadMetadataForCurrent() async {
     final relPath = _currentRelPath;
     final tagTarget = _tagTarget;
@@ -791,9 +845,13 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       return;
     }
     unawaited(_tags.loadPhoto(tagTarget));
-    setState(() => _metadataLoading = true);
+    setState(() {
+      _metadataLoading = true;
+      _captionSaving = false;
+      _captionError = null;
+    });
     try {
-      final meta = await FilesService.getPhotoMetadata(
+      final meta = await widget.getPhotoMetadata(
         relPath,
         serial: _currentSerial,
       );
@@ -1390,6 +1448,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   KeyEventResult _handleKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // Keys typed into a field, the caption's (#4176), are text, not
+    // shortcuts: F would star the photo and the letter never arrive.
+    final typing = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<EditableText>();
+    if (typing != null) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
     if (event.logicalKey == LogicalKeyboardKey.keyC &&
         (keyboard.isControlPressed || keyboard.isMetaPressed)) {
@@ -1454,6 +1517,29 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                 ? null
                 : Errors.photoTag(photoTagError, "load the photo's tags"),
             onEdit: _editTags,
+          );
+    // The photo's caption (#4176): a field for an account that may change
+    // the photo, the caption alone for one that may not, nothing for a photo
+    // with neither.
+    final caption =
+        metadata == null ||
+            _tagTarget == null ||
+            !PhotoCaptionSection.shows(
+              caption: metadata.caption,
+              embeddedCaption: metadata.embeddedCaption,
+              canEdit: metadata.canEditCaption,
+            )
+        ? null
+        : PhotoCaptionSection(
+            key: ValueKey('caption:${_currentSerial ?? ''}:$_currentRelPath'),
+            caption: metadata.caption,
+            embeddedCaption: metadata.embeddedCaption,
+            canEdit: metadata.canEditCaption,
+            saving: _captionSaving,
+            error: _captionError == null
+                ? null
+                : Errors.message(_captionError, 'save the caption'),
+            onSave: _saveCaption,
           );
     final moreMenu = ImageViewerMoreMenu(
       includeBarActions: !isDesktop,
@@ -1649,6 +1735,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   metadata: metadata,
                   loading: _metadataLoading,
                   onAlbumTap: _navigateToAlbum,
+                  caption: caption,
                   tags: tags,
                   onEditLocation: canEditLocation ? _editLocation : null,
                 )
@@ -1661,6 +1748,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   metadata: metadata,
                   loading: _metadataLoading,
                   onAlbumTap: _navigateToAlbum,
+                  caption: caption,
                   tags: tags,
                   onEditLocation: canEditLocation ? _editLocation : null,
                 ),
