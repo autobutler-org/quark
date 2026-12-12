@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
@@ -329,6 +330,73 @@ func (r *router) listLocations(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(result)
+}
+
+func (r *router) listTrips(c *gin.Context) *serverutil.Response {
+	result, resp := r.trips(c, "")
+	if resp != nil {
+		return resp
+	}
+	return serverutil.Ok().WithData(result)
+}
+
+func (r *router) getTrip(c *gin.Context) *serverutil.Response {
+	id := c.Param("id")
+	result, resp := r.trips(c, id)
+	if resp != nil {
+		return resp
+	}
+	for _, trip := range result.Trips {
+		if trip.ID == id {
+			return serverutil.Ok().WithData(trip)
+		}
+	}
+	return serverutil.NotFound(errors.New("no such trip"))
+}
+
+// trips finds the caller's trips, with the photos of the trip photosOf names.
+// Trips are drawn from the same library the map is (listLocations).
+func (r *router) trips(c *gin.Context, photosOf string) (TripsResult, *serverutil.Response) {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return TripsResult{}, resp
+	}
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return TripsResult{}, resp
+	}
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return TripsResult{}, resp
+	}
+	queries := r.deps.Database.Queries
+	ctx := c.Request.Context()
+	photoMap, err := usersettingsutil.ResolvePhotoMap(usersettingsutil.ResolvePhotoMapParams{Ctx: ctx, Queries: queries, UserID: userID})
+	if err != nil {
+		return TripsResult{}, serverutil.InternalServerError(err)
+	}
+	settings, err := usersettingsutil.Load(ctx, usersettingsutil.LoadParams{Queries: queries, UserID: userID})
+	if err != nil {
+		return TripsResult{}, serverutil.InternalServerError(err)
+	}
+	result, err := Trips(TripsParams{
+		List: ListPhotosParams{
+			Ctx:        ctx,
+			Registry:   r.deps.VFSRegistry,
+			Access:     access,
+			Queries:    queries,
+			Index:      r.deps.FileIndex,
+			Visibility: view,
+			Collection: visibilityutil.CollectionLibrary,
+			Folders:    settings.Settings.PhotoFolders,
+		},
+		Enabled:  photoMap.Enabled,
+		Settings: settings.Settings,
+		PhotosOf: photosOf,
+	})
+	if err != nil {
+		return TripsResult{}, serverutil.InternalServerError(err)
+	}
+	return result, nil
 }
 
 func (r *router) getMapTile(c *gin.Context) *serverutil.Response {

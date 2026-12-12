@@ -346,6 +346,23 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        knownHashesResponse{},
 		Errors:          []int{400, 500},
 	},
+	"GET /photos/trips": {
+		Summary:     "List trips",
+		Description: "Groups the caller's photos into trips from their capture dates and GPS positions alone (#4187): photos taken further than the home radius from home, oldest first, make one trip until a photo taken at home or a gap of more than 48 hours, and a run is a trip when it has at least 10 such photos over at least 24 hours. Photos without a position taken during a trip are on it too. A trip is a view, not an album: nothing moves. Trips come newest first, hidden ones included and marked; id is the day a trip started, which is how tripOverrides in PUT /settings/me rename or hide one. place is the nearest town to the cover photo from the Quark's own place table; no third party is asked. home is tripHome from PUT /settings/me, null until set; suggestedHome is then where most photos were taken, for the caller to confirm, and there are no trips. homePlace names the town nearest home, or the suggestion, from the same table. enabled is false, with no trips, when the caller's photo map is off (GET /settings/photo-map). The same photos as GET /photos/locations are considered: archived, private and left-out folders are not.",
+		Tags:        []string{"photos"},
+		Response:    TripsResult{},
+		Errors:      []int{500},
+	},
+	"GET /photos/trips/{id}": {
+		Summary:     "Get a trip and its photos",
+		Description: "Returns one trip as GET /photos/trips reports it, with photos, every photo on the trip oldest first, filled in. A trip that is not found, including every trip while the photo map is off or home is not set, is 404.",
+		Tags:        []string{"photos"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Required: true, Description: "The day the trip started, YYYY-MM-DD"},
+		},
+		Response: Trip{},
+		Errors:   []int{404, 500},
+	},
 	"GET /photos/locations": {
 		Summary:     "List where photos were taken",
 		Description: "Returns every photo the caller can read that has a GPS position in its EXIF data, for the Locations view's map, newest first. Positions come only from each photo's own EXIF, read by the library index; a photo with no position, or a 0,0 one, is never placed. total counts the caller's photos, located those placed, unlocated the rest, and pending those among the rest whose EXIF the index has not read yet. A photo the caller cannot read, has archived or put in the private collection, or keeps in a folder that does not feed Photos is neither placed nor counted.",
@@ -545,6 +562,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/photos/private/lock", r.lockPrivate, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/storage", r.getStorageUsage, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/locations", r.listLocations, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/trips", r.listTrips, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/trips/:id", r.getTrip, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/map-tiles/:z/:x/:y", r.getMapTile, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/collage", r.createCollage, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/animation", r.createAnimation, serverutil.WithQueryToken()),
