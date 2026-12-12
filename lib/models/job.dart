@@ -29,6 +29,9 @@ abstract final class JobKinds {
   /// dates and albums (#4446).
   static const String takeoutImport = 'takeout-import';
 
+  /// Copying a camera card's photos and videos onto the Quark (#4186).
+  static const String cameraImport = 'camera-import';
+
   /// Every kind above, for a listing that shows them all.
   static const List<String> all = [
     videoTranscode,
@@ -39,6 +42,7 @@ abstract final class JobKinds {
     photoApplyPreset,
     mapPackInstall,
     takeoutImport,
+    cameraImport,
   ];
 }
 

@@ -136,6 +136,38 @@ void main() {
     expect(listCalls, 4);
   });
 
+  test('fetches again when a drive changes or a camera import completes '
+      '(#4186)', () async {
+    session.value = 'token';
+    build().start();
+    await pumpEventQueue();
+    expect(listCalls, 1);
+
+    events.add(const FileEvent(kind: 'devices_changed', path: ''));
+    await pumpEventQueue();
+    expect(listCalls, 2, reason: 'a card plugged in is offered at once');
+
+    events.add(
+      const FileEvent(
+        kind: 'job_completed',
+        path: '',
+        data: {'kind': 'video-transcode'},
+      ),
+    );
+    await pumpEventQueue();
+    expect(listCalls, 2, reason: 'a transcode changes no notification');
+
+    events.add(
+      const FileEvent(
+        kind: 'job_completed',
+        path: '',
+        data: {'kind': 'camera-import'},
+      ),
+    );
+    await pumpEventQueue();
+    expect(listCalls, 3, reason: 'an imported card is no longer offered');
+  });
+
   test('fetches again when the app comes back to the foreground', () async {
     session.value = 'token';
     build().start();
