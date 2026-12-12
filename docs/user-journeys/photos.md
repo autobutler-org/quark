@@ -2259,3 +2259,43 @@ turned on in Settings (JN-ST-040), with some photos or videos on the phone not b
 - "Waiting on iCloud" is known once a run this session has found the original only in iCloud; until then such an
   item reads "Waiting".
 - Albums are not touched.
+
+---
+
+### JN-PH-072: See your photos grouped into trips
+
+**Preconditions:** The photo map is on for your account (Settings), and the Quark holds photos with a GPS position
+in their EXIF: some taken at home, and at least 10 taken more than 50 km away over a day or more, with no gap of
+more than two days between them. The index has read their dates and positions.
+
+**Steps:**
+
+1. Open the library sidebar (the title chip on a phone) and tap **Trips**.
+2. Read the card at the top, and tap **Yes, that is home**.
+3. Tap a trip.
+4. Tap the pencil, name the trip, and save.
+5. Tap **Save as album**, keep or change the name, and save.
+6. Tap the eye to hide the trip, then go back to Trips.
+
+**Expected result:**
+
+- Step 1 opens **Trips** at `/photos/trips`, with a back button rather than the drawer.
+- Until home is set, the card says where most of your photos were taken ("near Edinburgh, United Kingdom") and asks
+  whether that is home. No trips are listed yet. **Choose home** sets it by hand instead: a latitude, a longitude
+  and a radius.
+- Once home is set, the card says where home is and the radius, and the trips are listed newest first, each with a
+  cover photo, the nearest town ("Lisbon, Portugal") or its dates, and a line such as "12–19 Jun 2025 · 340 photos".
+  Photos taken at home before and after are not on a trip, and a lunch or an evening out nearby is not a trip.
+- A trip opens at `/photos/trips/<the day it started>` with its photos oldest first, including photos without a
+  position taken during it. Tapping one opens the viewer.
+- The new name shows in the bar and on Trips.
+- **Save as album** makes a normal album holding every photo on the trip, and says how many went in. No file moves.
+- A hidden trip leaves the list; the eye in the Trips bar shows hidden trips again, marked.
+
+**Notes:**
+
+- Trips are worked out on the Quark from capture times and positions alone, each time the view opens, so a photo
+  added later joins its trip. Place names come from the Quark's own place table; no third party is asked.
+- With the photo map off there is no **Trips** row, and `/photos/trips` says how to turn it on.
+- Home, names and hides are kept in your account's settings; other accounts have their own.
+- The rules (50 km, two days, 10 photos over a day) are defaults, not settings yet.

@@ -35,6 +35,7 @@ import 'package:quark/services/photo_backup_reporter.dart';
 import 'package:quark/services/photo_preset_service.dart';
 import 'package:quark/services/photo_visibility_service.dart';
 import 'package:quark/services/private_photo_purge.dart';
+import 'package:quark/services/trips_service.dart';
 import 'package:quark/services/upload_batch.dart';
 import 'package:quark/utils/album_link.dart' as link;
 import 'package:quark/utils/album_order.dart';
@@ -244,6 +245,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         AlbumService.listAlbumItems,
     Future<List<StorageDevice>> Function() listDevices = listDevicesFresh,
     bool countDevices = true,
+    Future<bool> Function()? tripsEnabled = TripsService.isEnabled,
     Future<List<String>> Function(
           String uploadPath,
           List<http.MultipartFile> files, {
@@ -344,6 +346,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _listAlbumItems = listAlbumItems,
        _listDevices = listDevices,
        _countDevices = countDevices,
+       _tripsEnabled = tripsEnabled,
        _uploadFiles = uploadFiles,
        _recordBackup = recordBackup,
        _readDroppedFile = readDroppedFile,
@@ -438,6 +441,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     searchFiles: null,
     // Upload still asks for the devices when tapped; loading does not.
     countDevices: false,
+    // The samples have no trips.
+    tripsEnabled: null,
   );
 
   /// How many Quark photos one page fetches.
@@ -559,6 +564,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// Whether a refresh lists the devices for [canChooseUploadDevice]. Demo
   /// mode turns it off, so loading the page asks nothing of a Quark.
   final bool _countDevices;
+
+  /// Asks whether the account lets Photos use where its photos were taken,
+  /// which is whether the sidebar has a Trips row (#4187). Null never asks.
+  final Future<bool> Function()? _tripsEnabled;
+  bool _showsTrips = false;
+
+  /// Whether the sidebar shows Trips: the account keeps its photo map on.
+  bool get showsTrips => _showsTrips;
   final Future<List<String>> Function(
     String uploadPath,
     List<http.MultipartFile> files, {
@@ -1479,6 +1492,17 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         _listDevices().then((devices) {
           if (isDisposed || devices.length == _deviceCount) return;
           _deviceCount = devices.length;
+          notifyListeners();
+        }, onError: (Object _) {}),
+      );
+    }
+    // Off to the side as well: a failure keeps the row as it was.
+    final tripsEnabled = _tripsEnabled;
+    if (!noHost && tripsEnabled != null) {
+      unawaited(
+        tripsEnabled().then((on) {
+          if (isDisposed || on == _showsTrips) return;
+          _showsTrips = on;
           notifyListeners();
         }, onError: (Object _) {}),
       );

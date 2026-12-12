@@ -1076,6 +1076,7 @@ class PhotosPageState extends State<PhotosPage>
       showsRecentlyDeleted: !_demo,
       recentlyDeletedCount: _deleted.count,
       onOpenCollection: _demo ? null : _openCollection,
+      onOpenTrips: _demo ? null : () => context.go(AppRoutes.photoTrips),
     );
   }
 
@@ -2025,6 +2026,9 @@ class PhotosPageState extends State<PhotosPage>
                             showsRecentlyDeleted: !_demo,
                             recentlyDeletedCount: _deleted.count,
                             onOpenCollection: _demo ? null : _openCollection,
+                            onOpenTrips: _demo
+                                ? null
+                                : () => context.go(AppRoutes.photoTrips),
                             sizeControl: PhotoColumnsSlider(
                               columns: c.columns,
                               minColumns: columnBounds.min,

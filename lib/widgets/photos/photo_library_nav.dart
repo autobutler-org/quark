@@ -6,8 +6,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The Photos page's library navigation: the package's
 /// [PhotoLibrarySidebar] fed from a [PhotosController], with All photos, the
 /// categories, the links to the archive and the private collection
-/// ([onOpenCollection], #4487), the album tree, and Recently added and
-/// Recently deleted under the system albums (#4180).
+/// ([onOpenCollection], #4487), Trips when the account lets Photos use where
+/// its photos were taken ([onOpenTrips], #4187), the album tree, and Recently
+/// added and Recently deleted under the system albums (#4180).
 ///
 /// A wide window shows it as the split view's pane, with the grid-size
 /// [sizeControl] at the top. A phone shows it in a `PhotoLibrarySheet`
@@ -40,6 +41,7 @@ class PhotoLibraryNav extends StatelessWidget {
     this.onCreateCollection,
     this.onPicked,
     this.onOpenCollection,
+    this.onOpenTrips,
     this.sizeControl,
     this.onShowSmartAlbum,
     this.showsRecentlyDeleted = false,
@@ -71,6 +73,11 @@ class PhotoLibraryNav extends StatelessWidget {
   /// leaves both links out, for a library the Quark does not hold.
   final ValueChanged<PhotoMark>? onOpenCollection;
 
+  /// Opens the trips, after [onPicked]. Shown beside the collection links
+  /// only while the controller says the account has trips to show
+  /// ([PhotosController.showsTrips]); null leaves it out.
+  final VoidCallback? onOpenTrips;
+
   /// The grid-size control at the top, or null for none.
   final Widget? sizeControl;
 
@@ -98,6 +105,7 @@ class PhotoLibraryNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = controller;
+    final onOpenTrips = this.onOpenTrips;
     return PhotoLibrarySidebar(
       sizeControl: sizeControl,
       categories: c.showsCategories
@@ -117,6 +125,12 @@ class PhotoLibraryNav extends StatelessWidget {
           : PhotoCollectionLinks(
               onArchive: () => _open(PhotoMark.archived),
               onPrivate: () => _open(PhotoMark.private),
+              onTrips: onOpenTrips == null || !c.showsTrips
+                  ? null
+                  : () {
+                      onPicked?.call();
+                      onOpenTrips();
+                    },
             ),
       albums: AlbumSidebar(
         albums: c.albums,

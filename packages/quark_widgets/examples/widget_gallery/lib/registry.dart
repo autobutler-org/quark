@@ -3604,6 +3604,63 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'TripList',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      height: 480,
+      child: TripList(
+        header: TripHomeCard(
+          message: 'Home is near Edinburgh, United Kingdom, within 50 km.',
+          onEdit: () => log('TripHomeCard.onEdit'),
+        ),
+        trips: const [
+          TripItem(
+            id: '2025-06-12',
+            title: 'Lisbon, Portugal',
+            subtitle: '12–19 Jun 2025 · 340 photos',
+          ),
+          TripItem(
+            id: '2024-08-02',
+            title: 'Summer in the hills',
+            subtitle: '2–5 Aug 2024 · 58 photos',
+            hidden: true,
+          ),
+        ],
+        coverBuilder: (context, trip) =>
+            const ColoredBox(color: Colors.blueGrey),
+        onOpen: (id) => log('TripList.onOpen($id)'),
+        emptyMessage: 'No trips yet.',
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'TripHomeCard',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      width: 360,
+      child: TripHomeCard(
+        message:
+            'Most of your photos were taken near Edinburgh, United Kingdom. '
+            'Is that home?',
+        confirmLabel: 'Yes, that is home',
+        onConfirm: () => log('TripHomeCard.onConfirm'),
+        editLabel: 'Choose home',
+        onEdit: () => log('TripHomeCard.onEdit'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'TripHomeDialog',
+    group: 'Photos',
+    build: (context, log) => TripHomeDialog(
+      initialLat: 55.95,
+      initialLon: -3.19,
+      onSave: (lat, lon, radiusKm) =>
+          log('TripHomeDialog.onSave($lat, $lon, $radiusKm)'),
+      onCancel: () => log('TripHomeDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoCollectionLinks',
     group: 'Photos',
     build: (context, log) => SizedBox(
@@ -3611,6 +3668,7 @@ final List<GalleryEntry> registry = [
       child: PhotoCollectionLinks(
         onArchive: () => log('PhotoCollectionLinks.onArchive'),
         onPrivate: () => log('PhotoCollectionLinks.onPrivate'),
+        onTrips: () => log('PhotoCollectionLinks.onTrips'),
       ),
     ),
   ),
