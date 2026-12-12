@@ -54,9 +54,10 @@ func (t NotificationType) Valid() bool {
 // MaxRequestBytes caps a settings request body. The settings are a handful of
 // short strings, a list of notification types that cannot repeat, up to
 // photoutil.MaxFolderRules photo folders of up to
-// photoutil.MaxFolderRulePathBytes each, and up to MaxLookBackDismissed
-// look-back keys of a few bytes each.
-const MaxRequestBytes int64 = 128 << 10
+// photoutil.MaxFolderRulePathBytes each, up to MaxLookBackDismissed
+// look-back keys of a few bytes each, and up to MaxTripOverrides trip
+// overrides with a name of up to MaxTripNameBytes each.
+const MaxRequestBytes int64 = 256 << 10
 
 // ErrInvalid reports settings that are not well-formed: a body that is not
 // one JSON object, a field Settings does not have, or a value its field
@@ -121,6 +122,12 @@ type Settings struct {
 	// look-back, each as LookBackKey writes it, oldest first and at most
 	// MaxLookBackDismissed of them.
 	LookBackDismissed []string `json:"lookBackDismissed,omitempty"`
+	// TripHome is the point Photos measures trips from (#4187). Nil means
+	// this account has not set one, and Photos finds no trips until it does.
+	TripHome *TripHome `json:"tripHome,omitempty"`
+	// TripOverrides is what this account changed about the trips Photos
+	// found, keyed by trip id. Nil changes nothing.
+	TripOverrides map[string]TripOverride `json:"tripOverrides,omitempty"`
 }
 
 // MaxLookBackDismissed caps LookBackDismissed, so the settings stay well
@@ -187,9 +194,10 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // custom tile URL that is not an http or https {z}/{x}/{y} template of at
 // most MaxPhotoMapCustomTileURLBytes, more than MaxLookBackDismissed
 // look-back dismissals or one LookBackKey could not have written, a refresh
-// interval outside 0 through
-// MaxRefreshIntervalSeconds, or photo folders
-// photoutil.FolderFilter.Validate refuses.
+// interval outside 0 through MaxRefreshIntervalSeconds, photo folders
+// photoutil.FolderFilter.Validate refuses, a trip home off the globe or with a
+// radius outside 0 through MaxTripRadiusKm, or trip overrides
+// validateTripOverrides refuses.
 func (s Settings) Validate() error {
 	if err := s.PhotoFolders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -204,6 +212,12 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("%w: unknown photo map tile source %q", ErrInvalid, *s.PhotoMapTiles)
 	}
 	if err := validateTileURL(s.PhotoMapCustomTileURL); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := s.TripHome.validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := validateTripOverrides(s.TripOverrides); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if s.PhotoDownloadFormat != nil && !slices.Contains(PhotoDownloadFormats, *s.PhotoDownloadFormat) {
