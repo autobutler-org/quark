@@ -406,6 +406,26 @@ channel's other readers. Their apps show it for a few seconds and let it lapse u
 - **What the Quark learns:** that an account was typing in a channel, and when. That is metadata it did not see
   before, like a read marker, though it keeps none of it.
 
+### Presence (#4636)
+
+The app shows a dot on a person who has Quark open, in a channel's member list and on a direct message. An account
+is **online** while it has at least one live `/api/v0/events` socket, and for about 30 seconds after its last one
+closes, so a phone changing networks doesn't flicker offline and back.
+
+- **Who sees it:** an account sees the presence of the accounts it shares at least one channel or direct message
+  with, where both hold `read_messages`, and nobody else's. A delegated manager who doesn't read, and an admin who
+  isn't a reader, get nothing through that channel.
+- **Never through an anonymous channel.** Sharing one shares no presence, and its member list shows none: a dot
+  beside an alias that comes and goes with a known person's dot elsewhere would unmask them.
+- `GET /api/v0/chat/presence` gives the ids of the online accounts the caller may see, for the first paint and to
+  catch up after a reconnect. `chat_presence_changed`, with the account and whether it is online, reaches the same
+  accounts when someone comes or goes, and no one else.
+- It lives in memory only: no table, nothing logged. A restart starts with everyone offline, and the sockets
+  reconnecting fill it back in.
+- **What the Quark learns:** nothing new. It already holds every open socket; presence only counts them.
+- **What other members learn:** when an account they share a chat with has Quark open, on any page, to within the
+  grace period. Not what it is doing, not which page, and nothing about when it was last there.
+
 ### Slow mode (#4434)
 
 A channel's managers can hold each member to one post every so often, from 5 seconds to 6 hours:

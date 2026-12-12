@@ -4,6 +4,7 @@ import 'package:quark_icons/quark_icons.dart';
 import '../../models/chat_channel_item.dart';
 import '../../models/chat_permission_preset.dart';
 import '../../theme/quark_tokens.dart';
+import '../quark_presence_badge.dart';
 import 'chat_unread_pill.dart';
 
 /// One channel in a `QuarkChannelList`: its name after a `#`, or after a
@@ -14,11 +15,13 @@ import 'chat_unread_pill.dart';
 /// zero draws its name in bold and the count in a pill at its end, `99+`
 /// above 99. One with a [ChatChannelItem.mentionCount] above zero has a
 /// second pill before it, reading `@` and how many of them mention the
-/// signed-in account.
+/// signed-in account. A direct message whose [ChatChannelItem.isOnline] is
+/// set gets a [QuarkPresenceBadge] on its person.
 ///
 /// A part of `QuarkChannelList`, tested through it. Keys: `channel_tile_<id>`
-/// on the row, `channel_unread_<id>` on its unread count and
-/// `channel_mention_<id>` on its unread mentions.
+/// on the row, `channel_unread_<id>` on its unread count,
+/// `channel_mention_<id>` on its unread mentions and `channel_online_<id>`
+/// on a direct message's online badge.
 class ChatChannelTile extends StatelessWidget {
   /// Creates the tile for [channel].
   const ChatChannelTile({
@@ -65,6 +68,10 @@ class ChatChannelTile extends StatelessWidget {
         ),
       if (channel.isPrivate) lock,
     ];
+    final glyph = Icon(
+      channel.isDirect ? QuarkIcons.person_outline : QuarkIcons.tag,
+      size: 18,
+    );
     return ListTile(
       key: ValueKey('channel_tile_${channel.id}'),
       dense: true,
@@ -76,10 +83,13 @@ class ChatChannelTile extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(tokens.radiusMd),
       ),
-      leading: Icon(
-        channel.isDirect ? QuarkIcons.person_outline : QuarkIcons.tag,
-        size: 18,
-      ),
+      leading: channel.isDirect && channel.isOnline
+          ? QuarkPresenceBadge(
+              key: ValueKey('channel_online_${channel.id}'),
+              dotSize: 8,
+              child: glyph,
+            )
+          : glyph,
       minLeadingWidth: 0,
       title: Text(
         channel.name,

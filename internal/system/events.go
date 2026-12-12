@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
@@ -19,7 +20,10 @@ type EventsDeps struct {
 	AccessCache *accessutil.Cache
 	Database    *db.DatabaseSqlc
 	EventBus    *eventbus.Bus
-	Storage     *storageutil.StorageService
+	// Presence counts each account's live sockets for chat presence
+	// (#4636). Nil counts nothing.
+	Presence *chat.PresenceTracker
+	Storage  *storageutil.StorageService
 }
 
 func NewEventsRouter(deps EventsDeps) serverutil.Router {
@@ -63,7 +67,7 @@ func (r *eventsRouter) reload(ctx context.Context, access accessutil.Access, seq
 var eventsRouteOps = map[string]serverutil.OperationSpec{
 	"GET /events": {
 		Summary:        "Stream real-time file/device events",
-		Description:    "Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A connection closes once its account is turned off, deleted, promoted or demoted.",
+		Description:    "Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A live connection makes its account online in chat (GET /chat/presence). A connection closes once its account is turned off, deleted, promoted or demoted.",
 		Tags:           []string{"events"},
 		ResponseStatus: 101,
 		ResponseDesc:   "Switching Protocols",
@@ -108,6 +112,8 @@ func (r *eventsRouter) streamEvents(c *gin.Context) {
 	}
 	// Best-effort: the handler is unwinding, so a failed close has nowhere to go.
 	defer func() { _ = conn.CloseNow() }()
+	// A live socket is what makes its account online in chat (#4636).
+	defer r.deps.Presence.Connect(access.Principal().UserID)()
 
 	ctx := conn.CloseRead(c.Request.Context())
 	for {

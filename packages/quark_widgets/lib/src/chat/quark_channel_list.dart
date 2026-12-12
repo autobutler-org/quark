@@ -14,7 +14,9 @@ import 'quark_channel_list/chat_channel_tile.dart';
 /// at its end (`99+` above 99), after an `@` pill counting the ones that
 /// mention the signed-in account when [ChatChannelItem.mentionCount] is above
 /// zero. [directMessages], the conversations named for their people (#2423),
-/// follow under "Direct messages", and [otherChannels], the ones an admin
+/// follow under "Direct messages", one with someone online in it
+/// ([ChatChannelItem.isOnline], #4636) marked with a dot and the label
+/// "Online", and [otherChannels], the ones an admin
 /// manages without being in them, under their own heading.
 ///
 /// Which channel is open is the caller's: [selectedChannelId] in, [onSelect]
@@ -26,8 +28,8 @@ import 'quark_channel_list/chat_channel_tile.dart';
 /// `channel_list_dm_header` on the direct messages' heading,
 /// `channel_list_other_header` on the other channels' heading,
 /// `channel_tile_<id>` on each channel, `channel_unread_<id>` on a
-/// channel's unread count, and `channel_mention_<id>` on its unread
-/// mentions.
+/// channel's unread count, `channel_mention_<id>` on its unread
+/// mentions, and `channel_online_<id>` on a direct message's online badge.
 ///
 /// ```dart
 /// QuarkChannelList(

@@ -4,6 +4,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/pump.dart';
 
+/// `find.byTooltip` only sees `package:flutter/material`'s Tooltip, and the
+/// presence badge's is `material_ui`'s, so match it by its message.
+Finder _tooltip(String message) => find.byWidgetPredicate(
+  (widget) => widget is Tooltip && widget.message == message,
+);
+
 /// A channel's member list (#2420): accounts with avatars, groups that expand
 /// when the caller says so, and each state on its own.
 void main() {
@@ -241,6 +247,38 @@ void main() {
 
     expect(find.byKey(const ValueKey('member_list_add')), findsNothing);
     expect(find.byKey(const ValueKey('member_remove_dee')), findsNothing);
+  });
+
+  testBothViewports('marks online accounts with a labeled dot', (
+    tester,
+    size,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await pumpAt(
+      tester,
+      const QuarkMemberList(
+        members: [
+          ChatMemberItem(id: 'ada', name: 'Ada', isOnline: true),
+          ChatMemberItem(id: 'dee', name: 'Dee'),
+          // A group is never online, whatever it says.
+          ChatMemberItem(
+            id: 'family',
+            name: 'Family',
+            isGroup: true,
+            isOnline: true,
+          ),
+        ],
+      ),
+      size: size,
+    );
+
+    expect(find.byKey(const ValueKey('member_online_ada')), findsOneWidget);
+    expect(find.byKey(const ValueKey('member_online_dee')), findsNothing);
+    expect(find.byKey(const ValueKey('member_online_family')), findsNothing);
+    expect(_tooltip('Online'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Online')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    handle.dispose();
   });
 
   testBothViewports('survives long names and many members', (

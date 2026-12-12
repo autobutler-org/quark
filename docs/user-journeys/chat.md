@@ -6,7 +6,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), and hiding a channel's earlier messages from new members (#4426).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), and seeing who is online (#4636).
 
 ---
 
@@ -1248,3 +1248,36 @@ newer than a month ago. Another message's side conversation had every reply dele
 - Turning the setting off takes nothing back: whoever was already in keeps the earlier messages.
 - Someone who leaves and is added again starts from the key made after they come back.
 - A direct message has no such setting: it never takes new members (#2423).
+
+---
+
+### JN-CHAT-048: See who is online
+
+**Preconditions:** `bob` and `carol` are both in `family`, and have a direct message together. `dave` shares no
+channel or direct message with `bob`. `bob` has Quark open on `family`; `carol` and `dave` have it closed
+everywhere.
+
+**Steps:**
+
+1. As `carol`, open Quark on any page.
+2. As `bob`, look at `family`'s member list and at the direct message with `carol` in the channel list.
+3. As `carol`, switch her phone from Wi-Fi to mobile data, or reload the page.
+4. As `carol`, close Quark on every device, and wait half a minute.
+5. As `dave`, open Quark.
+
+**Expected result:**
+
+- Within a few seconds of step 1, `carol`'s avatar in `bob`'s member list and the person on their direct message
+  each get a small dot. Hovering or long-pressing it reads "Online", and a screen reader says "Online" on the row.
+- Step 3 never clears the dot.
+- About 30 seconds into step 4 the dot goes away, without `bob` refreshing.
+- In step 5 nothing changes for `bob`: he and `dave` share nothing, so `bob` never learns whether `dave` is around.
+
+**Notes:**
+
+- Online means Quark is open somewhere, on any page, not that the person is reading chat. There is no "away", no
+  "last seen", and no way to appear offline.
+- An anonymous channel's member list shows no dots at all, and sharing only an anonymous channel shares no presence:
+  a dot beside an alias that comes and goes with a known person's dot would give them away.
+- An admin who doesn't read a channel sees no one's presence through it.
+- Nothing about who was online is stored or logged ([`docs/chat-security.md`](../chat-security.md)).

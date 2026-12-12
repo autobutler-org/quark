@@ -5,15 +5,18 @@ import '../../core/quark_avatar.dart';
 import '../../models/chat_member_item.dart';
 import '../../models/chat_permission_preset.dart';
 import '../../theme/quark_tokens.dart';
+import '../quark_presence_badge.dart';
 
 /// One row of a `QuarkMemberList`: an account with its avatar, or a group
 /// with a chevron that shows whether its accounts are listed under it, and
 /// under the name, the account behind an alias when the viewer may see it,
-/// and the row's permission preset or Custom.
+/// and the row's permission preset or Custom. An account that
+/// [ChatMemberItem.isOnline] gets a [QuarkPresenceBadge] on its avatar.
 ///
 /// A part of `QuarkMemberList`, tested through it.
 ///
-/// Key prefixes: `member_remove_<id>` on the remove button,
+/// Key prefixes: `member_online_<id>` on an online account's badge,
+/// `member_remove_<id>` on the remove button,
 /// `member_message_<id>` on the Message button and `member_alias_<id>` on
 /// the alias button.
 class ChatMemberRow extends StatelessWidget {
@@ -72,6 +75,11 @@ class ChatMemberRow extends StatelessWidget {
       ?member.accountName,
       if (permissions != null) ChatPermissionPreset.labelOf(permissions),
     ];
+    final avatar = member.isGroup
+        ? Icon(QuarkIcons.group_outlined, color: tokens.secondaryForeground)
+        : avatarBuilder != null
+        ? avatarBuilder(context, member.id)
+        : QuarkAvatar(id: member.id, name: member.name, size: avatarSize);
     final chevron = member.isGroup
         ? Icon(
             isExpanded ? QuarkIcons.expand_less : QuarkIcons.expand_more,
@@ -88,11 +96,12 @@ class ChatMemberRow extends StatelessWidget {
       minLeadingWidth: 0,
       leading: SizedBox.square(
         dimension: avatarSize,
-        child: member.isGroup
-            ? Icon(QuarkIcons.group_outlined, color: tokens.secondaryForeground)
-            : avatarBuilder != null
-            ? avatarBuilder(context, member.id)
-            : QuarkAvatar(id: member.id, name: member.name, size: avatarSize),
+        child: member.isOnline && !member.isGroup
+            ? QuarkPresenceBadge(
+                key: ValueKey('member_online_${member.id}'),
+                child: avatar,
+              )
+            : avatar,
       ),
       title: Text(
         member.name,
