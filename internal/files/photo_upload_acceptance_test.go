@@ -354,20 +354,24 @@ func TestPhotoUploadAcceptance_BulkMixedBatch(t *testing.T) {
 	}
 }
 
-// The import keeps both copies of a name already in the library, the same
-// bytes or different ones: nothing is overwritten and each copy is listed.
+// The import keeps both copies of a name already in the library when their
+// bytes differ, and nothing is overwritten. The same bytes again are the
+// photo already there: the upload answers with it and adds no copy (#4212).
 func TestPhotoUploadAcceptance_DuplicateNameKeepsBoth(t *testing.T) {
 	h := newPhotoUploadHarness(t)
 	original := plainJPEG(t, 1)
-	different := plainJPEG(t, 2)
+	different := plainJPEG(t, 120)
+	third := plainJPEG(t, 240)
 
 	for _, step := range []struct {
 		body []byte
 		want string
 	}{
 		{original, "IMG_0001.jpg"},
-		{original, "IMG_0001_(1).jpg"},
-		{different, "IMG_0001_(2).jpg"},
+		{original, "IMG_0001.jpg"},
+		{different, "IMG_0001_(1).jpg"},
+		{third, "IMG_0001_(2).jpg"},
+		{different, "IMG_0001_(1).jpg"},
 	} {
 		code, paths := h.importPhotos(t, []photoPart{{"IMG_0001.jpg", step.body}})
 		if code != http.StatusOK || !slices.Equal(paths, []string{step.want}) {
@@ -376,8 +380,8 @@ func TestPhotoUploadAcceptance_DuplicateNameKeepsBoth(t *testing.T) {
 	}
 
 	h.assertStored(t, "IMG_0001.jpg", original)
-	h.assertStored(t, "IMG_0001_(1).jpg", original)
-	h.assertStored(t, "IMG_0001_(2).jpg", different)
+	h.assertStored(t, "IMG_0001_(1).jpg", different)
+	h.assertStored(t, "IMG_0001_(2).jpg", third)
 	want := []string{"IMG_0001.jpg", "IMG_0001_(1).jpg", "IMG_0001_(2).jpg"}
 	if got := libraryNames(h.library(t)); !slices.Equal(got, want) {
 		t.Fatalf("library = %v, want %v", got, want)

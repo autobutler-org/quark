@@ -873,15 +873,22 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
   `Phone backup/<phone name>/<year>/<month>/<original file name>` in the account's home on the chosen storage
   device. The files are the originals: HEIC stays HEIC, nothing is re-encoded, and the dates and GPS in the EXIF
   are intact.
-- A Live Photo arrives as its still and its video under the same base name.
+- A Live Photo arrives as its still and its video under the same base name. When either name is taken, both take
+  the same number: `IMG_0001_(1).HEIC` and `IMG_0001_(1).MOV`.
 - Each file's modified date on the Quark is the day the photo was taken, not the day it was backed up, so Files
   and the **Added** sort show it in its place. Files backed up before this was added get their dates on the next
   run.
 - A photo the Quark already holds anywhere the account can read is not uploaded again; it is only recorded as
   backed up.
 - Step 3 uploads nothing: the phone remembers what it backed up.
-- Step 4 uploads the edited photo again as a new file beside the first, named with ` (1)`. A name that is already
-  taken always gets a number, never an overwrite.
+- Step 4 uploads the edited photo again as a new file beside the first, named with `_(1)` before the extension. A
+  name that is already taken always gets a number, never an overwrite.
+- A photo whose name is taken by a file with the same bytes is not sent again, and no `_(1)` copy appears: a retried
+  upload, or a second run after the phone forgot what it sent, finds the file already there.
+- Names are compared without case and in one Unicode form, so `IMG_0001.heic` and `IMG_0001.HEIC` never sit side by
+  side, on the internal drive or a USB one. A name a USB drive cannot hold is cleaned: `: * ? " < > | \` become `_`,
+  trailing dots and spaces go, and a name over 255 bytes is shortened, keeping its extension.
+- Two phones given the same phone name share a folder, and every photo from both is kept.
 - Closing the app or losing the connection in the middle of a file leaves it for the next run, which carries on
   from where the Quark has it. The line then says "Phone backup will carry on when your Quark is back in reach".
 - On iOS, a photo whose original is only in iCloud is skipped and counted: "12 waiting on iCloud".
