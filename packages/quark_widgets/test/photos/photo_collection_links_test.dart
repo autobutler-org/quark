@@ -64,4 +64,26 @@ void main() {
 
     expect(events, ['archive', 'private', 'locations']);
   });
+
+  testWidgets('Trips shows only with its callback, and reaches it', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      PhotoCollectionLinks(onArchive: () {}, onPrivate: () {}),
+    );
+    expect(find.text('Trips'), findsNothing);
+
+    var opened = 0;
+    await pumpAt(
+      tester,
+      PhotoCollectionLinks(
+        onArchive: () {},
+        onPrivate: () {},
+        onTrips: () => opened++,
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('photo_collection_link_trips')));
+    expect(opened, 1);
+  });
 }

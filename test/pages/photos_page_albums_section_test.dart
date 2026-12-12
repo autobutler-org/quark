@@ -105,8 +105,20 @@ void main() {
       'sort and the grid, through a refresh', (tester) async {
     final controller = sampleLibrary();
     await pumpSidebar(tester, controller, size: desktop);
-    // The sidebar scrolls; Locations (#3557) sits above the albums.
-    await tester.ensureVisible(home);
+    // The sidebar scrolls, and Locations (#3557) and Trips (#4187) above
+    // the albums push this one past the rows the album list builds.
+    await tester.scrollUntilVisible(
+      home,
+      100,
+      scrollable: find
+          .ancestor(
+            of: find.byKey(
+              ValueKey('album_tile_${DemoPhotosService.favoritesAlbumId}'),
+            ),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await settle(tester);
     await tester.tap(home);
     await settle(tester);

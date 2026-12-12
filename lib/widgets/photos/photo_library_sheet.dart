@@ -41,6 +41,7 @@ class PhotoLibrarySheet extends StatefulWidget {
     this.recentlyDeletedCount,
     this.onOpenCollection,
     this.onOpenLocations,
+    this.onOpenTrips,
     super.key,
   });
 
@@ -58,6 +59,7 @@ class PhotoLibrarySheet extends StatefulWidget {
     int? recentlyDeletedCount,
     ValueChanged<PhotoMark>? onOpenCollection,
     VoidCallback? onOpenLocations,
+    VoidCallback? onOpenTrips,
   }) => showQuarkSheet<void>(
     context,
     title: 'Library',
@@ -75,6 +77,7 @@ class PhotoLibrarySheet extends StatefulWidget {
       recentlyDeletedCount: recentlyDeletedCount,
       onOpenCollection: onOpenCollection,
       onOpenLocations: onOpenLocations,
+      onOpenTrips: onOpenTrips,
     ),
   );
 
@@ -113,6 +116,9 @@ class PhotoLibrarySheet extends StatefulWidget {
   /// Opens the Locations view (#3557), once the sheet has closed. Null
   /// leaves its link out.
   final VoidCallback? onOpenLocations;
+
+  /// Passed through to [PhotoLibraryNav.onOpenTrips].
+  final VoidCallback? onOpenTrips;
 
   @override
   State<PhotoLibrarySheet> createState() => _PhotoLibrarySheetState();
@@ -165,6 +171,7 @@ class _PhotoLibrarySheetState extends State<PhotoLibrarySheet> {
         recentlyDeletedCount: widget.recentlyDeletedCount,
         onOpenCollection: widget.onOpenCollection,
         onOpenLocations: widget.onOpenLocations,
+        onOpenTrips: widget.onOpenTrips,
         onPicked: () => Navigator.of(context).pop(),
       ),
     );

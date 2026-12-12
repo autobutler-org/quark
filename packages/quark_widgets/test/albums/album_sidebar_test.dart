@@ -287,6 +287,30 @@ void main() {
     expect(findProgressIndicators(), findsNothing);
   });
 
+  testBothViewports('scrolls the smart rows and the status in a short pane', (
+    tester,
+    size,
+  ) async {
+    // A wide Photos sidebar hands the albums what its other sections leave
+    // (#4187); with no albums to list, the smart rows and the hint scroll
+    // rather than overflow.
+    for (final state in [
+      sidebar(albums: const [], withAllPhotos: true, withSmartAlbums: true),
+      sidebar(isLoading: true, withAllPhotos: true, withSmartAlbums: true),
+    ]) {
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: 280, height: 140, child: state),
+        ),
+        size: size,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(_allPhotos), findsOneWidget);
+    }
+  });
+
   testWidgets('leaves out All photos without its callback', (tester) async {
     await pumpAt(tester, bounded(sidebar()));
 

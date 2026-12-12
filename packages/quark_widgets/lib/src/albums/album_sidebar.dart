@@ -231,6 +231,30 @@ class AlbumSidebar extends StatelessWidget {
       vertical: tokens.spacingXs,
     );
 
+    // With no album list to sit in, the smart rows follow All photos, and
+    // a loader, an error or the empty hint follows them. Empty while the
+    // albums are listed.
+    final status = [
+      if (isLoading || error != null || albums.isEmpty) ...smartRows,
+      if (isLoading)
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.spacingSm + tokens.spacingXs,
+          ),
+          child: const Center(child: QuarkLoader(size: 20)),
+        )
+      else if (error != null)
+        Padding(
+          padding: hintPadding,
+          child: Text(error, style: hint),
+        )
+      else if (albums.isEmpty)
+        Padding(
+          padding: hintPadding,
+          child: Text('No albums yet', style: hint),
+        ),
+    ];
+
     final list = ListView.builder(
       padding: EdgeInsets.zero,
       shrinkWrap: shrinkWrap,
@@ -300,29 +324,17 @@ class AlbumSidebar extends StatelessWidget {
                   !showsOtherView,
               onTap: onAllPhotosSelected,
             ),
-          // With no album list to sit in, the smart rows follow All photos.
-          if (isLoading || error != null || albums.isEmpty) ...smartRows,
-          if (isLoading)
-            Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: tokens.spacingSm + tokens.spacingXs,
-              ),
-              child: const Center(child: QuarkLoader(size: 20)),
-            )
-          else if (error != null)
-            Padding(
-              padding: hintPadding,
-              child: Text(error, style: hint),
-            )
-          else if (albums.isEmpty)
-            Padding(
-              padding: hintPadding,
-              child: Text('No albums yet', style: hint),
-            )
-          else if (shrinkWrap)
+          if (status.isEmpty && shrinkWrap)
             list
+          else if (status.isEmpty)
+            Expanded(child: list)
+          else if (shrinkWrap)
+            ...status
+          // Scrolls in a short pane, as the album list would (#4187).
           else
-            Expanded(child: list),
+            Expanded(
+              child: ListView(padding: EdgeInsets.zero, children: status),
+            ),
         ],
         SizedBox(height: tokens.spacingSm),
         Divider(height: 1, color: colorScheme.outline.withValues(alpha: 0.5)),
