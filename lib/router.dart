@@ -25,6 +25,7 @@ import 'package:quark/pages/phone_backup_pending_page.dart';
 import 'package:quark/pages/photo_backup_page.dart';
 import 'package:quark/pages/photo_duplicates_page.dart';
 import 'package:quark/pages/photo_storage_page.dart';
+import 'package:quark/pages/photo_cleanup_page.dart';
 import 'package:quark/pages/photo_collection_page.dart';
 import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/pages/photos_page.dart';
@@ -81,6 +82,10 @@ class AppRoutes {
 
   /// Where the photo and video space went, a drill-down from Photos (#4189).
   static const photoStorage = '/photos/storage';
+
+  /// Bursts, screenshots and very large videos to review for deletion, a
+  /// drill-down from the storage view (#3500).
+  static const photoCleanup = '/photos/cleanup';
 
   /// What this phone has backed up to the Quark and what failed (#4166), a
   /// drill-down from the Photos status line and Settings > Phone backup,
@@ -798,6 +803,10 @@ final router = GoRouter(
         GoRoute(
           path: 'storage',
           builder: (context, state) => const PhotoStoragePage(),
+        ),
+        GoRoute(
+          path: 'cleanup',
+          builder: (context, state) => const PhotoCleanupPage(),
         ),
         GoRoute(
           path: 'phone-backup',

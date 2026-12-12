@@ -3,6 +3,7 @@ import 'dart:io' show File;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/models/cleanup_queue.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/duplicate_group.dart';
 import 'package:quark/models/file_node.dart';
@@ -322,6 +323,24 @@ class FilesService with AuthenticatedService {
     }
 
     return PaginatedPhotosResponse.fromJson(decoded);
+  }
+
+  /// The cleanup review (#3500): bursts, screenshots and very large videos
+  /// in the caller's library. It lists only; nothing is deleted.
+  ///
+  /// api: GET /api/v0/photos/cleanup
+  static Future<CleanupQueue> getCleanupQueue() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.resolve('/api/v0/photos/cleanup'),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load cleanup review');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Unexpected cleanup review response format');
+    }
+    return CleanupQueue.fromJson(decoded);
   }
 
   /// The groups of duplicate photos the caller can see (#1666).
