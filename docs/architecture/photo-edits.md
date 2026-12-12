@@ -1,6 +1,6 @@
 # Photo edits: Save, Save as copy and Revert
 
-<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip -->
+<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip rasterizes -->
 
 Every photo editing tool finishes the same way (#4163): the person chooses **Save**, which applies the edit to the
 photo, or **Save as copy**, which writes it as a new photo. A saved edit is a real, rendered image file. The Quark
@@ -10,7 +10,7 @@ serves it.
 
 This page describes what each editing tool calls when the person is done, the render pipeline a tool that renders on
 the Quark goes through, the tools built on it (light and color, #4204, levels and curves, #4536, perspective and lens correction, #4206, and
-blur, pixelate, red eye, the clone stamp and spot heal, #4207, #4512, #4513 and #4514), and the viewer's **Revert to original** and **Download original**, which work on any photo
+blur, pixelate, red eye, the clone stamp and spot heal, #4207, #4512, #4513 and #4514, and markup, #4196), and the viewer's **Revert to original** and **Download original**, which work on any photo
 an edit was saved over.
 
 ## What is stored, and where
@@ -261,6 +261,30 @@ applied in order. `pkg/util/photoretouchutil` renders it and
 - **Redaction and the original.** Save keeps the unedited photo in `.quark-originals`, which anyone who can read the
   folder can download. The editor says so under the tools: share the photo as it shows, never **Download original**.
 
+## Markup: pen, highlighter, arrows and shapes (#4196)
+
+`POST /photos/edit/markup` draws on a photo, the way a person circles a detail or points at something before sharing
+it. The viewer opens it from **More › Markup**. The edit is a list of marks drawn in order, each a `tool`, its points
+in fractions of the upright photo, an opaque `color` and a `width` as a fraction of the photo's long side (up to 10%).
+`internal/photos/markup.go` renders it and `quark_widgets`' `PhotoMarkupCanvas` previews it with Flutter's own
+stroking, so the two agree in shape rather than to the byte.
+
+- **Pen** is a line through the points with round caps and joins. **Highlighter** is the same line at 40% opacity,
+  rasterized as one outline, so it is no darker where it crosses itself. **Arrow** is a line from the first point to
+  the second with a head of two lines at 30° to the shaft, four line widths long or the shaft's length if that is
+  shorter. **Rectangle** and **ellipse** are outlines of the box with opposite corners at their two points.
+- **Rendering.** Each mark becomes a set of closed outlines, a disc at each point and a rectangle along each segment,
+  all wound the same way so overlaps cover a pixel once, and `golang.org/x/image/vector` fills them. Points snap to
+  1/256 of a pixel, so a band rasterizes a mark exactly as the whole photo would, with no seam between bands. A band
+  only touches the marks whose bounds reach it.
+- **The eraser** in the editor removes a whole mark it touches, as a step of the history. Nothing erases pixels of
+  the photo.
+- **Undo and redo** live in the editor (`PhotoMarkupController`): each mark drawn and each mark erased is a step, and
+  only the marks as they stand are sent on save. As with every tool here, the saved photo is rendered, so a later
+  session starts from it and **Revert to original** brings back the kept original.
+- **Not yet.** Text boxes, a saved signature, pen pressure, and keeping the marks as instructions so a saved markup
+  can be reopened and changed are follow-ups of #4196. No AI: no shape or handwriting recognition.
+
 ## Presets, history and applying to many photos (#4205)
 
 The editor keeps a session's history in `PhotoAdjustController` on the client. Each change is a step named after
@@ -345,6 +369,7 @@ reverted. `.quark-versions` is not backed up: it is history that retention prune
 | `POST` | `/photos/edit/geometry` | as `/photos/edit` for the same `mode`                            |
 | `POST` | `/photos/edit/geometry/preview` | read on the photo                                        |
 | `POST` | `/photos/edit/retouch` | as `/photos/edit`, by its `mode`                                  |
+| `POST` | `/photos/edit/markup` | as `/photos/edit`, by its `mode`                                   |
 | `POST` | `/photos/edit/revert` | write on the photo                                                 |
 | `GET`  | `/photos/metadata`    | read on the photo; `originalPath` is set once an edit was saved over it |
 | `GET`  | `/files/download`     | read on the folder; this is how **Download original** fetches `originalPath` |
