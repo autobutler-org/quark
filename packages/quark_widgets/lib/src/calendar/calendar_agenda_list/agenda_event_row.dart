@@ -1,0 +1,136 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../models/calendar_event_item.dart';
+import '../../theme/quark_tokens.dart';
+import '../calendar_event_chip.dart';
+import '../calendar_labels.dart';
+
+/// One event in `CalendarAgendaList`: its times, a bar in its color, its
+/// title on one line, and where it is.
+///
+/// The title never wraps: a long one ends in an ellipsis on its one line,
+/// where a narrow week's columns broke titles in the middle of a word
+/// (#4231).
+///
+/// Key prefixes: none of its own; the list keys it
+/// `calendar_agenda_<item.key>`.
+class AgendaEventRow extends StatelessWidget {
+  /// Creates the row for [item].
+  const AgendaEventRow({required this.item, this.onTap, super.key});
+
+  /// The occurrence to show.
+  final CalendarEventItem item;
+
+  /// Called when the row is tapped. Null leaves it inert.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    final use24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
+    final start = item.allDay
+        ? 'All day'
+        : CalendarLabels.time(item.start, use24Hour: use24Hour);
+    final end = item.allDay
+        ? null
+        : CalendarLabels.time(item.end, use24Hour: use24Hour);
+    final timeStyle = TextStyle(
+      fontSize: 12.5,
+      color: tokens.secondaryForeground,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    return Semantics(
+      button: onTap != null,
+      label: [
+        item.title,
+        if (item.allDay)
+          'all day'
+        else
+          CalendarLabels.timeRange(item.start, item.end, use24Hour: use24Hour),
+        if (item.location.isNotEmpty) item.location,
+      ].join(', '),
+      excludeSemantics: true,
+      // Excluding the child's semantics drops its tap too, so the node
+      // carries its own (#2603).
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          // A one-line all-day row is still a whole finger tall.
+          constraints: const BoxConstraints(
+            minHeight: kMinInteractiveDimension,
+          ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: tokens.spacingMd,
+              vertical: tokens.spacingSm,
+            ),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: tokens.spacingSm,
+                children: [
+                  SizedBox(
+                    width: 64,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 2,
+                      children: [
+                        Text(
+                          start,
+                          maxLines: 1,
+                          style: timeStyle.copyWith(color: tokens.foreground),
+                        ),
+                        if (end != null)
+                          Text(end, maxLines: 1, style: timeStyle),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    width: 4,
+                    decoration: BoxDecoration(
+                      color: eventColor(tokens, item.colorIndex),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      spacing: 2,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            color: tokens.foreground,
+                          ),
+                        ),
+                        if (item.location.isNotEmpty)
+                          Text(
+                            item.location,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: tokens.secondaryForeground,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

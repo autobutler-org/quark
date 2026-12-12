@@ -64,7 +64,7 @@ import 'package:quark/utils/gcode_viewer_files.dart';
 import 'package:quark/utils/model_viewer_files.dart';
 import 'package:quark_slides/quark_slides.dart' show Presentation;
 import 'package:quark_widgets/quark_widgets.dart'
-    show CalendarDates, QuarkChatLayout;
+    show CalendarDates, QuarkAppBar, QuarkChatLayout;
 
 // Route paths — use these constants everywhere instead of string literals.
 class AppRoutes {
@@ -622,8 +622,9 @@ enum SettingsTab implements RouteTab {
 /// not a broken app.
 ///
 /// [initialTab] names the tab those redirects land on instead of the first,
-/// for a page whose opening tab is a setting (#2521). It is read on every
-/// redirect, so a change applies to the next visit.
+/// for a page whose opening tab is a setting (#2521) or depends on the
+/// screen (#4231). It is read with the redirect's context on every redirect,
+/// so a change applies to the next visit.
 ///
 /// [builder] gets the tab to show and `onTabSelected`, which the page wires to
 /// its `QuarkTabView`: it moves with `context.go`, never `push`, so the address
@@ -641,18 +642,20 @@ List<GoRoute> tabbedRoutes<T extends RouteTab>({
   required List<T> tabs,
   required Widget Function(T tab, ValueChanged<T> onTabSelected) builder,
   bool keepQuery = false,
-  T Function()? initialTab,
+  T Function(BuildContext context)? initialTab,
 }) {
-  String firstTab(GoRouterState state) => state.uri
-      .replace(path: '$path/${(initialTab?.call() ?? tabs.first).slug}')
+  String firstTab(BuildContext context, GoRouterState state) => state.uri
+      .replace(path: '$path/${(initialTab?.call(context) ?? tabs.first).slug}')
       .toString();
   return [
-    GoRoute(path: path, redirect: (_, state) => firstTab(state)),
+    GoRoute(path: path, redirect: firstTab),
     GoRoute(
       path: '$path/:tab',
-      redirect: (_, state) {
+      redirect: (context, state) {
         final slug = state.pathParameters['tab'];
-        return tabs.any((tab) => tab.slug == slug) ? null : firstTab(state);
+        return tabs.any((tab) => tab.slug == slug)
+            ? null
+            : firstTab(context, state);
       },
       builder: (context, state) => builder(
         tabs.firstWhere((tab) => tab.slug == state.pathParameters['tab']),
@@ -1009,7 +1012,10 @@ final router = GoRouter(
       path: AppRoutes.calendar,
       tabs: CalendarView.values,
       keepQuery: true,
-      initialTab: () => AppSettings.instance.defaultCalendarView.value,
+      initialTab: (context) => CalendarView.opening(
+        AppSettings.instance.defaultCalendarView.value,
+        phone: QuarkAppBar.isCompact(context),
+      ),
       builder: (view, onViewSelected) =>
           CalendarPage(view: view, onViewSelected: onViewSelected),
     ),

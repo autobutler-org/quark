@@ -8,12 +8,19 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Below `QuarkAppBarBottom.collapseBreakpoint` the switch and Today fold into
 /// one chip labeled with the view on show, whose menu offers Today and the
-/// four views. Titles shorten to fit a phone: "Sep 2026", "Tue, Sep 29".
-/// Upcoming always starts today, so it shows its span without arrows.
+/// views. Titles shorten to fit a phone: "Sep 2026", "Tue, Sep 29".
+/// Upcoming always starts today, so it shows its span without arrows. List
+/// steps a week at a time under the month's name.
+///
+/// On a phone, below `QuarkAppBar.compactBreakpoint`, the menu offers only
+/// [phoneOrder] and also holds whose events to show, which a wider page keeps
+/// in a row of its own (#4231): Everyone, My events, and for an admin each of
+/// [people]. Without [onEveryone] and [onMine] it holds only the views.
 ///
 /// Key prefixes: `calendar_prev`, `calendar_next`, `calendar_today`,
-/// `bar_segment_<view>`, `app_bar_bottom_menu`, `calendar_menu_today` and
-/// `calendar_menu_<view>`.
+/// `bar_segment_<view>`, `app_bar_bottom_menu`, `calendar_menu_today`,
+/// `calendar_menu_<view>`, and on a phone `calendar_filter_everyone`,
+/// `calendar_filter_mine` and `calendar_filter_person_<name>`.
 class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// Creates the row for [view] around [anchor].
   const CalendarBarBottom({
@@ -24,6 +31,12 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
     required this.onNext,
     required this.onToday,
     required this.onViewSelected,
+    this.mine = false,
+    this.onEveryone,
+    this.onMine,
+    this.person,
+    this.people = const [],
+    this.onPerson,
     super.key,
   });
 
@@ -48,12 +61,39 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// Switches the view, keeping the date.
   final ValueChanged<CalendarView> onViewSelected;
 
+  /// Whether only the signed-in person's events are shown.
+  final bool mine;
+
+  /// The one person whose events are shown, or null. Ignored while [mine].
+  final String? person;
+
+  /// The people an admin can narrow the calendar to; empty for anyone else.
+  final List<String> people;
+
+  /// Shows everyone's events. With [onMine], puts the filter in a phone's
+  /// menu; null leaves it out.
+  final VoidCallback? onEveryone;
+
+  /// Shows only the signed-in person's events.
+  final VoidCallback? onMine;
+
+  /// Shows only the named person's events.
+  final ValueChanged<String>? onPerson;
+
   /// The views in the order the switch shows them.
   static const List<CalendarView> order = [
+    CalendarView.list,
     CalendarView.day,
     CalendarView.week,
     CalendarView.month,
     CalendarView.upcoming,
+  ];
+
+  /// The views a phone's menu offers: the ones that read at its width.
+  static const List<CalendarView> phoneOrder = [
+    CalendarView.list,
+    CalendarView.week,
+    CalendarView.month,
   ];
 
   /// The name [view] goes by, in the switch and in Settings.
@@ -62,6 +102,7 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
     CalendarView.week => 'Week',
     CalendarView.month => 'Month',
     CalendarView.upcoming => 'Upcoming',
+    CalendarView.list => 'List',
   };
 
   static IconData _icon(CalendarView view) => switch (view) {
@@ -69,13 +110,14 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
     CalendarView.week => QuarkIcons.view_week_outlined,
     CalendarView.month => QuarkIcons.calendar_month_outlined,
     CalendarView.upcoming => QuarkIcons.view_agenda_outlined,
+    CalendarView.list => QuarkIcons.view_list_rounded,
   };
 
   static String _unit(CalendarView view) => switch (view) {
     CalendarView.day => 'day',
     CalendarView.week => 'week',
     CalendarView.month => 'month',
-    CalendarView.upcoming => 'week',
+    CalendarView.upcoming || CalendarView.list => 'week',
   };
 
   @override
@@ -86,6 +128,11 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
     final tokens = QuarkTokens.of(context);
     final compact =
         MediaQuery.sizeOf(context).width < QuarkAppBarBottom.collapseBreakpoint;
+    final phone = QuarkAppBar.isCompact(context);
+    final chosen = mine ? null : person;
+    final onPerson = this.onPerson;
+    final onEveryone = this.onEveryone;
+    final onMine = this.onMine;
     final title = switch (view) {
       CalendarView.day =>
         compact
@@ -96,7 +143,7 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
         days.last,
         short: compact,
       ),
-      CalendarView.month =>
+      CalendarView.month || CalendarView.list =>
         compact
             ? CalendarLabels.monthTitleShort(anchor)
             : CalendarLabels.monthTitle(anchor),
@@ -157,7 +204,7 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
               label: const Text('Today'),
             ),
           ),
-        for (final v in order)
+        for (final v in phone ? phoneOrder : order)
           MenuItemButton(
             key: ValueKey('calendar_menu_${v.slug}'),
             onPressed: v == view ? null : () => onViewSelected(v),
@@ -166,6 +213,36 @@ class CalendarBarBottom extends StatelessWidget implements PreferredSizeWidget {
               label: Text(label(v)),
             ),
           ),
+        if (phone && onEveryone != null && onMine != null) ...[
+          const Divider(height: 1),
+          for (final (key, icon, text, on, onPressed) in [
+            (
+              'everyone',
+              QuarkIcons.group_outlined,
+              'Everyone',
+              !mine && chosen == null,
+              onEveryone,
+            ),
+            ('mine', QuarkIcons.person_outline, 'My events', mine, onMine),
+            if (onPerson != null)
+              for (final name in people)
+                (
+                  'person_$name',
+                  QuarkIcons.person_outline,
+                  name,
+                  name == chosen,
+                  () => onPerson(name),
+                ),
+          ])
+            MenuItemButton(
+              key: ValueKey('calendar_filter_$key'),
+              onPressed: on ? null : onPressed,
+              child: quarkMenuLabel(
+                leading: Icon(on ? QuarkIcons.check : icon),
+                label: Text(text),
+              ),
+            ),
+        ],
       ],
     );
   }

@@ -29,7 +29,7 @@ class SettingsGeneralTab extends StatelessWidget {
     required this.quarkThemeColor,
     this.onThemeColorChanged,
     this.onQuarkThemeColorChanged,
-    this.defaultCalendarView = CalendarView.week,
+    this.defaultCalendarView,
     this.onDefaultCalendarViewChanged,
     this.notifications,
     this.photoCache,
@@ -88,12 +88,12 @@ class SettingsGeneralTab extends StatelessWidget {
   /// Quark's default. Null hides the section, as it is for a non-admin.
   final ValueChanged<String>? onQuarkThemeColorChanged;
 
-  /// The view Calendar opens on.
-  final CalendarView defaultCalendarView;
+  /// The view Calendar opens on, or null for the screen's own choice.
+  final CalendarView? defaultCalendarView;
 
   /// Called with the view the user picked for Calendar to open on. Null
   /// hides the section.
-  final ValueChanged<CalendarView>? onDefaultCalendarViewChanged;
+  final ValueChanged<CalendarView?>? onDefaultCalendarViewChanged;
 
   /// The control for which notifications the account receives, shown under
   /// the calendar setting; null shows nothing.

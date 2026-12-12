@@ -8,8 +8,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Everything under the Calendar page's bars: the view on show, a due
 /// reminder above it, and the loading and error states around it.
 ///
-/// On Day, Week and Month a horizontal swipe steps one span back or forward,
-/// the phone's stand-in for the arrows. The view tracks the finger and then
+/// List (#4231) is the week as a list by day under a strip of its dates, and
+/// pulls to refresh with [onRefresh], since a phone's bar has no refresh
+/// button.
+///
+/// On Day, Week, Month and List a horizontal swipe steps one span back or
+/// forward, the phone's stand-in for the arrows. The view tracks the finger and then
 /// snaps; see [CalendarSwipeDetector]. Upcoming shows due reminders in its
 /// own rows, so it has no reminder bar.
 ///
@@ -39,12 +43,14 @@ class CalendarBody extends StatelessWidget {
     required this.now,
     required this.occurrences,
     required this.upcoming,
+    required this.agenda,
     required this.isInitialLoad,
     required this.isLoading,
     required this.firstWeekday,
     required this.onPrevious,
     required this.onNext,
     required this.onRetry,
+    required this.onRefresh,
     required this.onDayTap,
     required this.onCreateOn,
     required this.onCreateAt,
@@ -71,6 +77,9 @@ class CalendarBody extends StatelessWidget {
   /// The next seven days, for Upcoming.
   final List<CalendarDayEvents> upcoming;
 
+  /// The view's dates with their events, for List.
+  final List<CalendarDayEvents> agenda;
+
   /// Whether nothing has loaded yet.
   final bool isInitialLoad;
 
@@ -89,6 +98,9 @@ class CalendarBody extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final VoidCallback onRetry;
+
+  /// Reloads from a pull on List.
+  final Future<void> Function() onRefresh;
 
   /// Opens a date in Day view.
   final ValueChanged<DateTime> onDayTap;
@@ -161,6 +173,15 @@ class CalendarBody extends StatelessWidget {
         onEventReschedule: onEventReschedule,
         onDayTap: onDayTap,
         onAddEvent: onAddEvent,
+      ),
+      CalendarView.list => RefreshIndicator(
+        onRefresh: onRefresh,
+        child: CalendarAgendaList(
+          days: agenda,
+          today: today,
+          isLoading: isLoading,
+          onEventTap: onEventTap,
+        ),
       ),
       CalendarView.upcoming => CalendarUpcomingList(
         days: upcoming,

@@ -19,12 +19,15 @@ import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The household calendar (#1144): Day, Week, Month and Upcoming views of one
-/// shared calendar, and the form that creates and edits its events.
+/// The household calendar (#1144): List, Day, Week, Month and Upcoming views
+/// of one shared calendar, and the form that creates and edits its events.
 ///
 /// The view is the route's (`/calendar/<view>`) and the date its `date` query,
 /// so every step, switch and Today is a `context.go` and the address bar
 /// always says what is on screen. [CalendarController] holds everything else.
+///
+/// On a phone (#4231) New event is a + button, Sync sits under More, and
+/// whose events to show moves from its own row into the view menu.
 class CalendarPage extends StatefulWidget {
   const CalendarPage({
     required this.view,
@@ -248,6 +251,11 @@ class _CalendarPageState extends State<CalendarPage>
           builder: (context, _) {
             final view = _calendar.view;
             final error = _calendar.error;
+            final phone = QuarkAppBar.isCompact(context);
+            void onEveryone() => _go(view, _calendar.anchor, everyone: true);
+            void onMine() => _go(view, _calendar.anchor, mine: true);
+            void onPerson(String name) =>
+                _go(view, _calendar.anchor, mine: false, person: name);
             return QuarkPageScaffold(
               title: 'Calendar',
               icon: QuarkIcons.calendar_month_outlined,
@@ -257,23 +265,18 @@ class _CalendarPageState extends State<CalendarPage>
               body: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: CalendarPersonFilter(
-                      mine: _calendar.mineOnly,
-                      person: _calendar.person,
-                      people: _calendar.people,
-                      onEveryone: () =>
-                          _go(view, _calendar.anchor, everyone: true),
-                      onMine: () => _go(view, _calendar.anchor, mine: true),
-                      onPerson: (name) => _go(
-                        view,
-                        _calendar.anchor,
-                        mine: false,
-                        person: name,
+                  if (!phone)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: CalendarPersonFilter(
+                        mine: _calendar.mineOnly,
+                        person: _calendar.person,
+                        people: _calendar.people,
+                        onEveryone: onEveryone,
+                        onMine: onMine,
+                        onPerson: onPerson,
                       ),
                     ),
-                  ),
                   Expanded(
                     child: CalendarBody(
                       view: view,
@@ -283,6 +286,7 @@ class _CalendarPageState extends State<CalendarPage>
                       now: _calendar.now,
                       occurrences: _calendar.occurrences,
                       upcoming: _calendar.upcoming,
+                      agenda: _calendar.agenda,
                       isInitialLoad: _calendar.isInitialLoad,
                       isLoading: _calendar.isLoading,
                       firstWeekday: _calendar.firstWeekday,
@@ -293,6 +297,7 @@ class _CalendarPageState extends State<CalendarPage>
                       onPrevious: () => _go(view, _calendar.previousAnchor),
                       onNext: () => _go(view, _calendar.nextAnchor),
                       onRetry: manualRefresh,
+                      onRefresh: manualRefresh,
                       onDayTap: (day) => _go(CalendarView.day, day),
                       onCreateOn: (day) =>
                           _create(CalendarEventDraft.allDayOn(day)),
@@ -312,19 +317,41 @@ class _CalendarPageState extends State<CalendarPage>
                 onRefresh: manualRefresh,
                 isRefreshing: isRefreshing,
                 actions: [
-                  QuarkBarChip(
-                    key: const ValueKey('calendar_new_event'),
-                    icon: QuarkIcons.add,
-                    label: 'New event',
-                    onPressed: () => _create(_newDraft()),
-                  ),
-                  QuarkBarChip(
-                    key: const ValueKey('calendar_sync'),
-                    icon: QuarkIcons.cloud_sync_outlined,
-                    label: 'Sync',
-                    onPressed: () =>
-                        showCalendarSyncDialog(context, calendar: _calendar),
-                  ),
+                  if (phone)
+                    QuarkBarMenuButton(
+                      buttonKey: const ValueKey('calendar_more'),
+                      icon: QuarkIcons.more_horiz_rounded,
+                      label: 'More',
+                      tooltip: 'More',
+                      menuChildren: [
+                        MenuItemButton(
+                          key: const ValueKey('calendar_sync'),
+                          onPressed: () => showCalendarSyncDialog(
+                            context,
+                            calendar: _calendar,
+                          ),
+                          child: quarkMenuLabel(
+                            leading: const Icon(QuarkIcons.cloud_sync_outlined),
+                            label: const Text('Sync'),
+                          ),
+                        ),
+                      ],
+                    )
+                  else ...[
+                    QuarkBarChip(
+                      key: const ValueKey('calendar_new_event'),
+                      icon: QuarkIcons.add,
+                      label: 'New event',
+                      onPressed: () => _create(_newDraft()),
+                    ),
+                    QuarkBarChip(
+                      key: const ValueKey('calendar_sync'),
+                      icon: QuarkIcons.cloud_sync_outlined,
+                      label: 'Sync',
+                      onPressed: () =>
+                          showCalendarSyncDialog(context, calendar: _calendar),
+                    ),
+                  ],
                 ],
                 bottom: CalendarBarBottom(
                   view: view,
@@ -334,8 +361,23 @@ class _CalendarPageState extends State<CalendarPage>
                   onNext: () => _go(view, _calendar.nextAnchor),
                   onToday: () => _go(view, _calendar.today),
                   onViewSelected: widget.onViewSelected,
+                  mine: _calendar.mineOnly,
+                  person: _calendar.person,
+                  people: _calendar.people,
+                  onEveryone: onEveryone,
+                  onMine: onMine,
+                  onPerson: onPerson,
                 ),
               ),
+              // The same key as the wide bar's chip: one action, one key.
+              floatingActionButton: phone
+                  ? QuarkCreateFab(
+                      key: const ValueKey('calendar_new_event'),
+                      tooltip: 'New event',
+                      visible: true,
+                      onPressed: () => _create(_newDraft()),
+                    )
+                  : null,
             );
           },
         ),
