@@ -511,3 +511,19 @@ func cancelUpdate() {
 	updateInProgress = false
 	restartMu.Unlock()
 }
+
+// restartPlan is the pause before a restart and the exit that ends it, as
+// they stand now.
+func restartPlan() (time.Duration, func(int)) {
+	restartMu.Lock()
+	defer restartMu.Unlock()
+	return restartDelay, processExit
+}
+
+// exitAfter pauses for delay, then exits for the process manager to restart
+// Quark.
+func exitAfter(delay time.Duration, exit func(int)) {
+	fmt.Println("Exiting to allow process manager (launchctl/systemd) to restart...")
+	time.Sleep(delay)
+	exit(0)
+}

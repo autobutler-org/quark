@@ -1548,6 +1548,34 @@ class FilesService with AuthenticatedService {
     await PhotoDiskCache.evict(relPath, serial: serial);
   }
 
+  /// Saves [caption] as the caption of the photo at [relPath] (#4176) and
+  /// returns it as the Quark stored it, trimmed. A blank caption removes the
+  /// typed one, so the caption the file carries shows again. Needs write
+  /// access to the photo; the file itself is never changed.
+  ///
+  /// api: PUT /api/v0/photos/caption
+  static Future<String> savePhotoCaption(
+    String relPath, {
+    String? serial,
+    required String caption,
+  }) async {
+    final uri = apiBaseUri.resolve('/api/v0/photos/caption');
+    final response = await instance.authenticatedPut(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'relPath': relPath,
+        'serial': serial?.trim() ?? '',
+        'caption': caption,
+      }),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to save caption');
+    }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return (body['caption'] as String?) ?? '';
+  }
+
   /// Finishes a photo edit (#4163): sends [bytes], the rendered edit, to the
   /// Quark and returns the path of the file that now holds it.
   ///

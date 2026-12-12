@@ -127,7 +127,8 @@ type ListItemsParams struct {
 	// Stacks marks the RAW+JPEG pairs and bursts among the album's own items
 	// and moves each stack's members together, pick first (#4184).
 	Stacks bool
-	// Query keeps the items whose file name contains it, ignoring case.
+	// Query keeps the items whose file name, caption, or one of the
+	// caller's own tags contains it, ignoring case (photos.SearchText).
 	// Blank keeps every item.
 	Query string
 	// Keep, when set, leaves out every readable item it answers false for,
@@ -158,11 +159,18 @@ func ListItems(ctx context.Context, params ListItemsParams) (ListItemsResult, er
 	if err != nil {
 		return ListItemsResult{}, err
 	}
+	search, err := photos.SearchText(photos.SearchTextParams{
+		Ctx: ctx, Queries: params.Queries,
+		UserID: params.Access.Principal().UserID, Query: params.Query,
+	})
+	if err != nil {
+		return ListItemsResult{}, err
+	}
 	visible := make([]db.PhotoAlbumItem, 0, len(items))
 	for _, item := range items {
 		if params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable &&
 			params.Visibility.InAlbums(item.DeviceSerial, item.RelPath) &&
-			photos.NameMatches(path.Base(item.RelPath), params.Query) &&
+			search.Matches(item.DeviceSerial, item.RelPath) &&
 			(params.Keep == nil || params.Keep(item.DeviceSerial, item.RelPath)) {
 			visible = append(visible, item)
 		}

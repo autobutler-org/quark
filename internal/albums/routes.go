@@ -184,14 +184,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /albums/{id}/items": {
 		Summary:     "List photos in an album",
-		Description: "Returns the photo items (pointers) the caller can read in one of the caller's albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file's modification time as addedAt. q keeps the items whose file name contains that text, ignoring case; tag keeps the ones that carry every listed tag of the caller's own, and favorite=true the caller's favorites. Each applies after the access check and before sorting.",
+		Description: "Returns the photo items (pointers) the caller can read in one of the caller's albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file's modification time as addedAt. q keeps the items whose file name, caption or one of the caller's own tags contains that text, ignoring case; tag keeps the ones that carry every listed tag of the caller's own, and favorite=true the caller's favorites. Each applies after the access check and before sorting.",
 		Tags:        []string{"albums"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
 			{Name: "sort", In: "query", Description: "Sort field: added (date added), taken (date taken) or name (default added)"},
 			{Name: "order", In: "query", Description: "Sort order: asc or desc (default desc)"},
 			{Name: "stacks", In: "query", Type: "boolean", Description: "Mark the RAW+JPEG pairs and bursts among the album's items and list each one's members together (default false)"},
-			{Name: "q", In: "query", Description: "File name substring to keep, ignoring case. Blank lists every item"},
+			{Name: "q", In: "query", Description: "Text to keep the items whose file name, caption or tag of the caller's contains, ignoring case. Blank lists every item"},
 			{Name: "tag", In: "query", Type: "array", ItemsType: "integer", Description: "Keep the items carrying every one of these tags of the caller's; repeat it for more than one"},
 			{Name: "favorite", In: "query", Type: "boolean", Description: "Keep only the caller's favorites (default false)"},
 		},

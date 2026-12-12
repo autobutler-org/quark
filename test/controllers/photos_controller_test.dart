@@ -155,6 +155,19 @@ class _FakeQuark {
     if (filter.tagIds.isNotEmpty) ', tags: ${filter.tagIds.join(',')}',
   ].join();
 
+  /// Each album photo's caption, by path, which an album's search matches
+  /// as the Quark's does (#4176).
+  Map<String, String> captions = {};
+
+  /// Whether [path]'s file name or caption contains [q], ignoring case, the
+  /// way the Quark's search matches an album's items.
+  bool _matchesQuery(String path, String q) {
+    final query = q.trim().toLowerCase();
+    if (query.isEmpty) return true;
+    return path.split('/').last.toLowerCase().contains(query) ||
+        (captions[path]?.toLowerCase().contains(query) ?? false);
+  }
+
   /// The filter the last listing, month count and album items were asked
   /// with (#3567).
   PhotoFilter? lastPhotosFilter;
@@ -500,6 +513,7 @@ class _FakeQuark {
                   for (final path in paths)
                     if ((!filter.favorites ||
                             favorites.contains('sd1:$path')) &&
+                        _matchesQuery(path, filter.q) &&
                         filter.tagIds.every((tag) {
                           final match = RegExp(
                             r'^camera/(\d+)\.jpg$',
@@ -2536,8 +2550,13 @@ void main() {
       expect(listings(quark), contains('getPhotos(0, q: 11, tags: 7)'));
       expect(ids(controller), ['sd1:camera/11.jpg']);
 
+      // The album asks with the search too, since the Quark matches captions
+      // (#4176).
       await controller.showAlbum(1);
-      expect(quark.lastAlbumItemsFilter, const PhotoFilter(tagIds: [7]));
+      expect(
+        quark.lastAlbumItemsFilter,
+        const PhotoFilter(tagIds: [7], q: '11'),
+      );
     });
 
     test('a change of q alone searches without listing again', () async {
@@ -4190,6 +4209,31 @@ void main() {
       await pumpEventQueue();
 
       expect(names(controller), ['Beach.JPG']);
+    });
+
+    test('an album search asks the Quark, which matches captions', () async {
+      final quark = _FakeQuark()
+        ..albumFiles = {
+          1: ['camera/1.jpg', 'camera/2.jpg', 'trips/garden.jpg'],
+        }
+        ..captions = {'camera/2.jpg': "Grandma's 90th, back garden"};
+      final controller = quark.controller();
+      await controller.refresh();
+      await controller.showAlbum(1);
+
+      controller.setSearchQuery('Garden');
+      // By name at once, while the Quark is asked.
+      expect(names(controller), ['garden.jpg']);
+      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
+
+      expect(quark.lastAlbumItemsFilter?.q, 'Garden');
+      expect(names(controller), unorderedEquals(['2.jpg', 'garden.jpg']));
+
+      controller.setSearchQuery('');
+      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
+      expect(names(controller), hasLength(3));
     });
 
     test(

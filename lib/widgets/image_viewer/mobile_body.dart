@@ -31,6 +31,10 @@ class MobileBody extends StatelessWidget {
   final bool loading;
   final void Function(AlbumRef album) onAlbumTap;
 
+  /// The photo's Caption section (#4176), placed first; null for a photo
+  /// with no Quark path, or one with no caption the viewer may not edit.
+  final Widget? caption;
+
   /// The photo's tags (#3567), placed after its albums; null for a photo
   /// with no Quark path, which cannot carry any.
   final Widget? tags;
@@ -45,6 +49,7 @@ class MobileBody extends StatelessWidget {
     required this.metadata,
     required this.loading,
     required this.onAlbumTap,
+    this.caption,
     this.tags,
   });
 
@@ -68,6 +73,7 @@ class MobileBody extends StatelessWidget {
               metadata: metadata,
               loading: loading,
               onAlbumTap: onAlbumTap,
+              caption: caption,
               tags: tags,
               onHandleDrag: _dragBy,
               onHandleDragEnd: _settle,

@@ -108,8 +108,12 @@ func TestListAlbumItems_TagAndFavoriteFilters(t *testing.T) {
 		{"tag", albumTagQuery(f.summer), []string{"shared/a.jpg", "shared/sub/b.jpg", "shared/d.jpg"}},
 		{"two tags", albumTagQuery(f.summer, f.garden), []string{"shared/a.jpg", "shared/sub/b.jpg"}},
 		{"favorite", "favorite=true", []string{"shared/sub/b.jpg"}},
-		{"q and a tag", "q=D&" + albumTagQuery(f.summer), []string{"shared/d.jpg"}},
-		{"q alone", "q=E", []string{"shared/e.jpg"}},
+		{"q and a tag", "q=D.JPG&" + albumTagQuery(f.summer), []string{"shared/d.jpg"}},
+		{"q alone", "q=E.JPG", []string{"shared/e.jpg"}},
+		// q matches the caller's own tags as well as names (#4176); another
+		// account's tag never matches.
+		{"q matching an own tag", "q=gard", []string{"shared/a.jpg", "shared/sub/b.jpg"}},
+		{"q matching another account's tag", "q=hers", []string{}},
 		{"tag and favorite", albumTagQuery(f.garden) + "&favorite=true", []string{"shared/sub/b.jpg"}},
 	}
 	for _, album := range []int64{f.album, f.collection} {

@@ -163,6 +163,17 @@ type PhotoMetadataJSON struct {
 	// Projection marks a panorama or a 360 photo, read from its Photo Sphere
 	// XMP tags or, without them, its shape. Absent for a flat photo.
 	Projection *ProjectionInfo `json:"projection,omitempty"`
+	// Caption is the caption typed onto the photo in Quark (#4176). It
+	// belongs to the photo: every account that can open it sees the same
+	// one. Empty for none.
+	Caption string `json:"caption,omitempty"`
+	// EmbeddedCaption is the caption the file itself carries, the
+	// description written into its own metadata by a camera or a photo
+	// editor. The photo shows it while Caption is empty. Empty for none.
+	EmbeddedCaption string `json:"embeddedCaption,omitempty"`
+	// CanEditCaption is whether the caller has write access to the photo,
+	// which saving its caption needs.
+	CanEditCaption bool `json:"canEditCaption"`
 }
 
 func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
@@ -176,7 +187,8 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	if !access.Check(serial, relPath, accessutil.Read).Readable {
+	check := access.Check(serial, relPath, accessutil.Write)
+	if !check.Readable {
 		return serverutil.NotFound(apiutil.ErrPhotoNotFound)
 	}
 	view, resp := r.servableView(c, serial, relPath)
@@ -227,6 +239,9 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 		MotionVideo:        result.MotionVideo,
 		HDR:                result.HDR,
 		Projection:         result.Projection,
+		Caption:            result.Caption,
+		EmbeddedCaption:    result.EmbeddedCaption,
+		CanEditCaption:     check.Allowed,
 	})
 }
 
@@ -460,6 +475,43 @@ func (r *router) copyPhoto(c *gin.Context) *serverutil.Response {
 	r.carryMarks(c, view, req.Serial, req.RelPath, req.Serial, result)
 
 	return serverutil.Ok().WithData(copyPhotoResponse{RelPath: result})
+}
+
+// PhotoCaptionJSON is a photo's typed caption once it is saved.
+type PhotoCaptionJSON struct {
+	// Caption is the trimmed caption as stored, empty once it was removed.
+	Caption string `json:"caption"`
+}
+
+func (r *router) savePhotoCaption(c *gin.Context) *serverutil.Response {
+	var req savePhotoCaptionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if resp := apiutil.CheckAccess(access, req.Serial, req.RelPath, accessutil.Write, apiutil.ErrPhotoNotFound); resp != nil {
+		return resp
+	}
+	if _, resp := r.servableView(c, req.Serial, req.RelPath); resp != nil {
+		return resp
+	}
+	caption, err := SaveCaption(SaveCaptionParams{
+		Ctx:     c.Request.Context(),
+		Queries: r.deps.Database.Queries,
+		Serial:  req.Serial,
+		RelPath: req.RelPath,
+		Caption: req.Caption,
+	})
+	if errors.Is(err, ErrCaptionTooLong) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(PhotoCaptionJSON{Caption: caption})
 }
 
 func (r *router) rotatePhoto(c *gin.Context) *serverutil.Response {

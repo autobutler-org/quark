@@ -15,7 +15,9 @@ import 'package:url_launcher/url_launcher.dart';
 /// ("Paris, France", #4334), or its coordinates when no place lies near, and
 /// an "Open in Maps" row (`photo_info_open_in_maps`) under either.
 ///
-/// [tags], when given, is the photo's Tags section (#3567), last.
+/// [caption], when given, is the photo's Caption section (#4176), first:
+/// it says what the photo is. [tags], when given, is the photo's Tags section
+/// (#3567), last.
 ///
 /// File Info always shows. Without [PhotoMetadata] it falls back to [name]
 /// and, when the caller knows it, the file's size, so a photo with no
@@ -30,6 +32,7 @@ class MetadataContent {
     required PhotoMetadata? metadata,
     required bool loading,
     required void Function(AlbumRef) onAlbumTap,
+    Widget? caption,
     Widget? tags,
   }) {
     if (loading) {
@@ -40,7 +43,7 @@ class MetadataContent {
       ];
     }
 
-    final sections = <Widget>[];
+    final sections = <Widget>[?caption];
 
     final exif = metadata?.exif;
     final dateTaken = exif?.dateTaken;

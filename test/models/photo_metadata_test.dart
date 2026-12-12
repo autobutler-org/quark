@@ -173,4 +173,24 @@ void main() {
       isNull,
     );
   });
+
+  // #4176: the typed caption overrides the file's, and a Quark that sends
+  // none leaves the photo without a caption and not editable.
+  test('reads the caption, the file\'s caption and who may edit it', () {
+    final meta = PhotoMetadata.fromJson(
+      body({
+        'caption': 'Typed',
+        'embeddedCaption': 'From the file',
+        'canEditCaption': true,
+      }),
+    );
+    expect(meta.caption, 'Typed');
+    expect(meta.shownCaption, 'Typed');
+    expect(meta.canEditCaption, isTrue);
+    expect(meta.withCaption('').shownCaption, 'From the file');
+
+    final bare = PhotoMetadata.fromJson(body());
+    expect(bare.shownCaption, '');
+    expect(bare.canEditCaption, isFalse);
+  });
 }

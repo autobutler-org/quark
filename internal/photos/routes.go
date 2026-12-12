@@ -72,7 +72,7 @@ func NewAdminRouter(deps AdminDeps) serverutil.Router {
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /photos": {
 		Summary:     "List photos",
-		Description: "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller's photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller's own, and favorite=true keeps the caller's favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account's tags never filter.",
+		Description: "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name, caption (the typed one, or the one the file carries) or one of the caller's own tags contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller's photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller's own, and favorite=true keeps the caller's favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account's tags never filter.",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "offset", In: "query", Type: "integer", Description: "Pagination offset (default 0)"},
@@ -81,7 +81,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "sort", In: "query", Description: "Sort field: added (date added), taken (date taken), name, or size (file size, for the storage view's biggest items) (default added)"},
 			{Name: "order", In: "query", Description: "Sort order: asc or desc (default desc)"},
 			{Name: "includeVideos", In: "query", Type: "boolean", Description: "List videos beside the photos (default false, for clients that only open images)"},
-			{Name: "q", In: "query", Description: "File name substring to keep, ignoring case. Blank lists the whole library"},
+			{Name: "q", In: "query", Description: "Text to keep the photos whose file name, caption or tag of the caller's contains, ignoring case. Blank lists the whole library"},
 			{Name: "collection", In: "query", Description: "Which photos to list: blank for the library, archived for the caller's archive, private for their private collection"},
 			{Name: "stacks", In: "query", Type: "boolean", Description: "Mark RAW+JPEG pairs and bursts and list each one's members together (default false)"},
 			{Name: "addedWithinDays", In: "query", Type: "integer", Description: "Keep the photos added in this many days; missing or not positive keeps every photo"},
@@ -370,7 +370,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /photos/metadata": {
 		Summary:     "Get metadata for a single photo",
-		Description: "Returns EXIF, file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.",
+		Description: "Returns EXIF, file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1. caption is the caption typed onto the photo in Quark and embeddedCaption the one its file carries, shown while caption is empty; both are the photo's, the same for every account. canEditCaption says whether the caller may change it, which needs write access.",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "query", Description: "Device serial"},
@@ -459,6 +459,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        privateStatusResponse{},
 		Errors:          []int{400, 403, 426, 429, 500},
 	},
+	"PUT /photos/caption": {
+		Summary:         "Save the caption of a photo",
+		Description:     "Keeps a caption typed onto a photo (#4176), trimmed; a blank caption removes it, and the caption the file carries shows again. A caption belongs to the photo, not the account: everyone who can open the photo sees it, and saving needs write access on the photo. The file is never changed. At most 2000 characters.",
+		Tags:            []string{"photos"},
+		Request:         savePhotoCaptionRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Caption request",
+		Response:        PhotoCaptionJSON{},
+		Errors:          []int{400, 403, 404, 500},
+	},
 	"POST /photos/rotate": {
 		Summary:         "Save the rotation for a photo",
 		Description:     "Persists the viewer rotation (0/1/2/3 \u00d7 90\u00b0 CW) for a photo server-side. Needs write access on the photo.",
@@ -484,7 +494,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "sort", In: "query", Description: "Sort field: added (date added) or taken (date taken) (default added)"},
 			{Name: "order", In: "query", Description: "Sort order: asc or desc (default desc)"},
 			{Name: "includeVideos", In: "query", Type: "boolean", Description: "Count videos beside the photos (default false)"},
-			{Name: "q", In: "query", Description: "File name substring to keep, ignoring case. Blank counts the whole library"},
+			{Name: "q", In: "query", Description: "Text to keep the photos whose file name, caption or tag of the caller's contains, ignoring case. Blank counts the whole library"},
 			{Name: "collection", In: "query", Description: "Which photos to count: blank for the library, archived for the caller's archive, private for their private collection"},
 			{Name: "stacks", In: "query", Type: "boolean", Description: "Keep each RAW+JPEG pair and burst together, as GET /photos?stacks=true lists them (default false)"},
 			{Name: "tag", In: "query", Type: "array", ItemsType: "integer", Description: "Count the photos carrying every one of these tags of the caller's; repeat it for more than one"},
@@ -516,6 +526,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/photos/metadata", r.getMetadata, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/motion-video", r.getMotionVideo, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/rotate", r.rotatePhoto, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PUT", "/photos/caption", r.savePhotoCaption, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/copy", r.copyPhoto, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit", r.savePhotoEdit, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/adjust", r.savePhotoAdjustments, serverutil.WithQueryToken()),
@@ -779,6 +790,13 @@ type rotatePhotoRequest struct {
 	RelPath          string `json:"relPath"          binding:"required"`
 	Serial           string `json:"serial"`
 	RotationQuarters int64  `json:"rotationQuarters"` // 0–3; 0 deletes the record
+}
+
+type savePhotoCaptionRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
+	// Caption is the text to keep; blank removes the typed caption.
+	Caption string `json:"caption"`
 }
 
 type knownHashesRequest struct {

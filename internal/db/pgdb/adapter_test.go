@@ -1,5 +1,7 @@
 package pgdb_test
 
+// cspell:ignore Lightroom
+
 import (
 	"context"
 	"database/sql"
@@ -387,6 +389,74 @@ func exerciseQuerier(t *testing.T, conn *sql.DB) {
 	// one. Run them here so both engines stay in step until then.
 	exerciseMusic(ctx, t, q)
 	exerciseFileIndex(ctx, t, conn, q)
+	exerciseCaptions(ctx, t, q)
+}
+
+// exerciseCaptions checks the caption search source (#4176): a typed caption
+// overrides the one the file carries, a file read with none lists nothing,
+// clearing the typed one brings the embedded one back, and a folder move
+// carries the typed caption.
+func exerciseCaptions(ctx context.Context, t *testing.T, q db.Querier) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func() map[string]string {
+		t.Helper()
+		rows, err := q.ListPhotoCaptionTexts(ctx)
+		must(err)
+		got := map[string]string{}
+		for _, r := range rows {
+			got[r.DeviceSerial+":"+r.RelPath] = r.Caption
+		}
+		return got
+	}
+	embedded := func(rel, caption string) {
+		t.Helper()
+		must(q.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{
+			DeviceSerial: "", RelPath: rel, TakenChecked: true,
+			EmbeddedCaption: sql.NullString{String: caption, Valid: true},
+		}))
+	}
+	embedded("cap/a.jpg", "From Lightroom")
+	embedded("cap/b.jpg", "")
+	must(q.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{DeviceSerial: "", RelPath: "cap/c.jpg"}))
+	must(q.SetPhotoEmbeddedCaption(ctx, db.SetPhotoEmbeddedCaptionParams{
+		EmbeddedCaption: sql.NullString{String: "Set later", Valid: true}, DeviceSerial: "", RelPath: "cap/c.jpg",
+	}))
+	// A write that did not read the file keeps the caption it had.
+	must(q.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{DeviceSerial: "", RelPath: "cap/a.jpg"}))
+	if got, want := listed(), map[string]string{":cap/a.jpg": "From Lightroom", ":cap/c.jpg": "Set later"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("embedded captions = %v, want %v", got, want)
+	}
+
+	must(q.UpsertPhotoCaption(ctx, db.UpsertPhotoCaptionParams{DeviceSerial: "", RelPath: "cap/a.jpg", Caption: "Grandma's 90th"}))
+	must(q.UpsertPhotoCaption(ctx, db.UpsertPhotoCaptionParams{DeviceSerial: "", RelPath: "cap/a.jpg", Caption: "Grandma's 90th, back garden"}))
+	if got := listed()[":cap/a.jpg"]; got != "Grandma's 90th, back garden" {
+		t.Fatalf("a typed caption shows %q, want it over the embedded one", got)
+	}
+	if caption, err := q.GetPhotoCaption(ctx, db.GetPhotoCaptionParams{DeviceSerial: "", RelPath: "cap/a.jpg"}); err != nil || caption != "Grandma's 90th, back garden" {
+		t.Fatalf("GetPhotoCaption = %q, %v", caption, err)
+	}
+
+	must(q.DeletePhotoCaptionsUnder(ctx, db.DeletePhotoCaptionsUnderParams{DeviceSerial: "USB", RelPath: "moved"}))
+	must(q.MovePhotoCaptions(ctx, db.MovePhotoCaptionsParams{
+		OldDeviceSerial: "", OldRelPath: "cap", NewDeviceSerial: "USB", NewRelPath: "moved",
+	}))
+	if caption, err := q.GetPhotoCaption(ctx, db.GetPhotoCaptionParams{DeviceSerial: "USB", RelPath: "moved/a.jpg"}); err != nil || caption != "Grandma's 90th, back garden" {
+		t.Fatalf("GetPhotoCaption after a move = %q, %v", caption, err)
+	}
+	must(q.DeletePhotoCaption(ctx, db.DeletePhotoCaptionParams{DeviceSerial: "USB", RelPath: "moved/a.jpg"}))
+	if _, err := q.GetPhotoCaption(ctx, db.GetPhotoCaptionParams{DeviceSerial: "USB", RelPath: "moved/a.jpg"}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("GetPhotoCaption after delete = %v, want sql.ErrNoRows", err)
+	}
+	// The hashes stayed at the old path, so the embedded caption shows again.
+	if got := listed()[":cap/a.jpg"]; got != "From Lightroom" {
+		t.Fatalf("after clearing, cap/a.jpg shows %q, want the embedded caption", got)
+	}
 }
 
 // exerciseFileIndex runs the filename index's shared queries (046_file_index):

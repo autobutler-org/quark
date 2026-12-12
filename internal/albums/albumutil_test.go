@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -332,5 +333,36 @@ func TestListItems_Stacks(t *testing.T) {
 	want := []string{"A.JPG/raw", "A.CR2/raw", "b1.jpg/burst", "b2.jpg/burst", "other.jpg/"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("listed %v, want %v", got, want)
+	}
+}
+
+// TestListItems_QueryMatchesCaptions: an album's search finds a photo by its
+// caption as well as its file name (#4176), and keeps the album's order.
+func TestListItems_QueryMatchesCaptions(t *testing.T) {
+	q, owner := newOwnedQueries(t)
+	ctx := context.Background()
+	album := create(t, q, owner, "Home", sql.NullInt64{})
+	for _, name := range []string{"img_1.jpg", "img_2.jpg", "garden.jpg"} {
+		if _, err := q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{AlbumID: album.ID, DeviceSerial: "dev", RelPath: name}); err != nil {
+			t.Fatalf("AddPhotoToAlbum(%q): %v", name, err)
+		}
+	}
+	if _, err := photos.SaveCaption(photos.SaveCaptionParams{
+		Ctx: ctx, Queries: q, Serial: "dev", RelPath: "img_2.jpg", Caption: "Grandma in the back Garden",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := albums.ListItems(ctx, albums.ListItemsParams{
+		Queries: q, Access: fullAccess(t), AlbumID: album.ID, Sort: photos.SortName, Order: photos.OrderAsc, Query: "garden",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, item := range listed.Items {
+		got = append(got, item.RelPath)
+	}
+	if want := []string{"garden.jpg", "img_2.jpg"}; !slices.Equal(got, want) {
+		t.Errorf("search garden in the album = %v, want %v", got, want)
 	}
 }

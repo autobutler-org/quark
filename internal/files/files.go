@@ -123,7 +123,7 @@ func dbRelPath(p string) string {
 }
 
 // movePhotoRows points favorites, backup records, album items, collection
-// exclusions, tags and rotations at a moved file, or at
+// exclusions, tags, rotations and captions at a moved file, or at
 // everything under a moved folder. A row whose destination already exists is
 // left behind by the update and dropped afterwards: the file it named is gone.
 func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSerial, newPath string) error {
@@ -176,13 +176,22 @@ func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSer
 	if err := q.DeletePhotoTagItemsUnder(ctx, db.DeletePhotoTagItemsUnderParams{DeviceSerial: oldSerial, RelPath: oldPath}); err != nil {
 		return err
 	}
-	// A rotation describes the file, not an account, so the moved one wins:
-	// whatever was stored at the destination belonged to a file that is gone
-	// (#4284).
+	// A rotation and a caption describe the file, not an account, so the
+	// moved one wins: whatever was stored at the destination belonged to a
+	// file that is gone (#4284, #4176).
 	if err := q.DeletePhotoRotationsUnder(ctx, db.DeletePhotoRotationsUnderParams{DeviceSerial: newSerial, RelPath: newPath}); err != nil {
 		return err
 	}
 	if err := q.MovePhotoRotations(ctx, db.MovePhotoRotationsParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	if err := q.DeletePhotoCaptionsUnder(ctx, db.DeletePhotoCaptionsUnderParams{DeviceSerial: newSerial, RelPath: newPath}); err != nil {
+		return err
+	}
+	if err := q.MovePhotoCaptions(ctx, db.MovePhotoCaptionsParams{
 		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
 		NewDeviceSerial: newSerial, NewRelPath: newPath,
 	}); err != nil {

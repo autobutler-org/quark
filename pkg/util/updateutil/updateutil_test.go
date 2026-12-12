@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 var defaultUpdateSource = DefaultUpdateSources[0]
@@ -804,4 +805,24 @@ func TestIsAllowedUpdateHost(t *testing.T) {
 func sha256Of(data []byte) []byte {
 	sum := sha256.Sum256(data)
 	return sum[:]
+}
+
+// A scheduled restart uses the exit and pause in place when it was scheduled.
+// Reading them later let a test's cleanup restore the real os.Exit before the
+// background exit ran, ending a later test in the same package mid-run.
+func TestScheduleRestartUsesTheExitInPlaceWhenScheduled(t *testing.T) {
+	scheduled := make(chan int, 1)
+	t.Cleanup(SetRestartExitForTest(func(code int) { scheduled <- code }))
+	if err := ScheduleRestart(); err != nil {
+		t.Fatal(err)
+	}
+	later := make(chan int, 1)
+	t.Cleanup(SetRestartExitForTest(func(code int) { later <- code }))
+	select {
+	case <-scheduled:
+	case <-later:
+		t.Fatal("the restart used the exit set after it was scheduled")
+	case <-time.After(5 * time.Second):
+		t.Fatal("the restart never exited")
+	}
 }

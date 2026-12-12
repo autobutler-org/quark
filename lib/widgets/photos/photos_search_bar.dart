@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The strip under the Photos bar that takes a search by file name (#2059).
+/// The strip under the Photos bar that takes a search by file name, caption
+/// and tag (#2059, #4176).
 ///
 /// It holds no query of its own beyond the text being typed: every change
 /// goes out through [onChanged], and the button at its end asks to leave the
@@ -71,7 +72,7 @@ class _PhotosSearchBarState extends State<PhotosSearchBar> {
         key: const ValueKey('photos_search_field'),
         focusNode: _focusNode,
         autofocus: true,
-        hintText: 'Search photos by name…',
+        hintText: 'Search names, captions and tags…',
         onChanged: widget.onChanged,
         onDismiss: widget.onClose,
         dismissTooltip: 'Close search',
