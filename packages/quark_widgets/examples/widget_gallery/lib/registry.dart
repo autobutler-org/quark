@@ -13,6 +13,7 @@ import 'widgets/calendar_event_editor_demo.dart';
 import 'widgets/collection_rules_form_demo.dart';
 import 'widgets/chat_demo_data.dart';
 import 'widgets/chat_layout_demo.dart';
+import 'widgets/cleanup_review_list_demo.dart';
 import 'widgets/duplicate_group_list_demo.dart';
 import 'widgets/framed_viewport.dart';
 import 'widgets/model_viewer_demo.dart';
@@ -3290,6 +3291,12 @@ final List<GalleryEntry> registry = [
         SizedBox(height: 480, child: DuplicateGroupListDemo(log: log)),
   ),
   GalleryEntry(
+    name: 'CleanupReviewList',
+    group: 'Photos',
+    build: (context, log) =>
+        SizedBox(height: 560, child: CleanupReviewListDemo(log: log)),
+  ),
+  GalleryEntry(
     name: 'BackupDeviceList',
     group: 'Photos',
     build: (context, log) => SizedBox(
@@ -3379,6 +3386,7 @@ final List<GalleryEntry> registry = [
       trashBytes: 2 << 30,
       onOpenTrash: () => log('PhotoStorageSummary.onOpenTrash'),
       onOpenDuplicates: () => log('PhotoStorageSummary.onOpenDuplicates'),
+      onOpenCleanup: () => log('PhotoStorageSummary.onOpenCleanup'),
     ),
   ),
   GalleryEntry(

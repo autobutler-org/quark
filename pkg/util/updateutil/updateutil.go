@@ -527,16 +527,25 @@ func AllowInsecureFetchForTest() (restore func()) {
 }
 
 // ScheduleRestart claims the same in-progress guard ApplyUpdate does and then
-// runs ExitForRestart in the background, so a restart, a repair and an update
-// cannot overlap. It returns ErrUpdateInProgress, and schedules nothing, when
-// one of them is already under way. The guard stays claimed until the process
-// exits.
+// calls ExitForRestartLater, so a restart, a repair and an update cannot
+// overlap. It returns ErrUpdateInProgress, and schedules nothing, when one of
+// them is already under way. The guard stays claimed until the process exits.
 func ScheduleRestart() error {
 	if err := beginUpdate(); err != nil {
 		return err
 	}
-	go ExitForRestart()
+	ExitForRestartLater()
 	return nil
+}
+
+// ExitForRestartLater is ExitForRestart in the background, for a handler that
+// returns its response first. The exit and the pause are read now, before the
+// goroutine starts, so the goroutine never reads a later setting: a test that
+// swapped the exit out and has since put os.Exit back no longer ends the whole
+// test binary when the scheduler runs the goroutine late.
+func ExitForRestartLater() {
+	exit, delay := restartExit()
+	go exitAfter(exit, delay)
 }
 
 // ExitForRestart exits the process after a short pause, so the process manager
@@ -548,11 +557,20 @@ func ScheduleRestart() error {
 // second update during the pause is rejected: this process is still serving,
 // and accepting the request would download the release again (#3218).
 func ExitForRestart() {
-	fmt.Println("Exiting to allow process manager (launchctl/systemd) to restart...")
+	exit, delay := restartExit()
+	exitAfter(exit, delay)
+}
+
+// restartExit is the exit and the pause a restart uses, as set now.
+func restartExit() (func(int), time.Duration) {
 	restartMu.Lock()
-	delay := restartDelay
-	exit := processExit
-	restartMu.Unlock()
+	defer restartMu.Unlock()
+	return processExit, restartDelay
+}
+
+// exitAfter waits delay, then exits through exit.
+func exitAfter(exit func(int), delay time.Duration) {
+	fmt.Println("Exiting to allow process manager (launchctl/systemd) to restart...")
 	time.Sleep(delay)
 	exit(0)
 }

@@ -34,7 +34,7 @@ func (r *versionAdminRouter) doUpdate(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
-	go updateutil.ExitForRestart()
+	updateutil.ExitForRestartLater()
 	return serverutil.Ok().WithData(params)
 }
 

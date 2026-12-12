@@ -211,14 +211,6 @@ type Preset struct {
 	Rules Rules
 }
 
-// Screenshot clues, read from the file and where it is, never from the
-// picture: phones and computers name a screenshot "Screenshot_…" or "Screen
-// Shot …", and Android files them in a Screenshots folder.
-var (
-	ScreenshotNamePatterns = []string{"Screenshot*", "Screen Shot*", "Screen_Shot*"}
-	ScreenshotFolderNames  = []string{"Screenshots", "Screen Shots"}
-)
-
 // Document clues: the folders scans and receipts are usually filed in, and
 // the names scanning apps give their pictures.
 var (
@@ -232,8 +224,8 @@ func Presets() []Preset {
 	return []Preset{
 		{SmartType: PresetScreenshots, Name: "Screenshots", Rules: Rules{
 			Match:        MatchAny,
-			NamePatterns: slices.Clone(ScreenshotNamePatterns),
-			FolderNames:  slices.Clone(ScreenshotFolderNames),
+			NamePatterns: slices.Clone(photos.ScreenshotNamePatterns),
+			FolderNames:  slices.Clone(photos.ScreenshotFolderNames),
 		}},
 		{SmartType: PresetDocuments, Name: "Documents", Rules: Rules{
 			Match:        MatchAny,
@@ -702,7 +694,7 @@ func conditions(rules Rules) []func(Photo) bool {
 		out = append(out, func(p Photo) bool { return folders.Keeps(p.Serial, p.RelPath) })
 	}
 	if len(rules.FolderNames) > 0 {
-		out = append(out, func(p Photo) bool { return inFolderNamed(p.RelPath, rules.FolderNames) })
+		out = append(out, func(p Photo) bool { return photos.InFolderNamed(p.RelPath, rules.FolderNames) })
 	}
 	if rules.Favorites {
 		out = append(out, func(p Photo) bool { return p.Favorite })
@@ -714,7 +706,7 @@ func conditions(rules Rules) []func(Photo) bool {
 		})
 	}
 	if len(rules.NamePatterns) > 0 {
-		out = append(out, func(p Photo) bool { return nameMatches(path.Base(p.RelPath), rules.NamePatterns) })
+		out = append(out, func(p Photo) bool { return photos.NameMatchesPattern(path.Base(p.RelPath), rules.NamePatterns) })
 	}
 	if len(rules.Tags) > 0 {
 		out = append(out, func(p Photo) bool {
@@ -722,33 +714,6 @@ func conditions(rules Rules) []func(Photo) bool {
 		})
 	}
 	return out
-}
-
-// inFolderNamed reports whether any folder above relPath has one of names,
-// ignoring case.
-func inFolderNamed(relPath string, names []string) bool {
-	dir := path.Dir(accessutil.Canonical(relPath))
-	if dir == "." {
-		return false
-	}
-	dirs := strings.Split(dir, "/")
-	return slices.ContainsFunc(dirs, func(d string) bool {
-		return slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(d, name) })
-	})
-}
-
-// nameMatches reports whether name matches one of patterns, ignoring case: a
-// glob when the pattern has a glob character, a substring otherwise.
-func nameMatches(name string, patterns []string) bool {
-	name = strings.ToLower(name)
-	return slices.ContainsFunc(patterns, func(pattern string) bool {
-		pattern = strings.ToLower(pattern)
-		if !strings.ContainsAny(pattern, "*?[") {
-			return strings.Contains(name, pattern)
-		}
-		ok, _ := path.Match(pattern, name)
-		return ok
-	})
 }
 
 // keeper loads what the rules need about the caller's photos (favorites,

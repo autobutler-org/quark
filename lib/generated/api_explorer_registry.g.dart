@@ -7602,6 +7602,27 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['PhotoBackupService.recordUploads'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/photos/cleanup',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'List the cleanup review: bursts, screenshots and very large videos',
+    description: 'One review queue for freeing space (#3500); it lists and deletes nothing. bursts are the frames GET /photos?stacks=true stacks as a burst (taken within a second of each other in one folder, with perceptual hashes alike), each burst one set, newest first, its frames in the grid\'s order with the caller\'s favorite and albums on each. screenshots are the photos whose name or folder says screenshot, by the same clues as the Screenshots collection preset, newest first; a burst frame is left to its burst. largeVideos are the videos of at least 256 MiB, largest first, with their duration where it can be read. Each section lists at most 200, and its total counts every one. Nothing is decided from what a picture shows. It covers what GET /photos lists to the caller: their archived and private photos and the folders they keep out of Photos are left out. A burst frame is deleted with POST /photos/duplicates/merge into a frame that is kept, and anything else with the file delete; both move it to the trash.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_CleanupQueue.json"],"format":"uri","readOnly":true,"type":"string"},"burstTotal":{"format":"int64","type":"integer"},"bursts":{"items":{"additionalProperties":false,"properties":{"id":{"type":"string"},"photos":{"items":{"additionalProperties":false,"properties":{"albumIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"favorite":{"type":"boolean"},"fileName":{"type":"string"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"size":{"format":"int64","type":"integer"},"takenAt":{"format":"int64","type":"integer"}},"required":["fileName","size","mtime","favorite","albumIds","deviceSerial","relPath"],"type":"object"},"type":["array","null"]}},"required":["id","photos"],"type":"object"},"type":["array","null"]},"largeVideoTotal":{"format":"int64","type":"integer"},"largeVideos":{"items":{"additionalProperties":false,"properties":{"albumIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"favorite":{"type":"boolean"},"fileName":{"type":"string"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"size":{"format":"int64","type":"integer"},"takenAt":{"format":"int64","type":"integer"}},"required":["fileName","size","mtime","favorite","albumIds","deviceSerial","relPath"],"type":"object"},"type":["array","null"]},"screenshotTotal":{"format":"int64","type":"integer"},"screenshots":{"items":{"additionalProperties":false,"properties":{"albumIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"favorite":{"type":"boolean"},"fileName":{"type":"string"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"size":{"format":"int64","type":"integer"},"takenAt":{"format":"int64","type":"integer"}},"required":["fileName","size","mtime","favorite","albumIds","deviceSerial","relPath"],"type":"object"},"type":["array","null"]}},"required":["bursts","burstTotal","screenshots","screenshotTotal","largeVideos","largeVideoTotal"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.getCleanupQueue'],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v0/photos/collage',
     inSwagger: true,

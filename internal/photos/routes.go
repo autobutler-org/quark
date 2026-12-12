@@ -178,6 +178,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 		}{},
 		Errors: []int{500},
 	},
+	"GET /photos/cleanup": {
+		Summary:     "List the cleanup review: bursts, screenshots and very large videos",
+		Description: "One review queue for freeing space (#3500); it lists and deletes nothing. bursts are the frames GET /photos?stacks=true stacks as a burst (taken within a second of each other in one folder, with perceptual hashes alike), each burst one set, newest first, its frames in the grid's order with the caller's favorite and albums on each. screenshots are the photos whose name or folder says screenshot, by the same clues as the Screenshots collection preset, newest first; a burst frame is left to its burst. largeVideos are the videos of at least 256 MiB, largest first, with their duration where it can be read. Each section lists at most 200, and its total counts every one. Nothing is decided from what a picture shows. It covers what GET /photos lists to the caller: their archived and private photos and the folders they keep out of Photos are left out. A burst frame is deleted with POST /photos/duplicates/merge into a frame that is kept, and anything else with the file delete; both move it to the trash.",
+		Tags:        []string{"photos"},
+		Response:    CleanupQueue{},
+		Errors:      []int{500},
+	},
 	"POST /photos/duplicates/merge": {
 		Summary:         "Delete a duplicate copy, keeping what was done with it",
 		Description:     "Moves one copy of a duplicated photo to the trash after carrying its favorites, album memberships and rotation onto a copy that is kept (#4185). Every account's favorite and album membership is carried when that account can read the kept copy, and dropped otherwise; an album that held both copies holds the kept one once; the kept copy's own rotation wins. The carry and the trash happen in one transaction, so a failure leaves both copies and their rows as they were. Needs read access on the kept copy and write access on the deleted one.",
@@ -534,6 +541,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/photos/export-clip", r.exportClip, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/duplicates", r.listDuplicates, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/duplicates/merge", r.mergeDuplicate, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/cleanup", r.listCleanup, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/known-hashes", r.knownHashes, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/backup-devices", r.listBackupDevices, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("PUT", "/photos/backup-devices/:id", r.reportBackupLibrary, serverutil.WithQueryToken()),
