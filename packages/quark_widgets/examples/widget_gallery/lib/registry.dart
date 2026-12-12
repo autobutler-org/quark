@@ -4760,6 +4760,16 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'DisplaySignInPrompt',
+    group: 'Settings',
+    build: (context, log) => DisplaySignInPrompt(
+      status: DisplaySignInStatus.ready,
+      onApprove: () => log('DisplaySignInPrompt.onApprove'),
+      onCancel: () => log('DisplaySignInPrompt.onCancel'),
+      onDone: () => log('DisplaySignInPrompt.onDone'),
+    ),
+  ),
+  GalleryEntry(
     name: 'DownloadPrivacySetting',
     group: 'Settings',
     build: (context, log) => DownloadPrivacySetting(

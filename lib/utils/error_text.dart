@@ -939,6 +939,18 @@ abstract final class Errors {
   static const String incorrectPassword =
       "That password isn't right. Nothing was deleted.";
 
+  /// Signing in a screen from the phone (#3435) with a code the Quark no
+  /// longer holds: it lasts five minutes and works once. The screen puts up a
+  /// new one by itself.
+  static const String displayCodeExpired =
+      'That code has run out. The screen shows a new one by itself, so scan '
+      'the screen again.';
+
+  /// The sign-in page opened without a screen's code, as when its address
+  /// was typed rather than scanned.
+  static const String displayCodeMissing =
+      'Scan the square on the screen with your phone’s camera to sign it in.';
+
   /// Changing the password with a current password that isn't the account's
   /// (#3022): it doesn't open what the account stores, or the Quark answered
   /// 403 with `incorrect password`.

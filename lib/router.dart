@@ -9,6 +9,7 @@ import 'package:quark/pages/books_page.dart';
 import 'package:quark/pages/calendar_page.dart';
 import 'package:quark/pages/chat_page.dart';
 import 'package:quark/pages/code_viewer_page.dart';
+import 'package:quark/pages/display_sign_in_page.dart';
 import 'package:quark/pages/docs_page.dart';
 import 'package:quark/pages/document_editor_page.dart';
 import 'package:quark/pages/document_viewer_page.dart';
@@ -253,6 +254,15 @@ class AppRoutes {
 
   /// Asking this Quark for an account (#1908). Reachable without a session.
   static const requestAccount = '/request-account';
+
+  /// Signing in a screen, such as a photo frame, from this phone (#3435). The
+  /// QR code the screen shows opens it with its code in [displayCodeParam].
+  /// It needs a session, so a signed-out phone signs in first and comes back.
+  static const displaySignIn = '/display-sign-in';
+
+  /// The query parameter on [displaySignIn] carrying the screen's code. The
+  /// Quark keeps it out of its access log.
+  static const displayCodeParam = 'displayCode';
   static const terms = '/terms';
   static const plaintextEditor = '/edit';
 
@@ -1018,6 +1028,12 @@ final router = GoRouter(
     GoRoute(
       path: AppRoutes.requestAccount,
       builder: (context, state) => const RequestAccountPage(),
+    ),
+    GoRoute(
+      path: AppRoutes.displaySignIn,
+      builder: (context, state) => DisplaySignInPage(
+        code: state.uri.queryParameters[AppRoutes.displayCodeParam],
+      ),
     ),
     GoRoute(path: AppRoutes.terms, builder: (context, _) => const TermsPage()),
     GoRoute(
