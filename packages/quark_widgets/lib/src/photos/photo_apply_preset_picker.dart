@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/photo_preset.dart';
 import '../theme/quark_tokens.dart';
+import 'photo_save_mode_choice.dart';
 
 /// The body of **Apply preset** on a selection of photos (#4205): the
 /// presets to pick one from, and how to save, **Save over photos** with
@@ -100,35 +101,10 @@ class PhotoApplyPresetPicker extends StatelessWidget {
                     title: Text(preset.name, overflow: TextOverflow.ellipsis),
                   ),
                 SizedBox(height: tokens.spacingSm),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(
-                      value: false,
-                      label: Text(
-                        'Save over photos',
-                        key: ValueKey('photo_apply_preset_over'),
-                      ),
-                    ),
-                    ButtonSegment(
-                      value: true,
-                      label: Text(
-                        'Save as copies',
-                        key: ValueKey('photo_apply_preset_copies'),
-                      ),
-                    ),
-                  ],
-                  selected: {asCopies},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (value) =>
-                      onAsCopiesChanged(value.single),
-                ),
-                SizedBox(height: tokens.spacingXs),
-                Text(
-                  asCopies
-                      ? 'Each edit is saved as a new photo beside its own.'
-                      : 'Each original is kept, so every photo can be '
-                            'reverted on its own.',
-                  style: theme.textTheme.bodySmall,
+                PhotoSaveModeChoice(
+                  asCopies: asCopies,
+                  onChanged: onAsCopiesChanged,
+                  keyPrefix: 'photo_apply_preset',
                 ),
               ],
             ),

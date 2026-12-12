@@ -376,7 +376,7 @@ identity, and every value is rounded to 0.001, so floating-point noise between m
 `TestAutoFix_FixturesArePinned` pins the exact values on a fixed set of photos (the format corpus's PNG and JPEG
 and synthetic ramps); a change to the formula that moves one changes this section too.
 
-**Copy edits** in the editor copies its adjustments as they stand (light, color, levels and curves; never crop,
+**Copy edits** in the editor copies its adjustments as they stand (light, color, per-color HSL, levels and curves; never crop,
 geometry, retouch or markup) to a clipboard the app keeps for the session. **Paste edits** in the editor applies
 them as one step. **Paste edits** on a selection sends them to `POST /photos/edit/adjust/batch` as one job, named
 "Edit n photos", the same job **Apply preset** queues: each photo is saved over with its own original kept, so it
