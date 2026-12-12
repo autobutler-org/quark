@@ -372,6 +372,34 @@ func (r *router) listDuplicates(c *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(gin.H{"groups": result})
 }
 
+func (r *router) listCleanup(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	folders, err := callerPhotoFolders(c, r.deps.Database.Queries)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	queue, err := ListCleanup(ListPhotosParams{
+		Ctx:        c.Request.Context(),
+		Registry:   r.deps.VFSRegistry,
+		Access:     access,
+		Queries:    r.deps.Database.Queries,
+		Index:      r.deps.FileIndex,
+		Visibility: view,
+		Collection: visibilityutil.CollectionLibrary,
+		Folders:    folders,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(queue)
+}
+
 func (r *router) mergeDuplicate(c *gin.Context) *serverutil.Response {
 	var req mergeDuplicateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
