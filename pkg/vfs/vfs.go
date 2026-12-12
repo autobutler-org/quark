@@ -375,7 +375,8 @@ type SyncDeviceNamespacesResult struct {
 }
 
 // SyncDeviceNamespaces makes the registry hold one [StorageServiceVFS]
-// namespace per attached managed device with a serial, registering the
+// namespace per attached managed device with a serial, and one read-only
+// [DeviceRootVFS] over its whole volume, registering the
 // devices that appeared and unregistering the ones that went away. The
 // internal drive's "files" namespace is not touched. It runs at startup and
 // again whenever the device set changes.

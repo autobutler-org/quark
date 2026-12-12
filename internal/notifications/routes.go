@@ -2,9 +2,12 @@ package notifications
 
 import (
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
+	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 	"time"
 )
@@ -12,6 +15,11 @@ import (
 // Deps holds the dependencies required by the notifications router.
 type Deps struct {
 	Database *db.DatabaseSqlc
+	// JobQueue holds the camera imports, which say whether a card was
+	// imported already. Nil reads as none.
+	JobQueue *jobutil.Queue
+	// VFSRegistry finds the camera cards plugged in. Nil finds none.
+	VFSRegistry vfs.Registry
 }
 
 func NewRouter(deps Deps) serverutil.Router {
@@ -21,7 +29,7 @@ func NewRouter(deps Deps) serverutil.Router {
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /notifications": {
 		Summary:     "List your notifications",
-		Description: "Returns the caller's current notifications. The list is derived on each request and not stored, so a notification is there for as long as its condition holds. An admin gets backup_due while no snapshot-backup drive holds a complete backup run, and backup_stale, with lastBackupAt, once the newest run on any of them is 30 days old; other accounts get neither. The runs are read from each drive's backup folders as last scanned, so a drive that is away still counts, and deleting or pruning its last run brings backup_due back. A type listed in the caller's disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. There is no notification event: refetch on backup_completed and backup_deleted, after changing your own settings, and when the app comes back to the foreground.",
+		Description: "Returns the caller's current notifications. The list is derived on each request and not stored, so a notification is there for as long as its condition holds. An admin gets backup_due while no snapshot-backup drive holds a complete backup run, and backup_stale, with lastBackupAt, once the newest run on any of them is 30 days old. An admin also gets one camera_card, with deviceSerial, photos and videos, for each USB drive plugged in with a DCIM folder holding a photo or video, while no import from it is pending or running and it has changed since its last completed import (#4186). Other accounts get none of these. The runs are read from each drive's backup folders as last scanned, so a drive that is away still counts, and deleting or pruning its last run brings backup_due back. A type listed in the caller's disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. There is no notification event: refetch on backup_completed, backup_deleted, job_completed and devices_changed, after changing your own settings, and when the app comes back to the foreground.",
 		Tags:        []string{"notifications"},
 		Response:    ListResult{},
 		Errors:      []int{401, 500},
@@ -51,11 +59,19 @@ func (r *router) listNotifications(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
+	var cards []camera.Offer
+	if principal.IsAdmin {
+		cards, err = camera.Offers(c.Request.Context(), r.deps.VFSRegistry, r.deps.JobQueue)
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+	}
 	result, err := List(c.Request.Context(), ListParams{
-		Queries:  queries,
-		IsAdmin:  principal.IsAdmin,
-		Disabled: settings.Settings.DisabledNotifications,
-		Now:      time.Now(),
+		Queries:     queries,
+		IsAdmin:     principal.IsAdmin,
+		Disabled:    settings.Settings.DisabledNotifications,
+		Now:         time.Now(),
+		CameraCards: cards,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)

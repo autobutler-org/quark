@@ -4,6 +4,7 @@ package notifications
 import (
 	"context"
 	"fmt"
+	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
@@ -20,6 +21,8 @@ const (
 	// TypeBackupStale means the newest complete snapshot run on any backup
 	// drive is at least BackupStaleAfter old.
 	TypeBackupStale = usersettingsutil.NotificationTypeBackupStale
+	// TypeCameraCard is a camera card plugged in with photos to import.
+	TypeCameraCard = usersettingsutil.NotificationTypeCameraCard
 )
 
 // BackupStaleAfter is how old the last snapshot backup gets before it is
@@ -27,8 +30,8 @@ const (
 // (#2493).
 const BackupStaleAfter = 30 * 24 * time.Hour
 
-// BackupLink is the app route a backup notification opens: the System page's
-// Storage tab, where a snapshot backup is started.
+// BackupLink is the app route a backup or camera card notification opens: the
+// System page's Storage tab, where a snapshot backup or an import is started.
 const BackupLink = "/system/storage"
 
 // Types returns every notification type.
@@ -45,6 +48,11 @@ type Notification struct {
 	// LastBackupAt is when the last snapshot backup completed. Only
 	// TypeBackupStale carries it.
 	LastBackupAt *time.Time `json:"lastBackupAt,omitempty"`
+	// DeviceSerial is the card's serial. Only TypeCameraCard carries it,
+	// with the Photos and Videos the card holds.
+	DeviceSerial string `json:"deviceSerial,omitempty"`
+	Photos       int    `json:"photos,omitempty"`
+	Videos       int    `json:"videos,omitempty"`
 }
 
 // ListParams describes the account to list notifications for.
@@ -58,6 +66,9 @@ type ListParams struct {
 	Disabled []Type
 	// Now is the time to judge staleness against.
 	Now time.Time
+	// CameraCards are the camera cards to offer an import from, as
+	// [camera.Offers] lists them.
+	CameraCards []camera.Offer
 }
 
 // ListResult is an account's current notifications.
@@ -68,14 +79,17 @@ type ListResult struct {
 
 // List returns an account's current notifications.
 //
-// The backup types go to admins only, since only an admin can start a backup.
+// Every type goes to admins only, since only an admin can start a backup or
+// import from a card.
 // An admin gets TypeBackupDue while no backup drive holds a complete run and
 // TypeBackupStale once the newest run is BackupStaleAfter old. The runs are
 // the record (#4044): deleting or pruning the last one brings TypeBackupDue
 // back. Because the list is derived, there is at most one backup notification
 // however often it is asked for, and it clears itself when a snapshot backup
 // completes. That is
-// all the coalescing and rate limiting these types need.
+// all the coalescing and rate limiting these types need. TypeCameraCard is
+// derived the same way: one per card in CameraCards, gone once the card is
+// imported or unplugged.
 func List(ctx context.Context, params ListParams) (ListResult, error) {
 	result := ListResult{Notifications: []Notification{}}
 	if !params.IsAdmin {
@@ -87,14 +101,23 @@ func List(ctx context.Context, params ListParams) (ListResult, error) {
 	}
 	backupNotification := Notification{Type: TypeBackupDue, Link: BackupLink}
 	if !last.IsZero() {
-		if params.Now.Sub(last) < BackupStaleAfter {
-			return result, nil
-		}
 		backupNotification.Type = TypeBackupStale
 		backupNotification.LastBackupAt = &last
 	}
-	if !slices.Contains(params.Disabled, backupNotification.Type) {
+	if (last.IsZero() || params.Now.Sub(last) >= BackupStaleAfter) &&
+		!slices.Contains(params.Disabled, backupNotification.Type) {
 		result.Notifications = append(result.Notifications, backupNotification)
+	}
+	if !slices.Contains(params.Disabled, TypeCameraCard) {
+		for _, card := range params.CameraCards {
+			result.Notifications = append(result.Notifications, Notification{
+				Type:         TypeCameraCard,
+				Link:         BackupLink,
+				DeviceSerial: card.DeviceSerial,
+				Photos:       card.Photos,
+				Videos:       card.Videos,
+			})
+		}
 	}
 	return result, nil
 }

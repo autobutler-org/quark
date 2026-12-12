@@ -16,4 +16,7 @@ type DeviceStatus struct {
 	// drive, for its status at /storage/devices/snapshot-backup/status/{jobId}.
 	// Only a backup drive has one.
 	ActiveBackupJobID string `json:"activeBackupJobId,omitempty"`
+	// CameraCard is true for a USB drive with a DCIM folder at the top of its
+	// volume, which the storage page offers to import photos from (#4186).
+	CameraCard bool `json:"cameraCard,omitempty"`
 }
