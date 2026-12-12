@@ -521,8 +521,11 @@ class PhotoCollectionController extends ChangeNotifier with SafeNotifier {
     return null;
   }
 
-  static String? _versionOf(wire.PhotoItem item) =>
-      thumbnailVersion(item.mtime, item.rotationQuarters);
+  static String? _versionOf(wire.PhotoItem item) => thumbnailVersion(
+    item.mtime,
+    item.rotationQuarters,
+    keyFrame: item.keyFrameVersion,
+  );
 
   static PurgedPhoto _purged(wire.PhotoItem item) =>
       (serial: item.serial, relPath: item.relPath, version: _versionOf(item));

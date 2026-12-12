@@ -73,4 +73,22 @@ abstract final class ImageViewerConfig {
   /// lands on it: long enough to read as motion settling into the still,
   /// short enough not to hold up the next swipe (#4158).
   static const Duration liveHintLength = Duration(milliseconds: 750);
+
+  /// The frame rate a Live Photo's motion is stepped through when picking its
+  /// key photo, when the clip does not say (#4159). iPhone Live Photos are
+  /// shot at 30.
+  static const double keyPhotoFrameRate = 30;
+
+  /// The long edge of each frame in the key photo picker's strip: a 40 x 56
+  /// tile at up to 3x, with room to crop.
+  static const int keyPhotoTileEdge = 200;
+
+  /// The long edge the chosen key photo is rendered at. A Live Photo's clip
+  /// is 1920 at most, so this keeps its full size; the Quark refuses one over
+  /// 4096.
+  static const int keyPhotoFrameEdge = 2048;
+
+  /// How long the viewer takes to cross-fade from the old still to a new key
+  /// photo once it is saved.
+  static const Duration keyPhotoFadeDuration = Duration(milliseconds: 200);
 }

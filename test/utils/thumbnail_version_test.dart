@@ -8,6 +8,14 @@ void main() {
     expect(thumbnailVersion(1700000000, 3), '1700000000.3');
   });
 
+  test('a key photo adds its version, as the Quark does (#4159)', () {
+    expect(
+      thumbnailVersion(1700000000, 1, keyFrame: '9f2c'),
+      '1700000000.1.k9f2c',
+    );
+    expect(thumbnailVersion(1700000000, 1, keyFrame: ''), '1700000000.1');
+  });
+
   test('an unknown mtime leaves the thumbnail unversioned', () {
     expect(thumbnailVersion(0, 1), isNull);
   });

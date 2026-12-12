@@ -141,6 +141,43 @@ class MotionVideo {
   );
 }
 
+/// The frame of a Live Photo's motion the signed-in account sees in place of
+/// the camera's still, its key photo (#4159).
+class PhotoKeyFrame {
+  /// The frame's time in the motion.
+  final Duration offset;
+
+  /// Whether this is the choice everyone sees, made by someone who can write
+  /// the photo, rather than one account's own.
+  final bool shared;
+
+  /// Whether the signed-in account made this choice.
+  final bool mine;
+
+  /// Changes with each choice; the thumbnail version names it.
+  final String version;
+
+  /// Whether the Quark lost the rendered frame, as after a restore from a
+  /// backup without it, so a client renders it again at [offset].
+  final bool needsImage;
+
+  const PhotoKeyFrame({
+    required this.offset,
+    this.shared = false,
+    this.mine = false,
+    required this.version,
+    this.needsImage = false,
+  });
+
+  factory PhotoKeyFrame.fromJson(Map<String, dynamic> json) => PhotoKeyFrame(
+    offset: Duration(milliseconds: (json['offsetMs'] as int?) ?? 0),
+    shared: (json['shared'] as bool?) ?? false,
+    mine: (json['mine'] as bool?) ?? false,
+    version: (json['version'] as String?) ?? '',
+    needsImage: (json['needsImage'] as bool?) ?? false,
+  );
+}
+
 /// How a panorama or a 360 photo is projected, as the Quark read it from its
 /// Photo Sphere XMP tags or, without them, its shape (#4192).
 class PhotoProjection {
@@ -176,7 +213,7 @@ class PhotoProjection {
 
 /// What the Quark knows about one photo: its EXIF data, its caption, the
 /// albums it is in, its saved rotation, whether it is a Live Photo or a motion photo, whether
-/// it is HDR, whether it is a panorama or a 360 photo, whether an edit
+/// it is HDR, whether it is a panorama or a 360 photo, its key photo, whether an edit
 /// was saved over it, and whether the signed-in account archived it or made
 /// it private.
 class PhotoMetadata {
@@ -253,6 +290,10 @@ class PhotoMetadata {
   /// access to the photo.
   final bool canEditCaption;
 
+  /// The frame of a Live Photo's motion shown in place of its still (#4159).
+  /// Null while it shows the camera's still.
+  final PhotoKeyFrame? keyFrame;
+
   const PhotoMetadata({
     required this.fileName,
     required this.fileSize,
@@ -277,6 +318,7 @@ class PhotoMetadata {
     this.caption = '',
     this.embeddedCaption = '',
     this.canEditCaption = false,
+    this.keyFrame,
   });
 
   /// The caption the photo shows: the typed one, or else the file's own.
@@ -356,5 +398,8 @@ class PhotoMetadata {
     caption: (json['caption'] as String?) ?? '',
     embeddedCaption: (json['embeddedCaption'] as String?) ?? '',
     canEditCaption: (json['canEditCaption'] as bool?) ?? false,
+    keyFrame: json['keyFrame'] != null
+        ? PhotoKeyFrame.fromJson(json['keyFrame'] as Map<String, dynamic>)
+        : null,
   );
 }
