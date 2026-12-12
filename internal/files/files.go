@@ -123,7 +123,7 @@ func dbRelPath(p string) string {
 }
 
 // movePhotoRows points favorites, backup records, album items, collection
-// exclusions, tags and rotations at a moved file, or at
+// exclusions, tags, rotations and key photos at a moved file, or at
 // everything under a moved folder. A row whose destination already exists is
 // left behind by the update and dropped afterwards: the file it named is gone.
 func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSerial, newPath string) error {
@@ -183,6 +183,17 @@ func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSer
 		return err
 	}
 	if err := q.MovePhotoRotations(ctx, db.MovePhotoRotationsParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	// A key photo follows its Live Photo the same way (#4159): what was
+	// chosen at the destination was chosen for a file that is gone.
+	if err := q.DeletePhotoKeyFramesUnder(ctx, db.DeletePhotoKeyFramesUnderParams{DeviceSerial: newSerial, RelPath: newPath}); err != nil {
+		return err
+	}
+	if err := q.MovePhotoKeyFrames(ctx, db.MovePhotoKeyFramesParams{
 		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
 		NewDeviceSerial: newSerial, NewRelPath: newPath,
 	}); err != nil {
@@ -695,7 +706,7 @@ type MoveFileParams struct {
 	Registry vfs.Registry
 	// EventBus is told where the file went.
 	EventBus *eventbus.Bus
-	// Database holds the favorites, album items, rotations and photo folders that follow the file. Nil
+	// Database holds the favorites, album items, rotations, key photos and photo folders that follow the file. Nil
 	// skips that half.
 	Database *db.DatabaseSqlc
 	// OldFilePath and NewFilePath are the paths moved between.

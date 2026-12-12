@@ -2259,3 +2259,52 @@ turned on in Settings (JN-ST-040), with some photos or videos on the phone not b
 - "Waiting on iCloud" is known once a run this session has found the original only in iCloud; until then such an
   item reads "Waiting".
 - Albums are not touched.
+
+---
+
+### JN-PH-073: Choose a Live Photo's key photo
+
+**Preconditions:** A Live Photo on the Quark (its still with the `.MOV` beside it, or a motion photo whose video
+plays here) open in the image viewer (JN-PH-003), on iOS, Android, Linux or a browser. For step 8, a second account
+that can view the photo but not change it.
+
+**Steps:**
+
+1. Open **More options** and choose **Choose key photo**.
+2. Drag along the strip of frames under the photo, then tap **Next frame** and **Previous frame**.
+3. With a keyboard, focus the strip and press Right, Shift+Right, Home and End.
+4. Tap **Make key photo**.
+5. Tap **Undo** on the message that follows.
+6. Choose a key photo again and go back to the grid.
+7. Open **Choose key photo** again and tap **Reset to original**.
+8. Signed in as the second account, choose a different key photo for the same photo, then sign back in as the
+   first.
+
+**Expected result:**
+
+- Step 1 opens **Key photo** with the photo where the viewer showed it and its motion paused over it, the strip
+  under it. While the motion loads the strip shows placeholders and nothing moves. A motion that cannot be played
+  here says so, and **Make key photo** stays disabled; the menu entry is disabled when this device cannot read
+  frames or the motion did not load.
+- Step 2 moves the picture a frame at a time under the handle, ticking on a phone at each frame. While dragging, a
+  larger copy of the frame under the finger shows above the strip.
+- Step 3 moves one frame, ten frames, and to either end. A screen reader reads the strip as a slider, "Frame 34 of
+  90, 1.1 seconds".
+- Step 4 shows the chosen frame in the viewer in place of the camera's still, fading over it, with "Key photo
+  updated." and **Undo**. A dot under the strip marks the key photo the next time the picker opens, and **Make key
+  photo** is disabled while the handle sits on it.
+- Step 5 puts the previous key photo back, or the camera's still.
+- Step 6 shows the chosen frame as the photo's thumbnail in the grid, in albums and everywhere else it appears.
+- Step 7 puts the camera's still back everywhere, for every account that has not made a choice of its own.
+- Step 8: the first account, which can change the photo, still sees its own choice, and so does everyone else. The
+  second account sees the frame it chose. An account that can only view a photo chooses for itself alone.
+- **Cancel** after moving the handle asks **Discard your change?**, with **Keep editing** and **Discard**. Without a
+  move it leaves at once.
+
+**Notes:**
+
+- The photo and its video are never changed. The Quark keeps the frame's time and the frame this device rendered,
+  so the choice follows the photo when it is moved or renamed, goes when it is deleted, and comes back with a
+  restore from a backup drive (JN-SD-020). A choice restored without its frame is rendered again the next time
+  its account opens the photo.
+- **Download** and **Export…** still save the original still.

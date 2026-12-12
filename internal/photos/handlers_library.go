@@ -40,12 +40,14 @@ type PaginatedPhotosResponse struct {
 }
 
 // PhotoListing is one photo or video of a listing page: its summary and its
-// saved rotation in quarter turns. With the mtime, the rotation is the
+// saved rotation in quarter turns and, for a Live Photo showing a frame of its
+// motion, that key photo's version (#4159). With the mtime, they are the
 // thumbnail version a client puts in the thumbnail URL's v, so the URL
-// changes when the photo is rotated (#4217).
+// changes when the photo is rotated or given a new key photo (#4217).
 type PhotoListing struct {
 	PhotoSummary
-	RotationQuarters int64 `json:"rotationQuarters,omitempty"`
+	RotationQuarters int64  `json:"rotationQuarters,omitempty"`
+	KeyFrameVersion  string `json:"keyFrameVersion,omitempty"`
 }
 
 func (r *router) listPhotos(c *gin.Context) *serverutil.Response {
@@ -79,6 +81,22 @@ func (r *router) listPhotos(c *gin.Context) *serverutil.Response {
 			return serverutil.InternalServerError(err)
 		}
 		photos[i].RotationQuarters = rotation
+		if !photo.HasLiveVideo || photo.IsVideo {
+			continue
+		}
+		keyFrame, found, err := GetKeyFrame(GetKeyFrameParams{
+			Ctx:     c.Request.Context(),
+			Queries: params.Queries,
+			UserID:  params.Access.Principal().UserID,
+			Serial:  photo.Serial,
+			RelPath: photo.RelPath,
+		})
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+		if found && keyFrame.HasImage {
+			photos[i].KeyFrameVersion = keyFrame.Version
+		}
 	}
 
 	return serverutil.Ok().WithData(PaginatedPhotosResponse{
@@ -163,6 +181,9 @@ type PhotoMetadataJSON struct {
 	// Projection marks a panorama or a 360 photo, read from its Photo Sphere
 	// XMP tags or, without them, its shape. Absent for a flat photo.
 	Projection *ProjectionInfo `json:"projection,omitempty"`
+	// KeyFrame is the frame of a Live Photo's motion the caller sees in
+	// place of the camera's still (#4159). Absent while it shows the still.
+	KeyFrame *keyFrameResponse `json:"keyFrame,omitempty"`
 }
 
 func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
@@ -206,6 +227,10 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 			return serverutil.InternalServerError(err)
 		}
 	}
+	keyFrame, err := keyFrameFor(c, queries, access.Principal().UserID, serial, relPath)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
 	for _, softErr := range result.SoftErrors {
 		_ = c.Error(softErr)
 	}
@@ -227,6 +252,7 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 		MotionVideo:        result.MotionVideo,
 		HDR:                result.HDR,
 		Projection:         result.Projection,
+		KeyFrame:           keyFrame,
 	})
 }
 

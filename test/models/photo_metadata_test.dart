@@ -62,6 +62,29 @@ void main() {
     expect(meta.motionVideo, isNull);
   });
 
+  // #4159: the key photo the account sees, its own or the shared one.
+  test('reads the key photo, and a photo without one has none', () {
+    final key = PhotoMetadata.fromJson(
+      body({
+        'livePhotoVideoPath': 'IMG_1.MOV',
+        'keyFrame': {
+          'offsetMs': 1533,
+          'shared': true,
+          'mine': false,
+          'version': 'a1b2',
+          'needsImage': true,
+        },
+      }),
+    ).keyFrame!;
+
+    expect(key.offset, const Duration(milliseconds: 1533));
+    expect(key.shared, isTrue);
+    expect(key.mine, isFalse);
+    expect(key.version, 'a1b2');
+    expect(key.needsImage, isTrue);
+    expect(PhotoMetadata.fromJson(body()).keyFrame, isNull);
+  });
+
   test('an embedded video is read and playable', () {
     final meta = PhotoMetadata.fromJson(
       body({

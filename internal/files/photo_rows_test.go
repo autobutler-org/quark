@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/favorites"
+	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -379,10 +380,37 @@ func rotate(t *testing.T, q db.Querier, serial, relPath string, quarters int64) 
 	}
 }
 
+// keyFrameOffset is the offset of the key photo user sees at a path, 0 when
+// it shows the camera's still.
+func keyFrameOffset(t *testing.T, q db.Querier, user int64, serial, relPath string) int64 {
+	t.Helper()
+	got, _, err := photos.GetKeyFrame(photos.GetKeyFrameParams{
+		Ctx: context.Background(), Queries: q, UserID: user, Serial: serial, RelPath: relPath,
+	})
+	if err != nil {
+		t.Fatalf("GetKeyFrame(%q, %q): %v", serial, relPath, err)
+	}
+	return got.OffsetMs
+}
+
+// rotateAndKey saves a rotation of quarters at a path and, for user, a key
+// photo at quarters×100 ms, so a test checks both rows follow the file (#4159).
+func rotateAndKey(t *testing.T, q db.Querier, user int64, serial, relPath string, quarters int64) {
+	t.Helper()
+	rotate(t, q, serial, relPath, quarters)
+	if err := q.UpsertPhotoKeyFrame(context.Background(), db.UpsertPhotoKeyFrameParams{
+		UserID: user, DeviceSerial: serial, RelPath: relPath,
+		OffsetMs: sql.NullInt64{Int64: quarters * 100, Valid: true}, Shared: true, Version: "v", Image: []byte{1},
+	}); err != nil {
+		t.Fatalf("UpsertPhotoKeyFrame(%q): %v", relPath, err)
+	}
+}
+
 // TestMoveFileCarriesPhotoRotation: a rotated photo stays rotated at its new
 // path, whether it is renamed, moved inside a folder, or moved to another
 // device (#4284). A rotation already stored at a replaced destination is the
-// old file's and goes; a prefix-sharing sibling keeps its own.
+// old file's and goes; a prefix-sharing sibling keeps its own. A Live Photo's
+// key photo follows the same way (#4159).
 func TestMoveFileCarriesPhotoRotation(t *testing.T) {
 	const usb = "USB-4284"
 	ctx := context.Background()
@@ -401,12 +429,13 @@ func TestMoveFileCarriesPhotoRotation(t *testing.T) {
 	}
 	database := dbtest.NewDB(t)
 	q := database.Queries
-	rotate(t, q, "", "a.jpg", 1)
-	rotate(t, q, "", "replaced.jpg", 3)
-	rotate(t, q, "", "trip/c.jpg", 2)
-	rotate(t, q, "", "trip/sub/d.jpg", 3)
-	rotate(t, q, "", "trips/e.jpg", 1)
-	rotate(t, q, "", "far.jpg", 2)
+	user := photoOwner(t, q, "alice")
+	rotateAndKey(t, q, user, "", "a.jpg", 1)
+	rotateAndKey(t, q, user, "", "replaced.jpg", 3)
+	rotateAndKey(t, q, user, "", "trip/c.jpg", 2)
+	rotateAndKey(t, q, user, "", "trip/sub/d.jpg", 3)
+	rotateAndKey(t, q, user, "", "trips/e.jpg", 1)
+	rotateAndKey(t, q, user, "", "far.jpg", 2)
 
 	for _, m := range []struct{ oldSerial, oldPath, newSerial, newPath string }{
 		{"", "a.jpg", "", "renamed.jpg"},
@@ -440,12 +469,16 @@ func TestMoveFileCarriesPhotoRotation(t *testing.T) {
 		if got := rotationOf(t, q, c.serial, c.path); got != c.want {
 			t.Errorf("rotation of %q|%q = %d, want %d", c.serial, c.path, got, c.want)
 		}
+		if got := keyFrameOffset(t, q, user, c.serial, c.path); got != c.want*100 {
+			t.Errorf("key photo of %q|%q = %d, want %d", c.serial, c.path, got, c.want*100)
+		}
 	}
 }
 
 // TestDeleteFilesForgetsPhotoRotation: a deleted photo, or a photo in a
 // deleted folder, loses its saved rotation; a prefix-sharing sibling and the
-// same path on another device keep theirs.
+// same path on another device keep theirs. A Live Photo's key photo goes the
+// same way (#4159).
 func TestDeleteFilesForgetsPhotoRotation(t *testing.T) {
 	const serial = "USB-4284"
 	mountPoint := t.TempDir()
@@ -462,10 +495,11 @@ func TestDeleteFilesForgetsPhotoRotation(t *testing.T) {
 	}
 	database := dbtest.NewDB(t)
 	q := database.Queries
+	user := photoOwner(t, q, "alice")
 	for _, p := range paths {
-		rotate(t, q, serial, p, 1)
+		rotateAndKey(t, q, user, serial, p, 1)
 	}
-	rotate(t, q, "", "gone.jpg", 2) // same path, other device
+	rotateAndKey(t, q, user, "", "gone.jpg", 2) // same path, other device
 
 	if err := DeleteFiles(DeleteFilesParams{
 		Registry:  usbRegistry(t, mountPoint, serial),
@@ -495,6 +529,23 @@ func TestDeleteFilesForgetsPhotoRotation(t *testing.T) {
 	}
 	if got := rotations(); !reflect.DeepEqual(got, want) {
 		t.Errorf("rotations (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %v, want %v", got, want)
+	}
+	keys := func() []int64 {
+		return []int64{
+			keyFrameOffset(t, q, user, serial, "keep.jpg"),
+			keyFrameOffset(t, q, user, serial, "trips/d.jpg"),
+			keyFrameOffset(t, q, user, "", "gone.jpg"),
+			keyFrameOffset(t, q, user, serial, "gone.jpg"),
+			keyFrameOffset(t, q, user, serial, "trip/b.jpg"),
+			keyFrameOffset(t, q, user, serial, "trip/sub/c.jpg"),
+		}
+	}
+	wantKeys := []int64{100, 100, 200, 0, 0, 0}
+	for !reflect.DeepEqual(keys(), wantKeys) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := keys(); !reflect.DeepEqual(got, wantKeys) {
+		t.Errorf("key photos (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %v, want %v", got, wantKeys)
 	}
 }
 

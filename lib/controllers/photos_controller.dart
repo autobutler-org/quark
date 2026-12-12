@@ -3945,7 +3945,11 @@ class _Photo {
       takenDate: photo.takenAt == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(photo.takenAt! * 1000),
-      thumbVersion: thumbnailVersion(photo.mtime, photo.rotationQuarters),
+      thumbVersion: thumbnailVersion(
+        photo.mtime,
+        photo.rotationQuarters,
+        keyFrame: photo.keyFrameVersion,
+      ),
       stackId: photo.stackId,
       stackKind: _stackKind(photo.stackKind),
       projection: photo.projection,

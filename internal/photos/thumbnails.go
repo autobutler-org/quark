@@ -45,9 +45,16 @@ const Revalidate = "no-cache"
 
 // Version is a photo or video thumbnail's version as clients write it in v:
 // the source file's mtime in Unix seconds and its saved rotation in quarter
-// turns, as in "1700000000.1". The photo listing carries both.
-func Version(srcModTime time.Time, rotationQuarters int64) string {
-	return fmt.Sprintf("%d.%d", srcModTime.Unix(), rotationQuarters)
+// turns, as in "1700000000.1". A Live Photo showing a key photo the caller
+// sees (#4159) adds that choice's version, as in "1700000000.1.k9f2c", since
+// the thumbnail is cut from the frame and changes with it. The photo listing
+// carries all three.
+func Version(srcModTime time.Time, rotationQuarters int64, keyFrame string) string {
+	v := fmt.Sprintf("%d.%d", srcModTime.Unix(), rotationQuarters)
+	if keyFrame != "" {
+		v += ".k" + keyFrame
+	}
+	return v
 }
 
 // AvatarVersion is a profile picture's version as clients write it in v: its

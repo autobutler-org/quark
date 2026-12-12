@@ -6,10 +6,12 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark/controllers/live_photo_controller.dart';
 import 'package:quark/widgets/image_viewer/hdr_photo_layer.dart';
+import 'package:quark/widgets/image_viewer/key_photo_layer.dart';
 import 'package:quark/widgets/image_viewer/live_motion_layer.dart';
 
 /// The photo on screen: the rotatable, zoomable still, with a Live Photo's
-/// motion fading in over it while it plays.
+/// motion fading in over it while it plays, and its [keyPhoto], when one was
+/// chosen, drawn over the still in between (#4159).
 ///
 /// The motion sits inside the still's rotation and zoom and fills the still's
 /// own box, so it lines up with the still in every orientation (#4158).
@@ -35,6 +37,10 @@ class CurrentPhoto extends StatelessWidget {
   /// caller knows has none.
   final LivePhotoController? live;
 
+  /// A Live Photo's key photo, drawn over the still and under the motion
+  /// (#4159); null shows the camera's still.
+  final ImageProvider? keyPhoto;
+
   /// Whether to draw the photo in HDR over the SDR still: true only where
   /// [screenShowsHdr] says yes and [bytes] are an HDR original.
   final bool showHdr;
@@ -52,6 +58,7 @@ class CurrentPhoto extends StatelessWidget {
     required this.zoomController,
     required this.zoomedIn,
     this.live,
+    this.keyPhoto,
     this.showHdr = false,
     required this.onDoubleTapDown,
     required this.onDoubleTap,
@@ -128,6 +135,7 @@ class CurrentPhoto extends StatelessWidget {
                   Positioned.fill(
                     child: IgnorePointer(child: HdrPhotoLayer(bytes: bytes)),
                   ),
+                Positioned.fill(child: KeyPhotoLayer(image: keyPhoto)),
                 if (live != null)
                   Positioned.fill(child: LiveMotionLayer(controller: live)),
               ],

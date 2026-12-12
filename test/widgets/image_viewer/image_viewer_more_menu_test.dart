@@ -13,6 +13,8 @@ void main() {
     ({String label, VoidCallback onSelected})? otherFormatDownload,
     ({String label, VoidCallback onSelected})? locationDownload,
     VoidCallback? onExportClip,
+    VoidCallback? onChooseKeyPhoto,
+    bool keyPhotoUnavailable = false,
     VoidCallback? onSaveToPhone,
     VoidCallback? onAdjust,
     VoidCallback? onFixGeometry,
@@ -38,6 +40,8 @@ void main() {
     otherFormatDownload: otherFormatDownload,
     locationDownload: locationDownload,
     onExportClip: onExportClip,
+    onChooseKeyPhoto: onChooseKeyPhoto,
+    keyPhotoUnavailable: keyPhotoUnavailable,
     onSaveToPhone: onSaveToPhone,
     onAdjust: onAdjust,
     onFixGeometry: onFixGeometry,
@@ -214,6 +218,38 @@ void main() {
     expect(export.label, 'Export clip…');
     export.onSelected!();
     expect(events, ['export']);
+  });
+
+  test('a Live Photo offers Choose key photo (#4159)', () {
+    final events = <String>[];
+    final entry = entryOf(
+      menu(events: events, onChooseKeyPhoto: () => events.add('key')),
+      'key_photo',
+    );
+    expect(entry.label, 'Choose key photo');
+    entry.onSelected!();
+    expect(events, ['key']);
+  });
+
+  test('Choose key photo is disabled while the clip cannot be read', () {
+    final entry = entryOf(
+      menu(
+        events: <String>[],
+        onChooseKeyPhoto: () {},
+        keyPhotoUnavailable: true,
+      ),
+      'key_photo',
+    );
+    expect(entry.onSelected, isNull);
+  });
+
+  test('a photo with no clip has no Choose key photo', () {
+    expect(
+      menu(events: <String>[]).entries.where(
+        (e) => e.key == const ValueKey('image_viewer_more_key_photo'),
+      ),
+      isEmpty,
+    );
   });
 
   test('a photo with no clip has no Export clip', () {
