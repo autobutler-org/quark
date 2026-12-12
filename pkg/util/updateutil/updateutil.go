@@ -535,24 +535,41 @@ func ScheduleRestart() error {
 	if err := beginUpdate(); err != nil {
 		return err
 	}
-	go ExitForRestart()
+	ExitForRestartInBackground()
 	return nil
+}
+
+// ExitForRestartInBackground runs ExitForRestart in a goroutine, with the exit
+// and the pause read before it returns. A goroutine that read them later could
+// find a test's seam already restored to os.Exit and end the test binary
+// (#4652). Call it after the HTTP handler has claimed the update guard, then
+// return the response.
+func ExitForRestartInBackground() {
+	exit, delay := restartExit()
+	go exitAfter(exit, delay)
 }
 
 // ExitForRestart exits the process after a short pause, so the process manager
 // (systemd's Restart=always, Docker's unless-stopped, or launchd) starts Quark
 // again. The pause lets the HTTP response that asked for the restart reach the
-// client first, so call it in a goroutine and return the response.
+// client first; a handler uses ExitForRestartInBackground and returns the
+// response.
 //
 // The version update handler marks the update in progress before this runs. A
 // second update during the pause is rejected: this process is still serving,
 // and accepting the request would download the release again (#3218).
 func ExitForRestart() {
-	fmt.Println("Exiting to allow process manager (launchctl/systemd) to restart...")
+	exitAfter(restartExit())
+}
+
+func restartExit() (exit func(int), delay time.Duration) {
 	restartMu.Lock()
-	delay := restartDelay
-	exit := processExit
-	restartMu.Unlock()
+	defer restartMu.Unlock()
+	return processExit, restartDelay
+}
+
+func exitAfter(exit func(int), delay time.Duration) {
+	fmt.Println("Exiting to allow process manager (launchctl/systemd) to restart...")
 	time.Sleep(delay)
 	exit(0)
 }

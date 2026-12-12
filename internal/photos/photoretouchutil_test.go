@@ -840,6 +840,19 @@ func TestSaveAbortsOnCanceledContext(t *testing.T) {
 	}
 }
 
+// cloneStrokesBudget bounds each render in
+// TestCloneManyOverlappingStrokesStayLinearAndBounded at ten seconds, which a
+// render that rereads its sources once per stroke overshoots by far. Under
+// -race the budget is dropped, since the detector alone brings a loaded runner
+// near it (#4652); the op count and buffer caps are still checked there, and
+// the budget itself runs without -race.
+func cloneStrokesBudget() (context.Context, context.CancelFunc) {
+	if raceEnabled {
+		return context.WithCancel(context.Background())
+	}
+	return context.WithTimeout(context.Background(), 10*time.Second)
+}
+
 func TestCloneManyOverlappingStrokesStayLinearAndBounded(t *testing.T) {
 	const w, h = 160, 220
 	src := pattern(w, h)
@@ -863,7 +876,7 @@ func TestCloneManyOverlappingStrokesStayLinearAndBounded(t *testing.T) {
 		maxSourcePixels = 0
 		t.Cleanup(func() { maxSourcePixels = origSource })
 
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := cloneStrokesBudget()
 		defer cancel()
 
 		whole := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -913,7 +926,7 @@ func TestCloneManyOverlappingStrokesStayLinearAndBounded(t *testing.T) {
 			maxSourcePixels = origSource
 		})
 
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := cloneStrokesBudget()
 		defer cancel()
 
 		out := prepare(ctx, photo, r)
