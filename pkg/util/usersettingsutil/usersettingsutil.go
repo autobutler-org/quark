@@ -36,11 +36,14 @@ const (
 	// NotificationTypeBackupStale means the newest complete snapshot run on any
 	// backup drive is at least BackupStaleAfter old.
 	NotificationTypeBackupStale NotificationType = "backup_stale"
+	// NotificationTypeCameraCard means a camera card with photos not yet
+	// imported is plugged into the Quark (#4186).
+	NotificationTypeCameraCard NotificationType = "camera_card"
 )
 
 // NotificationTypes returns every notification type.
 func NotificationTypes() []NotificationType {
-	return []NotificationType{NotificationTypeBackupDue, NotificationTypeBackupStale}
+	return []NotificationType{NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard}
 }
 
 // Valid reports whether t is a type this Quark knows.

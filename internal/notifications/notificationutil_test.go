@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/notifications"
@@ -197,5 +198,38 @@ func TestType_Valid(t *testing.T) {
 		if typ.Valid() {
 			t.Errorf("%q is Valid, want not", typ)
 		}
+	}
+}
+
+// A camera card plugged in is one notification per card for an admin, with
+// what it holds, and none once the type is turned off or for anyone else.
+func TestList_CameraCards(t *testing.T) {
+	queries := dbtest.NewDB(t).Queries
+	now := time.Now()
+	backedUp(t, queries, "BK", now)
+	cards := []camera.Offer{{DeviceSerial: "CARD", Photos: 214, Videos: 6}}
+	listWith := func(params notifications.ListParams) []notifications.Notification {
+		t.Helper()
+		params.Queries, params.Now, params.CameraCards = queries, now, cards
+		result, err := notifications.List(context.Background(), params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Notifications
+	}
+
+	got := listWith(notifications.ListParams{IsAdmin: true})
+	want := notifications.Notification{
+		Type: notifications.TypeCameraCard, Link: notifications.BackupLink, DeviceSerial: "CARD", Photos: 214, Videos: 6,
+	}
+	if len(got) != 1 || got[0].Type != want.Type || got[0].DeviceSerial != "CARD" || got[0].Photos != 214 ||
+		got[0].Videos != 6 || got[0].Link != want.Link {
+		t.Errorf("notifications = %+v, want %+v", got, want)
+	}
+	if got := listWith(notifications.ListParams{IsAdmin: true, Disabled: []notifications.Type{notifications.TypeCameraCard}}); len(got) != 0 {
+		t.Errorf("with camera_card off = %+v, want none", got)
+	}
+	if got := listWith(notifications.ListParams{}); len(got) != 0 {
+		t.Errorf("a member got %+v, want none", got)
 	}
 }

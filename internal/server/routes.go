@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/internal/auth"
 	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/calendar"
+	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/favorites"
 	"github.com/autobutler-org/quark/internal/feeds"
@@ -139,7 +140,9 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:  deps.StorageService,
 		}),
 		notifications.NewRouter(notifications.Deps{
-			Database: deps.Database,
+			Database:    deps.Database,
+			JobQueue:    deps.JobQueue,
+			VFSRegistry: deps.VFSRegistry,
 		}),
 		albums.NewRouter(albums.Deps{
 			Database:     deps.Database,
@@ -261,6 +264,12 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			SSHSystem: deps.SSHSystem,
 		}),
 		storage.NewAdminRouter(storageDeps),
+		camera.NewAdminRouter(camera.Deps{
+			Database:    deps.Database,
+			JobQueue:    deps.JobQueue,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
+		}),
 		system.NewVersionAdminRouter(),
 	}
 	for _, r := range adminRouters {

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/albums"
+	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/trash"
 	"github.com/autobutler-org/quark/internal/versions"
@@ -34,6 +35,7 @@ import (
 	"github.com/autobutler-org/quark/internal/settings"
 	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 
@@ -186,6 +188,16 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			IOSemaphore: deps.IOSemaphore.For(iosemutil.Decode),
 		}),
 	})
+	jobs.Register(jobutil.RegisterParams{
+		Kind: camera.Kind,
+		Handler: camera.NewHandler(camera.NewHandlerParams{
+			Database:    deps.Database,
+			Storage:     deps.StorageService,
+			Registry:    deps.VFSRegistry,
+			EventBus:    deps.EventBus,
+			IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
+		}),
+	})
 	jobs.Register(jobutil.RegisterParams{Kind: musicRescanKind, Handler: ingestion.music.rescanHandler()})
 
 	syncWorker := backup.NewSyncWorker(backup.SyncWorkerParams{
@@ -321,6 +333,11 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		}
 	}
 	if svc := deps.StorageService; svc != nil {
+		// Tell admins' apps the drives changed, so a camera card plugged in
+		// is offered without waiting for the next refresh (#4186).
+		svc.OnDevicesChanged(func() {
+			deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventDevicesChanged})
+		})
 		backupDue := make(chan struct{}, 1)
 		svc.OnDevicesChanged(func() {
 			select {

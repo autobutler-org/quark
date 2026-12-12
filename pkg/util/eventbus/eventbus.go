@@ -36,6 +36,11 @@ const (
 	// schedule (#3984). Data is a BackupScheduleChanged; Path is empty. Like
 	// the other backup events it reaches admins only.
 	EventBackupScheduleChanged EventKind = "backup_schedule_changed"
+	// EventDevicesChanged fires when a drive is plugged in, mounted, ejected
+	// or removed, so an admin's app can offer a camera card's photos at once
+	// (#4186). Path and Data are empty. Like the backup events it reaches
+	// admins only.
+	EventDevicesChanged EventKind = "devices_changed"
 
 	// Background job lifecycle (jobutil). Data is the jobutil.Job as it stands
 	// after the change; Path is empty. A job that changes the file tree also
