@@ -64,7 +64,11 @@ type Job struct {
 	Name string `json:"name"`
 	// Params is the kind-specific JSON object the job was enqueued with, so a
 	// client can build its own label from Kind and Params.
-	Params   json.RawMessage `json:"params"`
+	Params json.RawMessage `json:"params"`
+	// Detail is the kind-specific JSON object the handler last saved with
+	// UpdateJobDetail, "{}" before it saves one: a backup's file counts while
+	// it runs, or a trim's clip once it lands.
+	Detail   json.RawMessage `json:"detail"`
 	Status   Status          `json:"status" enum:"pending,running,completed,failed,canceled"`
 	Progress float64         `json:"progress"`
 	// Attempts is how many times the job has started running: 0 before its

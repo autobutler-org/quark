@@ -257,6 +257,9 @@ type TrimParams struct {
 	// atomic write, which TrimFile uses.
 	Output     io.Writer
 	Start, End time.Duration
+	// OnProgress, when non-nil, is called with the fraction of the source
+	// written so far, in [0, 1], from the goroutine running Trim.
+	OnProgress func(fraction float64)
 }
 
 // TrimResult is what a Trim produced.
@@ -276,7 +279,7 @@ type TrimResult struct {
 // ErrCannotTrim, and a fragmented one ErrFragmented as well.
 func Trim(ctx context.Context, params TrimParams) (TrimResult, error) {
 	src := params.Source
-	w := &progressWriter{ctx: ctx, w: params.Output, total: src.Size}
+	w := &progressWriter{ctx: ctx, w: params.Output, total: src.Size, onProgress: params.OnProgress}
 	start, err := sprocket.Trim(src.File, src.Size, w, sprocket.Container(TrimFormat(src.Name)), params.Start, params.End)
 	if errors.Is(err, sprocket.ErrUnsupportedContainer) && isFragmented(src) {
 		return TrimResult{}, fmt.Errorf("%w: %w: %w", ErrCannotTrim, ErrFragmented, err)
@@ -299,6 +302,10 @@ type TrimFileParams struct {
 	// Start must fall before the end of the video. An End at or past it keeps
 	// the rest of the video.
 	Start, End time.Duration
+	// OnProgress, when non-nil, is called with how far through the clip the
+	// write has got, in [0, 1], from the goroutine running the trim. It
+	// estimates the clip's size as its share of the video's duration.
+	OnProgress func(fraction float64)
 }
 
 // TrimFileResult is the clip a TrimFile wrote.
@@ -332,13 +339,20 @@ func TrimFile(ctx context.Context, params TrimFileParams) (TrimFileResult, error
 			ErrStartPastEnd, params.Start.Milliseconds(), info.Duration.Milliseconds())
 	}
 	end := min(params.End, info.Duration)
+	onProgress := params.OnProgress
+	if onProgress != nil {
+		// The trim reports bytes written against the whole source, and the
+		// clip is about its share of it.
+		share := float64(end-params.Start) / float64(info.Duration)
+		onProgress = func(f float64) { params.OnProgress(min(f/share, 1)) }
+	}
 
 	var result TrimResult
 	out, err := PlaceUnderFreeName(PlaceUnderFreeNameParams{
 		Dir:  path.Dir(cleanPath(params.Path)),
 		Name: trimmedName(src.Name),
 		Place: func(p string) error {
-			result, err = writeTrim(ctx, params.FS, p, TrimParams{Source: src, Start: params.Start, End: end})
+			result, err = writeTrim(ctx, params.FS, p, TrimParams{Source: src, Start: params.Start, End: end, OnProgress: onProgress})
 			return err
 		},
 	})

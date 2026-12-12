@@ -205,9 +205,12 @@ func TestListGetAndCancelJobs(t *testing.T) {
 	if w.Code != http.StatusOK || len(jobs) != 2 || jobs[0]["name"] != "second" {
 		t.Fatalf("GET /jobs = %d %s, want two jobs newest first", w.Code, w.Body.String())
 	}
-	wantKeys := []string{"id", "kind", "lane", "name", "params", "status", "progress", "attempts", "createdAt", "startedAt", "finishedAt", "error"}
+	wantKeys := []string{"id", "kind", "lane", "name", "params", "status", "progress", "attempts", "createdAt", "startedAt", "finishedAt", "error", "detail"}
 	if params, ok := jobs[0]["params"].(map[string]any); !ok || len(params) != 0 {
 		t.Errorf("params for a job enqueued without any = %v, want {}", jobs[0]["params"])
+	}
+	if detail, ok := jobs[0]["detail"].(map[string]any); !ok || len(detail) != 0 {
+		t.Errorf("detail for a job that saved none = %v, want {}", jobs[0]["detail"])
 	}
 	if len(jobs[0]) != len(wantKeys) {
 		t.Errorf("job JSON has %d fields, want %d: %v", len(jobs[0]), len(wantKeys), jobs[0])

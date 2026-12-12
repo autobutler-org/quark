@@ -1,7 +1,6 @@
 package videos
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -20,7 +19,6 @@ import (
 	"math"
 	"net/http"
 	"path"
-	"time"
 )
 
 // Deps holds the dependencies for the /api/v0/videos router.
@@ -76,12 +74,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:   []int{400, 404, 422, 500},
 	},
 	"POST /videos/trim": {
-		Summary:         "Trim a video clip",
-		Description:     "Copies the sub-clip [startMs, endMs] of the source video into a new file beside it without re-encoding (fast, lossless). The clip is shown from startMs: the frames back to the keyframe before it are kept but hidden, so they still decode. actualStartMs reports where the clip is shown from, which is startMs except where there is nothing to hide the lead-in behind or nothing to hide: a start before the video's first keyframe or past its last frame, or a TS output, begins at that keyframe instead. An endMs at or past the end of the video keeps the rest of it; a startMs at or past the end is a 400. The clip keeps the source's format where the device writes it and is an MP4 otherwise. The original file is not modified. An MPEG-TS or fragmented MP4 source cannot be trimmed and is a 422, and so is a file that can't be read as a video; a 422's reason names which. Needs read access on the video and write access on its folder; the caller owns the new clip.",
+		Summary:         "Queue a video trim",
+		Description:     "Queues a background job (#3426) that copies the sub-clip [startMs, endMs] of the source video into a new file beside it without re-encoding (fast, lossless). Follow the job with GET /jobs/{id} or the job_* events, which carry its progress, and cancel it with DELETE /jobs/{id}: a canceled or failed trim leaves no file behind, since the clip only appears under its name once it is whole. The clip is shown from startMs: the frames back to the keyframe before it are kept but hidden, so they still decode. Once the clip lands the job's detail holds its relPath and actualStartMs, where the clip is shown from, which is startMs except where there is nothing to hide the lead-in behind or nothing to hide: a start before the video's first keyframe or past its last frame, or a TS output, begins at that keyframe instead; an upload event announces the clip. An endMs at or past the end of the video keeps the rest of it; a startMs at or past the end is a 400. The clip keeps the source's format where the device writes it and is an MP4 otherwise. The original file is not modified. An MPEG-TS or fragmented MP4 source cannot be trimmed and is a 422, and so is a file that can't be read as a video; a 422's reason names which. Needs read access on the video and write access on its folder; the job runs as, and the clip is owned by, the caller.",
 		Tags:            []string{"videos"},
 		Request:         trimVideoRequest{},
 		RequestRequired: true,
 		RequestDesc:     "Trim request",
+		ResponseStatus:  202,
 		Response:        trimVideoResponse{},
 		Errors:          []int{400, 403, 404, 422, 500},
 	},
@@ -137,13 +136,9 @@ type trimVideoRequest struct {
 	EndMs   int64  `json:"endMs"`
 }
 
-// trimVideoResponse is returned on success.
+// trimVideoResponse is returned when a trim is queued.
 type trimVideoResponse struct {
-	RelPath string `json:"relPath"`
-	// ActualStartMs is where the clip is shown from in the source: startMs,
-	// except in the few cases videoutil.TrimResult.Start names where it is a
-	// keyframe instead.
-	ActualStartMs int64 `json:"actualStartMs"`
+	JobID int64 `json:"jobId"`
 }
 
 type albumRefJSON struct {
@@ -413,12 +408,6 @@ func (r *router) trimVideo(c *gin.Context) *serverutil.Response {
 	if req.RelPath == "" {
 		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
 	}
-	if req.StartMs < 0 {
-		return serverutil.BadRequest(fmt.Errorf("startMs must be >= 0"))
-	}
-	if req.EndMs <= req.StartMs {
-		return serverutil.BadRequest(fmt.Errorf("endMs must be greater than startMs"))
-	}
 
 	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
 	if resp != nil {
@@ -428,40 +417,23 @@ func (r *router) trimVideo(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 
-	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, req.Serial)
-	if err != nil {
-		return serverutil.NotFound(fmt.Errorf("video not found: %s", req.RelPath))
-	}
-	if isRoot(req.RelPath) {
-		return serverutil.BadRequest(errInvalidPath)
-	}
-
-	// Stream copy is fast (header rewrite only); 5 minutes is generous headroom.
-	trimCtx, trimCancel := context.WithTimeout(c.Request.Context(), 5*time.Minute)
-	defer trimCancel()
-
-	result, err := TrimFile(trimCtx, TrimFileParams{
-		FS:    fsys,
-		Path:  req.RelPath,
-		Start: time.Duration(req.StartMs) * time.Millisecond,
-		End:   time.Duration(req.EndMs) * time.Millisecond,
+	job, err := EnqueueTrim(c.Request.Context(), EnqueueTrimParams{
+		Queue:    r.deps.JobQueue,
+		Registry: r.deps.VFSRegistry,
+		Params:   TrimJobParams(req),
+		UserID:   access.Principal().UserID,
 	})
 	switch {
+	case errors.Is(err, ErrInvalidTrimWindow), errors.Is(err, ErrInvalidPath):
+		return serverutil.BadRequest(err)
 	case errors.Is(err, ErrStartPastEnd):
 		return serverutil.BadRequest(fmt.Errorf("startMs (%d) is at or past the end of the video: %w", req.StartMs, err))
+	case errors.Is(err, ErrSourceNotFound):
+		return serverutil.NotFound(fmt.Errorf("video not found: %s", req.RelPath))
 	case errors.Is(err, ErrCannotTrim):
 		return refuseVideo(err)
 	case err != nil:
 		return openError(err, req.RelPath)
 	}
-	// TrimFile wrote the clip under a name nothing had, so it is always a new
-	// file and never takes ownership of one that was already there.
-	accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, req.Serial, result.Path)
-	// The event a conversion publishes for its output, so open file browsers
-	// list the clip now rather than at their next refresh.
-	if r.deps.EventBus != nil {
-		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: result.Path, DeviceSerial: req.Serial})
-	}
-
-	return serverutil.Ok().WithData(trimVideoResponse{RelPath: result.Path, ActualStartMs: result.Start.Milliseconds()})
+	return serverutil.Accepted().WithData(trimVideoResponse{JobID: job.ID})
 }

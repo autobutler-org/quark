@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
@@ -37,6 +38,7 @@ type videoHarness struct {
 	engine    *gin.Engine
 	filesDir  string
 	database  *db.DatabaseSqlc
+	queue     *jobutil.Queue
 	userID    int64
 	principal *accessutil.Principal
 }
@@ -65,6 +67,10 @@ func newVideoHarness(t *testing.T) videoHarness {
 		Kind:    videos.Kind,
 		Handler: videos.NewHandler(videos.NewHandlerParams{Storage: storage, Registry: registry, Database: database}),
 	})
+	queue.Register(jobutil.RegisterParams{
+		Kind:    videos.TrimKind,
+		Handler: videos.NewTrimHandler(videos.NewTrimHandlerParams{Storage: storage, Registry: registry, Database: database}),
+	})
 	system := accessutil.System
 	principal := &system
 
@@ -78,7 +84,7 @@ func newVideoHarness(t *testing.T) videoHarness {
 		})),
 	)
 
-	h := videoHarness{engine: engine, filesDir: filesDir, database: database, userID: user.ID, principal: principal}
+	h := videoHarness{engine: engine, filesDir: filesDir, database: database, queue: queue, userID: user.ID, principal: principal}
 	h.writeVideo(t, "shared/clip.mp4")
 	h.writeVideo(t, "private/clip.mp4")
 	return h
@@ -142,9 +148,58 @@ func (h videoHarness) level(t *testing.T, rel string) string {
 	return level
 }
 
+// runJobs runs the queue until the test ends, so a queued trim lands.
+func (h videoHarness) runJobs(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.queue.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+}
+
+// trimmed queues a trim of rel, waits for it to complete, and returns the
+// clip its detail names.
+func (h videoHarness) trimmed(t *testing.T, rel string) string {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v0/videos/trim", strings.NewReader(`{"relPath":"`+rel+`","startMs":0,"endMs":500}`)))
+	var queued struct {
+		JobID int64 `json:"jobId"`
+	}
+	if w.Code != http.StatusAccepted || json.Unmarshal(w.Body.Bytes(), &queued) != nil {
+		t.Fatalf("trim %s = %d %s, want 202 naming a job", rel, w.Code, w.Body.String())
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		res, err := h.queue.Get(context.Background(), jobutil.GetParams{ID: queued.JobID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Job.Status == jobutil.StatusCompleted {
+			var detail videos.TrimJobDetail
+			if err := json.Unmarshal(res.Job.Detail, &detail); err != nil {
+				t.Fatal(err)
+			}
+			return detail.RelPath
+		}
+		if res.Job.Status != jobutil.StatusPending && res.Job.Status != jobutil.StatusRunning || time.Now().After(deadline) {
+			t.Fatalf("trim job = %+v, want completed", res.Job)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestVideoAccess_AdminWritesNoRows(t *testing.T) {
 	h := newVideoHarness(t)
-	h.expect(t, "private/clip.mp4", http.StatusOK, http.StatusOK)
+	h.runJobs(t)
+	h.expect(t, "private/clip.mp4", http.StatusOK, http.StatusAccepted)
+	h.trimmed(t, "private/clip.mp4")
 	var rows int
 	if err := h.database.Db.QueryRow(`SELECT COUNT(*) FROM path_access`).Scan(&rows); err != nil {
 		t.Fatal(err)
@@ -165,9 +220,9 @@ func TestVideoAccess_NonAdmin(t *testing.T) {
 	h.expect(t, "private/clip.mp4", http.StatusNotFound, http.StatusNotFound)
 
 	h.grant(t, "shared", accessutil.Write)
-	code, clip := h.do(t, http.MethodPost, "/api/v0/videos/trim", `{"relPath":"shared/clip.mp4","startMs":0,"endMs":500}`)
-	if code != http.StatusOK || h.level(t, clip) != "owner" {
-		t.Errorf("trim = %d, owner row on %q = %q, want 200 and owner", code, clip, h.level(t, clip))
+	h.runJobs(t)
+	if clip := h.trimmed(t, "shared/clip.mp4"); h.level(t, clip) != "owner" {
+		t.Errorf("owner row on trimmed %q = %q, want owner", clip, h.level(t, clip))
 	}
 	if got := h.level(t, "shared/clip.mp4"); got != "" {
 		t.Errorf("source video gained a %q row, want none", got)

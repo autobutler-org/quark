@@ -88,6 +88,12 @@ func newHarnessWithRemux(t *testing.T, remux videos.RemuxFunc) harness {
 			Storage: storage, Registry: registry, Database: database, EventBus: bus, Remux: remux,
 		}),
 	})
+	queue.Register(jobutil.RegisterParams{
+		Kind: videos.TrimKind,
+		Handler: videos.NewTrimHandler(videos.NewTrimHandlerParams{
+			Storage: storage, Registry: registry, Database: database, EventBus: bus,
+		}),
+	})
 	system := accessutil.System
 	principal := &system
 
@@ -326,6 +332,8 @@ func (h harness) trim(body string) *httptest.ResponseRecorder {
 
 func TestTrimVideo(t *testing.T) {
 	h := newHarness(t)
+	events := h.record(t)
+	h.runWorker(t)
 	h.writeClip(t, "clip.mp4")
 	h.writeClip(t, "phone.MOV")
 	copyFixture(t, tsFixture, filepath.Join(h.filesDir, "clip.ts"))
@@ -341,32 +349,18 @@ func TestTrimVideo(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			w := h.trim(fmt.Sprintf(`{"relPath":%q,"serial":%q,"startMs":1200,"endMs":2200}`, c.source, testSerial))
-			if w.Code != http.StatusOK {
-				t.Fatalf("trim returned %d, want 200: %s", w.Code, w.Body.String())
+			got := h.trimOK(t, c.source, 1200, 2200)
+			if got.RelPath != c.wantPath || got.ActualStartMs != c.wantStart {
+				t.Fatalf("trim = %+v, want %s starting at %dms", got, c.wantPath, c.wantStart)
 			}
-			var body struct {
-				RelPath       string `json:"relPath"`
-				ActualStartMs int64  `json:"actualStartMs"`
-			}
-			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-				t.Fatal(err)
-			}
-			if body.RelPath != c.wantPath || body.ActualStartMs != c.wantStart {
-				t.Fatalf("trim = %+v, want %s starting at %dms", body, c.wantPath, c.wantStart)
-			}
-			if _, err := videos.Probe(context.Background(), filepath.Join(h.filesDir, body.RelPath)); err != nil {
+			if _, err := videos.Probe(context.Background(), filepath.Join(h.filesDir, got.RelPath)); err != nil {
 				t.Errorf("the clip is not a readable video: %v", err)
 			}
 			// Open file browsers refresh on this, so the clip is listed
-			// without waiting for the next refresh interval.
-			select {
-			case e := <-h.events:
-				if e.Kind != eventbus.EventUpload || e.Path != c.wantPath || e.DeviceSerial != testSerial {
-					t.Errorf("event = %+v, want an upload of %s on %s", e, c.wantPath, testSerial)
-				}
-			default:
-				t.Error("the trim published no event")
+			// without waiting for the next refresh interval. It is published
+			// before the job completes.
+			if !slices.Contains(events.uploads(), c.wantPath) {
+				t.Errorf("uploads = %v, want one of %s", events.uploads(), c.wantPath)
 			}
 		})
 	}
@@ -374,23 +368,28 @@ func TestTrimVideo(t *testing.T) {
 	// The client picks endMs from its player's duration, which can land a
 	// millisecond past the server's probe of the same file (#2385): an end at
 	// or past the end of the video means "to the end". The fixture is 3s long.
-	for _, endMs := range []int{3000, 3001, 60000} {
+	for _, endMs := range []int64{3000, 3001, 60000} {
 		t.Run(fmt.Sprintf("an end of %dms runs to the end", endMs), func(t *testing.T) {
-			w := h.trim(fmt.Sprintf(`{"relPath":"clip.mp4","serial":%q,"startMs":1200,"endMs":%d}`, testSerial, endMs))
-			if w.Code != http.StatusOK {
-				t.Fatalf("trim returned %d, want 200: %s", w.Code, w.Body.String())
+			h.trimOK(t, "clip.mp4", 1200, endMs)
+		})
+	}
+
+	for _, c := range []struct {
+		name, body string
+	}{
+		{"a start at the end of the video is a 400", `{"relPath":"clip.mp4","serial":%q,"startMs":3000,"endMs":3500}`},
+		{"a negative start is a 400", `{"relPath":"clip.mp4","serial":%q,"startMs":-1,"endMs":3500}`},
+		{"an end before the start is a 400", `{"relPath":"clip.mp4","serial":%q,"startMs":2000,"endMs":1000}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := h.trim(fmt.Sprintf(c.body, testSerial))
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("trim returned %d, want 400: %s", w.Code, w.Body.String())
 			}
 		})
 	}
 
-	t.Run("a start at the end of the video is a 400", func(t *testing.T) {
-		w := h.trim(fmt.Sprintf(`{"relPath":"clip.mp4","serial":%q,"startMs":3000,"endMs":3500}`, testSerial))
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("trim returned %d, want 400: %s", w.Code, w.Body.String())
-		}
-	})
-
-	t.Run("a transport stream is a 422 and leaves nothing behind", func(t *testing.T) {
+	t.Run("a transport stream is a 422 and queues nothing", func(t *testing.T) {
 		w := h.trim(fmt.Sprintf(`{"relPath":"clip.ts","serial":%q,"startMs":0,"endMs":1000}`, testSerial))
 		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "MPEG-TS") {
 			t.Fatalf("trim returned %d %s, want a 422 naming MPEG-TS", w.Code, w.Body.String())
@@ -464,9 +463,9 @@ func TestTrimNeverReplacesAFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w := h.trim(fmt.Sprintf(`{"relPath":"clip.mp4","serial":%q,"startMs":0,"endMs":1000}`, testSerial))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"clip_trimmed_(2).mp4"`) {
-		t.Fatalf("trim returned %d %s, want 200 with clip_trimmed_(2).mp4", w.Code, w.Body.String())
+	h.runWorker(t)
+	if got := h.trimOK(t, "clip.mp4", 0, 1000); got.RelPath != "clip_trimmed_(2).mp4" {
+		t.Fatalf("trim landed at %q, want clip_trimmed_(2).mp4", got.RelPath)
 	}
 	for _, name := range []string{"clip_trimmed.mp4", "clip_trimmed_(1).mp4"} {
 		if got, _ := os.ReadFile(filepath.Join(h.filesDir, name)); string(got) != "mine" {
