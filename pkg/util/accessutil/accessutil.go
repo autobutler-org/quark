@@ -552,6 +552,9 @@ type FilterEventResult struct {
 //     members who can fill a grant or just got one: an admin who isn't in
 //     the channel holds no key to act on. chat_channel_changed for a direct
 //     message (#2423) passes only to its members too, admins included.
+//   - chat_presence_changed passes only to its audience, the accounts that
+//     share a channel or direct message with the account that came or went.
+//     An admin outside it gets nothing.
 //   - chat_read_marker_changed passes only to the account whose marker moved,
 //     so its other sessions clear their unread count. Admins get no pass here
 //     either.
@@ -611,6 +614,10 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	}
 	if evt.Kind == eventbus.EventChatTyping {
 		changed, ok := evt.Data.(eventbus.ChatTyping)
+		return FilterEventResult{Event: evt, Deliver: ok && slices.Contains(changed.Audience, access.principal.UserID)}
+	}
+	if evt.Kind == eventbus.EventChatPresenceChanged {
+		changed, ok := evt.Data.(eventbus.ChatPresenceChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && slices.Contains(changed.Audience, access.principal.UserID)}
 	}
 	if changed, ok := evt.Data.(eventbus.ChatChannelChanged); ok &&

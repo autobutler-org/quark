@@ -138,6 +138,11 @@ const (
 	// EventChatTyping fires when a member says they are typing in a channel
 	// (#2426). Data is a ChatTyping. Nothing about it is stored or logged.
 	EventChatTyping EventKind = "chat_typing"
+	// EventChatPresenceChanged fires when an account comes online, its first
+	// live events socket, or goes offline, a grace period after its last
+	// (#4636). Data is a ChatPresenceChanged. Nothing about it is stored or
+	// logged.
+	EventChatPresenceChanged EventKind = "chat_presence_changed"
 
 	// EventResync tells a subscriber it missed events and should refetch or
 	// reconcile everything it holds (#2753). Data is a Resync; Path is empty.
@@ -291,6 +296,16 @@ type ChatTyping struct {
 	ChannelID int64 `json:"channelId"`
 	UserID    int64 `json:"userId"`
 	// Audience is the channel's readers but the typist. It is never sent.
+	Audience []int64 `json:"-"`
+}
+
+// ChatPresenceChanged is the data of a chat_presence_changed event: whether
+// an account is online now. It reaches only the accounts that share a
+// channel or direct message with it, outside anonymous channels.
+type ChatPresenceChanged struct {
+	UserID int64 `json:"userId"`
+	Online bool  `json:"online"`
+	// Audience is the account's presence peers. It is never sent.
 	Audience []int64 `json:"-"`
 }
 

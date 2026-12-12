@@ -211,6 +211,29 @@ func TestFilterEventChatTyping(t *testing.T) {
 	}
 }
 
+// TestFilterEventChatPresence delivers chat_presence_changed to its audience
+// alone, an admin who isn't in it included, and sends who and whether,
+// nothing else (#4636).
+func TestFilterEventChatPresence(t *testing.T) {
+	f := newFixture(t)
+	admin := f.load(t, accessutil.Principal{UserID: createUser(t, f.database, "root"), IsAdmin: true})
+	member := f.load(t, accessutil.Principal{UserID: f.userID})
+	evt := eventbus.Event{Kind: eventbus.EventChatPresenceChanged, Data: eventbus.ChatPresenceChanged{UserID: 9, Online: true, Audience: []int64{f.userID}}}
+	if !accessutil.FilterEvent(accessutil.FilterEventParams{Access: member, Event: evt}).Deliver {
+		t.Error("a peer in the audience did not hear it")
+	}
+	if accessutil.FilterEvent(accessutil.FilterEventParams{Access: admin, Event: evt}).Deliver {
+		t.Error("an admin outside the audience heard it")
+	}
+	body, err := json.Marshal(evt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"kind":"chat_presence_changed","data":{"userId":9,"online":true}}`; string(body) != want {
+		t.Errorf("event JSON = %s, want %s", body, want)
+	}
+}
+
 // TestFilterEventChatReactions passes chat_reaction_changed only to the
 // channel's readers, never to an admin who isn't one (#2426).
 func TestFilterEventChatReactions(t *testing.T) {

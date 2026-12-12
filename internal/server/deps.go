@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/admin"
+	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/server/middleware"
@@ -36,6 +38,11 @@ const (
 	ChatWriteBurst = 100
 )
 
+// ChatPresenceGrace is how long an account stays online in chat after its
+// last events socket closes (#4636), so a phone changing networks does not
+// flicker offline and back.
+const ChatPresenceGrace = 30 * time.Second
+
 // Deps is the concrete bundle of services wired into the HTTP server and its
 // narrow per-router constructors.
 type Deps struct {
@@ -43,6 +50,7 @@ type Deps struct {
 	AuthRateLimiter       *ratelimitutil.Limiter
 	Background            sync.WaitGroup
 	ChatRateLimiter       *ratelimitutil.Limiter
+	ChatPresence          *chat.PresenceTracker
 	Database              *db.DatabaseSqlc
 	DownloadTokens        *downloadutil.TokenStore
 	EventBus              *eventbus.Bus
@@ -131,7 +139,19 @@ func DefaultDeps() (*Deps, error) {
 		EventBus: deps.EventBus,
 	})
 	deps.IOSemaphore = iosemutil.New()
-	return deps, nil
+	return deps.WithChatPresence(ChatPresenceGrace), nil
+}
+
+// WithChatPresence gives d a chat presence tracker (#4636) over its database
+// and event bus, which have to be set first, keeping an account online for
+// grace after its last events socket closes. It returns d.
+func (d *Deps) WithChatPresence(grace time.Duration) *Deps {
+	d.ChatPresence = chat.NewPresenceTracker(chat.NewPresenceTrackerParams{
+		Database: d.Database,
+		EventBus: d.EventBus,
+		Grace:    grace,
+	})
+	return d
 }
 
 // MiddlewareConfig builds the narrow middleware.Config from deps and policies.

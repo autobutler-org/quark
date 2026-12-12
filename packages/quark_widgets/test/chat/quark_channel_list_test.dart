@@ -245,6 +245,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testBothViewports('marks a direct message with someone online', (
+    tester,
+    size,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await pumpAt(
+      tester,
+      const QuarkChannelList(
+        serverName: 'Home',
+        // A channel that is not a direct message shows no presence.
+        channels: [
+          ChatChannelItem(id: 'general', name: 'general', isOnline: true),
+        ],
+        directMessages: [
+          ChatChannelItem(
+            id: '7',
+            name: 'grace',
+            isDirect: true,
+            isOnline: true,
+          ),
+          ChatChannelItem(id: '8', name: 'hal', isDirect: true),
+        ],
+      ),
+      size: size,
+    );
+
+    expect(find.byKey(const ValueKey('channel_online_7')), findsOneWidget);
+    expect(find.byKey(const ValueKey('channel_online_8')), findsNothing);
+    expect(find.byKey(const ValueKey('channel_online_general')), findsNothing);
+    expect(_tooltip('Online'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Online')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
+
   testWidgets('shows no other heading without other channels', (tester) async {
     await pumpAt(
       tester,

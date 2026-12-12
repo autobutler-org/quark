@@ -95,6 +95,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			ChatRateLimiter: deps.ChatRateLimiter,
 			Database:        deps.Database,
 			EventBus:        deps.EventBus,
+			Presence:        deps.ChatPresence,
 		}),
 		files.NewRouter(files.Deps{
 			Database:       deps.Database,
@@ -122,6 +123,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			AccessCache: deps.AccessCache,
 			Database:    deps.Database,
 			EventBus:    deps.EventBus,
+			Presence:    deps.ChatPresence,
 			Storage:     deps.StorageService,
 		}),
 		system.NewHealthRouter(system.HealthDeps{
