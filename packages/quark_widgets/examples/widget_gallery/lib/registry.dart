@@ -3615,6 +3615,31 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'LookBackStrip',
+    group: 'Photos',
+    build: (context, log) => LookBackStrip(
+      years: const [
+        LookBackYear(
+          yearsAgo: 1,
+          photos: [
+            PhotoItem(id: 'beach', name: 'beach.jpg'),
+            PhotoItem(id: 'cake', name: 'cake.jpg'),
+          ],
+        ),
+        LookBackYear(
+          yearsAgo: 3,
+          photos: [PhotoItem(id: 'garden', name: 'garden.jpg')],
+        ),
+      ],
+      thumbnailBuilder: (context, photo) => ColoredBox(
+        color: QuarkTokens.of(context).border,
+        child: Center(child: Text(photo.name)),
+      ),
+      onOpen: (photo) => log('LookBackStrip.onOpen(${photo.id})'),
+      onDismiss: (photo) => log('LookBackStrip.onDismiss(${photo.id})'),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoCollectionNotice',
     group: 'Photos',
     build: (context, log) => const Column(
@@ -4769,6 +4794,14 @@ final List<GalleryEntry> registry = [
           log('DownloadPrivacySetting.onRemoveLocationChanged($on)'),
       onRemoveCameraChanged: (on) =>
           log('DownloadPrivacySetting.onRemoveCameraChanged($on)'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'LookBackSetting',
+    group: 'Settings',
+    build: (context, log) => LookBackSetting(
+      enabled: true,
+      onChanged: (on) => log('LookBackSetting.onChanged($on)'),
     ),
   ),
   GalleryEntry(

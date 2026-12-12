@@ -8743,6 +8743,114 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/photos/look-back',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Look back at photos from this day in earlier years',
+    description: 'The caller\'s photos taken on this calendar day, or within three days of it, in earlier years (#3497): the most recent year first, the same day first within a year, then in the order they were taken, at most 300 with total counting every match. Each carries yearsAgo, how many years back its week is, and sameDay. It is date maths on the capture dates the Quark has already recorded: a photo whose date has not been read yet, and a video, never appear, and no file is opened to read one. Only the library is searched, never the caller\'s archive or private collection, and only photos the caller can read. Photos the caller dismissed (POST /photos/look-back/dismiss) are left out, and when the caller turned the look-back off (lookBackEnabled in /settings/me) enabled is false and photos is empty. It takes the listing\'s own serial, q, tag and favorite filters; favorite=true looks back at the caller\'s favorites only. On the 29th of February a year without one looks back to the 28th.',
+    parameters: [
+      ApiParameter(
+        name: 'utcOffset',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'The caller\'s offset east of UTC in minutes, within 14 hours (default 0), which decides what today is and which day each photo was taken on',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial to filter by',
+      ),
+      ApiParameter(
+        name: 'q',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'File name substring to keep, ignoring case',
+      ),
+      ApiParameter(
+        name: 'tag',
+        location: ApiParameterLocation.query,
+        type: 'array<integer>',
+        description: 'Keep the photos carrying every one of these tags of the caller\'s; repeat it for more than one',
+      ),
+      ApiParameter(
+        name: 'favorite',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Keep only the caller\'s favorites (default false)',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_LookBackResponse.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":"boolean"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"sameDay":{"type":"boolean"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"},"yearsAgo":{"format":"int64","type":"integer"}},"required":["yearsAgo","sameDay","relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["enabled","photos","total"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.getLookBack'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/look-back/dismiss',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Dismiss a photo from the look-back',
+    description: 'Keeps one photo out of the caller\'s look-back (GET /photos/look-back) from now on. The dismissal is kept in the caller\'s settings as a short hash of the photo\'s drive and path, lookBackDismissed in /settings/me; past 500 the oldest makes way. A photo moved or renamed can come back. Needs read access on the photo.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The photo to dismiss',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_DismissLookBackPhotoRequest.json"],"format":"uri","readOnly":true,"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.dismissLookBackPhoto'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/photos/map-tiles/{z}/{x}/{y}',
     inSwagger: true,
     tags: ['photos'],
@@ -10126,7 +10234,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"themeColor":{"type":"string"},"themeMode":{"type":"string"}},"required":["themeColor"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"lookBackDismissed":{"items":{"type":"string"},"type":["array","null"]},"lookBackEnabled":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"themeColor":{"type":"string"},"themeMode":{"type":"string"}},"required":["themeColor"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -10157,12 +10265,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The settings',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"themeColor":{"type":"string"},"themeMode":{"type":"string"}},"required":["themeColor"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"lookBackDismissed":{"items":{"type":"string"},"type":["array","null"]},"lookBackEnabled":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"themeColor":{"type":"string"},"themeMode":{"type":"string"}},"required":["themeColor"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"themeColor":{"type":"string"},"themeMode":{"type":"string"}},"required":["themeColor"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"lookBackDismissed":{"items":{"type":"string"},"type":["array","null"]},"lookBackEnabled":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"themeColor":{"type":"string"},"themeMode":{"type":"string"}},"required":["themeColor"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
