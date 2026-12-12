@@ -1128,7 +1128,7 @@ KNOWLEDGE_GRAPH := docs/architecture/knowledge-graph.json
 
 .PHONY: generate/knowledge
 generate/knowledge: ## Build the knowledge graph the architecture explorer reads
-	$(GO) run ./cmd/knowledge -out $(KNOWLEDGE_GRAPH)
+	$(GO) run ./tools/knowledge -out $(KNOWLEDGE_GRAPH)
 
 DEPLOY_HOST ?= quark
 DEPLOY_PATH ?= ~/quark
@@ -1259,7 +1259,7 @@ KNOWLEDGE_PORT ?= 5173
 
 .PHONY: serve/knowledge
 serve/knowledge: generate/knowledge ## Serve the architecture explorer (KNOWLEDGE_PORT, default 5173)
-	$(GO) run ./cmd/knowledge -serve -out $(KNOWLEDGE_GRAPH) -port $(KNOWLEDGE_PORT)
+	$(GO) run ./tools/knowledge -serve -out $(KNOWLEDGE_GRAPH) -port $(KNOWLEDGE_PORT)
 
 PRINT_COVERAGE ?= 0
 

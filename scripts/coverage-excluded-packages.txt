@@ -1,4 +1,5 @@
 quark/cmd
+quark/tools
 quark/internal/db
 quark/internal/install
 quark/internal/server
