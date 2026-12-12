@@ -2,6 +2,7 @@
 package thumbnails
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
@@ -113,8 +114,10 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	var keyFrame photos.KeyFrame
 	if !isVideo && !isModel {
 		var found bool
+		// One indexed row: a caller that has gone away is answered by the
+		// IO semaphore below, as before, not by a 500 from this read.
 		keyFrame, found, err = photos.GetKeyFrame(photos.GetKeyFrameParams{
-			Ctx:     c.Request.Context(),
+			Ctx:     context.WithoutCancel(c.Request.Context()),
 			Queries: r.queries(),
 			UserID:  access.Principal().UserID,
 			Serial:  serial,
