@@ -23,6 +23,20 @@ void main() {
     expect(notification?.lastBackupAt, DateTime.utc(2026, 9, 1, 10));
   });
 
+  test('reads a camera_card entry with the card and what it holds', () {
+    final notification = AppNotification.tryFromJson({
+      'type': 'camera_card',
+      'link': '/system/storage',
+      'deviceSerial': 'CARD01',
+      'photos': 214,
+      'videos': 6,
+    });
+    expect(notification?.type, NotificationType.cameraCard);
+    expect(notification?.deviceSerial, 'CARD01');
+    expect(notification?.photos, 214);
+    expect(notification?.videos, 6);
+  });
+
   test('skips a type this app does not know', () {
     expect(
       AppNotification.tryFromJson({'type': 'calendar_reminder', 'link': '/x'}),

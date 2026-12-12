@@ -8,7 +8,11 @@ enum NotificationType {
   backupDue('backup_due'),
 
   /// The last completed snapshot backup is old enough to be stale.
-  backupStale('backup_stale');
+  backupStale('backup_stale'),
+
+  /// A camera card with photos not yet imported is plugged into the Quark
+  /// (#4186).
+  cameraCard('camera_card');
 
   const NotificationType(this.wire);
 
@@ -35,6 +39,9 @@ class AppNotification {
     required this.type,
     required this.link,
     this.lastBackupAt,
+    this.deviceSerial = '',
+    this.photos = 0,
+    this.videos = 0,
   });
 
   /// What kind of notification this is.
@@ -46,6 +53,16 @@ class AppNotification {
   /// When the last snapshot backup completed. Only
   /// [NotificationType.backupStale] carries it.
   final DateTime? lastBackupAt;
+
+  /// The camera card's serial. Only [NotificationType.cameraCard] carries
+  /// it, with the [photos] and [videos] the card holds.
+  final String deviceSerial;
+
+  /// How many photos the camera card holds.
+  final int photos;
+
+  /// How many videos the camera card holds.
+  final int videos;
 
   /// The notification in [json], or null when its type is one this app does
   /// not know or it has no link, so a newer Quark's entry is skipped rather
@@ -62,6 +79,9 @@ class AppNotification {
       lastBackupAt: lastBackupAt is String
           ? DateTime.tryParse(lastBackupAt)
           : null,
+      deviceSerial: json['deviceSerial'] as String? ?? '',
+      photos: (json['photos'] as num?)?.toInt() ?? 0,
+      videos: (json['videos'] as num?)?.toInt() ?? 0,
     );
   }
 }

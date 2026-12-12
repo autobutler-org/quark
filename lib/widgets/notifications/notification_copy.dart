@@ -9,12 +9,14 @@ extension NotificationTypeCopy on NotificationType {
   String get title => switch (this) {
     NotificationType.backupDue => 'Back up this Quark',
     NotificationType.backupStale => 'Your backup is out of date',
+    NotificationType.cameraCard => 'Camera card connected',
   };
 
   /// The name of the type's switch in Settings.
   String get settingTitle => switch (this) {
     NotificationType.backupDue => 'No backup yet',
     NotificationType.backupStale => 'Backup out of date',
+    NotificationType.cameraCard => 'Camera card connected',
   };
 
   /// What the type's switch in Settings turns on.
@@ -23,6 +25,8 @@ extension NotificationTypeCopy on NotificationType {
       'Remind me while this Quark has never been backed up.',
     NotificationType.backupStale =>
       'Remind me when the last backup is getting old.',
+    NotificationType.cameraCard =>
+      'Tell me when a camera card with new photos is plugged in.',
   };
 }
 
@@ -41,6 +45,19 @@ extension AppNotificationCopy on AppNotification {
             'Open Storage to run another.',
       NotificationType.backupStale =>
         'The last backup is getting old. Open Storage to run another.',
+      NotificationType.cameraCard =>
+        'It holds ${cameraCardContents(photos: photos, videos: videos)}. '
+            'Open Storage to import them.',
     };
   }
+}
+
+/// "214 photos and 6 videos", "1 photo", "3 videos": what a camera card
+/// holds, as the notification and the import dialog say it.
+String cameraCardContents({required int photos, required int videos}) {
+  String count(int n, String one) => '$n $one${n == 1 ? '' : 's'}';
+  return [
+    if (photos > 0 || videos == 0) count(photos, 'photo'),
+    if (videos > 0) count(videos, 'video'),
+  ].join(' and ');
 }
