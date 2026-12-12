@@ -26,6 +26,8 @@ import 'package:quark/pages/photo_backup_page.dart';
 import 'package:quark/pages/photo_duplicates_page.dart';
 import 'package:quark/pages/photo_storage_page.dart';
 import 'package:quark/pages/photo_collection_page.dart';
+import 'package:quark/pages/photo_trip_page.dart';
+import 'package:quark/pages/photo_trips_page.dart';
 import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/plaintext_editor_page.dart';
@@ -98,6 +100,15 @@ class AppRoutes {
   /// The signed-in account's private photos, behind its password, a
   /// drill-down from Photos (#4487).
   static const photoPrivate = '/photos/private';
+
+  /// The signed-in account's trips, its photos grouped by where and when
+  /// they were taken away from home, a drill-down from Photos (#4187).
+  static const photoTrips = '/photos/trips';
+
+  /// One trip's photos, a drill-down from [photoTrips].
+  /// e.g. photoTrip('2025-06-12') → '/photos/trips/2025-06-12'
+  static String photoTrip(String id) =>
+      '$photoTrips/${Uri.encodeComponent(id)}';
 
   /// The query parameter naming the album the Photos page shows.
   static const photosAlbumParam = 'album';
@@ -818,6 +829,17 @@ final router = GoRouter(
           path: 'private',
           builder: (context, state) =>
               const PhotoCollectionPage(collection: PhotoMark.private),
+        ),
+        GoRoute(
+          path: 'trips',
+          builder: (context, state) => const PhotoTripsPage(),
+          routes: [
+            GoRoute(
+              path: ':id',
+              builder: (context, state) =>
+                  PhotoTripPage(tripId: state.pathParameters['id'] ?? ''),
+            ),
+          ],
         ),
       ],
     ),

@@ -244,6 +244,9 @@ class _FakeQuark {
   /// Where the next upload says its files landed.
   List<String> landedPaths = const [];
 
+  /// Whether the account's photo map is on, which shows Trips (#4187).
+  bool tripsOn = false;
+
   /// What a visit leaves for the next one, kept to this fake so no test sees
   /// another's photos. [scope] stands for the Quark and account (#1778).
   String scope = 'quark-a';
@@ -252,6 +255,7 @@ class _FakeQuark {
 
   PhotosController controller() => PhotosController(
     isWeb: false,
+    tripsEnabled: () async => tripsOn,
     listCache: listCache,
     albumsCache: albumsCache,
     activeHost: () => host,
@@ -1273,6 +1277,21 @@ void main() {
       expect(video?.url.queryParameters['filePath'], 'camera/1.mp4');
       expect(video?.url.queryParameters['serial'], 'sd1');
       expect(controller.videoAt(index == 0 ? 1 : 0), isNull);
+    });
+  });
+
+  group('trips (#4187)', () {
+    test('shows Trips only while the photo map is on', () async {
+      final quark = _FakeQuark();
+      final controller = quark.controller();
+      await controller.refresh();
+      await pumpEventQueue();
+      expect(controller.showsTrips, isFalse);
+
+      quark.tripsOn = true;
+      await controller.refresh();
+      await pumpEventQueue();
+      expect(controller.showsTrips, isTrue);
     });
   });
 
