@@ -50,6 +50,13 @@ const (
 	// MaxSessions is how many sessions the process holds open at once,
 	// across every account, which bounds the open files they cost.
 	MaxSessions = 256
+
+	// MaxGroupNames is how many files one group may name (#4212). A Live
+	// Photo with an edit and its sidecars is a handful.
+	MaxGroupNames = 16
+
+	// MaxGroupIDBytes is the longest group id a session may carry.
+	MaxGroupIDBytes = 256
 )
 
 // contentRangeUnit is the only unit the chunk endpoint accepts. RFC 7233 allows
@@ -172,6 +179,9 @@ type UploadedFile struct {
 	Path string
 	// Created is false when the upload replaced a file that was already there.
 	Created bool
+	// Existing is true when a file with the same bytes already sat under the
+	// name, so nothing was written and Path is that file (#4212).
+	Existing bool
 	// SourceName is the file name the client sent, before any rename. A
 	// sidecar part names its file by it.
 	SourceName string
@@ -199,6 +209,17 @@ type WriteFileParams struct {
 	// storageutil.NumberedName. With neither it nor Overwrite, a taken name is
 	// vfs.ErrConflict (#2016).
 	KeepBoth bool
+	// MinNumber is the lowest storageutil.NumberedName the file may land
+	// under: the number its group reserved (#4212). Zero is the name itself.
+	MinNumber int
+	// Size is how many bytes Reader holds. A taken file of another size cannot
+	// hold the same bytes, so it is never hashed.
+	Size int64
+	// SHA256, when set, returns the hash of the bytes being written, as
+	// lowercase hex. A taken name whose file hashes the same is the answer:
+	// nothing is written and the result is Existing (#4212). It is called
+	// only when a taken file has the same Size.
+	SHA256 func() (string, error)
 	// BeforeOverwrite, when set, is called with the file's path just before
 	// the write replaces it, while the old content is still there to snapshot.
 	BeforeOverwrite func(path string)
@@ -209,6 +230,9 @@ type WriteFileResult struct {
 	Path string
 	// Created is false when the write replaced a file that was already there.
 	Created bool
+	// Existing is true when the file was already there with the same bytes,
+	// so nothing was written and Path is that file.
+	Existing bool
 }
 
 // WriteMultipartParams is a whole multipart body on its way into the
@@ -226,6 +250,10 @@ type WriteMultipartParams struct {
 	Overwrite bool
 	// KeepBoth lands a part whose name is taken under a free numbered name.
 	KeepBoth bool
+	// GroupNames are the names of files that belong together, a Live Photo's
+	// still and video or a RAW+JPEG pair (#4212). With KeepBoth, every part
+	// named here lands under one number: the lowest free for all of them.
+	GroupNames []string
 	// Sidecar, when set, is handed every part that is not a file.
 	Sidecar SidecarFunc
 	// BeforeOverwrite, when set, is called with a file's path just before a
@@ -300,6 +328,11 @@ type SessionStore struct {
 	stagingMu sync.Mutex
 	prepared  map[string]bool
 
+	// groupsMu guards groups: the numbers groups of files reserved, by
+	// account, device, directory and group id (#4212).
+	groupsMu sync.Mutex
+	groups   map[string]*groupReservation
+
 	// stagingDir is the internal drive's. A USB drive's sessions stage on the
 	// drive itself, beside its files (#3970).
 	stagingDir string
@@ -341,6 +374,7 @@ func NewSessionStore(params NewSessionStoreParams) *SessionStore {
 	return &SessionStore{
 		sessions:   make(map[string]*session),
 		finished:   make(map[int64][]SessionSummary),
+		groups:     make(map[string]*groupReservation),
 		prepared:   make(map[string]bool),
 		stagingDir: stagingDir,
 		ttl:        ttl,
@@ -371,13 +405,27 @@ type CreateSessionParams struct {
 	// UserID is who opened the session. Every later call on it has to come
 	// from the same user; anyone else is told it does not exist (#1903).
 	UserID int64
+	// Group is a client-made id shared by the sessions of files that belong
+	// together: a Live Photo's still and video, a RAW+JPEG pair, sidecars
+	// (#4212). With KeepBoth, the first session in a group reserves the
+	// lowest number free for every name in GroupNames, and every session in
+	// it lands under that number. The reservation lasts as long as a session
+	// would.
+	Group string
+	// GroupNames is every file name in Group, this one included.
+	GroupNames []string
 }
 
-// CreateSessionResult is what the client needs to start sending.
+// CreateSessionResult is what the client needs to start sending. When
+// Existing, the file is already there and no session was opened.
 type CreateSessionResult struct {
 	SessionID string
 	Offset    int64
 	ExpiresAt time.Time
+	// Existing is true when a file with the upload's SHA-256 already sits
+	// under its name, at Path (#4212). There is nothing to send.
+	Existing bool
+	Path     string
 }
 
 // WriteChunkParams is one chunk PUT.
@@ -407,6 +455,9 @@ type WriteChunkResult struct {
 	Serial string
 	// Created is false when the finished file replaced one already there.
 	Created bool
+	// Existing is true when a file with the same bytes was already there, at
+	// Path, so nothing was written (#4212).
+	Existing bool
 	// SHA256 is the verified hash of the finished file, set only when the
 	// session was opened with one.
 	SHA256 string
@@ -523,11 +574,20 @@ func (d Destination) Writable(serial string) bool {
 // and each one is written straight from the wire — the body is never buffered.
 // A body that saves no file is [ErrNoFiles]. The caller publishes the upload
 // event once, after the last part lands.
+//
+// A part whose name is taken by a file with the same bytes is reported as
+// that file, Existing, and leaves nothing new behind (#4212). Its hash is
+// only known once it is written, so it is written under a free name first and
+// removed again.
 func WriteMultipartVFS(params WriteMultipartParams) (WriteMultipartResult, error) {
 	var result WriteMultipartResult
 	// The destination directory is created with the first file, so a body
 	// that saves nothing does not leave an empty folder behind.
 	var dirReady bool
+	// The number every part named in GroupNames lands under, chosen with the
+	// first of them.
+	group := newNameGroup(params.GroupNames)
+	groupNumber := -1
 
 	for {
 		part, err := params.Reader.NextPart()
@@ -558,15 +618,16 @@ func WriteMultipartVFS(params WriteMultipartParams) (WriteMultipartResult, error
 		}
 
 		// The client-supplied name never carries structure; rootDir does (#1603).
-		opts := writeOptions(params.Overwrite)
-		var created bool
-		destPath, err := placeUnderFreeName(params.RootDir, filepath.Base(fileName), params.KeepBoth, func(p string) error {
-			created = !params.Overwrite || !vfsExists(params.Ctx, params.FS, p)
-			if !created && params.BeforeOverwrite != nil {
-				params.BeforeOverwrite(p)
+		sourceName := filepath.Base(fileName)
+		name := storageutil.SafeFileName(sourceName)
+		minNumber := 0
+		if params.KeepBoth && group.has(name) {
+			if groupNumber < 0 {
+				groupNumber = group.number(takenNames(params.Ctx, params.FS, params.RootDir), nil)
 			}
-			return params.FS.Write(params.Ctx, p, part, opts)
-		})
+			minNumber = groupNumber
+		}
+		landed, err := writeMultipartPart(params, part, name, minNumber)
 		part.Close()
 		if errors.Is(err, io.ErrUnexpectedEOF) {
 			// The body ended inside the part: the client's connection, not
@@ -576,17 +637,57 @@ func WriteMultipartVFS(params WriteMultipartParams) (WriteMultipartResult, error
 		if err != nil {
 			return result, err
 		}
-		result.Written = append(result.Written, UploadedFile{
-			Path: destPath, Created: created, SourceName: filepath.Base(fileName),
-		})
+		landed.SourceName = sourceName
+		result.Written = append(result.Written, landed)
 	}
 }
 
+// writeMultipartPart lands one part under the collision rules, hashing it on
+// the way in, and answers with the file already there when a taken name it
+// passed over holds the same bytes.
+func writeMultipartPart(params WriteMultipartParams, part io.Reader, name string, minNumber int) (UploadedFile, error) {
+	opts := writeOptions(params.Overwrite)
+	digest := sha256.New()
+	counted := &countingReader{r: io.TeeReader(part, digest)}
+	var created bool
+	placed, err := placeUnderFreeName(placeParams{
+		Ctx: params.Ctx, FS: params.FS, Dir: params.RootDir, Name: name,
+		Overwrite: params.Overwrite, KeepBoth: params.KeepBoth, MinNumber: minNumber,
+		Place: func(p string) error {
+			created = !params.Overwrite || !vfsExists(params.Ctx, params.FS, p)
+			if !created && params.BeforeOverwrite != nil {
+				params.BeforeOverwrite(p)
+			}
+			return params.FS.Write(params.Ctx, p, counted, opts)
+		},
+	})
+	if err != nil {
+		return UploadedFile{Path: placed.Path}, err
+	}
+	sum := hex.EncodeToString(digest.Sum(nil))
+	for _, other := range placed.PassedOver {
+		if other.Size != counted.n {
+			continue
+		}
+		if got, _ := vfsSHA256(params.Ctx, params.FS, other.Path); got != sum {
+			continue
+		}
+		if err := params.FS.Delete(params.Ctx, placed.Path, vfs.DeleteOptions{}); err != nil {
+			// The copy stays; a second copy is better than a failed upload.
+			log.Printf("[upload] failed to remove duplicate %s of %s: %v", placed.Path, other.Path, err)
+			break
+		}
+		return UploadedFile{Path: other.Path, Existing: true}, nil
+	}
+	return UploadedFile{Path: placed.Path, Created: created}, nil
+}
+
 // WriteFile streams one file into the destination and publishes the upload
-// event the file index and the clients listen for.
+// event the file index and the clients listen for. A file found already there
+// (Existing) changed nothing, so nothing is published for it.
 func (d Destination) WriteFile(params WriteFileParams) (WriteFileResult, error) {
 	// The client-supplied name never carries structure; rootDir does (#1603).
-	fileName := filepath.Base(params.FileName)
+	fileName := storageutil.SafeFileName(filepath.Base(params.FileName))
 
 	fsys, err := vfs.FilesFS(d.Registry, params.Serial)
 	if err != nil {
@@ -597,14 +698,14 @@ func (d Destination) WriteFile(params WriteFileParams) (WriteFileResult, error) 
 		return WriteFileResult{}, err
 	}
 
-	if d.EventBus != nil {
+	if d.EventBus != nil && !written.Existing {
 		d.EventBus.Publish(eventbus.Event{
 			Kind:         eventbus.EventUpload,
 			Path:         params.RootDir,
 			DeviceSerial: params.Serial,
 		})
 	}
-	return WriteFileResult{Path: written.Path, Created: written.Created}, nil
+	return WriteFileResult{Path: written.Path, Created: written.Created, Existing: written.Existing}, nil
 }
 
 // writeToVFS lands one file in fsys: moved in when it is already a host file
@@ -617,17 +718,39 @@ func writeToVFS(fsys vfs.VFS, params WriteFileParams, fileName string) (Uploaded
 	}
 	opts := writeOptions(params.Overwrite)
 	var created bool
-	destPath, err := placeUnderFreeName(params.RootDir, fileName, params.KeepBoth, func(p string) error {
-		created = !params.Overwrite || !vfsExists(params.Ctx, fsys, p)
-		if !created && params.BeforeOverwrite != nil {
-			params.BeforeOverwrite(p)
+	var identical func(vfs.FileInfo) (bool, error)
+	if params.SHA256 != nil {
+		identical = func(other vfs.FileInfo) (bool, error) {
+			if other.Size != params.Size {
+				return false, nil
+			}
+			want, err := params.SHA256()
+			if err != nil {
+				return false, err
+			}
+			got, err := vfsSHA256(params.Ctx, fsys, other.Path)
+			return got == want, err
 		}
-		if mover, ok := fsys.(vfs.FileMover); ok && params.SourcePath != "" {
-			return mover.MoveFileIn(params.Ctx, params.SourcePath, p, opts)
-		}
-		return fsys.Write(params.Ctx, p, params.Reader, opts)
+	}
+	placed, err := placeUnderFreeName(placeParams{
+		Ctx: params.Ctx, FS: fsys, Dir: params.RootDir, Name: fileName,
+		Overwrite: params.Overwrite, KeepBoth: params.KeepBoth, MinNumber: params.MinNumber,
+		Identical: identical,
+		Place: func(p string) error {
+			created = !params.Overwrite || !vfsExists(params.Ctx, fsys, p)
+			if !created && params.BeforeOverwrite != nil {
+				params.BeforeOverwrite(p)
+			}
+			if mover, ok := fsys.(vfs.FileMover); ok && params.SourcePath != "" {
+				return mover.MoveFileIn(params.Ctx, params.SourcePath, p, opts)
+			}
+			return fsys.Write(params.Ctx, p, params.Reader, opts)
+		},
 	})
-	return UploadedFile{Path: destPath, Created: created}, err
+	if placed.Existing {
+		return UploadedFile{Path: placed.Path, Existing: true}, err
+	}
+	return UploadedFile{Path: placed.Path, Created: created}, err
 }
 
 // vfsExists reports whether something occupies a path. Only a definite "not
@@ -636,6 +759,20 @@ func writeToVFS(fsys vfs.VFS, params WriteFileParams, fileName string) (Uploaded
 func vfsExists(ctx context.Context, fsys vfs.VFS, p string) bool {
 	_, err := fsys.Stat(ctx, p)
 	return !errors.Is(err, vfs.ErrNotFound) && !errors.Is(err, fs.ErrNotExist)
+}
+
+// vfsSHA256 hashes the file at p, streaming it.
+func vfsSHA256(ctx context.Context, fsys vfs.VFS, p string) (string, error) {
+	f, err := fsys.Open(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	digest := sha256.New()
+	if _, err := io.Copy(digest, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 // writeOptions is the precondition a write carries: without overwrite, a
@@ -647,16 +784,159 @@ func writeOptions(overwrite bool) vfs.WriteOptions {
 	return vfs.WriteOptions{IfNoneMatch: "*"}
 }
 
-// placeUnderFreeName calls place with dir/fileName and, when keepBoth is set
-// and that name is taken, with each numbered name in turn until one is free.
-// It returns the path place last tried. Every VFS reports a taken name before
-// it reads anything, so retrying with the same reader is safe.
-func placeUnderFreeName(dir, fileName string, keepBoth bool, place func(p string) error) (string, error) {
+// placeParams is one file looking for its name in a directory.
+type placeParams struct {
+	Ctx context.Context
+	FS  vfs.VFS
+	Dir string
+	// Name is the file's name, already made safe.
+	Name      string
+	Overwrite bool
+	KeepBoth  bool
+	// MinNumber is the lowest NumberedName the file may be written under:
+	// the number its group reserved. A taken name below it is still checked
+	// for the same bytes.
+	MinNumber int
+	// Identical, when set, reports whether a taken file holds the bytes being
+	// uploaded. Nil when they are not known before the write.
+	Identical func(other vfs.FileInfo) (bool, error)
+	// Place writes the file at p, refusing a taken p with vfs.ErrConflict
+	// unless Overwrite.
+	Place func(p string) error
+}
+
+// placement is where placeUnderFreeName put a file.
+type placement struct {
+	// Path is where the file is: where Place wrote it, or the taken file
+	// Identical matched.
+	Path string
+	// Existing is true when Path is a file that was already there.
+	Existing bool
+	// PassedOver lists the taken files keepBoth moved past, with their
+	// files-relative paths, for a caller that compares bytes afterwards.
+	PassedOver []vfs.FileInfo
+}
+
+// placeUnderFreeName finds a file's name under the collision rules (#4212)
+// and calls Place there. Names are compared by storageutil.FoldName against a
+// listing of the directory, so a name taken in another case or Unicode form
+// counts as taken on every drive. A taken name holding the same bytes is the
+// answer itself. Otherwise Overwrite replaces the taken file, under its own
+// spelling, KeepBoth moves on to the next storageutil.NumberedName, and
+// neither is vfs.ErrConflict.
+//
+// Place refusing a name the listing showed free means another upload took it
+// a moment ago; the name is looked at again as taken. Every VFS reports a
+// taken name before it reads anything, so retrying with the same reader is
+// safe.
+func placeUnderFreeName(params placeParams) (placement, error) {
+	taken := takenNames(params.Ctx, params.FS, params.Dir)
+	var passed []vfs.FileInfo
 	for n := 0; ; n++ {
-		p := path.Join(dir, storageutil.NumberedName(fileName, n))
-		err := place(p)
-		if !keepBoth || !errors.Is(err, vfs.ErrConflict) {
-			return p, err
+		name := storageutil.NumberedName(params.Name, n)
+		p := path.Join(params.Dir, name)
+		if other, ok := taken[storageutil.FoldName(name)]; ok {
+			if !params.Overwrite && params.Identical != nil {
+				same, err := params.Identical(other)
+				if err != nil {
+					return placement{Path: other.Path}, err
+				}
+				if same {
+					return placement{Path: other.Path, Existing: true}, nil
+				}
+			}
+			switch {
+			case params.Overwrite && n == 0:
+				p = other.Path
+			case params.KeepBoth:
+				passed = append(passed, other)
+				continue
+			default:
+				return placement{Path: other.Path}, fmt.Errorf("%w: %s", vfs.ErrConflict, other.Path)
+			}
+		} else if n < params.MinNumber {
+			continue
+		}
+		err := params.Place(p)
+		if errors.Is(err, vfs.ErrConflict) && !params.Overwrite {
+			if info, statErr := params.FS.Stat(params.Ctx, p); statErr == nil {
+				info.Name, info.Path = path.Base(p), p
+				taken[storageutil.FoldName(name)] = info
+				n--
+				continue
+			}
+		}
+		return placement{Path: p, PassedOver: passed}, err
+	}
+}
+
+// takenNames lists dir by folded name, each entry with its files-relative
+// path. A directory that is not there yet, or that cannot be listed, takes
+// nothing: the write's own precondition still refuses an exact match.
+func takenNames(ctx context.Context, fsys vfs.VFS, dir string) map[string]vfs.FileInfo {
+	entries, err := fsys.List(ctx, dir, &vfs.ListFilter{SkipFolderSizes: true})
+	if err != nil {
+		return map[string]vfs.FileInfo{}
+	}
+	taken := make(map[string]vfs.FileInfo, len(entries))
+	for _, entry := range entries {
+		entry.Path = path.Join(dir, entry.Name)
+		taken[storageutil.FoldName(entry.Name)] = entry
+	}
+	return taken
+}
+
+// countingReader counts the bytes read through it.
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// nameGroup is the files that belong together, a Live Photo's still and
+// video or a RAW+JPEG pair, by folded name (#4212). They land under one
+// number.
+type nameGroup map[string]string
+
+// newNameGroup makes a group of names, each made safe. Fewer than two names
+// are no group.
+func newNameGroup(names []string) nameGroup {
+	group := nameGroup{}
+	for _, name := range names {
+		safe := storageutil.SafeFileName(filepath.Base(name))
+		group[storageutil.FoldName(safe)] = safe
+	}
+	if len(group) < 2 {
+		return nameGroup{}
+	}
+	return group
+}
+
+// has reports whether name, made safe, is one of the group's.
+func (g nameGroup) has(name string) bool {
+	_, ok := g[storageutil.FoldName(name)]
+	return ok
+}
+
+// number is the lowest n at which every name in the group is free, in taken
+// and in reserved (folded names another group holds).
+func (g nameGroup) number(taken map[string]vfs.FileInfo, reserved map[string]bool) int {
+	for n := 0; ; n++ {
+		free := true
+		for _, name := range g {
+			folded := storageutil.FoldName(storageutil.NumberedName(name, n))
+			if _, ok := taken[folded]; ok || reserved[folded] {
+				free = false
+				break
+			}
+		}
+		if free {
+			return n
 		}
 	}
 }
@@ -671,18 +951,6 @@ func (d Destination) gone(ctx context.Context, serial string) bool {
 	}
 	_, err = fsys.Stat(ctx, "")
 	return errors.Is(err, vfs.ErrNotFound)
-}
-
-// taken reports whether a file already sits where an upload would land, so a
-// session can be refused before its bytes are sent. Only a definite answer
-// counts: an upload that cannot tell goes ahead, and the commit decides.
-func (d Destination) taken(ctx context.Context, serial, rootDir, fileName string) bool {
-	fsys, err := vfs.FilesFS(d.Registry, serial)
-	if err != nil {
-		return false
-	}
-	_, err = fsys.Stat(ctx, path.Join(rootDir, fileName))
-	return err == nil
 }
 
 // stagingDirName is the directory, under a device data dir's tmp area, where
@@ -704,6 +972,9 @@ type session struct {
 	serial    string
 	overwrite bool
 	keepBoth  bool
+	// minNumber is the number the session's group reserved, which the file
+	// lands under (#4212). Zero is its own name.
+	minNumber int
 	// sha256 is the hash the finished file has to match, or empty.
 	sha256 string
 	// userID is who opened the session; nobody else can see or use it.
@@ -756,16 +1027,21 @@ func (s *SessionStore) CreateSession(params CreateSessionParams) (CreateSessionR
 		return CreateSessionResult{}, fmt.Errorf(
 			"%w: sha256 must be 64 lowercase hex characters", ErrInvalidRequest)
 	}
+	if len(params.Group) > MaxGroupIDBytes || len(params.GroupNames) > MaxGroupNames {
+		return CreateSessionResult{}, fmt.Errorf(
+			"%w: a group is an id of at most %d bytes and at most %d names",
+			ErrInvalidRequest, MaxGroupIDBytes, MaxGroupNames)
+	}
 	if !params.Destination.Writable(params.Serial) {
 		return CreateSessionResult{}, ErrNoDestination
 	}
 	// A taken name is answered now, before the client sends a byte, rather
-	// than after it has sent gigabytes. The commit checks again.
-	if !params.Overwrite && !params.KeepBoth &&
-		params.Destination.taken(orBackground(params.Ctx), params.Serial, rootDir, fileName) {
-		return CreateSessionResult{}, fmt.Errorf("%w: %s", vfs.ErrConflict, path.Join(rootDir, fileName))
+	// than after it has sent gigabytes: the same bytes are already there, or
+	// the name is refused. The commit checks again.
+	named, err := s.nameSession(orBackground(params.Ctx), params, rootDir, storageutil.SafeFileName(fileName))
+	if err != nil || named.existing != "" {
+		return CreateSessionResult{Existing: named.existing != "", Path: named.existing}, err
 	}
-
 	id, err := newSessionID()
 	if err != nil {
 		return CreateSessionResult{}, err
@@ -789,6 +1065,7 @@ func (s *SessionStore) CreateSession(params CreateSessionParams) (CreateSessionR
 		serial:    params.Serial,
 		overwrite: params.Overwrite,
 		keepBoth:  params.KeepBoth,
+		minNumber: named.minNumber,
 		sha256:    params.SHA256,
 		userID:    params.UserID,
 		tempPath:  file.Name(),
@@ -939,6 +1216,7 @@ func (s *SessionStore) Sweep(now time.Time) SweepResult {
 		}
 	}
 	s.mu.Unlock()
+	s.dropExpiredGroups(now)
 
 	// Deliberately outside the store lock: discard closes and unlinks files,
 	// and it takes each session's own lock, which a chunk write may be holding.
@@ -1190,15 +1468,36 @@ func (s *SessionStore) commit(sess *session, params WriteChunkParams) (WriteChun
 	if sess.serial != "" {
 		beforeOverwrite = nil
 	}
+	// A taken name is compared with the staged bytes, hashed at most once.
+	var stagedSum string
 	written, err := params.Destination.WriteFile(WriteFileParams{
-		Ctx:             params.Ctx,
-		Reader:          sess.file,
-		SourcePath:      sess.tempPath,
-		RootDir:         sess.rootDir,
-		FileName:        sess.fileName,
-		Serial:          sess.serial,
-		Overwrite:       sess.overwrite,
-		KeepBoth:        sess.keepBoth,
+		Ctx:        params.Ctx,
+		Reader:     sess.file,
+		SourcePath: sess.tempPath,
+		RootDir:    sess.rootDir,
+		FileName:   sess.fileName,
+		Serial:     sess.serial,
+		Overwrite:  sess.overwrite,
+		KeepBoth:   sess.keepBoth,
+		MinNumber:  sess.minNumber,
+		Size:       sess.totalSize,
+		SHA256: func() (string, error) {
+			if stagedSum == "" && sess.sha256 != "" {
+				stagedSum = sess.sha256
+			}
+			if stagedSum != "" {
+				return stagedSum, nil
+			}
+			sum, err := sess.stagedSHA256()
+			if err != nil {
+				return "", err
+			}
+			if _, err := sess.file.Seek(0, io.SeekStart); err != nil {
+				return "", fmt.Errorf("failed to rewind staged upload: %w", err)
+			}
+			stagedSum = sum
+			return sum, nil
+		},
 		BeforeOverwrite: beforeOverwrite,
 	})
 	if err != nil {
@@ -1221,8 +1520,135 @@ func (s *SessionStore) commit(sess *session, params WriteChunkParams) (WriteChun
 		Path:      written.Path,
 		Serial:    sess.serial,
 		Created:   written.Created,
+		Existing:  written.Existing,
 		SHA256:    sess.sha256,
 	}, nil
+}
+
+// sessionName is what nameSession decided about a new session's name.
+type sessionName struct {
+	// existing is the path of a file that already holds the upload's bytes.
+	// The session is not opened.
+	existing string
+	// minNumber is the number the file's group reserved.
+	minNumber int
+}
+
+// groupReservation is the number a group of files reserved in a directory
+// (#4212): every member lands under storageutil.NumberedName(member, number).
+// It lasts as long as a session opened for the group would.
+type groupReservation struct {
+	// dir is the serial and rootDir the group lands in.
+	dir       string
+	number    int
+	members   nameGroup
+	expiresAt time.Time
+}
+
+// nameSession checks a new session's name against what its directory holds,
+// and reserves its group's number. Overwrite asks for neither. With the
+// upload's SHA-256, a taken name holding the same bytes is the answer, and
+// the session is not needed (#4212). Without KeepBoth any other taken name
+// is vfs.ErrConflict. Names compare by storageutil.FoldName.
+func (s *SessionStore) nameSession(ctx context.Context, params CreateSessionParams, rootDir, fileName string) (sessionName, error) {
+	if params.Overwrite {
+		return sessionName{}, nil
+	}
+	fsys, err := vfs.FilesFS(params.Destination.Registry, params.Serial)
+	if err != nil {
+		return sessionName{}, ErrNoDestination
+	}
+	taken := takenNames(ctx, fsys, rootDir)
+	var group nameGroup
+	if params.KeepBoth && params.Group != "" {
+		group = newNameGroup(append(slices.Clone(params.GroupNames), fileName))
+	}
+	dir := params.Serial + "\x00" + rootDir
+	key := fmt.Sprintf("%d\x00%s\x00%s", params.UserID, dir, params.Group)
+	minNumber := -1
+	if len(group) > 0 {
+		minNumber = s.reservedNumber(key)
+	}
+
+	if params.SHA256 != "" {
+		for n := 0; params.KeepBoth || n == 0; n++ {
+			other, ok := taken[storageutil.FoldName(storageutil.NumberedName(fileName, n))]
+			if !ok {
+				if n < minNumber {
+					continue
+				}
+				break
+			}
+			if other.Size != params.TotalSize {
+				continue
+			}
+			if sum, err := vfsSHA256(ctx, fsys, other.Path); err != nil || sum != params.SHA256 {
+				continue
+			}
+			if len(group) > 0 {
+				s.reserve(key, dir, group, taken, n)
+			}
+			return sessionName{existing: other.Path}, nil
+		}
+	}
+	if _, ok := taken[storageutil.FoldName(fileName)]; ok && !params.KeepBoth {
+		return sessionName{}, fmt.Errorf("%w: %s", vfs.ErrConflict, path.Join(rootDir, fileName))
+	}
+	if len(group) == 0 {
+		return sessionName{}, nil
+	}
+	return sessionName{minNumber: s.reserve(key, dir, group, taken, -1)}, nil
+}
+
+// reservedNumber is the number the group under key holds, or -1.
+func (s *SessionStore) reservedNumber(key string) int {
+	s.groupsMu.Lock()
+	defer s.groupsMu.Unlock()
+	if res, ok := s.groups[key]; ok && !s.now().After(res.expiresAt) {
+		return res.number
+	}
+	return -1
+}
+
+// reserve returns the number the group under key holds, reserving one if it
+// holds none: number when it is not negative, else the lowest free for every
+// member in taken and in what other groups in the directory reserved. Every
+// call keeps the reservation for another session TTL.
+func (s *SessionStore) reserve(key, dir string, group nameGroup, taken map[string]vfs.FileInfo, number int) int {
+	s.groupsMu.Lock()
+	defer s.groupsMu.Unlock()
+	now := s.now()
+	res, ok := s.groups[key]
+	if !ok || now.After(res.expiresAt) {
+		if number < 0 {
+			reserved := map[string]bool{}
+			for otherKey, other := range s.groups {
+				if otherKey == key || other.dir != dir || now.After(other.expiresAt) {
+					continue
+				}
+				for _, member := range other.members {
+					reserved[storageutil.FoldName(storageutil.NumberedName(member, other.number))] = true
+				}
+			}
+			number = group.number(taken, reserved)
+		}
+		res = &groupReservation{dir: dir, number: number, members: group}
+		s.groups[key] = res
+	}
+	res.expiresAt = now.Add(s.ttl)
+	return res.number
+}
+
+// dropExpiredGroups forgets the group reservations no session can use any
+// more.
+func (s *SessionStore) dropExpiredGroups(now time.Time) {
+	s.groupsMu.Lock()
+	defer s.groupsMu.Unlock()
+	for key, res := range s.groups {
+		if now.After(res.expiresAt) {
+			delete(s.groups, key)
+		}
+	}
 }
 
 // endLocked removes a session from the store, records how it ended, and

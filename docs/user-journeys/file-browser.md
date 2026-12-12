@@ -822,7 +822,9 @@ it, so what changed while the client was away shows without a manual refresh.
 
 - A dialog titled **That name is taken** names the file and offers **Keep both**, **Replace** and **Cancel**. The
   quark never renames a file quietly.
-- **Keep both** lands the new file beside the old one under the first free numbered name, `soup_(1).txt`.
+- **Keep both** lands the new file beside the old one under the first free numbered name, `soup_(1).txt`. When the
+  file holds exactly the bytes of the `soup.txt` already there (or of a numbered copy of it), no copy is made and the
+  upload counts as done.
 - **Replace** overwrites what is there, and the file keeps the owner it already had, so re-uploading never hands
   ownership over (JN-FB-032).
 - **Cancel** leaves both files alone and sends nothing for that one. The rest of the upload carries on, and it isn't
@@ -834,6 +836,9 @@ it, so what changed while the client was away shows without a manual refresh.
 - Both upload routes answer the same way: the single request that carries a small file, and the resumable session a
   large one uses.
 - Clashes are asked about one at a time, so a batch that hits several doesn't stack dialogs.
+- Names clash without case and across Unicode forms, `Soup.TXT` with `soup.txt`, on every drive. A name a USB drive
+  cannot hold is cleaned before it is checked: `: * ? " < > | \` and control characters become `_`, trailing dots
+  and spaces go, and a name over 255 bytes loses the end of its stem.
 - Importing from the Photos page never asks. Camera names like `IMG_0001.jpg` clash routinely and carry nothing the
   person chose, so an import always keeps both.
 

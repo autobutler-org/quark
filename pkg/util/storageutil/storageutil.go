@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 type FileType string
@@ -292,6 +295,9 @@ func IsInternalName(name string) bool {
 // 2) is "a_(2).txt". n of zero is fileName itself, so a caller can count from
 // zero over every name an upload may take. A name that is all extension
 // (".env") gets "file" as its stem.
+//
+// The stem is shortened, never the number or the extension, so a numbered name
+// stays within MaxFileNameBytes when fileName does.
 func NumberedName(fileName string, n int) string {
 	if n == 0 {
 		return fileName
@@ -301,7 +307,49 @@ func NumberedName(fileName string, n int) string {
 	if stem == "" {
 		stem = "file"
 	}
-	return fmt.Sprintf("%s_(%d)%s", stem, n, ext)
+	suffix := fmt.Sprintf("_(%d)%s", n, ext)
+	return shortenStem(stem, MaxFileNameBytes-len(suffix)) + suffix
+}
+
+// MaxFileNameBytes is the longest file name, in bytes, that every drive Quark
+// writes to can hold: ext4 and exFAT alike.
+const MaxFileNameBytes = 255
+
+// SafeFileName is fileName made safe for every drive an upload can land on
+// (#4212). It is converted to Unicode NFC, the characters a FAT or exFAT
+// drive refuses (: * ? " < > | \ and control characters) become _, trailing
+// dots and spaces are trimmed, and a name over MaxFileNameBytes loses the end
+// of its stem, keeping its extension. A name with nothing left is "file". A
+// dotfile (".env") keeps its name.
+func SafeFileName(fileName string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f || strings.ContainsRune(unsafeNameChars, r) {
+			return '_'
+		}
+		return r
+	}, norm.NFC.String(fileName))
+	cleaned = strings.TrimRight(cleaned, ". ")
+	if cleaned == "" {
+		return "file"
+	}
+	if len(cleaned) <= MaxFileNameBytes {
+		return cleaned
+	}
+	ext := filepath.Ext(cleaned)
+	if len(ext) >= MaxFileNameBytes/2 {
+		// An "extension" this long is part of the name: shorten the whole.
+		ext = ""
+	}
+	stem := strings.TrimSuffix(cleaned, ext)
+	return shortenStem(stem, MaxFileNameBytes-len(ext)) + ext
+}
+
+// FoldName is the key two file names are compared by when an upload looks for
+// a collision (#4212): Unicode NFC, then case-folded. IMG_0001.heic and
+// IMG_0001.HEIC fold alike, and so do the NFD name an iPhone sends and its
+// NFC form, because an exFAT drive holds only one of each.
+func FoldName(fileName string) string {
+	return cases.Fold().String(norm.NFC.String(fileName))
 }
 
 // SetupFilesDir prepares the system storage root. Called once on startup.

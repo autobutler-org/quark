@@ -476,17 +476,18 @@ func TestAccess_UploadOwnsOnlyNewFiles(t *testing.T) {
 	h.grant(t, "shared", accessutil.Write)
 	h.grant(t, "mine", accessutil.Owner)
 
+	// Keeping both writes a new file, which the caller owns under the name it
+	// really landed under (#2016). It goes first: after the overwrite below
+	// the name holds the same bytes, which is no new file at all (#4212).
+	if w := h.uploadKeepingBoth(t, "shared", "existing.txt"); w.Code != http.StatusOK {
+		t.Fatalf("keep both returned %d: %s", w.Code, w.Body.String())
+	}
 	expectCodes(t, http.StatusOK, map[string]*httptest.ResponseRecorder{
 		"new file":           h.upload(t, "shared", "new.txt", false),
 		"overwrite":          h.upload(t, "shared", "existing.txt", true),
 		"into an own folder": h.upload(t, "mine", "x.txt", false),
 	})
 	h.uploadInOneChunk(t, "shared", "chunked.bin")
-	// Keeping both writes a new file, which the caller owns under the name it
-	// really landed under (#2016).
-	if w := h.uploadKeepingBoth(t, "shared", "existing.txt"); w.Code != http.StatusOK {
-		t.Fatalf("keep both returned %d: %s", w.Code, w.Body.String())
-	}
 
 	want := map[string]string{
 		"shared":                  "write",
