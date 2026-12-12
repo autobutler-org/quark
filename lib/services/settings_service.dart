@@ -202,6 +202,19 @@ class SettingsService with AuthenticatedService {
     await _saveMyPersonalSettings({_removeDownloadCameraKey: enabled});
   }
 
+  /// Whether the signed-in account shows the look-back in Photos (#3497):
+  /// on unless it turned it off.
+  static Future<bool> getMyLookBackEnabled() async =>
+      (await getMySettings())[_lookBackEnabledKey] != false;
+
+  /// Turns the look-back in Photos on or off for the signed-in account.
+  /// Unlike the preferences above it lives only on the account, since the
+  /// Quark is what leaves the photos out.
+  static Future<void> setMyLookBackEnabled(bool enabled) =>
+      updateMySettings((current) => {...current, _lookBackEnabledKey: enabled});
+
+  static const _lookBackEnabledKey = 'lookBackEnabled';
+
   /// Awaits [save], one of the `setMy…` calls, for a caller with nowhere to
   /// show a failed save to the account: it is logged, and the change stays
   /// on this device.

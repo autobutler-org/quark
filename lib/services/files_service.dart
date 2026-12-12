@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/duplicate_group.dart';
 import 'package:quark/models/file_node.dart';
+import 'package:quark/models/look_back.dart';
 import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_export.dart';
 import 'package:quark/models/photo_filter.dart';
@@ -269,6 +270,48 @@ class FilesService with AuthenticatedService {
       throw Exception('Unexpected photo timeline response format');
     }
     return PhotoTimelineResponse.fromJson(decoded);
+  }
+
+  /// The signed-in account's look-back (#3497): its photos taken on this
+  /// calendar day, and in this week, in earlier years, with this device's
+  /// time zone deciding what today is.
+  ///
+  /// api: GET /api/v0/photos/look-back
+  static Future<LookBackResponse> getLookBack() async {
+    final uri = apiBaseUri
+        .resolve('/api/v0/photos/look-back')
+        .replace(
+          queryParameters: {
+            'utcOffset': '${DateTime.now().timeZoneOffset.inMinutes}',
+          },
+        );
+    final response = await instance.authenticatedGet(uri);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load look-back');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Unexpected look-back response format');
+    }
+    return LookBackResponse.fromJson(decoded);
+  }
+
+  /// Keeps the photo at [relPath] on [serial] out of the account's
+  /// look-back from now on.
+  ///
+  /// api: POST /api/v0/photos/look-back/dismiss
+  static Future<void> dismissLookBackPhoto({
+    required String relPath,
+    String serial = '',
+  }) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.resolve('/api/v0/photos/look-back/dismiss'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'serial': serial, 'relPath': relPath}),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to dismiss photo');
+    }
   }
 
   /// One page of `GET /api/v0/photos`, for [getPhotos] and

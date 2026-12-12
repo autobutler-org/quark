@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/utils/kept_albums_text.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
+import 'package:quark/controllers/look_back_controller.dart';
 import 'package:quark/controllers/photo_tags_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/recently_deleted_controller.dart';
@@ -92,6 +93,7 @@ class PhotosPage extends StatefulWidget {
     this.controller,
     this.recentlyDeleted,
     this.photoTags,
+    this.lookBack,
     this.playVideo = ImageViewerPage.pushVideoPlayer,
     super.key,
   });
@@ -115,6 +117,11 @@ class PhotosPage extends StatefulWidget {
   /// page disposes it either way.
   @visibleForTesting
   final PhotoTagsController? photoTags;
+
+  /// A look-back controller to show instead of the page's own, for a test.
+  /// The page disposes it either way.
+  @visibleForTesting
+  final LookBackController? lookBack;
 
   /// The `?album=` query naming the album the grid shows — a name path or an
   /// id, see `resolveAlbumLink` — or null for All photos. Albums open in
@@ -149,11 +156,18 @@ class PhotosPageState extends State<PhotosPage>
       widget.photoTags ??
       (_demo ? PhotoTagsController.demo() : PhotoTagsController());
 
+  /// The look-back at this day in earlier years (#3497), above the
+  /// library's grid. Demo mode's samples have no capture dates on a Quark,
+  /// so it never asks.
+  late final LookBackController _lookBack =
+      widget.lookBack ?? LookBackController();
+
   /// Every controller the page rebuilds for.
   late final Listenable _listenable = Listenable.merge([
     _controller,
     _deleted,
     _tags,
+    _lookBack,
   ]);
 
   /// Guards [_openPhoto], so a second tap while the bytes are still
@@ -340,6 +354,7 @@ class PhotosPageState extends State<PhotosPage>
     _controller.dispose();
     _deleted.dispose();
     _tags.dispose();
+    _lookBack.dispose();
     super.dispose();
   }
 
@@ -451,6 +466,7 @@ class PhotosPageState extends State<PhotosPage>
     await Future.wait([
       _controller.refresh(),
       if (!_demo) _deleted.refresh(),
+      if (!_demo) _lookBack.load(),
       if (reloadTags) _tags.load(),
     ]);
     if (reloadTags && _tags.error == null) _syncFilterWithTags();
@@ -592,6 +608,47 @@ class PhotosPageState extends State<PhotosPage>
       if (changed == true) await manualRefresh();
     } finally {
       _isOpeningPhoto = false;
+    }
+  }
+
+  /// Opens the look-back's photo [photo] in the image viewer, which steps
+  /// through the look-back's other photos (#3497).
+  Future<void> _openLookBackPhoto(PhotoItem photo) async {
+    if (_isOpeningPhoto) return;
+    final index = _lookBack.indexOf(photo.id);
+    if (index < 0) return;
+    _isOpeningPhoto = true;
+    try {
+      final (bytes, name, relPath, serial) = await _lookBack.loadPhotoAt(index);
+      if (bytes == null || !mounted) return;
+      final changed = await pushWithBrowserBack<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ImageViewerPage(
+            bytes: bytes,
+            name: name,
+            initialIndex: index,
+            imageCount: _lookBack.photos.length,
+            relPath: relPath,
+            serial: serial,
+            onLoadImage: _lookBack.loadPhotoAt,
+          ),
+        ),
+      );
+      if (changed == true) await manualRefresh();
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'open the photo'));
+    } finally {
+      _isOpeningPhoto = false;
+    }
+  }
+
+  /// Keeps [photo] out of the look-back from now on (#3497).
+  Future<void> _dismissLookBackPhoto(PhotoItem photo) async {
+    try {
+      await _lookBack.dismiss(photo.id);
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'hide the photo'));
     }
   }
 
@@ -1957,6 +2014,24 @@ class PhotosPageState extends State<PhotosPage>
                       onOpenSettings: () => context.go(
                         AppRoutes.settingsTab(SettingsTab.general),
                       ),
+                    ),
+                  // Only on the whole library, so an album, a filter or a
+                  // search shows exactly what it asks for (#3497).
+                  if (!_demo &&
+                      _lookBack.isVisible &&
+                      album == null &&
+                      smart == null &&
+                      !narrowed &&
+                      c.searchQuery.isEmpty &&
+                      !c.selectionMode &&
+                      c.selectedCategory != PhotoCategory.favorites &&
+                      c.selectedCategory != PhotoCategory.mobile)
+                    LookBackStrip(
+                      years: _lookBack.years,
+                      thumbnailBuilder: (context, photo) =>
+                          PhotoThumbnail(url: _lookBack.thumbnailUrl(photo.id)),
+                      onOpen: _openLookBackPhoto,
+                      onDismiss: _dismissLookBackPhoto,
                     ),
                   Expanded(
                     child: UploadDropZone(

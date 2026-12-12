@@ -2259,3 +2259,38 @@ turned on in Settings (JN-ST-040), with some photos or videos on the phone not b
 - "Waiting on iCloud" is known once a run this session has found the original only in iCloud; until then such an
   item reads "Waiting".
 - Albums are not touched.
+
+---
+
+### JN-PH-072: Look back at photos from this day in earlier years
+
+**Preconditions:** Logged in (JN-AUTH-002), Demo mode off, with photos on the Quark whose capture dates the Quark
+has read, some taken on today's date (or within three days of it) in earlier years, one of them archived.
+
+**Steps:**
+
+1. Navigate to `/photos` with no album, filter or search open.
+2. Read the **Looking back** row above the grid, and tap a photo in it.
+3. Close the viewer and tap the close button in a photo's corner.
+4. Refresh Photos.
+5. In Settings, General, turn off **Show photos from this day in earlier years**, and go back to Photos.
+
+**Expected result:**
+
+- The row is headed **Looking back** and groups the photos by year, the most recent first: "1 year ago",
+  "3 years ago". Only photos taken within three days of today's date in an earlier year appear. Nothing else is
+  pulled in.
+- Photos you cannot open, archived photos and private photos never appear.
+- Step 2 opens the photo in the viewer, which steps through the row's other photos.
+- Step 3 removes the photo from the row, and after step 4 it stays gone.
+- After step 5 the row is gone completely. Turning the switch back on brings it back, without the photos you
+  dismissed.
+
+**Notes:**
+
+- The photos are picked by the date they were taken and nothing else: no faces, places or picture content. A photo
+  whose capture date has not been read yet does not appear until it has, and videos never do.
+- The row shows only on the whole library. An album, a filter, a search, Favorites and the phone's own photos show
+  exactly what they ask for.
+- On the 29th of February a year without one looks back to the 28th.
+- A photo moved or renamed after it was dismissed can come back.

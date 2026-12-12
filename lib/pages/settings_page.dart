@@ -34,6 +34,7 @@ import 'package:quark/widgets/settings/change_password/change_password_dialog.da
 import 'package:quark/widgets/settings/connected_devices_card.dart';
 import 'package:quark/widgets/settings/new_recovery_phrase/new_recovery_phrase_dialog.dart';
 import 'package:quark/widgets/settings/kept_albums_setting.dart';
+import 'package:quark/widgets/settings/look_back_setting_section.dart';
 import 'package:quark/widgets/settings/photo_folders_setting.dart';
 import 'package:quark/widgets/settings/phone_backup_section.dart';
 import 'package:quark/widgets/settings/photo_cache_setting.dart';
@@ -705,6 +706,10 @@ class _SettingsPageState extends State<SettingsPage> {
               // Photo folders belong to the account (#4172).
               photoFolders: hasHost && settings.sessionToken != null
                   ? const PhotoFoldersSetting()
+                  : null,
+              // The look-back belongs to the account (#3497).
+              lookBack: hasHost && settings.sessionToken != null
+                  ? const LookBackSettingSection()
                   : null,
               // Settings are kept per Quark and account, so there is
               // nothing to show signed out (#4162).
