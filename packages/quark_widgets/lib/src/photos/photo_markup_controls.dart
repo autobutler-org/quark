@@ -115,17 +115,23 @@ class PhotoMarkupControls extends StatelessWidget {
                           key: ValueKey('photo_markup_color_$i'),
                           onTap: () => onColorChanged(c),
                           radius: 22,
-                          child: Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: c,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: c == color
-                                    ? tokens.primary
-                                    : tokens.border,
-                                width: c == color ? 3 : 1,
+                          // A 48dp target around the 36dp swatch.
+                          child: SizedBox.square(
+                            dimension: 48,
+                            child: Center(
+                              child: Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: c,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: c == color
+                                        ? tokens.primary
+                                        : tokens.border,
+                                    width: c == color ? 3 : 1,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
