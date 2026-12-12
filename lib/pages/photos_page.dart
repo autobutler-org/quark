@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/utils/kept_albums_text.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
+import 'package:quark/controllers/photo_edit_clipboard.dart';
 import 'package:quark/controllers/photo_tags_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/recently_deleted_controller.dart';
@@ -925,6 +926,26 @@ class PhotosPageState extends State<PhotosPage>
       );
     }
     _reportSelection(outcome, (photos) => 'apply the preset to $photos');
+  }
+
+  /// Pastes the edits Copy edits copied in the editor onto the selection's
+  /// photos, as one job (#4197).
+  Future<void> _pasteEditsToSelection() async {
+    final copied = PhotoEditClipboard.instance.value;
+    final photoCount = _controller.selectedPhotoCount;
+    if (copied == null || photoCount == 0) return;
+    final asCopies = await confirmPasteEdits(context, photoCount: photoCount);
+    if (asCopies == null || !mounted) return;
+    final outcome = await _controller.pasteEditsToSelected(
+      copied,
+      asCopies: asCopies,
+    );
+    if (!mounted) return;
+    if (outcome.failed == 0 && outcome.done > 0) {
+      final photos = outcome.done == 1 ? '1 photo' : '${outcome.done} photos';
+      showMessage(context, 'Pasting edits onto $photos. Follow it in Jobs.');
+    }
+    _reportSelection(outcome, (photos) => 'paste the edits onto $photos');
   }
 
   Future<void> _deleteSelection() async {
@@ -1907,6 +1928,15 @@ class PhotosPageState extends State<PhotosPage>
                                   c.selectedPhotoCount == 0)
                           ? null
                           : _applyPresetToSelection,
+                      // Only once Copy edits has copied something in the
+                      // editor (#4197).
+                      onPasteEdits:
+                          _demo ||
+                              PhotoEditClipboard.instance.value == null ||
+                              (selectedIds.isNotEmpty &&
+                                  c.selectedPhotoCount == 0)
+                          ? null
+                          : _pasteEditsToSelection,
                       // The marks are the account's own, on the Quark
                       // (#4487); Demo mode's samples are not there.
                       onArchive: _demo

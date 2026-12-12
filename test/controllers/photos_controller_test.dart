@@ -222,6 +222,9 @@ class _FakeQuark {
   /// Answers Apply preset with a refusal.
   bool failApply = false;
 
+  /// The adjustments the last apply job carried.
+  PhotoAdjustments? applied;
+
   /// The capture date the Quark reports for an album item's path.
   DateTime? Function(String relPath) albumTakenOf = (_) => null;
 
@@ -556,15 +559,17 @@ class _FakeQuark {
       if (failing.contains(relPath)) throw const ApiException(500);
       return 'camera/1 (copy).jpg';
     },
-    applyPreset: (preset, photos, {asCopies = false}) async {
-      calls.add(
-        'apply(${preset.name}, '
-        '${[for (final p in photos) '${p.serial}:${p.relPath}'].join(' ')}, '
-        '$asCopies)',
-      );
-      if (failApply) throw const ApiException(403);
-      return 7;
-    },
+    applyAdjustments:
+        (adjustments, photos, {asCopies = false, presetName}) async {
+          applied = adjustments;
+          calls.add(
+            'apply(${presetName ?? 'pasted'}, '
+            '${[for (final p in photos) '${p.serial}:${p.relPath}'].join(' ')}, '
+            '$asCopies)',
+          );
+          if (failApply) throw const ApiException(403);
+          return 7;
+        },
     deleteFile: (rootDir, fileName, {deviceSerial}) async {
       calls.add('delete($rootDir, $fileName, $deviceSerial)');
       if (removeOnDelete) {
@@ -1692,6 +1697,35 @@ void main() {
         applies.single,
         allOf(contains('sd1:camera/49.jpg'), endsWith('true)')),
       );
+      expect(controller.selectionMode, isFalse);
+    });
+
+    test('pastes copied edits onto 50 photos as one job (#4197)', () async {
+      final (quark, controller) = await selecting(total: 50);
+      selectQuarkPhotos(controller);
+      quark.calls.clear();
+      final copied = const PhotoAdjustments()
+          .withValue(PhotoAdjustment.shadows, 0.3)
+          .withLevel(PhotoChannel.rgb, const PhotoLevel(black: 0.1));
+
+      final outcome = await controller.pasteEditsToSelected(
+        copied,
+        asCopies: false,
+      );
+
+      expect((outcome.done, outcome.failed), (50, 0));
+      final applies = quark.calls.where((c) => c.startsWith('apply('));
+      expect(applies, hasLength(1));
+      expect(
+        applies.single,
+        allOf(
+          startsWith('apply(pasted, '),
+          contains('sd1:camera/0.jpg'),
+          contains('sd1:camera/49.jpg'),
+          endsWith('false)'),
+        ),
+      );
+      expect(quark.applied, copied);
       expect(controller.selectionMode, isFalse);
     });
 

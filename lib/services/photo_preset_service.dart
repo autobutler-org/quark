@@ -11,7 +11,7 @@ typedef PresetPhoto = ({String serial, String relPath});
 
 /// Calls `/api/v0/photos/presets` and `/api/v0/photos/edit/adjust/batch`:
 /// the photo edit presets an account saves (#4205), and applying one to many
-/// photos as a job.
+/// photos as a job, a preset's or pasted ones (#4197).
 ///
 /// The Quark keeps an account's presets in one file in its home, so every
 /// client signed in to the account lists the same ones.
@@ -96,11 +96,29 @@ class PhotoPresetService with AuthenticatedService {
   /// each photo with its original kept, or [asCopies]. Returns the job's id;
   /// its progress is in the jobs list.
   ///
-  /// api: POST /api/v0/photos/edit/adjust/batch
+  /// api: none
   static Future<int> applyPreset(
     PhotoPreset preset,
     List<PresetPhoto> photos, {
     bool asCopies = false,
+  }) => applyAdjustments(
+    preset.adjustments,
+    photos,
+    asCopies: asCopies,
+    presetName: preset.name,
+  );
+
+  /// Queues one job that applies [adjustments] to every one of [photos], as
+  /// Apply preset and Paste edits (#4197) do, over each photo with its
+  /// original kept, or [asCopies]. [presetName] names the job in the jobs
+  /// list; without one it reads "Edit n photos". Returns the job's id.
+  ///
+  /// api: POST /api/v0/photos/edit/adjust/batch
+  static Future<int> applyAdjustments(
+    PhotoAdjustments adjustments,
+    List<PresetPhoto> photos, {
+    bool asCopies = false,
+    String? presetName,
   }) async {
     final response = await instance.authenticatedPost(
       _apiUri('/photos/edit/adjust/batch'),
@@ -111,12 +129,12 @@ class PhotoPresetService with AuthenticatedService {
             {'serial': photo.serial, 'relPath': photo.relPath},
         ],
         'mode': asCopies ? 'copy' : 'replace',
-        'presetName': preset.name,
-        'adjustments': preset.adjustments.toJson(),
+        'presetName': ?presetName,
+        'adjustments': adjustments.toJson(),
       }),
     );
     if (response.statusCode != 202) {
-      throw ApiException(response.statusCode, 'Failed to apply the preset');
+      throw ApiException(response.statusCode, 'Failed to apply the edits');
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     return (body['jobId'] as num).toInt();

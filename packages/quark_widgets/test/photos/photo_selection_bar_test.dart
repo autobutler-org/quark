@@ -84,6 +84,7 @@ void main() {
       'photo_selection_archive',
       'photo_selection_private',
       'photo_selection_apply_preset',
+      'photo_selection_paste_edits',
       'photo_selection_remove_from_album',
       'photo_selection_delete',
     ];
@@ -110,6 +111,7 @@ void main() {
       onArchive: () => events.add('archive'),
       onPrivate: () => events.add('private'),
       onApplyPreset: () => events.add('apply preset'),
+      onPasteEdits: () => events.add('paste edits'),
       onRemoveFromAlbum: () => events.add('remove'),
       onDelete: () => events.add('delete'),
       quarkOnlyDisabledReason: reason,
@@ -153,6 +155,7 @@ void main() {
         'archive',
         'private',
         'apply preset',
+        'paste edits',
         'remove',
         'delete',
       ]);

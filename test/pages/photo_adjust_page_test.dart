@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photo_adjust_controller.dart';
+import 'package:quark/controllers/photo_edit_clipboard.dart';
 import 'package:quark/pages/photo_adjust_page.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -225,4 +226,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.showingOriginal, isTrue);
   });
+
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    final label = size.width < 600 ? 'narrow' : 'wide';
+    testWidgets('Auto sets and shows the levels, and Copy edits copies them '
+        '($label)', (tester) async {
+      final clipboard = PhotoEditClipboard();
+      final c = PhotoAdjustController(
+        relPath: 'Trip/a.jpg',
+        loadPreview:
+            (relPath, adjustments, {String? serial, int maxSide = 0}) async =>
+                Uint8List.fromList(_png),
+        saveAdjustments:
+            (
+              relPath,
+              adjustments, {
+              String? serial,
+              bool asCopy = false,
+            }) async => relPath,
+        debounce: Duration.zero,
+        listPresets: () async => const [],
+        autoAdjust: (relPath, {String? serial}) async =>
+            const PhotoAdjustments().withLevel(
+              PhotoChannel.rgb,
+              const PhotoLevel(black: 0.2, white: 0.75, gamma: 1.22),
+            ),
+        clipboard: clipboard,
+      );
+      await open(tester, c, size);
+
+      await tester.tap(find.byKey(const ValueKey('photo_adjust_auto')));
+      await tester.pumpAndSettle();
+      expect(c.isAutoOn, isTrue);
+      expect(
+        find.text('Auto set RGB black 51, white 191, gamma 1.22'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('photo_adjust_copy_edits')));
+      await tester.pumpAndSettle();
+      expect(clipboard.value, c.adjustments);
+      expect(find.textContaining('Copied the edits'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

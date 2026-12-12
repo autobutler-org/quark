@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/photo_edit_clipboard.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_preset_service.dart';
 import 'package:quark/utils/photo_edit_config.dart';
@@ -21,13 +22,18 @@ typedef SavePhotoAdjustmentsFn =
       String? serial,
       bool asCopy,
     });
+typedef AutoPhotoAdjustmentsFn =
+    Future<PhotoAdjustments> Function(String relPath, {String? serial});
 
 /// State behind the photo adjustments editor, light and color (#4204) and
 /// levels and curves (#4536): the adjustments, the channel each levels or
 /// curves panel shows, the preview the Quark drew for them, and the save;
 /// and the workflow around
 /// them (#4205): the session's history with undo and redo, the original to
-/// compare against, and the account's presets.
+/// compare against, and the account's presets; and the time-savers (#4197):
+/// **Auto**, which sets the levels the Quark chose from the photo's own
+/// histogram, and **Copy edits** and **Paste edits** through a
+/// [PhotoEditClipboard].
 ///
 /// Every change is a step in [historyLabels], from the state the session
 /// opened with at 0. A slider or a curve point dragged is one step however
@@ -53,7 +59,11 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
     this.createPreset = PhotoPresetService.createPreset,
     this.renamePresetCall = PhotoPresetService.renamePreset,
     this.deletePresetCall = PhotoPresetService.deletePreset,
-  });
+    this.autoAdjust = FilesService.autoPhotoAdjustments,
+    PhotoEditClipboard? clipboard,
+  }) : clipboard = clipboard ?? PhotoEditClipboard.instance {
+    this.clipboard.addListener(notifyListeners);
+  }
 
   /// The photo's path on its drive.
   final String relPath;
@@ -72,6 +82,10 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
   createPreset;
   final Future<PhotoPreset> Function(String id, String name) renamePresetCall;
   final Future<void> Function(String id) deletePresetCall;
+  final AutoPhotoAdjustmentsFn autoAdjust;
+
+  /// Where Copy edits puts the adjustments and Paste edits reads them.
+  final PhotoEditClipboard clipboard;
 
   /// The name of the step the session opens with.
   static const startLabel = 'Start';
@@ -99,6 +113,10 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
   bool _isPreviewing = false;
   bool _isSaving = false;
   Timer? _timer;
+  PhotoAdjustments? _auto;
+  bool _autoLoading = false;
+  PhotoAdjustments? _autoApplied;
+  PhotoAdjustments? _beforeAuto;
 
   /// The adjustments as they stand.
   PhotoAdjustments get adjustments => _adjustments;
@@ -151,6 +169,26 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
   /// Whether any adjustment is set, which is when there is anything to save
   /// or to discard.
   bool get hasChanges => !_adjustments.isIdentity;
+
+  /// Whether Auto's levels are what the photo shows: pressed, and nothing
+  /// moved since (or undone back to it).
+  bool get isAutoOn => _autoApplied != null && _autoApplied == _adjustments;
+
+  /// Whether the Quark is choosing Auto's levels.
+  bool get isAutoLoading => _autoLoading;
+
+  /// The levels Auto chose while [isAutoOn], for the panel to show; null
+  /// otherwise.
+  PhotoAdjustments? get autoValues => isAutoOn ? _auto : null;
+
+  /// Whether there is anything for Copy edits to copy.
+  bool get canCopyEdits => hasChanges;
+
+  /// Whether Paste edits would change anything.
+  bool get canPasteEdits {
+    final copied = clipboard.value;
+    return copied != null && copied != _adjustments;
+  }
 
   /// Whether the edit can be saved over the photo, rather than only as a
   /// copy.
@@ -218,6 +256,61 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
     _push(_Step('Preset ${preset.name}', preset.adjustments, null));
     _stepOpen = false;
     _show(preset.adjustments);
+  }
+
+  /// Presses Auto (#4197). Off, it asks the Quark once per session for the
+  /// levels it chooses from the photo's histogram and applies them as one
+  /// step named "Auto", over the levels set and keeping every slider, so the
+  /// person can move on from them. On, it puts back what Auto replaced, as a
+  /// step "Auto off". Returns false when Auto would change nothing, the
+  /// photo already balanced. A failure is rethrown for the page to word.
+  Future<bool> toggleAuto() async {
+    if (isAutoOn) {
+      final before = _beforeAuto ?? const PhotoAdjustments();
+      _push(_Step('Auto off', before, null));
+      _stepOpen = false;
+      _show(before);
+      return true;
+    }
+    if (_autoLoading) return true;
+    var auto = _auto;
+    if (auto == null) {
+      _autoLoading = true;
+      notifyListeners();
+      try {
+        auto = await autoAdjust(relPath, serial: serial);
+        if (isDisposed) return false;
+        _auto = auto;
+      } finally {
+        _autoLoading = false;
+        if (!isDisposed) notifyListeners();
+      }
+    }
+    var applied = _adjustments;
+    for (final channel in PhotoChannel.values) {
+      applied = applied.withLevel(channel, auto.level(channel));
+    }
+    if (applied == _adjustments) return false;
+    _beforeAuto = _adjustments;
+    _autoApplied = applied;
+    _push(_Step('Auto', applied, null));
+    _stepOpen = false;
+    _show(applied);
+    return true;
+  }
+
+  /// Copies the adjustments as they stand for Paste edits, here or on
+  /// another photo (#4197).
+  void copyEdits() => clipboard.copy(_adjustments);
+
+  /// Applies the copied adjustments as one step named "Paste edits", in
+  /// place of the ones set (#4197).
+  void pasteEdits() {
+    final copied = clipboard.value;
+    if (copied == null || copied == _adjustments) return;
+    _push(_Step('Paste edits', copied, null));
+    _stepOpen = false;
+    _show(copied);
   }
 
   /// Goes back one step.
@@ -398,6 +491,7 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    clipboard.removeListener(notifyListeners);
     super.dispose();
   }
 }

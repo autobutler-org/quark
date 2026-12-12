@@ -32,8 +32,9 @@ import '../theme/quark_tokens.dart';
 /// Make a collage and Make an animated GIF (#4190) are passed only while
 /// the selection holds a number of photos each can take.
 ///
-/// At [collapseBelow] and narrower, only the count and Add to album stay in
-/// the row and the rest move into a menu labeled More.
+/// At [collapseBelow] and narrower, or wherever the actions would not fit
+/// beside the count and Add to album, only those two stay in the row and the
+/// rest move into a menu labeled More.
 ///
 /// Key prefixes: `photo_selection_add_to_album`, `photo_selection_slideshow`,
 /// `photo_selection_favorite`, `photo_selection_download`,
@@ -42,7 +43,7 @@ import '../theme/quark_tokens.dart';
 /// `photo_selection_share`, `photo_selection_copy`,
 /// `photo_selection_collage`, `photo_selection_animation`,
 /// `photo_selection_archive`, `photo_selection_private`,
-/// `photo_selection_apply_preset`,
+/// `photo_selection_apply_preset`, `photo_selection_paste_edits`,
 /// `photo_selection_remove_from_album`, `photo_selection_delete`, and `photo_selection_more` on the More menu.
 ///
 /// ```dart
@@ -75,6 +76,7 @@ class PhotoSelectionBar extends StatelessWidget {
     this.onPrivate,
     this.inPrivate = false,
     this.onApplyPreset,
+    this.onPasteEdits,
     this.onRemoveFromAlbum,
     this.removeFromAlbumLabel = 'Remove from album',
     this.onDelete,
@@ -85,6 +87,13 @@ class PhotoSelectionBar extends StatelessWidget {
   /// The width at and below which the actions after Add to album collapse
   /// into the More menu.
   static const double collapseBelow = 600;
+
+  /// The room Add to album keeps beside the actions when it shrinks.
+  static const double _addToAlbumMinWidth = 96;
+
+  /// The share of the row the actions and Add to album get; the count takes
+  /// the rest.
+  static const int _actionsFlex = 3;
 
   /// How many photos are selected, shown at the start of the bar.
   final int selectedCount;
@@ -152,6 +161,10 @@ class PhotoSelectionBar extends StatelessWidget {
   /// Applies one of the account's edit presets to every selected photo, as
   /// one job (#4205). Null leaves the action out.
   final VoidCallback? onApplyPreset;
+
+  /// Applies the adjustments Copy edits copied in the editor to every
+  /// selected photo, as one job (#4197). Null leaves the action out.
+  final VoidCallback? onPasteEdits;
 
   /// Takes the selection out of the album showing. Null leaves the action
   /// out.
@@ -273,6 +286,13 @@ class PhotoSelectionBar extends StatelessWidget {
               label: 'Apply preset',
               onPressed: onApplyPreset,
             ),
+          if (onPasteEdits case final onPasteEdits?)
+            (
+              key: 'photo_selection_paste_edits',
+              icon: QuarkIcons.content_paste,
+              label: 'Paste edits',
+              onPressed: onPasteEdits,
+            ),
           if (onRemoveFromAlbum case final onRemove?)
             (
               key: 'photo_selection_remove_from_album',
@@ -309,7 +329,13 @@ class PhotoSelectionBar extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final collapsed = constraints.maxWidth <= collapseBelow;
+            final room =
+                constraints.maxWidth * _actionsFlex / (_actionsFlex + 1);
+            final collapsed =
+                constraints.maxWidth <= collapseBelow ||
+                actions.length * QuarkBarIconButton.tapTargetSize +
+                        (onAddToAlbum == null ? 0 : _addToAlbumMinWidth) >
+                    room;
             // `spaceBetween` rather than a Spacer: it keeps the actions flush
             // right while leaving Add to album the only flexible action, so
             // it gives up label width instead of overflowing the row on a
@@ -331,7 +357,7 @@ class PhotoSelectionBar extends StatelessWidget {
                   ),
                 ),
                 Flexible(
-                  flex: 2,
+                  flex: _actionsFlex,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

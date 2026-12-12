@@ -7941,6 +7941,62 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
+    path: '/api/v0/photos/edit/adjust/auto',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Choose levels that auto-fix a photo\'s exposure and color',
+    description: 'Auto-fix (#4197): the Quark reads the photo\'s own histogram and answers with the levels the editor\'s Levels panel would hold, with every slider 0. Gray-world white balance sets the red, green and blue gammas, auto levels set the RGB black and white points from the luma\'s 0.5% and 99.5% percentiles, and a gentle midtone gamma moves the leveled mean toward one half. The math is classic and deterministic, documented in docs/architecture/photo-edits.md: the same photo always gets the same values. Nothing is saved; the editor previews and saves them as it does any adjustment. A photo already balanced and spanning its range gets adjustments that change nothing. Needs read access on the photo.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The photo',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_AutoPhotoAdjustmentsRequest.json"],"format":"uri","readOnly":true,"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath","serial"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_AutoPhotoAdjustmentsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"adjustments":{"additionalProperties":false,"properties":{"blacks":{"format":"double","type":"number"},"curves":{"additionalProperties":false,"properties":{"blue":{"items":{"additionalProperties":false,"properties":{"x":{"format":"double","type":"number"},"y":{"format":"double","type":"number"}},"required":["x","y"],"type":"object"},"type":["array","null"]},"green":{"items":{"additionalProperties":false,"properties":{"x":{"format":"double","type":"number"},"y":{"format":"double","type":"number"}},"required":["x","y"],"type":"object"},"type":["array","null"]},"red":{"items":{"additionalProperties":false,"properties":{"x":{"format":"double","type":"number"},"y":{"format":"double","type":"number"}},"required":["x","y"],"type":"object"},"type":["array","null"]},"rgb":{"items":{"additionalProperties":false,"properties":{"x":{"format":"double","type":"number"},"y":{"format":"double","type":"number"}},"required":["x","y"],"type":"object"},"type":["array","null"]}},"type":"object"},"highlights":{"format":"double","type":"number"},"levels":{"additionalProperties":false,"properties":{"blue":{"additionalProperties":false,"properties":{"black":{"format":"double","type":"number"},"gamma":{"format":"double","type":"number"},"white":{"format":"double","type":"number"}},"required":["black","white","gamma"],"type":"object"},"green":{"additionalProperties":false,"properties":{"black":{"format":"double","type":"number"},"gamma":{"format":"double","type":"number"},"white":{"format":"double","type":"number"}},"required":["black","white","gamma"],"type":"object"},"red":{"additionalProperties":false,"properties":{"black":{"format":"double","type":"number"},"gamma":{"format":"double","type":"number"},"white":{"format":"double","type":"number"}},"required":["black","white","gamma"],"type":"object"},"rgb":{"additionalProperties":false,"properties":{"black":{"format":"double","type":"number"},"gamma":{"format":"double","type":"number"},"white":{"format":"double","type":"number"}},"required":["black","white","gamma"],"type":"object"}},"type":"object"},"localContrast":{"format":"double","type":"number"},"shadows":{"format":"double","type":"number"},"tint":{"format":"double","type":"number"},"vibrance":{"format":"double","type":"number"},"whites":{"format":"double","type":"number"}},"required":["highlights","shadows","whites","blacks","localContrast","vibrance","tint"],"type":"object"}},"required":["adjustments"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '415',
+        description: 'Unsupported Media Type',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.autoPhotoAdjustments'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
     path: '/api/v0/photos/edit/adjust/batch',
     inSwagger: true,
     tags: ['photos'],
@@ -7983,7 +8039,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['PhotoPresetService.applyPreset'],
+    callers: ['PhotoPresetService.applyAdjustments'],
   ),
   ApiEndpoint(
     method: 'POST',
