@@ -672,7 +672,8 @@ final List<GalleryEntry> registry = [
           activeSection: QuarkDrawerSection.photos,
           hosts: const [HostItem(name: 'Home', address: 'quark.local')],
           activeHostIndex: 0,
-          onTapFiles: () => log('QuarkDrawer files'),
+          apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
+          onSelect: (section) => log('QuarkDrawer ${section.name}'),
         ),
         body: const Center(child: Text('Tap the brand button')),
       ),
@@ -1105,33 +1106,52 @@ final List<GalleryEntry> registry = [
   GalleryEntry(
     name: 'QuarkDrawer',
     group: 'Layout',
-    build: (context, log) => SizedBox(
-      height: 520,
-      width: 304,
-      child: QuarkDrawer(
-        activeSection: QuarkDrawerSection.photos,
-        hosts: const [
-          HostItem(name: 'Home', address: 'quark.local'),
-          HostItem(name: 'Cabin', address: 'cabin.local:8443'),
-        ],
-        activeHostIndex: 0,
-        onSelectHost: (index) => log('QuarkDrawer.onSelectHost($index)'),
-        onTapFiles: () => log('QuarkDrawer.onTapFiles'),
-        onTapPhotos: () => log('QuarkDrawer.onTapPhotos'),
-        onTapMusic: () => log('QuarkDrawer.onTapMusic'),
-        onTapCalendar: () => log('QuarkDrawer.onTapCalendar'),
-        onTapTrash: () => log('QuarkDrawer.onTapTrash'),
-        onTapDocs: () => log('QuarkDrawer.onTapDocs'),
-        onTapSheets: () => log('QuarkDrawer.onTapSheets'),
-        onTapSlides: () => log('QuarkDrawer.onTapSlides'),
-        onTapChat: () => log('QuarkDrawer.onTapChat'),
-        hasUnreadChat: true,
-        onTapSystem: () => log('QuarkDrawer.onTapSystem'),
-        onTapVault: () => log('QuarkDrawer.onTapVault'),
-        onTapUsers: () => log('QuarkDrawer.onTapUsers'),
-        onTapSettings: () => log('QuarkDrawer.onTapSettings'),
-      ),
-    ),
+    // Three apps put first, the rest under "More apps", and an admin's Manage
+    // rows. The open state lives here, as it lives in the app.
+    build: (context, log) {
+      var showMore = false;
+      return StatefulBuilder(
+        builder: (context, setState) => SizedBox(
+          height: 520,
+          width: 304,
+          child: QuarkDrawer(
+            activeSection: QuarkDrawerSection.photos,
+            hosts: const [
+              HostItem(name: 'Home', address: 'quark.local'),
+              HostItem(name: 'Cabin', address: 'cabin.local:8443'),
+            ],
+            activeHostIndex: 0,
+            onSelectHost: (index) => log('QuarkDrawer.onSelectHost($index)'),
+            apps: const [
+              QuarkDrawerSection.photos,
+              QuarkDrawerSection.files,
+              QuarkDrawerSection.calendar,
+            ],
+            moreApps: const [
+              QuarkDrawerSection.music,
+              QuarkDrawerSection.docs,
+              QuarkDrawerSection.sheets,
+              QuarkDrawerSection.slides,
+              QuarkDrawerSection.books,
+              QuarkDrawerSection.chat,
+              QuarkDrawerSection.vault,
+            ],
+            moreAppsExpanded: showMore,
+            onMoreAppsChanged: (open) {
+              log('QuarkDrawer.onMoreAppsChanged($open)');
+              setState(() => showMore = open);
+            },
+            manage: const [
+              QuarkDrawerSection.system,
+              QuarkDrawerSection.users,
+              QuarkDrawerSection.settings,
+            ],
+            onSelect: (section) => log('QuarkDrawer.onSelect(${section.name})'),
+            hasUnreadChat: true,
+          ),
+        ),
+      );
+    },
   ),
   GalleryEntry(
     name: 'QuarkEdgeInset',
@@ -1177,7 +1197,8 @@ final List<GalleryEntry> registry = [
         onRefresh: () => log('QuarkPageScaffold.onRefresh'),
         drawer: QuarkDrawer(
           activeSection: QuarkDrawerSection.photos,
-          onTapFiles: () => log('QuarkDrawer.onTapFiles'),
+          apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
+          onSelect: (section) => log('QuarkDrawer.onSelect(${section.name})'),
         ),
         bottomBar: PhotoSelectionBar(
           selectedCount: 3,
@@ -1240,7 +1261,12 @@ final List<GalleryEntry> registry = [
                 ],
                 drawer: QuarkDrawer(
                   activeSection: QuarkDrawerSection.vault,
-                  onTapFiles: () => log('QuarkDrawer.onTapFiles'),
+                  apps: const [
+                    QuarkDrawerSection.files,
+                    QuarkDrawerSection.vault,
+                  ],
+                  onSelect: (section) =>
+                      log('QuarkDrawer.onSelect(${section.name})'),
                 ),
                 floatingActionButton: FloatingActionButton(
                   // Two pages on one route: without its own tag the pair

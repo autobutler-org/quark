@@ -3,111 +3,109 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
-import '../core/quark_tint_badge.dart';
 import '../models/host_item.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_chrome.dart';
 import 'quark_drawer/quark_drawer_group_label.dart';
 import 'quark_drawer/quark_drawer_header.dart';
-import 'quark_drawer/quark_drawer_unread_dot.dart';
+import 'quark_drawer/quark_drawer_more_row.dart';
+import 'quark_drawer/quark_drawer_row.dart';
 
-/// The top-level destinations in [QuarkDrawer], one per main page.
+/// The top-level destinations in [QuarkDrawer], one per main page, each with
+/// the icon and name its row shows.
 enum QuarkDrawerSection {
   /// The file browser.
-  files,
+  files(QuarkIcons.storage, 'Files'),
 
   /// The photo library.
-  photos,
+  photos(QuarkIcons.photo_library, 'Photos'),
 
   /// The music library.
-  music,
+  music(QuarkIcons.music_note, 'Music'),
 
   /// The household calendar.
-  calendar,
+  calendar(QuarkIcons.calendar_month_outlined, 'Calendar'),
 
-  /// Deleted files waiting to be restored or purged.
-  trash,
+  /// Deleted files waiting to be restored or purged. Files and Photos lead
+  /// there; the drawer offers no row for it (#4153), but the trash page still
+  /// opens the drawer with it marked as the current page.
+  trash(QuarkIcons.delete_outline, 'Trash'),
 
   /// The document list.
-  docs,
+  docs(QuarkIcons.description_outlined, 'Docs'),
 
   /// The spreadsheet list.
-  sheets,
+  sheets(QuarkIcons.table_chart_outlined, 'Sheets'),
 
   /// The presentation list.
-  slides,
+  slides(QuarkIcons.slideshow_outlined, 'Slides'),
 
   /// The book list: every PDF and EPUB on the Quark.
-  books,
+  books(QuarkIcons.menu_book_outlined, 'Books'),
 
   /// Chat.
-  chat,
+  chat(QuarkIcons.forum_outlined, 'Chat'),
 
   /// The Quark itself: its health, its drives and its jobs.
-  system,
+  system(QuarkIcons.memory, 'System'),
 
   /// The encrypted vault.
-  vault,
+  vault(QuarkIcons.lock_outline, 'Vault'),
 
   /// The accounts on the Quark.
-  users,
+  users(QuarkIcons.person_outline, 'Users'),
 
   /// App settings.
-  settings,
+  settings(QuarkIcons.settings_outlined, 'Settings');
+
+  const QuarkDrawerSection(this.icon, this.label);
+
+  /// The icon on the section's row.
+  final IconData icon;
+
+  /// The section's name, as its row reads.
+  final String label;
 }
 
-/// The sections still in beta, whose rows carry a [QuarkTintBadge.beta]. None
-/// are, now that Slides has left beta (#2869).
-const _betaSections = <QuarkDrawerSection>{};
-
-/// The sections for looking after the Quark, which follow the household's
-/// everyday pages under a "Manage" label.
-const _manageSections = {
-  QuarkDrawerSection.trash,
-  QuarkDrawerSection.system,
-  QuarkDrawerSection.users,
-  QuarkDrawerSection.settings,
-};
-
-/// The app's navigation drawer: one row per [QuarkDrawerSection] the caller
-/// offers, with the current one marked.
+/// The app's navigation drawer: the apps an account uses first, the rest
+/// under a "More apps" row, then the pages for looking after the Quark
+/// (#4153).
 ///
-/// The rows come in two groups (#2046). The pages a household opens every day
-/// lead: Files, Photos, Music, Calendar, Docs, Sheets, Slides, Books, Chat and Vault.
-/// The pages for looking after the Quark follow under a "Manage" label: Trash,
-/// System, Users and Settings. The everyday pages sit under a "Household"
-/// label, so a screen reader can jump to either group as a heading (#3187).
-/// Each label is drawn only when one of its rows is.
+/// Everything it lists is data the caller passes, in the order to show it:
 ///
-/// The drawer navigates nothing itself. Each row calls back and the page
-/// routes, so the package stays free of the router.
+/// - [apps] lead under an "Apps" heading. They are the account's own: the app
+///   it lands on, then the ones it pinned.
+/// - [moreApps] sit under a "More apps" row below them, shown while
+///   [moreAppsExpanded] is true. The drawer keeps no state of its own:
+///   tapping the row calls [onMoreAppsChanged] with the opposite of
+///   [moreAppsExpanded], and the caller remembers it. Empty draws no row.
+/// - [manage] follows under a "Manage" heading (#2046), such as Settings, and
+///   System and Users for an admin.
 ///
-/// A row is drawn only when its callback is set. That is how a caller hides a
-/// destination the signed-in user cannot use, such as Users for someone who
-/// is not an admin, rather than showing a row that goes nowhere.
+/// Each heading is drawn only when it has a row under it, and a screen reader
+/// hears it as a heading, so either group can be jumped to (#3187). A section
+/// the account cannot use is simply left out of every list.
 ///
-/// The header is the wordmark, the mark beside the word Quark, on the canvas
-/// (#4098). It names the Quark on screen, [hosts] at [activeHostIndex]
-/// (#2033). With more than one saved, the signed-in app otherwise said
-/// "Quark" and nothing else, so which device a page was reading — or an
-/// upload was about to land on — was invisible. With two or more [hosts] the
-/// header opens a menu beneath it listing each one, the active one checked
-/// (#2230). Adding and editing Quarks stays in Settings, a row below. With
-/// one it is a plain label.
+/// The drawer navigates nothing itself. A tapped row calls [onSelect] with its
+/// section and the page routes, so the package stays free of the router.
 ///
-/// A section still in beta carries a [QuarkTintBadge.beta] beside its label.
-/// None are, now that Slides has left beta (#2869).
+/// The header names the Quark on screen, [hosts] at [activeHostIndex] (#2033).
+/// With two or more [hosts] it opens a menu beneath it listing each one, the
+/// active one checked (#2230). On a phone it is that name alone; a wider
+/// screen adds the wordmark above it and the address below (#4153).
 ///
 /// With [hasUnreadChat], the Chat row ends its label in a small dot that a
-/// screen reader reads as "Unread messages". Whether anything is unread is
-/// the caller's to know; a hidden Chat row shows no dot.
+/// screen reader reads as "Unread messages". While Chat is hidden under a
+/// closed "More apps" row, that row carries the dot instead. Whether anything
+/// is unread is the caller's to know; without a Chat row there is no dot.
 ///
 /// Key prefixes: `drawer_<section>` on each row, for example `drawer_photos`
 /// and `drawer_users`; `drawer_chat_unread` on the Chat row's unread dot;
-/// `drawer_group_household` and `drawer_group_manage` on the group labels;
-/// `drawer_host` on the header when it names a Quark;
-/// `drawer_host_header` on the button that opens the switcher, and
-/// `drawer_host_<index>` on each Quark in it.
+/// `drawer_more_apps` on the "More apps" row and `drawer_more_apps_unread` on
+/// its dot; `drawer_group_apps` and `drawer_group_manage` on the headings;
+/// `drawer_wordmark` on the product name; `drawer_host` on the header when it
+/// names a Quark; `drawer_host_header` on the button that opens the switcher,
+/// and `drawer_host_<index>` on each Quark in it.
 ///
 /// ```dart
 /// QuarkDrawer(
@@ -118,8 +116,12 @@ const _manageSections = {
 ///   ],
 ///   activeHostIndex: 0,
 ///   onSelectHost: (index) => settings.setActiveIndex(index),
-///   onTapFiles: () => context.go(AppRoutes.files),
-///   onTapUsers: isAdmin ? () => context.go(AppRoutes.users) : null,
+///   apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
+///   moreApps: const [QuarkDrawerSection.calendar, QuarkDrawerSection.chat],
+///   moreAppsExpanded: showMore,
+///   onMoreAppsChanged: (open) => setState(() => showMore = open),
+///   manage: const [QuarkDrawerSection.settings],
+///   onSelect: (section) => context.go(routeFor(section)),
 /// );
 /// ```
 class QuarkDrawer extends StatelessWidget {
@@ -129,21 +131,13 @@ class QuarkDrawer extends StatelessWidget {
     this.hosts = const [],
     this.activeHostIndex = -1,
     this.onSelectHost,
-    this.onTapFiles,
-    this.onTapPhotos,
-    this.onTapMusic,
-    this.onTapCalendar,
-    this.onTapTrash,
-    this.onTapDocs,
-    this.onTapSheets,
-    this.onTapSlides,
-    this.onTapBooks,
-    this.onTapChat,
+    this.apps = const [],
+    this.moreApps = const [],
+    this.moreAppsExpanded = false,
+    this.onMoreAppsChanged,
+    this.manage = const [],
+    this.onSelect,
     this.hasUnreadChat = false,
-    this.onTapSystem,
-    this.onTapVault,
-    this.onTapUsers,
-    this.onTapSettings,
     super.key,
   });
 
@@ -163,126 +157,56 @@ class QuarkDrawer extends StatelessWidget {
   /// fewer than two [hosts], leaves the header a label.
   final ValueChanged<int>? onSelectHost;
 
-  /// Called when the Files row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapFiles;
+  /// The apps listed first, in this order, under the "Apps" heading.
+  final List<QuarkDrawerSection> apps;
 
-  /// Called when the Photos row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapPhotos;
+  /// The apps under the "More apps" row, in this order. Empty draws no row.
+  final List<QuarkDrawerSection> moreApps;
 
-  /// Called when the Music row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapMusic;
+  /// Whether [moreApps] are shown below their row.
+  final bool moreAppsExpanded;
 
-  /// Called when the Calendar row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapCalendar;
+  /// Called with the state the "More apps" row asks for when it is tapped:
+  /// the opposite of [moreAppsExpanded]. Null draws the row disabled.
+  final ValueChanged<bool>? onMoreAppsChanged;
 
-  /// Called when the Trash row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapTrash;
+  /// The pages for looking after the Quark, in this order, under the "Manage"
+  /// heading.
+  final List<QuarkDrawerSection> manage;
 
-  /// Called when the Docs row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapDocs;
-
-  /// Called when the Sheets row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapSheets;
-
-  /// Called when the Slides row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapSlides;
-
-  /// Called when the Books row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapBooks;
-
-  /// Called when the Chat row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapChat;
+  /// Called with the section of the row that was tapped. Null draws every row
+  /// disabled.
+  final FutureOr<void> Function(QuarkDrawerSection section)? onSelect;
 
   /// Whether a chat channel has messages this account has not read. Draws a
-  /// dot on the Chat row; without the row it draws nothing.
+  /// dot on the Chat row, or on a closed "More apps" row hiding it; without
+  /// a Chat row it draws nothing.
   final bool hasUnreadChat;
-
-  /// Called when the System row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapSystem;
-
-  /// Called when the Vault row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapVault;
-
-  /// Called when the Users row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapUsers;
-
-  /// Called when the Settings row is tapped. Null hides the row.
-  final FutureOr<void> Function()? onTapSettings;
 
   @override
   Widget build(BuildContext context) {
     // The drawer is chrome: its rows wear the chrome's text colors.
     final tokens = QuarkTokens.of(context).onChrome;
-    final rows = [
-      (QuarkDrawerSection.files, QuarkIcons.storage, 'Files', onTapFiles),
-      (
-        QuarkDrawerSection.photos,
-        QuarkIcons.photo_library,
-        'Photos',
-        onTapPhotos,
-      ),
-      (QuarkDrawerSection.music, QuarkIcons.music_note, 'Music', onTapMusic),
-      (
-        QuarkDrawerSection.calendar,
-        QuarkIcons.calendar_month_outlined,
-        'Calendar',
-        onTapCalendar,
-      ),
-      (
-        QuarkDrawerSection.docs,
-        QuarkIcons.description_outlined,
-        'Docs',
-        onTapDocs,
-      ),
-      (
-        QuarkDrawerSection.sheets,
-        QuarkIcons.table_chart_outlined,
-        'Sheets',
-        onTapSheets,
-      ),
-      (
-        QuarkDrawerSection.slides,
-        QuarkIcons.slideshow_outlined,
-        'Slides',
-        onTapSlides,
-      ),
-      (
-        QuarkDrawerSection.books,
-        QuarkIcons.menu_book_outlined,
-        'Books',
-        onTapBooks,
-      ),
-      (QuarkDrawerSection.chat, QuarkIcons.forum_outlined, 'Chat', onTapChat),
-      (QuarkDrawerSection.vault, QuarkIcons.lock_outline, 'Vault', onTapVault),
-      (
-        QuarkDrawerSection.trash,
-        QuarkIcons.delete_outline,
-        'Trash',
-        onTapTrash,
-      ),
-      (QuarkDrawerSection.system, QuarkIcons.memory, 'System', onTapSystem),
-      (
-        QuarkDrawerSection.users,
-        QuarkIcons.person_outline,
-        'Users',
-        onTapUsers,
-      ),
-      (
-        QuarkDrawerSection.settings,
-        QuarkIcons.settings_outlined,
-        'Settings',
-        onTapSettings,
-      ),
-    ];
-    final shown = rows.where((row) => row.$4 != null);
-    final firstHousehold = shown
-        .where((row) => !_manageSections.contains(row.$1))
-        .firstOrNull
-        ?.$1;
-    final firstManaged = shown
-        .where((row) => _manageSections.contains(row.$1))
-        .firstOrNull
-        ?.$1;
+    final onSelect = this.onSelect;
+    final onMoreAppsChanged = this.onMoreAppsChanged;
+
+    Widget row(QuarkDrawerSection section) {
+      final unread = section == QuarkDrawerSection.chat && hasUnreadChat;
+      return QuarkDrawerRow(
+        key: ValueKey('drawer_${section.name}'),
+        icon: section.icon,
+        label: section.label,
+        selected: section == activeSection,
+        unread: unread,
+        unreadKey: unread ? const ValueKey('drawer_chat_unread') : null,
+        onTap: onSelect == null ? null : () => onSelect(section),
+      );
+    }
+
+    final moreUnread =
+        !moreAppsExpanded &&
+        hasUnreadChat &&
+        moreApps.contains(QuarkDrawerSection.chat);
 
     return QuarkChrome(
       child: ListTileTheme.merge(
@@ -298,47 +222,35 @@ class QuarkDrawer extends StatelessWidget {
                 activeHostIndex: activeHostIndex,
                 onSelectHost: onSelectHost,
               ),
-              for (final (section, icon, label, onTap) in rows)
-                if (onTap != null) ...[
-                  if (section == firstHousehold)
-                    const QuarkDrawerGroupLabel(
-                      key: ValueKey('drawer_group_household'),
-                      label: 'Household',
-                      divider: false,
-                    ),
-                  if (section == firstManaged)
-                    const QuarkDrawerGroupLabel(
-                      key: ValueKey('drawer_group_manage'),
-                      label: 'Manage',
-                    ),
-                  ListTile(
-                    key: ValueKey('drawer_${section.name}'),
-                    leading: Icon(icon),
-                    title:
-                        _betaSections.contains(section) ||
-                            (section == QuarkDrawerSection.chat &&
-                                hasUnreadChat)
-                        ? Row(
-                            children: [
-                              Flexible(child: Text(label)),
-                              if (_betaSections.contains(section)) ...[
-                                SizedBox(width: tokens.spacingSm),
-                                const QuarkTintBadge.beta(),
-                              ],
-                              if (section == QuarkDrawerSection.chat &&
-                                  hasUnreadChat) ...[
-                                SizedBox(width: tokens.spacingSm),
-                                const QuarkDrawerUnreadDot(
-                                  key: ValueKey('drawer_chat_unread'),
-                                ),
-                              ],
-                            ],
-                          )
-                        : Text(label),
-                    selected: activeSection == section,
-                    onTap: onTap,
-                  ),
-                ],
+              if (apps.isNotEmpty || moreApps.isNotEmpty)
+                const QuarkDrawerGroupLabel(
+                  key: ValueKey('drawer_group_apps'),
+                  label: 'Apps',
+                  divider: false,
+                ),
+              for (final section in apps) row(section),
+              if (moreApps.isNotEmpty) ...[
+                QuarkDrawerMoreRow(
+                  key: const ValueKey('drawer_more_apps'),
+                  expanded: moreAppsExpanded,
+                  unread: moreUnread,
+                  unreadKey: moreUnread
+                      ? const ValueKey('drawer_more_apps_unread')
+                      : null,
+                  onTap: onMoreAppsChanged == null
+                      ? null
+                      : () => onMoreAppsChanged(!moreAppsExpanded),
+                ),
+                if (moreAppsExpanded)
+                  for (final section in moreApps) row(section),
+              ],
+              if (manage.isNotEmpty)
+                QuarkDrawerGroupLabel(
+                  key: const ValueKey('drawer_group_manage'),
+                  label: 'Manage',
+                  divider: apps.isNotEmpty || moreApps.isNotEmpty,
+                ),
+              for (final section in manage) row(section),
             ],
           ),
         ),

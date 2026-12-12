@@ -1847,6 +1847,9 @@ class PhotosPageState extends State<PhotosPage>
                             ? null
                             : () => context.go(AppRoutes.photoStorage),
                         onExport: _demo ? null : _exportPhotos,
+                        onTrash: _demo
+                            ? null
+                            : () => context.go(AppRoutes.trash),
                         onSlideshow: !showingDeleted && phone && canSlideshow
                             ? _playSlideshow
                             : null,
