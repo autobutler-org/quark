@@ -1,5 +1,7 @@
 package photos
 
+// cspell:ignore irot imir
+
 import (
 	"bufio"
 	"bytes"
@@ -72,6 +74,11 @@ var ErrImageTooLarge error = serverutil.NewHttpError(http.StatusRequestEntityToo
 // decoder cannot read (JPEG compression, separate planes, CMYK, floating
 // point, …) is [ErrImageTooLarge].
 //
+// An AVIF is read in place from a source that reads at an offset. From a
+// stream it is buffered to be parsed, up to [maxBufferedAVIFBytes], and one
+// larger is [ErrImageTooLarge]. The decoder applies the AVIF's own rotation
+// and mirror (irot, imir), so the result is upright.
+//
 // A seekable r is rewound after the header is read. A stream is replayed from
 // the bytes the header read consumed, which for JPEG, PNG, GIF, WebP and BMP
 // is the header; the TIFF decoder reads a stream whole either way.
@@ -86,12 +93,37 @@ func DecodeImage(r io.Reader) (image.Image, string, error) {
 			return nil, "", fmt.Errorf("decode image: %w", err)
 		}
 		if ra, ok := r.(io.ReaderAt); ok {
-			if img, handled, err := decodeTIFFAt(ra, rs, start); handled {
+			section, err := sectionFrom(ra, rs, start)
+			if err != nil {
+				return nil, "", err
+			}
+			if img, handled, err := decodeTIFFAt(section); handled {
 				return img, "tiff", err
 			}
+			if isAVIFAt(section) {
+				img, err := decodeAVIF(section)
+				return img, "avif", err
+			}
+		} else if isAVIFStart(rs, start) {
+			section, err := bufferAVIF(rs)
+			if err != nil {
+				return nil, "", err
+			}
+			img, err := decodeAVIF(section)
+			return img, "avif", err
 		}
 		configSource = rs
 	} else {
+		buffered := bufio.NewReader(r)
+		if peek, _ := buffered.Peek(avifSniffBytes); isAVIFHeader(peek) {
+			section, err := bufferAVIF(buffered)
+			if err != nil {
+				return nil, "", err
+			}
+			img, err := decodeAVIF(section)
+			return img, "avif", err
+		}
+		r = buffered
 		configSource = io.TeeReader(r, &head)
 	}
 
@@ -99,11 +131,8 @@ func DecodeImage(r io.Reader) (image.Image, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("decode image header: %w", err)
 	}
-	if int64(cfg.Width)*int64(cfg.Height) > MaxDecodePixels {
-		return nil, "", fmt.Errorf("%w: %d × %d is over %d pixels", ErrImageTooLarge, cfg.Width, cfg.Height, MaxDecodePixels)
-	}
-	if n := decodedBytes(cfg); n > MaxDecodeBytes {
-		return nil, "", fmt.Errorf("%w: %d × %d decodes to %d bytes, over %d", ErrImageTooLarge, cfg.Width, cfg.Height, n, MaxDecodeBytes)
+	if err := checkDecodeBudget(cfg); err != nil {
+		return nil, "", err
 	}
 
 	source := io.MultiReader(&head, r)
@@ -118,6 +147,30 @@ func DecodeImage(r io.Reader) (image.Image, string, error) {
 		return nil, "", fmt.Errorf("decode image: %w", err)
 	}
 	return img, format, nil
+}
+
+// checkDecodeBudget is [ErrImageTooLarge] for an image whose header, cfg,
+// claims more than [MaxDecodePixels] pixels or [MaxDecodeBytes] of them.
+func checkDecodeBudget(cfg image.Config) error {
+	if int64(cfg.Width)*int64(cfg.Height) > MaxDecodePixels {
+		return fmt.Errorf("%w: %d × %d is over %d pixels", ErrImageTooLarge, cfg.Width, cfg.Height, MaxDecodePixels)
+	}
+	if n := decodedBytes(cfg); n > MaxDecodeBytes {
+		return fmt.Errorf("%w: %d × %d decodes to %d bytes, over %d", ErrImageTooLarge, cfg.Width, cfg.Height, n, MaxDecodeBytes)
+	}
+	return nil
+}
+
+// sectionFrom is what ra holds from start to its end, rs left at start.
+func sectionFrom(ra io.ReaderAt, rs io.Seeker, start int64) (*io.SectionReader, error) {
+	end, err := rs.Seek(0, io.SeekEnd)
+	if err == nil {
+		_, err = rs.Seek(start, io.SeekStart)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("decode image: %w", err)
+	}
+	return io.NewSectionReader(ra, start, end-start), nil
 }
 
 // DecodeImageUpright decodes r as [DecodeImage] does and, when r seeks,
@@ -155,18 +208,10 @@ func decodedBytes(cfg image.Config) int64 {
 	return int64(cfg.Width) * int64(cfg.Height) * perPixel
 }
 
-// decodeTIFFAt decodes a TIFF held at ra from start, reporting handled false
+// decodeTIFFAt decodes a TIFF held in section, reporting handled false
 // when the source is not a TIFF. Within [MaxDecodeBytes] it is x/image's
 // decoder, reading in place; over it, the large-image path.
-func decodeTIFFAt(ra io.ReaderAt, rs io.Seeker, start int64) (image.Image, bool, error) {
-	end, err := rs.Seek(0, io.SeekEnd)
-	if err == nil {
-		_, err = rs.Seek(start, io.SeekStart)
-	}
-	if err != nil {
-		return nil, true, fmt.Errorf("decode image: %w", err)
-	}
-	section := io.NewSectionReader(ra, start, end-start)
+func decodeTIFFAt(section *io.SectionReader) (image.Image, bool, error) {
 	head := make([]byte, 4)
 	if _, err := section.ReadAt(head, 0); err != nil || !isTIFFHeader(head) {
 		return nil, false, nil
@@ -2140,11 +2185,12 @@ func jpegApp1(exif []byte) []byte {
 // rendered already upright. Its EXIF tag is informational — the libheif
 // decoder the device once had applied the container's transforms itself, and
 // applying the tag on top turned iPhone portrait photos sideways (#1798) — so
-// it is never applied. Every decoder registered here — Go's JPEG, PNG and GIF,
-// x/image's BMP, TIFF and WebP — ignores orientation, so those still need it
-// applied.
+// it is never applied. AVIF is the same container: [decodeAVIF] applies its
+// irot and imir, and its EXIF tag is never applied on top (#4201). Every
+// other decoder registered here — Go's JPEG, PNG and GIF, x/image's BMP, TIFF
+// and WebP — ignores orientation, so those still need it applied.
 func sourceOrientation(r io.ReadSeeker, format imagemeta.ImageFormat) int {
-	if format == 0 || format == imagemeta.HEIF {
+	if format == 0 || format == imagemeta.HEIF || format == imagemeta.AVIF {
 		return 1
 	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {

@@ -14,6 +14,7 @@ require (
 	github.com/coder/websocket v1.8.16
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
+	github.com/gen2brain/gav1d v0.2.5
 	github.com/gin-contrib/cors v1.7.11
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-playground/validator/v10 v10.30.6
@@ -48,7 +49,6 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.16 // indirect
-	github.com/gen2brain/gav1d v0.2.5 // indirect
 	github.com/gen2brain/h265 v0.2.3 // indirect
 	github.com/gin-contrib/sse v1.2.1 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
