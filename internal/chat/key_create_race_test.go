@@ -13,7 +13,7 @@ import (
 // version 1 of a keyless channel at the same moment: one wins and the other
 // gets ErrVersionConflict, never a SQLITE_BUSY (#3188).
 func TestCreateKeyVersion_ConcurrentLoserIsVersionConflict(t *testing.T) {
-	for round := range 100 {
+	for round := range keyCreateRounds() {
 		f := newFixtureOn(t, dbtest.NewDB(t))
 		f.publishKeys(t, "bob", "carol")
 		channel := f.create(t, "bob", "design")

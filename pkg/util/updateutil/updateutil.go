@@ -537,15 +537,24 @@ func ScheduleRestart() error {
 	// The exit and pause are read now rather than in the goroutine, so a
 	// test that swaps them and restores them on cleanup cannot have its
 	// scheduled restart pick up the real os.Exit after it has ended.
+	ExitForRestartInBackground()
+	return nil
+}
+
+// ExitForRestartInBackground runs ExitForRestart in a goroutine, with the exit
+// and the pause read before it returns, for the same reason ScheduleRestart
+// reads them early (#4652). Call it after the HTTP handler has claimed the
+// update guard, then return the response.
+func ExitForRestartInBackground() {
 	delay, exit := restartHooks()
 	go exitAfter(delay, exit)
-	return nil
 }
 
 // ExitForRestart exits the process after a short pause, so the process manager
 // (systemd's Restart=always, Docker's unless-stopped, or launchd) starts Quark
 // again. The pause lets the HTTP response that asked for the restart reach the
-// client first, so call it in a goroutine and return the response.
+// client first; a handler uses ExitForRestartInBackground and returns the
+// response.
 //
 // The version update handler marks the update in progress before this runs. A
 // second update during the pause is rejected: this process is still serving,
