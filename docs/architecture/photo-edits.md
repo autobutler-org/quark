@@ -299,6 +299,39 @@ the job goes on, ending failed with "n of m photos could not be edited". Its pro
 The app forgets a photo's cached bytes on any `upload` event for it, so a photo the job saved over shows its edit
 on every client.
 
+## Auto-fix, and copy and paste edits (#4197)
+
+**Auto** in the editor asks `POST /photos/edit/adjust/auto` for levels chosen from the photo's own histogram, and
+applies them as one step named "Auto". Nothing is saved: the editor previews and saves them as any adjustment, and
+pressing **Auto** again puts back the levels it replaced. It only sets the Levels panel's values, which the panel
+then shows and the person can move on from; every slider stays where it was. The math is classic and
+deterministic, in `internal/photos/autofix.go`:
+
+1. The photo is averaged onto a grid at most 256 pixels on its long side, transparent pixels left out. A photo
+   whose mean luma is within 0.02 of black or white is too dark or too bright to judge, and gets nothing.
+2. **Gray-world white balance.** Each channel's mean `m_c` is brought to the mean of the three, `m̄`, by that
+   channel's level gamma `γ_c = ln(m_c) / ln(m̄)`, held to 0.8 to 1.25. If any channel's mean is within 0.02 of
+   black or white, the photo is not balanced.
+3. **Auto levels.** The balanced pixels' integer Rec. 709 luma, in 256 bins, gives the RGB black point at the bin
+   below which 0.5% of the pixels fall and the white point at the bin above which 0.5% fall. Black is at most 0.25
+   and white at least 0.75, so a dark or bright photo is not stretched into noise.
+4. **A gentle midtone curve.** The RGB gamma is the square root of the gamma that would bring the leveled mean luma
+   to 0.5, held to 1/1.5 to 1.5.
+
+A black point within 0.01 of 0, a white point within 0.01 of 1 and a gamma within 0.01 of 1 are left at the
+identity, and every value is rounded to 0.001, so floating-point noise between machines cannot move a result.
+`TestAutoFix_FixturesArePinned` pins the exact values on a fixed set of photos (the format corpus's PNG and JPEG
+and synthetic ramps); a change to the formula that moves one changes this section too.
+
+**Copy edits** in the editor copies its adjustments as they stand (light, color, levels and curves; never crop,
+geometry, retouch or markup) to a clipboard the app keeps for the session. **Paste edits** in the editor applies
+them as one step. **Paste edits** on a selection sends them to `POST /photos/edit/adjust/batch` as one job, named
+"Edit n photos", the same job **Apply preset** queues: each photo is saved over with its own original kept, so it
+reverts on its own, unless the person picks **Save as copies**. A saved photo does not remember the adjustments that
+made it (the edit is the rendered file, #4163), so copying works from an editor session, not from a saved photo.
+`TestPhotoPasteEdits_FiftyPhotos` pastes onto 50 photos, checks every one got the same edit and kept its original
+byte for byte, and reverts them one at a time.
+
 ## Order of writes
 
 | Step           | What happens                                                                    | A crash here leaves                               |
