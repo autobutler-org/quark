@@ -272,6 +272,10 @@ type Querier interface {
 	// DeletePhotoHashesUnder drops the hashes of a deleted or moved path, and of
 	// everything under it when the path is a folder.
 	DeletePhotoHashesUnder(ctx context.Context, arg DeletePhotoHashesUnderParams) error
+	DeletePhotoKeyFrame(ctx context.Context, arg DeletePhotoKeyFrameParams) error
+	// DeletePhotoKeyFramesUnder drops every account's key photo of a deleted
+	// path, and of every photo under it when the path is a folder.
+	DeletePhotoKeyFramesUnder(ctx context.Context, arg DeletePhotoKeyFramesUnderParams) error
 	DeletePhotoRotation(ctx context.Context, arg DeletePhotoRotationParams) error
 	// DeletePhotoRotationsUnder drops the rotation of a deleted path, and of
 	// every photo under it when the path is a folder.
@@ -286,6 +290,9 @@ type Querier interface {
 	DeletePhotoVisibilityUnder(ctx context.Context, arg DeletePhotoVisibilityUnderParams) error
 	DeletePlaybackState(ctx context.Context, arg DeletePlaybackStateParams) error
 	DeleteSession(ctx context.Context, token string) error
+	// DeleteSharedPhotoKeyFrames drops the shared choice for a photo, so the one
+	// a writer makes next is the only one.
+	DeleteSharedPhotoKeyFrames(ctx context.Context, arg DeleteSharedPhotoKeyFramesParams) error
 	// DeleteStaleIndexedSerial drops what a reconcile of the device did not write.
 	DeleteStaleIndexedSerial(ctx context.Context, arg DeleteStaleIndexedSerialParams) error
 	// DeleteUnboundChatAttachmentsBefore drops those rows. The cutoff is the
@@ -399,6 +406,13 @@ type Querier interface {
 	// GetPhotoDateEdit reads one photo's corrected capture date and its time
 	// zone, when it has one (#4174).
 	GetPhotoDateEdit(ctx context.Context, arg GetPhotoDateEditParams) (GetPhotoDateEditRow, error)
+	// GetPhotoKeyFrame reads the key photo an account sees for a Live Photo
+	// (#4159): its own choice when it made one, or else the shared one. The
+	// image itself is read by GetPhotoKeyFrameImage, only when a thumbnail is cut.
+	// The caller's own row sorts first through the mine column: sqlc leaves a
+	// parameter in an ORDER BY expression unexpanded.
+	GetPhotoKeyFrame(ctx context.Context, arg GetPhotoKeyFrameParams) (GetPhotoKeyFrameRow, error)
+	GetPhotoKeyFrameImage(ctx context.Context, id int64) ([]byte, error)
 	// GetPhotoLocationEdit reads one photo's location edit, when it has one:
 	// location_state 'set' with a position, or 'removed' (#4175).
 	GetPhotoLocationEdit(ctx context.Context, arg GetPhotoLocationEditParams) (GetPhotoLocationEditRow, error)
@@ -814,6 +828,10 @@ type Querier interface {
 	// The caller clears the destination with DeletePhotoEditsUnder first, so no
 	// moved row collides with one already there.
 	MovePhotoEdits(ctx context.Context, arg MovePhotoEditsParams) error
+	// MovePhotoKeyFrames points the key photos of a moved file or folder at its
+	// new path. The caller clears the destination with DeletePhotoKeyFramesUnder
+	// first, so no moved row collides with one already there.
+	MovePhotoKeyFrames(ctx context.Context, arg MovePhotoKeyFramesParams) error
 	// MovePhotoRotations points the rotations of a moved file or folder at its
 	// new path. The caller clears the destination with DeletePhotoRotationsUnder
 	// first, so no moved row collides with one already there.
@@ -1056,6 +1074,9 @@ type Querier interface {
 	// and embedded_caption: NULL says the file's caption was not read (#4176).
 	// A pinned capture date (#4446) outlasts every reread of the EXIF.
 	UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error
+	// UpsertPhotoKeyFrame records an account's choice for a photo, replacing the
+	// one it made before.
+	UpsertPhotoKeyFrame(ctx context.Context, arg UpsertPhotoKeyFrameParams) error
 	UpsertPhotoRotation(ctx context.Context, arg UpsertPhotoRotationParams) error
 	UpsertPlaybackState(ctx context.Context, arg UpsertPlaybackStateParams) error
 	// UpsertUserChatKeys creates or replaces an account's chat identity row.

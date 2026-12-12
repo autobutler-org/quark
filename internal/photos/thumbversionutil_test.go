@@ -11,11 +11,14 @@ import (
 
 func TestVersion(t *testing.T) {
 	at := time.Unix(1700000000, 999_000_000)
-	if got := photos.Version(at, 0); got != "1700000000.0" {
+	if got := photos.Version(at, 0, ""); got != "1700000000.0" {
 		t.Errorf("Version = %q, want 1700000000.0", got)
 	}
-	if got := photos.Version(at, 3); got != "1700000000.3" {
+	if got := photos.Version(at, 3, ""); got != "1700000000.3" {
 		t.Errorf("Version = %q, want 1700000000.3", got)
+	}
+	if got := photos.Version(at, 1, "9f2c"); got != "1700000000.1.k9f2c" {
+		t.Errorf("Version = %q, want 1700000000.1.k9f2c", got)
 	}
 	if got := photos.AvatarVersion(at); got != "1700000000999" {
 		t.Errorf("AvatarVersion = %q, want 1700000000999", got)
