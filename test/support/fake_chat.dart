@@ -9,6 +9,7 @@ import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
+import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/events_service.dart';
@@ -42,6 +43,9 @@ class FakeChatMessages extends ChatMessagesController {
 
   /// The message each [send] quoted, in step with [sent].
   final List<int?> sentReplyTo = [];
+
+  /// The link preview each [send] carried, in step with [sent].
+  final List<ChatLinkPreview?> sentPreviews = [];
 
   /// Every `messageId text` [edit] was called with.
   final List<String> edited = [];
@@ -129,10 +133,12 @@ class FakeChatMessages extends ChatMessagesController {
     String text, {
     String? clientMessageId,
     int? replyTo,
+    ChatLinkPreview? preview,
   }) async {
     sent.add(text);
     sentClientIds.add(clientMessageId);
     sentReplyTo.add(replyTo);
+    sentPreviews.add(preview);
     await onSend?.call(text);
   }
 
@@ -188,6 +194,7 @@ class FakeChat {
     this.otherChannels = const [],
     this.isAdmin = false,
     this.unlocked = true,
+    Future<ChatLinkPreview?> Function(Uri url)? fetchLinkPreview,
   }) : channels = [...(channels ?? fakeChannels)],
        members =
            members ??
@@ -341,6 +348,9 @@ class FakeChat {
       currentUserId: () => 7,
       events: events.stream,
       now: () => DateTime(2026, 9, 25, 12),
+      // No test reaches a real page: without a fake, no previews are made.
+      fetchLinkPreview: fetchLinkPreview,
+      canFetchLinkPreviews: fetchLinkPreview != null,
       saveBytes: (bytes, name) async {
         calls.add('download $name');
         exported = utf8.decode(bytes);

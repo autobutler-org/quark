@@ -2,11 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../theme/quark_tokens.dart';
+import '../../chat_links.dart';
 import '../../chat_mentions.dart';
-
-/// A web address found in a message: the half-open range `[start, end)` of
-/// the text it covers, and the address a tap opens.
-typedef ChatMessageLink = ({int start, int end, Uri uri});
 
 /// The text of a chat message, with the web addresses in it drawn as links.
 ///
@@ -53,44 +50,9 @@ class ChatMessageBody extends StatefulWidget {
   /// draws every mention alike.
   final String? selfName;
 
-  static final RegExp _candidate = RegExp(
-    r'(?<![A-Za-z0-9.@/])(?:https?://|www\.)[^\s<>]+',
-    caseSensitive: false,
-  );
-
-  /// The web addresses in [text], in order.
-  ///
-  /// Only `http://`, `https://` and a bare `www.` at the start of a word
-  /// count; `www.` opens as `https://`. Sentence punctuation after an address
-  /// is left out of it, as is a closing bracket whose opener is outside it. A
-  /// candidate that does not parse to an http(s) address with a host is not a
-  /// link.
-  static List<ChatMessageLink> linksIn(String text) {
-    final links = <ChatMessageLink>[];
-    for (final match in _candidate.allMatches(text)) {
-      var url = match.group(0)!;
-      while (url.isNotEmpty) {
-        final last = url[url.length - 1];
-        final unopened =
-            (last == ')' && _count(url, ')') > _count(url, '(')) ||
-            (last == ']' && _count(url, ']') > _count(url, '['));
-        if (!unopened && !'.,;:!?\'"'.contains(last)) break;
-        url = url.substring(0, url.length - 1);
-      }
-      final bare = url.toLowerCase().startsWith('www.');
-      final uri = Uri.tryParse(bare ? 'https://$url' : url);
-      if (uri == null ||
-          !(uri.isScheme('http') || uri.isScheme('https')) ||
-          uri.host.isEmpty ||
-          (bare && uri.host.length <= 'www.'.length)) {
-        continue;
-      }
-      links.add((start: match.start, end: match.start + url.length, uri: uri));
-    }
-    return List.unmodifiable(links);
-  }
-
-  static int _count(String text, String char) => char.allMatches(text).length;
+  /// The web addresses in [text], in order, by the rules of
+  /// [ChatLinks.linksIn].
+  static List<ChatMessageLink> linksIn(String text) => ChatLinks.linksIn(text);
 
   @override
   State<ChatMessageBody> createState() => _ChatMessageBodyState();

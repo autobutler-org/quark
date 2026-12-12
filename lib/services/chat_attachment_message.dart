@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/utils/chat_config.dart';
@@ -113,6 +114,7 @@ class DecodedAttachmentMessage {
     required this.text,
     required this.attachments,
     this.replyTo,
+    this.preview,
   });
 
   /// Caption. Empty when the JSON had no `text` field.
@@ -123,6 +125,10 @@ class DecodedAttachmentMessage {
 
   /// The id of the message this one quotes (#2426), or null.
   final int? replyTo;
+
+  /// The preview of the first web address in [text] (#4637), or null when
+  /// the sender made none or it would not read.
+  final ChatLinkPreview? preview;
 }
 
 /// One opened file: the descriptor from the message and its plaintext.
@@ -322,7 +328,10 @@ Future<OpenedAttachmentMessage> openAttachmentMessage({
 /// else, including other JSON, is a text message and this returns null. A
 /// message that claims the shape but is malformed throws [FormatException].
 /// A quote-reply (#2426) is this shape too, with `"replyTo"` naming the
-/// message it quotes and, when it carries no file, an empty list.
+/// message it quotes and, when it carries no file, an empty list. A link
+/// preview (#4637) is this shape too, under `"preview"`; one that does not
+/// read is dropped, and the message still opens. A client that knows nothing
+/// of previews ignores the field and shows the text.
 DecodedAttachmentMessage? decodeAttachmentMessage(Uint8List plaintext) {
   final text = utf8.decode(plaintext);
   final Object? parsed;
@@ -353,6 +362,7 @@ DecodedAttachmentMessage _readMessage(Map<String, dynamic> json) {
     text: text ?? '',
     attachments: [for (final item in raw) _readAttachment(item)],
     replyTo: replyTo as int?,
+    preview: ChatLinkPreview.fromJson(json['preview']),
   );
 }
 
@@ -558,24 +568,52 @@ Map<String, Object> _messageMap(
 /// The plaintext of an attachment message whose files are already sealed
 /// and uploaded, with [text] as its caption: what an edit sends, so the
 /// files and their keys stay with the message (#2426). [replyTo] names the
-/// message it quotes; a reply with no file is this shape with no files. The
-/// caller checks the size, since an edit can't drop a thumbnail the readers
-/// already have.
+/// message it quotes; a reply with no file is this shape with no files, and
+/// so is a text message with a link [preview] (#4637).
+///
+/// The preview gives way first when the JSON would pass
+/// [chatAttachmentPlaintextMaxBytes]: its picture, then the rest of it. The
+/// caller checks the size of what is left, since an edit can't drop a file
+/// thumbnail the readers already have.
 Uint8List encodeAttachmentMessage(
   String text,
   List<AttachmentDescriptor> files, {
   int? replyTo,
-}) => utf8.encode(jsonEncode(_describedMap(text, files, replyTo: replyTo)));
+  ChatLinkPreview? preview,
+}) {
+  final image = preview?.image;
+  final tries = [
+    preview,
+    if (image != null && image.isNotEmpty) preview!.withoutImage(),
+    if (preview != null) null,
+  ];
+  late Uint8List encoded;
+  for (final (index, attempt) in tries.indexed) {
+    encoded = utf8.encode(
+      jsonEncode(
+        _describedMap(text, files, replyTo: replyTo, preview: attempt),
+      ),
+    );
+    if (encoded.length <= chatAttachmentPlaintextMaxBytes ||
+        index == tries.length - 1) {
+      break;
+    }
+    encoded.fillRange(0, encoded.length, 0);
+  }
+  return encoded;
+}
 
 Map<String, Object> _describedMap(
   String text,
   List<AttachmentDescriptor> files, {
   int? replyTo,
+  ChatLinkPreview? preview,
 }) => {
   'v': 1,
   if (text.isNotEmpty) 'text': text,
   'attachments': [for (final file in files) _attachmentMap(file)],
   'replyTo': ?replyTo,
+  'preview': ?preview?.toJson(),
 };
 
 Map<String, Object> _attachmentMap(AttachmentDescriptor file) {

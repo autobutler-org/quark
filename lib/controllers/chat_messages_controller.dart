@@ -8,6 +8,7 @@ import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
+import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/services/chat_attachment_message.dart';
@@ -567,12 +568,19 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   ///
   /// With [replyTo], the message quotes that one (#2426): its id travels
   /// inside the ciphertext, and each reader quotes it from their own copy.
-  Future<void> send(String text, {String? clientMessageId, int? replyTo}) =>
-      _post(
-        _plaintext(text, replyTo: replyTo),
-        clientMessageId: clientMessageId,
-        tooLong: Errors.chatMessageTooLong,
-      );
+  /// [preview], made on this device for the first web address in [text]
+  /// (#4637), travels inside it the same way, and gives way, its picture
+  /// first, when the message would pass the cap.
+  Future<void> send(
+    String text, {
+    String? clientMessageId,
+    int? replyTo,
+    ChatLinkPreview? preview,
+  }) => _post(
+    _plaintext(text, replyTo: replyTo, preview: preview),
+    clientMessageId: clientMessageId,
+    tooLong: Errors.chatMessageTooLong,
+  );
 
   /// Posts [draft] as a poll: its question encrypted like a message, its
   /// settings in the clear for the Quark to enforce. Throws like [send].
@@ -928,13 +936,21 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
 
   /// Replaces the text of this account's message [messageId] with [text],
   /// encrypted afresh under the channel's current key (#2426). The files it
-  /// carries stay with it, and so do its quote and its reactions. Throws like [send]; the
-  /// Quark refuses someone else's message, a poll and a deleted one.
+  /// carries stay with it, and so do its quote and its reactions. Its link
+  /// preview stays while [text]'s first web address is still the one it is
+  /// for, and is dropped when that address changes (#4637): an edit makes no
+  /// new one. Throws like [send]; the Quark refuses someone else's message,
+  /// a poll and a deleted one.
   Future<void> edit(int messageId, String text) async {
     final held = _messages[messageId];
     if (held == null || held.state != ChatMessageState.ready) return;
     final (ciphertext, version) = await _encrypt(
-      _plaintext(text, attachments: held.attachments, replyTo: held.replyTo),
+      _plaintext(
+        text,
+        attachments: held.attachments,
+        replyTo: held.replyTo,
+        preview: previewFor(text, held.linkPreview),
+      ),
       Errors.chatMessageTooLong,
       rootId: held.message.rootId,
     );
@@ -942,27 +958,42 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
+  /// [preview] when it is for the first web address in [text], the only
+  /// address a message's card may be for (#4637); null otherwise. A reader
+  /// applies it too, so a card can't name an address the text doesn't.
+  static ChatLinkPreview? previewFor(String? text, ChatLinkPreview? preview) {
+    if (preview == null || text == null) return null;
+    return ChatLinks.firstIn(text)?.toString() == preview.url ? preview : null;
+  }
+
   /// [text] as a message's plaintext: the text alone, or, with
-  /// [attachments] or [replyTo], the JSON of an attachment message, which a
-  /// client that knows nothing of replies still shows as its text (#2426).
+  /// [attachments], [replyTo] or a link [preview], the JSON of an attachment
+  /// message, which a client that knows nothing of replies or previews still
+  /// shows as its text (#2426, #4637).
   static Uint8List _plaintext(
     String text, {
     List<ChatOpenAttachment> attachments = const [],
     int? replyTo,
-  }) => attachments.isEmpty && replyTo == null
+    ChatLinkPreview? preview,
+  }) => attachments.isEmpty && replyTo == null && preview == null
       ? Uint8List.fromList(utf8.encode(text))
-      : encodeAttachmentMessage(text, [
-          for (final f in attachments)
-            AttachmentDescriptor(
-              id: f.id,
-              key: f.key,
-              nonce: f.nonce,
-              name: f.name,
-              mime: f.mime,
-              size: f.size,
-              thumbnail: f.thumbnail,
-            ),
-        ], replyTo: replyTo);
+      : encodeAttachmentMessage(
+          text,
+          [
+            for (final f in attachments)
+              AttachmentDescriptor(
+                id: f.id,
+                key: f.key,
+                nonce: f.nonce,
+                name: f.name,
+                mime: f.mime,
+                size: f.size,
+                thumbnail: f.thumbnail,
+              ),
+          ],
+          replyTo: replyTo,
+          preview: preview,
+        );
 
   /// [plaintext] encrypted under the channel's current key, with that key's
   /// version, and bound to [rootId] when it is a side conversation's reply
@@ -1156,10 +1187,12 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
         text: held.text,
         attachments: held.attachments,
         replyTo: held.replyTo,
+        linkPreview: held.linkPreview,
       );
 
-  /// [message] in the timeline as [state], with [text], its [attachments]
-  /// and the message it quotes, [replyTo], when it opened, and its reactions
+  /// [message] in the timeline as [state], with [text], its [attachments],
+  /// the message it quotes, [replyTo], and its [linkPreview] when it opened,
+  /// and its reactions
   /// and, for a poll whose text carries a question, its answers opened.
   ChatTimelineMessage _entry(
     ChatMessage message,
@@ -1167,6 +1200,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     String? text,
     List<ChatOpenAttachment> attachments = const [],
     int? replyTo,
+    ChatLinkPreview? linkPreview,
   }) {
     final poll = message.poll;
     final question = poll == null || text == null
@@ -1179,6 +1213,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
       reactions: _openReactions(message),
       attachments: attachments,
       replyTo: replyTo,
+      linkPreview: linkPreview,
       question: question,
       pollAnswers: poll == null || question == null
           ? const []
@@ -1359,6 +1394,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           ChatMessageState.ready,
           text: decoded.text,
           replyTo: decoded.replyTo,
+          linkPreview: previewFor(decoded.text, decoded.preview),
           attachments: [
             for (final file in decoded.attachments)
               ChatOpenAttachment(

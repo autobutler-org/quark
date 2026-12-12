@@ -8,6 +8,7 @@ import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
+import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/services/chat_attachment_message.dart';
@@ -951,6 +952,111 @@ void main() {
       expect(got.attachments.single.key, sent.attachments.single.key);
       alice.dispose();
       reader.dispose();
+    });
+  });
+
+  group('link previews (#4637)', () {
+    final picture = Uint8List.fromList(List.generate(64, (i) => i));
+    const url = 'https://news.example.com/a';
+    final preview = ChatLinkPreview(
+      url: url,
+      title: 'A headline',
+      siteName: 'Example News',
+      image: picture,
+    );
+
+    test('a preview travels inside the ciphertext; every reader gets the '
+        'same card, and an older client still gets the text', () async {
+      final key = crypto.newChannelKey();
+      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final bob = quark.client(
+        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+        crypto,
+        userId: 3,
+      );
+      await alice.open();
+      await bob.open();
+
+      await alice.send('read this $url', preview: preview);
+      await pumpEventQueue();
+
+      final stored = quark.messages.single.ciphertext!;
+      expect(
+        utf8.decode(stored, allowMalformed: true),
+        isNot(contains('headline')),
+      );
+      for (final reader in [alice, bob]) {
+        final entry = reader.entries.whereType<ChatTimelineMessage>().single;
+        expect(entry.text, 'read this $url');
+        expect(entry.linkPreview?.title, 'A headline');
+        expect(entry.linkPreview?.image, picture);
+        final item = ChatController.itemFor(entry, (_) => 'Ada');
+        // The card is the card; the body, which copy, search and quotes
+        // read, is the text alone.
+        expect(item.body, 'read this $url');
+        expect(item.linkPreview?.siteName, 'Example News');
+        expect(item.linkPreview?.url, Uri.parse(url));
+        expect(
+          ChatController.quoteFor(1, entry, (_) => 'Ada').text,
+          'read this $url',
+        );
+      }
+
+      // What a client from before previews reads: v1 attachment JSON with
+      // no files, whose text it shows and whose preview it ignores.
+      final plain = jsonDecode(
+        utf8.decode(
+          crypto.decrypt(
+            stored,
+            key,
+            additionalData: crypto.messageAad(
+              channelId: _channel,
+              keyVersion: 1,
+            ),
+          ),
+        ),
+      );
+      expect(plain['v'], 1);
+      expect(plain['attachments'], isEmpty);
+      expect(plain['text'], 'read this $url');
+      alice.dispose();
+      bob.dispose();
+    });
+
+    test('an edit keeps the card while the first address stays, and drops '
+        'it when that changes', () async {
+      final key = crypto.newChannelKey();
+      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      await alice.open();
+      await alice.send('read this $url', preview: preview);
+      final id = quark.messages.single.id;
+      ChatLinkPreview? card() =>
+          alice.entries.whereType<ChatTimelineMessage>().single.linkPreview;
+
+      await alice.edit(id, 'really, read this $url today');
+      expect(card()?.title, 'A headline');
+
+      await alice.edit(id, 'no, this one https://other.example/b');
+      expect(card(), isNull);
+      alice.dispose();
+    });
+
+    test('a reader drops a card that is not for the text\'s first '
+        'address', () async {
+      final key = crypto.newChannelKey();
+      final mallory = quark.client(_FakeKeys()..grant(1, key), crypto);
+      await mallory.open();
+      await mallory.send(
+        'your statement https://bank.example.net/login',
+        preview: const ChatLinkPreview(
+          url: 'https://your-bank.example.com/',
+          title: 'Your Bank',
+        ),
+      );
+      final entry = mallory.entries.whereType<ChatTimelineMessage>().single;
+      expect(entry.text, 'your statement https://bank.example.net/login');
+      expect(entry.linkPreview, isNull);
+      mallory.dispose();
     });
   });
 

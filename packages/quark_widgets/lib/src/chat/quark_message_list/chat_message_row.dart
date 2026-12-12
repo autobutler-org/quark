@@ -11,6 +11,7 @@ import '../../models/quark_menu_entry.dart';
 import '../../theme/quark_tokens.dart';
 import '../chat_attachment_tile.dart';
 import '../chat_mentions.dart';
+import '../quark_link_preview_card.dart';
 import '../quark_poll_card.dart';
 import 'chat_emoji_picker.dart';
 import 'chat_message_row/chat_branch_chip.dart';
@@ -28,7 +29,10 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// for key" placeholder, or a deleted message's tombstone, according to
 /// [ChatMessageItem.kind]. A text message's [ChatMessageItem.attachments]
 /// are `ChatAttachmentTile`s under the body. An empty body with attachments
-/// shows only those. Save actions on a tile call [onSaveAttachmentToDevice]
+/// shows only those. A text message's [ChatMessageItem.linkPreview] is a
+/// `QuarkLinkPreviewCard` under the body, whose tap opens its address through
+/// [onOpenLink] like the link in the text; it draws only the bytes the
+/// message carries and fetches nothing. Save actions on a tile call [onSaveAttachmentToDevice]
 /// and [onSaveAttachmentToFiles]. A poll's card answers with [onAnswerPoll],
 /// closes with [onClosePoll] and exports with [onExportPoll]. System
 /// lines are a `ChatSystemLine` instead. A text message's reactions sit under
@@ -93,7 +97,8 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// touch menu's bar offers, `message_menu_react_<id>_more` on their "More
 /// emoji", `message_context_copy_<id>` and `message_context_lift_<id>` on the
 /// touch menu's copy of the message, and those of `ChatReactionBar`,
-/// `ChatReactionPicker`, `ChatAttachmentTile` and `QuarkPollCard`. While the
+/// `ChatReactionPicker`, `ChatAttachmentTile`, `QuarkLinkPreviewCard` (its
+/// id is the message's) and `QuarkPollCard`. While the
 /// touch menu is open its copy is a second row, so the row's own keys are
 /// found twice.
 class ChatMessageRow extends StatefulWidget {
@@ -430,6 +435,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
             onEdit != null ||
             onDelete != null);
     final poll = message.poll;
+    final linkPreview = message.linkPreview;
     final muted = TextStyle(
       color: tokens.mutedForeground,
       fontStyle: FontStyle.italic,
@@ -576,6 +582,22 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                                         message.kind != ChatMessageKind.text ||
                                         message.attachments.isEmpty)
                                       body,
+                                    if (reacts && linkPreview != null)
+                                      Padding(
+                                        padding: EdgeInsets.only(
+                                          top: tokens.spacingXs,
+                                        ),
+                                        child: QuarkLinkPreviewCard(
+                                          id: message.id,
+                                          preview: linkPreview,
+                                          onOpen:
+                                              onOpenLink == null ||
+                                                  message.isUnverified
+                                              ? null
+                                              : () =>
+                                                    onOpenLink(linkPreview.url),
+                                        ),
+                                      ),
                                     if (reacts && message.isEdited)
                                       Text(
                                         '(edited)',

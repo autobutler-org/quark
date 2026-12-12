@@ -12,13 +12,16 @@ import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
+import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_channels_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/services/link_preview_fetch.dart' as link_preview;
 import 'package:quark/services/sharing_service.dart';
+import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/chat_poll_export.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
@@ -75,6 +78,7 @@ class ChatPendingSend {
     this.replyTo,
     this.rootId,
     this.alsoToChannel = false,
+    this.preview,
     this.error,
   });
 
@@ -106,6 +110,10 @@ class ChatPendingSend {
   /// once it is stored (#4350), as its own send quoting [rootId].
   final bool alsoToChannel;
 
+  /// The link preview made for its first web address before it was sent
+  /// (#4637), or null. A retry sends the same one.
+  final ChatLinkPreview? preview;
+
   /// Why the last attempt failed, for `Errors.message`; null while sending.
   final Object? error;
 
@@ -122,6 +130,7 @@ class ChatPendingSend {
     replyTo: replyTo,
     rootId: rootId,
     alsoToChannel: alsoToChannel,
+    preview: preview,
     error: error,
   );
 }
@@ -198,6 +207,13 @@ class ChatPendingSend {
 ///   [ChatChannel.slowModeSeconds] after this device's last post there,
 ///   whichever is later. The composer counts it down instead of letting a
 ///   send fail.
+/// - When the composer's first web address settles, [composerLinkChanged]
+///   has this device fetch its preview (#4637), which the page shows as
+///   [composerLinkPreview] until the user removes it, the address changes,
+///   or [send] carries it, encrypted, inside the message. Only the sender's
+///   device fetches, and only where [link_preview.canFetchLinkPreviews]:
+///   never the web app, and never for a message being read. A fetch still
+///   out when the message is sent is dropped; it never holds the send up.
 ///
 /// Every collaborator has a real default; tests pass fakes.
 class ChatController extends ChangeNotifier with SafeNotifier {
@@ -245,6 +261,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         })
         uploadBytes =
         FilesService.uploadBytes,
+    Future<ChatLinkPreview?> Function(Uri url)? fetchLinkPreview,
+    bool? canFetchLinkPreviews,
   }) : _listChannels = listChannels,
        _listMembers = listMembers,
        _listAllChannels = listAllChannels,
@@ -291,7 +309,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
        _unread = unread ?? ChatUnreadController.instance,
        _deviceKey = deviceKey ?? (() => AppSettings.instance.activeHost ?? ''),
        _saveBytes = saveBytes,
-       _uploadBytes = uploadBytes {
+       _uploadBytes = uploadBytes,
+       _fetchLinkPreview = fetchLinkPreview ?? link_preview.fetchLinkPreview,
+       _canFetchLinkPreviews =
+           canFetchLinkPreviews ?? link_preview.canFetchLinkPreviews {
     _unreadMentions =
         unreadMentions ?? ChatUnreadMentionsController(unread: _unread);
     _wasUnlocked = _isUnlocked();
@@ -318,6 +339,86 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   static const unreadableBody =
       "This message couldn't be opened. It may have been changed after it "
       'was sent.';
+
+  final Future<ChatLinkPreview?> Function(Uri url) _fetchLinkPreview;
+  final bool _canFetchLinkPreviews;
+
+  /// The first web address in the composer, as it last reported it.
+  Uri? _composerLink;
+
+  /// The preview of [_composerLink], once fetched.
+  ChatLinkPreview? _composerPreview;
+
+  /// Waits for [_composerLink] to settle before fetching.
+  Timer? _linkPreviewWait;
+
+  /// Moves on with every change, so a fetch that lost the race is dropped.
+  int _linkPreviewGeneration = 0;
+
+  /// Addresses whose card the user removed, which aren't fetched again until
+  /// the message goes or the channel changes.
+  final Set<String> _removedPreviews = {};
+
+  /// The preview to show above the composer (#4637), or null.
+  ChatLinkPreviewItem? get composerLinkPreview => _composerPreview?.toItem();
+
+  /// The composer's first web address became [url], null when it has none.
+  /// After [ChatConfig.linkPreviewDebounce] without another change, this
+  /// device fetches its preview, where it makes them at all. A failed fetch
+  /// shows nothing.
+  void composerLinkChanged(Uri? url) {
+    if (url == _composerLink) return;
+    _composerLink = url;
+    final had = _composerPreview != null;
+    _stopLinkPreview();
+    if (had) notifyListeners();
+    if (url == null ||
+        !_canFetchLinkPreviews ||
+        _removedPreviews.contains(url.toString())) {
+      return;
+    }
+    final generation = _linkPreviewGeneration;
+    _linkPreviewWait = Timer(ChatConfig.linkPreviewDebounce, () async {
+      ChatLinkPreview? preview;
+      try {
+        preview = await _fetchLinkPreview(url);
+      } on Object catch (e) {
+        debugPrint('chat: no link preview: $e');
+      }
+      if (isDisposed ||
+          generation != _linkPreviewGeneration ||
+          preview == null) {
+        return;
+      }
+      _composerPreview = preview;
+      notifyListeners();
+    });
+  }
+
+  /// Takes the composer's preview off; the message goes out as plain text.
+  void removeComposerLinkPreview() {
+    final preview = _composerPreview;
+    if (preview == null) return;
+    _removedPreviews.add(preview.url);
+    _stopLinkPreview();
+    notifyListeners();
+  }
+
+  /// Drops the composer's preview and any fetch for it.
+  void _stopLinkPreview() {
+    _linkPreviewWait?.cancel();
+    _linkPreviewWait = null;
+    _linkPreviewGeneration++;
+    _composerPreview = null;
+  }
+
+  /// Forgets the composer's address, its preview and the removed ones, as
+  /// after a send or on another channel.
+  void _resetLinkPreview() {
+    _stopLinkPreview();
+    _composerLink = null;
+    _removedPreviews.clear();
+  }
 
   /// Unsent composer text for this app session, keyed by Quark and channel.
   /// It outlives the page and the controller. Nothing is written to disk.
@@ -1057,14 +1158,18 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// draft stays. A failed send still here when the controller is disposed
   /// goes back into its channel's draft, so leaving chat never loses it.
   ///
-  /// A reply begun with [startReply] quotes its message and ends here.
+  /// A reply begun with [startReply] quotes its message and ends here, and
+  /// so does the composer's link preview, which goes with it when it is for
+  /// [text]'s first web address (#4637).
   Future<void> send(String text) async {
     final channel = _selected;
     if (channel == null) return;
     setDraft(channel.id, '');
     final replyTo = int.tryParse(_replyingTo?.id ?? '');
     _replyingTo = null;
-    await _queue(channel.id, text, replyTo: replyTo);
+    final preview = ChatMessagesController.previewFor(text, _composerPreview);
+    _resetLinkPreview();
+    await _queue(channel.id, text, replyTo: replyTo, preview: preview);
   }
 
   /// Whether the open side conversation's next reply also goes to the
@@ -1110,6 +1215,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     int? replyTo,
     int? rootId,
     bool alsoToChannel = false,
+    ChatLinkPreview? preview,
   }) async {
     final pending = ChatPendingSend(
       id: 'pending_${_nextPending++}',
@@ -1120,6 +1226,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       replyTo: replyTo,
       rootId: rootId,
       alsoToChannel: alsoToChannel,
+      preview: preview,
     );
     _pending = [..._pending, pending];
     notifyListeners();
@@ -1754,6 +1861,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       :final question,
       :final attachments,
       :final replyTo,
+      :final linkPreview,
     ) =>
       ChatMessageItem(
         id: '${message.id}',
@@ -1790,6 +1898,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
                   ),
               ]
             : const [],
+        linkPreview: state == ChatMessageState.ready
+            ? linkPreview?.toItem()
+            : null,
         poll: question == null
             ? null
             : ChatMessagesController.pollItemFor(entry, me: me, now: now),
@@ -1928,6 +2039,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unread.removeListener(notifyListeners);
     _unreadMentions.dispose();
     _closeMessages();
+    _resetLinkPreview();
     super.dispose();
   }
 
@@ -2142,6 +2254,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _isAtBottom = false;
     _editing = null;
     _replyingTo = null;
+    _resetLinkPreview();
     _closeSearch();
   }
 
@@ -2187,6 +2300,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         pending.text,
         clientMessageId: pending.clientMessageId,
         replyTo: pending.replyTo,
+        preview: pending.preview,
       );
     } catch (e) {
       if (isDisposed) {
