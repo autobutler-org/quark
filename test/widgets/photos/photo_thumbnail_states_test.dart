@@ -98,8 +98,9 @@ void main() {
   }
 
   /// #4200: a JPEG XL is a photo the Quark cannot picture. Its tile says so
-  /// from the start and asks for no thumbnail.
-  for (final name in ['a.jxl', 'A.JXL', 'a.avif']) {
+  /// from the start and asks for no thumbnail. An AVIF is not among them: the
+  /// Quark decodes it (#4201).
+  for (final name in ['a.jxl', 'A.JXL']) {
     testWidgets('$name says its format has no preview', (tester) async {
       final handle = tester.ensureSemantics();
       final store = _endpoint(500);
