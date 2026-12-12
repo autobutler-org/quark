@@ -95,11 +95,14 @@ func TestTrimStopsWhenTheClientGoesAway(t *testing.T) {
 
 	// Put the canceling namespace where the disk's is.
 	id := vfs.FilesNamespace(testSerial)
-	i := slices.IndexFunc(h.registry.List(""), func(ns vfs.Namespace) bool { return ns.ID == id })
+	// One listing: the registry lists in no fixed order, so a second call can
+	// put another namespace at i.
+	listed := h.registry.List("")
+	i := slices.IndexFunc(listed, func(ns vfs.Namespace) bool { return ns.ID == id })
 	if i < 0 {
 		t.Fatalf("no namespace %s registered", id)
 	}
-	ns := h.registry.List("")[i]
+	ns := listed[i]
 	disk, _ := h.registry.Get(id)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

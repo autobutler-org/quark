@@ -22,6 +22,9 @@ abstract final class JobKinds {
   /// Applying a photo edit preset to a selection of photos (#4205).
   static const String photoApplyPreset = 'photo_apply_preset';
 
+  /// Copying a camera card's photos and videos onto the Quark (#4186).
+  static const String cameraImport = 'camera-import';
+
   /// Every kind above, for a listing that shows them all.
   static const List<String> all = [
     videoTranscode,
@@ -30,6 +33,7 @@ abstract final class JobKinds {
     photoExport,
     photoFileExport,
     photoApplyPreset,
+    cameraImport,
   ];
 }
 

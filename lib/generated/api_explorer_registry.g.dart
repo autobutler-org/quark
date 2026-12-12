@@ -7270,12 +7270,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['notifications'],
     summary: 'List your notifications',
-    description: 'Returns the caller\'s current notifications. The list is derived on each request and not stored, so a notification is there for as long as its condition holds. An admin gets backup_due while no snapshot-backup drive holds a complete backup run, and backup_stale, with lastBackupAt, once the newest run on any of them is 30 days old; other accounts get neither. The runs are read from each drive\'s backup folders as last scanned, so a drive that is away still counts, and deleting or pruning its last run brings backup_due back. A type listed in the caller\'s disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. There is no notification event: refetch on backup_completed and backup_deleted, after changing your own settings, and when the app comes back to the foreground.',
+    description: 'Returns the caller\'s current notifications. The list is derived on each request and not stored, so a notification is there for as long as its condition holds. An admin gets backup_due while no snapshot-backup drive holds a complete backup run, and backup_stale, with lastBackupAt, once the newest run on any of them is 30 days old. An admin also gets one camera_card, with deviceSerial, photos and videos, for each USB drive plugged in with a DCIM folder holding a photo or video, while no import from it is pending or running and it has changed since its last completed import (#4186). Other accounts get none of these. The runs are read from each drive\'s backup folders as last scanned, so a drive that is away still counts, and deleting or pruning its last run brings backup_due back. A type listed in the caller\'s disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. There is no notification event: refetch on backup_completed, backup_deleted, job_completed and devices_changed, after changing your own settings, and when the app comes back to the foreground.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/notifications_ListResult.json"],"format":"uri","readOnly":true,"type":"string"},"notifications":{"items":{"additionalProperties":false,"properties":{"lastBackupAt":{"format":"date-time","type":"string"},"link":{"type":"string"},"type":{"type":"string"}},"required":["type","link"],"type":"object"},"type":["array","null"]}},"required":["notifications"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/notifications_ListResult.json"],"format":"uri","readOnly":true,"type":"string"},"notifications":{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"lastBackupAt":{"format":"date-time","type":"string"},"link":{"type":"string"},"photos":{"format":"int64","type":"integer"},"type":{"type":"string"},"videos":{"format":"int64","type":"integer"}},"required":["type","link"],"type":"object"},"type":["array","null"]}},"required":["notifications"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -10742,6 +10742,97 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['SshAccessService.getStatus'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/storage/devices/camera-card',
+    inSwagger: true,
+    tags: ['storage'],
+    summary: 'Read what a camera card offers to import',
+    description: 'Scans the DCIM folder at the top of an attached USB drive (#4186) and counts its photos and videos, by the MIME type of their names; hidden files are skipped and nothing is read but the folder listings. imported is true when the newest import from the card completed and the card has not changed since. activeJobId is the camera-import job pending or running from it, 0 for none. destinationSerial and destinationPath are the folder the newest import from any card went to, or "Camera imports" on built-in storage when there has been none. 404 when the drive is not attached or has no DCIM folder.',
+    parameters: [
+      ApiParameter(
+        name: 'deviceSerial',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The card\'s USB serial',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/camera_Offer.json"],"format":"uri","readOnly":true,"type":"string"},"activeJobId":{"format":"int64","type":"integer"},"bytes":{"format":"int64","type":"integer"},"destinationPath":{"type":"string"},"destinationSerial":{"type":"string"},"deviceSerial":{"type":"string"},"imported":{"type":"boolean"},"photos":{"format":"int64","type":"integer"},"videos":{"format":"int64","type":"integer"}},"required":["deviceSerial","photos","videos","bytes","imported","activeJobId","destinationSerial","destinationPath"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['StorageService.getCameraCard'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/storage/devices/camera-card/import',
+    inSwagger: true,
+    tags: ['storage'],
+    summary: 'Import the photos and videos on a camera card',
+    description: 'Queues a camera-import job (#4186) that copies every photo and video under the card\'s DCIM folder into destinationPath on the drive destinationSerial ("" is built-in storage; empty destinationPath is "Camera imports"), into <YYYY>/<YYYY-MM-DD>/ folders by the EXIF capture date in the Quark\'s time zone, or the file\'s modification time when it has none. Files that share a name in one card folder, such as a RAW+JPEG pair or a Live Photo and its video, go into one day folder under one name. A file the Quark already holds by SHA-256, one the caller can read, is skipped, as is a second copy on the card. A name already taken gets the numbered name an upload gets, IMG_0001_(1).JPG, one number for every file of a pair. The card is read and never written. Each file lands under its name only once whole, dated by its capture date, and file events are published for it and every folder made. When the job ends it writes "Import summary.txt" into destinationPath: the files imported, skipped as already on the Quark, and every file that could not be imported and why. With eject true the card is unmounted once the import completes. 400 for a card with no photos or videos or a destination on the card itself, 403 for a folder the caller cannot write, 404 for a card or destination drive that is not attached or a card with no DCIM folder, 409 while an import from the card is pending or running.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The card, the destination, and whether to eject the card afterwards',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/camera_StartImportRequest.json"],"format":"uri","readOnly":true,"type":"string"},"destinationPath":{"type":"string"},"destinationSerial":{"type":"string"},"deviceSerial":{"type":"string"},"eject":{"type":"boolean"}},"required":["deviceSerial","destinationSerial","destinationPath","eject"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'Accepted',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/camera_StartImportResponse.json"],"format":"uri","readOnly":true,"type":"string"},"jobId":{"format":"int64","type":"integer"}},"required":["jobId"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['StorageService.startCameraImport'],
+  ),
+  ApiEndpoint(
     method: 'PATCH',
     path: '/api/v0/storage/devices/rename',
     inSwagger: true,
@@ -11391,7 +11482,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'List storage device statuses',
-    description: 'Returns statuses for all known storage devices. Each device\'s health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year.',
+    description: 'Returns statuses for all known storage devices. Each device\'s health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.',
     responses: [
       ApiResponse(
         status: '200',

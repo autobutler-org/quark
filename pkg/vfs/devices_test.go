@@ -120,27 +120,27 @@ func TestFilesNamespace(t *testing.T) {
 	}
 }
 
-// TestDeviceNamespacesFollowMounts checks the registry holds one namespace per
-// managed device and that the set follows a mount and an unmount (#2639).
+// TestDeviceNamespacesFollowMounts checks the registry holds a files and a
+// device-root namespace per managed device and that the set follows a mount and an unmount (#2639).
 func TestDeviceNamespacesFollowMounts(t *testing.T) {
 	internal, usbA, usbB := newDeviceMount(t), newDeviceMount(t), newDeviceMount(t)
 	detector := newDevicesDetector(internal.device(""), usbA.device("A"))
 	svc := storageutil.NewStorageService(detector)
 	registry := newDeviceRegistry(t, svc)
 
-	if got, want := namespaceIDs(registry), []string{"files", "files:A"}; !slices.Equal(got, want) {
+	if got, want := namespaceIDs(registry), []string{"device-root:A", "files", "files:A"}; !slices.Equal(got, want) {
 		t.Fatalf("at startup namespaces = %v, want %v", got, want)
 	}
 
 	detector.set(internal.device(""), usbA.device("A"), usbB.device("B"))
 	svc.InvalidateDeviceCache()
-	if got, want := namespaceIDs(registry), []string{"files", "files:A", "files:B"}; !slices.Equal(got, want) {
+	if got, want := namespaceIDs(registry), []string{"device-root:A", "device-root:B", "files", "files:A", "files:B"}; !slices.Equal(got, want) {
 		t.Fatalf("after mounting B namespaces = %v, want %v", got, want)
 	}
 
 	detector.set(internal.device(""), usbB.device("B"))
 	svc.InvalidateDeviceCache()
-	if got, want := namespaceIDs(registry), []string{"files", "files:B"}; !slices.Equal(got, want) {
+	if got, want := namespaceIDs(registry), []string{"device-root:B", "files", "files:B"}; !slices.Equal(got, want) {
 		t.Fatalf("after unmounting A namespaces = %v, want %v", got, want)
 	}
 	if _, ok := registry.Get(vfs.FilesNamespace("A")); ok {
@@ -158,8 +158,8 @@ func TestSyncDeviceNamespacesReportsChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(first.Registered, []string{"files:A"}) || len(first.Unregistered) != 0 {
-		t.Errorf("first sync = %+v, want files:A registered", first)
+	if !slices.Equal(first.Registered, []string{"files:A", "device-root:A"}) || len(first.Unregistered) != 0 {
+		t.Errorf("first sync = %+v, want files:A and device-root:A registered", first)
 	}
 	again, err := vfs.SyncDeviceNamespaces(vfs.SyncDeviceNamespacesParams{Registry: registry, Storage: svc})
 	if err != nil {
@@ -175,8 +175,9 @@ func TestSyncDeviceNamespacesReportsChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(gone.Unregistered, []string{"files:A"}) {
-		t.Errorf("after unplugging = %+v, want files:A unregistered", gone)
+	slices.Sort(gone.Unregistered)
+	if !slices.Equal(gone.Unregistered, []string{"device-root:A", "files:A"}) {
+		t.Errorf("after unplugging = %+v, want files:A and device-root:A unregistered", gone)
 	}
 	if _, ok := registry.Get(vfs.FilesNamespace("")); ok {
 		t.Error("the sync registered the internal drive; that is deputil's job")
