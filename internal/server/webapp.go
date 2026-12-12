@@ -31,8 +31,26 @@ var compressibleExts = map[string]bool{
 	".wasm": true,
 }
 
+// webContentTypes types the build's fonts. Go's own table has no font types,
+// and mime.TypeByExtension otherwise answers from the host's mime.types, which
+// on some systems calls .otf an OpenDocument template. The Quark serves its own
+// fonts rather than Google (#4216), so their type is ours to get right.
+var webContentTypes = map[string]string{
+	".otf":   "font/otf",
+	".ttf":   "font/ttf",
+	".woff":  "font/woff",
+	".woff2": "font/woff2",
+}
+
+// buildDirs hold only files the build wrote: the bundle's assets, CanvasKit,
+// and web/fonts. A miss in one is a 404, never index.html: the engine reads a
+// 404 for a fallback font as "try the next font", and no client route lives
+// under them.
+var buildDirs = []string{"assets/", "canvaskit/", "fonts/"}
+
 // serveWebApp serves the web build in fsys: a file when the path names one,
-// and index.html for every other path so Flutter's router can read the URL.
+// 404 for a missing file under buildDirs, and index.html for every other path
+// so Flutter's router can read the URL.
 //
 // Every response carries a content-hash ETag and Cache-Control: no-cache. No
 // file in a Flutter build has a hashed name (main.dart.js is main.dart.js in
@@ -65,6 +83,12 @@ func serveWebApp(fsys fs.FS) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		name := strings.TrimPrefix(path.Clean("/"+c.Request.URL.Path), "/")
 		if info, err := fs.Stat(fsys, name); err != nil || info.IsDir() {
+			for _, dir := range buildDirs {
+				if strings.HasPrefix(name, dir) {
+					c.String(http.StatusNotFound, "404 page not found")
+					return
+				}
+			}
 			name = "index.html"
 		}
 		etag, err := etagOf(name)
@@ -84,6 +108,14 @@ func serveWebApp(fsys fs.FS) gin.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("ETag", etag)
 		ext := path.Ext(name)
+		contentType, ok := webContentTypes[ext]
+		if !ok {
+			contentType = mime.TypeByExtension(ext)
+		}
+		if contentType != "" {
+			// ServeContent keeps a type already set, and sniffs only without one.
+			w.Header().Set("Content-Type", contentType)
+		}
 		encoding := ""
 		if compressibleExts[ext] && r.Header.Get("Range") == "" {
 			encoding = acceptedEncoding(r.Header.Get("Accept-Encoding"))
@@ -98,7 +130,6 @@ func serveWebApp(fsys fs.FS) gin.HandlerFunc {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		w.Header().Set("Content-Type", mime.TypeByExtension(ext))
 		w.Header().Set("Content-Encoding", encoding)
 		w.WriteHeader(http.StatusOK) // NoRoute starts every response at 404
 		var cw io.WriteCloser = gzip.NewWriter(w)
