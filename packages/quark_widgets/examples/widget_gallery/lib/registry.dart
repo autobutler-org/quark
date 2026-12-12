@@ -6321,6 +6321,37 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'TrimProgress',
+    group: 'Video',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 16,
+      children: [
+        // Queued, before the save has started.
+        TrimProgress(
+          progress: null,
+          onCancel: () => log('TrimProgress.onCancel (queued)'),
+        ),
+        TrimProgress(
+          progress: 0.42,
+          onCancel: () => log('TrimProgress.onCancel'),
+        ),
+        // A cancel already on its way.
+        const TrimProgress(progress: 0.87, onCancel: null),
+        // Reduced motion: the queued loader pulses instead of spinning.
+        MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: TrimProgress(
+            progress: null,
+            onCancel: () => log('TrimProgress.onCancel (reduced motion)'),
+          ),
+        ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
     name: 'VaultPasswordForm',
     group: 'Vault',
     build: (context, log) => SizedBox(

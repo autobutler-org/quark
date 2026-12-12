@@ -14,22 +14,27 @@ void main() {
     sharedHttpClientFactory = buildLocalTrustHttpClient;
   });
 
-  test('returns the saved clip and where it really starts', () async {
+  test('queues the trim and returns its job (#3426)', () async {
     resetSharedHttpClient();
-    sharedHttpClientFactory = () => MockClient(
-      (request) async => http.Response(
-        jsonEncode({'relPath': 'videos/a_trim.mp4', 'actualStartMs': 800}),
-        200,
-      ),
-    );
+    late Map<String, dynamic> sent;
+    sharedHttpClientFactory = () => MockClient((request) async {
+      sent = jsonDecode(request.body) as Map<String, dynamic>;
+      return http.Response(jsonEncode({'jobId': 42}), 202);
+    });
 
-    final result = await FilesService.trimVideo(
+    final jobId = await FilesService.trimVideo(
       'videos/a.mp4',
+      serial: 'USB 1',
       startMs: 1000,
       endMs: 5000,
     );
 
-    expect(result.relPath, 'videos/a_trim.mp4');
-    expect(result.actualStart, const Duration(milliseconds: 800));
+    expect(jobId, 42);
+    expect(sent, {
+      'relPath': 'videos/a.mp4',
+      'serial': 'USB 1',
+      'startMs': 1000,
+      'endMs': 5000,
+    });
   });
 }

@@ -365,3 +365,4 @@ export 'src/vault/vault_entry_form.dart';
 export 'src/vault/vault_entry_list.dart';
 export 'src/vault/vault_password_form.dart';
 export 'src/video/transcode_dialog.dart';
+export 'src/video/trim_progress.dart';

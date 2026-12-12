@@ -5,6 +5,8 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
+import 'package:quark/controllers/jobs_controller.dart';
+import 'package:quark/controllers/trim_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
 import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/services/files_service.dart';
@@ -47,6 +49,12 @@ class VideoViewerPage extends StatefulWidget {
   /// Queues the conversion [convertVideo] starts.
   final TranscodeVideoFn transcodeVideo;
 
+  /// Queues the trim Save Clip starts.
+  final TrimVideoFn trimVideo;
+
+  /// Where the trim's job is followed; null is [JobsController.instance].
+  final JobsController? jobs;
+
   const VideoViewerPage({
     super.key,
     required this.url,
@@ -58,6 +66,8 @@ class VideoViewerPage extends StatefulWidget {
     this.setPlaybackWatched = PlaybackPositionService.setWatched,
     this.loadTranscodeFormats = FilesService.listTranscodeFormats,
     this.transcodeVideo = FilesService.transcodeVideo,
+    this.trimVideo = FilesService.trimVideo,
+    this.jobs,
   });
 
   @override
@@ -77,7 +87,12 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   // The RepaintBoundary around the video, which Save Frame captures.
   final _frameKey = GlobalKey();
   bool _trimMode = false;
-  bool _exportingTrim = false;
+  // The clip being saved, whose progress and Cancel replace the bar's
+  // actions until its job ends.
+  late final TrimController _trim = TrimController(
+    trimVideo: widget.trimVideo,
+    jobs: widget.jobs,
+  )..addListener(_onTrimChanged);
   // Trim handles as fractions [0.0, 1.0] of total duration.
   double _trimStart = 0.0;
   double _trimEnd = 1.0;
@@ -333,7 +348,13 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     _controller = null;
     _proxy?.close();
     _proxy = null;
+    // The job goes on without the viewer; its toast is the app's.
+    _trim.dispose();
     super.dispose();
+  }
+
+  void _onTrimChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _openFullscreen() async {
@@ -394,7 +415,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       showMessage(context, Errors.trimUnavailable);
       return;
     }
-    if (_exportingTrim) return;
+    if (_trim.isBusy) return;
 
     final params = widget.url.queryParameters;
     final relPath = params['filePath'] ?? '';
@@ -405,33 +426,29 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     }
 
     final totalMs = controller.value.duration.inMilliseconds;
-    final startMs = (_trimStart * totalMs).round();
-    final endMs = (_trimEnd * totalMs).round();
-
-    setState(() => _exportingTrim = true);
-    try {
-      final trimmed = await FilesService.trimVideo(
-        relPath,
-        serial: serial,
-        startMs: startMs,
-        endMs: endMs,
-      );
-      if (!mounted) return;
-      setState(() {
-        _trimMode = false;
-        _trimStart = 0.0;
-        _trimEnd = 1.0;
-      });
-      showMessage(
-        context,
-        trimmed.savedMessage(Duration(milliseconds: startMs)),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      showMessage(context, Errors.trim(e));
-    } finally {
-      if (mounted) setState(() => _exportingTrim = false);
+    final refusal = await _trim.start(
+      relPath: relPath,
+      serial: serial,
+      startMs: (_trimStart * totalMs).round(),
+      endMs: (_trimEnd * totalMs).round(),
+    );
+    if (!mounted) return;
+    if (refusal != null) {
+      showMessage(context, refusal);
+      return;
     }
+    // The bar shows the job's progress from here; the saved toast is the
+    // job announcement's.
+    setState(() {
+      _trimMode = false;
+      _trimStart = 0.0;
+      _trimEnd = 1.0;
+    });
+  }
+
+  Future<void> _cancelTrim() async {
+    final refusal = await _trim.cancel();
+    if (refusal != null && mounted) showMessage(context, refusal);
   }
 
   Future<void> _saveFrame() async {
@@ -527,10 +544,10 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       name: widget.name,
       onClose: widget.onClose,
       actions: [
-        if (_exportingTrim)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12),
-            child: QuarkLoader(size: 20),
+        if (_trim.isBusy)
+          TrimProgress(
+            progress: _trim.progress,
+            onCancel: _trim.isCanceling ? null : _cancelTrim,
           )
         else if (_trimMode) ...[
           TextButton(

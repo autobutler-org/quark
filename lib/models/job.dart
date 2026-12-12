@@ -5,6 +5,9 @@ abstract final class JobKinds {
   /// Converting a video to another format.
   static const String videoTranscode = 'video-transcode';
 
+  /// Cutting a clip out of a video into a new file beside it (#3426).
+  static const String videoTrim = 'video-trim';
+
   /// Copying every managed drive onto the snapshot drive.
   static const String snapshotBackup = 'snapshot-backup';
 
@@ -32,6 +35,7 @@ abstract final class JobKinds {
   /// Every kind above, for a listing that shows them all.
   static const List<String> all = [
     videoTranscode,
+    videoTrim,
     snapshotBackup,
     snapshotRestore,
     photoExport,
@@ -69,6 +73,7 @@ class Job {
     required this.createdAt,
     this.lane = '',
     this.params = const {},
+    this.detail = const {},
     this.progress = 0,
     this.attempts = 0,
     this.startedAt,
@@ -98,6 +103,11 @@ class Job {
   /// Empty when the Quark sends none.
   final Map<String, Object?> params;
 
+  /// What the job's handler saved about its run, unmodifiable: a
+  /// [JobKinds.videoTrim] that completed holds the clip's `relPath` and its
+  /// `actualStartMs`. Empty when there is none.
+  final Map<String, Object?> detail;
+
   final JobStatus status;
 
   /// From 0 to 1.
@@ -123,6 +133,12 @@ class Job {
     params: switch (json['params']) {
       final Map<String, dynamic> params => Map<String, Object?>.unmodifiable(
         params,
+      ),
+      _ => const {},
+    },
+    detail: switch (json['detail']) {
+      final Map<String, dynamic> detail => Map<String, Object?>.unmodifiable(
+        detail,
       ),
       _ => const {},
     },
