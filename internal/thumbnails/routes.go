@@ -31,6 +31,9 @@ var errModelNeedsClient = errors.New("the device does not draw 3D models")
 
 func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	filePath := c.Param("filePath")
+	if resp := apiutil.RefuseForDisplay(c, filePath); resp != nil {
+		return resp
+	}
 	serial := c.Query("serial")
 	ext := strings.ToLower(filepath.Ext(filePath))
 	fileType := storageutil.DetermineFileTypeFromPath("file" + ext)
@@ -603,7 +606,7 @@ type clientRenderResponse struct {
 
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
-		serverutil.ApiRoute("GET", "/thumbnails/*filePath", r.getThumbnail, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/thumbnails/*filePath", r.getThumbnail, serverutil.WithQueryToken(), serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("PUT", "/thumbnails/*filePath", r.putThumbnail, serverutil.WithQueryToken()),
 	}, routeOps)
 }

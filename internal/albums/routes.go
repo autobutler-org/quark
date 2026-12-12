@@ -308,13 +308,13 @@ type router struct {
 
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
-		serverutil.ApiRoute("GET", "/albums", r.listAlbums),
+		serverutil.ApiRoute("GET", "/albums", r.listAlbums, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("GET", "/albums/:id", r.getAlbum),
 		serverutil.ApiRoute("POST", "/albums", r.createAlbum),
 		serverutil.ApiRoute("PATCH", "/albums/:id/rename", r.renameAlbum),
 		serverutil.ApiRoute("PATCH", "/albums/:id/move", r.moveAlbum),
 		serverutil.ApiRoute("DELETE", "/albums/:id", r.deleteAlbum),
-		serverutil.ApiRoute("GET", "/albums/:id/items", r.listAlbumItems),
+		serverutil.ApiRoute("GET", "/albums/:id/items", r.listAlbumItems, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("POST", "/albums/:id/items", r.addPhotoToAlbum),
 		serverutil.ApiRoute("DELETE", "/albums/:id/items", r.removePhotoFromAlbum),
 		serverutil.ApiRoute("POST", "/albums/exports", r.exportAlbums),

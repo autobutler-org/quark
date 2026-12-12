@@ -478,7 +478,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/files/download-selection-token", r.createSelectionDownloadToken, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("DELETE", "/files", r.deleteFiles, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/download-archive-file", r.downloadArchiveFile, serverutil.WithQueryToken(), serverutil.WithDownloadToken()),
-		serverutil.ApiRoute("GET", "/files/download", r.downloadFile, serverutil.WithQueryToken(), serverutil.WithDownloadToken()),
+		serverutil.ApiRoute("GET", "/files/download", r.downloadFile, serverutil.WithQueryToken(), serverutil.WithDownloadToken(), serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("POST", "/files/download-selection", r.downloadSelection, serverutil.WithQueryToken(), serverutil.WithDownloadToken()),
 		serverutil.ApiRoute("GET", "/files/export/xlsx", r.exportXlsx, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/extract", r.extractFile, serverutil.WithQueryToken()),

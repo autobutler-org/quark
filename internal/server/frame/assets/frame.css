@@ -42,6 +42,10 @@ button.quiet, #menu button, #albums button { background: var(--card); border-col
 #menu button.primary { background: var(--primary); border-color: transparent; color: var(--primary-foreground); font-weight: 500; }
 button[disabled] { opacity: 0.5; }
 form button { width: 100%; margin-top: var(--space-lg); }
+/* The sign-in code is black on white whatever the theme, the way phone cameras read it best. */
+#qr { box-sizing: border-box; width: 280px; max-width: 100%; margin: 0 auto; padding: var(--space-sm); border-radius: var(--radius-lg); background: #fff; }
+#qr:empty { min-height: 280px; }
+#qr svg { display: block; width: 100%; height: auto; }
 button.quiet { margin-top: var(--space-lg); }
 
 input:focus, button:focus { outline: none; }
