@@ -2167,6 +2167,7 @@ final List<GalleryEntry> registry = [
           onArchive: () => log('PhotoSelectionBar.onArchive'),
           onPrivate: () => log('PhotoSelectionBar.onPrivate'),
           onApplyPreset: () => log('PhotoSelectionBar.onApplyPreset'),
+          onPasteEdits: () => log('PhotoSelectionBar.onPasteEdits'),
           onDelete: () => log('PhotoSelectionBar.onDelete'),
         ),
         const SizedBox(height: 16),
@@ -2321,6 +2322,37 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'PhotoAdjustQuickActions',
+    group: 'Photos',
+    build: (context, log) {
+      // Auto's levels for a dim photo with a blue cast.
+      final auto = const PhotoAdjustments()
+          .withLevel(
+            PhotoChannel.rgb,
+            const PhotoLevel(black: 0.2, white: 0.75, gamma: 1.22),
+          )
+          .withLevel(PhotoChannel.blue, const PhotoLevel(gamma: 0.82));
+      var on = false;
+      var copied = false;
+      return StatefulBuilder(
+        builder: (context, setState) => PhotoAdjustQuickActions(
+          autoOn: on,
+          autoValues: auto,
+          onAuto: () {
+            log('PhotoAdjustQuickActions.onAuto');
+            setState(() => on = !on);
+          },
+          onCopy: () {
+            log('PhotoAdjustQuickActions.onCopy');
+            setState(() => copied = true);
+          },
+          // Nothing copied yet: Paste edits is off.
+          onPaste: copied ? () => log('PhotoAdjustQuickActions.onPaste') : null,
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'PhotoEditHistoryBar',
     group: 'Photos',
     build: (context, log) {
@@ -2437,6 +2469,25 @@ final List<GalleryEntry> registry = [
           onApply: chosen == null
               ? null
               : () => log('PhotoApplyPresetPicker.onApply($chosen, $asCopies)'),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'PhotoPasteEditsDialog',
+    group: 'Photos',
+    build: (context, log) {
+      var asCopies = false;
+      return StatefulBuilder(
+        builder: (context, setState) => PhotoPasteEditsDialog(
+          photoCount: 50,
+          asCopies: asCopies,
+          onAsCopiesChanged: (value) {
+            log('PhotoPasteEditsDialog.onAsCopiesChanged($value)');
+            setState(() => asCopies = value);
+          },
+          onCancel: () => log('PhotoPasteEditsDialog.onCancel'),
+          onPaste: () => log('PhotoPasteEditsDialog.onPaste($asCopies)'),
         ),
       );
     },

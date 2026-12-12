@@ -30,7 +30,7 @@ import 'package:quark/utils/web_download_stub.dart'
     if (dart.library.html) 'package:quark/utils/web_download_web.dart'
     as web_download;
 import 'package:quark_widgets/quark_widgets.dart'
-    show PhotoExportFormat, PhotoExportSettings;
+    show PhotoAdjustments, PhotoExportFormat, PhotoExportSettings;
 
 class FilesRequestException implements Exception {
   const FilesRequestException({
@@ -1593,6 +1593,30 @@ class FilesService with AuthenticatedService {
     if (!asCopy) await PhotoDiskCache.evict(relPath, serial: serial);
     final json = jsonDecode(response.body) as Map<String, dynamic>;
     return json['relPath'] as String;
+  }
+
+  /// Asks the Quark for auto-fix's adjustments for the photo at [relPath]
+  /// (#4197): levels chosen from its own histogram, every slider 0, the same
+  /// every time for the same photo. Nothing is saved.
+  ///
+  /// api: POST /api/v0/photos/edit/adjust/auto
+  static Future<PhotoAdjustments> autoPhotoAdjustments(
+    String relPath, {
+    String? serial,
+  }) async {
+    final uri = apiBaseUri.resolve('/api/v0/photos/edit/adjust/auto');
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'relPath': relPath, 'serial': serial?.trim() ?? ''}),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'Failed to auto-fix the photo');
+    }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return PhotoAdjustments.fromJson(
+      body['adjustments'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   /// Draws a small copy of the photo at [relPath] with the [adjustments]

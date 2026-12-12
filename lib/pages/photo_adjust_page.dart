@@ -12,7 +12,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Around the sliders sit the workflow tools (#4205): the account's presets,
 /// undo and redo with the session's history, and Show original to compare.
-/// The keyboard has Ctrl or Cmd+Z, Ctrl or Cmd+Shift+Z, and `\`.
+/// The keyboard has Ctrl or Cmd+Z, Ctrl or Cmd+Shift+Z, and `\`. Above
+/// them, the time-savers (#4197): **Auto**, levels chosen from the photo's
+/// own histogram and pressed again to put back what it replaced, and
+/// **Copy edits** and **Paste edits**, which carry the adjustments to
+/// another photo or, from the Photos selection bar, to many.
 ///
 /// It is a drill-down from the photo viewer, pushed over it. It pops with
 /// the path of the file that holds the edit, or null when nothing was saved.
@@ -70,6 +74,27 @@ class _PhotoAdjustPageState extends State<PhotoAdjustPage> {
     } catch (e) {
       if (mounted) showMessage(context, Errors.message(e, 'save the photo'));
     }
+  }
+
+  Future<void> _toggleAuto() async {
+    try {
+      if (!await _controller.toggleAuto() && mounted) {
+        showMessage(context, 'This photo already looks balanced.');
+      }
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'auto-fix the photo'));
+      }
+    }
+  }
+
+  void _copyEdits() {
+    _controller.copyEdits();
+    showMessage(
+      context,
+      'Copied the edits. Paste them in another photo, or select photos and '
+      'choose Paste edits.',
+    );
   }
 
   Future<void> _savePreset() async {
@@ -150,6 +175,18 @@ class _PhotoAdjustPageState extends State<PhotoAdjustPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            PhotoAdjustQuickActions(
+                              autoOn: controller.isAutoOn,
+                              autoLoading: controller.isAutoLoading,
+                              autoValues: controller.autoValues,
+                              onAuto: _toggleAuto,
+                              onCopy: controller.canCopyEdits
+                                  ? _copyEdits
+                                  : null,
+                              onPaste: controller.canPasteEdits
+                                  ? controller.pasteEdits
+                                  : null,
+                            ),
                             PhotoPresetList(
                               presets: controller.presets,
                               isLoading: controller.presetsLoading,

@@ -225,6 +225,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        applyPhotoAdjustmentsResponse{},
 		Errors:          []int{400, 403, 404, 500},
 	},
+	"POST /photos/edit/adjust/auto": {
+		Summary:         "Choose levels that auto-fix a photo's exposure and color",
+		Description:     "Auto-fix (#4197): the Quark reads the photo's own histogram and answers with the levels the editor's Levels panel would hold, with every slider 0. Gray-world white balance sets the red, green and blue gammas, auto levels set the RGB black and white points from the luma's 0.5% and 99.5% percentiles, and a gentle midtone gamma moves the leveled mean toward one half. The math is classic and deterministic, documented in docs/architecture/photo-edits.md: the same photo always gets the same values. Nothing is saved; the editor previews and saves them as it does any adjustment. A photo already balanced and spanning its range gets adjustments that change nothing. Needs read access on the photo.",
+		Tags:            []string{"photos"},
+		Request:         autoPhotoAdjustmentsRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The photo",
+		Response:        autoPhotoAdjustmentsResponse{},
+		Errors:          []int{400, 404, 413, 415, 500, 503},
+	},
 	"POST /photos/edit/adjust/preview": {
 		Summary:         "Draw a small copy of a photo with light, color, levels and curves adjustments",
 		Description:     "The editor's preview: the photo, upright, no larger than maxSide on its long side, with the adjustments, levels and curves included, applied by the formula POST /photos/edit/adjust saves with, as a JPEG with no metadata. Adjustments that are all 0 draw the photo as it is. Needs read access on the photo.",
@@ -520,6 +530,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/photos/edit", r.savePhotoEdit, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/adjust", r.savePhotoAdjustments, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/adjust/preview", r.previewPhotoAdjustments, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/edit/adjust/auto", r.autoPhotoAdjustments, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/geometry", r.savePhotoGeometry, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/geometry/preview", r.previewPhotoGeometry, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/retouch", r.savePhotoRetouch, serverutil.WithQueryToken()),
@@ -621,6 +632,18 @@ type previewPhotoAdjustmentsRequest struct {
 	// MaxSide is the preview's long side at most, in pixels. 0 is 1280; it
 	// is held to 2048.
 	MaxSide     int         `json:"maxSide" minimum:"0" maximum:"2048"`
+	Adjustments Adjustments `json:"adjustments"`
+}
+
+// autoPhotoAdjustmentsRequest asks for a photo's auto-fix adjustments.
+type autoPhotoAdjustmentsRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
+}
+
+// autoPhotoAdjustmentsResponse is the adjustments auto-fix chose: levels
+// only, every slider 0.
+type autoPhotoAdjustmentsResponse struct {
 	Adjustments Adjustments `json:"adjustments"`
 }
 

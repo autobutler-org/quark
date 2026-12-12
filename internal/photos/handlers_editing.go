@@ -133,6 +133,46 @@ func (r *router) previewPhotoAdjustments(c *gin.Context) *serverutil.Response {
 	return nil
 }
 
+func (r *router) autoPhotoAdjustments(c *gin.Context) *serverutil.Response {
+	var req autoPhotoAdjustmentsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(err)
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if !access.Check(req.Serial, req.RelPath, accessutil.Read).Readable {
+		return serverutil.NotFound(apiutil.ErrPhotoNotFound)
+	}
+	if _, resp := r.servableView(c, req.Serial, req.RelPath); resp != nil {
+		return resp
+	}
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, req.Serial)
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	f, err := fsys.Open(c.Request.Context(), req.RelPath)
+	if errors.Is(err, vfs.ErrIsDirectory) {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	defer func() { _ = f.Close() }()
+
+	release, busy := r.acquireDecode(c)
+	if busy != nil {
+		return busy
+	}
+	adjustments, err := AutoAdjust(AutoAdjustParams{Source: f, Name: req.RelPath})
+	release()
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	return serverutil.Ok().WithData(autoPhotoAdjustmentsResponse{Adjustments: adjustments})
+}
+
 func (r *router) savePhotoAdjustments(c *gin.Context) *serverutil.Response {
 	var req savePhotoAdjustmentsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

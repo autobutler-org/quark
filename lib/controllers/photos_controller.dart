@@ -280,12 +280,13 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     Future<List<PhotoPreset>> Function() listPresets =
         PhotoPresetService.listPresets,
     Future<int> Function(
-          PhotoPreset preset,
+          PhotoAdjustments adjustments,
           List<PresetPhoto> photos, {
           bool asCopies,
+          String? presetName,
         })
-        applyPreset =
-        PhotoPresetService.applyPreset,
+        applyAdjustments =
+        PhotoPresetService.applyAdjustments,
     Future<void> Function(
           String rootDir,
           String fileName, {
@@ -354,7 +355,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _saveSelectionZip = saveSelectionZip,
        _copyPhoto = copyPhoto,
        _listPresets = listPresets,
-       _applyPreset = applyPreset,
+       _applyAdjustments = applyAdjustments,
        _deleteFile = deleteFile,
        _deleteFiles = deleteFiles,
        _markPhotos = markPhotos,
@@ -586,11 +587,12 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   final Future<String> Function(String relPath, {String? serial}) _copyPhoto;
   final Future<List<PhotoPreset>> Function() _listPresets;
   final Future<int> Function(
-    PhotoPreset preset,
+    PhotoAdjustments adjustments,
     List<PresetPhoto> photos, {
     bool asCopies,
+    String? presetName,
   })
-  _applyPreset;
+  _applyAdjustments;
   final Future<void> Function(
     String rootDir,
     String fileName, {
@@ -3082,12 +3084,38 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   Future<SelectionOutcome> applyPresetToSelected(
     PhotoPreset preset, {
     required bool asCopies,
+  }) => _applyToSelected(
+    preset.adjustments,
+    asCopies: asCopies,
+    presetName: preset.name,
+  );
+
+  /// Pastes [adjustments], the ones Copy edits copied in the editor, onto
+  /// every selected photo (skipping videos) as one job, as Apply preset does
+  /// (#4197). Each photo is saved over with its own original kept, so it
+  /// reverts on its own, or [asCopies].
+  Future<SelectionOutcome> pasteEditsToSelected(
+    PhotoAdjustments adjustments, {
+    required bool asCopies,
+  }) => _applyToSelected(adjustments, asCopies: asCopies);
+
+  /// Queues one job that applies [adjustments] to every selected photo,
+  /// named after [presetName] when there is one.
+  Future<SelectionOutcome> _applyToSelected(
+    PhotoAdjustments adjustments, {
+    required bool asCopies,
+    String? presetName,
   }) => _actOnSelection((photos) async {
     try {
-      await _applyPreset(preset, [
-        for (final photo in photos)
-          (serial: photo.serial ?? '', relPath: photo.relPath!),
-      ], asCopies: asCopies);
+      await _applyAdjustments(
+        adjustments,
+        [
+          for (final photo in photos)
+            (serial: photo.serial ?? '', relPath: photo.relPath!),
+        ],
+        asCopies: asCopies,
+        presetName: presetName,
+      );
       return (failed: <String>{}, error: null);
     } catch (e) {
       return (failed: {for (final photo in photos) photo.id}, error: e);
