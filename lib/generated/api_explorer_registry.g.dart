@@ -859,11 +859,77 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/admin/repair',
+    inSwagger: true,
+    tags: ['admin'],
+    summary: 'Get whether the installation can be repaired',
+    description: 'Whether restarting Quark would reapply its system setup, and why not when it would not: unsupported_os, not_service, or unit_outdated (the installed unit predates the setup step; a one-time `sudo quark install` fixes that). Admin-only.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_RepairStatusResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"reason":{"type":"string"}},"required":["available","reason"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['RepairService.getStatus'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/admin/repair',
+    inSwagger: true,
+    tags: ['admin'],
+    summary: 'Repair the installation',
+    description: 'Restarts Quark so the service reapplies its system setup as root before it starts again. The response goes out first; the process exits about two seconds later and is unavailable for a few seconds. Admin-only.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['RepairService.repair'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/admin/restart',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Get whether Quark can restart itself',
-    description: 'Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again). Admin-only.',
+    description: 'Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not the installed service and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again). Admin-only.',
     responses: [
       ApiResponse(
         status: '200',
@@ -1084,7 +1150,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '500',
@@ -1115,12 +1181,12 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'The preset the caller had already started',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '201',
         description: 'Created',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -1251,7 +1317,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -1342,7 +1408,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -1382,7 +1448,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -1422,7 +1488,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -1441,59 +1507,6 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['AlbumService.convertCollection'],
-  ),
-  ApiEndpoint(
-    method: 'PUT',
-    path: '/api/v0/albums/{id}/cover',
-    inSwagger: true,
-    tags: ['albums'],
-    summary: 'Choose an album\'s cover photo',
-    description: 'Makes one of the album\'s photos its cover (#4194), which the album shows everywhere in place of the photo added last. The cover follows the photo when it moves; when it is deleted or taken out of the album, the photo added last is the cover again. Favorites, the inbox and collections have no cover choice.',
-    parameters: [
-      ApiParameter(
-        name: 'id',
-        location: ApiParameterLocation.path,
-        required: true,
-        type: 'integer',
-        description: 'Album ID',
-      ),
-      ApiParameter(
-        name: 'body',
-        location: ApiParameterLocation.body,
-        required: true,
-        type: 'object',
-        description: 'The photo to make the cover',
-      ),
-    ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AddPhotoRequest.json"],"format":"uri","readOnly":true,"type":"string"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"}',
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '400',
-        description: 'Bad Request',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '403',
-        description: 'Forbidden',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '404',
-        description: 'Not Found',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['AlbumService.setAlbumCover'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -1588,7 +1601,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['albums'],
     summary: 'List photos in an album',
-    description: 'Returns the photo items (pointers) the caller can read in one of the caller\'s albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file\'s modification time as addedAt. q keeps the items whose file name, caption or one of the caller\'s own tags contains that text, ignoring case; tag keeps the ones that carry every listed tag of the caller\'s own, and favorite=true the caller\'s favorites. Each applies after the access check and before sorting.',
+    description: 'Returns the photo items (pointers) the caller can read in one of the caller\'s albums. A rule-based collection (#3570) answers the library photos its rules keep, videos included, less the ones taken out of it; such an item has id 0 and the file\'s modification time as addedAt. q keeps the items whose file name contains that text, ignoring case; tag keeps the ones that carry every listed tag of the caller\'s own, and favorite=true the caller\'s favorites. Each applies after the access check and before sorting.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -1601,13 +1614,13 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'sort',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Sort field: added (date added), taken (date taken), name, or custom, the order the account dragged an ordinary album\'s photos into, with photos added since at the end (default added)',
+        description: 'Sort field: added (date added), taken (date taken) or name (default added)',
       ),
       ApiParameter(
         name: 'order',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Sort order: asc or desc (default desc). custom ignores it',
+        description: 'Sort order: asc or desc (default desc)',
       ),
       ApiParameter(
         name: 'stacks',
@@ -1619,7 +1632,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'q',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Text to keep the items whose file name, caption or tag of the caller\'s contains, ignoring case. Blank lists every item',
+        description: 'File name substring to keep, ignoring case. Blank lists every item',
       ),
       ApiParameter(
         name: 'tag',
@@ -1796,7 +1809,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -1826,58 +1839,6 @@ const List<ApiEndpoint> apiEndpoints = [
     ],
   ),
   ApiEndpoint(
-    method: 'PUT',
-    path: '/api/v0/albums/{id}/order',
-    inSwagger: true,
-    tags: ['albums'],
-    summary: 'Put an album\'s photos in a custom order',
-    description: 'Saves the order the account dragged the album\'s photos into (#4194), which GET /albums/{id}/items answers under sort=custom. The items named take the order given, in the places they held between them; an item left out, or one the caller cannot see, keeps its place. A photo added later goes at the end. Favorites, the inbox and collections have no custom order.',
-    parameters: [
-      ApiParameter(
-        name: 'id',
-        location: ApiParameterLocation.path,
-        required: true,
-        type: 'integer',
-        description: 'Album ID',
-      ),
-      ApiParameter(
-        name: 'body',
-        location: ApiParameterLocation.body,
-        required: true,
-        type: 'object',
-        description: 'Album item ids in the order wanted',
-      ),
-    ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_ReorderAlbumRequest.json"],"format":"uri","readOnly":true,"type":"string"},"itemIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"required":["itemIds"],"type":"object"}',
-    responses: [
-      ApiResponse(
-        status: '204',
-        description: 'Saved',
-      ),
-      ApiResponse(
-        status: '400',
-        description: 'Bad Request',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '403',
-        description: 'Forbidden',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '404',
-        description: 'Not Found',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['AlbumService.reorderAlbum'],
-  ),
-  ApiEndpoint(
     method: 'PATCH',
     path: '/api/v0/albums/{id}/rename',
     inSwagger: true,
@@ -1905,7 +1866,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -1963,7 +1924,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumJSON.json"],"format":"uri","readOnly":true,"type":"string"},"autoAdd":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"from":{"type":"string"},"tags":{"items":{"type":"string"},"type":["array","null"]},"to":{"type":"string"}},"type":"object"},"autoAddPaused":{"type":"boolean"},"children":{"items":{"\$ref":"#/components/schemas/albums_AlbumJSON"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"itemCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"parentId":{"format":"int64","type":["integer","null"]},"rules":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_Rules.json"],"format":"uri","readOnly":true,"type":"string"},"dates":{"additionalProperties":false,"properties":{"field":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["field"],"type":"object"},"favorites":{"type":"boolean"},"fileTypes":{"items":{"type":"string"},"type":["array","null"]},"folderNames":{"items":{"type":"string"},"type":["array","null"]},"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"match":{"type":"string"},"namePatterns":{"items":{"type":"string"},"type":["array","null"]},"tags":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"type":"object"},"smartType":{"type":"string"},"updatedAt":{"type":"string"}},"required":["id","name","parentId","createdAt","updatedAt","itemCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -4957,32 +4918,6 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['ChatMessagesService.fetchReplies'],
   ),
   ApiEndpoint(
-    method: 'GET',
-    path: '/api/v0/chat/presence',
-    inSwagger: true,
-    tags: ['chat'],
-    summary: 'List the online accounts the caller shares a chat with',
-    description: 'Returns the ids of the accounts online now that share at least one channel or direct message with the caller, both holding read_messages there, for the first paint and to catch up after a reconnect: the socket has no replay. An account is online while it has a live /api/v0/events socket, and for a grace period of about 30 seconds after its last one closes. An anonymous channel shares nobody, and an admin who reads none of an account\'s channels does not see it. chat_presence_changed with {userId, online} reaches the same accounts when someone comes or goes. Nothing about presence is stored or logged.',
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_PresenceResult.json"],"format":"uri","readOnly":true,"type":"string"},"userIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"required":["userIds"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '401',
-        description: 'Unauthorized',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['ChatChannelsService.listPresence'],
-  ),
-  ApiEndpoint(
     method: 'DELETE',
     path: '/api/v0/chat/reactions/{id}',
     inSwagger: true,
@@ -5088,7 +5023,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['events'],
     summary: 'Stream real-time file/device events',
-    description: 'Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A live connection makes its account online in chat (GET /chat/presence). A connection closes once its account is turned off, deleted, promoted or demoted.',
+    description: 'Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A connection closes once its account is turned off, deleted, promoted or demoted.',
     responses: [
       ApiResponse(
         status: '101',
@@ -6805,7 +6740,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['health'],
     summary: 'Get system health status',
-    description: 'Returns current hardware health: CPU, memory, disk usage and temperature. Sets healthy=false with alert messages when any metric exceeds its critical threshold, or when the PostgreSQL database does not answer a ping within 2 seconds.',
+    description: 'Returns current hardware health: CPU, memory, disk usage and temperature. Sets healthy=false with alert messages when any metric exceeds its critical threshold, or when the database (SQLite or PostgreSQL) does not answer a ping within 2 seconds.',
     responses: [
       ApiResponse(
         status: '200',
@@ -6826,7 +6761,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['hostname'],
     summary: 'Get the device hostname',
-    description: 'The device\'s hostname, the name it answers to on the local network when that differs (another device already had the name, so Avahi took the next free one), and whether this Quark can be renamed. A Quark that is not running as a Linux systemd service reports available false with a reason. Admin-only.',
+    description: 'The device\'s hostname, the name it answers to on the local network when that differs (another device already had the name, so Avahi took the next free one), and whether this Quark can be renamed. A Quark that is not the installed Linux service reports available false with a reason. Admin-only.',
     responses: [
       ApiResponse(
         status: '200',
@@ -6857,7 +6792,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['hostname'],
     summary: 'Rename the device',
-    description: 'Sets the device\'s hostname via systemd-hostnamed with no reboot, and publishes hostname_changed. The device then answers to the new name under .local and serves a regenerated TLS certificate that covers the new name, so an app that saved the old address has to move to the new one. hostname is one RFC 1123 label: 1 to 63 lowercase letters, digits or hyphens, with at least one letter and no hyphen at either end. advertisedHostname in the answer differs from hostname when another device already had the name; that can take a second to show, so read GET /hostname afterwards. Admin-only.',
+    description: 'Sets the device\'s hostname with no reboot, and publishes hostname_changed. The device then answers to the new name under .local, advertises itself as "Quark on" that name, and serves a regenerated TLS certificate that covers the new name, so an app that saved the old address has to move to the new one. hostname is one RFC 1123 label: 1 to 63 lowercase letters, digits or hyphens, with at least one letter and no hyphen at either end. advertisedHostname in the answer differs from hostname when another device already had the name; that can take a second to show, so read GET /hostname afterwards. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -7373,7 +7308,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'List photos',
-    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, and keyFrameVersion when a Live Photo shows a key photo the caller sees (PUT /photos/key-frame), so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, followed by a dot, k and keyFrameVersion when there is one, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name, caption (the typed one, or the one the file carries) or one of the caller\'s own tags contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller\'s own, and favorite=true keeps the caller\'s favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account\'s tags never filter. kind keeps one kind of media, by the file name, type and the headers the library index has read (#4178); an unknown kind is a 400.',
+    description: 'Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo\'s companion video is not listed on its own but sets its photo\'s hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller\'s own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account\'s marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller\'s photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller\'s own, and favorite=true keeps the caller\'s favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account\'s tags never filter. kind keeps one kind of media, by the file name, type and the headers the library index has read (#4178); an unknown kind is a 400.',
     parameters: [
       ApiParameter(
         name: 'offset',
@@ -7415,7 +7350,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'q',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Text to keep the photos whose file name, caption or tag of the caller\'s contains, ignoring case. Blank lists the whole library',
+        description: 'File name substring to keep, ignoring case. Blank lists the whole library',
       ),
       ApiParameter(
         name: 'collection',
@@ -7458,7 +7393,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PaginatedPhotosResponse.json"],"format":"uri","readOnly":true,"type":"string"},"folderFilter":{"type":"boolean"},"limit":{"format":"int64","type":"integer"},"offset":{"format":"int64","type":"integer"},"pendingDates":{"format":"int64","type":"integer"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"isVideo":{"type":"boolean"},"keyFrameVersion":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"rotationQuarters":{"format":"int64","type":"integer"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"}},"required":["relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["photos","total","offset","limit"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PaginatedPhotosResponse.json"],"format":"uri","readOnly":true,"type":"string"},"folderFilter":{"type":"boolean"},"limit":{"format":"int64","type":"integer"},"offset":{"format":"int64","type":"integer"},"pendingDates":{"format":"int64","type":"integer"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"rotationQuarters":{"format":"int64","type":"integer"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"}},"required":["relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["photos","total","offset","limit"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -7685,42 +7620,17 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['PhotoBackupService.recordUploads'],
   ),
   ApiEndpoint(
-    method: 'PUT',
-    path: '/api/v0/photos/caption',
+    method: 'GET',
+    path: '/api/v0/photos/cleanup',
     inSwagger: true,
     tags: ['photos'],
-    summary: 'Save the caption of a photo',
-    description: 'Keeps a caption typed onto a photo (#4176), trimmed; a blank caption removes it, and the caption the file carries shows again. A caption belongs to the photo, not the account: everyone who can open the photo sees it, and saving needs write access on the photo. The file is never changed. At most 2000 characters.',
-    parameters: [
-      ApiParameter(
-        name: 'body',
-        location: ApiParameterLocation.body,
-        required: true,
-        type: 'object',
-        description: 'Caption request',
-      ),
-    ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_SavePhotoCaptionRequest.json"],"format":"uri","readOnly":true,"type":"string"},"caption":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath","serial","caption"],"type":"object"}',
+    summary: 'List the cleanup review: bursts, screenshots and very large videos',
+    description: 'One review queue for freeing space (#3500); it lists and deletes nothing. bursts are the frames GET /photos?stacks=true stacks as a burst (taken within a second of each other in one folder, with perceptual hashes alike), each burst one set, newest first, its frames in the grid\'s order with the caller\'s favorite and albums on each. screenshots are the photos whose name or folder says screenshot, by the same clues as the Screenshots collection preset, newest first; a burst frame is left to its burst. largeVideos are the videos of at least 256 MiB, largest first, with their duration where it can be read. Each section lists at most 200, and its total counts every one. Nothing is decided from what a picture shows. It covers what GET /photos lists to the caller: their archived and private photos and the folders they keep out of Photos are left out. A burst frame is deleted with POST /photos/duplicates/merge into a frame that is kept, and anything else with the file delete; both move it to the trash.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoCaptionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"caption":{"type":"string"}},"required":["caption"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '400',
-        description: 'Bad Request',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '403',
-        description: 'Forbidden',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '404',
-        description: 'Not Found',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_CleanupQueue.json"],"format":"uri","readOnly":true,"type":"string"},"burstTotal":{"format":"int64","type":"integer"},"bursts":{"items":{"additionalProperties":false,"properties":{"id":{"type":"string"},"photos":{"items":{"additionalProperties":false,"properties":{"albumIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"favorite":{"type":"boolean"},"fileName":{"type":"string"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"size":{"format":"int64","type":"integer"},"takenAt":{"format":"int64","type":"integer"}},"required":["fileName","size","mtime","favorite","albumIds","deviceSerial","relPath"],"type":"object"},"type":["array","null"]}},"required":["id","photos"],"type":"object"},"type":["array","null"]},"largeVideoTotal":{"format":"int64","type":"integer"},"largeVideos":{"items":{"additionalProperties":false,"properties":{"albumIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"favorite":{"type":"boolean"},"fileName":{"type":"string"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"size":{"format":"int64","type":"integer"},"takenAt":{"format":"int64","type":"integer"}},"required":["fileName","size","mtime","favorite","albumIds","deviceSerial","relPath"],"type":"object"},"type":["array","null"]},"screenshotTotal":{"format":"int64","type":"integer"},"screenshots":{"items":{"additionalProperties":false,"properties":{"albumIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"favorite":{"type":"boolean"},"fileName":{"type":"string"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"size":{"format":"int64","type":"integer"},"takenAt":{"format":"int64","type":"integer"}},"required":["fileName","size","mtime","favorite","albumIds","deviceSerial","relPath"],"type":"object"},"type":["array","null"]}},"required":["bursts","burstTotal","screenshots","screenshotTotal","largeVideos","largeVideoTotal"],"type":"object"}',
       ),
       ApiResponse(
         status: '500',
@@ -7728,7 +7638,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['FilesService.savePhotoCaption'],
+    callers: ['FilesService.getCleanupQueue'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -7836,52 +7746,6 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['FilesService.copyPhoto'],
-  ),
-  ApiEndpoint(
-    method: 'POST',
-    path: '/api/v0/photos/date',
-    inSwagger: true,
-    tags: ['photos'],
-    summary: 'Correct, shift or revert the capture date of photos',
-    description: 'Changes when one or more photos (at most 5000) count as taken, without touching their files (#4174). The correction is kept beside the photo and wins wherever a capture date is used: the Taken sort, month headers, albums, the map and exports. action set gives every photo takenAt, the first photo exactly and each later one a second more so they keep their order; shift moves each photo\'s date by shiftSeconds and keeps the gaps between them; zone says the photos were taken in offsetMinutes, keeping the moment and moving the clock time shown; revert drops the correction so the original date shows again; restore puts back previous from an earlier response, which is Undo. A photo with no date to shift is skipped with reason no_date. The date describes the photo, so everyone who can open it sees the correction, and every photo must be one the caller can write to: one the caller cannot read is a 404 and one it can only read is a 403, and either changes nothing. The changes land together or not at all. Publishes one photos_changed event naming the photos changed.',
-    parameters: [
-      ApiParameter(
-        name: 'body',
-        location: ApiParameterLocation.body,
-        required: true,
-        type: 'object',
-        description: 'The action, its value and the photos',
-      ),
-    ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_AdjustPhotoDatesRequest.json"],"format":"uri","readOnly":true,"type":"string"},"action":{"enum":["set","shift","zone","revert","restore"],"type":"string"},"offsetMinutes":{"format":"int64","maximum":840,"minimum":-840,"type":"integer"},"photos":{"items":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"type":["array","null"]},"previous":{"items":{"additionalProperties":false,"properties":{"edit":{"additionalProperties":false,"properties":{"offsetMinutes":{"format":"int64","type":"integer"},"takenAt":{"type":"string"}},"required":["takenAt"],"type":"object"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath","edit"],"type":"object"},"type":["array","null"]},"shiftSeconds":{"format":"int64","type":"integer"},"takenAt":{"type":"string"}},"required":["action","photos","takenAt","shiftSeconds","offsetMinutes","previous"],"type":"object"}',
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_AdjustPhotoDatesJSON.json"],"format":"uri","readOnly":true,"type":"string"},"changed":{"format":"int64","type":"integer"},"previous":{"items":{"additionalProperties":false,"properties":{"edit":{"additionalProperties":false,"properties":{"offsetMinutes":{"format":"int64","type":"integer"},"takenAt":{"type":"string"}},"required":["takenAt"],"type":"object"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath","edit"],"type":"object"},"type":["array","null"]},"skipped":{"items":{"additionalProperties":false,"properties":{"reason":{"enum":["no_date"],"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath","reason"],"type":"object"},"type":["array","null"]}},"required":["changed","skipped","previous"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '400',
-        description: 'Bad Request',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '403',
-        description: 'Forbidden',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '404',
-        description: 'Not Found',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['PhotoDatesService.adjust'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -8924,121 +8788,6 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['PhotoIndexService.resume'],
   ),
   ApiEndpoint(
-    method: 'PUT',
-    path: '/api/v0/photos/key-frame',
-    inSwagger: true,
-    tags: ['photos'],
-    summary: 'Choose a Live Photo\'s key photo',
-    description: 'Makes a frame of a Live Photo\'s motion the photo shown in its place (#4159): in its thumbnails, its preview, GET /photos/metadata\'s keyFrame and the photo listing\'s keyFrameVersion. The Quark decodes no video, so the client renders the frame at offsetMs and sends it as a JPEG, at most 4096 pixels on a side and 4 MiB, in a part named "frame". The photo and its clip are never changed, and a download is still the original. Needs read access: the choice of an account that can write the photo is the one everyone sees, and one that can only read it chooses for itself. A move or rename carries the choice, and a delete drops it.',
-    parameters: [
-      ApiParameter(
-        name: 'serial',
-        location: ApiParameterLocation.query,
-        type: 'string',
-        description: 'Device serial',
-      ),
-      ApiParameter(
-        name: 'relPath',
-        location: ApiParameterLocation.query,
-        required: true,
-        type: 'string',
-        description: 'Relative path to the photo',
-      ),
-      ApiParameter(
-        name: 'offsetMs',
-        location: ApiParameterLocation.query,
-        required: true,
-        type: 'integer',
-        description: 'The frame\'s time in the clip, in milliseconds',
-      ),
-      ApiParameter(
-        name: 'frame',
-        location: ApiParameterLocation.formData,
-        required: true,
-        type: 'file',
-        description: 'The frame as a JPEG',
-      ),
-    ],
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_KeyFrameResponse.json"],"format":"uri","readOnly":true,"type":"string"},"mine":{"type":"boolean"},"needsImage":{"type":"boolean"},"offsetMs":{"format":"int64","type":"integer"},"shared":{"type":"boolean"},"version":{"type":"string"}},"required":["offsetMs","shared","mine","version"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '400',
-        description: 'Bad Request',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '404',
-        description: 'Not Found',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '503',
-        description: 'Service Unavailable',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['FilesService.savePhotoKeyFrame'],
-  ),
-  ApiEndpoint(
-    method: 'DELETE',
-    path: '/api/v0/photos/key-frame',
-    inSwagger: true,
-    tags: ['photos'],
-    summary: 'Put a Live Photo back to the camera\'s still',
-    description: 'Drops the key photo the caller chose (#4159). An account that can write the photo drops the shared choice too, so everyone sees the camera\'s still. One that can only read it keeps the still for itself even while a shared frame stands.',
-    parameters: [
-      ApiParameter(
-        name: 'serial',
-        location: ApiParameterLocation.query,
-        type: 'string',
-        description: 'Device serial',
-      ),
-      ApiParameter(
-        name: 'relPath',
-        location: ApiParameterLocation.query,
-        required: true,
-        type: 'string',
-        description: 'Relative path to the photo',
-      ),
-    ],
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-      ),
-      ApiResponse(
-        status: '400',
-        description: 'Bad Request',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '404',
-        description: 'Not Found',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '503',
-        description: 'Service Unavailable',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['FilesService.resetPhotoKeyFrame'],
-  ),
-  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/photos/kinds',
     inSwagger: true,
@@ -9479,7 +9228,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get metadata for a single photo',
-    description: 'Returns EXIF, with a location set or removed by hand through POST /photos/location in place of the file\'s and locationOverridden set, canEditLocation (whether the caller can write to the photo and so change its location), file info, the caller\'s own favorite state, archive and private marks and album membership, the capture date in use (a correction when one was made, with the original date beside it) and canEditDate (whether the caller may correct it), and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1. caption is the caption typed onto the photo in Quark and embeddedCaption the one its file carries, shown while caption is empty; both are the photo\'s, the same for every account. canEditCaption says whether the caller may change it, which needs write access.',
+    description: 'Returns EXIF, with a location set or removed by hand through POST /photos/location in place of the file\'s and locationOverridden set, canEditLocation (whether the caller can write to the photo and so change its location), file info, the caller\'s own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -9499,7 +9248,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoMetadataJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"archived":{"type":"boolean"},"canEditCaption":{"type":"boolean"},"canEditDate":{"type":"boolean"},"canEditLocation":{"type":"boolean"},"caption":{"type":"string"},"date":{"additionalProperties":false,"properties":{"edited":{"type":"boolean"},"offsetMinutes":{"format":"int64","type":"integer"},"originalOffsetMinutes":{"format":"int64","type":"integer"},"originalTakenAt":{"type":"string"},"takenAt":{"type":"string"}},"required":["takenAt","edited"],"type":"object"},"embeddedCaption":{"type":"string"},"exif":{"additionalProperties":false,"properties":{"aperture":{"format":"double","type":"number"},"dateTaken":{"type":"string"},"focalLength":{"format":"double","type":"number"},"iso":{"format":"int64","type":"integer"},"latitude":{"format":"double","type":"number"},"lens":{"type":"string"},"longitude":{"format":"double","type":"number"},"make":{"type":"string"},"model":{"type":"string"},"place":{"type":"string"},"shutterSpeed":{"type":"string"}},"type":"object"},"fileName":{"type":"string"},"fileSize":{"format":"int64","type":"integer"},"hdr":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"isFavorite":{"type":"boolean"},"keyFrame":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_KeyFrameResponse.json"],"format":"uri","readOnly":true,"type":"string"},"mine":{"type":"boolean"},"needsImage":{"type":"boolean"},"offsetMs":{"format":"int64","type":"integer"},"shared":{"type":"boolean"},"version":{"type":"string"}},"required":["offsetMs","shared","mine","version"],"type":"object"},"livePhotoVideoPath":{"type":"string"},"locationOverridden":{"type":"boolean"},"motionVideo":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"reason":{"enum":["missing","damaged","unsupported_format"],"type":"string"},"size":{"format":"int64","type":"integer"},"videoCodec":{"type":"string"}},"required":["size"],"type":"object"},"mtime":{"format":"int64","type":"integer"},"originalPath":{"type":"string"},"private":{"type":"boolean"},"projection":{"additionalProperties":false,"properties":{"coverBottom":{"format":"double","type":"number"},"coverTop":{"format":"double","type":"number"},"kind":{"enum":["panorama","sphere"],"type":"string"}},"required":["kind","coverTop","coverBottom"],"type":"object"},"rotationQuarters":{"format":"int64","type":"integer"},"width":{"format":"int64","type":"integer"}},"required":["fileName","fileSize","mtime","width","height","rotationQuarters","isFavorite","canEditLocation","canEditDate","albums","archived","private","canEditCaption"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoMetadataJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"archived":{"type":"boolean"},"canEditLocation":{"type":"boolean"},"exif":{"additionalProperties":false,"properties":{"aperture":{"format":"double","type":"number"},"dateTaken":{"type":"string"},"focalLength":{"format":"double","type":"number"},"iso":{"format":"int64","type":"integer"},"latitude":{"format":"double","type":"number"},"lens":{"type":"string"},"longitude":{"format":"double","type":"number"},"make":{"type":"string"},"model":{"type":"string"},"place":{"type":"string"},"shutterSpeed":{"type":"string"}},"type":"object"},"fileName":{"type":"string"},"fileSize":{"format":"int64","type":"integer"},"hdr":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"locationOverridden":{"type":"boolean"},"motionVideo":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"reason":{"enum":["missing","damaged","unsupported_format"],"type":"string"},"size":{"format":"int64","type":"integer"},"videoCodec":{"type":"string"}},"required":["size"],"type":"object"},"mtime":{"format":"int64","type":"integer"},"originalPath":{"type":"string"},"private":{"type":"boolean"},"projection":{"additionalProperties":false,"properties":{"coverBottom":{"format":"double","type":"number"},"coverTop":{"format":"double","type":"number"},"kind":{"enum":["panorama","sphere"],"type":"string"}},"required":["kind","coverTop","coverBottom"],"type":"object"},"rotationQuarters":{"format":"int64","type":"integer"},"width":{"format":"int64","type":"integer"}},"required":["fileName","fileSize","mtime","width","height","rotationQuarters","isFavorite","canEditLocation","albums","archived","private"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -10271,7 +10020,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'q',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Text to keep the photos whose file name, caption or tag of the caller\'s contains, ignoring case. Blank counts the whole library',
+        description: 'File name substring to keep, ignoring case. Blank counts the whole library',
       ),
       ApiParameter(
         name: 'collection',
@@ -11033,7 +10782,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Enable remote access via Tailscale',
-    description: 'Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.',
+    description: 'Starts a Tailscale tsnet node and proxies traffic to the local server. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -11073,7 +10822,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Disable remote access',
-    description: 'Logs the Tailscale node out and brings it down via tailscaled. Its machine key is kept, so re-enabling rejoins as the same node with the same IP. Admin only.',
+    description: 'Logs the Tailscale tsnet node out and stops it. Its state, with the machine key, is kept, so re-enabling rejoins as the same node with the same IP. Admin only.',
     responses: [
       ApiResponse(
         status: '200',
@@ -11214,7 +10963,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['ssh'],
     summary: 'Turn SSH access on or off',
-    description: 'Enables and starts sshd.service, or stops and disables it, over systemd D-Bus. The choice survives a reboot. Admin-only.',
+    description: 'Starts sshd and opens port 22, or stops sshd and closes the port. The choice survives a reboot. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -11364,6 +11113,91 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['SshAccessService.removeKey'],
   ),
   ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/ssh/password',
+    inSwagger: true,
+    tags: ['ssh'],
+    summary: 'Set the SSH login password',
+    description: 'Sets the password for the quark login account. Quark does not store it. At least 12 characters, no control characters. Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The new password',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_SetSSHPasswordBody.json"],"format":"uri","readOnly":true,"type":"string"},"password":{"type":"string"}},"required":["password"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SshAccessService.setPassword'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/ssh/password',
+    inSwagger: true,
+    tags: ['ssh'],
+    summary: 'Clear the SSH login password',
+    description: 'Removes the quark login account\'s password, so only allowed keys can sign in. Admin-only.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SshAccessService.clearPassword'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/ssh/status',
     inSwagger: true,
@@ -11493,7 +11327,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Start a snapshot backup to a device',
-    description: 'Queues a job that backs up the data drives and a canonical full PostgreSQL database dump (pg_dump) into an encrypted restic repository under backups/restic on the target snapshot-backup device. sourceSerials names the data drives to copy; empty or absent is every data drive, every managed device but the target and the other snapshot-backup drives. Built-in storage is the serial "", as it is for targetDeviceSerial. Each named serial must be an attached data drive; the target, another snapshot-backup drive, or a drive that is not attached is a 400. Answers 409 while the target already has a pending or running backup, whichever instance started it, and 409 when the target\'s health.verdict is replace-soon unless acknowledgeHealth is true. Watch does not block. It asks for no password. No source\'s own backups/ folder is archived. jobId is what the status route takes.',
+    description: 'Queues a job that copies the data drives onto the target snapshot-backup device. sourceSerials names the data drives to copy; empty or absent is every data drive, every managed device but the target and the other snapshot-backup drives. Built-in storage is the serial "", as it is for targetDeviceSerial. Each named serial must be an attached data drive; the target, another snapshot-backup drive, or a drive that is not attached is a 400. The job name and the run name only the drives copied. Answers 409 while the target already has a pending or running backup, whichever instance started it, and 409 when the target\'s health.verdict is replace-soon unless acknowledgeHealth is true. Watch does not block. It asks for no password. On SQLite the snapshot also copies the chat and every account\'s vault, as the ciphertext they are, into chat_backup.db and vault_items_backup.db. On PostgreSQL the snapshot is the device directories and backup_manifest.json only: the chat and the vault are in the operator\'s database backup. Each backup is a new run in its own folder under backups/, named for the minute it started in the Quark\'s local time, as "2026-11-07 21.57", with " (2)" and so on when two start in the same minute. A run holds one folder per source drive ("Built-in storage", or the drive\'s name and the first 8 characters of its serial, as "Photos (USB 90C82C65)"), the chat and vault files, and the manifest, which records each drive folder\'s source serial. A run is written under a hidden folder ending in .partial and renamed when it completes; a failed or canceled run\'s partial folder is removed. A file unchanged since the newest complete run holding its drive is hard-linked from it where the drive\'s filesystem allows, and copied otherwise. No source\'s own backups/ folder is copied. The backup never deletes a file. jobId is what the status route takes. Before copying, the backup compares the drive\'s free space with the bytes the run will copy, every file it cannot hard-link. While that is short it deletes the oldest complete run, one at a time, and publishes backup_deleted for each; it never deletes the newest complete run, nor the newest run holding any drive (a drive\'s newest copy), nor a run a restore is reading. If the drive is still short, the backup fails before copying with a message naming the drive, such as "not enough space on Backup for this backup: delete old backups or use a bigger drive". A drive whose free space cannot be read is not pruned.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -11798,7 +11632,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'List the backups on a backup drive',
-    description: 'Lists the completed restic snapshot runs on a drive with the snapshot-backup role, newest first: each run\'s label, completion time, logical size, and captured drives. A drive with no backups lists none.',
+    description: 'Lists the complete runs on a drive with the snapshot-backup role, newest first: each run\'s folder under backups/, when it completed, its size, and the drive folders it holds. A run still being written is not listed. A drive with no backups lists none. sizeBytes is the bytes the run\'s files hold, from its manifest. A file unchanged between runs is one hard-linked file counted in each, so deleting one run frees less space than its size.',
     parameters: [
       ApiParameter(
         name: 'deviceSerial',
@@ -11842,7 +11676,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Delete a backup from a backup drive',
-    description: 'Permanently removes one snapshot run from the drive\'s restic repository with restic forget --prune, as GET /storage/devices/snapshot-backup/runs names it. Only a listed run is deleted: any other name is 404. While a backup onto the drive is pending or running, or a restore reads the run, it is 409. The drive\'s protection status reads without the run afterwards, and backup_deleted is published with the drive\'s serial and the run.',
+    description: 'Permanently deletes one complete run, a folder under backups/ on a drive with the snapshot-backup role, as GET /storage/devices/snapshot-backup/runs names it. It does not go to the trash. Every run is complete on its own, so no other run loses a file, and because unchanged files are hard-linked between runs, the space freed can be less than the run\'s size. Only a listed run is deleted: any other name, a run still being written or a path out of backups/ included, is 404. While a backup onto the drive is pending or running, or a restore reads the run, it is 409. The drive\'s protection status reads without the run afterwards, and backup_deleted is published with the drive\'s serial and the run.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -12003,7 +11837,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Verify integrity of a snapshot backup',
-    description: 'Runs restic check on the backup drive\'s repository (with --read-data when full is true) for one run; empty is the newest complete run. The answer names the run it checked.',
+    description: 'Checks one run on the backup device, a folder under backups/, against the manifest it holds: by size, or by SHA-256 when full is true. run names the run; empty is the newest complete one. A run still being written is never verified. The answer names the run it checked.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -12166,7 +12000,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['thumbnails'],
     summary: 'Get thumbnail for an image',
-    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
+    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
     parameters: [
       ApiParameter(
         name: 'filePath',
@@ -12191,7 +12025,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'v',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'The photo\'s version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1, followed by .k and keyFrameVersion for a Live Photo showing a key photo, as in 1700000000.1.k9f2c. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag',
+        description: 'The photo\'s version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag',
       ),
     ],
     responses: [
@@ -13049,6 +12883,76 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['FilesService.getInstalledVersion'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/version/available',
+    inSwagger: true,
+    tags: ['version'],
+    summary: 'List available versions',
+    description: 'Lists all available versions for update',
+    parameters: [
+      ApiParameter(
+        name: 'all',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Include all versions, including old and development versions',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"url":{"type":"string"},"version":{"type":"string"}},"required":["version","url"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: 'default',
+        description: 'Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.listAvailableVersions'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/version/update',
+    inSwagger: true,
+    tags: ['version'],
+    summary: 'Perform update',
+    description: 'Installs the version and restarts Quark. A second request while that restart is pending is rejected and does not download again.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Update Request',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateParams.json"],"format":"uri","readOnly":true,"type":"string"},"force":{"type":"boolean"},"source":{"additionalProperties":false,"properties":{"account":{"type":"string"},"kind":{"type":"string"},"path":{"type":"string"}},"required":["kind","account","path"],"type":"object"},"version":{"type":"string"}},"required":["version"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateRequest.json"],"format":"uri","readOnly":true,"type":"string"},"version":{"type":"string"}},"required":["version"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.updateToVersion'],
   ),
   ApiEndpoint(
     method: 'GET',
