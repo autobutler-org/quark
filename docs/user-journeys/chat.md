@@ -6,7 +6,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), and seeing who is online (#4636).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), and link previews (#4637).
 
 ---
 
@@ -1281,3 +1281,40 @@ everywhere.
   a dot beside an alias that comes and goes with a known person's dot would give them away.
 - An admin who doesn't read a channel sees no one's presence through it.
 - Nothing about who was online is stored or logged ([`docs/chat-security.md`](../chat-security.md)).
+
+---
+
+### JN-CHAT-049: Send a link with a preview
+
+**Preconditions:** `carol` and `dave` are members of `family`. `carol` uses the phone or desktop app; `dave` reads
+on the web app, iOS or Android.
+
+**Steps:**
+
+1. As `carol`, open `family` and paste "Look at this https://www.example.com/recipes/soup" into the composer.
+2. Wait a moment.
+3. Tap **Send**.
+4. As `dave`, open `family` and tap the card under the message.
+5. As `carol`, paste another address, then tap the **x** on its card before sending.
+
+**Expected result:**
+
+- After step 2 a card sits above the composer with the page's title, the site's name beside the address's real
+  host, and, when the page offers one, a small picture.
+- After step 3 the message shows the same card under its text, for `carol` and for `dave`.
+- In step 4 the page opens the same way a tap on the link in the text opens it.
+- In step 5 the card goes away and the message is sent as plain text, with no card.
+
+**Edge cases:**
+
+- Only the first address in a message gets a card.
+- A slow or broken page, or one with no title, gives no card and no error, and never holds the send up.
+- The web app makes no cards: a message sent from it is plain text. It shows cards sent from the other apps.
+- Editing the message (JN-CHAT-032) keeps the card while the first address is unchanged and drops it when the
+  address changes.
+- Searching (JN-CHAT-018), copying and quoting (JN-CHAT-033) use the message text, not the card.
+
+**Notes:**
+
+- Only `carol`'s device fetches the page, once, before sending. Reading a message never contacts the linked site,
+  and the Quark never fetches pages (`docs/chat-security.md`, Link previews).

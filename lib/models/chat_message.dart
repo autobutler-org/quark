@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:quark/models/chat_channel_keys.dart';
+import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_poll.dart';
 
 /// One chat message as the Quark stores it (#2418): who sent it, when, under
@@ -333,6 +334,7 @@ final class ChatTimelineMessage extends ChatTimelineEntry {
     this.replyTo,
     this.question,
     this.pollAnswers = const [],
+    this.linkPreview,
   });
 
   /// The stored message.
@@ -362,6 +364,11 @@ final class ChatTimelineMessage extends ChatTimelineEntry {
 
   /// A poll's visible answers, each with what it opened to.
   final List<ChatOpenPollAnswer> pollAnswers;
+
+  /// The preview of the first web address in [text] the sender's device made
+  /// (#4637), read from inside the ciphertext; null when there is none, or
+  /// when it is not for the address [text] actually starts with.
+  final ChatLinkPreview? linkPreview;
 
   @override
   DateTime get createdAt => message.createdAt;

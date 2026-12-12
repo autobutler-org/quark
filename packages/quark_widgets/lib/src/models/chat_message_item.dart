@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'chat_attachment_item.dart';
 import 'chat_branch_item.dart';
+import 'chat_link_preview_item.dart';
 import 'chat_poll_item.dart';
 import 'chat_quote_item.dart';
 import 'chat_reaction_item.dart';
@@ -53,6 +54,7 @@ class ChatMessageItem {
     this.isEdited = false,
     this.quote,
     this.branch,
+    this.linkPreview,
   });
 
   /// The message's id on the Quark, and what keys and callbacks carry.
@@ -108,6 +110,11 @@ class ChatMessageItem {
   /// it as a chip; null while it has no replies.
   final ChatBranchItem? branch;
 
+  /// The preview of the first web address in a [ChatMessageKind.text]
+  /// message's [body] (#4637), drawn under it as a `QuarkLinkPreviewCard`;
+  /// null when the sender sent none.
+  final ChatLinkPreviewItem? linkPreview;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -125,7 +132,8 @@ class ChatMessageItem {
           other.poll == poll &&
           other.isEdited == isEdited &&
           other.quote == quote &&
-          other.branch == branch;
+          other.branch == branch &&
+          other.linkPreview == linkPreview;
 
   @override
   int get hashCode => Object.hash(
@@ -143,5 +151,6 @@ class ChatMessageItem {
     isEdited,
     quote,
     branch,
+    linkPreview,
   );
 }

@@ -866,4 +866,69 @@ void main() {
       );
     });
   });
+
+  // #4637: the composer reports the first web address, never fetches it,
+  // and draws the caller's preview with an x.
+  testBothViewports('reports the first address and draws its preview', (
+    tester,
+    size,
+  ) async {
+    final links = <Uri?>[];
+    var removed = 0;
+    Future<void> pump({ChatLinkPreviewItem? preview}) => pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.bottomCenter,
+        child: QuarkMessageComposer(
+          onSend: (_) {},
+          onLinkChanged: links.add,
+          linkPreview: preview,
+          onRemoveLinkPreview: () => removed++,
+        ),
+      ),
+      size: size,
+    );
+    await pump();
+
+    await tester.enterText(find.byKey(field), 'look www.example.com');
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(field),
+      'look www.example.com and https://other.example',
+    );
+    await tester.pump();
+    expect(links, [Uri.parse('https://www.example.com')]);
+
+    await pump(
+      preview: ChatLinkPreviewItem(
+        url: Uri.parse('https://www.example.com'),
+        title: 'Example',
+      ),
+    );
+    expect(find.text('Example'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('link_preview_remove_composer')),
+    );
+    expect(removed, 1);
+
+    await tester.tap(find.byKey(send));
+    await tester.pump();
+    expect(links, [Uri.parse('https://www.example.com'), null]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a restored draft reports its address after the first frame', (
+    tester,
+  ) async {
+    final links = <Uri?>[];
+    await pumpAt(
+      tester,
+      QuarkMessageComposer(
+        initialText: 'see https://example.com/x',
+        onSend: (_) {},
+        onLinkChanged: links.add,
+      ),
+    );
+    expect(links, [Uri.parse('https://example.com/x')]);
+  });
 }

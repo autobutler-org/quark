@@ -27,4 +27,37 @@ abstract final class ChatConfig {
   /// How long after its last reply a side conversation folds under Quiet in
   /// the channel's list of them (#4351). Folding only hides it there.
   static const Duration quietBranchAfter = Duration(days: 7);
+
+  /// How long the composer's first web address has to stay put before the
+  /// sender's device fetches its preview (#4637), so typing an address one
+  /// letter at a time fetches once, not for every letter.
+  static const Duration linkPreviewDebounce = Duration(milliseconds: 600);
+
+  /// How long a preview fetch, page and picture together, may take before it
+  /// gives up quietly and the message has no card.
+  static const Duration linkPreviewTimeout = Duration(seconds: 5);
+
+  /// The most of a page a preview fetch reads. The title and Open Graph tags
+  /// sit in its head; reading stops there, or here, whichever comes first.
+  static const int linkPreviewPageMaxBytes = 256 << 10;
+
+  /// The most of a page's picture a preview fetch downloads before it is
+  /// downscaled. A larger one leaves the card without a picture.
+  static const int linkPreviewImageSourceMaxBytes = 2 << 20;
+
+  /// The longest side, in pixels, of the picture a preview carries.
+  static const int linkPreviewImageMaxDimension = 96;
+
+  /// The most bytes the downscaled picture may be. It travels inside the
+  /// encrypted message, which has [maxCiphertextBytes] in all.
+  static const int linkPreviewImageMaxBytes = 6 << 10;
+
+  /// The longest page title a preview keeps, in characters.
+  static const int linkPreviewTitleMaxLength = 200;
+
+  /// The longest site name a preview keeps, in characters.
+  static const int linkPreviewSiteMaxLength = 80;
+
+  /// The longest page description a preview keeps, in characters.
+  static const int linkPreviewDescriptionMaxLength = 300;
 }
