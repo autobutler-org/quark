@@ -98,7 +98,7 @@ func TestImportTypesMirrorTheCodec(t *testing.T) {
 
 	var streamed bytes.Buffer
 	w := &qslideWriter{w: &streamed}
-	if err := w.header(p.Title, p.Size); err != nil {
+	if err := w.header(p.Title, p.Size, p.Fonts); err != nil {
 		t.Fatal(err)
 	}
 	for _, slide := range p.Slides {
@@ -129,7 +129,7 @@ func TestImportTypesMirrorTheCodec(t *testing.T) {
 func TestImportStreamsAnEmptyDeckAsTheCodecWould(t *testing.T) {
 	var streamed bytes.Buffer
 	w := &qslideWriter{w: &streamed}
-	if err := w.header("", outSize{Width: 1920, Height: 1080}); err != nil {
+	if err := w.header("", outSize{Width: 1920, Height: 1080}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.close(); err != nil {
