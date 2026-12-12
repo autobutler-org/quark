@@ -2,7 +2,9 @@ package photos
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -247,6 +249,36 @@ func TestMergeDuplicateKeepsTheKeptRotation(t *testing.T) {
 	})
 }
 
+// TestMergeDuplicateCarriesLocationEdit gives a.jpg b.jpg's location
+// edit when it has none of its own, and keeps a.jpg's own when it does
+// (#4175).
+func TestMergeDuplicateCarriesLocationEdit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		keptRemoved *bool
+		want        string
+	}{
+		"kept has none": {nil, "48.5,2.25"},
+		"kept has one":  {ptr(true), "removed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			onBothEngines(t, func(t *testing.T, database *db.DatabaseSqlc) {
+				q := database.Queries
+				f := newMergeFixture(t, "a.jpg", "b.jpg")
+				relocate(t, q, f.serial, "b.jpg", false)
+				if tc.keptRemoved != nil {
+					relocate(t, q, f.serial, "a.jpg", *tc.keptRemoved)
+				}
+				if err := f.merge(t, database, 0); err != nil {
+					t.Fatalf("MergeDuplicate: %v", err)
+				}
+				if got := locationOf(t, q, f.serial, "a.jpg"); got != tc.want {
+					t.Errorf("a.jpg location = %q, want %q", got, tc.want)
+				}
+			})
+		})
+	}
+}
+
 // TestMergeDuplicateFailureLeavesTheRows fails the trash, b.jpg's drive being
 // unplugged, and finds the rows on b.jpg as they were and none carried.
 func TestMergeDuplicateFailureLeavesTheRows(t *testing.T) {
@@ -428,4 +460,40 @@ func taggedKeys(t *testing.T, q db.Querier, userID int64) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// ptr returns a pointer to v.
+func ptr[T any](v T) *T { return &v }
+
+// locationOf is the location edit at a path: "lat,lon", "removed" for a
+// location taken away, or "" when none is stored.
+func locationOf(t *testing.T, q db.Querier, serial, relPath string) string {
+	t.Helper()
+	row, err := q.GetPhotoLocationEdit(context.Background(), db.GetPhotoLocationEditParams{DeviceSerial: serial, RelPath: relPath})
+	if err == sql.ErrNoRows {
+		return ""
+	}
+	if err != nil {
+		t.Fatalf("GetPhotoLocationEdit(%q, %q): %v", serial, relPath, err)
+	}
+	if row.LocationState == "removed" {
+		return "removed"
+	}
+	return fmt.Sprintf("%g,%g", row.Latitude.Float64, row.Longitude.Float64)
+}
+
+// relocate stores a location edit at a path; removed stores "no location".
+func relocate(t *testing.T, q db.Querier, serial, relPath string, removed bool) {
+	t.Helper()
+	params := db.SetPhotoLocationEditParams{
+		DeviceSerial: serial, RelPath: relPath, LocationState: sql.NullString{String: "removed", Valid: true},
+	}
+	if !removed {
+		params.LocationState.String = "set"
+		params.Latitude = sql.NullFloat64{Float64: 48.5, Valid: true}
+		params.Longitude = sql.NullFloat64{Float64: 2.25, Valid: true}
+	}
+	if err := q.SetPhotoLocationEdit(context.Background(), params); err != nil {
+		t.Fatalf("SetPhotoLocationEdit(%q): %v", relPath, err)
+	}
 }

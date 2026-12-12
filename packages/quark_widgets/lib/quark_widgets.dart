@@ -265,6 +265,7 @@ export 'src/photos/photo_grid.dart';
 export 'src/photos/photo_grid_tile.dart';
 export 'src/photos/photo_index_status_panel.dart';
 export 'src/photos/photo_library_sidebar.dart';
+export 'src/photos/photo_location_dialog.dart';
 export 'src/photos/photo_months_view.dart';
 export 'src/photos/photo_edit_finish_bar.dart';
 export 'src/photos/photo_edit_history_bar.dart';

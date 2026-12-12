@@ -8714,6 +8714,51 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['PhotoHashesService.knownHashes'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/location',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Set, remove or revert where photos were taken',
+    description: 'Corrects the location of up to 1000 photos without touching their files (#4175). action set places every photo at latitude and longitude, rounded to 6 decimal places; remove records that they have no location, so it stays removed even though a file still holds GPS; revert drops the edit, so each file\'s own EXIF location applies again. The edit describes the photo, not the caller: GET /photos/metadata, GET /photos/locations and every account that can see the photo use it, and moving the photo keeps it while deleting the photo drops it. Every photo must be one the caller can write to, or the request answers 404 (cannot read) or 403 (read only) and changes nothing. A position outside ±90 and ±180 or at 0,0, an unknown action, no photos or more than 1000, or a file that is not a photo is a 400. Publishes one photos_changed event naming the photos.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The action, the photos, and for set the position',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_SetPhotoLocationRequest.json"],"format":"uri","readOnly":true,"type":"string"},"action":{"type":"string"},"latitude":{"format":"double","type":"number"},"longitude":{"format":"double","type":"number"},"photos":{"items":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"type":["array","null"]}},"required":["action","photos","latitude","longitude"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PhotoLocationService.change'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/photos/locations',
     inSwagger: true,
@@ -8795,7 +8840,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'Get metadata for a single photo',
-    description: 'Returns EXIF, file info, the caller\'s own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.',
+    description: 'Returns EXIF, with a location set or removed by hand through POST /photos/location in place of the file\'s and locationOverridden set, canEditLocation (whether the caller can write to the photo and so change its location), file info, the caller\'s own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -8815,7 +8860,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoMetadataJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"archived":{"type":"boolean"},"exif":{"additionalProperties":false,"properties":{"aperture":{"format":"double","type":"number"},"dateTaken":{"type":"string"},"focalLength":{"format":"double","type":"number"},"iso":{"format":"int64","type":"integer"},"latitude":{"format":"double","type":"number"},"lens":{"type":"string"},"longitude":{"format":"double","type":"number"},"make":{"type":"string"},"model":{"type":"string"},"place":{"type":"string"},"shutterSpeed":{"type":"string"}},"type":"object"},"fileName":{"type":"string"},"fileSize":{"format":"int64","type":"integer"},"hdr":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"motionVideo":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"reason":{"enum":["missing","damaged","unsupported_format"],"type":"string"},"size":{"format":"int64","type":"integer"},"videoCodec":{"type":"string"}},"required":["size"],"type":"object"},"mtime":{"format":"int64","type":"integer"},"originalPath":{"type":"string"},"private":{"type":"boolean"},"projection":{"additionalProperties":false,"properties":{"coverBottom":{"format":"double","type":"number"},"coverTop":{"format":"double","type":"number"},"kind":{"enum":["panorama","sphere"],"type":"string"}},"required":["kind","coverTop","coverBottom"],"type":"object"},"rotationQuarters":{"format":"int64","type":"integer"},"width":{"format":"int64","type":"integer"}},"required":["fileName","fileSize","mtime","width","height","rotationQuarters","isFavorite","albums","archived","private"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PhotoMetadataJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"archived":{"type":"boolean"},"canEditLocation":{"type":"boolean"},"exif":{"additionalProperties":false,"properties":{"aperture":{"format":"double","type":"number"},"dateTaken":{"type":"string"},"focalLength":{"format":"double","type":"number"},"iso":{"format":"int64","type":"integer"},"latitude":{"format":"double","type":"number"},"lens":{"type":"string"},"longitude":{"format":"double","type":"number"},"make":{"type":"string"},"model":{"type":"string"},"place":{"type":"string"},"shutterSpeed":{"type":"string"}},"type":"object"},"fileName":{"type":"string"},"fileSize":{"format":"int64","type":"integer"},"hdr":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"isFavorite":{"type":"boolean"},"livePhotoVideoPath":{"type":"string"},"locationOverridden":{"type":"boolean"},"motionVideo":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"reason":{"enum":["missing","damaged","unsupported_format"],"type":"string"},"size":{"format":"int64","type":"integer"},"videoCodec":{"type":"string"}},"required":["size"],"type":"object"},"mtime":{"format":"int64","type":"integer"},"originalPath":{"type":"string"},"private":{"type":"boolean"},"projection":{"additionalProperties":false,"properties":{"coverBottom":{"format":"double","type":"number"},"coverTop":{"format":"double","type":"number"},"kind":{"enum":["panorama","sphere"],"type":"string"}},"required":["kind","coverTop","coverBottom"],"type":"object"},"rotationQuarters":{"format":"int64","type":"integer"},"width":{"format":"int64","type":"integer"}},"required":["fileName","fileSize","mtime","width","height","rotationQuarters","isFavorite","canEditLocation","albums","archived","private"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',

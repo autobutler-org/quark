@@ -3271,6 +3271,18 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     ];
   }
 
+  /// [selectedQuarkPhotos] without the videos, for an action only a still
+  /// photo takes, such as setting where it was taken (#4175).
+  List<({String serial, String relPath})> get selectedQuarkStills {
+    final photos = _selectedPhotos();
+    if (photos.any((photo) => photo.relPath == null)) return const [];
+    return [
+      for (final photo in photos)
+        if (!photo.isVideo)
+          (serial: photo.serial ?? '', relPath: photo.relPath!),
+    ];
+  }
+
   /// Runs [act] on the selected photos, then [reload] once, and leaves only
   /// the photos that failed selected; selection ends when none did. A
   /// selection holding a device photo, or one already being acted on, runs

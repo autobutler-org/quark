@@ -79,13 +79,17 @@ type MetadataParams struct {
 
 // MetadataResult is the full description of a single photo.
 type MetadataResult struct {
-	FileSize           int64
-	MTime              int64
-	Width              int
-	Height             int
-	RotationQuarters   int64
-	IsFavorite         bool
-	Exif               *ExifSummary
+	FileSize         int64
+	MTime            int64
+	Width            int
+	Height           int
+	RotationQuarters int64
+	IsFavorite       bool
+	// Exif is what the file says, with a location edit laid over it.
+	Exif *ExifSummary
+	// LocationOverridden is whether Exif's location was set or removed by
+	// hand rather than read from the file (#4175).
+	LocationOverridden bool
 	Albums             []AlbumRef
 	LivePhotoVideoPath string
 	// OriginalPath is where the file the photo held before its first saved
@@ -105,7 +109,8 @@ type MetadataResult struct {
 	SoftErrors []error
 }
 
-// Metadata gathers everything the photo detail view needs: file stat, EXIF,
+// Metadata gathers everything the photo detail view needs: file stat, EXIF
+// with any location edit laid over it,
 // the server-side rotation, the account's favorite state and albums, the
 // original kept from before a saved edit, whether it is HDR, whether it is a
 // panorama or a 360 photo, and the Live Photo video companion or the video
@@ -132,6 +137,11 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		rotationQuarters = rq
 	} else if !errors.Is(rotErr, sql.ErrNoRows) {
 		return MetadataResult{}, fmt.Errorf("get photo rotation: %w", rotErr)
+	}
+
+	exif, locationOverridden, err := applyLocationEdit(params.Ctx, params.Queries, params.Serial, params.RelPath, stat.exif)
+	if err != nil {
+		return MetadataResult{}, fmt.Errorf("get photo location edit: %w", err)
 	}
 
 	softErrors := stat.softErrors
@@ -179,7 +189,8 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		Height:             stat.height,
 		RotationQuarters:   rotationQuarters,
 		IsFavorite:         isFavorite,
-		Exif:               stat.exif,
+		Exif:               exif,
+		LocationOverridden: locationOverridden,
 		Albums:             albumRefs,
 		LivePhotoVideoPath: liveVideoPath,
 		OriginalPath:       original.Path,

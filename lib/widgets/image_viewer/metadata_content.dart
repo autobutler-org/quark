@@ -15,6 +15,11 @@ import 'package:url_launcher/url_launcher.dart';
 /// ("Paris, France", #4334), or its coordinates when no place lies near, and
 /// an "Open in Maps" row (`photo_info_open_in_maps`) under either.
 ///
+/// A location set or removed by hand on the Quark (#4175) says so under the
+/// place, or reads "Location removed". [onEditLocation], when given, adds an
+/// "Edit location" row (`photo_info_edit_location`), or "Add location" for a
+/// photo with none, and shows the section even then.
+///
 /// [tags], when given, is the photo's Tags section (#3567), last.
 ///
 /// File Info always shows. Without [PhotoMetadata] it falls back to [name]
@@ -31,6 +36,7 @@ class MetadataContent {
     required bool loading,
     required void Function(AlbumRef) onAlbumTap,
     Widget? tags,
+    VoidCallback? onEditLocation,
   }) {
     if (loading) {
       return const [
@@ -73,30 +79,56 @@ class MetadataContent {
       );
     }
 
-    if (exif?.hasLocation == true) {
+    final hasLocation = exif?.hasLocation == true;
+    final overridden = metadata?.locationOverridden ?? false;
+    if (hasLocation || overridden || onEditLocation != null) {
       sections.add(
         Section(
           title: 'Location',
           children: [
-            InfoRow(
-              icon: QuarkIcons.location_on_outlined,
-              value:
-                  exif!.place ??
-                  '${exif.latitude!.toStringAsFixed(5)}, '
-                      '${exif.longitude!.toStringAsFixed(5)}',
-            ),
-            InkWell(
-              key: const ValueKey('photo_info_open_in_maps'),
-              onTap: () => launchUrl(
-                photoMapUri(exif.latitude!, exif.longitude!),
-                mode: LaunchMode.externalApplication,
+            if (hasLocation) ...[
+              InfoRow(
+                icon: QuarkIcons.location_on_outlined,
+                value:
+                    exif!.place ??
+                    '${exif.latitude!.toStringAsFixed(5)}, '
+                        '${exif.longitude!.toStringAsFixed(5)}',
               ),
-              child: const InfoRow(
-                icon: QuarkIcons.open_in_new,
-                value: 'Open in Maps',
-                tappable: true,
+              if (overridden)
+                const Padding(
+                  padding: EdgeInsets.only(left: 40, top: 2),
+                  child: Text(
+                    'Set by hand',
+                    style: TextStyle(color: Colors.white70, fontSize: 11),
+                  ),
+                ),
+              InkWell(
+                key: const ValueKey('photo_info_open_in_maps'),
+                onTap: () => launchUrl(
+                  photoMapUri(exif.latitude!, exif.longitude!),
+                  mode: LaunchMode.externalApplication,
+                ),
+                child: const InfoRow(
+                  icon: QuarkIcons.open_in_new,
+                  value: 'Open in Maps',
+                  tappable: true,
+                ),
               ),
-            ),
+            ] else
+              InfoRow(
+                icon: QuarkIcons.location_on_outlined,
+                value: overridden ? 'Location removed' : 'No location',
+              ),
+            if (onEditLocation != null)
+              InkWell(
+                key: const ValueKey('photo_info_edit_location'),
+                onTap: onEditLocation,
+                child: InfoRow(
+                  icon: QuarkIcons.edit_outlined,
+                  value: hasLocation ? 'Edit location' : 'Add location',
+                  tappable: true,
+                ),
+              ),
           ],
         ),
       );

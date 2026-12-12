@@ -184,6 +184,15 @@ class PhotoMetadata {
   /// (#3499).
   final bool isPrivate;
 
+  /// Whether [exif]'s location was set or removed by hand on the Quark
+  /// rather than read from the file (#4175). The file itself is untouched,
+  /// so the location can be reverted to the file's own.
+  final bool locationOverridden;
+
+  /// Whether the signed-in account may set, remove or revert the location:
+  /// it can write to the photo (#4175).
+  final bool canEditLocation;
+
   const PhotoMetadata({
     required this.fileName,
     required this.fileSize,
@@ -201,6 +210,8 @@ class PhotoMetadata {
     this.projection,
     this.archived = false,
     this.isPrivate = false,
+    this.locationOverridden = false,
+    this.canEditLocation = false,
   });
 
   /// Whether an edit was saved over this photo, so it can be reverted.
@@ -242,5 +253,7 @@ class PhotoMetadata {
         : null,
     archived: (json['archived'] as bool?) ?? false,
     isPrivate: (json['private'] as bool?) ?? false,
+    locationOverridden: (json['locationOverridden'] as bool?) ?? false,
+    canEditLocation: (json['canEditLocation'] as bool?) ?? false,
   );
 }

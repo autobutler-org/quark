@@ -17,6 +17,10 @@ class MetadataSidebar extends StatelessWidget {
   /// with no Quark path, which cannot carry any.
   final Widget? tags;
 
+  /// Opens the location editor (#4175); null for an account that cannot
+  /// change the photo's location.
+  final VoidCallback? onEditLocation;
+
   const MetadataSidebar({
     super.key,
     required this.name,
@@ -25,6 +29,7 @@ class MetadataSidebar extends StatelessWidget {
     required this.loading,
     required this.onAlbumTap,
     this.tags,
+    this.onEditLocation,
   });
 
   @override
@@ -46,5 +51,6 @@ class MetadataSidebar extends StatelessWidget {
     loading: loading,
     onAlbumTap: onAlbumTap,
     tags: tags,
+    onEditLocation: onEditLocation,
   );
 }

@@ -370,7 +370,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /photos/metadata": {
 		Summary:     "Get metadata for a single photo",
-		Description: "Returns EXIF, file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.",
+		Description: "Returns EXIF, with a location set or removed by hand through POST /photos/location in place of the file's and locationOverridden set, canEditLocation (whether the caller can write to the photo and so change its location), file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1.",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "query", Description: "Device serial"},
@@ -459,6 +459,15 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        privateStatusResponse{},
 		Errors:          []int{400, 403, 426, 429, 500},
 	},
+	"POST /photos/location": {
+		Summary:         "Set, remove or revert where photos were taken",
+		Description:     "Corrects the location of up to 1000 photos without touching their files (#4175). action set places every photo at latitude and longitude, rounded to 6 decimal places; remove records that they have no location, so it stays removed even though a file still holds GPS; revert drops the edit, so each file's own EXIF location applies again. The edit describes the photo, not the caller: GET /photos/metadata, GET /photos/locations and every account that can see the photo use it, and moving the photo keeps it while deleting the photo drops it. Every photo must be one the caller can write to, or the request answers 404 (cannot read) or 403 (read only) and changes nothing. A position outside ±90 and ±180 or at 0,0, an unknown action, no photos or more than 1000, or a file that is not a photo is a 400. Publishes one photos_changed event naming the photos.",
+		Tags:            []string{"photos"},
+		Request:         setPhotoLocationRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The action, the photos, and for set the position",
+		Errors:          []int{400, 403, 404, 500},
+	},
 	"POST /photos/rotate": {
 		Summary:         "Save the rotation for a photo",
 		Description:     "Persists the viewer rotation (0/1/2/3 \u00d7 90\u00b0 CW) for a photo server-side. Needs write access on the photo.",
@@ -516,6 +525,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/photos/metadata", r.getMetadata, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/motion-video", r.getMotionVideo, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/rotate", r.rotatePhoto, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/location", r.setPhotoLocation, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/copy", r.copyPhoto, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit", r.savePhotoEdit, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/adjust", r.savePhotoAdjustments, serverutil.WithQueryToken()),
@@ -779,6 +789,15 @@ type rotatePhotoRequest struct {
 	RelPath          string `json:"relPath"          binding:"required"`
 	Serial           string `json:"serial"`
 	RotationQuarters int64  `json:"rotationQuarters"` // 0–3; 0 deletes the record
+}
+
+type setPhotoLocationRequest struct {
+	// Action is "set", "remove" or "revert".
+	Action string                 `json:"action" binding:"required"`
+	Photos []visibilityutil.Photo `json:"photos" binding:"required"`
+	// Latitude and Longitude are the position for set, ignored otherwise.
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
 }
 
 type knownHashesRequest struct {

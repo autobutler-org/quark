@@ -2259,3 +2259,38 @@ turned on in Settings (JN-ST-040), with some photos or videos on the phone not b
 - "Waiting on iCloud" is known once a run this session has found the original only in iCloud; until then such an
   item reads "Waiting".
 - Albums are not touched.
+
+---
+
+### JN-PH-073: Change or remove where a photo was taken
+
+**Preconditions:** Logged in (JN-AUTH-002), Demo mode off, with write access to a folder holding a photo whose
+file has a GPS position, and a second photo with none.
+
+**Steps:**
+
+1. Open the photo with a position and open its info.
+2. Under **Location**, choose **Edit location**, type `51.5007, -0.1246`, and choose **Save**.
+3. Choose **Edit location** again and choose **Remove location**.
+4. Choose **Edit location** again and choose **Revert to original**.
+5. Back in the grid, select both photos and choose **Location…**, type `48.8584, 2.2945`, and choose **Save**.
+6. Open the photo that had no position.
+
+**Expected result:**
+
+- After step 2 the info shows the place nearest the pin, "Set by hand" under it, and **Open in Maps** opens that
+  pin.
+- After step 3 the section reads "Location removed", with no maps link, though the file still holds its GPS.
+- After step 4 the info shows the place from the file again, without "Set by hand".
+- After step 5 the selection ends and both photos are at the pin; step 6 shows it with "Set by hand".
+- The file on disk is never changed: downloading the original keeps the GPS it was taken with.
+
+**Notes:**
+
+- A location is a pin, typed as latitude and longitude. Quark looks up no place names, so it makes no request
+  to anyone else; the place shown is the nearest town from its own offline list.
+- The change belongs to the photo, so every account that can see it sees it, on the info panel and on the map.
+  An account that can only read the photo sees the location in use and has no **Edit location**.
+- Moving or renaming the photo keeps the change; deleting it drops it.
+- Save stays off until the field holds a latitude within ±90 and a longitude within ±180 that is not 0, 0.
+- A selection may mix photos and videos; only the photos change.

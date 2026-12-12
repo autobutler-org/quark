@@ -246,6 +246,11 @@ lib/widgets/
                                 PhotoTagList host: renames in a
                                 QuarkNameDialog, confirms a removal, and
                                 words failures with Errors
+    show_photo_location_dialog.dart
+                                PhotoLocationDialog host (#4175) for one
+                                photo or a selection: applies through
+                                PhotoLocationController and words failures
+                                with Errors
   settings/
     change_password/
       change_password_dialog.dart

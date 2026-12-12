@@ -377,6 +377,16 @@ type PhotoBackupUpload struct {
 	RelPath        string
 }
 
+type PhotoEdit struct {
+	DeviceSerial  string
+	RelPath       string
+	LocationState sql.NullString
+	Latitude      sql.NullFloat64
+	Longitude     sql.NullFloat64
+	UpdatedAt     time.Time
+	UpdatedBy     sql.NullInt64
+}
+
 type PhotoFavorite struct {
 	ID           int64
 	UserID       int64

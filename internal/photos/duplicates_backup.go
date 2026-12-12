@@ -998,19 +998,39 @@ func carryPhotoRows(ctx context.Context, q db.Querier, fromSerial, fromPath, toS
 			return err
 		}
 	}
+	// A rotation and a location edit describe the photo, so the kept
+	// copy's own win.
 	_, err = q.GetPhotoRotation(ctx, db.GetPhotoRotationParams{DeviceSerial: toSerial, RelPath: toPath})
+	if errors.Is(err, sql.ErrNoRows) {
+		quarters, err := q.GetPhotoRotation(ctx, db.GetPhotoRotationParams{DeviceSerial: fromSerial, RelPath: fromPath})
+		switch {
+		case err == nil:
+			err = q.UpsertPhotoRotation(ctx, db.UpsertPhotoRotationParams{
+				DeviceSerial: toSerial, RelPath: toPath, RotationQuarters: quarters,
+			})
+		case errors.Is(err, sql.ErrNoRows):
+			err = nil
+		}
+		if err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	_, err = q.GetPhotoLocationEdit(ctx, db.GetPhotoLocationEditParams{DeviceSerial: toSerial, RelPath: toPath})
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	quarters, err := q.GetPhotoRotation(ctx, db.GetPhotoRotationParams{DeviceSerial: fromSerial, RelPath: fromPath})
+	location, err := q.GetPhotoLocationEdit(ctx, db.GetPhotoLocationEditParams{DeviceSerial: fromSerial, RelPath: fromPath})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return q.UpsertPhotoRotation(ctx, db.UpsertPhotoRotationParams{
-		DeviceSerial: toSerial, RelPath: toPath, RotationQuarters: quarters,
+	return q.SetPhotoLocationEdit(ctx, db.SetPhotoLocationEditParams{
+		DeviceSerial: toSerial, RelPath: toPath, LocationState: sql.NullString{String: location.LocationState, Valid: true},
+		Latitude: location.Latitude, Longitude: location.Longitude, UpdatedBy: location.UpdatedBy,
 	})
 }
 
