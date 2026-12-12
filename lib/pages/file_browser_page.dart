@@ -237,11 +237,22 @@ class _FileBrowserPageState extends State<FileBrowserPage>
           ),
           '',
         ),
+      // The drawer has no Trash row (#4153), so the way there is here, at
+      // every width.
+      const MapEntry(
+        FileShortcut(
+          id: _trashId,
+          label: 'Trash',
+          icon: QuarkIcons.delete_outline,
+        ),
+        '',
+      ),
     ];
   }
 
-  /// The one shortcut that opens no fixed path.
+  /// The shortcuts that open no fixed path.
   static const _sharedWithMeId = 'shared_with_me';
+  static const _trashId = 'trash';
 
   /// Lists what has been shared with this account, in a sheet to choose from.
   /// Ad-hoc shares land wherever their owner keeps them, so there is no one
@@ -2334,11 +2345,16 @@ class _FileBrowserPageState extends State<FileBrowserPage>
             FileShortcutBar(
               shortcuts: [for (final s in _shortcuts) s.key],
               onSelected: (id) {
-                if (id == _sharedWithMeId) {
-                  unawaited(_openSharedWithMe());
-                  return;
+                switch (id) {
+                  case _sharedWithMeId:
+                    unawaited(_openSharedWithMe());
+                  case _trashId:
+                    context.go(AppRoutes.trash);
+                  default:
+                    _setPath(
+                      _shortcuts.firstWhere((s) => s.key.id == id).value,
+                    );
                 }
-                _setPath(_shortcuts.firstWhere((s) => s.key.id == id).value);
               },
             ),
 

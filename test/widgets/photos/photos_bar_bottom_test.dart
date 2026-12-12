@@ -36,6 +36,7 @@ void main() {
                 onBackup: () => taps.add('backup'),
                 onStorage: () => taps.add('storage'),
                 onExport: () => taps.add('export'),
+                onTrash: () => taps.add('trash'),
                 onSlideshow: slideshow ? () => taps.add('slideshow') : null,
                 onPickLibrary: phoneTools ? () => taps.add('picker') : null,
                 onGridSize: phoneTools ? () => taps.add('grid size') : null,
@@ -222,5 +223,28 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('photos_menu_storage')));
     await tester.pumpAndSettle();
     expect(taps, ['storage']);
+  });
+
+  // #4153: the drawer has no Trash row, so Photos leads there at every width.
+  testWidgets('Trash is a labeled chip wide and a Tools item on a phone', (
+    tester,
+  ) async {
+    var taps = await pump(tester, wideViewport);
+    final chip = find.byKey(const ValueKey('photos_trash'));
+    expect(
+      find.descendant(of: chip, matching: find.text('Trash')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(chip);
+    expect(taps, ['trash']);
+
+    taps = await pump(tester, narrowViewport);
+    expect(chip, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('app_bar_bottom_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('photos_menu_trash')));
+    await tester.pumpAndSettle();
+    expect(taps, ['trash']);
   });
 }

@@ -28,6 +28,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [onExport] adds "Export", which copies albums or the whole library out of
 /// Quark as plain files (#3501).
 ///
+/// [onTrash] adds "Trash", the Quark's deleted files, which the drawer no
+/// longer lists (#4153).
+///
 /// [onFilter] adds "Filter", which narrows the grid to favorites and tags
 /// (#3567). A phone's bar holds only two actions, so the page passes it there
 /// and keeps it in the top bar on a wider screen.
@@ -38,12 +41,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Key prefixes: `photos_library_picker` on the title chip,
 /// `photos_duplicates`, `photos_backup`, `photos_storage`, `photos_export`,
-/// `photos_slideshow`, `photos_filter` and `photos_grid_size` on the tool
-/// chips,
+/// `photos_trash`, `photos_slideshow`, `photos_filter` and `photos_grid_size`
+/// on the tool chips,
 /// `app_bar_bottom_menu` on the menu, and `photos_menu_duplicates`,
 /// `photos_menu_backup`, `photos_menu_storage`, `photos_menu_export`,
-/// `photos_menu_slideshow`, `photos_menu_filter`, `photos_menu_grid_size` and
-/// `photos_menu_upload_to_device` on its items.
+/// `photos_menu_trash`, `photos_menu_slideshow`, `photos_menu_filter`,
+/// `photos_menu_grid_size` and `photos_menu_upload_to_device` on its items.
 class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// Creates the row reading [title].
   const PhotosBarBottom({
@@ -52,6 +55,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     this.onBackup,
     this.onStorage,
     this.onExport,
+    this.onTrash,
     this.onSlideshow,
     this.onFilter,
     this.filterActive = false,
@@ -80,6 +84,10 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// Opens the export dialog. Null leaves Export out, for a library the
   /// Quark does not hold, such as Demo mode's.
   final VoidCallback? onExport;
+
+  /// Opens the trash. Null leaves Trash out, for a library the Quark does not
+  /// hold, such as Demo mode's.
+  final VoidCallback? onTrash;
 
   /// Plays what the grid shows as a slideshow. Null leaves Slideshow out.
   final VoidCallback? onSlideshow;
@@ -111,6 +119,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
       "Check which devices' photos are safely on the Quark";
   static const _storageTooltip = 'See what takes the most space';
   static const _exportTooltip = 'Copy albums or the library out as files';
+  static const _trashTooltip = 'See deleted files and get them back';
 
   @override
   Size get preferredSize => const Size.fromHeight(QuarkAppBarBottom.height);
@@ -122,6 +131,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     final onBackup = this.onBackup;
     final onStorage = this.onStorage;
     final onExport = this.onExport;
+    final onTrash = this.onTrash;
     final onSlideshow = this.onSlideshow;
     final onFilter = this.onFilter;
     final onPickLibrary = this.onPickLibrary;
@@ -209,6 +219,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             keepLabel: true,
             onPressed: onExport,
           ),
+        if (onTrash != null)
+          QuarkBarChip(
+            key: const ValueKey('photos_trash'),
+            icon: QuarkIcons.delete_outline,
+            label: 'Trash',
+            tooltip: _trashTooltip,
+            keepLabel: true,
+            onPressed: onTrash,
+          ),
       ],
       menuLabel: 'Tools',
       menuChildren: [
@@ -282,6 +301,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             child: quarkMenuLabel(
               leading: const Icon(QuarkIcons.download_outlined),
               label: const Text('Export'),
+            ),
+          ),
+        if (onTrash != null)
+          MenuItemButton(
+            key: const ValueKey('photos_menu_trash'),
+            onPressed: onTrash,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.delete_outline),
+              label: const Text('Trash'),
             ),
           ),
       ],

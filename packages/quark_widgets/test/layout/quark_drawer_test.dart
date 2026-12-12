@@ -9,127 +9,36 @@ import '../support/pump.dart';
 /// The drawer draws a row only for a destination the caller offers, which is
 /// how admin-only pages stay out of a non-admin's drawer (#1662).
 void main() {
-  Map<QuarkDrawerSection, void Function()> everyCallback(List<String> tapped) =>
-      {
-        for (final section in QuarkDrawerSection.values)
-          section: () => tapped.add(section.name),
-      };
+  const apps = [
+    QuarkDrawerSection.files,
+    QuarkDrawerSection.photos,
+    QuarkDrawerSection.music,
+    QuarkDrawerSection.calendar,
+    QuarkDrawerSection.docs,
+    QuarkDrawerSection.sheets,
+    QuarkDrawerSection.slides,
+    QuarkDrawerSection.books,
+    QuarkDrawerSection.chat,
+    QuarkDrawerSection.vault,
+  ];
+  const manage = [
+    QuarkDrawerSection.system,
+    QuarkDrawerSection.users,
+    QuarkDrawerSection.settings,
+  ];
 
-  QuarkDrawer drawerWith(
-    QuarkDrawerSection active,
-    Map<QuarkDrawerSection, void Function()> callbacks,
-  ) => QuarkDrawer(
+  /// Every app first and an admin's Manage rows: what an account with no
+  /// pins sees.
+  QuarkDrawer everyApp(
+    QuarkDrawerSection active, {
+    ValueChanged<QuarkDrawerSection>? onSelect,
+  }) => QuarkDrawer(
     activeSection: active,
-    onTapFiles: callbacks[QuarkDrawerSection.files],
-    onTapPhotos: callbacks[QuarkDrawerSection.photos],
-    onTapMusic: callbacks[QuarkDrawerSection.music],
-    onTapCalendar: callbacks[QuarkDrawerSection.calendar],
-    onTapTrash: callbacks[QuarkDrawerSection.trash],
-    onTapDocs: callbacks[QuarkDrawerSection.docs],
-    onTapSheets: callbacks[QuarkDrawerSection.sheets],
-    onTapSlides: callbacks[QuarkDrawerSection.slides],
-    onTapBooks: callbacks[QuarkDrawerSection.books],
-    onTapChat: callbacks[QuarkDrawerSection.chat],
-    onTapSystem: callbacks[QuarkDrawerSection.system],
-    onTapVault: callbacks[QuarkDrawerSection.vault],
-    onTapUsers: callbacks[QuarkDrawerSection.users],
-    onTapSettings: callbacks[QuarkDrawerSection.settings],
+    apps: apps,
+    manage: manage,
+    onSelect: onSelect ?? (_) {},
   );
 
-  testBothViewports('lists every offered section and marks the active one', (
-    tester,
-    size,
-  ) async {
-    await pumpAt(
-      tester,
-      drawerWith(QuarkDrawerSection.photos, everyCallback([])),
-      size: size,
-    );
-
-    final photos = tester.widget<ListTile>(
-      find.byKey(const ValueKey('drawer_photos')),
-    );
-    expect(photos.selected, isTrue);
-    final files = tester.widget<ListTile>(
-      find.byKey(const ValueKey('drawer_files')),
-    );
-    expect(files.selected, isFalse);
-
-    // Top to bottom: the narrow viewport is shorter than the drawer, and its
-    // list only builds the rows that are scrolled into view.
-    for (final label in [
-      'Files',
-      'Photos',
-      'Music',
-      'Calendar',
-      'Docs',
-      'Sheets',
-      'Slides',
-      'Books',
-      'Chat',
-      'Vault',
-      'Manage',
-      'Trash',
-      'System',
-      'Users',
-      'Settings',
-    ]) {
-      await tester.scrollUntilVisible(find.text(label), 50);
-      expect(find.text(label), findsOneWidget, reason: '$label is missing');
-    }
-    expect(tester.takeException(), isNull);
-  });
-
-  testBothViewports('calls back for the row that was tapped', (
-    tester,
-    size,
-  ) async {
-    final tapped = <String>[];
-    await pumpAt(
-      tester,
-      drawerWith(QuarkDrawerSection.files, everyCallback(tapped)),
-      size: size,
-    );
-
-    for (final section in QuarkDrawerSection.values) {
-      // The narrow viewport is shorter than the drawer; it scrolls.
-      final row = find.byKey(ValueKey('drawer_${section.name}'));
-      await tester.scrollUntilVisible(row, 50);
-      await tester.tap(row);
-      await tester.pump();
-    }
-
-    expect(tapped, QuarkDrawerSection.values.map((s) => s.name).toList());
-  });
-
-  testBothViewports('draws no row for a section without a callback', (
-    tester,
-    size,
-  ) async {
-    final callbacks = everyCallback([])
-      ..remove(QuarkDrawerSection.users)
-      ..remove(QuarkDrawerSection.vault);
-    await pumpAt(
-      tester,
-      drawerWith(QuarkDrawerSection.files, callbacks),
-      size: size,
-    );
-
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('drawer_settings')),
-      50,
-    );
-    expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
-    expect(find.text('Users'), findsNothing);
-    expect(find.byKey(const ValueKey('drawer_vault')), findsNothing);
-    expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  /// #2046: the drawer was one flat list, so the pages a household opens every
-  /// day sat between Trash and System. They lead now, and the pages for
-  /// looking after the Quark follow under a "Manage" label.
-  ///
   /// The keys of every child the drawer's list was handed, top to bottom. The
   /// list is lazy and the narrow viewport is shorter than the drawer, so this
   /// reads the delegate, not the screen.
@@ -142,84 +51,309 @@ void main() {
     ];
   }
 
-  const groupedOrder = [
-    'drawer_group_household',
-    'drawer_files',
-    'drawer_photos',
-    'drawer_music',
-    'drawer_calendar',
-    'drawer_docs',
-    'drawer_sheets',
-    'drawer_slides',
-    'drawer_books',
-    'drawer_chat',
-    'drawer_vault',
-    'drawer_group_manage',
-    'drawer_trash',
-    'drawer_system',
-    'drawer_users',
-    'drawer_settings',
-  ];
-  final manageLabel = find.byKey(const ValueKey('drawer_group_manage'));
-
-  testBothViewports('leads with the household pages, then the Manage group', (
+  testBothViewports('lists every offered section and marks the active one', (
     tester,
     size,
   ) async {
-    await pumpAt(
-      tester,
-      drawerWith(QuarkDrawerSection.files, everyCallback([])),
-      size: size,
-    );
+    await pumpAt(tester, everyApp(QuarkDrawerSection.photos), size: size);
 
-    expect(childKeys(tester), groupedOrder);
+    final photos = tester.widget<ListTile>(
+      find.descendant(
+        of: find.byKey(const ValueKey('drawer_photos')),
+        matching: find.byType(ListTile),
+      ),
+    );
+    expect(photos.selected, isTrue);
+    final files = tester.widget<ListTile>(
+      find.descendant(
+        of: find.byKey(const ValueKey('drawer_files')),
+        matching: find.byType(ListTile),
+      ),
+    );
+    expect(files.selected, isFalse);
+
+    // Top to bottom: the narrow viewport is shorter than the drawer, and its
+    // list only builds the rows that are scrolled into view.
+    for (final label in [
+      'Apps',
+      for (final section in apps) section.label,
+      'Manage',
+      for (final section in manage) section.label,
+    ]) {
+      await tester.scrollUntilVisible(find.text(label), 50);
+      expect(find.text(label), findsOneWidget, reason: '$label is missing');
+    }
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('labels the Manage group only when it has a row', (
+  testBothViewports('calls back with the section of the row tapped', (
+    tester,
+    size,
+  ) async {
+    final tapped = <QuarkDrawerSection>[];
+    await pumpAt(
+      tester,
+      everyApp(QuarkDrawerSection.files, onSelect: tapped.add),
+      size: size,
+    );
+
+    for (final section in [...apps, ...manage]) {
+      // The narrow viewport is shorter than the drawer; it scrolls.
+      final row = find.byKey(ValueKey('drawer_${section.name}'));
+      await tester.scrollUntilVisible(row, 50);
+      await tester.tap(row);
+      await tester.pump();
+    }
+
+    expect(tapped, [...apps, ...manage]);
+  });
+
+  /// #4153: Trash is reached from Files and Photos, and the drawer lists
+  /// only what it is handed.
+  testBothViewports('draws only the sections it is handed', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(tester, everyApp(QuarkDrawerSection.files), size: size);
+
+    expect(childKeys(tester), [
+      'drawer_group_apps',
+      for (final section in apps) 'drawer_${section.name}',
+      'drawer_group_manage',
+      for (final section in manage) 'drawer_${section.name}',
+    ]);
+    expect(find.byKey(const ValueKey('drawer_trash')), findsNothing);
+    expect(find.byKey(const ValueKey('drawer_more_apps')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports('keeps the order it is handed', (tester, size) async {
+    await pumpAt(
+      tester,
+      QuarkDrawer(
+        activeSection: QuarkDrawerSection.files,
+        apps: const [
+          QuarkDrawerSection.calendar,
+          QuarkDrawerSection.photos,
+          QuarkDrawerSection.files,
+        ],
+        manage: const [QuarkDrawerSection.settings],
+        onSelect: (_) {},
+      ),
+      size: size,
+    );
+
+    expect(childKeys(tester), [
+      'drawer_group_apps',
+      'drawer_calendar',
+      'drawer_photos',
+      'drawer_files',
+      'drawer_group_manage',
+      'drawer_settings',
+    ]);
+  });
+
+  testBothViewports('labels each group only when it has a row', (
     tester,
     size,
   ) async {
     await pumpAt(
       tester,
-      QuarkDrawer(activeSection: QuarkDrawerSection.files, onTapFiles: () {}),
+      QuarkDrawer(
+        activeSection: QuarkDrawerSection.files,
+        apps: const [QuarkDrawerSection.files],
+        onSelect: (_) {},
+      ),
       size: size,
     );
-    expect(childKeys(tester), ['drawer_group_household', 'drawer_files']);
+    expect(childKeys(tester), ['drawer_group_apps', 'drawer_files']);
     expect(find.text('Manage'), findsNothing);
 
     await pumpAt(
       tester,
       QuarkDrawer(
         activeSection: QuarkDrawerSection.settings,
-        onTapSettings: () {},
+        manage: const [QuarkDrawerSection.settings],
+        onSelect: (_) {},
       ),
       size: size,
     );
     expect(childKeys(tester), ['drawer_group_manage', 'drawer_settings']);
-    expect(find.text('Manage'), findsOneWidget);
+    expect(find.text('Apps'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('drawer_group_manage')),
+        matching: find.byType(Divider),
+      ),
+      findsNothing,
+      reason: 'with nothing above it, the header already separates it',
+    );
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('the Household label is a heading under the header', (
+  group('More apps (#4153)', () {
+    QuarkDrawer withMore({
+      required bool expanded,
+      ValueChanged<bool>? onMoreAppsChanged,
+      ValueChanged<QuarkDrawerSection>? onSelect,
+      bool hasUnreadChat = false,
+    }) => QuarkDrawer(
+      activeSection: QuarkDrawerSection.photos,
+      apps: const [
+        QuarkDrawerSection.photos,
+        QuarkDrawerSection.files,
+        QuarkDrawerSection.calendar,
+      ],
+      moreApps: const [QuarkDrawerSection.music, QuarkDrawerSection.chat],
+      moreAppsExpanded: expanded,
+      onMoreAppsChanged: onMoreAppsChanged ?? (_) {},
+      manage: const [QuarkDrawerSection.settings],
+      onSelect: onSelect ?? (_) {},
+      hasUnreadChat: hasUnreadChat,
+    );
+
+    testBothViewports('closed, it hides the rest of the apps', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(tester, withMore(expanded: false), size: size);
+
+      expect(childKeys(tester), [
+        'drawer_group_apps',
+        'drawer_photos',
+        'drawer_files',
+        'drawer_calendar',
+        'drawer_more_apps',
+        'drawer_group_manage',
+        'drawer_settings',
+      ]);
+      expect(find.text('More apps'), findsOneWidget);
+      expect(find.byIcon(QuarkIcons.expand_more), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('open, it lists them under itself', (tester, size) async {
+      await pumpAt(tester, withMore(expanded: true), size: size);
+
+      expect(childKeys(tester), [
+        'drawer_group_apps',
+        'drawer_photos',
+        'drawer_files',
+        'drawer_calendar',
+        'drawer_more_apps',
+        'drawer_music',
+        'drawer_chat',
+        'drawer_group_manage',
+        'drawer_settings',
+      ]);
+      expect(find.byIcon(QuarkIcons.expand_less), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tapping it asks for the other state and keeps none', (
+      tester,
+    ) async {
+      final asked = <bool>[];
+      await pumpAt(
+        tester,
+        withMore(expanded: false, onMoreAppsChanged: asked.add),
+      );
+      await tester.tap(find.byKey(const ValueKey('drawer_more_apps')));
+      await tester.pump();
+      // The caller owns the state, so nothing opened yet.
+      expect(find.byKey(const ValueKey('drawer_music')), findsNothing);
+
+      await pumpAt(
+        tester,
+        withMore(expanded: true, onMoreAppsChanged: asked.add),
+      );
+      await tester.tap(find.byKey(const ValueKey('drawer_more_apps')));
+      await tester.pump();
+
+      expect(asked, [true, false]);
+    });
+
+    testWidgets('a row under it calls back like any other', (tester) async {
+      final tapped = <QuarkDrawerSection>[];
+      await pumpAt(tester, withMore(expanded: true, onSelect: tapped.add));
+
+      await tester.tap(find.byKey(const ValueKey('drawer_music')));
+      expect(tapped, [QuarkDrawerSection.music]);
+    });
+
+    testWidgets('a screen reader hears whether it is open', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpAt(tester, withMore(expanded: false));
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('drawer_more_apps'))),
+        isSemantics(
+          label: 'More apps',
+          hasExpandedState: true,
+          isExpanded: false,
+          hasTapAction: true,
+        ),
+      );
+
+      await pumpAt(tester, withMore(expanded: true));
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('drawer_more_apps'))),
+        isSemantics(
+          label: 'More apps',
+          hasExpandedState: true,
+          isExpanded: true,
+          hasTapAction: true,
+        ),
+      );
+      handle.dispose();
+    });
+
+    testBothViewports('carries the unread dot while it hides Chat', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        withMore(expanded: false, hasUnreadChat: true),
+        size: size,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('drawer_more_apps')),
+          matching: find.byKey(const ValueKey('drawer_more_apps_unread')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('drawer_chat_unread')), findsNothing);
+
+      await pumpAt(
+        tester,
+        withMore(expanded: true, hasUnreadChat: true),
+        size: size,
+      );
+      expect(
+        find.byKey(const ValueKey('drawer_more_apps_unread')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('drawer_chat_unread')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  testBothViewports('the Apps label is a heading under the header', (
     tester,
     size,
   ) async {
-    await pumpAt(
-      tester,
-      drawerWith(QuarkDrawerSection.files, everyCallback([])),
-      size: size,
-    );
+    await pumpAt(tester, everyApp(QuarkDrawerSection.files), size: size);
 
     final handle = tester.ensureSemantics();
     expect(
-      tester.getSemantics(find.text('Household')),
-      matchesSemantics(label: 'Household', isHeader: true),
+      tester.getSemantics(find.text('Apps')),
+      matchesSemantics(label: 'Apps', isHeader: true),
     );
     handle.dispose();
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('drawer_group_household')),
+        of: find.byKey(const ValueKey('drawer_group_apps')),
         matching: find.byType(Divider),
       ),
       findsNothing,
@@ -228,17 +362,15 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  final manageLabel = find.byKey(const ValueKey('drawer_group_manage'));
+
   testBothViewports('the Manage label is a heading in line with the rows', (
     tester,
     size,
   ) async {
-    await pumpAt(
-      tester,
-      drawerWith(QuarkDrawerSection.files, everyCallback([])),
-      size: size,
-    );
+    await pumpAt(tester, everyApp(QuarkDrawerSection.files), size: size);
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('drawer_trash')),
+      find.byKey(const ValueKey('drawer_settings')),
       50,
     );
 
@@ -253,7 +385,7 @@ void main() {
       tester
           .getTopLeft(
             find.descendant(
-              of: find.byKey(const ValueKey('drawer_trash')),
+              of: find.byKey(const ValueKey('drawer_settings')),
               matching: find.byType(Icon),
             ),
           )
@@ -270,8 +402,9 @@ void main() {
             tester,
             QuarkDrawer(
               activeSection: QuarkDrawerSection.files,
-              onTapFiles: () {},
-              onTapSettings: () {},
+              apps: const [QuarkDrawerSection.files],
+              manage: const [QuarkDrawerSection.settings],
+              onSelect: (_) {},
             ),
             size: size,
             brightness: brightness,
@@ -316,11 +449,10 @@ void main() {
         tester,
         QuarkHandedness(
           leftHanded: leftHanded,
-          child: drawerWith(QuarkDrawerSection.files, everyCallback([])),
+          child: everyApp(QuarkDrawerSection.files),
         ),
         size: size,
       );
-      expect(childKeys(tester), groupedOrder);
       await tester.scrollUntilVisible(manageLabel, 50);
       expect(tester.takeException(), isNull);
       return tester.getTopLeft(find.text('Manage')).dx;
@@ -331,11 +463,7 @@ void main() {
   });
 
   testLargeText('the Manage label is not clipped', (tester, size) async {
-    await pumpAt(
-      tester,
-      drawerWith(QuarkDrawerSection.files, everyCallback([])),
-      size: size,
-    );
+    await pumpAt(tester, everyApp(QuarkDrawerSection.files), size: size);
     await tester.scrollUntilVisible(manageLabel, 50);
 
     expect(find.text('Manage'), findsOneWidget);
@@ -358,6 +486,32 @@ void main() {
 
     expect(find.text('Cabin'), findsOneWidget);
     expect(find.text('cabin.local:8443'), findsOneWidget);
+  });
+
+  /// #4153: on a phone the header is the Quark's name and nothing else, so
+  /// the apps start higher.
+  testWidgets('a phone header is the name and the switcher alone', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      QuarkDrawer(
+        activeSection: QuarkDrawerSection.files,
+        hosts: const [
+          HostItem(name: 'Home', address: 'quark.home.local'),
+          HostItem(name: 'Cabin', address: 'cabin.local:8443'),
+        ],
+        activeHostIndex: 0,
+        onSelectHost: (_) {},
+      ),
+      size: narrowViewport,
+    );
+
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.byIcon(QuarkIcons.unfold_more), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer_wordmark')), findsNothing);
+    expect(find.text('quark.home.local'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('falls back to the product name when no host is passed', (
@@ -500,28 +654,6 @@ void main() {
     expect(find.byTooltip('Switch Quark'), findsNothing);
   });
 
-  testBothViewports('marks none of the rows as beta', (tester, size) async {
-    await pumpAt(
-      tester,
-      drawerWith(QuarkDrawerSection.files, everyCallback([])),
-      size: size,
-    );
-    for (final section in [
-      QuarkDrawerSection.slides,
-      QuarkDrawerSection.calendar,
-      QuarkDrawerSection.chat,
-    ]) {
-      final row = find.byKey(ValueKey('drawer_${section.name}'));
-      await tester.scrollUntilVisible(row, 50);
-      expect(
-        find.descendant(of: row, matching: find.byType(QuarkTintBadge)),
-        findsNothing,
-        reason: section.name,
-      );
-    }
-    expect(tester.takeException(), isNull);
-  });
-
   // #2740: the drawer is colored chrome under a derived theme color.
   for (final brightness in Brightness.values) {
     testBothViewports('${brightness.name}: the rows wear the chrome colors', (
@@ -532,9 +664,12 @@ void main() {
         tester,
         QuarkDrawer(
           activeSection: QuarkDrawerSection.photos,
-          onTapFiles: () {},
-          onTapPhotos: () {},
-          onTapSlides: () {},
+          apps: const [
+            QuarkDrawerSection.files,
+            QuarkDrawerSection.photos,
+            QuarkDrawerSection.slides,
+          ],
+          onSelect: (_) {},
         ),
         size: size,
         brightness: brightness,
@@ -608,7 +743,8 @@ void main() {
               ],
               activeHostIndex: 0,
               onSelectHost: (_) {},
-              onTapFiles: () {},
+              apps: const [QuarkDrawerSection.files],
+              onSelect: (_) {},
             ),
             size: size,
             brightness: brightness,
@@ -624,8 +760,9 @@ void main() {
             matching: find.byType(RichText),
           );
           final paragraphs = tester.renderObjectList<RenderParagraph>(inHeader);
-          // "Quark", the host name, its address, and the switcher glyph.
-          expect(paragraphs, hasLength(4));
+          // A phone's header is the host name and the switcher glyph; a
+          // wider one adds "Quark" above and the address below (#4153).
+          expect(paragraphs, hasLength(size == narrowViewport ? 2 : 4));
           for (final paragraph in paragraphs) {
             // Muted lines are the foreground at reduced alpha, so measure
             // what is painted: the color over the fill.
@@ -653,8 +790,8 @@ void main() {
       tester,
       QuarkDrawer(
         activeSection: QuarkDrawerSection.files,
-        onTapFiles: () {},
-        onTapChat: () {},
+        apps: const [QuarkDrawerSection.files, QuarkDrawerSection.chat],
+        onSelect: (_) {},
         hasUnreadChat: true,
       ),
       size: size,
@@ -667,13 +804,6 @@ void main() {
     expect(dot, findsOneWidget);
     // Not color alone: a screen reader hears it.
     expect(find.bySemanticsLabel(RegExp('Unread messages')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('drawer_chat')),
-        matching: find.byType(QuarkTintBadge),
-      ),
-      findsNothing,
-    );
     expect(tester.getSize(dot), const Size.square(8));
     expect(tester.takeException(), isNull);
   });
@@ -681,7 +811,11 @@ void main() {
   testWidgets('draws no unread dot by default', (tester) async {
     await pumpAt(
       tester,
-      QuarkDrawer(activeSection: QuarkDrawerSection.files, onTapChat: () {}),
+      QuarkDrawer(
+        activeSection: QuarkDrawerSection.files,
+        apps: const [QuarkDrawerSection.chat],
+        onSelect: (_) {},
+      ),
       size: narrowViewport,
     );
 
@@ -694,7 +828,8 @@ void main() {
       tester,
       QuarkDrawer(
         activeSection: QuarkDrawerSection.files,
-        onTapFiles: () {},
+        apps: const [QuarkDrawerSection.files],
+        onSelect: (_) {},
         hasUnreadChat: true,
       ),
       size: narrowViewport,
