@@ -7,9 +7,12 @@ import 'package:quark_icons/quark_icons.dart';
 import '../core/quark_menu_label.dart';
 import '../layout/quark_bar_icon_button.dart';
 import '../layout/quark_bar_menu_button.dart';
+import '../models/chat_link_preview_item.dart';
 import '../models/chat_permission.dart';
 import '../theme/quark_tokens.dart';
+import 'chat_links.dart';
 import 'chat_mentions.dart';
+import 'quark_link_preview_card.dart';
 import 'quark_mention_suggestions.dart';
 
 /// The field under a message list where a message is written and sent.
@@ -62,6 +65,14 @@ import 'quark_mention_suggestions.dart';
 /// [slowModeUntil] each second, from [slowModeText]. Once it passes, sending
 /// works again without the caller doing anything.
 ///
+/// With [onLinkChanged], the composer reports the first web address in the
+/// field, found by [ChatLinks.firstIn], each time it changes, and null once
+/// there is none, as after a send (#4637). It fetches nothing: the caller
+/// decides whether to make a preview, and hands it back as [linkPreview],
+/// drawn as a `QuarkLinkPreviewCard` above the field with an x that calls
+/// [onRemoveLinkPreview]. A draft restored from [initialText] is reported
+/// once after the first frame.
+///
 /// The text controller and focus node are [State] because Flutter needs them
 /// to live across rebuilds, as is where the keyboard is in the suggestions,
 /// and so is the timer that redraws the slow mode countdown; the outcome
@@ -77,7 +88,8 @@ import 'quark_mention_suggestions.dart';
 /// `message_composer_also_channel` on the "Also send to channel" checkbox,
 /// `message_composer_slow_mode` on the slow mode countdown,
 /// `message_composer_disabled` on the disabled sentence, and those of
-/// `QuarkMentionSuggestions`.
+/// `QuarkMentionSuggestions` and of `QuarkLinkPreviewCard`, whose id is
+/// `composer`.
 ///
 /// ```dart
 /// QuarkMessageComposer(
@@ -107,6 +119,9 @@ class QuarkMessageComposer extends StatefulWidget {
     this.onAlsoToChannelChanged,
     this.slowModeUntil,
     this.now = DateTime.now,
+    this.onLinkChanged,
+    this.linkPreview,
+    this.onRemoveLinkPreview,
     super.key,
   });
 
@@ -198,6 +213,18 @@ class QuarkMessageComposer extends StatefulWidget {
   /// The clock [slowModeUntil] is compared with. Tests pass a fake one.
   final DateTime Function() now;
 
+  /// Called with the first web address in the field when it changes, and
+  /// with null when the field no longer has one. Null reports nothing.
+  final ValueChanged<Uri?>? onLinkChanged;
+
+  /// The preview to show above the field, made by the caller for the address
+  /// [onLinkChanged] reported. Null shows none.
+  final ChatLinkPreviewItem? linkPreview;
+
+  /// Called when the x on [linkPreview]'s card is pressed. Null leaves the x
+  /// out.
+  final VoidCallback? onRemoveLinkPreview;
+
   /// The countdown under the field and the send button's tooltip while slow
   /// mode holds the user back for [remaining], such as "Slow mode is on. You
   /// can send again in 42s." or "... in 4m 05s."
@@ -250,6 +277,20 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
 
   String _lastText = '';
 
+  /// The first web address [QuarkMessageComposer.onLinkChanged] last heard
+  /// of.
+  Uri? _lastLink;
+
+  /// Tells the caller when the field's first web address changes.
+  void _reportLink() {
+    final onLinkChanged = widget.onLinkChanged;
+    if (onLinkChanged == null) return;
+    final link = ChatLinks.firstIn(_text.text);
+    if (link == _lastLink) return;
+    _lastLink = link;
+    onLinkChanged(link);
+  }
+
   /// Redraws the slow mode countdown each second while it runs.
   Timer? _slowModeTicker;
 
@@ -286,6 +327,10 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
         selection: TextSelection.collapsed(offset: initial.length),
       );
       _lastText = initial;
+      // The caller may rebuild on hearing of it, which it can't mid-build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _reportLink();
+      });
     }
     _text.addListener(_onTextChanged);
   }
@@ -310,6 +355,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
       _lastText = _text.text;
       _highlight = 0;
       widget.onChanged?.call(_text.text);
+      _reportLink();
     }
     if (ChatMentions.queryAt(_text.text, _text.selection.baseOffset) == null) {
       _dismissedAt = null;
@@ -490,6 +536,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
             _mention(suggestions!.start, highlighted!);
           }
 
+          final linkPreview = widget.linkPreview;
           final onEnter = suggestions == null ? _sendFromEnter : pick;
           // Hardware Enter sends on every platform. Shift+Enter inserts a
           // newline. The on-screen keyboard's action is Send, and it takes
@@ -524,6 +571,15 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                       names: suggestions.names,
                       highlighted: highlighted,
                       onSelect: (name) => _mention(suggestions.start, name),
+                    ),
+                  ),
+                if (linkPreview != null)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: tokens.spacingSm),
+                    child: QuarkLinkPreviewCard(
+                      id: 'composer',
+                      preview: linkPreview,
+                      onRemove: widget.onRemoveLinkPreview,
                     ),
                   ),
                 Row(

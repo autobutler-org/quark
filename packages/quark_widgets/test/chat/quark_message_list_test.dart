@@ -1646,6 +1646,43 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // #4637: the preview the message carries is a card under its body, and
+    // a tap on it opens the same address the link in the text does.
+    testBothViewports('a preview is a card under the body that opens', (
+      tester,
+      size,
+    ) async {
+      final opened = <Uri>[];
+      await pumpAt(
+        tester,
+        QuarkMessageList(
+          messages: [
+            ChatMessageItem(
+              id: 'p1',
+              authorId: '1',
+              authorName: 'ada',
+              sentAt: day1,
+              body: 'read https://news.example.com/a',
+              linkPreview: ChatLinkPreviewItem(
+                url: Uri.parse('https://news.example.com/a'),
+                title: 'A headline ' * 30,
+                siteName: 'Example News',
+              ),
+            ),
+          ],
+          onOpenLink: opened.add,
+        ),
+        size: size,
+      );
+
+      expect(find.byKey(const ValueKey('link_preview_p1')), findsOneWidget);
+      expect(find.text('Example News · news.example.com'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('link_preview_p1')));
+      await tester.pump();
+      expect(opened, [Uri.parse('https://news.example.com/a')]);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a link follows the message when its text changes', (
       tester,
     ) async {

@@ -4642,6 +4642,41 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkLinkPreviewCard',
+    group: 'Chat',
+    build: (context, log) => SizedBox(
+      width: 360,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          QuarkLinkPreviewCard(
+            id: 'demo',
+            preview: ChatLinkPreviewItem(
+              url: Uri.parse('https://news.example.com/2026/12/story'),
+              title: 'City council approves the new riverside park',
+              siteName: 'Example News',
+              description:
+                  'Work starts in spring, with the first paths open '
+                  'by the end of summer.',
+            ),
+            onOpen: () => log('QuarkLinkPreviewCard.onOpen'),
+          ),
+          const SizedBox(height: 12),
+          QuarkLinkPreviewCard(
+            id: 'composer',
+            preview: ChatLinkPreviewItem(
+              url: Uri.parse('https://www.example.com/'),
+              title:
+                  'A page whose title goes on far longer than any card '
+                  'should ever have to hold, so it is cut at two lines',
+            ),
+            onRemove: () => log('QuarkLinkPreviewCard.onRemove'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkTypingIndicator',
     group: 'Chat',
     build: (context, log) => const Column(

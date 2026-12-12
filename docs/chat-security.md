@@ -493,6 +493,66 @@ rows. The ciphertext files under `chat-attachments` in the data directory are no
 
 Saving an attachment to this device decrypts it here and hands the file to the same save other downloads use: the photo library for a picture or video on a phone, and the platform download otherwise (#3334). Saving it to my files decrypts it on the device and uploads the plaintext through the normal files upload, keeping both when the name is already taken. The Quark does not decrypt the attachment. The copy in my files is an ordinary file, not ciphertext.
 
+## Link previews
+
+A web address in a message can carry a small card: the page's title, its site name, a line of its
+description and a small picture (#4637). The card is made once, by the sender's own device, and travels
+inside the encrypted message like an attachment's thumbnail. A device that only reads the message never
+contacts the linked site: fetching the page on display would tell that site who read the message, from which
+network and when, which is what end-to-end encryption is there to prevent. #4408 sets the same rule for
+Markdown images.
+
+Who fetches the page:
+
+- **The phone and desktop apps.** When the composer's first web address has stayed the same for a moment, the
+  sender's device asks for that page with a plain GET: no cookies, no credentials, no referrer. It follows at
+  most five redirects, reads at most 256 KiB and stops at the end of the page's `<head>`, and reads only the
+  `<title>` and the Open Graph tags (`og:title`, `og:site_name`, `og:description`, `og:image`). It runs no
+  script: the page is matched as text, with `<script>`, `<style>` and comments cut out before anything is
+  read. If there is a picture, at most 2 MiB of it is downloaded and downscaled on the device to a PNG no
+  wider or taller than 96 pixels and no larger than 6 KiB. The whole fetch gives up after five seconds. Any
+  failure, slow page, huge page, error status or non-HTML answer means no card, never an error, and a fetch
+  still out when the message is sent is dropped rather than waited for.
+- **The web app makes none.** A browser will not let one site read another's pages, so a message sent from the
+  web app carries no card. The web app shows cards made elsewhere.
+- **The Quark never fetches pages.** No endpoint takes an address to fetch, so the Quark learns nothing about
+  what is linked, and cannot be pointed at the home network.
+
+The sender sees the card above the composer and can remove it with its **x**; the message then goes out as plain
+text.
+
+On the wire, a message with a card is the attachment JSON of [Attachments](#attachments) with no files and a
+`preview` object:
+
+```json
+{"v": 1, "text": "read https://example.com/a", "attachments": [],
+ "preview": {"url": "https://example.com/a", "title": "...", "site": "...", "description": "...",
+             "image": "<base64 PNG>"}}
+```
+
+It is encrypted and bound like any message ([What the additional data binds](#what-the-additional-data-binds)),
+so the Quark sees a ciphertext a little longer than the text alone and nothing else: the stored row and the API
+are unchanged. An app from before previews reads it as a message with no files and shows its text. The whole
+plaintext still has to fit in 16344 bytes; when the card would push it past that, its picture is dropped
+first, then the card, and the text always goes.
+
+Everything in the card but the address came from the page, so a reader treats it as untrusted:
+
+- Text is cleaned on the reader's device as well as the sender's: control characters and the direction
+  overrides that could reorder it are removed, whitespace is folded, and the title, site name and description
+  are cut to 200, 80 and 300 characters. It is drawn as plain text, never as Markdown or a mention.
+- The card always names the real host of its address beside the site's own name for itself, so a page that
+  calls itself a bank still says where it is.
+- A reader shows the card only while `preview.url` is the first web address in the message's text, found by
+  the same rules the composer and the link styling use. A card for any other address is dropped, so a sender
+  cannot attach one site's card to another site's link.
+- The picture is drawn from the bytes in the message. A tap on the card opens the address the same way a tap
+  on the link in the text does.
+
+Editing a message (#2426) keeps its card while the text's first address stays the same, and drops it when that
+address changes; an edit makes no new card. Search, copying and quote-replies read the message text, never the
+card.
+
 ## Reactions
 
 A reaction is encrypted like a message (#2426): XChaCha20-Poly1305 under the channel's current key, a random
