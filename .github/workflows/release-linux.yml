@@ -56,6 +56,9 @@ jobs:
       # errand: remove on errand-x64-quark-frontend/errand-arm-quark-frontend; ci-frontend carries linux/apt-packages.txt.
       - name: Install Linux build dependencies
         run: |
+          # The hosted image enables Microsoft's apt feed, but this build uses only
+          # Ubuntu packages. Do not let an outage there block the release (#4652).
+          grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update
           xargs sudo apt-get install -y < linux/apt-packages.txt
 

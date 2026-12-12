@@ -1507,9 +1507,15 @@ test/unit/backend: check/db internal/server/public/stub.txt ## Run unit tests fo
 # A separate target rather than a flag on test/unit/backend: -race needs cgo and makes
 # the suite several times slower, so CI runs it as a job of its own beside the
 # coverage run (#3220).
+#
+# go test's -timeout is per package. #4640 folded fourteen photo packages, each
+# with its own ten minutes, into internal/photos, which now takes about sixteen
+# minutes under -race on an 8-core laptop and more on a runner (#4652). Thirty
+# keeps the alarm a hang guard for the largest package rather than a budget it
+# runs into.
 .PHONY: test/unit/backend/race
 test/unit/backend/race: check/db internal/server/public/stub.txt ## Run backend unit tests with the race detector
-	CGO_ENABLED=1 $(GO) test -race $(BACKEND_UNIT_PACKAGES)
+	CGO_ENABLED=1 $(GO) test -race -timeout 30m $(BACKEND_UNIT_PACKAGES)
 	CGO_ENABLED=1 $(GO) -C $(TAILNET_FLUTTER_MOD) test -race ./...
 
 # Test tuning. Each suite is a `flutter test` run, and each run spawns several
