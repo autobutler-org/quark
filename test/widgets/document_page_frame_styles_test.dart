@@ -161,19 +161,24 @@ void main() {
                     ? QuarkTheme.dark(themeColor: themeColor)
                     : QuarkTheme.light(themeColor: themeColor))
                 .colorScheme;
-        final page =
-            tester
-                    .widgetList<Container>(
-                      find.descendant(
-                        of: find.byType(DocumentPageFrame),
-                        matching: find.byType(Container),
-                      ),
-                    )
-                    .first
-                    .decoration!
-                as BoxDecoration;
-        expect(page.color, scheme.surface);
-        expect(page.border!.top.color, scheme.outline);
+        // The page's surface is painted by QuarkDocumentLayout (#4228) from
+        // this scheme; the frame draws the text in it.
+        final pageScheme = DocumentPageFrame.pageScheme(
+          darkPage: darkPage,
+          themeColor: themeColor,
+        );
+        expect(pageScheme.surface, scheme.surface);
+        expect(pageScheme.outline, scheme.outline);
+        expect(
+          tester
+              .widget<QuillEditor>(find.byType(QuillEditor))
+              .config
+              .customStyles!
+              .paragraph!
+              .style
+              .color,
+          scheme.onSurface,
+        );
         expect(
           tester
               .widget<QuillEditor>(find.byType(QuillEditor))
