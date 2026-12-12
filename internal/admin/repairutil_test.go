@@ -95,7 +95,8 @@ func TestRepairRestarts(t *testing.T) {
 // A repair is a restart, so it takes the guard an update holds: a second
 // restart, repair or update while one is pending is refused (#4019).
 func TestRepairRefusesWhileRestartPending(t *testing.T) {
-	t.Cleanup(updateutil.SetRestartExitForTest(func(int) {}))
+	exited := make(chan struct{})
+	t.Cleanup(updateutil.SetRestartExitForTest(func(int) { close(exited) }))
 	if err := updateutil.ScheduleRestart(); err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +104,10 @@ func TestRepairRefusesWhileRestartPending(t *testing.T) {
 	if err := Repair(RepairParams{System: system}); !errors.Is(err, updateutil.ErrUpdateInProgress) {
 		t.Fatalf("Repair err = %v, want ErrUpdateInProgress", err)
 	}
+	// The scheduled restart exits from its own goroutine. Wait for it, or the
+	// cleanup puts the real os.Exit back before that goroutine reads it and
+	// the exit ends the test binary.
+	<-exited
 }
 
 func TestDefaultSystemOffService(t *testing.T) {
