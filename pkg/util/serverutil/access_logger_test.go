@@ -32,6 +32,11 @@ func TestRedactQuery(t *testing.T) {
 			"/api/v0/files/download?filePath=big&downloadToken=I2cAyRit_x",
 			"/api/v0/files/download?filePath=big&downloadToken=REDACTED",
 		},
+		{
+			"a screen's sign-in code (#3435)",
+			"/display-sign-in?displayCode=abcdefgh234567",
+			"/display-sign-in?displayCode=REDACTED",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

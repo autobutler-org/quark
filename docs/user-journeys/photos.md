@@ -650,13 +650,21 @@ photo frame or a tablet, on the same network as the Quark.
 **Steps:**
 
 1. On the screen, open `/frame` on the Quark's address, for example `http://quark.local:8080/frame`.
-2. Sign in with your username and password. This takes about ten seconds on a small screen.
+2. Point the camera of a phone that is signed in to Quark at the square on the screen, open the link it shows, and
+   tap **Sign in the screen** (#3435). Or tap **Use a username and password instead** on the screen and sign in
+   there, which takes about ten seconds on a small screen.
 3. Tap an album, such as **Favorites**.
 4. Tap the picture to open the menu, then **Albums** to pick another.
 
 **Expected result:**
 
-- After step 2 the page lists your own albums with their photo counts, and nobody else's.
+- After step 2 the page lists your own albums with their photo counts, and nobody else's. With the phone, the
+  screen notices within a few seconds of the tap, and the phone says the screen is signed in.
+- A screen signed in from a phone can show photos and nothing else: it cannot open documents, change or delete
+  anything, or sign in another screen. It is listed with your other sign-ins in Settings, where you can sign it
+  out, and turning your account off or changing your password signs it out too.
+- The square on the screen works once and for five minutes; the screen puts up a new one when it runs out. A photo
+  of the square does not sign in any other screen.
 - After step 3 the screen goes fullscreen where the browser allows it and shows the album's photos in a random
   order, a new one about every fifteen seconds, fading from one to the next. A photo is shown whole, never cropped.
 - The next time `/frame` opens, it starts the album you last picked without asking. The sign-in lasts as long as an
@@ -673,8 +681,10 @@ photo frame or a tablet, on the same network as the Quark.
 
 - `/frame?album=<id>` plays one album, `&interval=<seconds>` changes the pace, and `&order=newest` or
   `&order=oldest` plays in date order instead of shuffling.
-- The page is plain HTML, CSS and JavaScript with no framework, about 22 KB, so it runs on a screen too weak for the
+- The page is plain HTML, CSS and JavaScript with no framework, about 36 KB, so it runs on a screen too weak for the
   app's web client. It uses the signed-in account, so what it can show is what that account can read.
+- The phone opens the link in its browser, so the browser has to be signed in to Quark too; if it is not, it asks
+  for the username and password first and then comes back to the approval.
 - Under reduced motion the photos change without fading.
 
 ---

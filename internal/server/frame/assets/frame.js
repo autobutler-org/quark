@@ -2,8 +2,12 @@
  * Quark Frame (#3021): a light slideshow for a dedicated screen.
  *
  * Plain ES5 plus Promise and fetch, no framework, so it runs in a browser that is a few years old on a slow
- * chip. It signs in as the person using the screen (the same account and key derivation as the app), lists
- * that account's albums, and loops one of them. It only calls the existing /api/v0 routes.
+ * chip. It signs in as the person using the screen, lists that account's albums, and loops one of them. It only
+ * calls the existing /api/v0 routes.
+ *
+ * Signing in starts with a QR code (#3435): a signed-in phone scans it and approves, and the screen gets a
+ * view-only session of the phone's account that can show photos and nothing else. A username and password,
+ * with the same key derivation as the app, is the other way in.
  *
  * Address options: /frame?album=<id>&interval=<seconds>&order=shuffle|newest|oldest
  */
@@ -17,6 +21,7 @@
   var RETRY_MS = 30 * 1000;
   var MENU_MS = 10 * 1000;
   var FADE_MS = 1500;
+  var PHONE_POLL_MS = 3000;
 
   // Shown as a screen-sized preview, or as they are when the Quark has none. RAW is asked for as a JPEG, and HEIC
   // shows its stored thumbnail: the Quark does not decode HEIC (#2382). A GIF is always shown as it is, because a
@@ -37,7 +42,10 @@
     timer: null,
     refresh: null,
     menu: null,
-    sodium: null
+    sodium: null,
+    phone: null,
+    pollToken: null,
+    typing: false
   };
 
   // ---- Key derivation. Must stay byte-identical to lib/services/chat_crypto.dart and the server. ----
@@ -143,6 +151,7 @@
   }
 
   function stop() {
+    stopPhone();
     root.clearTimeout(state.timer);
     root.clearTimeout(state.refresh);
     root.clearTimeout(state.menu);
@@ -201,7 +210,82 @@
     el('password').value = '';
     el('username').value = el('username').value || read().username || '';
     say(message || '', !!message);
+    if (state.typing || !root.QuarkQr) {
+      showPasswordForm();
+    } else {
+      showPhone();
+    }
+  }
+
+  function showPasswordForm() {
+    state.typing = true;
+    stopPhone();
+    el('phone').hidden = true;
+    el('signin-form').hidden = false;
     (el('username').value ? el('password') : el('username')).focus();
+  }
+
+  // ---- Sign-in with a phone (#3435) ----
+
+  function showPhone() {
+    state.typing = false;
+    el('signin-form').hidden = true;
+    el('phone').hidden = false;
+    startPhone();
+  }
+
+  function stopPhone() {
+    root.clearTimeout(state.phone);
+    state.pollToken = null;
+  }
+
+  // Asks Quark for a code and shows it. The poll token that collects the session stays here; the QR code only
+  // carries the code, so a photo of the screen cannot sign anything else in.
+  function startPhone() {
+    stopPhone();
+    return api('POST', '/auth/display-sign-in').then(function (result) {
+      if (result.status !== 201 || !result.data || el('phone').hidden) {
+        throw new Error('not started');
+      }
+      state.pollToken = result.data.pollToken;
+      var address = root.location.protocol + '//' + root.location.host + '/display-sign-in?displayCode=' +
+        encodeURIComponent(result.data.code);
+      el('qr').innerHTML = root.QuarkQr.svg(address);
+      say('');
+      state.phone = root.setTimeout(checkPhone, PHONE_POLL_MS);
+    }).catch(function () {
+      if (el('phone').hidden) {
+        return;
+      }
+      el('qr').innerHTML = '';
+      say("Can't reach Quark. Trying again soon.", true);
+      state.phone = root.setTimeout(startPhone, RETRY_MS);
+    });
+  }
+
+  // Asks whether a phone has approved yet. A code that ran out is quietly replaced with a new one.
+  function checkPhone() {
+    var pollToken = state.pollToken;
+    if (!pollToken) {
+      return;
+    }
+    api('POST', '/auth/display-sign-in/claim', { pollToken: pollToken }).then(function (result) {
+      if (state.pollToken !== pollToken) {
+        return;
+      }
+      if (result.status === 200) {
+        stopPhone();
+        begin();
+      } else if (result.status === 404) {
+        startPhone();
+      } else {
+        state.phone = root.setTimeout(checkPhone, PHONE_POLL_MS);
+      }
+    }, function () {
+      if (state.pollToken === pollToken) {
+        state.phone = root.setTimeout(checkPhone, PHONE_POLL_MS);
+      }
+    });
   }
 
   function signIn(username, password) {
@@ -488,6 +572,11 @@
       return false;
     };
     el('chooser-signout').onclick = signOut;
+    el('use-password').onclick = showPasswordForm;
+    el('use-phone').onclick = function () {
+      say('');
+      showPhone();
+    };
     el('show').onclick = function () { menu(el('menu').hidden); };
     function onMenu(id, action) {
       el(id).onclick = function (event) {

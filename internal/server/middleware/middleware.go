@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
@@ -128,6 +129,10 @@ func trackDevice(database *db.DatabaseSqlc, background *sync.WaitGroup) gin.Hand
 //     account answers 429 with Retry-After (#2765). A raw password answers
 //     426 instead of 401 (#2430).
 //
+// A display session (#3435), the view-only one a phone hands to a photo frame,
+// counts only on a route declared with serverutil.WithDisplayAccess(), and is
+// refused with 403 anywhere else.
+//
 // Routes declared with serverutil.WithAuthExempt() are always allowed through.
 // If no users have been set up yet, all requests are allowed through (first-boot).
 func requireAuth(cfg Config) gin.HandlerFunc {
@@ -196,6 +201,7 @@ func requireAuth(cfg Config) gin.HandlerFunc {
 
 		unavailable := false
 		forged := false
+		displayRefused := false
 		for _, candidate := range candidates {
 			username, userID, err := authutil.ValidateSession(ctx, database.Queries, candidate.token)
 			if err == nil {
@@ -203,6 +209,15 @@ func requireAuth(cfg Config) gin.HandlerFunc {
 					forged = true
 					continue
 				}
+				// A display session is view-only (#3435): it reaches only the
+				// routes a photo frame needs, and the handlers that serve a
+				// file read the flag to refuse anything but a photo.
+				display := authutil.IsDisplaySession(candidate.token)
+				if display && !policy.DisplayAccess {
+					displayRefused = true
+					continue
+				}
+				c = ctxutil.With(c, apiutil.DisplaySessionKey, display)
 				// Which session this is, so the session routes can mark it
 				// current and spare it from "sign out everywhere else" (#1663).
 				c = ctxutil.With(c, "sessionID", authutil.SessionID(candidate.token))
@@ -277,6 +292,10 @@ func requireAuth(cfg Config) gin.HandlerFunc {
 		}
 		if forged {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "cross-origin request refused"})
+			return
+		}
+		if displayRefused {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": apiutil.ErrDisplayOnly.Error()})
 			return
 		}
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})

@@ -181,6 +181,9 @@ type RoutePolicy struct {
 	AuthRateLimit bool
 	QueryToken    bool
 	DownloadToken bool
+	// DisplayAccess lets a view-only display session in (#3435). Every other
+	// route refuses one with 403.
+	DisplayAccess bool
 }
 
 // RouteOption configures a Route's policy or OpenAPI operation metadata.
@@ -204,6 +207,14 @@ func WithQueryToken() RouteOption {
 // WithDownloadToken allows authentication via the ?downloadToken= query parameter.
 func WithDownloadToken() RouteOption {
 	return func(r *Route) { r.Policy.DownloadToken = true }
+}
+
+// WithDisplayAccess lets a view-only display session, the one a phone hands to
+// a photo frame (#3435), call this route. Only what the frame needs to show
+// photos carries it; a handler that serves a file checks the file with
+// apiutil.RefuseForDisplay as well.
+func WithDisplayAccess() RouteOption {
+	return func(r *Route) { r.Policy.DisplayAccess = true }
 }
 
 // WithOperation attaches runtime OpenAPI 3.1 operation metadata and Go
