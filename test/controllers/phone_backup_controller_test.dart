@@ -315,6 +315,61 @@ void main() {
     expect(controller.status.backedUp, 1);
   });
 
+  test(
+    'a Live Photo sends its still and video as one group, never overwriting',
+    () async {
+      phone.add(
+        'a',
+        name: 'IMG_0001.HEIC',
+        liveName: 'IMG_0001.MOV',
+        created: DateTime(2024, 3, 9),
+      );
+      // Only the video's name is taken: the still moves with it (#4212).
+      quark.landed['users/ada/Phone backup/Pixel 8/2024/03/IMG_0001.MOV'] =
+          'someone-else';
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.created, hasLength(2));
+      for (final session in quark.created) {
+        expect(session.group, 'live:a');
+        expect(session.groupNames, ['IMG_0001.HEIC', 'IMG_0001.MOV']);
+        expect(session.conflict, UploadConflictChoice.keepBoth);
+      }
+      expect(
+        quark.landed.keys,
+        containsAll([
+          'users/ada/Phone backup/Pixel 8/2024/03/IMG_0001 (1).HEIC',
+          'users/ada/Phone backup/Pixel 8/2024/03/IMG_0001 (1).MOV',
+        ]),
+      );
+    },
+  );
+
+  test('a photo that is not a Live Photo is sent in no group', () async {
+    phone.add('a');
+    final controller = build();
+
+    await controller.run();
+
+    expect(quark.created.single.group, isNull);
+    expect(quark.created.single.conflict, UploadConflictChoice.keepBoth);
+  });
+
+  test('a file the Quark already holds under its name is not sent', () async {
+    phone.add('a', name: 'IMG_0001.HEIC', created: DateTime(2024, 3, 9));
+    const there = 'users/ada/Phone backup/Pixel 8/2024/03/IMG_0001.HEIC';
+    quark.landed[there] = 'sha-a';
+    final controller = build();
+
+    await controller.run();
+
+    expect(quark.chunkStarts, isEmpty);
+    expect(ledger.entry('a', PhoneBackupFile.mainPart)?.path, there);
+    expect(controller.status.backedUp, 1);
+  });
+
   test('an original only in iCloud is counted and skipped', () async {
     phone.add('a');
     phone.add('b');
@@ -2014,10 +2069,14 @@ class _Session {
     required this.serial,
     required this.conflict,
     required this.sha256,
+    this.group,
+    this.groupNames,
   });
 
   final String rootDir;
   final String fileName;
+  final String? group;
+  final List<String>? groupNames;
   final int totalSize;
   final String? serial;
   final UploadConflictChoice? conflict;
@@ -2112,6 +2171,8 @@ class _Quark implements ResumableUploadClient {
     String? serial,
     UploadConflictChoice? conflict,
     String? sha256,
+    String? group,
+    List<String>? groupNames,
   }) async {
     final id = 'session-${created.length + 1}';
     final session = _Session(
@@ -2121,11 +2182,29 @@ class _Quark implements ResumableUploadClient {
       serial: serial,
       conflict: conflict,
       sha256: sha256,
+      group: group,
+      groupNames: groupNames,
     );
-    _sessions[id] = session;
     created.add(session);
+    // The same bytes under the name are the file already there (#4212).
+    final there = '$rootDir/$fileName';
+    if (sha256 != null && landed[there] == sha256) {
+      return UploadSession(
+        sessionId: '',
+        offset: 0,
+        existing: true,
+        path: there,
+      );
+    }
+    if (group != null && groupNames != null) {
+      groupNumbers[group] ??= _freeNumber(rootDir, groupNames);
+    }
+    _sessions[id] = session;
     return UploadSession(sessionId: id, offset: 0);
   }
+
+  /// The number each group reserved, by group id.
+  final Map<String, int> groupNumbers = {};
 
   @override
   Future<ChunkUploadOutcome> putChunk({
@@ -2163,7 +2242,10 @@ class _Quark implements ResumableUploadClient {
         mismatches--;
         return const ChunkRejected(statusCode: 422, message: 'mismatch');
       }
-      final path = _freePath(session.rootDir, session.fileName);
+      final group = session.group;
+      final path = group == null
+          ? _freePath(session.rootDir, session.fileName)
+          : '${session.rootDir}/${_numbered(session.fileName, groupNumbers[group]!)}';
       final sha = (source as _Source).sha;
       landed[path] = sha;
       onLanded?.call();
@@ -2179,14 +2261,24 @@ class _Quark implements ResumableUploadClient {
   }
 
   /// `dir/name`, or `dir/name (n).ext` for the first `n` that is free.
-  String _freePath(String dir, String name) {
-    final dot = name.lastIndexOf('.');
+  String _freePath(String dir, String name) =>
+      '$dir/${_numbered(name, _freeNumber(dir, [name]))}';
+
+  /// The lowest `n` at which every one of [names] is free in [dir].
+  int _freeNumber(String dir, List<String> names) {
     for (var n = 0; ; n++) {
-      final numbered = n == 0
-          ? name
-          : '${name.substring(0, dot)} ($n)${name.substring(dot)}';
-      if (!landed.containsKey('$dir/$numbered')) return '$dir/$numbered';
+      if (names.every(
+        (name) => !landed.containsKey('$dir/${_numbered(name, n)}'),
+      )) {
+        return n;
+      }
     }
+  }
+
+  static String _numbered(String name, int n) {
+    if (n == 0) return name;
+    final dot = name.lastIndexOf('.');
+    return '${name.substring(0, dot)} ($n)${name.substring(dot)}';
   }
 
   @override

@@ -6385,7 +6385,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Upload files to the top-level directory',
-    description: 'Upload one or more files via multipart/form-data. Needs write access on the top-level directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename. A photo or video\'s client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file\'s; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.',
+    description: 'Upload one or more files via multipart/form-data. Needs write access on the top-level directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename; a file whose name is taken by a file with the same bytes is that file, listed under existing too, and nothing is written for it. Every file name is cleaned first: : * ? " < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, the files named in groupNames (a Live Photo\'s still and video, a RAW+JPEG pair) land under one number, the lowest free for all of them. A photo or video\'s client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file\'s; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -6406,6 +6406,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'Land under the first free name, e.g. file_(1).txt, when the name is taken',
       ),
       ApiParameter(
+        name: 'groupNames',
+        location: ApiParameterLocation.query,
+        type: 'array<string>',
+        description: 'With keepBoth, file names that belong together and land under one number',
+      ),
+      ApiParameter(
         name: 'files',
         location: ApiParameterLocation.formData,
         required: true,
@@ -6423,7 +6429,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_UploadFilesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"paths":{"items":{"type":"string"},"type":["array","null"]}},"required":["paths"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_UploadFilesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"existing":{"items":{"type":"string"},"type":["array","null"]},"paths":{"items":{"type":"string"},"type":["array","null"]}},"required":["paths"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -6459,7 +6465,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Open a resumable upload session',
-    description: 'Reserve a session for one file; the bytes follow as chunks on PUT. Needs write access on the directory the file lands in. The session belongs to the caller: it is not found for anyone else. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. An optional sha256, 64 lowercase hex characters, makes the last chunk verify the file before it lands.',
+    description: 'Reserve a session for one file; the bytes follow as chunks on PUT. Needs write access on the directory the file lands in. The session belongs to the caller: it is not found for anyone else. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. An optional sha256, 64 lowercase hex characters, makes the last chunk verify the file before it lands. With it, a name taken by a file with the same bytes (with keepBoth, any of its numbered names) answers existing with that file\'s path and opens no session: there is nothing to send. Every file name is cleaned first: : * ? " < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, sessions sharing a group id land under one number: the first reserves the lowest number free for every name in groupNames, and the reservation lasts as long as a session would.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -6469,12 +6475,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'File the session will carry',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_CreateUploadSessionRequest.json"],"format":"uri","readOnly":true,"type":"string"},"fileName":{"type":"string"},"keepBoth":{"type":"boolean"},"overwrite":{"type":"boolean"},"rootDir":{"type":"string"},"serial":{"type":"string"},"sha256":{"type":"string"},"totalSize":{"format":"int64","type":"integer"}},"required":["rootDir","fileName","totalSize","serial","overwrite","keepBoth","sha256"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_CreateUploadSessionRequest.json"],"format":"uri","readOnly":true,"type":"string"},"fileName":{"type":"string"},"group":{"type":"string"},"groupNames":{"items":{"type":"string"},"type":["array","null"]},"keepBoth":{"type":"boolean"},"overwrite":{"type":"boolean"},"rootDir":{"type":"string"},"serial":{"type":"string"},"sha256":{"type":"string"},"totalSize":{"format":"int64","type":"integer"}},"required":["rootDir","fileName","totalSize","serial","overwrite","keepBoth","sha256"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_CreateUploadSessionResponse.json"],"format":"uri","readOnly":true,"type":"string"},"expiresAt":{"format":"date-time","type":"string"},"offset":{"format":"int64","type":"integer"},"sessionId":{"type":"string"}},"required":["sessionId","offset","expiresAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_CreateUploadSessionResponse.json"],"format":"uri","readOnly":true,"type":"string"},"existing":{"type":"boolean"},"expiresAt":{"format":"date-time","type":"string"},"offset":{"format":"int64","type":"integer"},"path":{"type":"string"},"sessionId":{"type":"string"}},"required":["offset"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -6545,7 +6551,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Send one chunk of a resumable upload',
-    description: 'Append the chunk named by Content-Range; the last one commits the file, and the caller owns it if it is new. A commit that replaces a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. A session opened by someone else is not found. A 409 carrying X-Upload-Offset is a chunk out of step; one without it is a name already in use. A session opened with a sha256 hashes the staged file on the last chunk: a match completes and returns the hash, and a mismatch is a 422 that ends the session and writes nothing. A photo or video\'s client-rendered thumbnail goes to PUT /thumbnails/{filePath} once the last chunk answers with where the file landed.',
+    description: 'Append the chunk named by Content-Range; the last one commits the file, and the caller owns it if it is new. A commit that replaces a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. A session opened by someone else is not found. A 409 carrying X-Upload-Offset is a chunk out of step; one without it is a name already in use. A session opened with a sha256 hashes the staged file on the last chunk: a match completes and returns the hash, and a mismatch is a 422 that ends the session and writes nothing. A name taken by a file with the same bytes completes as existing, with that file\'s path, and writes nothing. A photo or video\'s client-rendered thumbnail goes to PUT /thumbnails/{filePath} once the last chunk answers with where the file landed.',
     parameters: [
       ApiParameter(
         name: 'sessionId',
@@ -6566,7 +6572,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_UploadChunkResponse.json"],"format":"uri","readOnly":true,"type":"string"},"complete":{"type":"boolean"},"offset":{"format":"int64","type":"integer"},"path":{"type":"string"},"sessionId":{"type":"string"},"sha256":{"type":"string"}},"required":["sessionId","offset","complete"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_UploadChunkResponse.json"],"format":"uri","readOnly":true,"type":"string"},"complete":{"type":"boolean"},"existing":{"type":"boolean"},"offset":{"format":"int64","type":"integer"},"path":{"type":"string"},"sessionId":{"type":"string"},"sha256":{"type":"string"}},"required":["sessionId","offset","complete"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -6647,7 +6653,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Upload files to a nested directory',
-    description: 'Upload one or more files via multipart/form-data. Needs write access on the directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename. A photo or video\'s client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file\'s; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.',
+    description: 'Upload one or more files via multipart/form-data. Needs write access on the directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename; a file whose name is taken by a file with the same bytes is that file, listed under existing too, and nothing is written for it. Every file name is cleaned first: : * ? " < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, the files named in groupNames (a Live Photo\'s still and video, a RAW+JPEG pair) land under one number, the lowest free for all of them. A photo or video\'s client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file\'s; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.',
     parameters: [
       ApiParameter(
         name: 'rootDir',
@@ -6675,6 +6681,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'Land under the first free name, e.g. file_(1).txt, when the name is taken',
       ),
       ApiParameter(
+        name: 'groupNames',
+        location: ApiParameterLocation.query,
+        type: 'array<string>',
+        description: 'With keepBoth, file names that belong together and land under one number',
+      ),
+      ApiParameter(
         name: 'files',
         location: ApiParameterLocation.formData,
         required: true,
@@ -6692,7 +6704,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_UploadFilesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"paths":{"items":{"type":"string"},"type":["array","null"]}},"required":["paths"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_UploadFilesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"existing":{"items":{"type":"string"},"type":["array","null"]},"paths":{"items":{"type":"string"},"type":["array","null"]}},"required":["paths"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
