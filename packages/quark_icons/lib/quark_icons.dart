@@ -364,6 +364,10 @@ class QuarkIcons {
   /// The model viewer's wireframe toggle. A 4 by 4 lattice, not [chart_gridlines].
   static const IconData wireframe = Icons.grid_4x4;
 
+  /// The G-code viewer's toggle for the head's travel moves, the paths it
+  /// takes without printing.
+  static const IconData travel_moves = Icons.timeline;
+
   /// The colors of a chart's series.
   static const IconData chart_colors = Icons.palette_outlined;
 

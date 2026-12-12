@@ -1,3 +1,4 @@
+// cspell:ignore gcode toolpath
 /// Quark's reusable widgets and design tokens.
 ///
 /// Everything the app renders that is not a page, a controller, or a service
@@ -100,6 +101,9 @@ export 'src/file_browser/upload_conflict_dialog.dart';
 export 'src/file_versions/file_versions_panel.dart';
 export 'src/file_versions/format_version_time.dart';
 export 'src/files/quark_folder_picker.dart';
+export 'src/gcode_viewer/quark_gcode_parser.dart';
+export 'src/gcode_viewer/quark_gcode_toolpath.dart';
+export 'src/gcode_viewer/quark_gcode_viewer.dart';
 export 'src/jobs/job_list.dart';
 export 'src/jobs/jobs_badge.dart';
 export 'src/layout/connection_indicator.dart';

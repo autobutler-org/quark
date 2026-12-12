@@ -1,3 +1,4 @@
+// cspell:ignore gcode toolpath
 // @dart=3.11
 // cspell:words reallocated
 import 'dart:typed_data';
@@ -15,6 +16,7 @@ import 'widgets/chat_demo_data.dart';
 import 'widgets/chat_layout_demo.dart';
 import 'widgets/duplicate_group_list_demo.dart';
 import 'widgets/framed_viewport.dart';
+import 'widgets/gcode_viewer_demo.dart';
 import 'widgets/model_viewer_demo.dart';
 import 'widgets/password_strength_demo.dart';
 import 'widgets/photo_geometry_demo.dart';
@@ -1847,6 +1849,41 @@ final List<GalleryEntry> registry = [
         ),
         const Text('Nothing to draw'),
         const SizedBox(height: 220, child: QuarkModelViewer(mesh: null)),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'QuarkGcodeViewer',
+    group: '3D models',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        SizedBox(height: 480, child: GcodeViewerDemo(log: log)),
+        const Text('Reading a large file'),
+        const SizedBox(
+          height: 160,
+          child: QuarkGcodeViewer(
+            toolpath: null,
+            isLoading: true,
+            loadProgress: 0.4,
+          ),
+        ),
+        const Text('Failed to load'),
+        SizedBox(
+          height: 260,
+          child: QuarkGcodeViewer(
+            toolpath: null,
+            error: "Couldn't load the toolpath.",
+            onRetry: () => log('QuarkGcodeViewer.onRetry'),
+          ),
+        ),
+        const Text('Nothing to draw'),
+        const SizedBox(
+          height: 220,
+          child: QuarkGcodeViewer(toolpath: QuarkGcodeToolpath.empty),
+        ),
       ],
     ),
   ),

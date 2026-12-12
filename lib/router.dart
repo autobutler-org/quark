@@ -1,3 +1,4 @@
+// cspell:ignore gcode toolpath
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/chat_controller.dart';
@@ -16,6 +17,7 @@ import 'package:quark/pages/file_browser_page.dart';
 import 'package:quark/pages/file_viewer_page.dart';
 import 'package:quark/pages/login_page.dart';
 import 'package:quark/pages/markdown_viewer_page.dart';
+import 'package:quark/pages/gcode_viewer_page.dart';
 import 'package:quark/pages/model_viewer_page.dart';
 import 'package:quark/pages/music_album_page.dart';
 import 'package:quark/pages/music_artist_page.dart';
@@ -52,6 +54,7 @@ import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/markdown_viewer_files.dart';
+import 'package:quark/utils/gcode_viewer_files.dart';
 import 'package:quark/utils/model_viewer_files.dart';
 import 'package:quark_slides/quark_slides.dart' show Presentation;
 import 'package:quark_widgets/quark_widgets.dart' show CalendarDates;
@@ -265,6 +268,9 @@ class AppRoutes {
   /// The 3D model viewer, `/model/<path>` (#2988).
   static const modelViewer = '/model';
 
+  /// The G-code toolpath viewer, `/gcode/<path>` (#3229).
+  static const gcodeViewer = '/gcode';
+
   /// The read-only document viewer, `/document/<path>` (#3265).
   static const documentViewer = '/document';
 
@@ -329,6 +335,12 @@ class AppRoutes {
   /// Device serial is passed as a query param when non-empty.
   static String modelViewerPath(String path, {String? serial}) =>
       _withSerial('$modelViewer/${encodeFilePath(path)}', serial);
+
+  /// Build a URL for a G-code file in the toolpath viewer.
+  /// e.g. gcodeViewerPath('prints/part.gcode') → '/gcode/prints/part.gcode'
+  /// Device serial is passed as a query param when non-empty.
+  static String gcodeViewerPath(String path, {String? serial}) =>
+      _withSerial('$gcodeViewer/${encodeFilePath(path)}', serial);
 
   /// Build a URL for the read-only document viewer.
   /// e.g. documentViewerPath('papers/cv.docx') → '/document/papers/cv.docx'
@@ -1059,6 +1071,15 @@ final router = GoRouter(
       ),
     ),
     GoRoute(
+      // Matches /gcode/<anything including slashes> — the toolpath viewer.
+      path: '${AppRoutes.gcodeViewer}/:path(.*)',
+      builder: (context, state) => GcodeViewerPage(
+        key: ValueKey(state.uri.toString()),
+        filePath: state.pathParameters['path'] ?? '',
+        deviceSerial: state.uri.queryParameters['serial'] ?? '',
+      ),
+    ),
+    GoRoute(
       // Matches /document/<anything including slashes> — the read-only
       // document viewer.
       path: '${AppRoutes.documentViewer}/:path(.*)',
@@ -1076,9 +1097,9 @@ final router = GoRouter(
 /// Where `/view/[path]` belongs instead, or null when [FileViewerPage] shows
 /// it. Docs, sheets and presentations have editors at their own URLs, source
 /// and plain text the code viewer, Markdown its rendered viewer, 3D models the
-/// model viewer, Word, OpenDocument and RTF documents the document viewer; a
-/// folder or an archive is browsed in Files. [serial] rides
-/// along to whichever it is.
+/// model viewer, G-code the toolpath viewer, Word, OpenDocument and RTF
+/// documents the document viewer; a folder or an archive is browsed in Files.
+/// [serial] rides along to whichever it is.
 String? viewFileRedirect(String path, String? serial) {
   final folder = AppRoutes.filesPath(path);
   if (!isLikelyFilePath(path)) return _withSerial(folder, serial);
@@ -1090,10 +1111,10 @@ String? viewFileRedirect(String path, String? serial) {
 
 /// The URL of the page of its own that opens the file at [path], or null for
 /// a kind [FileViewerPage] shows at `/view`. Source and plain text open in the
-/// code viewer, Markdown rendered, 3D models in the model viewer, Word,
-/// OpenDocument and RTF documents in the document viewer, and docs,
-/// sheets and presentations in their editors. [from] is where a presentation
-/// is opened from, for [AppRoutes.editorOrigin].
+/// code viewer, Markdown rendered, 3D models in the model viewer, G-code in
+/// the toolpath viewer, Word, OpenDocument and RTF documents in the document
+/// viewer, and docs, sheets and presentations in their editors. [from] is
+/// where a presentation is opened from, for [AppRoutes.editorOrigin].
 String? viewerRouteFor(String path, {String? serial, String? from}) {
   final name = path.substring(path.lastIndexOf('/') + 1);
   if (opensInCodeViewer(name)) {
@@ -1104,6 +1125,9 @@ String? viewerRouteFor(String path, {String? serial, String? from}) {
   }
   if (opensInModelViewer(name)) {
     return AppRoutes.modelViewerPath(path, serial: serial);
+  }
+  if (opensInGcodeViewer(name)) {
+    return AppRoutes.gcodeViewerPath(path, serial: serial);
   }
   if (opensInDocumentViewer(name)) {
     return AppRoutes.documentViewerPath(path, serial: serial);

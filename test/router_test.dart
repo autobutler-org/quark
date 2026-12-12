@@ -1,3 +1,4 @@
+// cspell:ignore gcode
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1552,6 +1553,18 @@ void main() {
           'a/b.obj',
           'usb 1',
           '/model/a/b.obj?serial=usb+1',
+        ),
+        (
+          AppRoutes.gcodeViewerPath,
+          '/my prints/cup one.gcode',
+          null,
+          '/gcode/my%20prints/cup%20one.gcode',
+        ),
+        (
+          AppRoutes.gcodeViewerPath,
+          'a/b.gco',
+          'usb 1',
+          '/gcode/a/b.gco?serial=usb+1',
         ),
       ]) {
         expect(build(path, serial: serial), want, reason: path);
