@@ -3,7 +3,7 @@
 <!-- cspell:ignore avifenc cjxl libheif libjxl libaom -->
 
 Real files for the photo format tests (#4156), one directory per format or camera brand. Every file here has a
-row in the table below. `TestFormatCorpus` in `pkg/util/photoutil/format_corpus_test.go` reads the table and
+row in the table below. `TestFormatCorpus` in `internal/photos/format_corpus_test.go` reads the table and
 fails when a listed file is missing, when its size or SHA-256 differs, or when a file in this directory has no
 row.
 
@@ -19,6 +19,7 @@ Rules for adding a file:
 
 | File | Camera or tool | Source | License | Bytes | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
+| `avif/irot-3-exif-6.avif` | avifenc 1.4.2 | generated from the Nikon D2H sample, see Generated files | CC0-1.0 | 7104 | `4680827904776d329c480cedd8773894c35ced48153289e315a9e0e6915f9ad6` |
 | `avif/photo.avif` | avifenc 1.4.2 | generated from the Nikon D2H sample, see Generated files | CC0-1.0 | 6918 | `cbe02e9e5ce41de928d349655b03ee1e7c57c290abbf395446d82cec19136c66` |
 | `bmp/photo.bmp` | ImageMagick 7.1.2-34 | generated from the Nikon D2H sample, see Generated files | CC0-1.0 | 203574 | `6c81227c87b82ed737b0b1c15f7d5c730c708580e8295c35abc1d37f33250cdc` |
 | `heic/photo.heic` | heif-enc (libheif 1.23.6) | generated from the Nikon D2H sample, see Generated files | CC0-1.0 | 13729 | `3ab8d4cb7e5d16d07234dc55bcd1c5f2424a4d6dae92bd73b64853129bbbb597` |
@@ -60,6 +61,13 @@ magick "$SRC" -resize 320x -depth 8 -strip -compress lzw -define tiff:tile-geome
 magick "$SRC" -resize 320x -depth 8 -strip BMP3:bmp/photo.bmp
 
 avifenc -q 60 png/photo.png avif/photo.avif
+
+# Stored on its side (212x320) with an irot of 3 (270° anticlockwise, so 90° clockwise), which displays it upright
+# as 320x212, and an EXIF Orientation of 6 that says the same thing. exif.bin is a bare big-endian TIFF header
+# with one IFD entry, Orientation = 6.
+magick png/photo.png -rotate -90 side.png
+printf 'MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00' > exif.bin
+avifenc -q 60 --irot 3 --exif exif.bin side.png avif/irot-3-exif-6.avif
 cjxl -q 85 png/photo.png jxl/photo.jxl
 heif-enc -q 60 -o heic/photo.heic png/photo.png
 ```

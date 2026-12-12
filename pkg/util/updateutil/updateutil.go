@@ -535,7 +535,10 @@ func ScheduleRestart() error {
 	if err := beginUpdate(); err != nil {
 		return err
 	}
-	go ExitForRestart()
+	// The exit is read now, not when the goroutine starts, so the one in
+	// place when the restart was scheduled is the one that runs.
+	exit, delay := restartPlan()
+	go exitAfter(exit, delay)
 	return nil
 }
 
@@ -548,11 +551,19 @@ func ScheduleRestart() error {
 // second update during the pause is rejected: this process is still serving,
 // and accepting the request would download the release again (#3218).
 func ExitForRestart() {
-	fmt.Println("Exiting to allow process manager (launchctl/systemd) to restart...")
+	exitAfter(restartPlan())
+}
+
+// restartPlan is the exit a restart performs and the pause before it.
+func restartPlan() (exit func(int), delay time.Duration) {
 	restartMu.Lock()
-	delay := restartDelay
-	exit := processExit
-	restartMu.Unlock()
+	defer restartMu.Unlock()
+	return processExit, restartDelay
+}
+
+// exitAfter exits through exit once delay has passed.
+func exitAfter(exit func(int), delay time.Duration) {
+	fmt.Println("Exiting to allow process manager (launchctl/systemd) to restart...")
 	time.Sleep(delay)
 	exit(0)
 }
