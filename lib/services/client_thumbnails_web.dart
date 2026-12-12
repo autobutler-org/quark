@@ -101,7 +101,7 @@ Future<Uint8List> _renderImage(
 }) async {
   final bitmap = await web.window.createImageBitmap(blob).toDart;
   try {
-    return await _encodeJpeg(
+    return await encodeCanvasJpeg(
       bitmap,
       bitmap.width,
       bitmap.height,
@@ -134,13 +134,13 @@ Future<Uint8List?> _renderVideoFrom(String src) async {
     ..playsInline = true;
   try {
     video.src = src;
-    await _next(video, 'loadedmetadata');
+    await nextVideoEvent(video, 'loadedmetadata');
     final seconds = video.duration;
     final duration = seconds.isFinite
         ? Duration(milliseconds: (seconds * 1000).round())
         : ClientThumbnailConfig.shortVideo;
     video.currentTime = videoFrameTime(duration).inMilliseconds / 1000;
-    await _next(video, 'seeked');
+    await nextVideoEvent(video, 'seeked');
 
     final width = video.videoWidth;
     final height = video.videoHeight;
@@ -148,7 +148,7 @@ Future<Uint8List?> _renderVideoFrom(String src) async {
       // Audio only, or a container the browser opens but cannot decode.
       return null;
     }
-    return await _encodeJpeg(video, width, height);
+    return await encodeCanvasJpeg(video, width, height);
   } finally {
     // Drop the element's hold on the source, and any stream it had open.
     video.removeAttribute('src');
@@ -157,7 +157,7 @@ Future<Uint8List?> _renderVideoFrom(String src) async {
 }
 
 /// Completes when [video] fires [event], or fails when it fires `error`.
-Future<void> _next(web.HTMLVideoElement video, String event) {
+Future<void> nextVideoEvent(web.HTMLVideoElement video, String event) {
   final completer = Completer<void>();
   late final JSFunction onEvent;
   late final JSFunction onError;
@@ -187,7 +187,7 @@ Future<void> _next(web.HTMLVideoElement video, String event) {
 
 /// Draws [source], [width] x [height], scaled to [longEdge] (unscaled when
 /// null) and encoded as JPEG at [quality] by the browser.
-Future<Uint8List> _encodeJpeg(
+Future<Uint8List> encodeCanvasJpeg(
   web.CanvasImageSource source,
   int width,
   int height, {

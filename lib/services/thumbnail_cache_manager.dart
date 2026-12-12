@@ -51,6 +51,16 @@ abstract final class ThumbnailCacheManager {
     ),
   );
 
+  /// The thumbnail at [url] at its own size, for a picture that fills the
+  /// screen rather than a grid tile: a Live Photo's key photo in the viewer
+  /// (#4159). Two calls with one URL give equal providers, so a rebuild
+  /// keeps the picture it has.
+  static ImageProvider fullImage(Uri url) => CacheManagerImage(
+    url.toString(),
+    cacheKey: keyFor(url),
+    cacheManager: instance,
+  );
+
   /// Forgets the thumbnail at [url], on disk in [manager] ([instance] when
   /// null) and decoded in memory, so its next load fetches it again.
   ///

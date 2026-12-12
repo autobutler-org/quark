@@ -2786,6 +2786,74 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'LiveFrameStrip',
+    group: 'Photos',
+    // A three-second clip at 30 fps. The tiles are colored placeholders, the
+    // first two still loading; the lower strip is the same under reduced
+    // motion, and the bottom one is loading.
+    build: (context, log) {
+      const duration = Duration(seconds: 3);
+      const frames = 90;
+      var position = const Duration(milliseconds: 1500);
+      return StatefulBuilder(
+        builder: (context, setState) {
+          void moveTo(Duration at, String event) {
+            log('LiveFrameStrip: $event($at)');
+            setState(() => position = at);
+          }
+
+          Widget strip({bool isLoading = false}) => LiveFrameStrip(
+            duration: duration,
+            frameCount: frames,
+            position: position,
+            keyPosition: const Duration(milliseconds: 1500),
+            originalPosition: const Duration(milliseconds: 1500),
+            isLoading: isLoading,
+            tileBuilder: (context, index, count) => index < 2
+                ? null
+                : ColoredBox(
+                    color: HSVColor.fromAHSV(
+                      1,
+                      360 * index / count,
+                      0.4,
+                      0.8,
+                    ).toColor(),
+                    child: const SizedBox(width: 40, height: 56),
+                  ),
+            onScrub: (at) => moveTo(at, 'onScrub'),
+            onScrubEnd: (at) => moveTo(at, 'onScrubEnd'),
+            onStep: (delta) {
+              log('LiveFrameStrip: onStep($delta)');
+              final frame = LiveFrameStrip.frameAt(position, duration, frames);
+              setState(
+                () => position = LiveFrameStrip.timeOfFrame(
+                  (frame + delta).clamp(0, frames - 1),
+                  duration,
+                  frames,
+                ),
+              );
+            },
+            onSubmit: () => log('LiveFrameStrip: onSubmit'),
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              strip(),
+              const SizedBox(height: 16),
+              MediaQuery(
+                data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                child: strip(),
+              ),
+              const SizedBox(height: 16),
+              strip(isLoading: true),
+            ],
+          );
+        },
+      );
+    },
+  ),
+
+  GalleryEntry(
     name: 'PhotoClipControls',
     group: 'Photos',
     build: (context, log) => Container(

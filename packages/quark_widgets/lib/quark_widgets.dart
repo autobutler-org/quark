@@ -246,6 +246,7 @@ export 'src/photos/duplicate_group_list.dart';
 export 'src/photos/hdr_badge.dart';
 export 'src/photos/large_media_list.dart';
 export 'src/photos/live_badge.dart';
+export 'src/photos/live_frame_strip.dart';
 export 'src/photos/panorama_badge.dart';
 export 'src/photos/panorama_view.dart';
 export 'src/photos/photo_adjust_controls.dart';

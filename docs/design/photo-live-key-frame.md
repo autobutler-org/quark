@@ -1,10 +1,17 @@
 # Live Photo key frame
 
-**Status: Proposed.** Nothing here is built. Covers #4159 (choose which frame of a Live Photo is the photo everyone
-sees, by dragging through its frames). The picker's layout, states, keys and copy are already designed in the
-ticket's comments and are not repeated here. This document settles what the ticket left open: who renders the
-frame, where the choice is stored, and how it reaches every screen. The open questions at the end need the
-owner's answer before the ticket is ready to work.
+**Status: Built** (#4159), with the owner's answers of 2026-11-14 in the ticket. Where the build differs from the
+proposal below:
+
+- The rendered JPEG is stored in the `photo_key_frames` row, not in `<data>/key-frames/`, so a move, a delete and
+  the library backup (#4214) carry it with the choice and no second store has to be kept in step with the table.
+- A writer's choice is always the one everyone sees, and a reader's is always their own; there is no "just for
+  me" choice for a writer.
+- A Live Photo whose video is embedded in the file (#3502) is covered as well, whenever its video plays here.
+- The frame grab uses the existing video thumbnail renderers on iOS, Linux and the web; only Android has a new
+  channel, because the plugin there seeks to the nearest keyframe rather than the exact frame.
+
+The text below is the proposal as it was written.
 
 ## The problem
 

@@ -496,7 +496,7 @@ Future<bool?> confirmDelete(
 /// Asks the user to confirm [confirmLabel] in a [ConfirmDeleteDialog]; true
 /// when they did. [keyPrefix] keys the buttons `<keyPrefix>_cancel` and
 /// `<keyPrefix>_confirm`, `confirm_action` when null. [destructive] draws the
-/// confirm button in the error color.
+/// confirm button in the error color, and [cancelLabel] words the other.
 Future<bool?> confirmAction(
   BuildContext context, {
   required String title,
@@ -504,6 +504,7 @@ Future<bool?> confirmAction(
   required String confirmLabel,
   String? keyPrefix,
   bool destructive = false,
+  String cancelLabel = 'Cancel',
 }) async {
   await Future<void>.delayed(Duration.zero);
   if (!context.mounted) {
@@ -518,6 +519,7 @@ Future<bool?> confirmAction(
       body: message,
       keyPrefix: keyPrefix ?? 'confirm_action',
       confirmLabel: confirmLabel,
+      cancelLabel: cancelLabel,
       destructive: destructive,
       onConfirm: () => Navigator.of(dialogContext).pop(true),
       onCancel: () => Navigator.of(dialogContext).pop(false),

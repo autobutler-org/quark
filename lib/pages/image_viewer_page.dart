@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/key_photo_controller.dart';
 import 'package:quark/controllers/live_photo_controller.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/controllers/photo_tags_controller.dart';
@@ -23,6 +24,7 @@ import 'package:quark/services/photo_visibility_service.dart';
 import 'package:quark/services/private_photo_purge.dart';
 import 'package:quark/services/favorites_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
+import 'package:quark/services/video_frames.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/models/photo_visibility.dart';
@@ -47,6 +49,7 @@ import 'package:quark/widgets/image_viewer/photo_tags_section.dart';
 import 'package:quark/widgets/image_viewer/projected_photo.dart';
 import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/image_viewer/video_page_card.dart';
+import 'package:quark/pages/key_photo_page.dart';
 import 'package:quark/pages/photo_adjust_page.dart';
 import 'package:quark/pages/photo_geometry_page.dart';
 import 'package:quark/pages/photo_retouch_page.dart';
@@ -794,36 +797,172 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       });
       // The gain map is only in the original, not in a preview.
       if (_canShowHdr && _hdrOn) unawaited(_loadOriginal());
-      final sidecar = meta.livePhotoVideoPath;
       final embedded = meta.motionVideo;
-      final Uri? motionUrl;
-      if (sidecar != null) {
-        _liveVideoError = null;
-        motionUrl = FilesService.constructMediaUrl(
-          sidecar,
-          serial: _currentSerial,
-        );
-      } else if (embedded != null && !embedded.playable) {
+      final motionUrl = _motionUrlOf(meta, relPath);
+      if (motionUrl == null) {
+        if (embedded == null) return;
         _live.clear();
-        _liveVideoError = null;
         setState(
           () =>
               _liveVideoError = Errors.motionVideoUnavailable(embedded.reason),
         );
         return;
-      } else if (embedded != null) {
-        _liveVideoError = null;
-        motionUrl = FilesService.constructMotionVideoUrl(
-          relPath,
-          serial: _currentSerial,
-        );
-      } else {
-        return;
       }
+      _liveVideoError = null;
       unawaited(_live.load(motionUrl, hint: _steppedTo));
+      final keyFrame = meta.keyFrame;
+      if (keyFrame != null && keyFrame.needsImage && keyFrame.mine) {
+        unawaited(_renderLostKeyPhoto(relPath, motionUrl, keyFrame));
+      }
     } catch (_) {
       if (mounted) setState(() => _metadataLoading = false);
     }
+  }
+
+  /// Where the motion of the photo at [relPath] streams from: the clip beside
+  /// it, or the one in the file when it plays here. Null for a photo with no
+  /// motion to play.
+  Uri? _motionUrlOf(PhotoMetadata meta, String relPath) {
+    final sidecar = meta.livePhotoVideoPath;
+    final embedded = meta.motionVideo;
+    if (sidecar != null) {
+      return FilesService.constructMediaUrl(sidecar, serial: _currentSerial);
+    }
+    if (embedded != null && embedded.playable) {
+      return FilesService.constructMotionVideoUrl(
+        relPath,
+        serial: _currentSerial,
+      );
+    }
+    return null;
+  }
+
+  /// Renders again, without a word, the key photo this account chose whose
+  /// frame the Quark lost, as after a restore from a backup (#4159).
+  Future<void> _renderLostKeyPhoto(
+    String relPath,
+    Uri motionUrl,
+    PhotoKeyFrame keyFrame,
+  ) async {
+    final serial = _currentSerial;
+    try {
+      final saved = await renderAndSaveKeyFrame(
+        relPath: relPath,
+        serial: serial,
+        motionUrl: motionUrl,
+        offset: keyFrame.offset,
+      );
+      if (saved == null || !mounted) return;
+      _listChanged = true;
+      if (relPath == _currentRelPath && serial == _currentSerial) {
+        await _loadMetadataForCurrent();
+      }
+    } catch (_) {
+      // The camera's still shows until the next time the photo opens.
+    }
+  }
+
+  /// The key photo to draw over the still (#4159), or null for the still:
+  /// the preview tier, which the Quark cuts from the chosen frame, named by
+  /// a version that changes with the choice.
+  ImageProvider? get _keyPhotoImage {
+    final relPath = _currentRelPath;
+    final metadata = _metadata;
+    final keyFrame = metadata?.keyFrame;
+    if (relPath == null || keyFrame == null || keyFrame.needsImage) {
+      return null;
+    }
+    final url = FilesService.constructThumbnailUrl(
+      relPath,
+      serial: _currentSerial,
+      size: 'preview',
+      version: thumbnailVersion(
+        metadata!.mtime.millisecondsSinceEpoch ~/ 1000,
+        metadata.rotationQuarters,
+        keyFrame: keyFrame.version,
+      ),
+    );
+    return ThumbnailCacheManager.fullImage(url);
+  }
+
+  /// Opens the key photo picker on the Live Photo showing (#4159). A new
+  /// choice shows in place of the still, with Undo to put the old one back.
+  Future<void> _chooseKeyPhoto() async {
+    final relPath = _currentRelPath;
+    final metadata = _metadata;
+    final motionUrl = metadata == null || relPath == null
+        ? null
+        : _motionUrlOf(metadata, relPath);
+    if (relPath == null || metadata == null || motionUrl == null) return;
+    final serial = _currentSerial;
+    final previous = metadata.keyFrame;
+    final outcome = await Navigator.of(context).push<KeyPhotoOutcome>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => KeyPhotoPage(
+          relPath: relPath,
+          serial: serial,
+          motionUrl: motionUrl,
+          still: MemoryImage(_currentBytes!),
+          rotationQuarters: _rotationQuarters,
+          current: previous,
+        ),
+      ),
+    );
+    if (outcome == null || !mounted) return;
+    await _showKeyPhotoChanged(relPath, serial);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            outcome.keyFrame == null
+                ? 'Key photo reset.'
+                : 'Key photo updated.',
+          ),
+          action: SnackBarAction(
+            key: const ValueKey('live_key_photo_undo'),
+            label: 'Undo',
+            onPressed: () =>
+                _undoKeyPhoto(relPath, serial, motionUrl, previous),
+          ),
+        ),
+      );
+  }
+
+  /// Puts back the key photo [previous], or the camera's still when null.
+  Future<void> _undoKeyPhoto(
+    String relPath,
+    String? serial,
+    Uri motionUrl,
+    PhotoKeyFrame? previous,
+  ) async {
+    try {
+      if (previous == null) {
+        await FilesService.resetPhotoKeyFrame(relPath, serial: serial);
+      } else {
+        await renderAndSaveKeyFrame(
+          relPath: relPath,
+          serial: serial,
+          motionUrl: motionUrl,
+          offset: previous.offset,
+        );
+      }
+      await _showKeyPhotoChanged(relPath, serial);
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'undo the change'));
+    }
+  }
+
+  /// Shows the photo at [relPath] with its new key photo: the thumbnails
+  /// kept under the old choice go, and its metadata, which names the new
+  /// one, is fetched again.
+  Future<void> _showKeyPhotoChanged(String relPath, String? serial) async {
+    _listChanged = true;
+    if (relPath != _currentRelPath || serial != _currentSerial) return;
+    await _evictCachedPhoto(_rotationQuarters);
+    await _loadMetadataForCurrent();
   }
 
   void _onLiveChanged() {
@@ -960,7 +1099,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     final mtime = _metadata?.mtime;
     final oldVersion = mtime == null
         ? null
-        : thumbnailVersion(mtime.millisecondsSinceEpoch ~/ 1000, quarters);
+        : thumbnailVersion(
+            mtime.millisecondsSinceEpoch ~/ 1000,
+            quarters,
+            keyFrame: _metadata?.keyFrame?.version,
+          );
     for (final (size, version) in [
       (null, null),
       ('sm', null),
@@ -1322,6 +1465,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                 : thumbnailVersion(
                     metadata.mtime.millisecondsSinceEpoch ~/ 1000,
                     metadata.rotationQuarters,
+                    keyFrame: metadata.keyFrame?.version,
                   ),
           ),
         ]);
@@ -1432,6 +1576,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                 : Errors.photoTag(photoTagError, "load the photo's tags"),
             onEdit: _editTags,
           );
+    final video = _currentVideo;
     final moreMenu = ImageViewerMoreMenu(
       includeBarActions: !isDesktop,
       relPath: _currentRelPath,
@@ -1463,6 +1608,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onDownloadOriginal: isEdited ? _downloadOriginal : null,
       onRevertToOriginal: isEdited ? _revertToOriginal : null,
       onExportClip: (metadata?.canExportClip ?? false) ? _exportClip : null,
+      onChooseKeyPhoto: isLive && video == null ? _chooseKeyPhoto : null,
+      keyPhotoUnavailable:
+          !canReadVideoFrames ||
+          bytes == null ||
+          _live.status != LiveMotionStatus.ready,
       onAdjust: _currentVideo == null ? _adjust : null,
       onFixGeometry: _currentVideo == null ? _editGeometry : null,
       onRetouch: _currentVideo == null ? _editRetouch : null,
@@ -1481,7 +1631,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           ? null
           : () => _setMark(PhotoMark.private, marked: !metadata.isPrivate),
     );
-    final video = _currentVideo;
     final photoArea = PhotoArea(
       currentPhoto: video != null
           ? VideoPageCard(
@@ -1501,6 +1650,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               zoomController: _zoomController,
               zoomedIn: _zoomedIn,
               live: _live,
+              keyPhoto: _keyPhotoImage,
               showHdr: canShowHdr && _hdrOn && _showingOriginal,
               onDoubleTapDown: (at) => _doubleTapAt = at,
               onDoubleTap: _toggleZoom,

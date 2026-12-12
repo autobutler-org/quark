@@ -20,7 +20,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// "Retouch" through [onRetouch] (#4207, #4512).
 ///
 /// A photo paired with a short clip also offers "Export clip…" through
-/// [onExportClip] (#3571).
+/// [onExportClip] (#3571), and "Choose key photo" through
+/// [onChooseKeyPhoto] (#4159), which [keyPhotoUnavailable] disables while the
+/// clip cannot be read.
 ///
 /// [onToggleArchived] adds "Archive", or "Unarchive" when [archived], and
 /// [onTogglePrivate] adds "Move to private", or "Remove from private" when
@@ -54,6 +56,8 @@ class ImageViewerMoreMenu {
     this.onDownloadOriginal,
     this.onRevertToOriginal,
     this.onExportClip,
+    this.onChooseKeyPhoto,
+    this.keyPhotoUnavailable = false,
     this.onAdjust,
     this.onFixGeometry,
     this.onRetouch,
@@ -116,6 +120,14 @@ class ImageViewerMoreMenu {
   /// Copies the clip paired with the photo into a folder the person picks
   /// (#3571), or null to leave the entry out, as for a photo with no clip.
   final VoidCallback? onExportClip;
+
+  /// Opens the key photo picker on a Live Photo (#4159), or null to leave the
+  /// entry out, as for a photo with no clip.
+  final VoidCallback? onChooseKeyPhoto;
+
+  /// Whether the clip cannot be read here, which disables
+  /// [onChooseKeyPhoto]'s entry rather than hiding it.
+  final bool keyPhotoUnavailable;
 
   /// Opens the light and color editor on the photo (#4204). Null leaves the
   /// entry out, as for a video.
@@ -208,6 +220,12 @@ class ImageViewerMoreMenu {
           entry('revert', 'Revert to original', onRevertToOriginal),
         if (onExportClip != null)
           entry('export_clip', 'Export clip…', onExportClip),
+        if (onChooseKeyPhoto != null)
+          entry(
+            'key_photo',
+            'Choose key photo',
+            keyPhotoUnavailable ? null : onChooseKeyPhoto,
+          ),
         if (sourceAlbum != null)
           entry(
             'remove_from_album',

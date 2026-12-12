@@ -1548,6 +1548,70 @@ class FilesService with AuthenticatedService {
     await PhotoDiskCache.evict(relPath, serial: serial);
   }
 
+  /// Makes [frame], a JPEG a client rendered of the Live Photo's motion at
+  /// [offset], the photo's key photo (#4159), and returns the choice as the
+  /// Quark recorded it. The choice of an account that can write the photo is
+  /// the one everyone sees; one that can only read it chooses for itself.
+  ///
+  /// api: PUT /api/v0/photos/key-frame
+  static Future<PhotoKeyFrame> savePhotoKeyFrame(
+    String relPath, {
+    String? serial,
+    required Duration offset,
+    required Uint8List frame,
+  }) async {
+    final serialValue = serial?.trim() ?? '';
+    final uri = apiBaseUri
+        .resolve('/api/v0/photos/key-frame')
+        .replace(
+          queryParameters: {
+            'relPath': relPath,
+            if (serialValue.isNotEmpty) 'serial': serialValue,
+            'offsetMs': '${offset.inMilliseconds}',
+          },
+        );
+    final request = http.MultipartRequest('PUT', uri)
+      ..files.add(
+        http.MultipartFile.fromBytes('frame', frame, filename: 'frame.jpg'),
+      );
+    final response = await http.Response.fromStream(
+      await instance.authenticatedSend(request),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to save the key photo');
+    }
+    // The photo's preview is cut from the key photo, so the one kept here
+    // shows the old choice.
+    await PhotoDiskCache.evict(relPath, serial: serial);
+    return PhotoKeyFrame.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Puts the Live Photo at [relPath] back to the camera's still (#4159): for
+  /// everyone when the account can write it, for itself alone otherwise.
+  ///
+  /// api: DELETE /api/v0/photos/key-frame
+  static Future<void> resetPhotoKeyFrame(
+    String relPath, {
+    String? serial,
+  }) async {
+    final serialValue = serial?.trim() ?? '';
+    final uri = apiBaseUri
+        .resolve('/api/v0/photos/key-frame')
+        .replace(
+          queryParameters: {
+            'relPath': relPath,
+            if (serialValue.isNotEmpty) 'serial': serialValue,
+          },
+        );
+    final response = await instance.authenticatedDelete(uri);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to reset the key photo');
+    }
+    await PhotoDiskCache.evict(relPath, serial: serial);
+  }
+
   /// Finishes a photo edit (#4163): sends [bytes], the rendered edit, to the
   /// Quark and returns the path of the file that now holds it.
   ///

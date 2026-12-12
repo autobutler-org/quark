@@ -42,6 +42,7 @@ class ConfirmDeleteDialog extends StatelessWidget {
     this.body,
     this.content,
     this.confirmLabel = 'Delete',
+    this.cancelLabel = 'Cancel',
     this.destructive = true,
     super.key,
   }) : assert(
@@ -71,6 +72,10 @@ class ConfirmDeleteDialog extends StatelessWidget {
   /// The confirm button's label.
   final String confirmLabel;
 
+  /// The cancel button's label, when "Cancel" would not say what staying
+  /// does, as "Keep editing" does.
+  final String cancelLabel;
+
   /// Called when the confirm button is tapped.
   final VoidCallback onConfirm;
 
@@ -89,7 +94,7 @@ class ConfirmDeleteDialog extends StatelessWidget {
         TextButton(
           key: ValueKey('${keyPrefix}_cancel'),
           onPressed: onCancel,
-          child: const Text('Cancel'),
+          child: Text(cancelLabel),
         ),
         FilledButton(
           key: ValueKey('${keyPrefix}_confirm'),
