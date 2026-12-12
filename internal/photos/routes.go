@@ -72,7 +72,7 @@ func NewAdminRouter(deps AdminDeps) serverutil.Router {
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /photos": {
 		Summary:     "List photos",
-		Description: "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller's photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller's own, and favorite=true keeps the caller's favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account's tags never filter.",
+		Description: "Finds all photos across all managed devices with pagination support. With includeVideos=true videos are listed beside them; a video carries isVideo and, where its headers parse, durationMs; a Live Photo's companion video is not listed on its own but sets its photo's hasLiveVideo. Videos sort by their date added under sort=taken. Each item carries rotationQuarters when the photo has been rotated, and keyFrameVersion when a Live Photo shows a key photo the caller sees (PUT /photos/key-frame), so a client can name the thumbnail version, mtime and rotationQuarters joined by a dot, followed by a dot, k and keyFrameVersion when there is one, in the thumbnail URL. Under sort=taken each photo carries its EXIF capture date as takenAt, read on the spot for a photo never read before, and pendingDates counts those left for a later listing. q keeps the photos whose file name contains that text, ignoring case, and total counts those matches. The caller's own archived and private photos are left out of the library and its search; collection=archived lists their archive instead, and collection=private their private collection, which answers 403 until POST /photos/private/unlock opens it. Another account's marks change nothing in this listing. With stacks=true a RAW+JPEG pair or a burst carries stackId and stackKind (raw or burst), and its members arrive together, the pick first; total still counts every photo. The caller's photo folders setting (photoFolders in /settings/me) leaves out the folders it excludes, or everything outside the folders it includes, and folderFilter is true while it does. addedWithinDays keeps the photos added in that many days, by the date sort=added orders by, for the Recently added view, and total counts those. tag keeps the photos that carry every listed tag of the caller's own, and favorite=true keeps the caller's favorites; both apply after the access check and with every other filter, before sorting and paging, so total counts the matches. Another account's tags never filter.",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "offset", In: "query", Type: "integer", Description: "Pagination offset (default 0)"},
@@ -459,6 +459,29 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        privateStatusResponse{},
 		Errors:          []int{400, 403, 426, 429, 500},
 	},
+	"PUT /photos/key-frame": {
+		Summary:     "Choose a Live Photo's key photo",
+		Description: "Makes a frame of a Live Photo's motion the photo shown in its place (#4159): in its thumbnails, its preview, GET /photos/metadata's keyFrame and the photo listing's keyFrameVersion. The Quark decodes no video, so the client renders the frame at offsetMs and sends it as a JPEG, at most 4096 pixels on a side and 4 MiB, in a part named \"frame\". The photo and its clip are never changed, and a download is still the original. Needs read access: the choice of an account that can write the photo is the one everyone sees, and one that can only read it chooses for itself. A move or rename carries the choice, and a delete drops it.",
+		Tags:        []string{"photos"},
+		Params: []serverutil.ParamSpec{
+			{Name: "serial", In: "query", Description: "Device serial"},
+			{Name: "relPath", In: "query", Required: true, Description: "Relative path to the photo"},
+			{Name: "offsetMs", In: "query", Type: "integer", Required: true, Description: "The frame's time in the clip, in milliseconds"},
+			{Name: "frame", In: "formData", Type: "file", Required: true, Description: "The frame as a JPEG"},
+		},
+		Response: keyFrameResponse{},
+		Errors:   []int{400, 404, 500, 503},
+	},
+	"DELETE /photos/key-frame": {
+		Summary:     "Put a Live Photo back to the camera's still",
+		Description: "Drops the key photo the caller chose (#4159). An account that can write the photo drops the shared choice too, so everyone sees the camera's still. One that can only read it keeps the still for itself even while a shared frame stands.",
+		Tags:        []string{"photos"},
+		Params: []serverutil.ParamSpec{
+			{Name: "serial", In: "query", Description: "Device serial"},
+			{Name: "relPath", In: "query", Required: true, Description: "Relative path to the photo"},
+		},
+		Errors: []int{400, 404, 500, 503},
+	},
 	"POST /photos/rotate": {
 		Summary:         "Save the rotation for a photo",
 		Description:     "Persists the viewer rotation (0/1/2/3 \u00d7 90\u00b0 CW) for a photo server-side. Needs write access on the photo.",
@@ -516,6 +539,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/photos/metadata", r.getMetadata, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/motion-video", r.getMotionVideo, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/rotate", r.rotatePhoto, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PUT", "/photos/key-frame", r.saveKeyFrame, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("DELETE", "/photos/key-frame", r.resetKeyFrame, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/copy", r.copyPhoto, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit", r.savePhotoEdit, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/adjust", r.savePhotoAdjustments, serverutil.WithQueryToken()),

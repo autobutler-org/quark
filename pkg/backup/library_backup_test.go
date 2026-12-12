@@ -104,6 +104,14 @@ func seedLibrary(t *testing.T, d *sql.DB) {
 		SELECT id, 'USB-OLD', 'Screenshots/bank.png', ? FROM photo_albums WHERE name = 'Screenshots'`, at)
 	tag("alice", "Receipts", "", "photos/receipt.jpg", "photos/kyoto.jpg")
 	tag("alice", "Japan", "USB-OLD", "camera/fuji.jpg")
+	// A Live Photo's key photo, with its frame, and a choice of the
+	// camera's still over it (#4159).
+	chatExec(t, d, `
+		INSERT INTO photo_key_frames (user_id, device_serial, rel_path, offset_ms, shared, version, image, updated_at)
+		SELECT id, 'USB-OLD', 'camera/IMG_1.HEIC', 1250, 1, 'v1', X'FFD8FFD9', ? FROM users WHERE username = 'alice'`, at)
+	chatExec(t, d, `
+		INSERT INTO photo_key_frames (user_id, device_serial, rel_path, offset_ms, shared, version, image, updated_at)
+		SELECT id, 'USB-OLD', 'camera/IMG_1.HEIC', NULL, 0, 'v2', NULL, ? FROM users WHERE username = 'bob'`, at)
 	chatExec(t, d, `INSERT INTO user_settings (user_id, settings) SELECT id, '{"themeColor":"#112233"}' FROM users WHERE username = 'alice'`)
 
 	album("bob", "Garden", nil)
@@ -174,6 +182,9 @@ func dumpLibrary(t *testing.T, d *sql.DB) map[string][]string {
 			SELECT u.username, t.name, i.device_serial, i.rel_path, i.added_at
 			FROM photo_tag_items AS i JOIN photo_tags AS t ON t.id = i.tag_id
 			JOIN users AS u ON u.id = t.user_id ORDER BY 1, 2, 3, 4`),
+		"photo_key_frames": queryRows(t, d, `
+			SELECT u.username, k.device_serial, k.rel_path, k.offset_ms, k.shared, k.version, hex(k.image), k.updated_at
+			FROM photo_key_frames AS k JOIN users AS u ON u.id = k.user_id ORDER BY 1, 2, 3`),
 		"user_settings": queryRows(t, d, `
 			SELECT u.username, s.settings
 			FROM user_settings AS s JOIN users AS u ON u.id = s.user_id ORDER BY 1`),
@@ -462,14 +473,15 @@ func TestImportLibrary_FollowsADriveToItsNewSerial(t *testing.T) {
 	assertRows(t, live, `SELECT DISTINCT device_serial FROM photo_album_items ORDER BY 1`, `[""]`, `["USB-NEW"]`)
 	// A private photo on the drive comes back private on its new serial (#3499).
 	assertRows(t, live, `SELECT device_serial, state FROM photo_visibility WHERE rel_path = 'camera/fuji.jpg'`, `["USB-NEW" "private"]`)
-	// So does a tag on it (#3567).
+	// So does a tag on it (#3567), and a key photo (#4159).
 	assertRows(t, live, `SELECT device_serial FROM photo_tag_items WHERE rel_path = 'camera/fuji.jpg'`, `["USB-NEW"]`)
+	assertRows(t, live, `SELECT DISTINCT device_serial FROM photo_key_frames`, `["USB-NEW"]`)
 
 	// alice's favorite on the drive, the same photo in Japan and Favorites,
-	// her private mark on it, and her tag on it.
+	// her private mark on it, her tag on it, and the two key photo choices.
 	live, result = restore(libraryDrives{attached: []string{""}})
-	if result.UnattachedDriveItems != 5 {
-		t.Errorf("UnattachedDriveItems = %d with the drive away, want 5", result.UnattachedDriveItems)
+	if result.UnattachedDriveItems != 7 {
+		t.Errorf("UnattachedDriveItems = %d with the drive away, want 7", result.UnattachedDriveItems)
 	}
 	assertRows(t, live, `SELECT COUNT(*) FROM photo_favorites WHERE device_serial = 'USB-OLD'`, "[1]")
 	assertRows(t, live, `SELECT COUNT(*) FROM photo_album_items WHERE device_serial = 'USB-OLD'`, "[2]")
@@ -513,7 +525,7 @@ func TestRestoreLibrary_ReadsTheBackupDrive(t *testing.T) {
 	}
 	// USB-OLD is not attached: alice's five rows on it, her private mark and
 	// her tag among them, are kept and counted.
-	if want := (LibraryImportResult{Albums: 4, AlbumItems: 7, Favorites: 3, Settings: 2, UnattachedDriveItems: 5,
+	if want := (LibraryImportResult{Albums: 4, AlbumItems: 7, Favorites: 3, Settings: 2, UnattachedDriveItems: 7,
 		Run: onlyRun(t, target.VFS).Folder}); !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}

@@ -56,6 +56,7 @@ var tableClasses = map[string]string{
 	"photo_visibility":       classLibrary,
 	"photo_tags":             classLibrary,
 	"photo_tag_items":        classLibrary,
+	"photo_key_frames":       classLibrary,
 
 	"photo_hashes": classDerived,
 	"file_index":   classDerived,

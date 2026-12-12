@@ -41,6 +41,7 @@ var libraryBackupTables = []string{
 	"photo_visibility",
 	"photo_tags",
 	"photo_tag_items",
+	"photo_key_frames",
 	"user_settings",
 	"photo_backup_devices",
 	"photo_backup_uploads",
@@ -48,7 +49,7 @@ var libraryBackupTables = []string{
 
 // libraryBackup is the library's table backup, library_backup.db: each
 // account's albums, favorites, archive and private marks (#3499), tags
-// (#3567), settings,
+// (#3567), key photos (#4159), settings,
 // and which of its devices have copied photos (#4214).
 var libraryBackup = tableBackup{
 	filename:   backupLibraryFilename,
@@ -65,7 +66,8 @@ var libraryBackup = tableBackup{
 		SELECT EXISTS (SELECT 1 FROM main.photo_albums WHERE smart_type IS NULL OR rules IS NOT NULL)
 		    OR EXISTS (SELECT 1 FROM main.photo_favorites)
 		    OR EXISTS (SELECT 1 FROM main.photo_visibility)
-		    OR EXISTS (SELECT 1 FROM main.photo_tags)`,
+		    OR EXISTS (SELECT 1 FROM main.photo_tags)
+		    OR EXISTS (SELECT 1 FROM main.photo_key_frames)`,
 	errOccupied: ErrLibraryNotEmpty,
 	steps:       libraryRestoreSteps,
 	pgClear:     `DELETE FROM photo_albums`,
@@ -139,6 +141,15 @@ var libraryRestoreSteps = []restoreStep{
 		FROM library_backup.photo_tag_items AS i
 		JOIN main.photo_tags AS t ON t.id = i.tag_id
 		LEFT JOIN temp.restore_serials AS s ON s.backup_serial = i.device_serial`},
+	// A key photo comes back with its frame, so its Live Photo shows it
+	// without a client rendering it again (#4159). It follows its photo's
+	// drive like a favorite does.
+	{"photo_key_frames", `
+		INSERT OR IGNORE INTO main.photo_key_frames (id, user_id, device_serial, rel_path, offset_ms, shared, version, image, updated_at)
+		SELECT k.id, u.live_id, COALESCE(s.live_serial, k.device_serial), k.rel_path, k.offset_ms, k.shared, k.version, k.image, k.updated_at
+		FROM library_backup.photo_key_frames AS k
+		JOIN temp.restore_users AS u ON u.backup_id = k.user_id
+		LEFT JOIN temp.restore_serials AS s ON s.backup_serial = k.device_serial`},
 	// OR REPLACE: an account on the new install may have chosen a theme
 	// already, and the backup's settings are the ones being restored. An
 	// account the backup does not know keeps what it chose.
@@ -218,6 +229,8 @@ func (d libraryDrives) count(ctx context.Context, conn *sql.Conn) (albums, unatt
 		     + (SELECT COUNT(*) FROM main.photo_visibility
 		        WHERE device_serial NOT IN (SELECT serial FROM temp.restore_attached))
 		     + (SELECT COUNT(*) FROM main.photo_tag_items
+		        WHERE device_serial NOT IN (SELECT serial FROM temp.restore_attached))
+		     + (SELECT COUNT(*) FROM main.photo_key_frames
 		        WHERE device_serial NOT IN (SELECT serial FROM temp.restore_attached))`).Scan(&unattached); err != nil {
 		return 0, 0, fmt.Errorf("restore %s (count drives): %w", backupLibraryFilename, err)
 	}

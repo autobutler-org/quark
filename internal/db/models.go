@@ -415,6 +415,18 @@ type PhotoHash struct {
 	Projection       sql.NullString
 }
 
+type PhotoKeyFrame struct {
+	ID           int64
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	OffsetMs     sql.NullInt64
+	Shared       bool
+	Version      string
+	Image        []byte
+	UpdatedAt    time.Time
+}
+
 type PhotoRotation struct {
 	ID               int64
 	DeviceSerial     string

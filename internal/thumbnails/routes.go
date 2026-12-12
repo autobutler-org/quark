@@ -108,9 +108,29 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 		return r.getCoverThumbnail(c, fsys, serial, relPath)
 	}
 
+	// A Live Photo shows the frame of its motion the caller sees as its key
+	// photo, in every tier (#4159).
+	var keyFrame photos.KeyFrame
+	if !isVideo && !isModel {
+		var found bool
+		keyFrame, found, err = photos.GetKeyFrame(photos.GetKeyFrameParams{
+			Ctx:     c.Request.Context(),
+			Queries: r.queries(),
+			UserID:  access.Principal().UserID,
+			Serial:  serial,
+			RelPath: relPath,
+		})
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+		if !found || !keyFrame.HasImage {
+			keyFrame = photos.KeyFrame{}
+		}
+	}
+
 	// The version a client can name in v, looked up only for a request that
 	// names one (#4217).
-	version, err := r.currentVersion(c, serial, relPath, srcInfo.ModTime)
+	version, err := r.currentVersion(c, serial, relPath, srcInfo.ModTime, keyFrame.Version)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
@@ -126,6 +146,23 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	// client's thumbnail is a 400px one, so the preview is only ever made
 	// from the file.
 	isPreview := size == photos.SizePreview
+
+	if keyFrame.Version != "" {
+		tier, err := photos.FromKeyFrame(photos.FromKeyFrameParams{
+			Ctx:             c.Request.Context(),
+			Queries:         r.queries(),
+			Serial:          serial,
+			RelPath:         relPath,
+			FilePath:        filePath,
+			KeyFrameID:      keyFrame.ID,
+			KeyFrameVersion: keyFrame.Version,
+			Size:            size,
+		})
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+		return serveCachedThumbnail(c, tier.CachedPath, tier.CachedModTime, "image/jpeg", version)
+	}
 
 	// A thumbnail a client rendered comes first (#2379); generating one here
 	// is the fallback.
@@ -441,9 +478,10 @@ func serveCachedThumbnail(c *gin.Context, cachedPath string, cachedModTime time.
 }
 
 // currentVersion is the version of the thumbnail of the photo at relPath,
-// modified at srcModTime, for a request whose v names one, and empty for a
-// request without v, which never needs it.
-func (r *router) currentVersion(c *gin.Context, serial, relPath string, srcModTime time.Time) (string, error) {
+// modified at srcModTime and showing the key photo keyFrame names, for a
+// request whose v names one, and empty for a request without v, which never
+// needs it.
+func (r *router) currentVersion(c *gin.Context, serial, relPath string, srcModTime time.Time, keyFrame string) (string, error) {
 	if c.Query("v") == "" {
 		return "", nil
 	}
@@ -456,7 +494,7 @@ func (r *router) currentVersion(c *gin.Context, serial, relPath string, srcModTi
 	if err != nil {
 		return "", err
 	}
-	return photos.Version(srcModTime, rotation), nil
+	return photos.Version(srcModTime, rotation, keyFrame), nil
 }
 
 // checkTrashThumbnailAccess authorizes a thumbnail under .trash/<trashName>
@@ -500,13 +538,13 @@ func (r *router) checkTrashThumbnailAccess(
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /thumbnails/{filePath}": {
 		Summary:     "Get thumbnail for an image",
-		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
+		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
 		Tags:        []string{"thumbnails"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "path", Required: true, Description: "Path to the image file"},
 			{Name: "serial", In: "query", Description: "Device serial number (for device-specific files)"},
 			{Name: "size", In: "query", Description: "Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file's EXIF orientation applied but not the user's rotation, which a viewer applies to it as it does to the original. A preview is never made from a client's thumbnail, so one the device cannot render is a plain 404. Defaults to lg.", Enum: []string{"sm", "md", "lg", "preview"}},
-			{Name: "v", In: "query", Description: "The photo's version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag"},
+			{Name: "v", In: "query", Description: "The photo's version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1, followed by .k and keyFrameVersion for a Live Photo showing a key photo, as in 1700000000.1.k9f2c. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag"},
 		},
 		ResponseType: "image/png",
 		Errors:       []int{304, 404, 500},
