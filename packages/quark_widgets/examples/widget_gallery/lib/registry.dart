@@ -773,6 +773,24 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBarTitle',
+    group: 'Layout',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 16,
+      children: [
+        QuarkBarTitle(
+          title: 'Garden club letter',
+          status: 'Saved',
+          tooltip: 'Rename',
+          onTap: () => log('QuarkBarTitle.onTap'),
+        ),
+        const QuarkBarTitle(title: 'Recipes', status: 'Read-only'),
+        const QuarkBarTitle(title: 'No status'),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkBarChip',
     group: 'Layout',
     build: (context, log) => Wrap(
@@ -1819,6 +1837,70 @@ final List<GalleryEntry> registry = [
         const SizedBox(
           height: 220,
           child: QuarkDocumentView(document: QuarkDocument.empty()),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkDocumentLayout',
+    group: 'Documents',
+    build: (context, log) {
+      final tokens = QuarkTokens.of(context);
+      // The gallery is wide, so this shows the page card. Narrow the window
+      // below 600dp to see the phone layout, with the format bar at the foot.
+      return SizedBox(
+        height: 360,
+        child: QuarkDocumentLayout(
+          pageColor: tokens.card,
+          pageBorderColor: tokens.border,
+          statusBar: const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text('120 words'),
+          ),
+          formatBar: QuarkFormatBar(
+            onUndo: () => log('QuarkFormatBar.onUndo'),
+            onRedo: null,
+            onBold: () => log('QuarkFormatBar.onBold'),
+            onItalic: () => log('QuarkFormatBar.onItalic'),
+            onHeading: () => log('QuarkFormatBar.onHeading'),
+            onList: () => log('QuarkFormatBar.onList'),
+            onDone: () => log('QuarkFormatBar.onDone'),
+          ),
+          page: const Text(
+            'Dear neighbors,\n\nThe garden club meets on Saturday at ten.',
+            style: TextStyle(fontSize: 14, height: 1.7),
+          ),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'QuarkFormatBar',
+    group: 'Documents',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        QuarkFormatBar(
+          onUndo: () => log('QuarkFormatBar.onUndo'),
+          onRedo: () => log('QuarkFormatBar.onRedo'),
+          bold: true,
+          onBold: () => log('QuarkFormatBar.onBold'),
+          onItalic: () => log('QuarkFormatBar.onItalic'),
+          heading: true,
+          onHeading: () => log('QuarkFormatBar.onHeading'),
+          onList: () => log('QuarkFormatBar.onList'),
+          onDone: () => log('QuarkFormatBar.onDone'),
+        ),
+        const Text('Nothing to undo or redo, no Done'),
+        QuarkFormatBar(
+          onUndo: null,
+          onRedo: null,
+          onBold: () => log('QuarkFormatBar.onBold'),
+          onItalic: () => log('QuarkFormatBar.onItalic'),
+          onHeading: () => log('QuarkFormatBar.onHeading'),
+          onList: () => log('QuarkFormatBar.onList'),
+          list: true,
         ),
       ],
     ),

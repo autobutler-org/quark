@@ -1,0 +1,129 @@
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
+
+/// What the document editor's More button opens.
+///
+/// It always offers PDF export and printing. With [showDocumentDetails] — on
+/// a phone, whose bar holds only Find and More (#4228) — it also carries what
+/// a wide screen keeps in the bar and the status strip: Save, the auto-save
+/// switch, the page brightness switch, the word count and the privacy note.
+///
+/// The switches follow [autoSave] and [darkPage] while the sheet is open, so
+/// flipping one shows the change without closing it. Every other row closes
+/// the sheet before it runs.
+///
+/// Keys: `document_more_save`, `document_more_autosave`,
+/// `document_more_dark_page`, `document_more_words`, `document_more_pdf` and
+/// `document_more_print`.
+class DocumentMoreSheet extends StatelessWidget {
+  /// Adds the rows a phone moved out of its bar and status strip.
+  final bool showDocumentDetails;
+
+  /// Saves now. Null leaves the row out: nothing is being edited.
+  final VoidCallback? onSave;
+
+  final ValueListenable<bool> autoSave;
+  final ValueChanged<bool> onAutoSaveChanged;
+
+  /// Page brightness, chosen independently of the global theme toggle (#938).
+  final ValueListenable<bool> darkPage;
+  final VoidCallback onToggleDarkPage;
+
+  final ValueListenable<int> wordCount;
+  final VoidCallback onExportPdf;
+  final VoidCallback onPrint;
+
+  const DocumentMoreSheet({
+    required this.showDocumentDetails,
+    required this.onSave,
+    required this.autoSave,
+    required this.onAutoSaveChanged,
+    required this.darkPage,
+    required this.onToggleDarkPage,
+    required this.wordCount,
+    required this.onExportPdf,
+    required this.onPrint,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final onSave = this.onSave;
+    void closeThen(VoidCallback action) {
+      Navigator.pop(context);
+      action();
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showDocumentDetails) ...[
+          if (onSave != null)
+            ListTile(
+              key: const ValueKey('document_more_save'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(QuarkIcons.save),
+              title: const Text('Save now'),
+              onTap: () => closeThen(onSave),
+            ),
+          ValueListenableBuilder<bool>(
+            valueListenable: autoSave,
+            builder: (context, on, _) => SwitchListTile(
+              key: const ValueKey('document_more_autosave'),
+              contentPadding: EdgeInsets.zero,
+              secondary: Icon(
+                on
+                    ? QuarkIcons.cloud_sync_outlined
+                    : QuarkIcons.cloud_off_outlined,
+              ),
+              title: const Text('Save as I type'),
+              value: on,
+              onChanged: onAutoSaveChanged,
+            ),
+          ),
+          ValueListenableBuilder<bool>(
+            valueListenable: darkPage,
+            builder: (context, dark, _) => SwitchListTile(
+              key: const ValueKey('document_more_dark_page'),
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(QuarkIcons.dark_mode),
+              title: const Text('Dark page'),
+              value: dark,
+              onChanged: (_) => onToggleDarkPage(),
+            ),
+          ),
+          ValueListenableBuilder<int>(
+            valueListenable: wordCount,
+            builder: (context, count, _) => ListTile(
+              key: const ValueKey('document_more_words'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(QuarkIcons.edit_note),
+              title: Text(count == 1 ? '1 word' : '$count words'),
+            ),
+          ),
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(QuarkIcons.lock_outline),
+            title: Text('Private'),
+          ),
+          const Divider(),
+        ],
+        ListTile(
+          key: const ValueKey('document_more_pdf'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(QuarkIcons.picture_as_pdf_outlined),
+          title: const Text('Export as PDF'),
+          onTap: () => closeThen(onExportPdf),
+        ),
+        ListTile(
+          key: const ValueKey('document_more_print'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(QuarkIcons.print_outlined),
+          title: const Text('Print'),
+          onTap: () => closeThen(onPrint),
+        ),
+      ],
+    );
+  }
+}
