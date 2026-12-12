@@ -49,6 +49,7 @@ import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/image_viewer/video_page_card.dart';
 import 'package:quark/pages/photo_adjust_page.dart';
 import 'package:quark/pages/photo_geometry_page.dart';
+import 'package:quark/pages/photo_markup_page.dart';
 import 'package:quark/pages/photo_retouch_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1031,6 +1032,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     (relPath, serial) => PhotoRetouchPage(relPath: relPath, serial: serial),
   );
 
+  /// Opens the markup editor on the photo showing (#4196).
+  Future<void> _editMarkup() => _openEditor(
+    (relPath, serial) => PhotoMarkupPage(relPath: relPath, serial: serial),
+  );
+
   /// Opens the editor [editor] builds on the photo showing. The editor pops
   /// with the path it saved to: a save over the photo shows the edited
   /// photo in its place; a copy says where it went.
@@ -1466,6 +1472,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onAdjust: _currentVideo == null ? _adjust : null,
       onFixGeometry: _currentVideo == null ? _editGeometry : null,
       onRetouch: _currentVideo == null ? _editRetouch : null,
+      onMarkup: _currentVideo == null ? _editMarkup : null,
       onSlideshow: widget.onSlideshow == null
           ? null
           : () => widget.onSlideshow!(_currentIndex),

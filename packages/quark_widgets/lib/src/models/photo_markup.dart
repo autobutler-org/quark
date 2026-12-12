@@ -1,0 +1,209 @@
+import 'dart:math' as math;
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
+
+/// What a drag on the markup editor's photo does (#4196): draw a mark of one
+/// kind, or erase the marks it touches.
+enum PhotoMarkupTool {
+  /// An opaque freehand line.
+  pen('Pen'),
+
+  /// A see-through freehand line, at [PhotoMarkupMark.highlighterOpacity].
+  highlighter('Highlighter'),
+
+  /// A straight line with a head at the end the drag finished.
+  arrow('Arrow'),
+
+  /// The outline of the rectangle the drag spans.
+  rectangle('Rectangle'),
+
+  /// The outline of the ellipse filling the rectangle the drag spans.
+  ellipse('Ellipse'),
+
+  /// Removes each whole mark the drag or tap touches. It draws nothing.
+  eraser('Eraser');
+
+  const PhotoMarkupTool(this.label);
+
+  /// The tool's name in the editor.
+  final String label;
+
+  /// Whether the tool draws a mark, which every tool but [eraser] does.
+  bool get draws => this != eraser;
+
+  /// Whether a mark of this tool follows the drag's whole path, rather than
+  /// spanning from where it started to where it ended.
+  bool get traces => this == pen || this == highlighter;
+}
+
+/// One mark on a photo in the markup editor (#4196): what drew it, its
+/// points in fractions of the upright photo, its color, and its width.
+///
+/// Its JSON is the mark `POST /photos/edit/markup` takes, which the Quark
+/// renders at full size with the same geometry [PhotoMarkupPainter] draws:
+/// round caps and joins, an arrow's head [arrowHeadAngle] off the shaft and
+/// [arrowHeadScale] widths long, and a highlighter at [highlighterOpacity].
+@immutable
+class PhotoMarkupMark {
+  /// Creates a mark.
+  const PhotoMarkupMark({
+    required this.tool,
+    required this.points,
+    required this.color,
+    this.width = defaultWidth,
+  }) : assert(tool != PhotoMarkupTool.eraser, 'the eraser draws no mark');
+
+  /// How many marks one edit holds, as the Quark accepts.
+  static const maxMarks = 128;
+
+  /// How many points one pen or highlighter mark holds, as the Quark
+  /// accepts.
+  static const maxPoints = 2048;
+
+  /// The narrowest line, as a fraction of the photo's long side.
+  static const minWidth = 0.002;
+
+  /// The widest line the editor offers, as a fraction of the photo's long
+  /// side.
+  static const maxWidth = 0.05;
+
+  /// The width a new editor starts with.
+  static const defaultWidth = 0.008;
+
+  /// How much of a highlighter's color covers the photo. Go's
+  /// `photomarkuputil.HighlighterOpacity` is the same.
+  static const highlighterOpacity = 0.4;
+
+  /// The angle, in radians, between an arrow's shaft and each line of its
+  /// head (30°). Go's `photomarkuputil` uses the same number.
+  static const arrowHeadAngle = 0.5236;
+
+  /// An arrow head's length in line widths, or the shaft's length when that
+  /// is shorter. Go's `photomarkuputil` uses the same number.
+  static const arrowHeadScale = 4.0;
+
+  /// The colors the editor offers.
+  static const palette = [
+    Color(0xFFE53935),
+    Color(0xFFFFB300),
+    Color(0xFF43A047),
+    Color(0xFF1E88E5),
+    Color(0xFF8E24AA),
+    Color(0xFF000000),
+    Color(0xFFFFFFFF),
+  ];
+
+  /// What drew the mark.
+  final PhotoMarkupTool tool;
+
+  /// The path a pen or a highlighter followed, or the two points of an
+  /// arrow (tail, then tip), a rectangle or an ellipse (opposite corners),
+  /// in fractions of the photo.
+  final List<Offset> points;
+
+  /// The mark's color. Its alpha is ignored: a highlighter's opacity is
+  /// [highlighterOpacity], and every other mark is opaque.
+  final Color color;
+
+  /// The line's width as a fraction of the photo's long side.
+  final double width;
+
+  /// The mark as `POST /photos/edit/markup` takes it.
+  Map<String, Object?> toJson() => {
+    'tool': tool.name,
+    'points': [
+      for (final p in points) {'x': p.dx, 'y': p.dy},
+    ],
+    'color': {
+      'r': (color.r * 255).round(),
+      'g': (color.g * 255).round(),
+      'b': (color.b * 255).round(),
+    },
+    'width': width,
+  };
+
+  /// The lines the mark is drawn as, in a [size] photo's pixels: the path
+  /// itself, then an arrow's two head lines. A rectangle and an ellipse are
+  /// one closed path each.
+  List<List<Offset>> strokes(Size size) {
+    Offset px(Offset p) => Offset(p.dx * size.width, p.dy * size.height);
+    final pts = [for (final p in points) px(p)];
+    switch (tool) {
+      case PhotoMarkupTool.rectangle:
+        final a = pts[0], b = pts[1];
+        return [
+          [a, Offset(b.dx, a.dy), b, Offset(a.dx, b.dy), a],
+        ];
+      case PhotoMarkupTool.ellipse:
+        final rect = Rect.fromPoints(pts[0], pts[1]);
+        const n = 96;
+        return [
+          [
+            for (var i = 0; i <= n; i++)
+              rect.center +
+                  Offset(
+                    rect.width / 2 * math.cos(2 * math.pi * i / n),
+                    rect.height / 2 * math.sin(2 * math.pi * i / n),
+                  ),
+          ],
+        ];
+      case PhotoMarkupTool.arrow:
+        final tail = pts[0], tip = pts[1];
+        final back = tail - tip;
+        final length = back.distance;
+        if (length == 0) return [pts];
+        final head = math.min(
+          arrowHeadScale * width * math.max(size.width, size.height),
+          length,
+        );
+        final u = back / length * head;
+        final s = math.sin(arrowHeadAngle), c = math.cos(arrowHeadAngle);
+        return [
+          [tail, tip],
+          [tip, tip + Offset(u.dx * c - u.dy * s, u.dx * s + u.dy * c)],
+          [tip, tip + Offset(u.dx * c + u.dy * s, -u.dx * s + u.dy * c)],
+        ];
+      case PhotoMarkupTool.pen:
+      case PhotoMarkupTool.highlighter:
+      case PhotoMarkupTool.eraser:
+        return [pts];
+    }
+  }
+
+  /// Whether the mark's line passes within [reach] pixels, plus half its
+  /// width, of [point], all in a [size] photo's pixels: what the eraser
+  /// removes.
+  bool touches(Offset point, Size size, {double reach = 0}) {
+    final r = width * math.max(size.width, size.height) / 2 + reach;
+    for (final line in strokes(size)) {
+      if (line.length == 1 && (line.first - point).distance <= r) return true;
+      for (var i = 0; i + 1 < line.length; i++) {
+        if (_segmentDistance(point, line[i], line[i + 1]) <= r) return true;
+      }
+    }
+    return false;
+  }
+
+  static double _segmentDistance(Offset p, Offset a, Offset b) {
+    final ab = b - a;
+    final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+    if (len2 == 0) return (p - a).distance;
+    final ap = p - a;
+    final t = ((ap.dx * ab.dx + ap.dy * ab.dy) / len2).clamp(0.0, 1.0);
+    return (p - (a + ab * t)).distance;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PhotoMarkupMark &&
+      other.tool == tool &&
+      other.color == color &&
+      other.width == width &&
+      listEquals(other.points, points);
+
+  @override
+  int get hashCode => Object.hash(tool, color, width, Object.hashAll(points));
+}
+
+// cspell:ignore photomarkuputil

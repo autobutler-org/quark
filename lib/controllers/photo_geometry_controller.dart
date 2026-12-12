@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/photo_edit_config.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark/utils/photo_edit_formats.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 typedef PreviewPhotoGeometryFn =
@@ -56,10 +57,6 @@ class PhotoGeometryController extends ChangeNotifier with SafeNotifier {
   /// How long the edit rests before a preview is asked for.
   final Duration debounce;
 
-  /// The extensions of the formats the Quark can save an edit over: the
-  /// ones it encodes, JPEG and PNG. Any other photo is saved as a copy.
-  static const _savesOver = {'jpg', 'jpeg', 'jpe', 'jfif', 'png'};
-
   PhotoGeometry _geometry = const PhotoGeometry();
   PhotoGeometryTool _tool = PhotoGeometryTool.perspective;
   ui.Image? _image;
@@ -100,11 +97,7 @@ class PhotoGeometryController extends ChangeNotifier with SafeNotifier {
 
   /// Whether the edit can be saved over the photo, rather than only as a
   /// copy.
-  bool get canSaveOver {
-    final dot = relPath.lastIndexOf('.');
-    return dot >= 0 &&
-        _savesOver.contains(relPath.substring(dot + 1).toLowerCase());
-  }
+  bool get canSaveOver => PhotoEditFormats.canSaveOver(relPath);
 
   /// The edit the preview should show: only the lens corrections while the
   /// corners are placed, the whole edit otherwise.

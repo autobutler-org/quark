@@ -1708,6 +1708,45 @@ class FilesService with AuthenticatedService {
     return json['relPath'] as String;
   }
 
+  /// Draws [marks] on the photo at [relPath] (#4196), the JSON of each
+  /// `PhotoMarkupMark` in order, and finishes the edit the way
+  /// [savePhotoEdit] does, returning the path of the file that now holds
+  /// it. The Quark renders the marks on the photo itself, at full size.
+  ///
+  /// The Quark can save over a JPEG or a PNG only; any other format answers
+  /// 422, and [asCopy] is the way to keep the edit.
+  ///
+  /// api: POST /api/v0/photos/edit/markup
+  static Future<String> savePhotoMarkup(
+    String relPath,
+    List<Map<String, Object?>> marks, {
+    String? serial,
+    bool asCopy = false,
+  }) async {
+    final uri = apiBaseUri.resolve('/api/v0/photos/edit/markup');
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'relPath': relPath,
+        'serial': serial?.trim() ?? '',
+        'mode': asCopy ? 'copy' : 'replace',
+        'markup': {'marks': marks},
+      }),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throwFileApiError(
+        response.statusCode,
+        response.body,
+        'Failed to save the photo edit',
+      );
+    }
+    // A save over the photo changed its content under the same path.
+    if (!asCopy) await PhotoDiskCache.evict(relPath, serial: serial);
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return json['relPath'] as String;
+  }
+
   /// Draws a small copy of the photo at [relPath] with its perspective and
   /// lens corrected by [geometry] (#4206), the JSON of a `PhotoGeometry`, no
   /// larger than [maxSide] on its long side, and returns it as JPEG bytes.

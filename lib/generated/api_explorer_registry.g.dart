@@ -8170,6 +8170,77 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
+    path: '/api/v0/photos/edit/markup',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Draw pen and highlighter lines, arrows, rectangles and ellipses on a photo, and save it over the photo or as a copy',
+    description: 'The Quark renders the edit from the photo itself, at full size: each mark, in order, is a pen line or a see-through highlighter line through its points, an arrow from its first point to a head at its second, or the outline of a rectangle or an ellipse with opposite corners at its two points, all in fractions of the upright photo, drawn in its color with round caps and joins at a width given as a fraction of the photo\'s long side. There is no shape or handwriting recognition. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The photo, how to save, and the marks',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_SavePhotoMarkupRequest.json"],"format":"uri","readOnly":true,"type":"string"},"destDir":{"type":"string"},"markup":{"additionalProperties":false,"properties":{"marks":{"items":{"additionalProperties":false,"properties":{"color":{"additionalProperties":false,"properties":{"b":{"format":"int32","maximum":255,"minimum":0,"type":"integer"},"g":{"format":"int32","maximum":255,"minimum":0,"type":"integer"},"r":{"format":"int32","maximum":255,"minimum":0,"type":"integer"}},"required":["r","g","b"],"type":"object"},"points":{"items":{"additionalProperties":false,"properties":{"x":{"format":"double","type":"number"},"y":{"format":"double","type":"number"}},"required":["x","y"],"type":"object"},"type":["array","null"]},"tool":{"enum":["pen","highlighter","arrow","rectangle","ellipse"],"type":"string"},"width":{"format":"double","maximum":0.1,"minimum":0,"type":"number"}},"required":["tool","points","color","width"],"type":"object"},"type":["array","null"]}},"required":["marks"],"type":"object"},"mode":{"enum":["replace","copy"],"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath","serial","mode","destDir","markup"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_SavePhotoEditResponse.json"],"format":"uri","readOnly":true,"type":"string"},"relPath":{"type":"string"}},"required":["relPath"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '415',
+        description: 'Unsupported Media Type',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.savePhotoMarkup'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
     path: '/api/v0/photos/edit/retouch',
     inSwagger: true,
     tags: ['photos'],

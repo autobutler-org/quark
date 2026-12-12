@@ -267,6 +267,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        savePhotoEditResponse{},
 		Errors:          []int{400, 403, 404, 409, 413, 415, 422, 500, 503},
 	},
+	"POST /photos/edit/markup": {
+		Summary:         "Draw pen and highlighter lines, arrows, rectangles and ellipses on a photo, and save it over the photo or as a copy",
+		Description:     "The Quark renders the edit from the photo itself, at full size: each mark, in order, is a pen line or a see-through highlighter line through its points, an arrow from its first point to a head at its second, or the outline of a rectangle or an ellipse with opposite corners at its two points, all in fractions of the upright photo, drawn in its color with round caps and joins at a width given as a fraction of the photo's long side. There is no shape or handwriting recognition. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.",
+		Tags:            []string{"photos"},
+		Request:         savePhotoMarkupRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The photo, how to save, and the marks",
+		Response:        savePhotoEditResponse{},
+		Errors:          []int{400, 403, 404, 409, 413, 415, 422, 500, 503},
+	},
 	"POST /photos/edit/revert": {
 		Summary:         "Revert a photo to its original",
 		Description:     "Puts back, byte for byte, the file a photo held before the first edit saved over it, and drops the kept copy. The photo keeps its path, albums and favorite. Needs write access on the photo.",
@@ -523,6 +533,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/photos/edit/geometry", r.savePhotoGeometry, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/geometry/preview", r.previewPhotoGeometry, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/retouch", r.savePhotoRetouch, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/edit/markup", r.savePhotoMarkup, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/export", r.exportPhotos, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/export", r.downloadPhotoExport, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/revert", r.revertPhotoEdit, serverutil.WithQueryToken()),
@@ -644,6 +655,18 @@ type previewPhotoGeometryRequest struct {
 	// is held to 2048.
 	MaxSide  int      `json:"maxSide" minimum:"0" maximum:"2048"`
 	Geometry Geometry `json:"geometry"`
+}
+
+// savePhotoMarkupRequest is a markup edit to render on the Quark and finish
+// as mode says.
+type savePhotoMarkupRequest struct {
+	RelPath string `json:"relPath" binding:"required"`
+	Serial  string `json:"serial"`
+	// Mode is replace or copy, as for POST /photos/edit.
+	Mode editMode `json:"mode" binding:"required" enum:"replace,copy"`
+	// DestDir is, with mode copy, the folder the copy goes to.
+	DestDir string `json:"destDir"`
+	Markup  Markup `json:"markup"`
 }
 
 // savePhotoRetouchRequest is a retouch edit to render on the Quark and

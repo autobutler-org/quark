@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/photo_preview_service.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:quark/utils/file_kind.dart';
+import 'package:quark/utils/photo_edit_formats.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -101,26 +101,6 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
   final FindHealOffsetFn findHealOffset;
   final SavePhotoRetouchFn saveRetouch;
 
-  /// The extensions of the formats the Quark can decode to edit
-  /// (`photoutil.DecodeImage` in Go). Camera RAW, HEIC, AVIF and JPEG XL
-  /// cannot be edited on the Quark (#4207).
-  static const _editable = {
-    '.jpg',
-    '.jpeg',
-    '.jpe',
-    '.jfif',
-    '.png',
-    '.gif',
-    '.webp',
-    '.bmp',
-    '.tif',
-    '.tiff',
-  };
-
-  /// The extensions of the formats the Quark can save an edit over: the
-  /// ones it encodes, JPEG and PNG. Any other photo is saved as a copy.
-  static const _savesOver = {'.jpg', '.jpeg', '.jpe', '.jfif', '.png'};
-
   PhotoPixels? _photo;
   ui.Image? _rendered;
   Object? _loadError;
@@ -186,11 +166,11 @@ class PhotoRetouchController extends ChangeNotifier with SafeNotifier {
   bool get hasChanges => regions.isNotEmpty;
 
   /// Whether the Quark can decode and edit the photo at [relPath].
-  bool get canEdit => _editable.contains(fileExtension(relPath));
+  bool get canEdit => PhotoEditFormats.canEdit(relPath);
 
   /// Whether the edit can be saved over the photo, rather than only as a
   /// copy.
-  bool get canSaveOver => _savesOver.contains(fileExtension(relPath));
+  bool get canSaveOver => PhotoEditFormats.canSaveOver(relPath);
 
   /// Fetches and decodes the preview.
   Future<void> load() async {

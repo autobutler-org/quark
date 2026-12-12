@@ -643,3 +643,50 @@ func (r *router) downloadPhotoExport(c *gin.Context) *serverutil.Response {
 	}
 	return nil
 }
+
+// maxMarkupRequestBytes bounds the JSON body of POST /photos/edit/markup.
+// 128 marks of 2,048 points each serialize to about 13 MiB at full float
+// precision, so 16 MiB holds any valid edit while stopping unbounded
+// payloads.
+const maxMarkupRequestBytes = 16 << 20
+
+func (r *router) savePhotoMarkup(c *gin.Context) *serverutil.Response {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxMarkupRequestBytes)
+	var req savePhotoMarkupRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+			return serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).WithError(errBodyTooLarge)
+		}
+		return serverutil.BadRequest(err)
+	}
+	if err := req.Markup.Validate(); err != nil {
+		return serverutil.BadRequest(err)
+	}
+	access, view, refused := r.checkEditAccess(c, req.Serial, req.RelPath, req.Mode, req.DestDir)
+	if refused != nil {
+		return refused
+	}
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, req.Serial)
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	release, busy := r.acquireDecode(c)
+	if busy != nil {
+		return busy
+	}
+	result, err := SaveMarkup(SaveMarkupParams{
+		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: req.Serial,
+		Store: r.deps.PhotoEdits, Path: req.RelPath, AsCopy: req.Mode == editModeCopy,
+		DestDir: req.DestDir, Markup: req.Markup,
+	})
+	release()
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	saved := accessutil.Canonical(result)
+	if req.Mode == editModeCopy {
+		r.recordCopy(c, access, view, req.Serial, req.RelPath, saved)
+	}
+
+	return serverutil.Ok().WithData(savePhotoEditResponse{RelPath: saved})
+}
