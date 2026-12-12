@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/versionutil"
 
@@ -530,12 +529,14 @@ func AllowInsecureFetchForTest() (restore func()) {
 // runs ExitForRestart in the background, so a restart, a repair and an update
 // cannot overlap. It returns ErrUpdateInProgress, and schedules nothing, when
 // one of them is already under way. The guard stays claimed until the process
-// exits.
+// exits. The exit and its pause are read now, not when the goroutine runs, so
+// a test that stubs them cannot restore the real exit first.
 func ScheduleRestart() error {
 	if err := beginUpdate(); err != nil {
 		return err
 	}
-	go ExitForRestart()
+	delay, exit := restartPlan()
+	go exitAfter(delay, exit)
 	return nil
 }
 
@@ -548,11 +549,5 @@ func ScheduleRestart() error {
 // second update during the pause is rejected: this process is still serving,
 // and accepting the request would download the release again (#3218).
 func ExitForRestart() {
-	fmt.Println("Exiting to allow process manager (launchctl/systemd) to restart...")
-	restartMu.Lock()
-	delay := restartDelay
-	exit := processExit
-	restartMu.Unlock()
-	time.Sleep(delay)
-	exit(0)
+	exitAfter(restartPlan())
 }
