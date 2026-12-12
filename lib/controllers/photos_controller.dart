@@ -234,6 +234,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         })
         removePhotoFromAlbum =
         AlbumService.removePhotoFromAlbum,
+    Future<PhotoAlbum> Function(
+          int albumId, {
+          required String deviceSerial,
+          required String relPath,
+        })
+        setAlbumCover =
+        AlbumService.setAlbumCover,
+    Future<void> Function(int albumId, List<int> itemIds) reorderAlbum =
+        AlbumService.reorderAlbum,
     Future<List<PhotoAlbumItem>> Function(
           int albumId, {
           PhotoSortField sort,
@@ -341,6 +350,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _removeAutoAdd = removeAutoAdd,
        _addPhotoToAlbum = addPhotoToAlbum,
        _removePhotoFromAlbum = removePhotoFromAlbum,
+       _setAlbumCover = setAlbumCover,
+       _reorderAlbum = reorderAlbum,
        _listAlbumItems = listAlbumItems,
        _listDevices = listDevices,
        _countDevices = countDevices,
@@ -420,6 +431,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     deleteAlbum: DemoPhotosService.deleteAlbum,
     addPhotoToAlbum: DemoPhotosService.addPhotoToAlbum,
     removePhotoFromAlbum: DemoPhotosService.removePhotoFromAlbum,
+    setAlbumCover: DemoPhotosService.setAlbumCover,
+    reorderAlbum: DemoPhotosService.reorderAlbum,
     listAlbumItems:
         (
           id, {
@@ -547,6 +560,13 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     required String relPath,
   })
   _removePhotoFromAlbum;
+  final Future<PhotoAlbum> Function(
+    int albumId, {
+    required String deviceSerial,
+    required String relPath,
+  })
+  _setAlbumCover;
+  final Future<void> Function(int albumId, List<int> itemIds) _reorderAlbum;
   final Future<List<PhotoAlbumItem>> Function(
     int albumId, {
     PhotoSortField sort,
@@ -775,6 +795,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   (PhotoSortField, PhotoSortOrder)? _albumItemsSort;
   Object? _albumError;
 
+  /// The album item id of each photo in [_albumItems], by photo id, which a
+  /// custom order is saved by (#4194).
+  Map<String, int> _albumItemIds = const {};
+
   /// Bumped by every album items request, so a slow answer for an album the
   /// user has already left cannot land on the one they moved to.
   int _albumRequest = 0;
@@ -845,8 +869,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// A section counts tiles, since it splits the grid's list; a folded stack
   /// falls under its pick's day. A run of slots not loaded yet falls under
   /// the month [timeline] puts it in (#4494).
+  /// An album in its custom order has none either (#4194).
   List<PhotoGridSection>? get photoSections {
-    if (_sortField == PhotoSortField.name) return null;
+    if (_sortField == PhotoSortField.name || customOrder) return null;
     final tiles = _tiles();
     if (isOrganizingDates) return organizingDatesSections(tiles.length);
     final months = _monthOfIndex();
@@ -875,6 +900,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
 
   bool get _timelineAllowed =>
       _sortField != PhotoSortField.name &&
+      !customOrder &&
       _query.isEmpty &&
       !isOrganizingDates &&
       !_showsDeleted;
@@ -1122,6 +1148,26 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
 
   /// The direction [sortField] orders in.
   PhotoSortOrder get sortOrder => _sortOrder;
+
+  /// Whether the showing album can take a cover and a custom order (#4194):
+  /// an ordinary album, not Favorites, the inbox or a collection.
+  bool get canArrange => selectedAlbum?.isArrangeable ?? false;
+
+  /// Whether the showing album is in its custom order rather than
+  /// [sortField] (#4194). The grid then has no month headers, and its
+  /// photos can be dragged into a new order.
+  bool get customOrder {
+    final id = selectedAlbumId;
+    return id != null &&
+        canArrange &&
+        AppSettings.instance.albumInCustomOrder(id);
+  }
+
+  /// The sort the showing album's items are asked for in: its custom order,
+  /// or the grid's.
+  (PhotoSortField, PhotoSortOrder) get _albumItemsOrder => customOrder
+      ? (PhotoSortField.custom, PhotoSortOrder.asc)
+      : (_sortField, _sortOrder);
 
   /// The file name search the grid is narrowed to, or empty for none.
   String get searchQuery => _query;
@@ -2405,9 +2451,15 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   }
 
   /// Sets the sort field and order together and reloads every visible list in
-  /// the new order (#2509).
+  /// the new order (#2509). An album in its custom order leaves it for this
+  /// sort; the order is kept for when it comes back (#4194).
   Future<void> setSort(PhotoSortField field, PhotoSortOrder order) async {
-    if (field == _sortField && order == _sortOrder) return;
+    final albumId = selectedAlbumId;
+    final leavesCustom = customOrder;
+    if (leavesCustom) {
+      await AppSettings.instance.setAlbumCustomOrder(albumId!, false);
+    }
+    if (!leavesCustom && field == _sortField && order == _sortOrder) return;
     _sortField = field;
     _sortOrder = order;
     // Refresh asks the photos list for this order. A failed ask keeps the
@@ -2415,6 +2467,62 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     await AppSettings.instance.setPhotoSort(field, order);
     notifyListeners();
     await refresh();
+  }
+
+  /// Shows the showing album in its custom order (#4194), the order its
+  /// photos were dragged into, and reloads it. Does nothing outside an
+  /// album that has one.
+  Future<void> showCustomOrder() async {
+    final albumId = selectedAlbumId;
+    if (albumId == null || !canArrange || customOrder) return;
+    await AppSettings.instance.setAlbumCustomOrder(albumId, true);
+    notifyListeners();
+    await _loadAlbumItems();
+  }
+
+  /// Makes the Quark photo [id] the showing album's cover (#4194), and
+  /// reloads the tree so every place the album is shown follows. Throws
+  /// what the Quark threw.
+  Future<void> makeCover(String id) async {
+    final albumId = selectedAlbumId;
+    final photo = _byId(id);
+    final relPath = photo?.relPath;
+    if (albumId == null || relPath == null) return;
+    await _setAlbumCover(
+      albumId,
+      deviceSerial: photo!.serial ?? '',
+      relPath: relPath,
+    );
+    await loadAlbums();
+  }
+
+  /// Moves the photo [id] to where [targetId] sits in the showing album's
+  /// custom order, shifting the photos between them along, and saves the
+  /// order (#4194). The grid shows the move at once; a save that fails
+  /// puts the order back and throws what the Quark threw.
+  Future<void> movePhoto(String id, String targetId) async {
+    final albumId = selectedAlbumId;
+    final items = _albumItems;
+    if (albumId == null || items == null || !customOrder) return;
+    final from = items.indexWhere((photo) => photo.id == id);
+    final to = items.indexWhere((photo) => photo.id == targetId);
+    if (from < 0 || to < 0 || from == to) return;
+    final moved = [...items];
+    moved.insert(to, moved.removeAt(from));
+    final shown = _albumItems = List.unmodifiable(moved);
+    notifyListeners();
+    try {
+      await _reorderAlbum(albumId, [
+        for (final photo in moved) ?_albumItemIds[photo.id],
+      ]);
+    } catch (_) {
+      // Unless the grid has moved on to another album or listing since.
+      if (identical(_albumItems, shown)) {
+        _albumItems = items;
+        notifyListeners();
+      }
+      rethrow;
+    }
   }
 
   /// Reorders the sidebar's albums by [sort] and persists the choice. The
@@ -2827,10 +2935,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _albumId = id;
     _albumItems = null;
     _albumError = null;
+    final sort = _albumItemsOrder;
     final kept = id == null || !_filter.isEmpty
         ? null
-        : _albumsCache.items(id, sort: _sortField, order: _sortOrder);
-    if (kept != null) _showAlbumItems(kept, (_sortField, _sortOrder));
+        : _albumsCache.items(id, sort: sort.$1, order: sort.$2);
+    if (kept != null) _showAlbumItems(kept, sort);
     if (id != null) {
       _selectionMode = false;
       _addingToAlbum = null;
@@ -3403,7 +3512,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     // Read before the request, so an answer for a Quark, account or sort
     // left mid-request is not kept for the one that replaced it.
     final scope = _albumsCache.scope;
-    final sort = (_sortField, _sortOrder);
+    final sort = _albumItemsOrder;
     final filter = _filter;
     try {
       final items = await _listAlbumItems(
@@ -3436,6 +3545,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     (PhotoSortField, PhotoSortOrder) sort,
   ) {
     _albumItems = items.map(_Photo.fromAlbumItem).toList(growable: false);
+    _albumItemIds = {
+      for (final item in items) _Photo.fromAlbumItem(item).id: item.id,
+    };
     _albumItemsSort = sort;
     _albumError = null;
   }
@@ -3766,6 +3878,16 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       photo.thumbVersion,
     );
   }
+
+  /// Where the cover photo of the album [albumId] is served (#4194), or null
+  /// for an album with no cover or none in the tree.
+  Uri? albumCoverUrl(int albumId) => switch (albumById(albumId)?.cover) {
+    (:final deviceSerial, :final relPath) => _thumbnailUrl(
+      relPath,
+      serial: deviceSerial,
+    ),
+    null => null,
+  };
 
   /// The path and device of the Quark photo [id], or null for a device
   /// photo, for filling in a thumbnail the Quark lacks (#2381). A sample

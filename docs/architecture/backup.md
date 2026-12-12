@@ -334,7 +334,7 @@ writes `library_backup.db`: `photo_albums`, `photo_album_items`, `photo_album_ex
 #3570; format version 4), `photo_favorites`, `photo_visibility` (each account's archived and private photos, #3499;
 format version 3), `photo_tags` and `photo_tag_items` (the tags each account typed onto its photos, #3567; format
 version 5) and `user_settings`, with the auto-add rules of albums that fill themselves and the mark on what they
-added (#3568; format version 6). It carries the
+added (#3568; format version 6), and each album's cover and custom order (#4194; format version 7). It carries the
 live columns and none of the constraints, plus a `users` table holding only an id and a username. Its schema is
 `internal/db/library_backup_schema.go` and its `user_version` is `db.LibraryBackupVersion`. It is built exactly as
 `chat_backup.db` is, and asks for no password. Nothing in it is ciphertext: it names albums and the photos in

@@ -8,6 +8,7 @@
 /// See the "Widget package rules" section of `AGENTS.md` for the contract.
 library;
 
+export 'src/albums/album_cover.dart';
 export 'src/albums/album_picker_sheet.dart';
 export 'src/albums/album_sidebar.dart';
 export 'src/albums/album_tree_tile.dart';

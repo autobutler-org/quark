@@ -27,6 +27,13 @@ extension PhotoAlbumToItem on PhotoAlbum {
     isSystem: isSystemAlbum,
     isFavorites: isFavorites,
     isCollection: isCollection,
+    // Only an album the account arranges shows a cover; Favorites, the inbox
+    // and a collection keep their glyphs (#4194).
+    coverId: switch (cover) {
+      (:final deviceSerial, :final relPath) when isArrangeable =>
+        '$deviceSerial:$relPath',
+      _ => null,
+    },
     children: [
       for (final child
           in childOrder == null ? children : ([...children]..sort(childOrder)))

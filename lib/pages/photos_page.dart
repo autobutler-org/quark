@@ -1125,6 +1125,7 @@ class PhotosPageState extends State<PhotosPage>
     if (_demo || path == null) return;
     AlbumItemMenu(
       onAddToAnotherAlbum: () => _showAddToAlbumSheet(path),
+      onMakeCover: album.isArrangeable ? () => _makeCover(id) : null,
       onRemoveFromFavorites: album.isFavorites
           ? () => _toggleFavorite(id)
           : null,
@@ -1276,6 +1277,25 @@ class PhotosPageState extends State<PhotosPage>
           Errors.message(e, 'remove the photo from the album'),
         );
       }
+    }
+  }
+
+  /// Makes the photo [id] the showing album's cover (#4194).
+  Future<void> _makeCover(String id) async {
+    try {
+      await _controller.makeCover(id);
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'change the cover'));
+    }
+  }
+
+  /// Moves the photo [id] to where [targetId] is in the showing album's
+  /// custom order (#4194). A save that fails puts the photo back and says so.
+  Future<void> _movePhoto(String id, String targetId) async {
+    try {
+      await _controller.movePhoto(id, targetId);
+    } catch (e) {
+      if (mounted) showMessage(context, Errors.message(e, 'save the order'));
     }
   }
 
@@ -1680,6 +1700,8 @@ class PhotosPageState extends State<PhotosPage>
               onChanged: c.setSort,
               stacking: c.stacking,
               onStackingChanged: c.setStacking,
+              customOrder: c.customOrder,
+              onCustomOrder: c.canArrange && !_demo ? c.showCustomOrder : null,
             );
             // Years, Months and Days under a date sort (#4173): a pinch moves
             // between them, and this is the way for a keyboard. A phone has
@@ -2068,6 +2090,11 @@ class PhotosPageState extends State<PhotosPage>
                                   SubAlbumStrip(
                                     albums: c.subAlbums,
                                     onSelected: (item) => _showAlbum(item.id),
+                                    // Called only for an album with a cover.
+                                    coverBuilder: (context, album) =>
+                                        PhotoThumbnail(
+                                          url: c.albumCoverUrl(album.id),
+                                        ),
                                   ),
                                   if (level == PhotoZoomLevel.years)
                                     PhotoYearsView(
@@ -2142,11 +2169,20 @@ class PhotosPageState extends State<PhotosPage>
                                       onRangeSelect: (i) =>
                                           c.selectRangeTo(photos[i].id),
                                       onDragSelectStart: c.beginDragSelection,
-                                      onDragSelectUpdate: (indices) =>
-                                          c.updateDragSelection([
-                                            for (final i in indices)
-                                              photos[i].id,
-                                          ]),
+                                      // In its custom order an album's photos
+                                      // are dragged to move them (#4194).
+                                      onDragSelectUpdate: c.customOrder
+                                          ? null
+                                          : (indices) => c.updateDragSelection([
+                                              for (final i in indices)
+                                                photos[i].id,
+                                            ]),
+                                      onReorder: c.customOrder
+                                          ? (from, to) => _movePhoto(
+                                              photos[from].id,
+                                              photos[to].id,
+                                            )
+                                          : null,
                                       onDragSelectEnd: c.endDragSelection,
                                       longPressOpensMenu:
                                           album != null && !c.selectionMode,

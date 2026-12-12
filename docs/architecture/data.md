@@ -185,6 +185,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `064_album_auto_add`   | `auto_add`, `auto_add_paused` on `photo_albums`; `auto_added` on `photo_album_items` (#3568) |
 | `066_music_search`     | PostgreSQL only: `music_search` text search configuration (`unaccent`) and GIN `tsvector` index on `music_tracks` (#4606); nothing on SQLite |
 | `067_file_index_trgm`  | PostgreSQL only: `pg_trgm` extension and GIN trigram index on `file_index.search_name` (#4606); nothing on SQLite |
+| `070_album_cover_and_order` | `cover_item_id` on `photo_albums`, `sort_position` on `photo_album_items`: an album's cover and custom order (#4194) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose

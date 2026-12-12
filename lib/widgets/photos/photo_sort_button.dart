@@ -8,13 +8,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// rather than two separate bar widgets that overflow the actions row on a
 /// phone.
 ///
+/// Given [onCustomOrder], an album's menu starts with a "Custom" row, its
+/// own order, the one its photos were dragged into (#4194), checked while
+/// [customOrder] is: then no other row is, and picking one leaves it.
+///
 /// Given [onStackingChanged], the menu ends with a check row, "Stack bursts
 /// and RAW+JPEG", that folds them into one tile or shows every photo (#4184):
 /// how the grid shows the library, beside how it orders it.
 ///
 /// Key prefixes: `photos_sort` on the button, `photos_sort_option_<id>` on
 /// each menu row (`taken_desc`, `taken_asc`, `added_desc`, `added_asc`,
-/// `name_asc`, `name_desc`), and `photos_sort_stacks` on the stacking row.
+/// `name_asc`, `name_desc`, and `custom`), and `photos_sort_stacks` on the
+/// stacking row.
 class PhotoSortButton extends StatelessWidget {
   /// Creates the sort button showing [sortField]/[sortOrder] as the current
   /// choice, calling [onChanged] with the option the user picks.
@@ -24,6 +29,8 @@ class PhotoSortButton extends StatelessWidget {
     required this.onChanged,
     this.stacking = false,
     this.onStackingChanged,
+    this.customOrder = false,
+    this.onCustomOrder,
     super.key,
   });
 
@@ -42,6 +49,14 @@ class PhotoSortButton extends StatelessWidget {
 
   /// Called with the stacking the user switched to. Null leaves the row out.
   final ValueChanged<bool>? onStackingChanged;
+
+  /// Whether the album showing is in its custom order, which checks the
+  /// Custom row instead of [sortField] and [sortOrder].
+  final bool customOrder;
+
+  /// Called when the Custom row is picked. Null leaves the row out: only an
+  /// album the account arranges has one.
+  final VoidCallback? onCustomOrder;
 
   static const _options = [
     (
@@ -88,13 +103,28 @@ class PhotoSortButton extends StatelessWidget {
     return MenuAnchor(
       style: const MenuStyle(minimumSize: WidgetStatePropertyAll(Size(200, 0))),
       menuChildren: [
+        if (onCustomOrder case final onCustomOrder?)
+          MenuItemButton(
+            key: const ValueKey('photos_sort_option_custom'),
+            onPressed: onCustomOrder,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.custom_order),
+              trailing: customOrder
+                  ? Icon(QuarkIcons.check, color: tokens.primary)
+                  : null,
+              label: const Text('Custom'),
+            ),
+          ),
         for (final option in _options)
           MenuItemButton(
             key: ValueKey('photos_sort_option_${option.id}'),
             onPressed: () => onChanged(option.field, option.order),
             child: quarkMenuLabel(
               leading: Icon(_iconFor(option.field)),
-              trailing: option.field == sortField && option.order == sortOrder
+              trailing:
+                  !customOrder &&
+                      option.field == sortField &&
+                      option.order == sortOrder
                   ? Icon(QuarkIcons.check, color: tokens.primary)
                   : null,
               label: Text(option.label),
@@ -117,7 +147,7 @@ class PhotoSortButton extends StatelessWidget {
       ],
       builder: (context, controller, _) => QuarkBarIconButton(
         key: const ValueKey('photos_sort'),
-        icon: _iconFor(sortField),
+        icon: customOrder ? QuarkIcons.custom_order : _iconFor(sortField),
         tooltip: 'Sort',
         onPressed: () =>
             controller.isOpen ? controller.close() : controller.open(),
@@ -129,5 +159,6 @@ class PhotoSortButton extends StatelessWidget {
     PhotoSortField.taken => QuarkIcons.camera_alt_outlined,
     PhotoSortField.added => QuarkIcons.schedule_rounded,
     PhotoSortField.name => QuarkIcons.sort_by_alpha,
+    PhotoSortField.custom => QuarkIcons.custom_order,
   };
 }

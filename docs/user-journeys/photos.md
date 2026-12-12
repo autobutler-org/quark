@@ -269,8 +269,13 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
   to fill the screen, with no overshoot or bounce. Under reduced motion it is a jump.
 - Tapping a photo opens the viewer over the album's photos only.
 - Each photo has a menu button; it opens, like a long press or a right-click on the photo, at the pointer. The menu
-  offers **Add to another album**, plus **Remove from album** (with a confirmation) in a user album or **Remove from
-  favorites** in Favorites.
+  offers **Add to another album**, plus **Make cover photo** and **Remove from album** (with a confirmation) in a user
+  album or **Remove from favorites** in Favorites.
+- **Make cover photo** makes that photo the album's cover (#4194): the album's row in the sidebar and its card among
+  another album's sub-albums show it in place of the album glyph, on every device signed in to the account. Until
+  one is chosen the cover is the photo added to the album last. A cover that moves stays the cover; one that is
+  deleted or taken out of the album gives way to the photo added last again. Favorites, the inbox and collections
+  keep their glyphs and offer no cover choice.
 - An empty album says so: "Star a photo to add it here." for Favorites, and "Add photos to "<name>" from All
   photos." for a user album. An unreachable quark shows the disconnected view instead.
 - Tapping **All photos** returns the grid to the library, in the category that was showing before, at `/photos`.
@@ -384,7 +389,7 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 
 1. Tap the sort button in the app bar.
 2. Choose **Taken, newest first**, **Taken, oldest first**, **Added, newest first**, **Added, oldest first**,
-   **Name (A-Z)**, or **Name (Z-A)**.
+   **Name (A-Z)**, or **Name (Z-A)**. In a user album, **Custom** leads the list.
 
 **Expected result:**
 
@@ -398,6 +403,13 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 - **Added** goes by when the file arrived on the Quark, or, in an album, when the photo joined the album.
 - A device photo has no filename to sort by, so a Mobile-tab name sort leaves those photos in the device's own
   order. Both date sorts order device photos by when the device took or saved them.
+- **Custom** (#4194) shows the album in its own order and lets you rearrange it: drag a photo onto another with the
+  mouse, or on a phone hold a photo a moment and drag it. The photo takes the other's place, and the order is kept on
+  the Quark, so it holds after a reload and on another device. Until you move one, Custom lists the photos in the
+  order they were added, oldest first; a photo added later goes at the end. There are no month headers or timeline
+  in Custom, as under a name sort. Custom is that album's alone: the library and other albums keep the sort above,
+  picking another sort in the album leaves Custom, and picking Custom again brings the order back. Favorites, the
+  inbox and collections have no Custom order.
 
 ---
 

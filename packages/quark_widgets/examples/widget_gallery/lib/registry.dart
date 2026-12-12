@@ -3136,6 +3136,35 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoGrid (custom order)',
+    group: 'Photos',
+    // An album in its own order (#4194): drag a photo onto another, or hold
+    // and drag on a phone. The grid only reports the move.
+    build: (context, log) => SizedBox(
+      height: 420,
+      child: CustomScrollView(
+        slivers: [
+          PhotoGrid(
+            photos: [
+              for (var i = 0; i < 8; i++)
+                PhotoItem(id: 'p$i', name: 'photo_$i.jpg'),
+            ],
+            crossAxisCount: 4,
+            emptyState: const Center(child: Text('No photos yet')),
+            thumbnailBuilder: (context, photo) => ColoredBox(
+              color: Colors.primaries[photo.id.hashCode % 18].shade300,
+              child: Center(child: Text(photo.name)),
+            ),
+            onTap: (i) => log('PhotoGrid.onTap($i)'),
+            onLongPress: (i) => log('PhotoGrid.onLongPress($i)'),
+            onMenu: (i, position) => log('PhotoGrid.onMenu($i)'),
+            onReorder: (from, to) => log('PhotoGrid.onReorder($from, $to)'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoGrid (sections)',
     group: 'Photos',
     build: (context, log) => SizedBox(
@@ -3695,7 +3724,37 @@ final List<GalleryEntry> registry = [
     build: (context, log) => SizedBox(
       width: 280,
       height: 360,
-      child: AlbumSidebarDemo(albums: _galleryAlbumList, log: log),
+      child: AlbumSidebarDemo(
+        albums: _galleryAlbumList,
+        log: log,
+        coverBuilder: _galleryAlbumCover,
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'AlbumCover',
+    group: 'Albums',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        // An album with a cover, at a sidebar row's size and a card's.
+        for (final size in [24.0, 40.0])
+          AlbumCover(
+            album: _galleryAlbumList.last,
+            size: size,
+            coverBuilder: _galleryAlbumCover,
+            fallback: const Icon(QuarkIcons.photo_album_outlined, size: 16),
+          ),
+        // No cover yet: the glyph.
+        AlbumCover(
+          album: const AlbumItem(id: 9, name: 'Empty'),
+          size: 24,
+          coverBuilder: _galleryAlbumCover,
+          fallback: const Icon(QuarkIcons.photo_album_outlined, size: 16),
+        ),
+      ],
     ),
   ),
   GalleryEntry(
@@ -3726,6 +3785,7 @@ final List<GalleryEntry> registry = [
           SubAlbumStrip(
             albums: _galleryAlbumList.last.children,
             onSelected: (a) => log('SubAlbumStrip.onSelected(${a.name})'),
+            coverBuilder: _galleryAlbumCover,
           ),
         ],
       ),
@@ -6446,12 +6506,25 @@ const List<AlbumItem> _galleryAlbumList = [
     id: 3,
     name: 'Trips',
     itemCount: 128,
+    coverId: 'trips.jpg',
     children: [
-      AlbumItem(id: 4, name: 'Iceland', parentId: 3, itemCount: 40),
+      AlbumItem(
+        id: 4,
+        name: 'Iceland',
+        parentId: 3,
+        itemCount: 40,
+        coverId: 'iceland.jpg',
+      ),
       AlbumItem(id: 5, name: 'Japan', parentId: 3, itemCount: 88),
     ],
   ),
 ];
+
+/// A fake album cover (#4194): a color picked by the album, standing in for
+/// the photo the app draws.
+Widget _galleryAlbumCover(BuildContext context, AlbumItem album) => ColoredBox(
+  color: Colors.primaries[album.id % Colors.primaries.length].shade300,
+);
 
 /// The fake upload targets: the built-in disk, a plugged-in drive that is the
 /// default storage device, and one that is plugged in but cannot be chosen.

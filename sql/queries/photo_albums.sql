@@ -375,3 +375,63 @@ WHERE
             AND e.rel_path = sqlc.arg(rel_path)
     ) = 0
 ON CONFLICT (album_id, device_serial, rel_path) DO NOTHING;
+
+-- GetAlbumItem finds one photo's row in an album, for a cover to point at.
+-- name: GetAlbumItem :one
+SELECT
+    *
+FROM
+    photo_album_items
+WHERE
+    album_id = sqlc.arg(album_id)
+    AND device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path)
+LIMIT
+    1;
+
+-- SetAlbumCover points an album's cover at one of its items (#4194).
+-- name: SetAlbumCover :one
+UPDATE photo_albums
+SET
+    cover_item_id = sqlc.arg(cover_item_id),
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+WHERE
+    id = sqlc.arg(id)
+    AND user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+RETURNING *;
+
+-- GetAlbumCoverItem is the item an album shows as its cover: the one
+-- cover_item_id names while the album still holds it, else the photo added
+-- last (#4194).
+-- name: GetAlbumCoverItem :one
+SELECT
+    *
+FROM
+    photo_album_items
+WHERE
+    album_id = sqlc.arg(album_id)
+ORDER BY
+    CASE
+        WHEN id = (
+            SELECT
+                pa.cover_item_id
+            FROM
+                photo_albums pa
+            WHERE
+                pa.id = photo_album_items.album_id
+        ) THEN 0
+        ELSE 1
+    END,
+    added_at DESC,
+    id DESC
+LIMIT
+    1;
+
+-- SetAlbumItemPosition places one item in its album's custom order (#4194).
+-- name: SetAlbumItemPosition :exec
+UPDATE photo_album_items
+SET
+    sort_position = sqlc.arg(sort_position)
+WHERE
+    id = sqlc.arg(id)
+    AND album_id = sqlc.arg(album_id);

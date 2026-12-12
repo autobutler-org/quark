@@ -262,6 +262,12 @@ class AppSettings {
     PhotoSortOrder.desc,
   );
 
+  /// The albums shown in their custom order (#4194), each as its Quark, its
+  /// account and its id joined by tabs, since album ids are only unique on
+  /// one Quark. The order itself is on the Quark; the choice to show it is
+  /// this device's, like the sort.
+  final ValueNotifier<Set<String>> customOrderAlbums = ValueNotifier(const {});
+
   /// Whether the photo grid folds a burst or a RAW+JPEG pair into one tile
   /// (#4184). On until the user turns it off from the sort menu.
   final ValueNotifier<bool> stackPhotos = ValueNotifier(true);
@@ -442,6 +448,7 @@ class AppSettings {
   static const _photoSortOrderKey = 'photoSortOrder';
   static const _stackPhotosKey = 'stackPhotos';
   static const _unstackedPhotoStacksKey = 'unstackedPhotoStacks';
+  static const _customOrderAlbumsKey = 'customOrderAlbums';
 
   /// Holds each pick as the stack id and the photo id joined by a tab.
   static const _photoStackPicksKey = 'photoStackPicks';
@@ -543,6 +550,9 @@ class AppSettings {
     stackPhotos.value = _prefs!.getBool(_stackPhotosKey) ?? true;
     unstackedPhotoStacks.value = {
       ...?_prefs!.getStringList(_unstackedPhotoStacksKey),
+    };
+    customOrderAlbums.value = {
+      ...?_prefs!.getStringList(_customOrderAlbumsKey),
     };
     photoStackPicks.value = {
       for (final entry in _prefs!.getStringList(_photoStackPicksKey) ?? [])
@@ -1517,6 +1527,28 @@ class AppSettings {
   Future<void> setStackPhotos(bool enabled) async {
     stackPhotos.value = enabled;
     await _prefs?.setBool(_stackPhotosKey, enabled);
+  }
+
+  /// The [customOrderAlbums] entry for [albumId] on the active Quark and
+  /// account.
+  String _customOrderKey(int albumId) => '$activeHost\t$username\t$albumId';
+
+  /// Whether the album [albumId] on the active Quark shows in its custom
+  /// order (#4194).
+  bool albumInCustomOrder(int albumId) =>
+      customOrderAlbums.value.contains(_customOrderKey(albumId));
+
+  /// Shows the album [albumId] on the active Quark in its custom order, or
+  /// in the grid's sort again, and persists the choice (#4194).
+  Future<void> setAlbumCustomOrder(int albumId, bool custom) async {
+    final key = _customOrderKey(albumId);
+    customOrderAlbums.value = custom
+        ? {...customOrderAlbums.value, key}
+        : customOrderAlbums.value.difference({key});
+    await _prefs?.setStringList(
+      _customOrderAlbumsKey,
+      customOrderAlbums.value.toList(),
+    );
   }
 
   /// Shows the stack [stackId] as separate photos from now on (#4184).

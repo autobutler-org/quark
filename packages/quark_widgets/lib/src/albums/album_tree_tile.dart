@@ -4,6 +4,7 @@ import 'package:quark_icons/quark_icons.dart';
 import '../core/show_quark_menu.dart';
 import '../models/album_item.dart';
 import '../theme/quark_tokens.dart';
+import 'album_cover.dart';
 
 /// One album row, indented by depth, with its expanded sub-albums underneath.
 ///
@@ -21,10 +22,14 @@ import '../theme/quark_tokens.dart';
 /// button a screen reader announces as "Expand" or "Collapse" and the name
 /// (#2603, #2605).
 ///
+/// Give it [coverBuilder] and an album with a cover shows it in place of
+/// its glyph, at every depth (#4194). A row with a [systemIcon] keeps the
+/// icon.
+///
 /// Key prefixes: `album_tile_<id>` on the row, `album_expand_<id>` on the
 /// disclosure chevron, which is only rendered when the album has children,
-/// and `album_menu_<id>` on the menu button, which is only rendered with
-/// [onMenu].
+/// `album_menu_<id>` on the menu button, which is only rendered with
+/// [onMenu], and `album_cover_<id>` on a cover from [AlbumCover].
 ///
 /// ```dart
 /// AlbumTreeTile(
@@ -47,6 +52,7 @@ class AlbumTreeTile extends StatelessWidget {
     this.onMenu,
     this.depth = 0,
     this.systemIcon,
+    this.coverBuilder,
     super.key,
   });
 
@@ -83,6 +89,10 @@ class AlbumTreeTile extends StatelessWidget {
   /// Replaces the album glyph, for a system album with its own icon.
   /// Descendants are not given it.
   final IconData? systemIcon;
+
+  /// Builds the cover photo of an album with an [AlbumItem.coverId]. Null
+  /// shows the glyph on every row. Passed down to the children.
+  final Widget Function(BuildContext context, AlbumItem album)? coverBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -146,12 +156,17 @@ class AlbumTreeTile extends StatelessWidget {
                     )
                   else
                     const SizedBox(width: kMinInteractiveDimension),
-                  Icon(
-                    systemIcon ?? QuarkIcons.photo_album_outlined,
-                    size: 16,
-                    color: isSelected
-                        ? colorScheme.primary
-                        : colorScheme.onSurfaceVariant,
+                  AlbumCover(
+                    album: album,
+                    size: 24,
+                    coverBuilder: systemIcon == null ? coverBuilder : null,
+                    fallback: Icon(
+                      systemIcon ?? QuarkIcons.photo_album_outlined,
+                      size: 16,
+                      color: isSelected
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   SizedBox(width: tokens.spacingSm),
                   Expanded(
@@ -212,6 +227,7 @@ class AlbumTreeTile extends StatelessWidget {
               onToggleExpanded: onToggleExpanded,
               onMenu: onMenu,
               depth: depth + 1,
+              coverBuilder: coverBuilder,
             ),
       ],
     );

@@ -57,6 +57,35 @@ void main() {
     },
   );
 
+  test('an ordinary album carries its cover; others keep their glyph '
+      '(#4194)', () {
+    PhotoAlbum withCover(int id, {String? smartType, CollectionRules? rules}) =>
+        PhotoAlbum.fromJson({
+          'id': id,
+          'name': 'Album $id',
+          'parentId': null,
+          'smartType': ?smartType,
+          if (rules != null) 'rules': rules.toJson(),
+          'createdAt': '2025-01-01T00:00:00Z',
+          'updatedAt': '2025-01-01T00:00:00Z',
+          'itemCount': 2,
+          'cover': {'deviceSerial': 'sd1', 'relPath': 'trips/a.jpg'},
+        });
+
+    final trips = withCover(1);
+    expect(trips.cover, (deviceSerial: 'sd1', relPath: 'trips/a.jpg'));
+    expect(trips.toAlbumItem().coverId, 'sd1:trips/a.jpg');
+    expect(withCover(2, smartType: 'favorites').toAlbumItem().coverId, isNull);
+    expect(
+      withCover(
+        3,
+        rules: const CollectionRules(favorites: true),
+      ).toAlbumItem().coverId,
+      isNull,
+    );
+    expect(_album(4, 'Empty').cover, isNull);
+  });
+
   test('a photo filter becomes the filter bar\'s chips (#3567)', () {
     const filter = PhotoFilter(favorites: true, tagIds: [2, 9, 1], q: 'x');
     const tags = [

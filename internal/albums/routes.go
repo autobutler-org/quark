@@ -188,8 +188,8 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Tags:        []string{"albums"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
-			{Name: "sort", In: "query", Description: "Sort field: added (date added), taken (date taken) or name (default added)"},
-			{Name: "order", In: "query", Description: "Sort order: asc or desc (default desc)"},
+			{Name: "sort", In: "query", Description: "Sort field: added (date added), taken (date taken), name, or custom, the order the account dragged an ordinary album's photos into, with photos added since at the end (default added)"},
+			{Name: "order", In: "query", Description: "Sort order: asc or desc (default desc). custom ignores it"},
 			{Name: "stacks", In: "query", Type: "boolean", Description: "Mark the RAW+JPEG pairs and bursts among the album's items and list each one's members together (default false)"},
 			{Name: "q", In: "query", Description: "File name substring to keep, ignoring case. Blank lists every item"},
 			{Name: "tag", In: "query", Type: "array", ItemsType: "integer", Description: "Keep the items carrying every one of these tags of the caller's; repeat it for more than one"},
@@ -254,6 +254,33 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        AlbumJSON{},
 		Errors:          []int{400, 404, 500},
 	},
+	"PUT /albums/{id}/cover": {
+		Summary:     "Choose an album's cover photo",
+		Description: "Makes one of the album's photos its cover (#4194), which the album shows everywhere in place of the photo added last. The cover follows the photo when it moves; when it is deleted or taken out of the album, the photo added last is the cover again. Favorites, the inbox and collections have no cover choice.",
+		Tags:        []string{"albums"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
+		},
+		Request:         addPhotoRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The photo to make the cover",
+		Response:        AlbumJSON{},
+		Errors:          []int{400, 403, 404, 500},
+	},
+	"PUT /albums/{id}/order": {
+		Summary:     "Put an album's photos in a custom order",
+		Description: "Saves the order the account dragged the album's photos into (#4194), which GET /albums/{id}/items answers under sort=custom. The items named take the order given, in the places they held between them; an item left out, or one the caller cannot see, keeps its place. A photo added later goes at the end. Favorites, the inbox and collections have no custom order.",
+		Tags:        []string{"albums"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
+		},
+		Request:         reorderAlbumRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Album item ids in the order wanted",
+		ResponseStatus:  204,
+		ResponseDesc:    "Saved",
+		Errors:          []int{400, 403, 404, 500},
+	},
 }
 
 // AlbumJSON is the JSON representation of a photo album.
@@ -269,12 +296,37 @@ type AlbumJSON struct {
 	// AutoAdd is an ordinary album's auto-add rule (#3568), absent when it
 	// has none. AutoAddPaused is true while the rule is kept but adds
 	// nothing.
-	AutoAdd       *Rule       `json:"autoAdd,omitempty"`
-	AutoAddPaused bool        `json:"autoAddPaused,omitempty"`
-	CreatedAt     string      `json:"createdAt"`
-	UpdatedAt     string      `json:"updatedAt"`
-	ItemCount     int64       `json:"itemCount"`
-	Children      []AlbumJSON `json:"children,omitempty"`
+	AutoAdd       *Rule  `json:"autoAdd,omitempty"`
+	AutoAddPaused bool   `json:"autoAddPaused,omitempty"`
+	CreatedAt     string `json:"createdAt"`
+	UpdatedAt     string `json:"updatedAt"`
+	ItemCount     int64  `json:"itemCount"`
+	// Cover is the photo the album shows as its cover (#4194): the one the
+	// account chose while the album holds it, else the photo added last.
+	// Absent for an album with no photo the caller can read, and for a
+	// collection.
+	Cover    *AlbumCoverJSON `json:"cover,omitempty"`
+	Children []AlbumJSON     `json:"children,omitempty"`
+}
+
+// AlbumCoverJSON names an album's cover photo, which a client draws through
+// the photo thumbnail endpoint.
+type AlbumCoverJSON struct {
+	DeviceSerial string `json:"deviceSerial"`
+	RelPath      string `json:"relPath"`
+}
+
+// albumSummary is what countItems works out about an album for its JSON.
+type albumSummary struct {
+	count int64
+	cover *AlbumCoverJSON
+}
+
+// reorderAlbumRequest is an album's photos in the custom order wanted.
+type reorderAlbumRequest struct {
+	// ItemIDs are album item ids, each once, in the order wanted. Usually
+	// every item the album shows; one left out keeps its place.
+	ItemIDs []int64 `json:"itemIds" binding:"required"`
 }
 
 // AlbumItemJSON is the JSON representation of a photo inside an album.
@@ -325,6 +377,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/albums/:id/convert", r.convertAlbum),
 		serverutil.ApiRoute("PUT", "/albums/:id/auto-add", r.setAlbumAutoAdd),
 		serverutil.ApiRoute("DELETE", "/albums/:id/auto-add", r.removeAlbumAutoAdd),
+		serverutil.ApiRoute("PUT", "/albums/:id/cover", r.setAlbumCover),
+		serverutil.ApiRoute("PUT", "/albums/:id/order", r.reorderAlbum),
 	}, routeOps)
 }
 
@@ -406,10 +460,10 @@ func albumWriteError(err error) *serverutil.Response {
 	return serverutil.ErrorResponse(err)
 }
 
-// toAlbumJSON converts an album row plus its item count for a response. A
-// collection whose stored rules cannot be read still says it is one, with no
+// toAlbumJSON converts an album row plus its item count and cover for a
+// response. A collection whose stored rules cannot be read still says it is one, with no
 // rules, so the app never offers to put photos in it by hand.
-func toAlbumJSON(album db.PhotoAlbum, itemCount int64) AlbumJSON {
+func toAlbumJSON(album db.PhotoAlbum, summary albumSummary) AlbumJSON {
 	var parentID *int64
 	if album.ParentID.Valid {
 		parentID = &album.ParentID.Int64
@@ -434,28 +488,44 @@ func toAlbumJSON(album db.PhotoAlbum, itemCount int64) AlbumJSON {
 		Rules:         rules,
 		CreatedAt:     sqlutil.FormatTime(album.CreatedAt),
 		UpdatedAt:     sqlutil.FormatTime(album.UpdatedAt),
-		ItemCount:     itemCount,
+		ItemCount:     summary.count,
+		Cover:         summary.cover,
 	}
 }
 
 // countItems counts the album's items the caller can read and has not put
 // in their private collection (#1904, #3499), or a collection's photos
-// (#3570). A failed count reads as zero, as the unfiltered count always has.
-func (r *router) countItems(c *gin.Context, access accessutil.Access, view visibilityutil.View, album db.PhotoAlbum) int64 {
+// (#3570), and finds an ordinary album's cover among them (#4194). A failed
+// count reads as zero with no cover, as the unfiltered count always has.
+func (r *router) countItems(c *gin.Context, access accessutil.Access, view visibilityutil.View, album db.PhotoAlbum) albumSummary {
 	if album.Rules.Valid {
 		listed, err := List(r.collectionListParams(c, access, view, album))
 		if err != nil {
 			_ = c.Error(err)
 		}
-		return int64(listed.Total)
+		return albumSummary{count: int64(listed.Total)}
 	}
-	counted, _ := CountItems(c.Request.Context(), CountItemsParams{
-		Queries:    r.deps.Database.Queries,
-		Access:     access,
-		AlbumID:    album.ID,
-		Visibility: view,
+	count, cover, _ := CountItems(c.Request.Context(), CountItemsParams{
+		Queries:     r.deps.Database.Queries,
+		Access:      access,
+		AlbumID:     album.ID,
+		CoverItemID: album.CoverItemID,
+		Visibility:  view,
 	})
-	return counted
+	summary := albumSummary{count: count}
+	if cover != nil {
+		summary.cover = &AlbumCoverJSON{DeviceSerial: cover.DeviceSerial, RelPath: cover.RelPath}
+	}
+	return summary
+}
+
+// parseItemSort reads an album item listing's sort parameter: an album's own
+// custom order (#4194), or one the library also sorts by.
+func parseItemSort(raw string) string {
+	if raw == SortCustom {
+		return raw
+	}
+	return photos.ParseSort(raw)
 }
 
 // collectionListParams lists a collection for the caller, sorted and paged

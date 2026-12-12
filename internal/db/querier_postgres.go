@@ -560,6 +560,16 @@ func (a *postgresQueries) GetAlbumBySmartType(ctx context.Context, arg GetAlbumB
 	return PhotoAlbum(row), err
 }
 
+func (a *postgresQueries) GetAlbumCoverItem(ctx context.Context, albumID int64) (PhotoAlbumItem, error) {
+	row, err := a.q.GetAlbumCoverItem(ctx, albumID)
+	return PhotoAlbumItem(row), err
+}
+
+func (a *postgresQueries) GetAlbumItem(ctx context.Context, arg GetAlbumItemParams) (PhotoAlbumItem, error) {
+	row, err := a.q.GetAlbumItem(ctx, pgdb.GetAlbumItemParams(arg))
+	return PhotoAlbumItem(row), err
+}
+
 func (a *postgresQueries) GetAllDeviceNames(ctx context.Context) ([]GetAllDeviceNamesRow, error) {
 	rows, err := a.q.GetAllDeviceNames(ctx)
 	if err != nil || rows == nil {
@@ -1913,6 +1923,15 @@ func (a *postgresQueries) RotateInstallID(ctx context.Context, installID string)
 func (a *postgresQueries) SetAlbumAutoAdd(ctx context.Context, arg SetAlbumAutoAddParams) (PhotoAlbum, error) {
 	row, err := a.q.SetAlbumAutoAdd(ctx, pgdb.SetAlbumAutoAddParams(arg))
 	return PhotoAlbum(row), err
+}
+
+func (a *postgresQueries) SetAlbumCover(ctx context.Context, arg SetAlbumCoverParams) (PhotoAlbum, error) {
+	row, err := a.q.SetAlbumCover(ctx, pgdb.SetAlbumCoverParams(arg))
+	return PhotoAlbum(row), err
+}
+
+func (a *postgresQueries) SetAlbumItemPosition(ctx context.Context, arg SetAlbumItemPositionParams) error {
+	return a.q.SetAlbumItemPosition(ctx, pgdb.SetAlbumItemPositionParams(arg))
 }
 
 func (a *postgresQueries) SetAlbumRules(ctx context.Context, arg SetAlbumRulesParams) (PhotoAlbum, error) {

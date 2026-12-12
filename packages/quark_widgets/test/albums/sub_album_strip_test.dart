@@ -23,6 +23,7 @@ void main() {
     required Size size,
     List<AlbumItem> albums = _albums,
     List<String>? events,
+    bool withCovers = false,
   }) => pumpAt(
     tester,
     CustomScrollView(
@@ -30,6 +31,12 @@ void main() {
         SubAlbumStrip(
           albums: albums,
           onSelected: (a) => events?.add('open:${a.id}'),
+          coverBuilder: withCovers
+              ? (context, album) => ColoredBox(
+                  key: ValueKey('picture_${album.id}'),
+                  color: Colors.teal,
+                )
+              : null,
         ),
         const SliverToBoxAdapter(child: Text('grid')),
       ],
@@ -67,5 +74,30 @@ void main() {
     expect(find.byKey(const ValueKey('sub_album_strip')), findsNothing);
     expect(find.text('Albums'), findsNothing);
     expect(tester.getTopLeft(find.text('grid')).dy, 0);
+  });
+
+  testBothViewports('shows a sub-album cover on its card (#4194)', (
+    tester,
+    size,
+  ) async {
+    await pumpStrip(
+      tester,
+      size: size,
+      withCovers: true,
+      albums: const [
+        AlbumItem(id: 2, name: 'Reunion', parentId: 1, coverId: 'dev:a.jpg'),
+        AlbumItem(id: 3, name: 'Empty', parentId: 1),
+      ],
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('sub_album_2')),
+        matching: find.byKey(const ValueKey('picture_2')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('album_cover_3')), findsNothing);
   });
 }

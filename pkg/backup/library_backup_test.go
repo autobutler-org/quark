@@ -89,6 +89,14 @@ func seedLibrary(t *testing.T, d *sql.DB) {
 		  AND album_id = (SELECT a.id FROM photo_albums AS a JOIN users AS u ON u.id = a.user_id WHERE a.name = 'Trips' AND u.username = 'alice')`)
 	item("Japan", "alice", "", "photos/kyoto.jpg")
 	item("Japan", "alice", "USB-OLD", "camera/fuji.jpg")
+	// Japan's cover and custom order (#4194).
+	japan := `(SELECT id FROM photo_albums WHERE name = 'Japan')`
+	chatExec(t, d, `
+		UPDATE photo_albums SET cover_item_id = (
+		    SELECT id FROM photo_album_items WHERE rel_path = 'photos/kyoto.jpg' AND album_id = `+japan+`)
+		WHERE name = 'Japan'`)
+	chatExec(t, d, `UPDATE photo_album_items SET sort_position = 0 WHERE rel_path = 'camera/fuji.jpg' AND album_id = `+japan)
+	chatExec(t, d, `UPDATE photo_album_items SET sort_position = 1 WHERE rel_path = 'photos/kyoto.jpg' AND album_id = `+japan)
 	favorite("alice", "", "photos/kyoto.jpg")
 	favorite("alice", "USB-OLD", "camera/fuji.jpg")
 	mark("alice", "", "photos/receipt.jpg", "archived")
@@ -150,11 +158,13 @@ func dumpLibrary(t *testing.T, d *sql.DB) map[string][]string {
 	t.Helper()
 	return map[string][]string{
 		"photo_albums": queryRows(t, d, `
-			SELECT u.username, a.name, p.name, a.smart_type, a.rules, a.auto_add, a.auto_add_paused, a.created_at
+			SELECT u.username, a.name, p.name, a.smart_type, a.rules, a.auto_add, a.auto_add_paused, a.created_at,
+			    c.rel_path
 			FROM photo_albums AS a JOIN users AS u ON u.id = a.user_id
-			LEFT JOIN photo_albums AS p ON p.id = a.parent_id ORDER BY 1, 2`),
+			LEFT JOIN photo_albums AS p ON p.id = a.parent_id
+			LEFT JOIN photo_album_items AS c ON c.id = a.cover_item_id ORDER BY 1, 2`),
 		"photo_album_items": queryRows(t, d, `
-			SELECT u.username, a.name, i.device_serial, i.rel_path, i.added_at, i.auto_added
+			SELECT u.username, a.name, i.device_serial, i.rel_path, i.added_at, i.auto_added, i.sort_position
 			FROM photo_album_items AS i JOIN photo_albums AS a ON a.id = i.album_id
 			JOIN users AS u ON u.id = a.user_id ORDER BY 1, 2, 3, 4`),
 		"photo_album_exclusions": queryRows(t, d, `
