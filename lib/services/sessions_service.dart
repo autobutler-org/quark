@@ -51,6 +51,27 @@ class SessionsService with AuthenticatedService {
     _check(response, 'revoke the other sessions');
   }
 
+  /// Signs in the screen showing [code], such as a photo frame, with a
+  /// view-only sign-in of this account (#3435). The screen collects it
+  /// within a few seconds, and it is listed beside this account's other
+  /// sessions.
+  ///
+  /// A code the Quark no longer holds, because it ran out or was already
+  /// used, throws [MessageException] with [Errors.displayCodeExpired].
+  ///
+  /// api: POST /api/v0/auth/display-sign-in/approve
+  static Future<void> approveDisplaySignIn(String code) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.resolve('/api/v0/auth/display-sign-in/approve'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'code': code}),
+    );
+    if (response.statusCode == 404) {
+      throw const MessageException(Errors.displayCodeExpired);
+    }
+    _check(response, 'approve the screen');
+  }
+
   static void _check(http.Response response, String context) =>
       throwUnlessOk(response, context, serverText: false);
 }
