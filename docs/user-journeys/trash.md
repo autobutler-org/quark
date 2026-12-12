@@ -12,17 +12,19 @@ on an hourly sweep.
 
 **Steps:**
 
-1. Open the drawer.
-2. Tap **Trash**.
+1. On Files, tap the **Trash** shortcut beside **My files** and **Groups**.
 
 **Expected result:**
 
-- The app navigates to `/trash`, and **Trash** is marked in the drawer.
+- The app navigates to `/trash`.
 - The deleted file is listed in the same list layout as Files, newest deletion first.
 - Each row shows the folder it was deleted from ("From /Documents") and how many days are left before it is
   deleted for good ("12 days left").
 
-**Notes:** An empty trash shows "Trash is empty" and how long deleted files are kept.
+**Notes:**
+
+- An empty trash shows "Trash is empty" and how long deleted files are kept.
+- Photos leads there too: **Trash** on its library bar, or under **Tools** on a phone. The drawer has no Trash row.
 
 ---
 
