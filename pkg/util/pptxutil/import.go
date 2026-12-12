@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/autobutler-org/quark/pkg/util/officezip"
@@ -140,19 +139,14 @@ func readPptx(a *officezip.Package, params ImportPptxParams) (ImportPptxResult, 
 		return im.result, err
 	}
 	im.defaultText = pres.DefaultTextStyle
-	if len(pres.EmbeddedFonts) > 0 {
-		var typefaces []string
-		for _, f := range pres.EmbeddedFonts {
-			if f.Typeface != "" && !slices.Contains(typefaces, f.Typeface) {
-				typefaces = append(typefaces, f.Typeface)
-			}
-		}
-		im.result.Warnings = append(im.result.Warnings, ImportWarning{Message: embeddedFontsWarning(typefaces)})
-	}
 	size := im.setSize(int64(pres.SlideSize.CX), int64(pres.SlideSize.CY))
+	fonts, err := im.readFonts(pres.EmbeddedFonts, presRels)
+	if err != nil {
+		return im.result, err
+	}
 
 	out := &qslideWriter{w: params.Out}
-	if err := out.header(im.title(), size); err != nil {
+	if err := out.header(im.title(), size, fonts); err != nil {
 		return im.result, err
 	}
 	if len(pres.SlideIDs) > MaxSlides {
@@ -211,19 +205,6 @@ func shadowsApproximatedWarning(shapes int) string {
 		return "The shadow on 1 shape may look slightly different."
 	}
 	return fmt.Sprintf("Shadows on %d shapes may look slightly different.", shapes)
-}
-
-// embeddedFontsWarning says the fonts a package embeds were not used,
-// naming their typefaces when it can.
-func embeddedFontsWarning(typefaces []string) string {
-	names := ""
-	switch n := len(typefaces); {
-	case n == 1:
-		names = " (" + typefaces[0] + ")"
-	case n > 1:
-		names = " (" + strings.Join(typefaces[:n-1], ", ") + " and " + typefaces[n-1] + ")"
-	}
-	return "Embedded fonts" + names + " were not carried over, so text may look different."
 }
 
 // isFileFault reports whether err is the package's fault rather than the

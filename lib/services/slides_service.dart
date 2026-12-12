@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/file_node.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/deck_font_registry.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
@@ -133,14 +134,24 @@ class SlidesService {
   /// a new presentation named after it, the way an empty `.qsheet` opens as
   /// one blank sheet. A presentation saved without a theme opens in
   /// [SlideThemes.light], the colors it is drawn and exported in anyway, and
-  /// keeps it from its next save (#2867). A file that is not a presentation
-  /// throws a [QslideFormatException].
-  static Future<Presentation> load(String path, {String? serial}) async {
+  /// keeps it from its next save (#2867). The fonts the deck carries are
+  /// registered with [fonts] before it returns, so its text first draws in
+  /// them (#3657). A file that is not a presentation throws a
+  /// [QslideFormatException].
+  static Future<Presentation> load(
+    String path, {
+    String? serial,
+    DeckFontRegistry? fonts,
+  }) async {
     final bytes = await FilesService.downloadFileBytes(path, serial: serial);
     if (bytes == null || bytes.isEmpty) {
       return newPresentation(fileNameWithoutExtension(path, extension));
     }
     final deck = QslideCodec.decode(utf8.decode(bytes));
+    await (fonts ?? DeckFontRegistry.instance).register(
+      deck.fonts,
+      serial: serial,
+    );
     return deck.theme == null ? deck.copyWith(theme: SlideThemes.light) : deck;
   }
 

@@ -50,6 +50,9 @@ abstract final class QslideCodec {
   /// added the `shadow` a shape or picture casts (`ElementShadow`): a
   /// reader that kept it as an unknown field would draw the element without
   /// it, so it asks to be updated instead.
+  /// The deck's `fonts` (`DeckFont`) are additive at version 6: a reader
+  /// that keeps them as an unknown field draws the text in fallback fonts,
+  /// which is what it drew before they were carried.
   static const schemaVersion = 6;
 
   /// The file extension, including the dot.

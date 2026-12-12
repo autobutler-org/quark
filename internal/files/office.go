@@ -511,12 +511,12 @@ type ImportPptxResult struct {
 	// Path is where the presentation landed, files-relative. A name already
 	// taken is kept, and the import lands beside it as Talk_(1).qslide.
 	Path string
-	// MediaDir is the folder its pictures were stored in, "" when it has
-	// none.
+	// MediaDir is the folder its pictures and fonts were stored in, "" when
+	// it has none.
 	MediaDir string
 	// MediaDirCreated is true when the import created MediaDir.
 	MediaDirCreated bool
-	// Media lists the pictures stored, files-relative.
+	// Media lists the pictures and fonts stored, files-relative.
 	Media []string
 	// Slides and Pictures are what the presentation came to.
 	Slides   int
@@ -526,9 +526,10 @@ type ImportPptxResult struct {
 }
 
 // ImportPptxToQslide reads the PowerPoint file at params.FilePath and writes
-// it as a .qslide in params.RootDir, named after it (#1171). Its pictures are
-// copied into a <name>_media folder beside the presentation, which names them
-// by those paths. The .pptx itself is left untouched.
+// it as a .qslide in params.RootDir, named after it (#1171). Its pictures, and
+// the embedded fonts whose licenses allow it (#3657), are copied into a
+// <name>_media folder beside the presentation, which names them by those
+// paths. The .pptx itself is left untouched.
 //
 // Nothing is written over: the presentation and each picture land under a
 // free numbered name when theirs is taken, as an upload that keeps both does.
@@ -594,7 +595,10 @@ func ImportPptxToQslide(params ImportPptxParams) (ImportPptxResult, error) {
 			Size:       size,
 			Out:        pw,
 			StoreMedia: storeMedia,
-			Title:      stem,
+			// Fonts land beside the pictures, so the folder that already
+			// belongs to the presentation carries them.
+			StoreFont: storeMedia,
+			Title:     stem,
 		})
 		// Closing with the error is what stops the destination from storing a
 		// truncated presentation as if it were whole.
