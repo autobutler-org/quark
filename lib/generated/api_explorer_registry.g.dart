@@ -4918,6 +4918,32 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['ChatMessagesService.fetchReplies'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/chat/presence',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'List the online accounts the caller shares a chat with',
+    description: 'Returns the ids of the accounts online now that share at least one channel or direct message with the caller, both holding read_messages there, for the first paint and to catch up after a reconnect: the socket has no replay. An account is online while it has a live /api/v0/events socket, and for a grace period of about 30 seconds after its last one closes. An anonymous channel shares nobody, and an admin who reads none of an account\'s channels does not see it. chat_presence_changed with {userId, online} reaches the same accounts when someone comes or goes. Nothing about presence is stored or logged.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_PresenceResult.json"],"format":"uri","readOnly":true,"type":"string"},"userIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"required":["userIds"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ChatChannelsService.listPresence'],
+  ),
+  ApiEndpoint(
     method: 'DELETE',
     path: '/api/v0/chat/reactions/{id}',
     inSwagger: true,
@@ -5023,7 +5049,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['events'],
     summary: 'Stream real-time file/device events',
-    description: 'Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A connection closes once its account is turned off, deleted, promoted or demoted.',
+    description: 'Upgrades the connection to WebSocket and pushes JSON events for file system mutations (upload, delete, move, new_folder). Each connection hears only events about paths its user can read; admins hear every event. A live connection makes its account online in chat (GET /chat/presence). A connection closes once its account is turned off, deleted, promoted or demoted.',
     responses: [
       ApiResponse(
         status: '101',

@@ -4186,6 +4186,7 @@ final List<GalleryEntry> registry = [
                 isPrivate: true,
                 isDirect: true,
                 unreadCount: 2,
+                isOnline: true,
               ),
               ChatChannelItem(
                 id: 'dm-trip',
@@ -4639,6 +4640,23 @@ final List<GalleryEntry> registry = [
         text: 'Dinner at 7, traffic permitting',
         onCancel: () => log('QuarkComposerContextBar.onCancel'),
       ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkPresenceBadge',
+    group: 'Chat',
+    build: (context, log) => const Wrap(
+      spacing: 24,
+      children: [
+        // An online account's avatar, and a direct message's person.
+        QuarkPresenceBadge(
+          child: QuarkAvatar(id: 'ada', name: 'Ada', size: 28),
+        ),
+        QuarkPresenceBadge(
+          dotSize: 8,
+          child: Icon(QuarkIcons.person_outline, size: 18),
+        ),
+      ],
     ),
   ),
   GalleryEntry(

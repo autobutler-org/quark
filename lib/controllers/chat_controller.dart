@@ -44,6 +44,10 @@ typedef SetChatAliasFn =
       required String alias,
     });
 
+/// Lists the ids of the online accounts the signed-in account shares a
+/// channel or direct message with (#4636).
+typedef ListChatPresenceFn = Future<Set<int>> Function();
+
 /// Opens the direct message with a set of accounts.
 typedef OpenChatDirectMessageFn =
     Future<ChatChannel> Function(List<int> userIds, {int? fromChannelId});
@@ -198,6 +202,12 @@ class ChatPendingSend {
 ///   [ChatChannel.slowModeSeconds] after this device's last post there,
 ///   whichever is later. The composer counts it down instead of letting a
 ///   send fail.
+/// - Who is online (#4636) comes from [refresh], which a reconnect's
+///   `resync` runs too since the socket has no replay, and
+///   `chat_presence_changed` keeps it current in between; a
+///   `chat_channel_changed` fetches it again, since who shares a channel may
+///   have changed. It marks [memberItems] and [directMessageItems], never
+///   an anonymous channel's members, whose dot would unmask an alias.
 ///
 /// Every collaborator has a real default; tests pass fakes.
 class ChatController extends ChangeNotifier with SafeNotifier {
@@ -216,6 +226,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     RemoveChatMemberFn removeMember = ChatChannelsService.removeMember,
     SetChatMemberFn setMember = ChatChannelsService.setMember,
     SetChatAliasFn setAlias = ChatChannelsService.setAlias,
+    ListChatPresenceFn listPresence = ChatChannelsService.listPresence,
     Future<SharePrincipals> Function() loadPrincipals =
         SharingService.principals,
     Future<bool> Function(int channelId)? ensureKeys,
@@ -255,6 +266,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
        _removeMember = removeMember,
        _setMember = setMember,
        _setAlias = setAlias,
+       _listPresence = listPresence,
        _loadPrincipals = loadPrincipals,
        _ensureKeys =
            ensureKeys ?? ChatChannelKeysController.instance.ensureKeys,
@@ -324,6 +336,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   static final Map<(String, int), String> _sessionDrafts = {};
 
   final ListChatChannelsFn _listChannels;
+  final ListChatPresenceFn _listPresence;
+
+  /// The online accounts this account may see (#4636).
+  Set<int> _online = const {};
   final ListChatMembersFn _listMembers;
   final ListChatChannelsFn _listAllChannels;
   final CreateChatChannelFn _createChannel;
@@ -844,6 +860,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           isDirect: true,
           unreadCount: _unreadOf(c.id),
           mentionCount: _unreadMentions.countOf(c.id),
+          isOnline: c.members.any(
+            (m) => m.id != _currentUserId() && isOnline(m.id),
+          ),
         ),
   ];
 
@@ -870,28 +889,40 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         ChatChannelItem(id: '${c.id}', name: c.name, isPrivate: c.isPrivate),
   ];
 
+  /// Whether account [userId] is online, as far as this account may see
+  /// (#4636).
+  bool isOnline(int userId) => _online.contains(userId);
+
   /// The members for `QuarkMemberList`: accounts by their id, groups as
-  /// `group_<id>` with their accounts under them. In an anonymous channel
-  /// accounts are named by alias, with the username beside it for a viewer
-  /// who sees it.
-  List<ChatMemberItem> get memberItems => [
-    for (final m in _members)
-      ChatMemberItem(
-        id: m.userId != null ? '${m.userId}' : 'group_${m.groupId}',
-        name: m.shownName,
-        accountName: m.accountName,
-        isGroup: m.groupId != null,
-        permissions: m.permissions,
-        members: [
-          for (final u in m.users)
-            ChatMemberItem(
-              id: '${u.id}',
-              name: u.shownName,
-              accountName: u.accountName,
-            ),
-        ],
-      ),
-  ];
+  /// `group_<id>` with their accounts under them, each account marked when
+  /// it is online. In an anonymous channel accounts are named by alias, with
+  /// the username beside it for a viewer who sees it, and none is marked
+  /// online.
+  List<ChatMemberItem> get memberItems {
+    final anonymous = isSelectedAnonymous;
+    bool online(int? userId) =>
+        !anonymous && userId != null && isOnline(userId);
+    return [
+      for (final m in _members)
+        ChatMemberItem(
+          id: m.userId != null ? '${m.userId}' : 'group_${m.groupId}',
+          name: m.shownName,
+          accountName: m.accountName,
+          isGroup: m.groupId != null,
+          permissions: m.permissions,
+          isOnline: online(m.userId),
+          members: [
+            for (final u in m.users)
+              ChatMemberItem(
+                id: '${u.id}',
+                name: u.shownName,
+                accountName: u.accountName,
+                isOnline: online(u.id),
+              ),
+          ],
+        ),
+    ];
+  }
 
   /// The names an `@mention` in the open channel resolves to (#2623): every
   /// account that reads it, alone or through a group, in alphabetical order.
@@ -952,6 +983,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// Reloads the channels, the open channel's members, and anything the
   /// timeline missed.
   Future<void> refresh() async {
+    unawaited(_loadPresence());
     await _loadChannels();
     final messages = _messages;
     final branch = _branch;
@@ -1999,6 +2031,19 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     }
   }
 
+  /// Fetches who is online. A failure keeps what was known: presence is a
+  /// hint, and the next refresh or event corrects it.
+  Future<void> _loadPresence() async {
+    try {
+      final online = await _listPresence();
+      if (isDisposed) return;
+      _online = online;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('chat: presence not loaded: $e');
+    }
+  }
+
   Future<void> _loadMembers() async {
     final channel = _selected;
     if (channel == null) return;
@@ -2247,9 +2292,18 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   void _onEvent(FileEvent event) {
     final int? channelId;
     switch (event.kind) {
+      case 'chat_presence_changed':
+        if (event.data case {'userId': final num id, 'online': final bool on}) {
+          final userId = id.toInt();
+          _online = on ? {..._online, userId} : ({..._online}..remove(userId));
+          notifyListeners();
+        }
+        return;
       case 'chat_channel_changed':
         final data = event.data;
         channelId = data is Map ? (data['channelId'] as num?)?.toInt() : null;
+        // Who shares a channel with this account may have changed.
+        unawaited(_loadPresence());
       case 'account_changed':
         // A deleted account drops out of channels and members, and a changed
         // picture comes with the members' avatarUpdatedAt (#2563).

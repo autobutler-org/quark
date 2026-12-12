@@ -271,6 +271,21 @@ func (r *router) postTyping(c *gin.Context) *serverutil.Response {
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
 
+func (r *router) getPresence(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	result, err := Presence(c.Request.Context(), r.deps.Database, r.deps.Presence, principal)
+	if err != nil {
+		return chatError(err)
+	}
+	return serverutil.Ok().WithData(result)
+}
+
 func (r *router) addReaction(c *gin.Context) *serverutil.Response {
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
