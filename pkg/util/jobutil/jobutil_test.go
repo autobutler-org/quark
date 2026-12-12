@@ -366,9 +366,12 @@ func TestJobJSONMatchesTheContract(t *testing.T) {
 	if err := json.Unmarshal(encoded, &fields); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"id", "kind", "lane", "name", "params", "status", "progress", "attempts", "createdAt", "startedAt", "finishedAt", "error"}
+	want := []string{"id", "kind", "lane", "name", "params", "status", "progress", "attempts", "createdAt", "startedAt", "finishedAt", "error", "detail"}
 	if _, ok := fields["params"].(map[string]any); !ok {
 		t.Errorf("params is not a JSON object: %s", encoded)
+	}
+	if detail, ok := fields["detail"].(map[string]any); !ok || len(detail) != 0 {
+		t.Errorf("detail of a job that saved none is not {}: %s", encoded)
 	}
 	if len(fields) != len(want) {
 		t.Errorf("job JSON has %d fields, want %d: %s", len(fields), len(want), encoded)
