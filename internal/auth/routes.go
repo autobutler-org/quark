@@ -43,7 +43,7 @@ func NewRouter(deps Deps) serverutil.Router {
 	if deps.Settings == nil && deps.Database != nil {
 		deps.Settings = settingsutil.NewStore(deps.Database.Queries)
 	}
-	return &router{deps: deps}
+	return &router{deps: deps, displaySignIns: newDisplaySignIns()}
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
@@ -70,6 +70,34 @@ var routeOps = map[string]serverutil.OperationSpec{
 			FilesRetained bool `json:"filesRetained"`
 		}{},
 		Errors: []int{400, 401, 403, 409, 426, 429, 500},
+	},
+	"POST /auth/display-sign-in": {
+		Summary:        "Start signing in a screen from a phone",
+		Description:    "Called by a screen with no account on it, such as a photo frame (#3435). Returns a code, which the screen shows as a QR code of the app's /display-sign-in?displayCode=<code> page, and a pollToken, which never leaves the screen. A signed-in phone approves the code with POST /auth/display-sign-in/approve, and the screen collects its session with POST /auth/display-sign-in/claim. The code approves once and both expire after expiresIn seconds. Needs no session and shares the sign-in rate limit; 429 when too many screens are already waiting. Pending sign-ins are held in memory, so a restart forgets them.",
+		Tags:           []string{"auth"},
+		ResponseStatus: 201,
+		Response:       displaySignInStarted{},
+		Errors:         []int{429, 500},
+	},
+	"POST /auth/display-sign-in/approve": {
+		Summary:         "Approve a screen's sign-in",
+		Description:     "The signed-in caller approves the screen showing code, which then collects a view-only display session of the caller's account (#3435). A display session can list the account's albums and their items, fetch thumbnails and download photos (not other files and not the trash), and sign out; every other route answers it 403. It is an ordinary session of the account otherwise: it is listed by GET /auth/sessions and revoked like any other, and disabling the account, changing its password or deleting it ends it. A code that is unknown, expired or already approved is a 404. A display session cannot approve. Shares the sign-in rate limit. The code travels in the body so it stays out of access logs.",
+		Tags:            []string{"auth"},
+		Request:         displayApproveBody{},
+		RequestRequired: true,
+		RequestDesc:     "The code from the screen's QR code",
+		ResponseStatus:  204,
+		Errors:          []int{400, 401, 403, 404, 429},
+	},
+	"POST /auth/display-sign-in/claim": {
+		Summary:         "Collect a screen's session",
+		Description:     "Called by the screen with the pollToken from POST /auth/display-sign-in (#3435). Answers 202 with waiting=true until a phone approves the code, then 200 with the display session's token, also set as the session cookie; the sign-in is used up. A pollToken that is unknown, expired or already used is a 404, and the screen starts again. Needs no session and shares the sign-in rate limit, so a screen asks every few seconds.",
+		Tags:            []string{"auth"},
+		Request:         displayClaimBody{},
+		RequestRequired: true,
+		RequestDesc:     "The screen's poll token",
+		Response:        displayClaimResponse{},
+		Errors:          []int{400, 404, 429, 500},
 	},
 	"POST /auth/login": {
 		Summary:         "Login",
@@ -208,6 +236,9 @@ var routeOps = map[string]serverutil.OperationSpec{
 
 type router struct {
 	deps Deps
+	// displaySignIns holds the screens waiting for a phone to sign them in
+	// (#3435).
+	displaySignIns *displaySignIns
 }
 
 func (r *router) Routes() []*serverutil.Route {
@@ -217,7 +248,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/auth/setup", r.setupAuth, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("POST", "/auth/login", r.loginUser, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("GET", "/auth/salt", r.getAuthSalt, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
-		serverutil.ApiRoute("POST", "/auth/logout", r.logoutUser),
+		serverutil.ApiRoute("POST", "/auth/logout", r.logoutUser, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("POST", "/auth/recover", r.recoverAccount, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("POST", "/auth/recover/keys", r.recoverChatKeys, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("POST", "/auth/recover/vault-key", r.recoverVaultKey, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
@@ -225,6 +256,10 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/auth/password", r.changePassword, serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("POST", "/auth/request-account", r.requestAccount, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("DELETE", "/auth/account", r.deleteAccount),
+		// Signing in a screen from a phone (#3435)
+		serverutil.ApiRoute("POST", "/auth/display-sign-in", r.startDisplaySignIn, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/display-sign-in/approve", r.approveDisplaySignIn, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/display-sign-in/claim", r.claimDisplaySignIn, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
 		// Session management
 		serverutil.ApiRoute("GET", "/auth/sessions", r.listSessions),
 		serverutil.ApiRoute("DELETE", "/auth/sessions/:id", r.revokeSession),

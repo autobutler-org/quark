@@ -5,7 +5,9 @@ package apiutil
 
 import (
 	"errors"
+	"path"
 	"strconv"
+	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -121,4 +123,38 @@ func CheckAccess(access accessutil.Access, serial, p string, level accessutil.Le
 func ParseLimit(c *gin.Context) int64 {
 	limit, _ := strconv.ParseInt(c.Query("limit"), 10, 64)
 	return limit
+}
+
+// DisplaySessionKey is the gin context key requireAuth sets to true when the
+// request came in on a view-only display session (#3435).
+const DisplaySessionKey = "displaySession"
+
+// ErrDisplayOnly is answered when a display session asks for anything but the
+// photos it shows.
+var ErrDisplayOnly = errors.New("this screen can only show photos")
+
+// IsDisplaySession reports whether the request came in on a view-only display
+// session, the one a phone hands to a photo frame (#3435).
+func IsDisplaySession(c *gin.Context) bool {
+	display, _ := ctxutil.Get[bool](c, DisplaySessionKey)
+	return display
+}
+
+// RefuseForDisplay answers 403 when a display session asks for a file that is
+// not a photo, and returns nil otherwise. A route that lets a display session
+// in with serverutil.WithDisplayAccess and serves a file by its path checks
+// that path here, so a screen on the wall cannot fetch the account's
+// documents.
+func RefuseForDisplay(c *gin.Context, filePath string) *serverutil.Response {
+	if !IsDisplaySession(c) {
+		return nil
+	}
+	ext := strings.ToLower(path.Ext(filePath))
+	// SVG is left out: it is a document that can carry script, not a photo.
+	// So is the trash, which no album shows.
+	photo := ext != ".svg" && storageutil.ImageMIMETypeFromExtension(ext) != "application/octet-stream"
+	if photo && !storageutil.IsTrashPath(strings.TrimPrefix(filePath, "/")) {
+		return nil
+	}
+	return serverutil.Forbidden(ErrDisplayOnly)
 }

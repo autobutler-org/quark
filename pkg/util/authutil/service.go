@@ -80,10 +80,18 @@ func renewSession(ctx context.Context, queries db.Querier, digest string, sessio
 }
 
 func newSession(ctx context.Context, queries db.Querier, userID int64) (string, error) {
+	return newSessionWithPrefix(ctx, queries, userID, "")
+}
+
+// newSessionWithPrefix creates a session whose raw token starts with prefix.
+// The stored hash covers the prefix, so a session's kind cannot be changed by
+// editing the token: a changed token matches no session (#3435).
+func newSessionWithPrefix(ctx context.Context, queries db.Querier, userID int64, prefix string) (string, error) {
 	rawToken, err := GenerateSessionToken()
 	if err != nil {
 		return "", err
 	}
+	rawToken = prefix + rawToken
 
 	// Store only the hash; the raw token is returned to the caller and set as
 	// the cookie/Bearer token. A leaked SQLite database cannot be used to
