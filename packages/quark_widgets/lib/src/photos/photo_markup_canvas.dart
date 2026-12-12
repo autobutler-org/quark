@@ -221,32 +221,35 @@ class _PhotoMarkupCanvasState extends State<PhotoMarkupCanvas> {
           fitted,
           const Offset(pad, pad) & room,
         );
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          // A line starts where the pen went down, not where the drag was
-          // recognized.
-          dragStartBehavior: DragStartBehavior.down,
-          onTapUp: (d) => _tap(d.localPosition, rect),
-          onPanStart: (d) => _start(d.localPosition, rect),
-          onPanUpdate: (d) => _move(d.localPosition, rect),
-          onPanEnd: (_) => _end(rect),
-          onPanCancel: () => setState(() => _drawing = const []),
-          child: CustomPaint(
-            size: Size(constraints.maxWidth, constraints.maxHeight),
-            painter: PhotoMarkupPainter(
-              image: image,
-              rect: rect,
-              marks: widget.marks,
-              drawing: drawing.isEmpty || !widget.tool.draws
-                  ? null
-                  : PhotoMarkupMark(
-                      tool: widget.tool,
-                      points: drawing.length == 1 && !widget.tool.traces
-                          ? [drawing.first, drawing.first]
-                          : drawing,
-                      color: widget.color,
-                      width: widget.width,
-                    ),
+        return Semantics(
+          label: 'Photo to draw on',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // A line starts where the pen went down, not where the drag was
+            // recognized.
+            dragStartBehavior: DragStartBehavior.down,
+            onTapUp: (d) => _tap(d.localPosition, rect),
+            onPanStart: (d) => _start(d.localPosition, rect),
+            onPanUpdate: (d) => _move(d.localPosition, rect),
+            onPanEnd: (_) => _end(rect),
+            onPanCancel: () => setState(() => _drawing = const []),
+            child: CustomPaint(
+              size: Size(constraints.maxWidth, constraints.maxHeight),
+              painter: PhotoMarkupPainter(
+                image: image,
+                rect: rect,
+                marks: widget.marks,
+                drawing: drawing.isEmpty || !widget.tool.draws
+                    ? null
+                    : PhotoMarkupMark(
+                        tool: widget.tool,
+                        points: drawing.length == 1 && !widget.tool.traces
+                            ? [drawing.first, drawing.first]
+                            : drawing,
+                        color: widget.color,
+                        width: widget.width,
+                      ),
+              ),
             ),
           ),
         );
