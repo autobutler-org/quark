@@ -36,6 +36,11 @@ type ManagerConfig struct {
 	// SidecarIsFile requires the sidecar entry to be a regular file (not a
 	// directory) when Follow checks whether one exists.
 	SidecarIsFile bool
+	// Companions are suffixes of files kept beside a sidecar that belong to
+	// it: "<name>.json" beside "<name>" for the suffix ".json". Follow moves
+	// them with the sidecar, and Sweep removes them with it. A companion
+	// whose sidecar is gone is swept as well.
+	Companions []string
 	// OnConflict handles moving a sidecar when a sidecar already exists at
 	// the destination. When nil, the existing destination sidecar is deleted
 	// before moving the source into its place.
@@ -187,8 +192,32 @@ func (m *Manager) Follow(params FollowParams) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	for _, suffix := range m.cfg.Companions {
+		from, into := oldSidecar+suffix, newSidecar+suffix
+		// What sat at into belonged to the file the move replaced.
+		if err := fsys.Delete(ctx, into, vfs.DeleteOptions{}); err != nil && !errors.Is(err, vfs.ErrNotFound) {
+			return true, err
+		}
+		if !Exists(ctx, fsys, from) {
+			continue
+		}
+		if err := fsys.Move(ctx, from, into); err != nil {
+			return true, err
+		}
+	}
 	RemoveIfEmpty(ctx, fsys, path.Dir(oldSidecar))
 	return true, nil
+}
+
+// fileOf names the file a sidecar folder entry belongs to: the entry itself,
+// or, for a companion, the entry without its suffix.
+func (m *Manager) fileOf(entry string) string {
+	for _, suffix := range m.cfg.Companions {
+		if name, ok := strings.CutSuffix(entry, suffix); ok && name != "" {
+			return name
+		}
+	}
+	return entry
 }
 
 // SweepParams removes orphaned sidecars in one folder.
@@ -214,8 +243,8 @@ func (m *Manager) Sweep(params SweepParams) ([]string, error) {
 		return nil, err
 	}
 	for _, entry := range entries {
-		file := path.Join(cleanD, entry.Name)
-		if _, err := CleanPath(file, nil); err != nil {
+		file := path.Join(cleanD, m.fileOf(entry.Name))
+		if _, err := CleanPath(file, nil); err != nil || slices.Contains(removed, file) {
 			continue
 		}
 		unlock := m.Lock(file)
@@ -223,6 +252,11 @@ func (m *Manager) Sweep(params SweepParams) ([]string, error) {
 		var removeErr error
 		if gone {
 			removeErr = RemoveAll(ctx, fsys, m.Path(file))
+			for _, suffix := range m.cfg.Companions {
+				if removeErr == nil {
+					removeErr = RemoveAll(ctx, fsys, m.Path(file)+suffix)
+				}
+			}
 		}
 		unlock()
 		if removeErr != nil {

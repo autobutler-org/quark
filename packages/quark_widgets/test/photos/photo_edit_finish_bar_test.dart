@@ -71,6 +71,23 @@ void main() {
     expect(find.byType(QuarkLoader), findsNothing);
   });
 
+  testWidgets('disables Save as copy without a handler, keeping Save', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      PhotoEditFinishBar(
+        hasChanges: true,
+        onCancel: () {},
+        onSaveCopy: null,
+        onSave: () {},
+      ),
+    );
+
+    expect(enabled(tester, saveCopy), isFalse);
+    expect(enabled(tester, save), isTrue);
+  });
+
   testWidgets('holds every button while a save runs', (tester) async {
     await pumpAt(
       tester,

@@ -1964,6 +1964,65 @@ class FilesService with AuthenticatedService {
     return json['relPath'] as String;
   }
 
+  /// The marks kept on the photo at [relPath] by the last markup saved over
+  /// it (#4644), the JSON of each `PhotoMarkupMark` in order, or none when
+  /// it carries none: it was never saved over with markup, was changed since
+  /// by anything else, or was reverted. They are drawn over the photo's
+  /// original, which [downloadPhotoMarkupBase] previews.
+  ///
+  /// api: GET /api/v0/photos/edit/markup
+  static Future<List<Map<String, dynamic>>> loadPhotoMarkup(
+    String relPath, {
+    String? serial,
+  }) async {
+    final uri = apiBaseUri
+        .resolve('/api/v0/photos/edit/markup')
+        .replace(
+          queryParameters: {
+            'relPath': relPath,
+            if (serial != null && serial.trim().isNotEmpty)
+              'serial': serial.trim(),
+          },
+        );
+    final response = await instance.authenticatedGet(uri);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load the markup');
+    }
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return [
+      for (final mark in json['marks'] as List<dynamic>? ?? const [])
+        mark as Map<String, dynamic>,
+    ];
+  }
+
+  /// A preview of what the markup editor draws over for the photo at
+  /// [relPath], as JPEG bytes no larger than [maxSide] on its long side: the
+  /// photo's original when it carries kept marks, so they can be changed
+  /// without the old ones showing through, and the photo itself otherwise.
+  ///
+  /// api: GET /api/v0/photos/edit/markup/base
+  static Future<Uint8List> downloadPhotoMarkupBase(
+    String relPath, {
+    String? serial,
+    int maxSide = 1280,
+  }) async {
+    final uri = apiBaseUri
+        .resolve('/api/v0/photos/edit/markup/base')
+        .replace(
+          queryParameters: {
+            'relPath': relPath,
+            if (serial != null && serial.trim().isNotEmpty)
+              'serial': serial.trim(),
+            'maxSide': '$maxSide',
+          },
+        );
+    final response = await instance.authenticatedGet(uri);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load the photo');
+    }
+    return response.bodyBytes;
+  }
+
   /// Draws a small copy of the photo at [relPath] with its perspective and
   /// lens corrected by [geometry] (#4206), the JSON of a `PhotoGeometry`, no
   /// larger than [maxSide] on its long side, and returns it as JPEG bytes.

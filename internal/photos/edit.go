@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
@@ -23,6 +24,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 )
 
 func cleanPath(p string) (string, error) {
@@ -108,6 +110,7 @@ func NewEditStore() *EditStore {
 			Subscriber:    "photo-edits",
 			LogPrefix:     "photo edits",
 			SidecarIsFile: true,
+			Companions:    []string{instructionsSuffix},
 		}),
 	}
 }
@@ -116,6 +119,129 @@ func NewEditStore() *EditStore {
 // been saved over it. It says nothing about whether one is kept; Original does.
 func OriginalPath(p string) string {
 	return sidecarutil.SidecarPath(storageutil.OriginalsDirName, p)
+}
+
+// instructionsSuffix names the file beside a kept original that holds the
+// edit saved over it as instructions: ".quark-originals/<name>.json".
+const instructionsSuffix = ".json"
+
+// maxInstructionsBytes bounds what is read of an instructions file. The
+// Quark writes it from a request bounded by maxMarkupRequestBytes; this only
+// stops a file someone else put there from being read whole.
+const maxInstructionsBytes = 32 << 20
+
+// InstructionsPath is where the photo at p keeps the edit saved over it as
+// instructions, beside its kept original (#4644).
+func InstructionsPath(p string) string {
+	return OriginalPath(p) + instructionsSuffix
+}
+
+// EditInstructions is a saved edit kept as the instructions that drew it, so
+// an editor can reopen it and the Quark can render it again from the kept
+// original (#4644). Only markup is kept this way so far; another editor's
+// settings join as a field of their own.
+//
+// It holds only while the photo is exactly what that save wrote: Photo is
+// the photo's size and modified time just after it, and anything else that
+// writes the photo leaves the instructions describing a file that is no
+// longer there, which reading them reports as none.
+type EditInstructions struct {
+	// Photo is the photo as the save that wrote these left it.
+	Photo InstructionsPhoto `json:"photo"`
+	// Markup is the marks drawn over the kept original.
+	Markup *Markup `json:"markup,omitempty"`
+}
+
+// InstructionsPhoto is a photo's size and modified time.
+type InstructionsPhoto struct {
+	Size    int64     `json:"size"`
+	ModTime time.Time `json:"modTime"`
+}
+
+// InstructionsParams reads the edit kept as instructions on a photo.
+type InstructionsParams struct {
+	Ctx context.Context
+	FS  vfs.VFS
+	// Path is the photo's path on FS.
+	Path string
+}
+
+// InstructionsResult is the edit kept as instructions on a photo.
+type InstructionsResult struct {
+	// Instructions is the edit, nil when the photo carries none: it was never
+	// saved over by an editor that keeps them, was saved over or changed since
+	// by anything else, or was reverted.
+	Instructions *EditInstructions
+	// Original is the kept original the instructions are drawn over, set
+	// with Instructions.
+	Original string
+}
+
+// Instructions reads the edit kept as instructions on the photo at Path. A
+// photo with none, or whose instructions no longer describe it, is an empty
+// result and no error.
+func (s *EditStore) Instructions(params InstructionsParams) (InstructionsResult, error) {
+	p, err := cleanPath(params.Path)
+	if err != nil {
+		return InstructionsResult{}, err
+	}
+	ctx, fsys := params.Ctx, params.FS
+	if err := statEditPhoto(ctx, fsys, p); err != nil {
+		return InstructionsResult{}, err
+	}
+	unlock := s.sidecar.Lock(p)
+	defer unlock()
+	return readInstructions(ctx, fsys, p)
+}
+
+// readInstructions is Instructions with the photo's lock held.
+func readInstructions(ctx context.Context, fsys vfs.VFS, p string) (InstructionsResult, error) {
+	f, err := fsys.Open(ctx, InstructionsPath(p))
+	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrIsDirectory) {
+		return InstructionsResult{}, nil
+	}
+	if err != nil {
+		return InstructionsResult{}, err
+	}
+	var kept EditInstructions
+	err = json.NewDecoder(io.LimitReader(f, maxInstructionsBytes)).Decode(&kept)
+	_ = f.Close()
+	if err != nil {
+		slog.Warn("photo edits: unreadable edit instructions", "path", InstructionsPath(p), "err", err)
+		return InstructionsResult{}, nil
+	}
+	if info, err := fsys.Stat(ctx, OriginalPath(p)); err != nil || info.IsDir {
+		return InstructionsResult{}, nil
+	}
+	photo, err := fsys.Stat(ctx, p)
+	if err != nil {
+		return InstructionsResult{}, notFound(err)
+	}
+	if photo.Size != kept.Photo.Size || !photo.ModTime.Equal(kept.Photo.ModTime) {
+		return InstructionsResult{}, nil
+	}
+	return InstructionsResult{Instructions: &kept, Original: OriginalPath(p)}, nil
+}
+
+// writeInstructions keeps kept as the instructions of the photo at p, as it
+// stands now. Nil drops any it had.
+func writeInstructions(ctx context.Context, fsys vfs.VFS, p string, kept *EditInstructions) error {
+	if kept == nil {
+		if err := fsys.Delete(ctx, InstructionsPath(p), vfs.DeleteOptions{}); err != nil && !errors.Is(err, vfs.ErrNotFound) {
+			return err
+		}
+		return nil
+	}
+	photo, err := fsys.Stat(ctx, p)
+	if err != nil {
+		return err
+	}
+	kept.Photo = InstructionsPhoto{Size: photo.Size, ModTime: photo.ModTime}
+	body, err := json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	return fsys.Write(ctx, InstructionsPath(p), bytes.NewReader(body), vfs.WriteOptions{})
 }
 
 // OriginalParams asks whether a photo has a kept original.
@@ -165,6 +291,15 @@ type SaveEditParams struct {
 	// Content is the rendered edit. It is streamed and has to be an image in
 	// the photo's own format.
 	Content io.Reader
+	// Instructions, when set, are kept as the edit's instructions beside the
+	// original (#4644), so the editor can reopen it. They are kept only when
+	// Content is the kept original with them applied: when this save is the
+	// one that keeps the original, or when FromOriginal says Content was
+	// rendered from it. Otherwise, and when nil, the photo's instructions
+	// are dropped, since what it now holds is not theirs to describe.
+	Instructions *EditInstructions
+	// FromOriginal says Content was rendered from the photo's kept original.
+	FromOriginal bool
 }
 
 // SaveEditResult reports a save.
@@ -217,6 +352,15 @@ func (s *EditStore) Save(params SaveEditParams) (SaveEditResult, error) {
 			sidecarutil.RemoveIfEmpty(ctx, fsys, path.Dir(original))
 		}
 		return SaveEditResult{}, err
+	}
+	instructions := params.Instructions
+	if !kept && !params.FromOriginal {
+		instructions = nil
+	}
+	if err := writeInstructions(ctx, fsys, p, instructions); err != nil {
+		// The edit is saved; it only cannot be reopened.
+		slog.Warn("photo edits: could not keep a saved edit's instructions", "path", p, "err", err)
+		_ = writeInstructions(ctx, fsys, p, nil)
 	}
 	publishChanged(params.Bus, params.Serial, p)
 	return SaveEditResult{KeptOriginal: kept}, nil
@@ -315,7 +459,7 @@ type RevertParams struct {
 // RevertResult reports a revert.
 
 // Revert replaces the photo with its kept original, byte for byte, and then
-// drops the kept copy. The original is written over the photo rather than
+// drops the kept copy and any instructions kept beside it. The original is written over the photo rather than
 // renamed onto it, so the photo's modified time moves forward: the thumbnail
 // cache and the backup mirror both read an older time as "nothing changed". A
 // crash between the write and the drop leaves the photo reverted with its
@@ -344,6 +488,9 @@ func (s *EditStore) Revert(params RevertParams) error {
 	_ = src.Close()
 	if err != nil {
 		return err
+	}
+	if err := writeInstructions(ctx, fsys, p, nil); err != nil {
+		slog.Warn("photo edits: could not drop a reverted photo's instructions", "path", p, "err", err)
 	}
 	if err := fsys.Delete(ctx, original, vfs.DeleteOptions{}); err != nil && !errors.Is(err, vfs.ErrNotFound) {
 		slog.Warn("photo edits: could not drop a reverted photo's original", "path", original, "err", err)
@@ -1026,6 +1173,9 @@ type SaveRenderedParams struct {
 	Store *EditStore
 	// Path is the photo's path on FS.
 	Path string
+	// Source is the file on FS the edit is rendered from. Empty is Path; the
+	// photo's kept original is the other choice (#4644).
+	Source string
 	// AsCopy writes the result as a new photo instead of over this one.
 	AsCopy bool
 	// DestDir is, with AsCopy, the folder the copy goes to. Empty is the
@@ -1033,6 +1183,9 @@ type SaveRenderedParams struct {
 	DestDir string
 	// Prepare turns the decoded photo into the edit's output.
 	Prepare PrepareFunc
+	// Instructions are kept beside the original on a save over the photo,
+	// as SaveEditParams.Instructions says.
+	Instructions *EditInstructions
 }
 
 // SaveRenderedResult is where the edit landed.
@@ -1051,7 +1204,11 @@ func SaveRendered(params SaveRenderedParams) (SaveRenderedResult, error) {
 			return SaveRenderedResult{}, err
 		}
 	}
-	f, err := params.FS.Open(params.Ctx, params.Path)
+	source := params.Source
+	if source == "" {
+		source = params.Path
+	}
+	f, err := params.FS.Open(params.Ctx, source)
 	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrIsDirectory) {
 		return SaveRenderedResult{}, ErrNotFound
 	}
@@ -1059,7 +1216,7 @@ func SaveRendered(params SaveRenderedParams) (SaveRenderedResult, error) {
 		return SaveRenderedResult{}, err
 	}
 	defer func() { _ = f.Close() }()
-	photo, err := Decode(f, params.Path)
+	photo, err := Decode(f, source)
 	if err != nil {
 		return SaveRenderedResult{}, err
 	}
@@ -1087,6 +1244,7 @@ func SaveRendered(params SaveRenderedParams) (SaveRenderedResult, error) {
 		_, err = params.Store.Save(SaveEditParams{
 			Ctx: params.Ctx, FS: params.FS, Bus: params.Bus, Serial: params.Serial,
 			Path: params.Path, Content: pr,
+			Instructions: params.Instructions, FromOriginal: source != params.Path,
 		})
 	}
 	// A save that stopped reading early leaves the encoder blocked on the

@@ -19,7 +19,9 @@ ui.Image _image() {
 void main() {
   late List<(List<Map<String, Object?>>, bool)> saves;
   late List<PhotoMarkupSignature> signaturesSaved;
+  late List<Map<String, dynamic>> kept;
   var loads = 0;
+  var baseLoads = 0;
 
   PhotoMarkupController make({
     String relPath = 'Trip/beach.jpg',
@@ -29,6 +31,11 @@ void main() {
     relPath: relPath,
     loadPreview: (path, {serial}) async {
       loads++;
+      return Uint8List(1);
+    },
+    loadMarkup: (path, {serial}) async => kept,
+    loadMarkupBase: (path, {serial}) async {
+      baseLoads++;
       return Uint8List(1);
     },
     decode: (_) async => _image(),
@@ -49,7 +56,9 @@ void main() {
   setUp(() {
     saves = [];
     signaturesSaved = [];
+    kept = [];
     loads = 0;
+    baseLoads = 0;
   });
 
   test('loads the preview', () async {
@@ -228,5 +237,59 @@ void main() {
     c.clearSignatureError();
     expect(c.signatureError, isNull);
     c.dispose();
+  });
+
+  group('a photo marked up before (#4644)', () {
+    final savedLine = PhotoMarkupMark(
+      tool: PhotoMarkupTool.pen,
+      points: line,
+      color: PhotoMarkupMark.palette.first,
+    );
+
+    setUp(() => kept = [savedLine.toJson()]);
+
+    test('opens with its marks over the original, unchanged', () async {
+      final c = make();
+      await c.load();
+      expect(c.marks, [savedLine]);
+      expect(c.savedMarks, [savedLine]);
+      expect(baseLoads, 1);
+      expect(loads, 0, reason: 'the preview shows the marks burned in');
+      expect(c.hasChanges, isFalse);
+      expect(c.canUndo, isFalse);
+      c.dispose();
+    });
+
+    test('erasing a kept mark is a change, and undo takes it back', () async {
+      final c = make();
+      await c.load();
+      c.erase(0);
+      expect(c.marks, isEmpty);
+      expect(c.hasChanges, isTrue);
+      expect(c.canSaveCopy, isFalse);
+      c.undo();
+      expect(c.hasChanges, isFalse);
+      c.dispose();
+    });
+
+    test('sends every mark, kept and new, on save', () async {
+      final c = make();
+      await c.load();
+      c.addMark(box);
+      await c.save(asCopy: false);
+      expect(saves.single.$1, [savedLine.toJson(), c.marks.last.toJson()]);
+      c.dispose();
+    });
+
+    test('a mark it cannot read is a load error', () async {
+      kept = [
+        {'tool': 'spray'},
+      ];
+      final c = make();
+      await c.load();
+      expect(c.preview, isNull);
+      expect(c.loadError, isA<FormatException>());
+      c.dispose();
+    });
   });
 }

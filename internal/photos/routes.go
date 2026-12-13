@@ -300,13 +300,37 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /photos/edit/markup": {
 		Summary:         "Draw pen and highlighter lines, arrows, rectangles and ellipses on a photo, and save it over the photo or as a copy",
-		Description:     "The Quark renders the edit from the photo itself, at full size: each mark, in order, is a pen line or a see-through highlighter line through its points, an arrow from its first point to a head at its second, or the outline of a rectangle or an ellipse with opposite corners at its two points, all in fractions of the upright photo, drawn in its color with round caps and joins at a width given as a fraction of the photo's long side. There is no shape or handwriting recognition. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.",
+		Description:     "The Quark renders the edit from the photo itself, at full size: each mark, in order, is a pen line or a see-through highlighter line through its points, an arrow from its first point to a head at its second, or the outline of a rectangle or an ellipse with opposite corners at its two points, all in fractions of the upright photo, drawn in its color with round caps and joins at a width given as a fraction of the photo's long side. There is no shape or handwriting recognition. The result finishes as POST /photos/edit does, with the same access rules: mode=replace saves it over the photo and keeps the original for revert, mode=copy writes it as a new photo. A save over the photo also keeps its marks, which GET /photos/edit/markup answers so the editor can reopen them. When the photo already carries kept marks, the edit is rendered from its original, so the marks sent replace them; no marks at all then reverts the photo. A copy keeps no marks. A JPEG keeps its EXIF, without the embedded thumbnail and maker note, and its color profile. The Quark saves over a JPEG or a PNG only; any other format is 422, and a copy keeps the edit as a JPEG.",
 		Tags:            []string{"photos"},
 		Request:         savePhotoMarkupRequest{},
 		RequestRequired: true,
 		RequestDesc:     "The photo, how to save, and the marks",
 		Response:        savePhotoEditResponse{},
 		Errors:          []int{400, 403, 404, 409, 413, 415, 422, 500, 503},
+	},
+	"GET /photos/edit/markup": {
+		Summary:     "Get the marks kept on a photo, for the markup editor to reopen",
+		Description: "A markup saved over a photo keeps its marks beside the photo's original, in .quark-originals/<name>.json, so they can be changed later. This answers them, in the shape POST /photos/edit/markup takes, or none when the photo carries none: it was never saved over with markup, was saved over or changed since by anything else, or was reverted. The marks are drawn over the photo's original, which GET /photos/edit/markup/base previews. Needs read access on the photo.",
+		Tags:        []string{"photos"},
+		Params: []serverutil.ParamSpec{
+			{Name: "serial", In: "query", Description: "Device serial"},
+			{Name: "relPath", In: "query", Required: true, Description: "Relative path to the photo file"},
+		},
+		Response: photoMarkupResponse{},
+		Errors:   []int{400, 404, 500},
+	},
+	"GET /photos/edit/markup/base": {
+		Summary:     "Preview what the markup editor draws over",
+		Description: "An upright JPEG of the photo's original, no larger than maxSide on its long side, when the photo carries marks GET /photos/edit/markup answers, so they can be changed without the old ones showing through; otherwise of the photo itself. Needs read access on the photo. Takes an IO slot, since it decodes the whole photo.",
+		Tags:        []string{"photos"},
+		Params: []serverutil.ParamSpec{
+			{Name: "serial", In: "query", Description: "Device serial"},
+			{Name: "relPath", In: "query", Required: true, Description: "Relative path to the photo file"},
+			{Name: "maxSide", In: "query", Description: "The preview's long side at most, in pixels. 0 or absent is 1280; it is held to 2048."},
+		},
+		ResponseDesc: "The preview",
+		ResponseType: "image/jpeg",
+		Errors:       []int{400, 404, 413, 415, 500, 503},
 	},
 	"POST /photos/edit/revert": {
 		Summary:         "Revert a photo to its original",
@@ -739,6 +763,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/photos/markup/signature", r.getMarkupSignature, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("PUT", "/photos/markup/signature", r.saveMarkupSignature, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("DELETE", "/photos/markup/signature", r.deleteMarkupSignature, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/edit/markup", r.getPhotoMarkup, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/edit/markup/base", r.getPhotoMarkupBase, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/export", r.exportPhotos, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/export", r.downloadPhotoExport, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/revert", r.revertPhotoEdit, serverutil.WithQueryToken()),
@@ -891,6 +917,12 @@ type savePhotoMarkupRequest struct {
 	// DestDir is, with mode copy, the folder the copy goes to.
 	DestDir string `json:"destDir"`
 	Markup  Markup `json:"markup"`
+}
+
+// photoMarkupResponse is the marks kept on a photo (#4644).
+type photoMarkupResponse struct {
+	// Marks are the kept marks in order, empty when the photo carries none.
+	Marks []MarkupMark `json:"marks"`
 }
 
 // savePhotoRetouchRequest is a retouch edit to render on the Quark and

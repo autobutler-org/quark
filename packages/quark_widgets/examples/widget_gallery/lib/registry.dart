@@ -2411,6 +2411,14 @@ final List<GalleryEntry> registry = [
           onSaveCopy: () {},
           onSave: () {},
         ),
+        // Every kept mark erased: Save puts the original back, and a copy
+        // would hold nothing new.
+        PhotoEditFinishBar(
+          hasChanges: true,
+          onCancel: () => log('PhotoEditFinishBar.onCancel'),
+          onSaveCopy: null,
+          onSave: () => log('PhotoEditFinishBar.onSave (revert)'),
+        ),
         // A photo that cannot be saved over: the copy is the only save.
         PhotoEditFinishBar(
           hasChanges: true,

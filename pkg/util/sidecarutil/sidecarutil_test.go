@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,5 +198,59 @@ func TestManager_WatchFollowsMoveAndRespectsInternalOnly(t *testing.T) {
 	}
 	if sidecarutil.Exists(ctx, usb, m.Path("b.jpg")) {
 		t.Fatal("InternalOnly watcher unexpectedly moved USB sidecar")
+	}
+}
+
+// TestManager_CompanionsFollowAndSweep checks a companion moves with its
+// sidecar, replaces the one beside the file the move replaced, and is swept
+// with it once the file is gone (#4644).
+func TestManager_CompanionsFollowAndSweep(t *testing.T) {
+	ctx := context.Background()
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	m := sidecarutil.NewManager(sidecarutil.ManagerConfig{
+		DirName:       storageutil.OriginalsDirName,
+		SidecarIsFile: true,
+		Companions:    []string{".json"},
+	})
+
+	writeFile(t, fsys, m.Path("a/photo.jpg"), "orig")
+	writeFile(t, fsys, m.Path("a/photo.jpg")+".json", "marks")
+	writeFile(t, fsys, "b/moved.jpg", "edited")
+	writeFile(t, fsys, m.Path("b/moved.jpg")+".json", "stale")
+
+	moved, err := m.Follow(sidecarutil.FollowParams{Ctx: ctx, FS: fsys, OldPath: "a/photo.jpg", NewPath: "b/moved.jpg"})
+	if err != nil || !moved {
+		t.Fatalf("Follow = %v, %v; want true, nil", moved, err)
+	}
+	if got := readFile(t, fsys, m.Path("b/moved.jpg")+".json"); got != "marks" {
+		t.Errorf("moved companion = %q, want marks", got)
+	}
+	if sidecarutil.Exists(ctx, fsys, path.Join("a", storageutil.OriginalsDirName)) {
+		t.Error("the old sidecar folder was left behind")
+	}
+
+	// A companion whose sidecar is already gone is swept on its own.
+	writeFile(t, fsys, m.Path("b/orphan.jpg")+".json", "marks")
+	writeFile(t, fsys, m.Path("b/kept.jpg"), "orig")
+	writeFile(t, fsys, m.Path("b/kept.jpg")+".json", "marks")
+	writeFile(t, fsys, "b/kept.jpg", "edited")
+	if err := fsys.Delete(ctx, "b/moved.jpg", vfs.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := m.Sweep(sidecarutil.SweepParams{Ctx: ctx, FS: fsys, Dir: "b"})
+	if err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	slices.Sort(removed)
+	if strings.Join(removed, ",") != "b/moved.jpg,b/orphan.jpg" {
+		t.Errorf("removed = %v, want [b/moved.jpg b/orphan.jpg]", removed)
+	}
+	for _, p := range []string{m.Path("b/moved.jpg"), m.Path("b/moved.jpg") + ".json", m.Path("b/orphan.jpg") + ".json"} {
+		if sidecarutil.Exists(ctx, fsys, p) {
+			t.Errorf("%s survived the sweep", p)
+		}
+	}
+	if !sidecarutil.Exists(ctx, fsys, m.Path("b/kept.jpg")+".json") {
+		t.Error("the companion of a photo still there was swept")
 	}
 }

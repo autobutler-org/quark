@@ -1932,8 +1932,8 @@ folder it is in.
 **Notes:**
 
 - Nothing is recognized: a rough circle stays a rough line, and handwriting stays a drawing.
-- Text boxes, pen pressure, and reopening a saved markup to change its marks are not there yet. Placing a saved
-  signature is JN-PH-077.
+- Text boxes and pen pressure are not there yet. Placing a saved signature is JN-PH-077, and reopening a saved
+  markup to change its marks is JN-PH-081.
 - **Save as copy**, the formats that can be saved over, and what the saved JPEG keeps are as in JN-PH-049.
 
 ---
@@ -1972,6 +1972,34 @@ folder it is in.
 
 - The signature is kept in a hidden file in the account's home, not shown in Files.
 - If saving the signature fails, the pad stays open and says so.
+
+---
+
+### JN-PH-081: Reopen a saved markup and change its marks
+
+**Preconditions:** JN-PH-072, saved with **Save** over the photo.
+
+**Steps:**
+
+1. Open the same photo in the viewer, open **More** and choose **Markup** again.
+2. Pick **Eraser** and tap one of the marks saved before.
+3. Pick **Pen** and draw a new line.
+4. Tap **Save**.
+5. Open **Markup** a third time, erase every mark, and tap **Save**.
+
+**Expected result:**
+
+- The editor opens with the saved marks drawn on the photo as they were saved, and **Save** stays off until
+  something changes. Undo does not reach past them.
+- The erased mark is gone from the saved photo, not painted over: the photo shows what was under it.
+- After step 5 the photo is exactly as it was before the first markup, and **More › Revert to original** is gone.
+- Renaming or moving the photo keeps its marks for the next reopen. Deleting it for good removes them.
+
+**Notes:**
+
+- **Save as copy** writes a copy with the marks drawn in; the copy opens in **Markup** with no marks of its own.
+- Saving another kind of edit over the photo (light and color, retouch, and so on) draws the marks in for good: the
+  next **Markup** starts from the photo as it stands, with no marks to change.
 
 ---
 

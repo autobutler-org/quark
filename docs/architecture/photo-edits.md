@@ -5,7 +5,8 @@
 Every photo editing tool finishes the same way (#4163): the person chooses **Save**, which applies the edit to the
 photo, or **Save as copy**, which writes it as a new photo. A saved edit is a real, rendered image file. The Quark
 does not keep an edit as instructions to apply at view time, so every client, `/frame` and a share link show the
-edit without knowing one was made. `pkg/util/photoeditutil` holds the logic, and `internal/server/api/v0/photos/`
+edit without knowing one was made. Markup also keeps the marks it drew beside the kept original, so the editor
+can reopen them (#4644, below); the photo is still the rendered file, and nothing reads the marks to show it. `pkg/util/photoeditutil` holds the logic, and `internal/server/api/v0/photos/`
 serves it.
 
 This page describes what each editing tool calls when the person is done, the render pipeline a tool that renders on
@@ -21,6 +22,7 @@ Trip/
   beach (edited).jpg           ← a Save as copy: an ordinary photo
   .quark-originals/
     beach.jpg                  ← the file beach.jpg held before its first Save
+    beach.jpg.json             ← the marks a markup Save drew over it (#4644)
 ```
 
 - **Save** puts the rendered file at the photo's own path and name. Albums, favorites, shares and the stored
@@ -30,7 +32,8 @@ Trip/
 - **Save as copy** writes `<name> (edited).<ext>` beside the photo, or in a folder on the same drive the person
   picks, as ` (1)`, ` (2)` and so on when the name is taken. It never replaces a file. The photo that was edited
   is not read or written. The copy is an upload like any other: it shows up in Photos and joins no album.
-- **Revert** writes the kept original back over the photo, byte for byte, and then removes the kept copy.
+- **Revert** writes the kept original back over the photo, byte for byte, and then removes the kept copy and the
+  marks kept beside it.
 - **`.quark-originals` is reserved** the way `.quark-versions` is: `storageutil.IsInternalName` names it, so the
   listings, the recursive walk, the file-name index, Photos, search and folder zips all skip it. Folder sizes
   count it, because it takes up real disk space. A path inside it is refused as a photo to edit.
@@ -390,10 +393,8 @@ stroking, so the two agree in shape rather than to the byte.
 - **The eraser** in the editor removes a whole mark it touches, as a step of the history. Nothing erases pixels of
   the photo.
 - **Undo and redo** live in the editor (`PhotoMarkupController`): each mark drawn and each mark erased is a step, and
-  only the marks as they stand are sent on save. As with every tool here, the saved photo is rendered, so a later
-  session starts from it and **Revert to original** brings back the kept original.
-- **Not yet.** Text boxes, pen pressure, and keeping the marks as instructions so a saved markup can be reopened and
-  changed are follow-ups of #4196. No AI: no shape or handwriting recognition.
+  only the marks as they stand are sent on save. A saved markup can be reopened and changed (below).
+- **Not yet.** Text boxes and pen pressure are follow-ups of #4196. No AI: no shape or handwriting recognition.
 
 ### A saved signature (#4642)
 
@@ -415,6 +416,32 @@ writes it; `storageutil.IsInternalName` hides it from every listing. `GET`, `PUT
 and a request without an account is 403. A signature holds 1 to 32 strokes and at most 4,096 points, and a `PUT` body
 over 1 MiB is 413. Deleting it leaves the photos it was placed on as they are: a placed signature is pixels in the
 file.
+
+### Reopening a saved markup (#4644)
+
+The saved photo is still the rendered file, but a **Save** over it also keeps the marks, so the editor can open them
+again and they can be erased, undone or added to.
+
+- **Where.** `.quark-originals/<name>.json`, beside the kept original, holds `{"photo": {"size", "modTime"},
+  "markup": {"marks": [...]}}`. It is a companion of the original in `sidecarutil` (`ManagerConfig.Companions`), so
+  it moves when the photo is moved or renamed, stays while the photo waits in the trash, and is swept with the
+  original once the photo is gone for good. Backups carry it with the rest of `.quark-originals`. No table holds it.
+- **Only while they describe the photo.** `photo` is the photo's size and modified time just after the save that wrote
+  the marks. Anything else that writes the photo afterwards (another tool's Save, an upload over it, a date fix)
+  leaves a photo the marks no longer describe, and reading them reports none. `EditStore.Save` also drops them on
+  any save that does not pass marks of its own, so every other editor flattens them by saving.
+- **Always from the original.** Marks are kept only when the photo is the kept original with them drawn on: on the
+  Save that keeps the original, or on one rendered from it. When the photo carries kept marks, `SaveMarkup` renders
+  from the original rather than the photo, so a mark taken out is gone rather than painted over. Markup saved over a
+  photo another tool already changed draws over that edit, as before, and keeps no marks, since rendering them again
+  from the original would throw the other edit away.
+- **Reopening.** `GET /photos/edit/markup` answers the kept marks, and `GET /photos/edit/markup/base` an upright
+  preview of what they are drawn over: the original, or the photo itself when it carries none. The editor starts its
+  history from the kept marks over that preview, so **Save** is off until something changes and Undo stops there.
+- **Taking every mark back.** Saving no marks over a photo that carries kept marks reverts it: the original comes
+  back byte for byte, with the marks and the kept copy gone. **Save as copy** needs a mark, and a copy keeps no marks.
+- **Other editors.** Only markup is kept this way so far. Another editor's settings would join the same file as a
+  field of their own; until one does, its Save flattens the marks.
 
 ## Presets, history and applying to many photos (#4205)
 
@@ -535,6 +562,8 @@ reverted. `.quark-versions` is not backed up: it is history that retention prune
 | `POST` | `/photos/edit/retouch` | as `/photos/edit`, by its `mode`                                  |
 | `POST` | `/photos/edit/markup` | as `/photos/edit`, by its `mode`                                   |
 | `GET` `PUT` `DELETE` | `/photos/markup/signature` | a signed-in account; only its own signature              |
+| `GET`  | `/photos/edit/markup` | read on the photo                                                  |
+| `GET`  | `/photos/edit/markup/base` | read on the photo                                             |
 | `POST` | `/photos/edit/revert` | write on the photo                                                 |
 | `GET`  | `/photos/metadata`    | read on the photo; `originalPath` is set once an edit was saved over it |
 | `GET`  | `/files/download`     | read on the folder; this is how **Download original** fetches `originalPath` |

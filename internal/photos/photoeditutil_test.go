@@ -434,3 +434,59 @@ func TestWatch_KeepsTheOriginalInTheTrashAndDropsItAfter(t *testing.T) {
 		t.Error("a sweep removed the original of a photo that still exists")
 	}
 }
+
+// A photo's kept marks (#4644) live and die with its original: kept while
+// the photo waits in the trash, removed once it leaves the trash for good.
+func TestWatch_DropsTheInstructionsWithTheOriginal(t *testing.T) {
+	f := newFixture(t)
+	params := sidecarutil.WatchParams{Registry: f.registry}
+	handle := func(evt eventbus.Event) { f.store.sidecar.HandleEvent(params, evt) }
+	marks := &EditInstructions{Markup: &Markup{Marks: []MarkupMark{{
+		Tool: MarkupPen, Points: []MarkupPoint{{X: 0.5, Y: 0.5}}, Width: 0.01,
+	}}}}
+
+	f.write(t, "dir/b.jpg", jpegA)
+	if _, err := f.store.Save(SaveEditParams{
+		Ctx: f.ctx, FS: f.fs, Path: "dir/b.jpg", Content: strings.NewReader(jpegB), Instructions: marks,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := f.store.Instructions(InstructionsParams{Ctx: f.ctx, FS: f.fs, Path: "dir/b.jpg"})
+	if err != nil || kept.Instructions == nil || len(kept.Instructions.Markup.Marks) != 1 {
+		t.Fatalf("Instructions = %+v, %v; want the saved marks", kept, err)
+	}
+
+	if _, err := f.fs.(vfs.Trasher).Trash(f.ctx, []string{"dir/b.jpg"}, vfs.TrashOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	handle(eventbus.Event{Kind: eventbus.EventDelete, Path: "dir/b.jpg"})
+	handle(eventbus.Event{Kind: eventbus.EventTrashChanged})
+	if !f.exists(InstructionsPath("dir/b.jpg")) {
+		t.Fatal("trashing the photo removed its instructions")
+	}
+	if _, err := trash.Empty(trash.EmptyParams{Device: trash.Device{Registry: f.registry}}); err != nil {
+		t.Fatal(err)
+	}
+	handle(eventbus.Event{Kind: eventbus.EventTrashChanged})
+	if f.exists(InstructionsPath("dir/b.jpg")) || f.exists(OriginalPath("dir/b.jpg")) {
+		t.Error("the instructions outlived their photo leaving the trash")
+	}
+}
+
+// Instructions describe the photo only as the save left it: a photo written
+// since by anything else carries none.
+func TestInstructions_StaleOnceThePhotoChanges(t *testing.T) {
+	f := newFixture(t)
+	f.write(t, "a.jpg", jpegA)
+	if _, err := f.store.Save(SaveEditParams{
+		Ctx: f.ctx, FS: f.fs, Path: "a.jpg", Content: strings.NewReader(jpegB),
+		Instructions: &EditInstructions{Markup: &Markup{}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, "a.jpg", jpegC)
+	kept, err := f.store.Instructions(InstructionsParams{Ctx: f.ctx, FS: f.fs, Path: "a.jpg"})
+	if err != nil || kept.Instructions != nil {
+		t.Fatalf("Instructions of a photo changed since = %+v, %v; want none", kept, err)
+	}
+}

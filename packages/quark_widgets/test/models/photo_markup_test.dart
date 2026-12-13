@@ -23,6 +23,54 @@ void main() {
     });
   });
 
+  test('fromJson reads back what toJson writes', () {
+    for (final mark in [
+      const PhotoMarkupMark(
+        tool: PhotoMarkupTool.arrow,
+        points: [Offset(0.1, 0.2), Offset(0.9, 0.8)],
+        color: Color(0xFF1E88E5),
+        width: 0.02,
+      ),
+      PhotoMarkupMark(
+        tool: PhotoMarkupTool.pen,
+        points: const [Offset(0.5, 0.5)],
+        color: PhotoMarkupMark.palette.first,
+      ),
+    ]) {
+      expect(PhotoMarkupMark.fromJson(mark.toJson()), mark);
+    }
+    // Whole numbers come back from Go's JSON without a decimal point.
+    final mark = PhotoMarkupMark.fromJson({
+      'tool': 'rectangle',
+      'points': [
+        {'x': 0, 'y': 0},
+        {'x': 1, 'y': 1},
+      ],
+      'color': {'r': 0, 'g': 0, 'b': 0},
+      'width': 0.01,
+    });
+    expect(mark.points, const [Offset.zero, Offset(1, 1)]);
+    expect(mark.color, const Color(0xFF000000));
+  });
+
+  test('fromJson refuses what is not a mark', () {
+    for (final json in <Map<String, dynamic>>[
+      {'tool': 'eraser', 'points': [], 'color': {}, 'width': 0.01},
+      {'tool': 'spray', 'points': [], 'color': {}, 'width': 0.01},
+      {
+        'tool': 'pen',
+        'points': [
+          {'x': 'a'},
+        ],
+        'color': {},
+        'width': 0.01,
+      },
+      {'tool': 'pen', 'points': [], 'color': {}},
+    ]) {
+      expect(() => PhotoMarkupMark.fromJson(json), throwsFormatException);
+    }
+  });
+
   test('an arrow is its shaft and two head lines from the tip', () {
     const arrow = PhotoMarkupMark(
       tool: PhotoMarkupTool.arrow,
