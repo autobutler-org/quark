@@ -12,7 +12,8 @@ import (
 // [MergeDuplicate] into the frame the set keeps, anything else through the
 // file delete. Nothing in the queue is chosen from a picture's content: a
 // burst is [GroupStacks]' capture times and stored dHashes, a screenshot
-// [IsScreenshotPath], a large video its size.
+// [MediaKindScreenshot] as the Screenshots view (#4178) decides it, a large
+// video its size.
 
 // LargeVideoMinBytes is the size from which a video counts as very large: a
 // few minutes of 4K from a phone.
@@ -73,6 +74,10 @@ func ListCleanup(params ListPhotosParams) (CleanupQueue, error) {
 	if err != nil {
 		return CleanupQueue{}, err
 	}
+	kindsOf, err := mediaKindsOf(params)
+	if err != nil {
+		return CleanupQueue{}, err
+	}
 
 	queue := CleanupQueue{Bursts: []CleanupBurst{}, Screenshots: []CleanupItem{}, LargeVideos: []CleanupItem{}}
 	var videos []PhotoSummary
@@ -91,7 +96,7 @@ func ListCleanup(params ListPhotosParams) (CleanupQueue, error) {
 			if p.Size >= LargeVideoMinBytes {
 				videos = append(videos, p)
 			}
-		case IsScreenshotPath(p.RelPath):
+		case isScreenshot(kindsOf, p):
 			queue.Screenshots = append(queue.Screenshots, cleanupItem(p))
 		}
 	}
@@ -121,6 +126,12 @@ func ListCleanup(params ListPhotosParams) (CleanupQueue, error) {
 		}
 	}
 	return queue, nil
+}
+
+// isScreenshot reports whether p is in the Screenshots view.
+func isScreenshot(kindsOf func(PhotoSummary) (MediaKind, bool), p PhotoSummary) bool {
+	kinds, _ := kindsOf(p)
+	return kinds&MediaKindScreenshot != 0
 }
 
 // cleanupItem is p as the queue lists it.

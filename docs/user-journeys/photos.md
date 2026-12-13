@@ -2695,9 +2695,9 @@ alike), some screenshots, or videos of 256 MB or more. Photos has looked through
 **Notes:**
 
 - Nothing is chosen by what a picture shows. A burst is the frames Photos stacks as a burst (JN-PH-043): taken
-  within a second of each other in one folder, with stored perceptual hashes alike. A screenshot is a photo whose
-  name starts with "Screenshot" or "Screen Shot", or that sits in a folder named Screenshots, the same clues as the
-  Screenshots collection (JN-PH-048). A very large video is one of 256 MB or more.
+  within a second of each other in one folder, with stored perceptual hashes alike. A screenshot is whatever the
+  **Screenshots** media view lists (JN-PH-073), told by its name, folder or headers. A very large video is one of
+  256 MB or more.
 - A burst frame that is also a screenshot is shown only in its burst, so the burst keeps its frame.
 - The review covers what Photos lists to the account: their archived and private photos and the folders they keep
   out of Photos are left out.
