@@ -273,3 +273,17 @@ func TestUprightDHashMatchesRotatedImage(t *testing.T) {
 		}
 	}
 }
+
+// TestReadExifFacts_UprightSize stores a photo's size the way it shows
+// (#4540): orientation 6 turns a 40x20 file into a 20x40 portrait.
+func TestReadExifFacts_UprightSize(t *testing.T) {
+	for orientation, want := range map[uint16][2]int{1: {40, 20}, 6: {20, 40}} {
+		facts, err := readExifFacts(bytes.NewReader(exifOrientedJPEG(t, orientation)), "turned.jpg")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := [2]int{facts.width, facts.height}; got != want {
+			t.Errorf("orientation %d: size %v, want %v", orientation, got, want)
+		}
+	}
+}

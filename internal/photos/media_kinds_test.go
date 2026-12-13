@@ -3,6 +3,7 @@ package photos_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"image"
 	"image/png"
@@ -10,6 +11,7 @@ import (
 	"path"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/videos"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -283,6 +285,63 @@ func TestMediaKinds_StoredListedAndCounted(t *testing.T) {
 
 	again, err := photos.BackfillHashes(params)
 	if err != nil || again != (photos.BackfillHashesResult{Scanned: 5}) {
+		t.Fatalf("second pass = %+v, %v, want nothing to do", again, err)
+	}
+}
+
+// TestBackfillHashes_StoresUprightSizes stores each photo's and video's
+// size beside its media kinds (#4540). A row whose kinds were read
+// before sizes were stored is read once more for its size, and not rehashed.
+func TestBackfillHashes_StoresUprightSizes(t *testing.T) {
+	clip, err := os.ReadFile(videoFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := backfillLibrary(t, map[string][]byte{
+		"IMG_5.png":   sizedPNG(t, 1080, 2340),
+		"plain.jpg":   plainJPEG(t, 30, 40),
+		"earlier.png": sizedPNG(t, 300, 200),
+		"clip.mp4":    clip,
+	})
+	// earlier.png was indexed, kinds and all, before sizes were stored.
+	if err := params.Queries.UpsertPhotoHash(params.Ctx, db.UpsertPhotoHashParams{
+		DeviceSerial: "USB-PHOTOS", RelPath: "earlier.png",
+		Dhash:            sql.NullString{String: "00000000000000aa", Valid: true},
+		ContentHash:      sql.NullString{String: "kept", Valid: true},
+		TakenChecked:     true,
+		MotionVideoBytes: sql.NullInt64{Valid: true},
+		Projection:       sql.NullString{Valid: true},
+		MediaKinds:       sql.NullInt64{Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := photos.BackfillHashes(params); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := params.Queries.ListPhotoSizes(params.Ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]int64{}
+	for _, row := range rows {
+		got[row.RelPath] = [2]int64{row.Width, row.Height}
+	}
+	want := map[string][2]int64{
+		"IMG_5.png": {1080, 2340}, "plain.jpg": {30, 40}, "earlier.png": {300, 200},
+	}
+	for name, size := range want {
+		if got[name] != size {
+			t.Errorf("%s = %v, want %v", name, got[name], size)
+		}
+	}
+	if size := got["clip.mp4"]; size[0] <= 0 || size[1] <= 0 {
+		t.Errorf("clip.mp4 = %v, want its size", size)
+	}
+	if row := hashRows(t, params.Queries)["earlier.png"]; row.ContentHash.String != "kept" {
+		t.Errorf("earlier.png was rehashed: %+v", row)
+	}
+	again, err := photos.BackfillHashes(params)
+	if err != nil || again != (photos.BackfillHashesResult{Scanned: 3}) {
 		t.Fatalf("second pass = %+v, %v, want nothing to do", again, err)
 	}
 }

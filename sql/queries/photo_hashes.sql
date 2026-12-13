@@ -5,10 +5,11 @@
 -- video (#3502). So is projection: NULL says it was not read for one (#4505),
 -- and media_kinds: NULL says the file was not read for its kinds (#4178),
 -- and embedded_caption: NULL says the file's caption was not read (#4176).
+-- width and height are kept the same way, written in the same read (#4540).
 -- A pinned capture date (#4446) outlasts every reread of the EXIF.
 -- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds, embedded_caption)
-VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(latitude), sqlc.arg(longitude), sqlc.arg(taken_checked), sqlc.arg(motion_video_bytes), sqlc.arg(projection), sqlc.arg(media_kinds), sqlc.arg(embedded_caption))
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds, embedded_caption, width, height)
+VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(latitude), sqlc.arg(longitude), sqlc.arg(taken_checked), sqlc.arg(motion_video_bytes), sqlc.arg(projection), sqlc.arg(media_kinds), sqlc.arg(embedded_caption), sqlc.arg(width), sqlc.arg(height))
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
@@ -21,6 +22,8 @@ DO UPDATE SET
     projection    = COALESCE(excluded.projection, photo_hashes.projection),
     media_kinds   = COALESCE(excluded.media_kinds, photo_hashes.media_kinds),
     embedded_caption = COALESCE(excluded.embedded_caption, photo_hashes.embedded_caption),
+    width         = COALESCE(excluded.width, photo_hashes.width),
+    height        = COALESCE(excluded.height, photo_hashes.height),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now');
 
 -- SetPhotoTakenAt records the capture date (#2592) and GPS position (#3557)
@@ -58,7 +61,8 @@ SELECT
     CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked,
     CAST(projection IS NOT NULL AS BOOLEAN) AS projection_checked,
     CAST(media_kinds IS NOT NULL AS BOOLEAN) AS kinds_checked,
-    CAST(embedded_caption IS NOT NULL AS BOOLEAN) AS caption_checked
+    CAST(embedded_caption IS NOT NULL AS BOOLEAN) AS caption_checked,
+    CAST(width IS NOT NULL AND height IS NOT NULL AS BOOLEAN) AS size_checked
 FROM photo_hashes;
 
 -- SetPhotoMotionVideo records the size of the video embedded in a photo whose
@@ -97,10 +101,11 @@ FROM photo_hashes
 WHERE projection IS NOT NULL AND projection <> '';
 
 -- SetPhotoMediaKinds records the kinds of media a photo whose row is already
--- stored is, a photoutil.MediaKind bit set (#4178).
+-- stored is, a photoutil.MediaKind bit set (#4178), and its upright width and
+-- height (#4540), all read from its headers in one pass.
 -- name: SetPhotoMediaKinds :exec
 UPDATE photo_hashes
-SET media_kinds = sqlc.arg(media_kinds)
+SET media_kinds = sqlc.arg(media_kinds), width = sqlc.arg(width), height = sqlc.arg(height)
 WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
 
 -- ListPhotoMediaKinds returns the kinds of every photo and video whose file
@@ -109,6 +114,13 @@ WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
 SELECT device_serial, rel_path, CAST(media_kinds AS BIGINT) AS media_kinds
 FROM photo_hashes
 WHERE media_kinds IS NOT NULL;
+
+-- ListPhotoSizes returns the upright width and height of every photo and
+-- video whose size is known, for the dimensions rule of a collection (#4540).
+-- name: ListPhotoSizes :many
+SELECT device_serial, rel_path, CAST(width AS BIGINT) AS width, CAST(height AS BIGINT) AS height
+FROM photo_hashes
+WHERE width > 0 AND height > 0;
 
 -- ListPhotoTakenAt returns every capture date known, for the date-taken sort.
 -- name: ListPhotoTakenAt :many

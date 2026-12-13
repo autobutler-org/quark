@@ -43,8 +43,10 @@ func TestMatcher(t *testing.T) {
 		Serial: "USB1", RelPath: "trips/rome/a.jpg", Added: day("2025-01-10"), Taken: day("2024-07-04"), Favorite: true,
 		Tags: []int64{3, 7},
 	}
-	undated := albums.Photo{RelPath: "trips/b.jpg", Added: day("2024-07-05")}
+	undated := albums.Photo{RelPath: "trips/b.jpg", Added: day("2024-07-05"), Width: 4032, Height: 3024}
 	root := albums.Photo{RelPath: "root.jpg", Added: day("2024-06-01"), Tags: []int64{7}}
+	screenshot.Width, screenshot.Height = 1170, 2532
+	named.Width, named.Height = 1080, 1920
 	photos := map[string]albums.Photo{
 		"screenshot": screenshot, "named": named, "holiday": holiday, "undated": undated, "root": root,
 	}
@@ -88,6 +90,27 @@ func TestMatcher(t *testing.T) {
 			[]string{"screenshot"}},
 		{"any one of the tags", albums.Rules{Tags: []int64{3, 9}}, []string{"holiday"}},
 		{"a tag on two photos", albums.Rules{Tags: []int64{7}}, []string{"holiday", "root"}},
+		{"taller than wide at a phone screen's shape, give or take 10%",
+			albums.Rules{Dimensions: &albums.DimensionsRule{Aspect: 9 / 19.5, AspectTolerance: 0.1}},
+			[]string{"screenshot"}},
+		{"an exact shape still keeps one a pixel off it",
+			albums.Rules{Dimensions: &albums.DimensionsRule{Aspect: 9 / 19.5}},
+			[]string{"screenshot"}},
+		{"a wider tolerance takes a 9:16 screen in too",
+			albums.Rules{Dimensions: &albums.DimensionsRule{Aspect: 9 / 19.5, AspectTolerance: 0.25}},
+			[]string{"named", "screenshot"}},
+		{"bounds are inclusive, and an unknown size never matches",
+			albums.Rules{Dimensions: &albums.DimensionsRule{MinWidth: 1080, MaxWidth: 1170}},
+			[]string{"named", "screenshot"}},
+		{"a minimum height alone",
+			albums.Rules{Dimensions: &albums.DimensionsRule{MinHeight: 2500}},
+			[]string{"screenshot", "undated"}},
+		{"a size and a shape together",
+			albums.Rules{Dimensions: &albums.DimensionsRule{MinWidth: 2000, Aspect: 4.0 / 3, AspectTolerance: 0.01}},
+			[]string{"undated"}},
+		{"under any rule, a photo of no known size can match another rule",
+			albums.Rules{Match: "any", Favorites: true, Dimensions: &albums.DimensionsRule{MaxWidth: 1080}},
+			[]string{"holiday", "named"}},
 		{"all rules have to match",
 			albums.Rules{FileTypes: []string{"png"}, FolderNames: []string{"Screenshots"}},
 			[]string{"screenshot"}},
@@ -157,6 +180,17 @@ func TestValidate(t *testing.T) {
 		{"a value too long", albums.Rules{NamePatterns: []string{long}}, false},
 		{"a tag", albums.Rules{Tags: []int64{4}}, true},
 		{"a tag id that is not one is dropped, leaving no rule", albums.Rules{Tags: []int64{0, -2}}, false},
+		{"a size", albums.Rules{Dimensions: &albums.DimensionsRule{MinWidth: 100, MaxWidth: 100}}, true},
+		{"a shape", albums.Rules{Dimensions: &albums.DimensionsRule{Aspect: 0.5, AspectTolerance: 0.2}}, true},
+		{"an empty dimensions rule is no rule", albums.Rules{Dimensions: &albums.DimensionsRule{}}, false},
+		{"a negative side", albums.Rules{Dimensions: &albums.DimensionsRule{MinHeight: -1}}, false},
+		{"a side too large", albums.Rules{Dimensions: &albums.DimensionsRule{MaxWidth: albums.MaxRuleDimension + 1}}, false},
+		{"a minimum above the maximum", albums.Rules{Dimensions: &albums.DimensionsRule{MinHeight: 200, MaxHeight: 100}}, false},
+		{"a minimum with no maximum", albums.Rules{Dimensions: &albums.DimensionsRule{MinWidth: 200}}, true},
+		{"a negative aspect", albums.Rules{Dimensions: &albums.DimensionsRule{Aspect: -1}}, false},
+		{"an aspect too wide", albums.Rules{Dimensions: &albums.DimensionsRule{Aspect: albums.MaxRuleAspect * 2}}, false},
+		{"a tolerance too wide", albums.Rules{Dimensions: &albums.DimensionsRule{Aspect: 1, AspectTolerance: 0.6}}, false},
+		{"a tolerance with no aspect", albums.Rules{Dimensions: &albums.DimensionsRule{MinWidth: 1, AspectTolerance: 0.1}}, false},
 	}
 	many := make([]string, albums.MaxRuleValues+1)
 	for i := range many {
@@ -391,6 +425,42 @@ func TestList_Favorites(t *testing.T) {
 	})
 	if err != nil || !slices.Equal(paths(got.Photos), []string{"b.jpg"}) {
 		t.Errorf("List = %v, %v; want b.jpg", paths(got.Photos), err)
+	}
+}
+
+// TestList_Dimensions reads each photo's size from what the index stored in
+// photo_hashes: a photo whose size is not read yet, or was read and not
+// found, does not match.
+func TestList_Dimensions(t *testing.T) {
+	ctx := context.Background()
+	registry, q, _, owner := library(t, "tall.png", "wide.jpg", "unread.png", "no-size.png")
+	for _, row := range []struct {
+		relPath       string
+		width, height sql.NullInt64
+	}{
+		{"tall.png", sql.NullInt64{Int64: 1170, Valid: true}, sql.NullInt64{Int64: 2532, Valid: true}},
+		{"wide.jpg", sql.NullInt64{Int64: 4032, Valid: true}, sql.NullInt64{Int64: 3024, Valid: true}},
+		{"unread.png", sql.NullInt64{}, sql.NullInt64{}},
+		{"no-size.png", sql.NullInt64{Valid: true}, sql.NullInt64{Valid: true}},
+	} {
+		if err := q.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{
+			RelPath: row.relPath, Width: row.width, Height: row.height,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	created, err := albums.Create(albums.CreateParams{
+		Ctx: ctx, Queries: q, UserID: owner, Name: "Phone screens",
+		Rules: albums.Rules{Dimensions: &albums.DimensionsRule{Aspect: 9 / 19.5, AspectTolerance: 0.1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := albums.List(albums.ListParams{
+		Ctx: ctx, Queries: q, Registry: registry, Access: collectionFullAccess(t), Album: created.Album, Limit: 50,
+	})
+	if err != nil || !slices.Equal(paths(got.Photos), []string{"tall.png"}) {
+		t.Errorf("List = %v, %v; want tall.png", paths(got.Photos), err)
 	}
 }
 

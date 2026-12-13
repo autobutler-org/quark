@@ -101,6 +101,8 @@ func StorePhotoHashes(params StorePhotoHashesParams) (string,
 		Projection:       sql.NullString{String: facts.projection, Valid: params.Source != nil},
 		MediaKinds:       sql.NullInt64{Int64: int64(facts.kinds), Valid: params.Source != nil},
 		EmbeddedCaption:  sql.NullString{String: facts.caption, Valid: params.Source != nil},
+		Width:            sql.NullInt64{Int64: int64(facts.width), Valid: params.Source != nil},
+		Height:           sql.NullInt64{Int64: int64(facts.height), Valid: params.Source != nil},
 	}); err != nil {
 		return "", fmt.Errorf("store photo hashes: %w", err)
 	}
@@ -108,8 +110,8 @@ func StorePhotoHashes(params StorePhotoHashesParams) (string,
 }
 
 // readExifFacts reads a photo's EXIF capture date and GPS position, its
-// projection, its media kinds and its caption from source, spelled as relPath
-// for its format. A photo with no date or no position, or EXIF that will not decode, has none: it sorts by its other
+// projection, its media kinds, its caption and its upright size from source,
+// spelled as relPath for its format. A photo with no date or no position, or EXIF that will not decode, has none: it sorts by its other
 // date, stays off the map, and is not read again. Only a failure to rewind
 // the file is an error.
 func readExifFacts(source io.ReadSeeker, relPath string) (exifFacts, error) {
@@ -123,6 +125,10 @@ func readExifFacts(source io.ReadSeeker, relPath string) (exifFacts, error) {
 	facts := exifFacts{kinds: MediaKinds(MediaFacts{RelPath: relPath, MimeType: vfs.MimeTypeForName(relPath), Exif: exif})}
 	if exif == nil {
 		return facts, nil
+	}
+	facts.width, facts.height = exif.Width, exif.Height
+	if swapsAxes(exif.Orientation) {
+		facts.width, facts.height = facts.height, facts.width
 	}
 	if exif.DateTaken != nil {
 		facts.takenAt = sql.NullTime{Time: *exif.DateTaken, Valid: true}
