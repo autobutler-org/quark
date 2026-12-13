@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path"
 	"testing"
 	"time"
 
@@ -28,16 +27,17 @@ import (
 func (h harness) backedUp(t *testing.T, at time.Time) {
 	t.Helper()
 	ctx := context.Background()
+	fake := backup.NewFakeResticRunner()
+	t.Cleanup(backup.SetResticRunner(fake))
 	if err := h.queries.UpsertDeviceRole(ctx, db.UpsertDeviceRoleParams{DeviceSerial: "BK", Role: "snapshot-backup"}); err != nil {
 		t.Fatal(err)
 	}
 	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
-	dir := path.Join(backup.BackupsDir, "2026-10-01 09.00")
-	if err := drive.MkdirAll(ctx, dir); err != nil {
-		t.Fatal(err)
-	}
-	manifest := &backup.Manifest{CompletedAt: at, Drives: []backup.ManifestDrive{{Folder: "Built-in storage"}}}
-	if err := backup.WriteManifest(ctx, manifest, drive, dir); err != nil {
+	if _, err := fake.SeedRun(ctx, drive, backup.SeedRunParams{
+		Folder:      "2026-10-01 09.00",
+		CompletedAt: at,
+		Drives:      []backup.ManifestDrive{{Folder: "Built-in storage"}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := backup.RefreshRunCache(ctx, h.queries, "BK", drive); err != nil {

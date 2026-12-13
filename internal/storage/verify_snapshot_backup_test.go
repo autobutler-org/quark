@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path"
 	"strings"
 	"testing"
@@ -17,6 +18,15 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
+
+var fakeRestic = backup.NewFakeResticRunner()
+
+func TestMain(m *testing.M) {
+	restore := backup.SetResticRunner(fakeRestic)
+	code := m.Run()
+	restore()
+	os.Exit(code)
+}
 
 const backupSerial = "BACKUP-1"
 
@@ -43,30 +53,33 @@ func newVerifyEngine(t *testing.T, backupDrive vfs.VFS) *gin.Engine {
 // testRun is the run folder the tests put on a backup drive.
 const testRun = "2026-11-07 21.57"
 
-// putRun puts a complete run named folder on fsys, holding files keyed by
-// their path in the run, with a manifest that names drives.
+// putRun seeds a complete snapshot named folder on fsys, or a stray partial
+// directory when folder starts with ".".
 func putRun(t *testing.T, fsys vfs.VFS, folder string, drives []backup.ManifestDrive, files map[string]string) {
 	t.Helper()
 	ctx := context.Background()
-	dir := path.Join(backup.BackupsDir, folder)
-	if err := fsys.MkdirAll(ctx, dir); err != nil {
-		t.Fatal(err)
-	}
-	for p, content := range files {
-		full := path.Join(dir, p)
-		if err := fsys.MkdirAll(ctx, path.Dir(full)); err != nil {
+	if strings.HasPrefix(folder, ".") {
+		dir := path.Join(backup.BackupsDir, folder)
+		if err := fsys.MkdirAll(ctx, dir); err != nil {
 			t.Fatal(err)
 		}
-		if err := fsys.Write(ctx, full, strings.NewReader(content), vfs.WriteOptions{}); err != nil {
-			t.Fatal(err)
+		for p, content := range files {
+			full := path.Join(dir, p)
+			if err := fsys.MkdirAll(ctx, path.Dir(full)); err != nil {
+				t.Fatal(err)
+			}
+			if err := fsys.Write(ctx, full, strings.NewReader(content), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
 		}
+		return
 	}
-	m, err := backup.GenerateManifest(ctx, fsys, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.CompletedAt, m.Drives = time.Now(), drives
-	if err := backup.WriteManifest(ctx, m, fsys, dir); err != nil {
+	if _, err := fakeRestic.SeedRun(ctx, fsys, backup.SeedRunParams{
+		Folder:      folder,
+		CompletedAt: time.Now(),
+		Drives:      drives,
+		Files:       files,
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

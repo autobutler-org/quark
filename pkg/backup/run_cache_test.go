@@ -50,12 +50,11 @@ func TestDriveCopies_AttachedReadsNewestRunPerDrive(t *testing.T) {
 		{Folder: builtInFolder, Serial: "", Name: "Pi"},
 		{Folder: "Photos (USB PHOTOS)", Serial: "PHOTOS", Name: "Photos"},
 	}, map[string]string{builtInFolder + "/a.txt": "a"})
-	putRun(t, drive, "2026-11-03 09.00", newer, []ManifestDrive{
+	newerRun := putRun(t, drive, "2026-11-03 09.00", newer, []ManifestDrive{
 		{Folder: builtInFolder, Serial: "", Name: "Pi"},
 	}, map[string]string{builtInFolder + "/a.txt": "a"})
-	// A run still being written names a newer copy of Photos that must not count.
-	putFile(t, drive, partialDir("2026-11-04 09.00")+"/"+manifestFilename,
-		`{"completedAt":"2026-11-04T09:00:00Z","drives":[{"folder":"P","serial":"PHOTOS","name":"Photos"}]}`)
+	// A stray partial directory must not count as a snapshot.
+	putRun(t, drive, ".2026-11-04 09.00.partial", newer.Add(time.Hour), nil, map[string]string{"x": "x"})
 
 	want := []RunCopy{
 		{Serial: "", Name: "Pi", CompletedAt: newer},
@@ -65,7 +64,7 @@ func TestDriveCopies_AttachedReadsNewestRunPerDrive(t *testing.T) {
 		t.Fatalf("copies = %+v, want %+v", got, want)
 	}
 
-	if err := drive.Delete(ctx, runDir("2026-11-03 09.00"), vfs.DeleteOptions{Recursive: true}); err != nil {
+	if err := testFakeRestic.Forget(ctx, drive, newerRun.SnapshotID, true); err != nil {
 		t.Fatal(err)
 	}
 	want = []RunCopy{
@@ -119,7 +118,7 @@ func TestDriveCopies_AwayUsesLastScan(t *testing.T) {
 type failingBackupsVFS struct{ vfs.VFS }
 
 func (f failingBackupsVFS) List(ctx context.Context, p string, filter *vfs.ListFilter) ([]vfs.FileInfo, error) {
-	if p == BackupsDir {
+	if p == BackupsDir || p == fakeIndexDir {
 		return nil, errors.New("i/o error")
 	}
 	return f.VFS.List(ctx, p, filter)

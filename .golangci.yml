@@ -25,7 +25,6 @@ linters:
             - "$all"
             - "!$test"
             - "!**/internal/db/**"
-            - "!**/pkg/backup/table_backup.go"
             - "!**/cmd/quark/movetopostgres/**"
           deny:
             - pkg: database/sql/driver
@@ -42,6 +41,7 @@ linters:
             - "!$test"
             - "!**/internal/photos/decode.go"
             - "!**/pkg/backup/postgres_backup.go"
+            - "!**/pkg/backup/restic.go"
           deny:
             - pkg: os/exec
               desc: "shelling out is restricted to host/storage/decoder packages"
@@ -81,8 +81,10 @@ linters:
             - "!**/pkg/util/memutil/**"
             - "!**/pkg/util/bundleutil/**"
             - "!**/pkg/util/serverutil/serverutil.go"
-            - "!**/pkg/backup/table_backup.go"
+            - "!**/pkg/backup/db_backup.go"
             - "!**/pkg/backup/postgres_backup.go"
+            - "!**/pkg/backup/restic.go"
+            - "!**/pkg/backup/restic_fake.go"
             # Explicitly allowlisted domain files that own data outside user files (staging, caches, host helpers, data-dir ciphertext).
             - "!**/internal/admin/requestlog.go"
             - "!**/internal/admin/restart.go"

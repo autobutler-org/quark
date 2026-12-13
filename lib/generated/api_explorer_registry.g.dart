@@ -11378,7 +11378,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Start a snapshot backup to a device',
-    description: 'Queues a job that copies the data drives onto the target snapshot-backup device. sourceSerials names the data drives to copy; empty or absent is every data drive, every managed device but the target and the other snapshot-backup drives. Built-in storage is the serial "", as it is for targetDeviceSerial. Each named serial must be an attached data drive; the target, another snapshot-backup drive, or a drive that is not attached is a 400. The job name and the run name only the drives copied. Answers 409 while the target already has a pending or running backup, whichever instance started it, and 409 when the target\'s health.verdict is replace-soon unless acknowledgeHealth is true. Watch does not block. It asks for no password. On SQLite the snapshot also copies the chat and every account\'s vault, as the ciphertext they are, into chat_backup.db and vault_items_backup.db. On PostgreSQL the snapshot is the device directories and backup_manifest.json only: the chat and the vault are in the operator\'s database backup. Each backup is a new run in its own folder under backups/, named for the minute it started in the Quark\'s local time, as "2026-11-07 21.57", with " (2)" and so on when two start in the same minute. A run holds one folder per source drive ("Built-in storage", or the drive\'s name and the first 8 characters of its serial, as "Photos (USB 90C82C65)"), the chat and vault files, and the manifest, which records each drive folder\'s source serial. A run is written under a hidden folder ending in .partial and renamed when it completes; a failed or canceled run\'s partial folder is removed. A file unchanged since the newest complete run holding its drive is hard-linked from it where the drive\'s filesystem allows, and copied otherwise. No source\'s own backups/ folder is copied. The backup never deletes a file. jobId is what the status route takes. Before copying, the backup compares the drive\'s free space with the bytes the run will copy, every file it cannot hard-link. While that is short it deletes the oldest complete run, one at a time, and publishes backup_deleted for each; it never deletes the newest complete run, nor the newest run holding any drive (a drive\'s newest copy), nor a run a restore is reading. If the drive is still short, the backup fails before copying with a message naming the drive, such as "not enough space on Backup for this backup: delete old backups or use a bigger drive". A drive whose free space cannot be read is not pruned.',
+    description: 'Queues a job that backs up the data drives and a canonical full database dump (SQLite VACUUM INTO or PostgreSQL pg_dump) into an encrypted restic repository under backups/restic on the target snapshot-backup device. sourceSerials names the data drives to copy; empty or absent is every data drive, every managed device but the target and the other snapshot-backup drives. Built-in storage is the serial "", as it is for targetDeviceSerial. Each named serial must be an attached data drive; the target, another snapshot-backup drive, or a drive that is not attached is a 400. Answers 409 while the target already has a pending or running backup, whichever instance started it, and 409 when the target\'s health.verdict is replace-soon unless acknowledgeHealth is true. Watch does not block. It asks for no password. No source\'s own backups/ folder is archived. jobId is what the status route takes.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -11683,7 +11683,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'List the backups on a backup drive',
-    description: 'Lists the complete runs on a drive with the snapshot-backup role, newest first: each run\'s folder under backups/, when it completed, its size, and the drive folders it holds. A run still being written is not listed. A drive with no backups lists none. sizeBytes is the bytes the run\'s files hold, from its manifest. A file unchanged between runs is one hard-linked file counted in each, so deleting one run frees less space than its size.',
+    description: 'Lists the completed restic snapshot runs on a drive with the snapshot-backup role, newest first: each run\'s label, completion time, logical size, and captured drives. A drive with no backups lists none.',
     parameters: [
       ApiParameter(
         name: 'deviceSerial',
@@ -11727,7 +11727,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Delete a backup from a backup drive',
-    description: 'Permanently deletes one complete run, a folder under backups/ on a drive with the snapshot-backup role, as GET /storage/devices/snapshot-backup/runs names it. It does not go to the trash. Every run is complete on its own, so no other run loses a file, and because unchanged files are hard-linked between runs, the space freed can be less than the run\'s size. Only a listed run is deleted: any other name, a run still being written or a path out of backups/ included, is 404. While a backup onto the drive is pending or running, or a restore reads the run, it is 409. The drive\'s protection status reads without the run afterwards, and backup_deleted is published with the drive\'s serial and the run.',
+    description: 'Permanently removes one snapshot run from the drive\'s restic repository with restic forget --prune, as GET /storage/devices/snapshot-backup/runs names it. Only a listed run is deleted: any other name is 404. While a backup onto the drive is pending or running, or a restore reads the run, it is 409. The drive\'s protection status reads without the run afterwards, and backup_deleted is published with the drive\'s serial and the run.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -11888,7 +11888,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Verify integrity of a snapshot backup',
-    description: 'Checks one run on the backup device, a folder under backups/, against the manifest it holds: by size, or by SHA-256 when full is true. run names the run; empty is the newest complete one. A run still being written is never verified. The answer names the run it checked.',
+    description: 'Runs restic check on the backup drive\'s repository (with --read-data when full is true) for one run; empty is the newest complete run. The answer names the run it checked.',
     parameters: [
       ApiParameter(
         name: 'body',

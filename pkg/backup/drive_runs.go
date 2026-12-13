@@ -23,7 +23,7 @@ var (
 	// role: only the drives snapshots are written to hold runs.
 	ErrBackupRoleRequired error = serverutil.NewHttpError(http.StatusBadRequest, "backups are kept only on a drive with the snapshot-backup role")
 	// ErrDriveBusy reports a run that cannot be deleted yet: a backup onto
-	// its drive may be linking from it, or a restore is reading it.
+	// its drive is running, or a restore is reading it.
 	ErrDriveBusy error = serverutil.NewHttpError(http.StatusConflict, "the drive is busy; delete the backup once it finishes")
 )
 
@@ -44,10 +44,7 @@ type ListDriveRunsResult struct {
 	Runs []Run `json:"runs"`
 }
 
-// ListDriveRuns lists the complete runs on a backup drive, newest first, as
-// [ListRuns] does. A drive without the snapshot-backup role is
-// [ErrBackupRoleRequired], and one that is not attached is the error
-// [fileutil.FilesVFS] reports for it.
+// ListDriveRuns lists the complete runs on a backup drive, newest first.
 func ListDriveRuns(params ListDriveRunsParams) (ListDriveRunsResult, error) {
 	fsys, err := backupDrive(params.Ctx, params.Queries, params.Registry, params.DeviceSerial)
 	if err != nil {
@@ -72,7 +69,7 @@ type DeleteRunParams struct {
 	EventBus *eventbus.Bus
 	// DeviceSerial is the backup drive, "" for built-in storage.
 	DeviceSerial string
-	// Run is the run's folder under backups/, as [ListRuns] names it.
+	// Run is the run name as [ListRuns] reports it.
 	Run string
 }
 
@@ -81,14 +78,8 @@ type DeleteRunResult struct {
 	Run Run `json:"run"`
 }
 
-// DeleteRun permanently deletes one complete run from a backup drive: its
-// folder, through the drive's namespace, not into the trash. Every run is
-// complete on its own, so no other run loses a file. Only a run [ListRuns]
-// lists is deleted; any other name, a partial run or a path out of backups/
-// included, is [ErrRunNotFound]. While a backup onto the drive is pending or
-// running, or a restore reads the run, it is [ErrDriveBusy]. The drive's run
-// cache is rewritten afterwards, so its protection status reads without the
-// run, and backup_deleted is published.
+// DeleteRun permanently removes one snapshot via restic forget --prune,
+// refreshes the drive's run cache, and publishes backup_deleted.
 func DeleteRun(params DeleteRunParams) (DeleteRunResult, error) {
 	ctx := params.Ctx
 	fsys, err := backupDrive(ctx, params.Queries, params.Registry, params.DeviceSerial)
@@ -103,25 +94,21 @@ func DeleteRun(params DeleteRunParams) (DeleteRunResult, error) {
 	if params.Run == "" || i < 0 {
 		return DeleteRunResult{}, ErrRunNotFound
 	}
-	if backup := activeBackup(ctx, params.Queries, params.DeviceSerial); backup != nil {
-		return DeleteRunResult{}, fmt.Errorf("%w: backup job %s is writing to it", ErrDriveBusy, backup.JobID)
+	if active := activeBackup(ctx, params.Queries, params.DeviceSerial); active != nil {
+		return DeleteRunResult{}, fmt.Errorf("%w: backup job %s is writing to it", ErrDriveBusy, active.JobID)
 	}
 	if run, jobID := restoringRun(ctx, params.Queries, params.DeviceSerial); run == params.Run {
 		return DeleteRunResult{}, fmt.Errorf("%w: restore job %d is reading this backup", ErrDriveBusy, jobID)
 	}
-	if err := removeRun(ctx, fsys, params.EventBus, params.DeviceSerial, params.Run); err != nil {
+	if err := removeRun(ctx, fsys, params.EventBus, params.DeviceSerial, runs[i]); err != nil {
 		return DeleteRunResult{}, err
 	}
-	// The run is gone either way; a stale cache is rewritten on the next
-	// scan of the drive.
 	if _, err := RefreshRunCache(ctx, params.Queries, params.DeviceSerial, fsys); err != nil {
 		log.Printf("delete backup %s: %v", params.Run, err)
 	}
 	return DeleteRunResult{Run: runs[i]}, nil
 }
 
-// backupDrive is the files namespace of a drive holding the snapshot-backup
-// role.
 func backupDrive(ctx context.Context, queries db.Querier, registry vfs.Registry, serial string) (vfs.VFS, error) {
 	if err := requireBackupRole(ctx, queries, serial); err != nil {
 		return nil, err
@@ -129,8 +116,6 @@ func backupDrive(ctx context.Context, queries db.Querier, registry vfs.Registry,
 	return files.FilesVFS(registry, serial)
 }
 
-// requireBackupRole is [ErrBackupRoleRequired] unless the drive holds the
-// snapshot-backup role.
 func requireBackupRole(ctx context.Context, queries db.Querier, serial string) error {
 	role, err := queries.GetDeviceRole(ctx, serial)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && role != "snapshot-backup") {
@@ -142,8 +127,6 @@ func requireBackupRole(ctx context.Context, queries db.Querier, serial string) e
 	return nil
 }
 
-// restoringRun is the run a pending or running restore from the drive reads,
-// and that restore's job id, or "" when no restore reads from the drive.
 func restoringRun(ctx context.Context, queries db.Querier, serial string) (string, int64) {
 	row, err := queries.GetActiveRestoreJob(ctx, serial)
 	if err != nil {
@@ -156,16 +139,14 @@ func restoringRun(ctx context.Context, queries db.Querier, serial string) (strin
 	return job.Run, row.ID
 }
 
-// removeRun deletes a complete run's folder from fsys for good and publishes
-// backup_deleted.
-func removeRun(ctx context.Context, fsys vfs.VFS, bus *eventbus.Bus, serial, folder string) error {
-	if err := fsys.Delete(ctx, runDir(folder), vfs.DeleteOptions{Recursive: true}); err != nil {
-		return fmt.Errorf("delete backup %s: %w", folder, err)
+func removeRun(ctx context.Context, fsys vfs.VFS, bus *eventbus.Bus, serial string, run Run) error {
+	if err := currentResticRunner().Forget(ctx, fsys, run.SnapshotID, true); err != nil {
+		return fmt.Errorf("delete backup %s: %w", run.Folder, err)
 	}
 	if bus != nil {
 		bus.Publish(eventbus.Event{
 			Kind: eventbus.EventBackupDeleted,
-			Data: eventbus.BackupDeleted{DeviceSerial: serial, Run: folder},
+			Data: eventbus.BackupDeleted{DeviceSerial: serial, Run: run.Folder},
 		})
 	}
 	return nil

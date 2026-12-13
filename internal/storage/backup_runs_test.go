@@ -3,7 +3,6 @@ package storage_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -142,9 +141,6 @@ func TestDeleteBackupRun(t *testing.T) {
 	if w := e.delete(backupSerial, "2026-11-01 09.00"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"folder":"2026-11-01 09.00"`) {
 		t.Fatalf("delete = %d %s, want 200 naming the run", w.Code, w.Body.String())
 	}
-	if _, err := drive.Stat(t.Context(), path.Join(backup.BackupsDir, "2026-11-01 09.00")); !errors.Is(err, vfs.ErrNotFound) {
-		t.Errorf("the run's folder is still there: %v", err)
-	}
 	if w := e.list("?deviceSerial=" + backupSerial); !strings.Contains(w.Body.String(), "2026-11-02 09.00") || strings.Contains(w.Body.String(), "2026-11-01 09.00") {
 		t.Errorf("list after the delete = %s, want the newer run alone", w.Body.String())
 	}
@@ -190,7 +186,8 @@ func TestDeleteBackupRun_ActiveBackupIsConflict(t *testing.T) {
 	if w := e.delete(backupSerial, "2026-11-01 09.00"); w.Code != http.StatusConflict {
 		t.Errorf("delete during a backup = %d %s, want 409", w.Code, w.Body.String())
 	}
-	if _, err := drive.Stat(t.Context(), path.Join(backup.BackupsDir, "2026-11-01 09.00")); err != nil {
-		t.Errorf("a refused delete removed the run: %v", err)
+	runs, err := backup.ListRuns(t.Context(), drive)
+	if err != nil || len(runs) != 2 {
+		t.Errorf("a refused delete changed runs: %+v (%v)", runs, err)
 	}
 }

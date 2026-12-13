@@ -1,13 +1,11 @@
-// Package backup snapshots managed-device files, the chat and vault tables as
-// the ciphertext they are, and each account's albums, favorites and settings,
-// onto a target device, keeps the files in sync as they change, and verifies
-// and restores what it wrote.
+// Package backup orchestrates encrypted restic file snapshots and unified
+// full-database dumps onto backup drives, verifies repository integrity,
+// schedules due backups, and restores files or database subsystems.
 package backup
 
 import (
 	"context"
 	"database/sql"
-	"sync"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -81,53 +79,42 @@ type BackupProgressData struct {
 	CurrentFile string  `json:"currentFile,omitempty"`
 }
 
-// Manifest is backup_manifest.json, at the root of each run. Files' paths are
-// relative to the run's folder. CompletedAt and Drives come before Files in
-// the JSON, so [ListRuns] reads them without decoding the file list.
-type Manifest struct {
-	CreatedAt time.Time `json:"createdAt"`
-	// CompletedAt is when the run completed.
-	CompletedAt time.Time `json:"completedAt"`
-	// Drives is the source drive behind each drive folder in the run. A
-	// restore finds a folder's drive here, never from the folder's name.
-	Drives     []ManifestDrive         `json:"drives"`
-	TotalFiles int                     `json:"totalFiles"`
-	TotalBytes int64                   `json:"totalBytes"`
-	Files      map[string]ManifestFile `json:"files"`
-}
-
-// ManifestDrive is one source drive's folder in a run.
+// ManifestDrive describes one source drive included in a snapshot run.
 type ManifestDrive struct {
-	// Folder is the folder's name in the run: "Built-in storage", or the
-	// drive's name and the first 8 characters of its serial, as
+	// Folder is the drive's display label in the run: "Built-in storage", or
+	// the drive's name and the first 8 characters of its serial, as
 	// "Photos (USB 90C82C65)".
 	Folder string `json:"folder"`
 	// Serial is the source drive's serial, "" for built-in storage.
 	Serial string `json:"serial"`
 	// Name is the source drive's name when the run was taken.
 	Name string `json:"name"`
+	// HostPath is the absolute host path backed up into restic, used internally
+	// for targeted restores. Omitted from JSON responses when empty.
+	HostPath string `json:"-"`
 }
 
-// Run is one complete snapshot run: a folder under backups/ on the backup
-// drive holding a copy of every source drive, the chat, vault and library
-// exports, and the manifest. [ListRuns] lists them.
+// Run is one complete snapshot stored in the backup drive's restic repository.
 type Run struct {
-	// Folder is the run's folder under backups/, named after the minute it
-	// started in the Quark's local time ("2026-11-07 21.57"), with " (2)"
-	// and so on after it when two runs started in the same minute.
+	// Folder is the run's human-readable identifier ("2026-11-07 21.57", or
+	// the restic short snapshot ID when no custom run label was tagged).
 	Folder string `json:"folder"`
-	// CompletedAt is when the run completed, from its manifest.
+	// CompletedAt is when the run completed.
 	CompletedAt time.Time `json:"completedAt"`
-	// Drives is what the run holds, one folder per source drive.
+	// Drives lists each source drive captured in the run.
 	Drives []ManifestDrive `json:"drives"`
-	// SizeBytes is the bytes the run's files hold, its manifest's
-	// totalBytes. A file hard-linked from another run counts in both, so
-	// deleting a run frees less than this.
+	// SizeBytes is the total logical size of files captured in the run.
 	SizeBytes int64 `json:"sizeBytes"`
+	// SnapshotID is the underlying restic snapshot ID, not part of the wire API.
+	SnapshotID string `json:"-"`
+	// DBFile is the canonical database dump filename stored in the snapshot.
+	DBFile string `json:"-"`
+	// DBHostDir is the host staging directory path archived by restic for the DB dump.
+	DBHostDir string `json:"-"`
 }
 
 // RunCopy is one data drive a backup drive holds a copy of: the newest
-// complete run on that drive whose manifest names the data drive.
+// complete run on that drive naming the data drive.
 type RunCopy struct {
 	// Serial is the data drive's serial, "" for built-in storage.
 	Serial string `json:"serial"`
@@ -137,13 +124,8 @@ type RunCopy struct {
 	CompletedAt time.Time `json:"completedAt"`
 }
 
-type ManifestFile struct {
-	SHA256 string `json:"sha256"`
-	Size   int64  `json:"size"`
-}
-
 type VerifyResult struct {
-	// Run is the run that was verified, a folder under backups/.
+	// Run is the run that was verified.
 	Run       string   `json:"run"`
 	OK        int      `json:"ok"`
 	Missing   []string `json:"missing,omitempty"`
@@ -152,21 +134,16 @@ type VerifyResult struct {
 	Errors    []string `json:"errors,omitempty"`
 }
 
-// VaultImportResult reports what [ImportVault] restored.
+// VaultImportResult reports what [ImportVault] / [RestoreVault] restored.
 type VaultImportResult struct {
 	// Accounts is how many accounts got their vault key back.
 	Accounts int `json:"accounts"`
 	Items    int `json:"items"`
 	// UnmatchedUsers is the usernames in the backup with no account on this
-	// Quark, sorted. None of them had a vault: a backup vault with no account
-	// to go to refuses the restore ([ErrVaultAccountMissing]).
+	// Quark, sorted.
 	UnmatchedUsers []string `json:"unmatchedUsers"`
 	// BackupPasswordAccounts is the restored accounts, sorted, whose vault
-	// was wrapped over a salt other than the account's own on this Quark, as
-	// every vault restored onto new hardware is (#3614). Such a vault opens
-	// with the password the account had when the backup was taken, whatever
-	// it signs in with here, and the recovery phrase it had then does not
-	// recover it, since this Quark checks the account's own phrase.
+	// was wrapped over a salt other than the account's own on this Quark.
 	BackupPasswordAccounts []string `json:"backupPasswordAccounts"`
 	// RestoredAccounts is the usernames, sorted, of every account here that
 	// got a vault back.
@@ -174,12 +151,11 @@ type VaultImportResult struct {
 	// RestoredUserIDs is RestoredAccounts' user ids, in the same order, for
 	// the caller to publish vault_changed to. Not part of the answer.
 	RestoredUserIDs []int64 `json:"-"`
-	// Run is the run [RestoreVault] read the vault from, a folder under
-	// backups/. [ImportVault] leaves it empty.
+	// Run is the run [RestoreVault] read the vault from.
 	Run string `json:"run,omitempty"`
 }
 
-// RestoreVaultParams asks for the vault backup a snapshot wrote to a drive.
+// RestoreVaultParams asks for the vault data from a snapshot on a drive.
 type RestoreVaultParams struct {
 	Ctx context.Context
 	// LiveDB is the live database the backup is restored into.
@@ -189,41 +165,34 @@ type RestoreVaultParams struct {
 	// Registry holds the backup drive's files namespace.
 	Registry     vfs.Registry
 	DeviceSerial string
-	// Run is the run to restore from, a folder under backups/. Empty is the
-	// newest complete run.
+	// Run is the run to restore from. Empty is the newest complete run.
 	Run string
 }
 
-// RestoreChatParams asks for the chat backup a snapshot wrote to a drive. It
-// reads the same fields [RestoreVault] does.
+// RestoreChatParams asks for the chat data from a snapshot on a drive.
 type RestoreChatParams = RestoreVaultParams
 
-// RestorePostgresParams asks for the PostgreSQL dump a snapshot wrote to a
-// drive. It reads the same fields [RestoreVault] does.
+// RestorePostgresParams asks for the PostgreSQL dump from a snapshot on a drive.
 type RestorePostgresParams = RestoreVaultParams
 
 // PostgresImportResult reports what [RestorePostgres] restored.
 type PostgresImportResult struct {
-	// Run is the run [RestorePostgres] read the dump from, a folder under
-	// backups/.
+	// Run is the run [RestorePostgres] read the dump from.
 	Run string `json:"run,omitempty"`
 }
 
-// ChatImportResult reports what [ImportChat] restored.
+// ChatImportResult reports what [ImportChat] / [RestoreChat] restored.
 type ChatImportResult struct {
 	Channels int `json:"channels"`
 	Messages int `json:"messages"`
 	// UnmatchedUsers is the usernames in the backup with no account on this
-	// Quark, sorted. Their messages read as a deleted account's, and their
-	// memberships, reactions and chat keys were not restored.
+	// Quark, sorted.
 	UnmatchedUsers []string `json:"unmatchedUsers"`
-	// Run is the run [RestoreChat] read the chat from, a folder under
-	// backups/. [ImportChat] leaves it empty.
+	// Run is the run [RestoreChat] read the chat from.
 	Run string `json:"run,omitempty"`
 }
 
-// RestoreLibraryParams asks for the library backup a snapshot wrote to a
-// drive. It reads the fields [RestoreVault] does, and Storage.
+// RestoreLibraryParams asks for the library data from a snapshot on a drive.
 type RestoreLibraryParams struct {
 	RestoreVaultParams
 	// Storage names the attached drives, which is how a drive that changed
@@ -231,7 +200,7 @@ type RestoreLibraryParams struct {
 	Storage *storageutil.StorageService
 }
 
-// LibraryImportResult reports what [ImportLibrary] restored.
+// LibraryImportResult reports what [ImportLibrary] / [RestoreLibrary] restored.
 type LibraryImportResult struct {
 	// Albums is the albums accounts made themselves. The system Favorites
 	// albums come back too, and are not counted.
@@ -241,15 +210,13 @@ type LibraryImportResult struct {
 	Favorites  int `json:"favorites"`
 	// Settings is the accounts whose settings came back.
 	Settings int `json:"settings"`
-	// UnattachedDriveItems is the favorites, album items and archive or private marks that name a drive
-	// which is not attached. They are kept, and show again once the drive is
-	// back. [ImportLibrary] knows no drives and leaves it 0.
+	// UnattachedDriveItems is the favorites, album items, and archive/private
+	// marks that name a drive which is not attached.
 	UnattachedDriveItems int `json:"unattachedDriveItems"`
 	// UnmatchedUsers is the usernames in the backup with no account on this
-	// Quark, sorted. Their albums, favorites and settings were not restored.
+	// Quark, sorted.
 	UnmatchedUsers []string `json:"unmatchedUsers"`
-	// Run is the run [RestoreLibrary] read the library from, a folder under
-	// backups/. [ImportLibrary] leaves it empty.
+	// Run is the run [RestoreLibrary] read the library from.
 	Run string `json:"run,omitempty"`
 }
 
@@ -260,50 +227,12 @@ type SnapshotBackupParams struct {
 	// saves nothing.
 	Save     func(job *BackupJob)
 	EventBus *eventbus.Bus
-	// LiveDB is the live database exported beside the files: chat, vault and
-	// library SQLite files on SQLite, or a custom-format pg_dump on PostgreSQL.
-	// Nil skips the database export.
+	// LiveDB is the live database dumped beside the files: a SQLite VACUUM INTO
+	// dump on SQLite, or a custom-format pg_dump on PostgreSQL. Nil skips DB dump.
 	LiveDB      *sql.DB
-	IOSemaphore *iosemutil.Semaphore // throttles file copies to yield to interactive requests
-	// Queries holds the target's run cache, rewritten after a prune and
-	// when the run completes, and the restore jobs a prune keeps clear of.
-	// Nil does neither.
+	IOSemaphore *iosemutil.Semaphore // throttles IO to yield to interactive requests
+	// Queries holds the target's run cache and binding secret. Nil skips both.
 	Queries db.Querier
-}
-
-type SyncWorker struct {
-	mu       sync.Mutex
-	bus      *eventbus.Bus
-	registry vfs.Registry
-	queries  db.Querier
-	unsub    func()
-	cancel   context.CancelFunc
-	running  bool
-	pending  []eventbus.Event
-	maxQueue int
-	ioSem    *iosemutil.Semaphore // throttles file copies to yield to interactive requests
-
-	// targetSerial names the drive to mirror onto. Overridable for testing.
-	targetSerial func(ctx context.Context) (serial string, ok bool, err error)
-}
-
-type SyncWorkerParams struct {
-	Bus *eventbus.Bus
-	// Registry holds the internal drive's files namespace and the
-	// default-storage drive's, the two live sync copies between.
-	Registry    vfs.Registry
-	Queries     db.Querier
-	IOSemaphore *iosemutil.Semaphore // optional; throttles background file copies
-}
-
-func NewSyncWorker(params SyncWorkerParams) *SyncWorker {
-	w := &SyncWorker{
-		bus:      params.Bus,
-		registry: params.Registry,
-		queries:  params.Queries,
-		maxQueue: 10000,
-		ioSem:    params.IOSemaphore,
-	}
-	w.targetSerial = w.defaultTargetSerial
-	return w
+	// Runner overrides the default ResticRunner when non-nil.
+	Runner ResticRunner
 }

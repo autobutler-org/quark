@@ -8,21 +8,21 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 func makeSource(t *testing.T, name, serial string, files map[string]string) SourceDevice {
 	t.Helper()
 	dir := t.TempDir()
-	for path, content := range files {
-		full := filepath.Join(dir, path)
-		os.MkdirAll(filepath.Dir(full), 0755)
-		os.WriteFile(full, []byte(content), 0644)
+	for p, content := range files {
+		full := filepath.Join(dir, p)
+		os.MkdirAll(filepath.Dir(full), 0o755)
+		os.WriteFile(full, []byte(content), 0o644)
 	}
 	return SourceDevice{Name: name, Serial: serial, Files: localFS(t, dir)}
 }
 
-// localTarget is a disk-backed target namespace and the directory under it.
 type localTarget struct {
 	vfs.VFS
 	FilesDir string
@@ -63,11 +63,10 @@ func TestSnapshotBackup_MultiSource(t *testing.T) {
 		t.Fatalf("SnapshotBackup failed: %v", err)
 	}
 
-	// Verify files are namespaced by device.
-	dir := runHostDir(t, target)
-	assertFileContent(t, filepath.Join(dir, "Drive A (USB SERIAL-A)", "photos/a.jpg"), "photo-a")
-	assertFileContent(t, filepath.Join(dir, "Drive A (USB SERIAL-A)", "docs/a.txt"), "doc-a")
-	assertFileContent(t, filepath.Join(dir, "Drive B (USB SERIAL-B)", "photos/b.jpg"), "photo-b")
+	run := onlyRun(t, target)
+	assertSnapshotFile(t, target.VFS, run, "Drive A (USB SERIAL-A)/photos/a.jpg", "photo-a")
+	assertSnapshotFile(t, target.VFS, run, "Drive A (USB SERIAL-A)/docs/a.txt", "doc-a")
+	assertSnapshotFile(t, target.VFS, run, "Drive B (USB SERIAL-B)/photos/b.jpg", "photo-b")
 
 	if job.Status != BackupStatusCompleted {
 		t.Errorf("expected COMPLETED, got %s", job.Status)
@@ -95,69 +94,35 @@ func TestSnapshotBackup_InternalDevice(t *testing.T) {
 		t.Fatalf("SnapshotBackup failed: %v", err)
 	}
 
-	assertFileContent(t, filepath.Join(runHostDir(t, target), "Built-in storage", "data.txt"), "internal-data")
+	run := onlyRun(t, target)
+	assertSnapshotFile(t, target.VFS, run, "Built-in storage/data.txt", "internal-data")
 }
 
-func TestSnapshotBackup_SmartSkip(t *testing.T) {
-	src := makeSource(t, "Drive", "SER1", map[string]string{
-		"file.txt": "content",
+func TestSnapshotBackup_IncludesSavedEditOriginals(t *testing.T) {
+	src := makeSource(t, "Pi Storage", "", map[string]string{
+		"beach.jpg": "edited at the root",
+		storageutil.OriginalsDirName + "/beach.jpg":                 "original at the root",
+		"trip/day1/sunset.jpg":                                      "edited",
+		"trip/day1/" + storageutil.OriginalsDirName + "/sunset.jpg": "original",
+		"trip/plain.jpg":                                            "never edited",
+		"trip/" + storageutil.VersionsDirName + "/plain.jpg/1.snap": "old version",
 	})
 	target := makeTarget(t)
-
-	// A previous run holds a matching file, with the source's mtime.
-	putRun(t, target, "2026-01-01 00.00", time.Now(), []ManifestDrive{{Folder: "Drive (USB SER1)", Serial: "SER1", Name: "Drive"}},
-		map[string]string{"Drive (USB SER1)/file.txt": "content"})
-	srcInfo, _ := src.Files.Stat(t.Context(), "file.txt")
-	destFile := filepath.Join(target.FilesDir, BackupsDir, "2026-01-01 00.00", "Drive (USB SER1)", "file.txt")
-	os.Chtimes(destFile, srcInfo.ModTime, srcInfo.ModTime)
-
 	job := newJob("TARGET")
 
-	err := SnapshotBackup(context.Background(), SnapshotBackupParams{
+	if err := SnapshotBackup(context.Background(), SnapshotBackupParams{
 		TargetDeviceSerial: "TARGET",
 		Job:                job,
-	}, []SourceDevice{src}, target.VFS)
-	if err != nil {
+	}, []SourceDevice{src}, target.VFS); err != nil {
 		t.Fatalf("SnapshotBackup failed: %v", err)
 	}
 
-	if job.FilesSkipped != 1 {
-		t.Errorf("expected 1 file skipped, got %d", job.FilesSkipped)
+	run := onlyRun(t, target)
+	assertSnapshotFile(t, target.VFS, run, "Built-in storage/"+storageutil.OriginalsDirName+"/beach.jpg", "original at the root")
+	assertSnapshotFile(t, target.VFS, run, "Built-in storage/trip/day1/"+storageutil.OriginalsDirName+"/sunset.jpg", "original")
+	if job.FilesCopied != 5 {
+		t.Errorf("FilesCopied = %d, want 3 photos + 2 originals", job.FilesCopied)
 	}
-	if job.FilesCopied != 0 {
-		t.Errorf("expected 0 files copied, got %d", job.FilesCopied)
-	}
-}
-
-func TestSnapshotBackup_OverwriteStale(t *testing.T) {
-	src := makeSource(t, "Drive", "SER1", map[string]string{
-		"file.txt": "new-content",
-	})
-	target := makeTarget(t)
-
-	// A previous run holds a smaller (stale) copy.
-	putRun(t, target, "2026-01-01 00.00", time.Now(), []ManifestDrive{{Folder: "Drive (USB SER1)", Serial: "SER1", Name: "Drive"}},
-		map[string]string{"Drive (USB SER1)/file.txt": "old"})
-
-	job := newJob("TARGET")
-
-	err := SnapshotBackup(context.Background(), SnapshotBackupParams{
-		TargetDeviceSerial: "TARGET",
-		Job:                job,
-	}, []SourceDevice{src}, target.VFS)
-	if err != nil {
-		t.Fatalf("SnapshotBackup failed: %v", err)
-	}
-
-	if job.FilesCopied != 1 {
-		t.Errorf("expected 1 file copied (overwrite stale), got %d", job.FilesCopied)
-	}
-	runs, err := ListRuns(t.Context(), target)
-	if err != nil || len(runs) != 2 {
-		t.Fatalf("runs = %+v, %v; want two", runs, err)
-	}
-	assertFileContent(t, filepath.Join(target.FilesDir, BackupsDir, runs[0].Folder, "Drive (USB SER1)", "file.txt"), "new-content")
-	assertFileContent(t, filepath.Join(target.FilesDir, BackupsDir, "2026-01-01 00.00", "Drive (USB SER1)", "file.txt"), "old")
 }
 
 func TestSnapshotBackup_EmptySource(t *testing.T) {
@@ -191,7 +156,7 @@ func TestSnapshotBackup_Cancellation(t *testing.T) {
 	job := newJob("TARGET")
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // Cancel immediately.
+	cancel()
 
 	err := SnapshotBackup(ctx, SnapshotBackupParams{
 		TargetDeviceSerial: "TARGET",
@@ -199,7 +164,7 @@ func TestSnapshotBackup_Cancellation(t *testing.T) {
 	}, []SourceDevice{src}, target.VFS)
 
 	if err == nil {
-		t.Error("expected error from cancelled context")
+		t.Error("expected error from canceled context")
 	}
 	if job.Status != BackupStatusFailed {
 		t.Errorf("expected FAILED status, got %s", job.Status)
@@ -226,7 +191,6 @@ func TestSnapshotBackup_EventBusPublish(t *testing.T) {
 		t.Fatalf("SnapshotBackup failed: %v", err)
 	}
 
-	// Should receive at least backup_started and backup_completed.
 	gotStarted := false
 	gotCompleted := false
 	for {
@@ -288,26 +252,13 @@ func TestSanitizeName(t *testing.T) {
 	}
 }
 
-func assertFileContent(t *testing.T, path, expected string) {
+func assertFileContent(t *testing.T, p, expected string) {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(p)
 	if err != nil {
-		t.Fatalf("failed to read %s: %v", path, err)
+		t.Fatalf("failed to read %s: %v", p, err)
 	}
 	if string(data) != expected {
-		t.Errorf("file %s: expected %q, got %q", path, expected, string(data))
-	}
-}
-
-// A run that copies one drive links its unchanged files from that drive's
-// newest run, even when a newer run holds only other drives (#3984).
-func TestSnapshotBackup_LinksFromEachDrivesNewestRun(t *testing.T) {
-	a := makeSource(t, "A", "SERA", map[string]string{"a.txt": "a"})
-	b := makeSource(t, "B", "SERB", map[string]string{"b.txt": "b"})
-	target := makeTarget(t)
-	snapshot(t, target.VFS, a, b)
-	snapshot(t, target.VFS, b)
-	if job := snapshot(t, target.VFS, a); job.FilesSkipped != 1 || job.FilesCopied != 0 {
-		t.Errorf("linked %d and copied %d files of A, want it linked from the run that holds it", job.FilesSkipped, job.FilesCopied)
+		t.Errorf("file %s: expected %q, got %q", p, expected, string(data))
 	}
 }

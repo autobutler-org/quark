@@ -51,11 +51,10 @@ const shutdownTimeout = 10 * time.Second
 // serviceRuntime owns the root context and WaitGroup for every background
 // worker started by setupServices so shutdown cancels and drains them cleanly.
 type serviceRuntime struct {
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	syncWorker *backup.SyncWorker
-	ingestion  *ingestionSystem
-	deps       *Deps
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+	ingestion *ingestionSystem
+	deps      *Deps
 }
 
 func (r *serviceRuntime) goLoop(fn func()) {
@@ -76,9 +75,6 @@ func (r *serviceRuntime) stop(timeout time.Duration) bool {
 	r.cancel()
 	if r.ingestion != nil {
 		r.ingestion.stop()
-	}
-	if r.syncWorker != nil {
-		r.syncWorker.Stop()
 	}
 	if r.deps != nil && r.deps.UploadSessions != nil {
 		_ = r.deps.UploadSessions.Close()
@@ -201,19 +197,10 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 	})
 	jobs.Register(jobutil.RegisterParams{Kind: musicRescanKind, Handler: ingestion.music.rescanHandler()})
 
-	syncWorker := backup.NewSyncWorker(backup.SyncWorkerParams{
-		Bus:         deps.EventBus,
-		Registry:    deps.VFSRegistry,
-		Queries:     deps.Database.Queries,
-		IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
-	})
-	syncWorker.Start()
-
 	rt := &serviceRuntime{
-		cancel:     cancel,
-		syncWorker: syncWorker,
-		ingestion:  ingestion,
-		deps:       deps,
+		cancel:    cancel,
+		ingestion: ingestion,
+		deps:      deps,
 	}
 
 	rt.goLoop(func() { jobs.Run(ctx) })

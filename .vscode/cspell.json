@@ -719,6 +719,7 @@
     "resends",
     "resetutil",
     "restartutil",
+    "restic",
     "restun",
     "resync",
     "resynced",
