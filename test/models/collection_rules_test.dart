@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_folders.dart';
+import 'package:quark/utils/quark_widget_items.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 void main() {
   test('rules round-trip as the Quark sends and takes them (#3570)', () {
@@ -16,6 +18,12 @@ void main() {
       'fileTypes': ['png'],
       'namePatterns': ['Screenshot*'],
       'tags': [4, 9],
+      'dimensions': {
+        'minWidth': 640,
+        'maxHeight': 2532,
+        'aspect': 0.49,
+        'aspectTolerance': 0.15,
+      },
     };
     final rules = CollectionRules.fromJson(json);
     expect(rules.matchAny, isTrue);
@@ -25,6 +33,9 @@ void main() {
       const PhotoFolderRule(serial: 'USB1', path: 'DCIM'),
     ]);
     expect(rules.tags, [4, 9]);
+    expect(rules.dimensions!.minWidth, 640);
+    expect(rules.dimensions!.maxWidth, isNull);
+    expect(rules.dimensions!.aspect, 0.49);
     expect(rules.toJson(), json);
   });
 
@@ -57,12 +68,48 @@ void main() {
     expect(photo.id, 'USB1:a/b.png');
   });
 
+  test(
+    'a size rule reads 0 as no bound and drops a lone tolerance (#4540)',
+    () {
+      final rule = CollectionDimensionsRule.fromJson(const {
+        'minWidth': 0,
+        'maxWidth': 1170,
+        'aspectTolerance': 0.1,
+      });
+      expect(rule.minWidth, isNull);
+      expect(rule.aspect, isNull);
+      expect(rule.toJson(), {'maxWidth': 1170});
+    },
+  );
+
+  test('the rules form maps the size rule both ways (#4540)', () {
+    const rules = CollectionRules(
+      dimensions: CollectionDimensionsRule(
+        minHeight: 1920,
+        aspect: 0.49,
+        aspectTolerance: 0.15,
+      ),
+    );
+    final value = rules.toValue();
+    expect(
+      value.dimensions,
+      const CollectionDimensions(
+        minHeight: 1920,
+        aspect: 0.49,
+        aspectTolerance: 0.15,
+      ),
+    );
+    expect(value.toRules().toJson(), rules.toJson());
+    expect(const CollectionRules().toValue().toRules().dimensions, isNull);
+  });
+
   test('keepingTags strips deleted ids and keeps other rules (#4541)', () {
     final rules = CollectionRules(
       matchAny: true,
       favorites: true,
       fileTypes: const ['png'],
       tags: const [1, 2, 3],
+      dimensions: const CollectionDimensionsRule(minWidth: 10),
     );
     expect(identical(rules.keepingTags(const [1, 2, 3, 4]), rules), isTrue);
 
@@ -71,5 +118,6 @@ void main() {
     expect(kept.favorites, isTrue);
     expect(kept.fileTypes, ['png']);
     expect(kept.tags, [2]);
+    expect(kept.dimensions!.minWidth, 10);
   });
 }

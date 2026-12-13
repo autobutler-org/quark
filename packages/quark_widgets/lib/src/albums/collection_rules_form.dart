@@ -6,14 +6,15 @@ import '../models/collection_rules_value.dart';
 import '../models/photo_tag_item.dart';
 import '../theme/quark_tokens.dart';
 import 'collection_rules_form/collection_day_button.dart';
+import 'collection_rules_form/collection_dimensions_fields.dart';
 import 'collection_rules_form/collection_list_field.dart';
 
 /// The rules of a rule-based collection, as a form: whether a photo has to
 /// pass every rule or any one, a date range over the date taken or added,
-/// folders, folder names, favorites only, the account's own tags, file types
-/// and file-name patterns. Every rule is plain: it reads the file's name,
-/// type, place, dates and the tags a person typed on it, never what the
-/// picture shows.
+/// folders, folder names, favorites only, the account's own tags, file types,
+/// file-name patterns, and a size and shape. Every rule is plain: it reads
+/// the file's name, type, place, dates, size and the tags a person typed on
+/// it, never what the picture shows.
 ///
 /// It edits nothing itself. Every change comes back through [onChanged] as a
 /// new [CollectionRulesValue], and the caller hands the next one in. Adding a
@@ -30,7 +31,10 @@ import 'collection_rules_form/collection_list_field.dart';
 /// `collection_add_folder`, `collection_folder_names`, `collection_favorites`,
 /// `collection_tags` on the tag chips, with `collection_tag_<id>` on each and
 /// `collection_tags_empty` on the line shown when there are none,
-/// `collection_file_types` and `collection_name_patterns`.
+/// `collection_file_types`, `collection_name_patterns`, and
+/// `collection_dimensions_min_width`, `_max_width`, `_min_height`,
+/// `_max_height` and `collection_dimensions_shape_<slug>` (with `any` and
+/// `custom`) on the size and shape rule.
 ///
 /// ```dart
 /// CollectionRulesForm(
@@ -223,6 +227,14 @@ class CollectionRulesForm extends StatelessWidget {
           values: value.namePatterns,
           onChanged: (patterns) =>
               onChanged(value.copyWith(namePatterns: patterns)),
+        ),
+        gap,
+        Text('Size and shape', style: heading),
+        SizedBox(height: tokens.spacingSm),
+        CollectionDimensionsFields(
+          value: value.dimensions,
+          onChanged: (dimensions) =>
+              onChanged(value.copyWith(dimensions: dimensions)),
         ),
         if (error != null) ...[
           gap,

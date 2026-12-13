@@ -4260,6 +4260,11 @@ final List<GalleryEntry> registry = [
                 folderNames: ['Screenshots', 'Screen Shots'],
                 namePatterns: ['Screenshot*', 'Screen Shot*'],
                 tagIds: ['2'],
+                dimensions: CollectionDimensions(
+                  minWidth: 640,
+                  aspect: 0.49,
+                  aspectTolerance: 0.15,
+                ),
               ),
               tags: const [
                 PhotoTagItem(id: '1', name: 'Garden', count: 12),
