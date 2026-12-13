@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestReadFileTrim(t *testing.T) {
@@ -1126,5 +1127,55 @@ func TestNumberedName(t *testing.T) {
 		if got := NumberedName(tc.name, tc.n); got != tc.want {
 			t.Errorf("NumberedName(%q, %d) = %q, want %q", tc.name, tc.n, got, tc.want)
 		}
+	}
+}
+
+// An upload's name is made safe for every drive before it is compared or
+// written (#4212).
+func TestSafeFileName(t *testing.T) {
+	long := strings.Repeat("é", 200) + ".HEIC"
+	for _, tc := range []struct {
+		name, in, want string
+	}{
+		{"plain", "IMG_0001.HEIC", "IMG_0001.HEIC"},
+		{"FAT characters", `a:b*c?"d<e>f|g\h.jpg`, "a_b_c__d_e_f_g_h.jpg"},
+		{"control characters", "a\tb\x7f.txt", "a_b_.txt"},
+		{"trailing dots and spaces", "notes. . ", "notes"},
+		{"nothing left", "...", "file"},
+		{"dotfile", ".env", ".env"},
+		{"NFD to NFC", "Café.jpg", "Café.jpg"},
+		{"too long keeps the extension", long, strings.Repeat("é", 125) + ".HEIC"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SafeFileName(tc.in); got != tc.want {
+				t.Errorf("SafeFileName(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+	if got := SafeFileName(long); len(got) > MaxFileNameBytes || !utf8.ValidString(got) {
+		t.Errorf("shortened name is %d bytes, valid UTF-8 %v", len(got), utf8.ValidString(got))
+	}
+}
+
+func TestFoldName(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"IMG_0001.heic", "IMG_0001.HEIC"},
+		{"Café.jpg", "CAFÉ.JPG"},
+	} {
+		if FoldName(pair[0]) != FoldName(pair[1]) {
+			t.Errorf("%q and %q fold apart", pair[0], pair[1])
+		}
+	}
+	if FoldName("a.jpg") == FoldName("b.jpg") {
+		t.Error("different names fold alike")
+	}
+}
+
+// A numbered name of a name at the limit stays within it.
+func TestNumberedNameStaysWithinTheLimit(t *testing.T) {
+	name := strings.Repeat("a", MaxFileNameBytes-4) + ".jpg"
+	got := NumberedName(name, 12)
+	if len(got) != MaxFileNameBytes || !strings.HasSuffix(got, "_(12).jpg") {
+		t.Errorf("NumberedName = %d bytes ending %q", len(got), got[len(got)-10:])
 	}
 }

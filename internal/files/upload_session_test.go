@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -560,10 +561,13 @@ func TestAConflictingCommitEndsTheSessionAndDeletesStagedBytes(t *testing.T) {
 	t.Parallel()
 
 	engine, _, store := newUploadSessionEngine(t)
+	// Different bytes: the same bytes would find the file already there.
 	content := randomContent(t, 4096)
 	first := openSessionOK(t, engine, "", "twice.bin", len(content))
 	second := openSessionOK(t, engine, "", "twice.bin", len(content))
-	uploadInChunks(t, engine, first, content, 1024)
+	other := slices.Clone(content)
+	slices.Reverse(other)
+	uploadInChunks(t, engine, first, other, 1024)
 
 	for start := 0; start < 3072; start += 1024 {
 		if w := putSlice(t, engine, second, content, start, start+1024); w.Code != http.StatusOK {

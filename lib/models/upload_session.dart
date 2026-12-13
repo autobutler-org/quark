@@ -4,12 +4,15 @@
 /// never a client-side tally the two could disagree about.
 library;
 
-/// A session the server has just opened.
+/// A session the server has just opened, or, when [existing], the file that
+/// already holds the upload's bytes, at [path], and no session (#4212).
 class UploadSession {
   const UploadSession({
     required this.sessionId,
     required this.offset,
     this.expiresAt,
+    this.existing = false,
+    this.path,
   });
 
   factory UploadSession.fromJson(Map<String, dynamic> json) {
@@ -17,15 +20,26 @@ class UploadSession {
       sessionId: json['sessionId'] as String? ?? '',
       offset: (json['offset'] as num?)?.toInt() ?? 0,
       expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? ''),
+      existing: json['existing'] as bool? ?? false,
+      path: json['path'] as String?,
     );
   }
 
+  /// Empty when [existing].
   final String sessionId;
 
   /// Bytes already committed. Zero for a session that was just created.
   final int offset;
 
   final DateTime? expiresAt;
+
+  /// True when a file with the upload's SHA-256 already sits under its name,
+  /// so there is nothing to send. Only a session opened with a hash can
+  /// answer it.
+  final bool existing;
+
+  /// Where that file is, files-relative. Only set when [existing].
+  final String? path;
 }
 
 /// What the server says about a session that already exists.
@@ -79,6 +93,7 @@ class ChunkAccepted extends ChunkUploadOutcome {
     required this.complete,
     this.path,
     this.sha256,
+    this.existing = false,
   });
 
   factory ChunkAccepted.fromJson(Map<String, dynamic> json) {
@@ -87,6 +102,7 @@ class ChunkAccepted extends ChunkUploadOutcome {
       complete: json['complete'] as bool? ?? false,
       path: json['path'] as String?,
       sha256: json['sha256'] as String?,
+      existing: json['existing'] as bool? ?? false,
     );
   }
 
@@ -102,6 +118,10 @@ class ChunkAccepted extends ChunkUploadOutcome {
   /// The SHA-256 the Quark verified the finished file against, in lowercase
   /// hex. Only set when [complete] on a session opened with one (#4160).
   final String? sha256;
+
+  /// True when a file with the same bytes was already at [path], so the
+  /// commit wrote nothing (#4212). Only set when [complete].
+  final bool existing;
 }
 
 /// The chunk did not start where the server's offset is (409).

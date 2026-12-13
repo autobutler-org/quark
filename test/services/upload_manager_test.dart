@@ -1780,6 +1780,8 @@ class _FakeUploadServer implements ResumableUploadClient {
     String? serial,
     UploadConflictChoice? conflict,
     String? sha256,
+    String? group,
+    List<String>? groupNames,
   }) async {
     createdConflicts.add(conflict);
     final refusal = refuseUntilAnswered && conflict == null

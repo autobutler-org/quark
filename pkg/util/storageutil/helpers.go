@@ -6,7 +6,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
+
+// unsafeNameChars are the characters a FAT or exFAT drive refuses in a file
+// name, which SafeFileName replaces.
+const unsafeNameChars = `:*?"<>|\`
+
+// shortenStem cuts stem to at most maxBytes, on a rune boundary.
+func shortenStem(stem string, maxBytes int) string {
+	for len(stem) > max(maxBytes, 0) {
+		_, size := utf8.DecodeLastRuneInString(stem)
+		stem = stem[:len(stem)-size]
+	}
+	return stem
+}
 
 // setupFilesDirIn is SetupFilesDir with an injectable data directory so it can
 // be tested against a temp dir instead of the real one.

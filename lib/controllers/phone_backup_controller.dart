@@ -1239,6 +1239,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       // The name the still landed under, which its Live Photo video takes
       // too so the Quark pairs them, whatever a name collision did to it.
       String? landedBase;
+      // A Live Photo sending both files names them as a group, and the Quark
+      // lands them under one number (#4212). The video is sent under the
+      // still's name with its own extension.
+      final group = _livePhotoGroup(asset, opened.files, hashed);
       for (final file in opened.files) {
         final expected = hashed.files[file.part];
         if (expected == null) {
@@ -1275,10 +1279,13 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
               run,
               handOff: _canHandOff(asset, file) ? (asset, file) : null,
               source: file.source,
-              fileName:
-                  file.part == PhoneBackupFile.livePart && landedBase != null
-                  ? '$landedBase${_extension(file.name)}'
-                  : file.name,
+              fileName: switch (file.part) {
+                PhoneBackupFile.livePart when group != null => group.names.last,
+                PhoneBackupFile.livePart when landedBase != null =>
+                  '$landedBase${_extension(file.name)}',
+                _ => file.name,
+              },
+              group: group,
               rootDir: _rootDir(run, asset),
               fileKey:
                   '${asset.id}|${file.part}|'
@@ -1432,6 +1439,32 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
+  /// The group a Live Photo's still and video upload in when this run sends
+  /// both: the asset's id and the two names, the video's taking the still's
+  /// stem. Null for any other asset, and for a Live Photo whose still an
+  /// earlier run sent, whose video follows the name it landed under.
+  static _UploadGroup? _livePhotoGroup(
+    PhoneBackupAsset asset,
+    List<PhoneBackupFile> files,
+    _Hashed hashed,
+  ) {
+    if (!asset.isLivePhoto ||
+        !hashed.files.containsKey(PhoneBackupFile.mainPart) ||
+        !hashed.files.containsKey(PhoneBackupFile.livePart)) {
+      return null;
+    }
+    String? nameOf(String part) =>
+        files.where((f) => f.part == part).firstOrNull?.name;
+    final still = nameOf(PhoneBackupFile.mainPart);
+    final video = nameOf(PhoneBackupFile.livePart);
+    if (still == null || video == null) return null;
+    final stem = still.substring(0, still.length - _extension(still).length);
+    return (
+      id: 'live:${asset.id}',
+      names: [still, '$stem${_extension(video)}'],
+    );
+  }
+
   /// The file name at the end of [path] without its extension, null for an
   /// empty path.
   static String? _baseName(String path) {
@@ -1456,6 +1489,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     required String rootDir,
     required String fileKey,
     required _HashedFile expected,
+    _UploadGroup? group,
   }) async {
     for (var mismatches = 0; ; mismatches++) {
       try {
@@ -1467,6 +1501,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           rootDir: rootDir,
           fileKey: fileKey,
           expected: expected,
+          group: group,
         );
       } on _ChecksumMismatch {
         if (mismatches >= PhoneBackupConfig.checksumRetries) {
@@ -1483,7 +1518,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// open, and opening another when the Quark has forgotten it.
   ///
   /// With [handOff], the file goes to the phone's background uploader when
-  /// it takes it, and [_HandedOff] is thrown.
+  /// it takes it, and [_HandedOff] is thrown. A Quark that already holds the
+  /// file under its name answers with it, and nothing is sent (#4212).
   Future<String> _uploadVerified(
     _Run run, {
     required _HandOff? handOff,
@@ -1492,6 +1528,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     required String rootDir,
     required String fileKey,
     required _HashedFile expected,
+    _UploadGroup? group,
   }) async {
     final total = expected.size;
     for (
@@ -1512,8 +1549,11 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
             // A name already taken gets a numbered one, never an overwrite.
             conflict: UploadConflictChoice.keepBoth,
             sha256: expected.sha256,
+            group: group?.id,
+            groupNames: group?.names,
           ),
         );
+        if (session.existing) return session.path ?? '';
         record = UploadSessionRecord(
           fileKey: fileKey,
           sessionId: session.sessionId,
@@ -1706,6 +1746,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
 /// One file's size and SHA-256 as the phone read them.
 typedef _HashedFile = ({int size, String sha256});
+
+/// Files the Quark lands under one number (#4212): a client-made [id] and
+/// every file name in the group.
+typedef _UploadGroup = ({String id, List<String> names});
 
 /// The asset and file a background upload would carry.
 typedef _HandOff = (PhoneBackupAsset, PhoneBackupFile);

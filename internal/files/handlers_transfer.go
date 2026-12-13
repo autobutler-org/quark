@@ -460,13 +460,14 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 		return serverutil.NotFound(errNoDevice)
 	}
 	written, err := WriteMultipartVFS(WriteMultipartParams{
-		Ctx:       c.Request.Context(),
-		FS:        fsys,
-		Reader:    reader,
-		RootDir:   rootDir,
-		Overwrite: overwrite,
-		KeepBoth:  keepBoth,
-		Sidecar:   Sidecars{Database: r.deps.Database, FS: fsys, Serial: serial}.Attach,
+		Ctx:        c.Request.Context(),
+		FS:         fsys,
+		Reader:     reader,
+		RootDir:    rootDir,
+		Overwrite:  overwrite,
+		KeepBoth:   keepBoth,
+		GroupNames: c.QueryArray("groupNames"),
+		Sidecar:    Sidecars{Database: r.deps.Database, FS: fsys, Serial: serial}.Attach,
 		// An editor's save snapshots what it replaces (#1173).
 		BeforeOverwrite: r.beforeSave(c, serial),
 	})
@@ -521,9 +522,14 @@ func (r *router) createUploadSession(c *gin.Context) *serverutil.Response {
 		KeepBoth:    request.KeepBoth,
 		SHA256:      request.SHA256,
 		UserID:      access.Principal().UserID,
+		Group:       request.Group,
+		GroupNames:  request.GroupNames,
 	})
 	if err != nil {
 		return uploadSessionError(c, err)
+	}
+	if result.Existing {
+		return serverutil.Ok().WithData(createUploadSessionResponse{Existing: true, Path: result.Path})
 	}
 	r.publishUploadSessionChanged(access.Principal().UserID, result.SessionID)
 	return serverutil.Ok().WithData(createUploadSessionResponse{
@@ -622,6 +628,7 @@ func (r *router) uploadSessionChunk(c *gin.Context) *serverutil.Response {
 		Complete:  result.Complete,
 		Path:      result.Path,
 		SHA256:    result.SHA256,
+		Existing:  result.Existing,
 	})
 }
 

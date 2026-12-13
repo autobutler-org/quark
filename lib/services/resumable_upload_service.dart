@@ -33,7 +33,12 @@ abstract interface class ResumableUploadClient {
   ///
   /// [sha256] is the file's SHA-256 in lowercase hex (#4160). With it, the
   /// last chunk lands the file only if the Quark's own hash matches, and is
-  /// refused with a 422 otherwise.
+  /// refused with a 422 otherwise. A name already holding those bytes
+  /// answers [UploadSession.existing] instead of a session (#4212).
+  ///
+  /// [group] is an id shared by files that belong together, a Live Photo's
+  /// still and video, and [groupNames] every file name in it. With
+  /// [UploadConflictChoice.keepBoth] they land under one number.
   Future<UploadSession> createSession({
     required String rootDir,
     required String fileName,
@@ -41,6 +46,8 @@ abstract interface class ResumableUploadClient {
     String? serial,
     UploadConflictChoice? conflict,
     String? sha256,
+    String? group,
+    List<String>? groupNames,
   });
 
   /// Sends `[start, end)` of [source] to the session.
@@ -93,6 +100,8 @@ class ResumableUploadService
     String? serial,
     UploadConflictChoice? conflict,
     String? sha256,
+    String? group,
+    List<String>? groupNames,
   }) async {
     final response = await authenticatedPost(
       _sessionUri(),
@@ -105,6 +114,8 @@ class ResumableUploadService
         'overwrite': conflict == UploadConflictChoice.replace,
         'keepBoth': conflict == UploadConflictChoice.keepBoth,
         'sha256': ?sha256,
+        'group': ?group,
+        'groupNames': ?groupNames,
       }),
     );
 

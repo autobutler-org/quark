@@ -2,6 +2,7 @@ package files_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -76,8 +77,8 @@ func TestUploadReportsLandedPaths(t *testing.T) {
 		t.Run(eng.name, func(t *testing.T) {
 			t.Parallel()
 			e, _ := eng.engine(t)
-			for _, want := range []string{"notes/clash.txt", "notes/clash_(1).txt"} {
-				w := uploadFile(t, e, eng.on("/api/v0/files/upload/notes?keepBoth=true"), "clash.txt", "x")
+			for i, want := range []string{"notes/clash.txt", "notes/clash_(1).txt"} {
+				w := uploadFile(t, e, eng.on("/api/v0/files/upload/notes?keepBoth=true"), "clash.txt", fmt.Sprint("copy ", i))
 				if w.Code != http.StatusOK {
 					t.Fatalf("upload returned %d: %s", w.Code, w.Body.String())
 				}
