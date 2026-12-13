@@ -314,6 +314,7 @@ export 'src/photos/photo_geometry_canvas.dart';
 export 'src/photos/photo_geometry_controls.dart';
 export 'src/photos/photo_markup_canvas.dart';
 export 'src/photos/photo_markup_controls.dart';
+export 'src/photos/photo_markup_text_dialog.dart';
 export 'src/photos/photo_signature_pad.dart';
 export 'src/photos/photo_preset_list.dart';
 export 'src/photos/photo_retouch_canvas.dart';

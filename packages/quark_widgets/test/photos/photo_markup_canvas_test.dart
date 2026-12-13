@@ -23,6 +23,15 @@ const _line = PhotoMarkupMark(
   width: 0.02,
 );
 
+// A box in the photo's upper left: an em of 0.1 × 300 pixels.
+const _label = PhotoMarkupMark(
+  tool: PhotoMarkupTool.text,
+  points: [Offset(0.1, 0.1)],
+  color: Color(0xFFFFFFFF),
+  text: 'Door',
+  size: 0.1,
+);
+
 void main() {
   late ui.Image photo;
   setUp(() => photo = _photo());
@@ -39,6 +48,9 @@ void main() {
     ValueChanged<int>? onErased,
     PhotoMarkupSignature? signature,
     ValueChanged<Rect>? onPlaced,
+    ValueChanged<Offset>? onTextPlaced,
+    ValueChanged<int>? onTapped,
+    void Function(int, Offset)? onMoved,
   }) => PhotoMarkupCanvas(
     image: image,
     error: error,
@@ -49,7 +61,27 @@ void main() {
     onMarkErased: onErased ?? (_) {},
     signature: signature,
     onSignaturePlaced: onPlaced,
+    onTextPlaced: onTextPlaced,
+    onTextTapped: onTapped,
+    onTextMoved: onMoved,
   );
+
+  /// Where on screen the photo's point at fraction [f] is.
+  Offset at(WidgetTester tester, Offset f) {
+    final box = tester.getRect(find.byKey(canvas));
+    const pad = PhotoMarkupCanvas.padding;
+    final room = Size(box.width - 2 * pad, box.height - 2 * pad);
+    final fitted = applyBoxFit(
+      BoxFit.contain,
+      const Size(300, 200),
+      room,
+    ).destination;
+    final rect = Alignment.center.inscribe(
+      fitted,
+      box.topLeft + const Offset(pad, pad) & room,
+    );
+    return rect.topLeft + Offset(f.dx * rect.width, f.dy * rect.height);
+  }
 
   testWidgets('shows a loader until the photo is decoded', (tester) async {
     await pumpAt(tester, build());
@@ -357,5 +389,94 @@ void main() {
     await tester.pump();
     expect(placed, isEmpty);
     expect(drawn, isEmpty);
+  });
+
+  testBothViewports('the text tool places a box, or opens the one tapped', (
+    tester,
+    size,
+  ) async {
+    final placed = <Offset>[];
+    final tapped = <int>[];
+    final drawn = <List<Offset>>[];
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        marks: const [_line, _label],
+        tool: PhotoMarkupTool.text,
+        onTextPlaced: placed.add,
+        onTapped: tapped.add,
+        onDrawn: (points, _) => drawn.add(points),
+      ),
+      size: size,
+    );
+    await tester.tapAt(at(tester, const Offset(0.7, 0.8)));
+    await tester.pump();
+    expect(placed, hasLength(1));
+    expect(placed.single.dx, closeTo(0.7, 0.01));
+    expect(placed.single.dy, closeTo(0.8, 0.01));
+
+    // Just inside the box's top-left.
+    await tester.tapAt(at(tester, const Offset(0.11, 0.12)));
+    await tester.pump();
+    expect(tapped, [1]);
+    expect(placed, hasLength(1));
+    expect(drawn, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports('a drag moves a text box, and nowhere else does', (
+    tester,
+    size,
+  ) async {
+    final moved = <(int, Offset)>[];
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        marks: const [_line, _label],
+        tool: PhotoMarkupTool.text,
+        onMoved: (i, p) => moved.add((i, p)),
+      ),
+      size: size,
+    );
+    final from = at(tester, const Offset(0.12, 0.12));
+    final by = at(tester, const Offset(0.42, 0.32)) - from;
+    final gesture = await tester.startGesture(from);
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(by / 10);
+      await tester.pump();
+    }
+    await gesture.up();
+    await tester.pump();
+    expect(moved, hasLength(1));
+    final (index, topLeft) = moved.single;
+    expect(index, 1);
+    expect(topLeft.dx, closeTo(0.4, 0.01));
+    expect(topLeft.dy, closeTo(0.3, 0.01));
+
+    // A drag off every box moves nothing.
+    final empty = await tester.startGesture(at(tester, const Offset(0.8, 0.8)));
+    await empty.moveBy(const Offset(-40, -40));
+    await empty.up();
+    await tester.pump();
+    expect(moved, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the eraser takes a text box whole', (tester) async {
+    final erased = <int>[];
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        marks: const [_line, _label],
+        tool: PhotoMarkupTool.eraser,
+        onErased: erased.add,
+      ),
+    );
+    await tester.tapAt(at(tester, const Offset(0.12, 0.13)));
+    await tester.pump();
+    expect(erased, [1]);
   });
 }

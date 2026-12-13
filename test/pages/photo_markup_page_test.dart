@@ -290,4 +290,78 @@ void main() {
     expect(sent.single, isEmpty);
     expect(popped.value, 'Trip/beach.jpg');
   });
+
+  for (final size in [narrowViewport, wideViewport]) {
+    testWidgets('adds, changes, moves and saves a text box (${size.width})', (
+      tester,
+    ) async {
+      await open(tester, size: size);
+      final text = find.byKey(const ValueKey('photo_markup_tool_text'));
+      await tester.ensureVisible(text);
+      await tester.tap(text);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('photo_markup_text_size')),
+        findsOneWidget,
+      );
+
+      // Tap the photo's upper left to place a box there. The photo sits
+      // fitted in the canvas, inside its padding.
+      final room = tester
+          .getRect(find.byKey(canvas))
+          .deflate(PhotoMarkupCanvas.padding);
+      final photo = Alignment.center.inscribe(
+        applyBoxFit(
+          BoxFit.contain,
+          const Size(400, 300),
+          room.size,
+        ).destination,
+        room,
+      );
+      await tester.tapAt(photo.topLeft + const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Add text'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('photo_markup_text_field')),
+        'Front door',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('photo_markup_text_submit')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Tap the box to change what it says.
+      await tester.tapAt(photo.topLeft + const Offset(14, 16));
+      await tester.pumpAndSettle();
+      expect(find.text('Change text'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('photo_markup_text_field')),
+        'Back gate',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('photo_markup_text_submit')));
+      await tester.pumpAndSettle();
+
+      // Drag it toward the middle.
+      final gesture = await tester.startGesture(
+        photo.topLeft + const Offset(14, 16),
+      );
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(10, 8));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final save = find.byKey(const ValueKey('photo_edit_save_copy'));
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      final [mark] = sent.single;
+      expect(mark['tool'], 'text');
+      expect(mark['text'], 'Back gate');
+      final [point] = mark['points']! as List<Object?>;
+      expect((point! as Map)['x'], greaterThan(0.05));
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

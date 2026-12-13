@@ -1923,18 +1923,27 @@ folder it is in.
 4. Pick **Highlighter** and a yellow swatch, and drag across part of the photo, crossing back over the line.
 5. Pick **Arrow** and drag from empty space to something in the photo.
 6. Pick **Rectangle**, then **Ellipse**, and drag across something each time. Move **Width** before one of them.
-7. Pick **Eraser** and tap the rectangle.
-8. Tap **Undo**, then **Redo**.
-9. Tap **Save**.
+7. Pick **Text** and a white swatch, move **Text size**, and tap the photo above something. Type two lines, pressing
+   Enter between them, and tap **Done**. Tap the text, change a word and tap **Done**, then drag the text a little
+   to one side.
+8. Pick **Eraser** and tap the rectangle.
+9. Tap **Undo**, then **Redo**.
+10. Tap **Save**.
 
 **Expected result:**
 
 - Each mark appears as it is drawn, in the color and width picked: the pen line solid, the highlighter see-through
   and no darker where it crosses itself, the arrow with a head at the end the drag finished, and the rectangle and
   ellipse as outlines.
+- With **Text** picked, **Text size** takes the place of **Width** and each text box shows a thin outline. A tap off
+  every box asks for the text, which appears with its top-left where the tap was, in the color and size picked,
+  one line per Enter and never wrapped. An emoji or another character the text cannot show is not typed at all.
+  A tap on a box opens it to change, and clearing it there turns **Done** into **Remove**. A drag moves the box.
 - With **Eraser** picked, the swatches and **Width** are gone, and tapping a mark takes the whole mark away.
-- Each mark drawn and each mark erased is one step: Undo takes back the last and Redo puts it back.
-- After **Save** the viewer shows the photo with the marks exactly where the editor showed them, and
+- Each mark drawn and each mark erased is one step, as is placing, changing or moving a text box: Undo takes back
+  the last and Redo puts it back.
+- After **Save** the viewer shows the photo with the marks exactly where the editor showed them, the text in the
+  same letters at the same size, and
   **More › Revert to original** puts back the photo exactly as it was.
 - **Save as copy** instead leaves the photo as it was and adds `<name> (edited).<ext>` beside it with the marks drawn
   in.
@@ -1945,8 +1954,8 @@ folder it is in.
 - With a stylus that senses pressure (an Apple Pencil, a Samsung S Pen), a pen or highlighter line is thinner where
   it was pressed lightly and as wide as **Width** where it was pressed hardest, in the editor and in the saved photo
   alike (#4643). A finger or a mouse draws at **Width** all along.
-- Text boxes are not there yet. Placing a saved signature is JN-PH-077, and reopening a saved markup to change
-  its marks is JN-PH-081.
+- A text box holds up to 500 characters on 20 lines, and one markup up to 2,000 characters of text in all.
+- Placing a saved signature is JN-PH-077, and reopening a saved markup to change its marks is JN-PH-081.
 - **Save as copy**, the formats that can be saved over, and what the saved JPEG keeps are as in JN-PH-049.
 
 ---

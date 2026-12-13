@@ -269,6 +269,8 @@ func markupBandsMatchWhole(t *testing.T, w int) {
 		markupOf(MarkupHighlighter, markupRed, 0.06, MarkupPoint{0.1, 0.8}, MarkupPoint{0.3, 0.2}, MarkupPoint{0.35, 0.25}, MarkupPoint{0.9, 0.6}),
 		0.1, 1, 0.05, 0.6,
 	))
+	// Two lines of text, each split across bands of every height below.
+	m.Marks = append(m.Marks, MarkupMark{Tool: MarkupText, Points: []MarkupPoint{{0.05, 0.2}}, Color: markupBlue, Text: "Seam? Øg\nqjy @ 8%", Size: 0.12})
 	whole := image.NewRGBA(image.Rect(0, 0, w, 70))
 	prepareMarkup(context.Background(), photo, m).Renderer.Render(whole)
 	for _, rows := range []int{1, 7, 16} {
@@ -300,4 +302,4 @@ func TestMarkupRenderStopsOnCanceledContext(t *testing.T) {
 	}
 }
 
-// cspell:ignore rasterizes
+// cspell:ignore rasterizes nqjy

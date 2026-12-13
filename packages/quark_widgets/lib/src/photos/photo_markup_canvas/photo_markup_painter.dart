@@ -8,8 +8,11 @@ import '../../models/photo_markup.dart';
 /// Paints the markup editor's photo and its marks (#4196), then the mark
 /// being drawn, the way the Quark renders them on save: round caps and
 /// joins, a highlighter see-through and no darker where it crosses itself,
-/// and a line drawn with pressure (#4643) as wide at each point as Go's
-/// `addStroke` makes it.
+/// a line drawn with pressure (#4643) as wide at each point as Go's
+/// `addStroke` makes it, and text (#4641) in Go Regular with its first
+/// baseline [PhotoMarkupMark.textBaseline] ems below its box's top. With
+/// [textBoxColor] each text box is outlined in it, so the boxes a drag can
+/// move show.
 class PhotoMarkupPainter extends CustomPainter {
   /// Creates the painter.
   const PhotoMarkupPainter({
@@ -17,6 +20,7 @@ class PhotoMarkupPainter extends CustomPainter {
     required this.rect,
     required this.marks,
     this.drawing,
+    this.textBoxColor,
   });
 
   /// The photo.
@@ -30,6 +34,9 @@ class PhotoMarkupPainter extends CustomPainter {
 
   /// The mark being drawn, or null.
   final PhotoMarkupMark? drawing;
+
+  /// The color text boxes are outlined in, or null to outline none.
+  final Color? textBoxColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -51,6 +58,10 @@ class PhotoMarkupPainter extends CustomPainter {
   }
 
   void _paintMark(Canvas canvas, PhotoMarkupMark mark) {
+    if (mark.isText) {
+      _paintText(canvas, mark);
+      return;
+    }
     final width = math.max(mark.width * math.max(rect.width, rect.height), 1.0);
     final paint = Paint()
       ..color = mark.color.withValues(
@@ -135,10 +146,37 @@ class PhotoMarkupPainter extends CustomPainter {
     return path;
   }
 
+  void _paintText(Canvas canvas, PhotoMarkupMark mark) {
+    final em = mark.size * math.max(rect.width, rect.height);
+    final painter = mark.layOutText(em);
+    final box = mark.textRect(rect.size);
+    final baseline = box.top + em * PhotoMarkupMark.textBaseline;
+    painter.paint(
+      canvas,
+      Offset(
+        box.left,
+        baseline -
+            painter.computeDistanceToActualBaseline(TextBaseline.alphabetic),
+      ),
+    );
+    painter.dispose();
+    final outline = textBoxColor;
+    if (outline != null) {
+      canvas.drawRect(
+        box.inflate(2),
+        Paint()
+          ..color = outline
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
+  }
+
   @override
   bool shouldRepaint(PhotoMarkupPainter old) =>
       old.image != image ||
       old.rect != rect ||
       old.marks != marks ||
-      old.drawing != drawing;
+      old.drawing != drawing ||
+      old.textBoxColor != textBoxColor;
 }

@@ -302,4 +302,76 @@ void main() {
       c.dispose();
     });
   });
+
+  group('text boxes (#4641)', () {
+    test('a box takes the color and text size, and each change is a step', () {
+      final c = make()
+        ..setTool(PhotoMarkupTool.text)
+        ..setColor(PhotoMarkupMark.palette[3])
+        ..setTextSize(0.08)
+        ..addText(const ui.Offset(0.2, 0.3), 'Front door 🙂');
+      final [mark] = c.marks;
+      expect(mark.isText, isTrue);
+      expect(mark.text, 'Front door ');
+      expect(mark.color, PhotoMarkupMark.palette[3]);
+      expect(mark.size, 0.08);
+      expect(mark.points, const [ui.Offset(0.2, 0.3)]);
+
+      c.moveText(0, const ui.Offset(0.5, 0.6));
+      expect(c.marks.single.points, const [ui.Offset(0.5, 0.6)]);
+      c.editText(0, 'Back gate');
+      expect(c.marks.single.text, 'Back gate');
+      expect(c.marks.single.points, const [ui.Offset(0.5, 0.6)]);
+
+      c.undo();
+      expect(c.marks.single.text, 'Front door ');
+      c.undo();
+      expect(c.marks.single.points, const [ui.Offset(0.2, 0.3)]);
+      c.dispose();
+    });
+
+    test('text that says nothing adds nothing, and empties a box away', () {
+      final c = make()..setTool(PhotoMarkupTool.text);
+      c.addText(const ui.Offset(0.1, 0.1), ' \n ');
+      expect(c.marks, isEmpty);
+      c.addText(const ui.Offset(0.1, 0.1), 'Door');
+      c.editText(0, '');
+      expect(c.marks, isEmpty);
+      expect(c.canUndo, isTrue);
+      c.dispose();
+    });
+
+    test('the text tool draws no lines', () {
+      final c = make()
+        ..setTool(PhotoMarkupTool.text)
+        ..addMark(line);
+      expect(c.marks, isEmpty);
+      c.dispose();
+    });
+
+    test('an edit holds at most maxTextRunesPerEdit characters', () {
+      final c = make()..setTool(PhotoMarkupTool.text);
+      const per = PhotoMarkupMark.maxTextRunes;
+      for (var i = 0; i < PhotoMarkupMark.maxTextRunesPerEdit ~/ per; i++) {
+        c.addText(const ui.Offset(0.1, 0.1), 'a' * per);
+      }
+      final full = c.marks.length;
+      c.addText(const ui.Offset(0.1, 0.1), 'one more');
+      expect(c.marks, hasLength(full));
+      c.dispose();
+    });
+
+    test('saves text as the Quark reads it', () async {
+      final c = make()
+        ..setTool(PhotoMarkupTool.text)
+        ..addText(const ui.Offset(0.25, 0.5), 'Front door\nBack gate');
+      await c.save(asCopy: false);
+      final [json] = saves.single.$1;
+      expect(json['tool'], 'text');
+      expect(json['text'], 'Front door\nBack gate');
+      expect(json['size'], PhotoMarkupMark.defaultTextSize);
+      expect(json.containsKey('width'), isFalse);
+      c.dispose();
+    });
+  });
 }

@@ -7,9 +7,10 @@ import 'package:quark/utils/quark_widget.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The markup editor (#4196): draw on a photo with a pen or a highlighter,
-/// add arrows, rectangles and ellipses in a color and a width, place the
-/// account's saved signature (#4642), erase a mark, undo and redo, then
-/// **Save** over the photo or **Save as copy**.
+/// add arrows, rectangles and ellipses in a color and a width, add text
+/// boxes (#4641) and change or move them, place the account's saved
+/// signature (#4642), erase a mark, undo and redo, then **Save** over the
+/// photo or **Save as copy**.
 ///
 /// The first time the Signature tool is picked it opens the signature pad;
 /// **Change signature** opens it again to redraw.
@@ -111,6 +112,27 @@ class _PhotoMarkupPageState extends State<PhotoMarkupPage> {
     );
   }
 
+  /// Asks what a text box says, starting from [initial]: null when
+  /// canceled, empty to remove a box that exists.
+  Future<String?> _askText(String initial) => QuarkWidget.showDialog<String>(
+    context,
+    builder: (dialogContext) => PhotoMarkupTextDialog(
+      initialText: initial,
+      onSubmit: (text) => Navigator.of(dialogContext).pop(text),
+      onCancel: () => Navigator.of(dialogContext).pop(),
+    ),
+  );
+
+  Future<void> _placeText(Offset at) async {
+    final text = await _askText('');
+    if (mounted && text != null) _controller.addText(at, text);
+  }
+
+  Future<void> _editText(int index) async {
+    final text = await _askText(_controller.marks[index].text);
+    if (mounted && text != null) _controller.editText(index, text);
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -142,6 +164,9 @@ class _PhotoMarkupPageState extends State<PhotoMarkupPage> {
                       onMarkErased: controller.erase,
                       signature: controller.signature,
                       onSignaturePlaced: controller.placeSignature,
+                      onTextPlaced: _placeText,
+                      onTextTapped: _editText,
+                      onTextMoved: controller.moveText,
                     ),
                   ),
                   Flexible(
@@ -154,6 +179,8 @@ class _PhotoMarkupPageState extends State<PhotoMarkupPage> {
                         onToolChanged: _setTool,
                         onColorChanged: controller.setColor,
                         onWidthChanged: controller.setWidth,
+                        textSize: controller.textSize,
+                        onTextSizeChanged: controller.setTextSize,
                         onUndo: controller.canUndo ? controller.undo : null,
                         onRedo: controller.canRedo ? controller.redo : null,
                         hasSignature: controller.signature != null,
