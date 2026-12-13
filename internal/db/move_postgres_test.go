@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +31,115 @@ func sqliteFileForMove(t *testing.T, seed ...string) string {
 		}
 	}
 	if err := database.Db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// populatedMultiUserSeed exercises every major domain table: accounts, auth
+// keys, sessions, groups, path access, vault ciphertext, chat, calendars,
+// feeds, photos, albums, music, jobs, settings, device metadata, and derived
+// search tables.
+var populatedMultiUserSeed = []string{
+	`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, auth_key_hash, is_admin, created_at)
+		VALUES (7, 'ada', 'p', 'r', 'ak-ada', 1, '2026-01-02 03:04:05')`,
+	`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, auth_key_hash, is_admin, created_at)
+		VALUES (8, 'grace', 'p2', 'r2', 'ak-grace', 0, '2026-01-03 04:05:06')`,
+	`INSERT INTO sessions (token, user_id, expires_at) VALUES ('tok-ada', 7, '2026-12-31 23:59:59')`,
+	`INSERT INTO sessions (token, user_id, expires_at) VALUES ('tok-grace', 8, '2026-12-31 23:59:59')`,
+	`INSERT INTO groups (id, name, builtin) VALUES (10, 'family', 0)`,
+	`INSERT INTO group_members (group_id, user_id) SELECT id, 7 FROM groups WHERE name = 'everyone'`,
+	`INSERT INTO group_members (group_id, user_id) VALUES (10, 7), (10, 8)`,
+	`INSERT INTO path_access (device_serial, rel_path, user_id, level) VALUES ('', 'docs/ada', 7, 'owner')`,
+	`INSERT INTO path_access (device_serial, rel_path, group_id, level) VALUES ('', 'shared', 10, 'write')`,
+	`INSERT INTO vault_keys (user_id, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params)
+		VALUES (7, x'00ff10', x'01', x'', x'02', '{"alg":"argon2id"}')`,
+	`INSERT INTO vault_items (id, user_id, ciphertext, nonce, format_version)
+		VALUES (11, 7, x'deadbeef', x'0102030405060708090a0b0c', 1)`,
+	`INSERT INTO chat_channel_keys (channel_id, version, created_by)
+		SELECT id, 1, 7 FROM chat_channels WHERE is_default = 1`,
+	`INSERT INTO chat_messages (id, channel_id, author_id, key_version, ciphertext, nonce)
+		SELECT 20, id, 7, 1, x'cafebabe', x'1112131415161718191a1b1c' FROM chat_channels WHERE is_default = 1`,
+	`INSERT INTO calendar_events (id, calendar_id, title, starts_at, ends_at, created_by)
+		SELECT 30, id, 'Dentist', '2026-06-01T14:00:00Z', '2026-06-01T15:00:00Z', 7 FROM calendars WHERE is_default = 1`,
+	`INSERT INTO feeds (id, user_id, url, title, name)
+		VALUES (40, 7, 'https://example.com/rss.xml', 'Example Feed', 'Example')`,
+	`INSERT INTO feed_entries (id, feed_id, guid, title, content)
+		VALUES (41, 40, 'entry-1', 'Hello World', 'Body text')`,
+	`INSERT INTO photo_albums (id, name, user_id) VALUES (5, 'trips', 7)`,
+	`INSERT INTO photo_albums (id, name, parent_id, user_id) VALUES (3, 'paris', 5, 7)`,
+	`INSERT INTO photo_album_items (album_id, device_serial, rel_path) VALUES (3, '', 'photos/eiffel.jpg')`,
+	`INSERT INTO photo_hashes (device_serial, rel_path, taken_checked) VALUES ('', 'photos/eiffel.jpg', 1)`,
+	`INSERT INTO music_tracks (id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre)
+		VALUES (50, '', 'music/kind-of-blue.flac', 4096, 1700000000, 1, 'So What', 'Miles Davis', 'Miles Davis', 'Kind of Blue', 'kind of blue', 'Jazz')`,
+	`INSERT INTO jobs (id, kind, name, status, params, user_id)
+		VALUES (60, 'thumbnail', 'thumb-eiffel', 'completed', '{}', 7)`,
+	`INSERT INTO settings (key, value) VALUES ('themeColor', '"#336699"')`,
+	`INSERT INTO user_settings (user_id, settings) VALUES (7, '{"compact":true}')`,
+	`INSERT INTO device_names (device_serial, display_name) VALUES ('USB-001', 'Vault Drive')`,
+	`INSERT INTO device_roles (device_serial, role) VALUES ('USB-001', 'default-storage')`,
+	`INSERT INTO connected_devices (ip_address, user_agent, request_count) VALUES ('192.168.1.42', 'QuarkApp/1.0', 5)`,
+	`INSERT INTO file_content (serial, rel_path, extracted) VALUES ('', 'docs/ada/readme.txt', 'hello world')`,
+}
+
+// legacySQLiteFile creates an older-schema SQLite database missing newer tables
+// (such as music_tracks, feeds, photo_tags, install) and missing newer columns
+// added by later migrations (such as users.recovery_phrase_words,
+// photo_albums.rules, photo_albums.auto_add_paused, photo_hashes.projection).
+func legacySQLiteFile(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, db.SQLiteDBFilename)
+	sqlDB, err := sql.Open("sqlite", db.DSN(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+
+	stmts := []string{
+		`CREATE TABLE schema_migrations (version INTEGER NOT NULL, dirty BOOLEAN NOT NULL)`,
+		`INSERT INTO schema_migrations (version, dirty) VALUES (32, 0)`,
+		`CREATE TABLE users (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			username TEXT NOT NULL UNIQUE,
+			password_hash TEXT NOT NULL,
+			recovery_phrase_hash TEXT NOT NULL,
+			is_admin INTEGER NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE sessions (
+			token TEXT PRIMARY KEY,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			expires_at DATETIME NOT NULL
+		)`,
+		`CREATE TABLE photo_albums (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			parent_id INTEGER REFERENCES photo_albums(id) ON DELETE CASCADE,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE photo_hashes (
+			device_serial TEXT NOT NULL DEFAULT '',
+			rel_path TEXT NOT NULL,
+			taken_checked BOOLEAN NOT NULL DEFAULT 0,
+			PRIMARY KEY (device_serial, rel_path)
+		)`,
+		// Legacy table dropped in newer migrations; must be ignored cleanly.
+		`CREATE TABLE vfs_metadata (namespace TEXT NOT NULL, path TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL)`,
+		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, is_admin, created_at)
+			VALUES (4, 'legacy_ada', 'p', 'r', 1, '2025-05-01 10:20:30')`,
+		`INSERT INTO sessions (token, user_id, expires_at) VALUES ('legacy-tok', 4, '2026-12-31 00:00:00')`,
+		`INSERT INTO photo_albums (id, name, user_id) VALUES (9, 'old-trips', 4)`,
+		`INSERT INTO photo_hashes (device_serial, rel_path, taken_checked) VALUES ('', 'legacy.jpg', 1)`,
+		`INSERT INTO vfs_metadata (namespace, path, key, value) VALUES ('files', 'a.mp4', 'extra', 'ignored')`,
+	}
+	for _, stmt := range stmts {
+		if _, err := sqlDB.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := sqlDB.Close(); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -67,14 +178,37 @@ func TestMoveToPostgres_RefusesAMissingFile(t *testing.T) {
 	}
 }
 
-func TestMoveToPostgres_RefusesAnOlderSQLiteSchema(t *testing.T) {
-	path := sqliteFileForMove(t, `UPDATE schema_migrations SET version = version - 1`)
-	contents, modTime := fileState(t, path)
-	_, err := db.MoveToPostgres(context.Background(), db.MoveToPostgresParams{SQLitePath: path, PostgresURL: "postgres://x"})
-	if err == nil || !strings.Contains(err.Error(), "Start this build of Quark on SQLite once") {
-		t.Fatalf("MoveToPostgres on an older schema = %v, want a refusal saying to start on SQLite first", err)
+func TestMoveToPostgres_RefusesDirtyAndInvalidSQLite(t *testing.T) {
+	dirtyPath := sqliteFileForMove(t, `UPDATE schema_migrations SET dirty = 1`)
+	contents, modTime := fileState(t, dirtyPath)
+	_, err := db.MoveToPostgres(context.Background(), db.MoveToPostgresParams{SQLitePath: dirtyPath, PostgresURL: "postgres://x"})
+	if err == nil || !strings.Contains(err.Error(), "dirty") {
+		t.Fatalf("MoveToPostgres on dirty SQLite = %v, want a refusal naming dirty", err)
 	}
-	requireUnchanged(t, path, contents, modTime)
+	requireUnchanged(t, dirtyPath, contents, modTime)
+
+	garbagePath := filepath.Join(t.TempDir(), "quark.db")
+	if err := os.WriteFile(garbagePath, []byte("not-sqlite"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.MoveToPostgres(context.Background(), db.MoveToPostgresParams{SQLitePath: garbagePath, PostgresURL: "postgres://x"}); err == nil ||
+		!strings.Contains(err.Error(), "not a valid SQLite") {
+		t.Fatalf("MoveToPostgres on invalid file = %v, want invalid SQLite error", err)
+	}
+}
+
+// TestPopulatedAndLegacyFixturesAreValidSQLite validates that the SQLite
+// fixtures used by the PostgreSQL end-to-end tests stay valid even on runs
+// without a live PostgreSQL server.
+func TestPopulatedAndLegacyFixturesAreValidSQLite(t *testing.T) {
+	popPath := sqliteFileForMove(t, populatedMultiUserSeed...)
+	if _, err := os.Stat(popPath); err != nil {
+		t.Fatal(err)
+	}
+	legPath := legacySQLiteFile(t, t.TempDir())
+	if _, err := os.Stat(legPath); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestMoveToPostgres_CopiesEveryRow(t *testing.T) {
@@ -103,8 +237,16 @@ func TestMoveToPostgres_CopiesEveryRow(t *testing.T) {
 	requireUnchanged(t, path, contents, modTime)
 
 	counts := map[string]int64{}
+	checksums := map[string]string{}
 	for _, table := range result.Tables {
 		counts[table.Table] = table.Rows
+		checksums[table.Table] = table.Checksum
+		if !table.Rebuilt && !table.Skipped && len(table.Checksum) != 64 {
+			t.Errorf("%s: expected 64-char SHA-256 checksum, got %q", table.Table, table.Checksum)
+		}
+		if table.Rebuilt && table.Checksum != "" {
+			t.Errorf("%s: rebuilt table should have empty checksum, got %q", table.Table, table.Checksum)
+		}
 	}
 	for table, want := range map[string]int64{
 		"users": 2, "sessions": 1, "photo_albums": 2, "vault_keys": 2, "photo_hashes": 1,
@@ -113,6 +255,9 @@ func TestMoveToPostgres_CopiesEveryRow(t *testing.T) {
 		if counts[table] != want {
 			t.Errorf("%s: moved %d rows, want %d", table, counts[table], want)
 		}
+	}
+	if checksums["users"] == "" || checksums["vault_keys"] == "" {
+		t.Fatalf("missing checksums for copied tables: users=%q vault_keys=%q", checksums["users"], checksums["vault_keys"])
 	}
 
 	target, err := db.ConnectToPostgres(databaseURL)
@@ -184,6 +329,208 @@ func TestMoveToPostgres_CopiesEveryRow(t *testing.T) {
 	}
 }
 
+func TestMoveToPostgres_MigratesLegacySQLiteSchema(t *testing.T) {
+	databaseURL := dbtest.PostgresURL(t)
+	dataDir := t.TempDir()
+	path := legacySQLiteFile(t, dataDir)
+	origBytes, _ := fileState(t, path)
+
+	res, err := db.AutoMigrateSQLiteToPostgres(context.Background(), db.AutoMigrateParams{
+		DataDir:     dataDir,
+		PostgresURL: databaseURL,
+	})
+	if err != nil {
+		t.Fatalf("AutoMigrateSQLiteToPostgres on legacy schema: %v", err)
+	}
+	if res.Action != db.AutoMigrateCompleted {
+		t.Fatalf("Action = %q, want %q", res.Action, db.AutoMigrateCompleted)
+	}
+	backupBytes, err := os.ReadFile(res.ArchivedPath)
+	if err != nil || !bytes.Equal(backupBytes, origBytes) {
+		t.Fatalf("archived legacy quark.db does not match original: err=%v", err)
+	}
+
+	pg, err := db.ConnectToPostgres(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pg.Db.Close() })
+
+	// Newer columns omitted from the legacy SQLite table must receive PostgreSQL defaults.
+	var username string
+	var recoveryWords int64
+	if err := pg.Db.QueryRow(`SELECT username, recovery_phrase_words FROM users WHERE id = 4`).Scan(&username, &recoveryWords); err != nil {
+		t.Fatal(err)
+	}
+	if username != "legacy_ada" || recoveryWords != 0 {
+		t.Errorf("legacy user = (%q, %d), want ('legacy_ada', 0)", username, recoveryWords)
+	}
+
+	var autoAddPaused bool
+	if err := pg.Db.QueryRow(`SELECT auto_add_paused FROM photo_albums WHERE id = 9`).Scan(&autoAddPaused); err != nil {
+		t.Fatal(err)
+	}
+	if autoAddPaused {
+		t.Error("expected photo_albums.auto_add_paused default false")
+	}
+
+	// Unreferenced seed tables absent from legacy SQLite (like install) must retain their seeded row.
+	var installCount int64
+	if err := pg.Db.QueryRow(`SELECT COUNT(*) FROM install`).Scan(&installCount); err != nil || installCount != 1 {
+		t.Errorf("install seed count = %d, %v; want 1", installCount, err)
+	}
+}
+
+func TestAutoMigrateSQLiteToPostgres_EndToEndPopulatedMultiUserAndSearch(t *testing.T) {
+	databaseURL := dbtest.PostgresURL(t)
+	ctx := context.Background()
+
+	srcPath := sqliteFileForMove(t, populatedMultiUserSeed...)
+	dataDir := t.TempDir()
+	sqlitePath := filepath.Join(dataDir, db.SQLiteDBFilename)
+	origBytes, err := os.ReadFile(srcPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sqlitePath, origBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := db.AutoMigrateSQLiteToPostgres(ctx, db.AutoMigrateParams{
+		DataDir:     dataDir,
+		PostgresURL: databaseURL,
+	})
+	if err != nil {
+		t.Fatalf("AutoMigrateSQLiteToPostgres: %v", err)
+	}
+	if res.Action != db.AutoMigrateCompleted {
+		t.Fatalf("Action = %q, want %q", res.Action, db.AutoMigrateCompleted)
+	}
+	if _, err := os.Stat(sqlitePath); !os.IsNotExist(err) {
+		t.Fatal("expected quark.db to be archived after migration")
+	}
+	archivedBytes, err := os.ReadFile(filepath.Join(dataDir, db.SQLiteBackupFilename))
+	if err != nil || !bytes.Equal(archivedBytes, origBytes) {
+		t.Fatalf("archived quark.db mismatch: err=%v", err)
+	}
+
+	receiptBytes, err := os.ReadFile(filepath.Join(dataDir, db.SQLiteReceiptFilename))
+	if err != nil {
+		t.Fatalf("read sidecar receipt: %v", err)
+	}
+	var receipt db.SQLiteMigrationReceipt
+	if err := json.Unmarshal(receiptBytes, &receipt); err != nil {
+		t.Fatalf("unmarshal sidecar receipt: %v", err)
+	}
+	if receipt.TotalRows == 0 || receipt.SourceFingerprint == "" {
+		t.Fatalf("invalid receipt: %+v", receipt)
+	}
+
+	// Second boot must be a no-op.
+	res2, err := db.AutoMigrateSQLiteToPostgres(ctx, db.AutoMigrateParams{
+		DataDir:     dataDir,
+		PostgresURL: databaseURL,
+	})
+	if err != nil || res2.Action != db.AutoMigrateNoOp {
+		t.Fatalf("second boot = %+v, %v; want AutoMigrateNoOp", res2, err)
+	}
+
+	pg, err := db.ConnectToPostgres(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pg.Db.Close() })
+
+	// Verify music full-text search works immediately on PostgreSQL after migration.
+	matches, err := db.SearchMusicTracks(ctx, pg.Db, db.SearchMusicParams{Query: "Miles Davis", Limit: 10})
+	if err != nil {
+		t.Fatalf("SearchMusicTracks on migrated PostgreSQL: %v", err)
+	}
+	if len(matches) != 1 || matches[0].Track.Title != "So What" {
+		t.Fatalf("SearchMusicTracks = %+v, want 1 match for 'So What'", matches)
+	}
+
+	// Verify every settings row (including sqliteMigrationReceipt) is valid JSON so settingsutil.Load succeeds.
+	rows, err := pg.Queries.ListSettings(ctx)
+	if err != nil {
+		t.Fatalf("ListSettings: %v", err)
+	}
+	rawSettings := map[string]json.RawMessage{}
+	for _, r := range rows {
+		rawSettings[r.Key] = json.RawMessage(r.Value)
+	}
+	if _, err := json.Marshal(rawSettings); err != nil {
+		t.Fatalf("settings table contains invalid JSON after migration: %v", err)
+	}
+	if _, ok := rawSettings[db.SQLiteMigrationReceiptSettingKey]; !ok {
+		t.Fatalf("missing %s row in PostgreSQL settings", db.SQLiteMigrationReceiptSettingKey)
+	}
+	if string(rawSettings["themeColor"]) != `"#336699"` {
+		t.Fatalf("themeColor setting = %s, want \"#336699\"", string(rawSettings["themeColor"]))
+	}
+}
+
+func TestAutoMigrateSQLiteToPostgres_RealPostgresCrashAfterCommitRecovery(t *testing.T) {
+	databaseURL := dbtest.PostgresURL(t)
+	ctx := context.Background()
+
+	srcPath := sqliteFileForMove(t,
+		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, is_admin) VALUES (7, 'ada', 'p', 'r', 1)`,
+	)
+	dataDir := t.TempDir()
+	sqlitePath := filepath.Join(dataDir, db.SQLiteDBFilename)
+	origBytes, err := os.ReadFile(srcPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sqlitePath, origBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate crash right after PostgreSQL COMMIT (data + receipt committed,
+	// but sidecar receipt and quark.db archive rename never ran).
+	if _, err := db.MoveToPostgres(ctx, db.MoveToPostgresParams{
+		SQLitePath:    sqlitePath,
+		PostgresURL:   databaseURL,
+		RecordReceipt: true,
+	}); err != nil {
+		t.Fatalf("initial MoveToPostgres: %v", err)
+	}
+
+	// Next boot must detect the matching receipt in PostgreSQL and finish
+	// archiving quark.db without failing on "already has 1 account(s)".
+	res, err := db.AutoMigrateSQLiteToPostgres(ctx, db.AutoMigrateParams{
+		DataDir:     dataDir,
+		PostgresURL: databaseURL,
+	})
+	if err != nil {
+		t.Fatalf("recovery AutoMigrateSQLiteToPostgres: %v", err)
+	}
+	if res.Action != db.AutoMigrateRecoveredArchive {
+		t.Fatalf("Action = %q, want %q", res.Action, db.AutoMigrateRecoveredArchive)
+	}
+	if _, err := os.Stat(sqlitePath); !os.IsNotExist(err) {
+		t.Fatal("expected quark.db to be archived on recovery boot")
+	}
+	backupBytes, err := os.ReadFile(filepath.Join(dataDir, db.SQLiteBackupFilename))
+	if err != nil || !bytes.Equal(backupBytes, origBytes) {
+		t.Fatalf("archived quark.db mismatch on recovery: err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, db.SQLiteReceiptFilename)); err != nil {
+		t.Fatalf("expected sidecar receipt on recovery: %v", err)
+	}
+
+	pg, err := db.ConnectToPostgres(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pg.Db.Close() })
+	var users int64
+	if err := pg.Db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users); err != nil || users != 1 {
+		t.Fatalf("users after recovery = %d, %v; want 1", users, err)
+	}
+}
+
 func TestMoveToPostgres_RefusesAnAccountBeforeMigrating(t *testing.T) {
 	databaseURL := dbtest.PostgresURL(t)
 	target, err := db.ConnectToPostgres(databaseURL)
@@ -218,5 +565,87 @@ func TestMoveToPostgres_RefusesAnAccountBeforeMigrating(t *testing.T) {
 	}
 	if err := target.Db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users); err != nil || users != 1 {
 		t.Errorf("users after the refusal = %d, %v; want 1", users, err)
+	}
+}
+
+// TestMoveToPostgres_SimulatedPreCommitAndChecksumRollback verifies real
+// PostgreSQL transaction rollback when either verification detects a mismatch
+// or an interruption occurs immediately before COMMIT.
+func TestMoveToPostgres_SimulatedPreCommitAndChecksumRollback(t *testing.T) {
+	databaseURL := dbtest.PostgresURL(t)
+	ctx := context.Background()
+
+	sqlitePath := sqliteFileForMove(t,
+		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, is_admin) VALUES (7, 'ada', 'p', 'r', 1)`,
+	)
+
+	// 1. Corrupt a row in PostgreSQL right before checksum verification:
+	//    verification must fail and roll back everything.
+	_, err := db.MoveToPostgresWithHooks(ctx, db.MoveToPostgresParams{
+		SQLitePath:    sqlitePath,
+		PostgresURL:   databaseURL,
+		RecordReceipt: true,
+	}, db.MoveTestHooks{
+		BeforeVerify: func(ctx context.Context, conn *sql.Conn, table string) error {
+			if table == "users" {
+				_, err := conn.ExecContext(ctx, `UPDATE users SET username = 'corrupted' WHERE id = 7`)
+				return err
+			}
+			return nil
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+		t.Fatalf("corrupted copy = %v, want checksum mismatch error", err)
+	}
+
+	pg, err := db.ConnectToPostgres(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pg.Db.Close() })
+	var users int64
+	if err := pg.Db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users); err != nil || users != 0 {
+		t.Fatalf("users after checksum-mismatch rollback = %d, %v; want 0", users, err)
+	}
+	if receipt, err := db.ReadPostgresMigrationReceiptForTest(ctx, databaseURL); err != nil || receipt != nil {
+		t.Fatalf("receipt after rollback = %+v, %v; want nil", receipt, err)
+	}
+
+	// 2. Simulate an abrupt interruption right before COMMIT: everything
+	//    (including the receipt row) must roll back so a subsequent retry succeeds.
+	sentinel := errors.New("simulated power cut before commit")
+	_, err = db.MoveToPostgresWithHooks(ctx, db.MoveToPostgresParams{
+		SQLitePath:    sqlitePath,
+		PostgresURL:   databaseURL,
+		RecordReceipt: true,
+	}, db.MoveTestHooks{
+		BeforeCommit: func(context.Context, *sql.Conn) error {
+			return sentinel
+		},
+	})
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("pre-commit failure = %v, want sentinel", err)
+	}
+	if err := pg.Db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users); err != nil || users != 0 {
+		t.Fatalf("users after pre-commit rollback = %d, %v; want 0", users, err)
+	}
+	if receipt, err := db.ReadPostgresMigrationReceiptForTest(ctx, databaseURL); err != nil || receipt != nil {
+		t.Fatalf("receipt after pre-commit rollback = %+v, %v; want nil", receipt, err)
+	}
+
+	// 3. Clean retry succeeds and commits both data and receipt.
+	res, err := db.MoveToPostgres(ctx, db.MoveToPostgresParams{
+		SQLitePath:    sqlitePath,
+		PostgresURL:   databaseURL,
+		RecordReceipt: true,
+	})
+	if err != nil {
+		t.Fatalf("retry MoveToPostgres: %v", err)
+	}
+	if res.Receipt == nil || res.Receipt.SourceFingerprint == "" {
+		t.Fatalf("expected committed receipt, got %+v", res.Receipt)
+	}
+	if err := pg.Db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users); err != nil || users != 1 {
+		t.Fatalf("users after retry = %d, %v; want 1", users, err)
 	}
 }

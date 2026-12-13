@@ -3,11 +3,14 @@
 package serve
 
 import (
+	"context"
 	"fmt"
 	"os"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/server"
 	"github.com/autobutler-org/quark/pkg/util/memutil"
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 
 	"github.com/spf13/cobra"
 )
@@ -44,6 +47,26 @@ func Cmd() *cobra.Command {
 					limit.Limit>>20, memutil.GoLimitPercent, limit.TotalRAM>>20)
 			}
 			fmt.Println("Starting Quark server...")
+			dbCfg, err := db.ConfigFromEnv()
+			if err != nil {
+				return fmt.Errorf("failed to read database configuration: %w", err)
+			}
+			if dbCfg.Backend == db.Postgres {
+				ctx := cmd.Context()
+				if ctx == nil {
+					ctx = context.Background()
+				}
+				migration, err := db.AutoMigrateSQLiteToPostgres(ctx, db.AutoMigrateParams{
+					DataDir:     storageutil.GetDataDir(),
+					PostgresURL: dbCfg.PostgresURL,
+				})
+				if err != nil {
+					return fmt.Errorf("failed to migrate SQLite database to PostgreSQL: %w", err)
+				}
+				if migration.Action != db.AutoMigrateNoOp {
+					fmt.Println(migration.Summary())
+				}
+			}
 			deps, err := server.DefaultDeps()
 			if err != nil {
 				return fmt.Errorf("failed to initialize dependencies: %w", err)
