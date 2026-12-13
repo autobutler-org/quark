@@ -563,8 +563,9 @@ same drive as the presentation (`photos/cover.jpg`).
   PowerPoint file itself is unchanged. Those pictures do not appear in Photos (JN-PH-001).
 - Fade, push, wipe and zoom transitions come across with their direction and duration.
 - Embedded fonts whose license allows installing or editing with them are copied into `Talk_media` too, and the
-  editor draws the deck's text in them. A font that is restricted or preview-and-print only, or compressed the way
-  PowerPoint and Google Slides compress them (Quark cannot read that yet), is left out and named in the summary.
+  editor draws the deck's text in them. That includes the fonts PowerPoint and Google Slides compress (MicroType
+  Express), which come across decompressed. A font that is restricted or preview-and-print only, or that cannot be
+  read, is left out and named in the summary.
 - When anything could not come across — charts, tables, SmartArt, video, animations, other transitions, unusual
   shapes — a summary lists
   each kind once with the slides it was on ("Slides 2 and 5", or "Whole presentation"), before the presentation opens.

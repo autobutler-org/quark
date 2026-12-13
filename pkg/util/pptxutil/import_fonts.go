@@ -1,6 +1,6 @@
 package pptxutil
 
-// cspell:ignore fntdata sfnt OTTO ttcf EUDC
+// cspell:ignore fntdata sfnt OTTO ttcf EUDC mtxutil
 
 import (
 	"bytes"
@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/autobutler-org/quark/pkg/util/mtxutil"
 )
 
 // relFont is the relationship from the presentation to an embedded font part.
@@ -35,9 +37,6 @@ const (
 	// fontNotCarried is a font that could not be read, was missing or past
 	// the limits, or that the caller does not store.
 	fontNotCarried
-	// fontCompressed is an Embedded OpenType font compressed with MicroType
-	// Express, which is what PowerPoint and Google Slides write.
-	fontCompressed
 	// fontRestricted is a font whose embedding permissions do not let it be
 	// installed or edited with.
 	fontRestricted
@@ -101,12 +100,11 @@ func (im *importer) readFonts(embedded []xEmbeddedFont, rels map[string]partRel)
 			carried = true
 			fonts = append(fonts, outFont{Family: typeface, Bold: style.bold, Italic: style.italic, Source: ref})
 		}
-		if !carried && !slices.Contains(failed[fontCompressed], typeface) &&
-			!slices.Contains(failed[fontRestricted], typeface) {
+		if !carried && !slices.Contains(failed[fontRestricted], typeface) {
 			fail(fontNotCarried, typeface)
 		}
 	}
-	for _, fate := range []fontFate{fontNotCarried, fontCompressed, fontRestricted} {
+	for _, fate := range []fontFate{fontNotCarried, fontRestricted} {
 		if typefaces := failed[fate]; len(typefaces) > 0 {
 			im.result.Warnings = append(im.result.Warnings, ImportWarning{Message: fontsWarning(fate, typefaces)})
 		}
@@ -125,14 +123,10 @@ func fontsWarning(fate fontFate, typefaces []string) string {
 	case n > 1:
 		names = " (" + strings.Join(named[:n-1], ", ") + " and " + named[n-1] + ")"
 	}
-	switch fate {
-	case fontCompressed:
-		return "Embedded fonts" + names + " are compressed in a format Quark cannot read yet, so text may look different."
-	case fontRestricted:
+	if fate == fontRestricted {
 		return "Embedded fonts" + names + " were not carried over because their licenses do not allow it, so text may look different."
-	default:
-		return "Embedded fonts" + names + " were not carried over, so text may look different."
 	}
+	return "Embedded fonts" + names + " were not carried over, so text may look different."
 }
 
 // fontFileStem is a typeface's name as a file name: its letters and digits.
@@ -170,8 +164,11 @@ func (im *importer) storeFont(part, stem string) (string, fontFate, error) {
 	case err != nil || fate != fontStored:
 		return "", fate, nil
 	}
-	ref, err := im.params.StoreFont(part, stem+"."+ext, font)
-	im.mediaBytes += counted.n
+	// A compressed font stores larger than it reads, so the budget counts
+	// what is stored.
+	stored := &countingReader{r: font}
+	ref, err := im.params.StoreFont(part, stem+"."+ext, stored)
+	im.mediaBytes += stored.n
 	switch {
 	case counted.err != nil:
 		return "", fontNotCarried, fontReadError(counted.err)
@@ -217,13 +214,13 @@ const (
 )
 
 // openFont reads an embedded font part: a TrueType or OpenType font as it
-// is, or one wrapped in an Embedded OpenType header, plain or XOR-encrypted.
-// It returns the font, streamed, with its file extension, once both its
-// embedding permissions — the EOT header's and the font's own OS/2 table's —
-// allow it. A MicroType Express compressed EOT is [fontCompressed]; a
-// restricted, preview-and-print or bitmap-only font is [fontRestricted]; a
-// part in any other format, or whose permissions cannot be found, is
-// errBadFont.
+// is, or one wrapped in an Embedded OpenType header, plain, XOR-encrypted or
+// compressed with MicroType Express, which is what PowerPoint and Google
+// Slides write. It returns the font, streamed, with its file extension, once
+// both its embedding permissions — the EOT header's and the font's own OS/2
+// table's — allow it. A restricted, preview-and-print or bitmap-only font is
+// [fontRestricted]; a part in any other format, one that does not
+// decompress, or whose permissions cannot be found, is errBadFont.
 func openFont(r io.Reader) (io.Reader, string, fontFate, error) {
 	head := make([]byte, eotFixedBytes)
 	if _, err := io.ReadFull(r, head); err != nil {
@@ -247,9 +244,6 @@ func openFont(r io.Reader) (io.Reader, string, fontFate, error) {
 	if !embeddingAllowed(binary.LittleEndian.Uint16(head[32:34])) {
 		return nil, "", fontRestricted, nil
 	}
-	if flags&eotFlagCompressed != 0 {
-		return nil, "", fontCompressed, nil
-	}
 	// The font data is the last thing an EOT holds, in every version.
 	if _, err := io.CopyN(io.Discard, r, headerSize-eotFixedBytes); err != nil {
 		return nil, "", fontNotCarried, errBadFont
@@ -257,6 +251,20 @@ func openFont(r io.Reader) (io.Reader, string, fontFate, error) {
 	data := io.LimitReader(r, dataSize)
 	if flags&eotFlagXOREncrypt != 0 {
 		data = xorReader{r: data, key: eotXORKey}
+	}
+	if flags&eotFlagCompressed != 0 {
+		// MicroType Express cannot be streamed: its three blocks are read
+		// side by side and the font's directory comes after its tables. Both
+		// the compressed data and the font are held to MaxFontBytes.
+		compressed, err := io.ReadAll(data)
+		if err != nil {
+			return nil, "", fontNotCarried, errBadFont
+		}
+		font, err := mtxutil.Decode(compressed, MaxFontBytes)
+		if err != nil {
+			return nil, "", fontNotCarried, errBadFont
+		}
+		data = bytes.NewReader(font)
 	}
 	return openSfnt(data)
 }
