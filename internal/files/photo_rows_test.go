@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -379,11 +380,44 @@ func rotate(t *testing.T, q db.Querier, serial, relPath string, quarters int64) 
 	}
 }
 
-// TestMoveFileCarriesPhotoRotation: a rotated photo stays rotated at its new
+// locationOf is the location edit at a path: "lat,lon", "removed" for a
+// location taken away, or "" when none is stored.
+func locationOf(t *testing.T, q db.Querier, serial, relPath string) string {
+	t.Helper()
+	row, err := q.GetPhotoLocationEdit(context.Background(), db.GetPhotoLocationEditParams{DeviceSerial: serial, RelPath: relPath})
+	if err == sql.ErrNoRows {
+		return ""
+	}
+	if err != nil {
+		t.Fatalf("GetPhotoLocationEdit(%q, %q): %v", serial, relPath, err)
+	}
+	if row.LocationState == "removed" {
+		return "removed"
+	}
+	return fmt.Sprintf("%g,%g", row.Latitude.Float64, row.Longitude.Float64)
+}
+
+// relocate stores a location edit at a path; removed stores "no location".
+func relocate(t *testing.T, q db.Querier, serial, relPath string, removed bool) {
+	t.Helper()
+	params := db.SetPhotoLocationEditParams{
+		DeviceSerial: serial, RelPath: relPath, LocationState: sql.NullString{String: "removed", Valid: true},
+	}
+	if !removed {
+		params.LocationState.String = "set"
+		params.Latitude = sql.NullFloat64{Float64: 48.5, Valid: true}
+		params.Longitude = sql.NullFloat64{Float64: 2.25, Valid: true}
+	}
+	if err := q.SetPhotoLocationEdit(context.Background(), params); err != nil {
+		t.Fatalf("SetPhotoLocationEdit(%q): %v", relPath, err)
+	}
+}
+
+// TestMoveFileCarriesPhotoRotationAndLocation: a rotated photo stays rotated at its new
 // path, whether it is renamed, moved inside a folder, or moved to another
 // device (#4284). A rotation already stored at a replaced destination is the
 // old file's and goes; a prefix-sharing sibling keeps its own.
-func TestMoveFileCarriesPhotoRotation(t *testing.T) {
+func TestMoveFileCarriesPhotoRotationAndLocation(t *testing.T) {
 	const usb = "USB-4284"
 	ctx := context.Background()
 	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
@@ -407,6 +441,12 @@ func TestMoveFileCarriesPhotoRotation(t *testing.T) {
 	rotate(t, q, "", "trip/sub/d.jpg", 3)
 	rotate(t, q, "", "trips/e.jpg", 1)
 	rotate(t, q, "", "far.jpg", 2)
+	// Location edits follow the same rules (#4175).
+	relocate(t, q, "", "a.jpg", false)
+	relocate(t, q, "", "replaced.jpg", false)
+	relocate(t, q, "", "trip/sub/d.jpg", true)
+	relocate(t, q, "", "trips/e.jpg", true)
+	relocate(t, q, "", "far.jpg", false)
 
 	for _, m := range []struct{ oldSerial, oldPath, newSerial, newPath string }{
 		{"", "a.jpg", "", "renamed.jpg"},
@@ -419,6 +459,21 @@ func TestMoveFileCarriesPhotoRotation(t *testing.T) {
 			OldDeviceSerial: m.oldSerial, OldFilePath: m.oldPath, NewDeviceSerial: m.newSerial, NewFilePath: m.newPath,
 		}); err != nil {
 			t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
+		}
+	}
+
+	for _, c := range []struct{ serial, path, want string }{
+		{"", "renamed.jpg", "48.5,2.25"},
+		{"", "a.jpg", ""},
+		{"", "replaced.jpg", ""},
+		{"", "2024/trip/sub/d.jpg", "removed"},
+		{"", "trip/sub/d.jpg", ""},
+		{"", "trips/e.jpg", "removed"},
+		{usb, "moved/far.jpg", "48.5,2.25"},
+		{"", "far.jpg", ""},
+	} {
+		if got := locationOf(t, q, c.serial, c.path); got != c.want {
+			t.Errorf("location of %q|%q = %q, want %q", c.serial, c.path, got, c.want)
 		}
 	}
 
@@ -443,10 +498,10 @@ func TestMoveFileCarriesPhotoRotation(t *testing.T) {
 	}
 }
 
-// TestDeleteFilesForgetsPhotoRotation: a deleted photo, or a photo in a
+// TestDeleteFilesForgetsPhotoRotationAndLocation: a deleted photo, or a photo in a
 // deleted folder, loses its saved rotation; a prefix-sharing sibling and the
 // same path on another device keep theirs.
-func TestDeleteFilesForgetsPhotoRotation(t *testing.T) {
+func TestDeleteFilesForgetsPhotoRotationAndLocation(t *testing.T) {
 	const serial = "USB-4284"
 	mountPoint := t.TempDir()
 	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
@@ -466,6 +521,10 @@ func TestDeleteFilesForgetsPhotoRotation(t *testing.T) {
 		rotate(t, q, serial, p, 1)
 	}
 	rotate(t, q, "", "gone.jpg", 2) // same path, other device
+	for _, p := range paths {
+		relocate(t, q, serial, p, false)
+	}
+	relocate(t, q, "", "gone.jpg", true)
 
 	if err := DeleteFiles(DeleteFilesParams{
 		Registry:  usbRegistry(t, mountPoint, serial),
@@ -495,6 +554,23 @@ func TestDeleteFilesForgetsPhotoRotation(t *testing.T) {
 	}
 	if got := rotations(); !reflect.DeepEqual(got, want) {
 		t.Errorf("rotations (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %v, want %v", got, want)
+	}
+	locations := func() []string {
+		return []string{
+			locationOf(t, q, serial, "keep.jpg"),
+			locationOf(t, q, serial, "trips/d.jpg"),
+			locationOf(t, q, "", "gone.jpg"),
+			locationOf(t, q, serial, "gone.jpg"),
+			locationOf(t, q, serial, "trip/b.jpg"),
+			locationOf(t, q, serial, "trip/sub/c.jpg"),
+		}
+	}
+	wantLocations := []string{"48.5,2.25", "48.5,2.25", "removed", "", "", ""}
+	for !reflect.DeepEqual(locations(), wantLocations) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := locations(); !reflect.DeepEqual(got, wantLocations) {
+		t.Errorf("location edits (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %q, want %q", got, wantLocations)
 	}
 }
 

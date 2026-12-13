@@ -27,7 +27,8 @@ import '../theme/quark_tokens.dart';
 /// tooltip that says why. Slideshow stays on, because a phone photo plays
 /// from the phone. Every action is disabled at a count of zero.
 ///
-/// Tag… (#3567) opens the caller's tag editor for the selection.
+/// Tag… (#3567) opens the caller's tag editor for the selection, and
+/// Location… (#4175) the caller's location editor.
 ///
 /// Make a collage and Make an animated GIF (#4190) are passed only while
 /// the selection holds a number of photos each can take.
@@ -38,7 +39,7 @@ import '../theme/quark_tokens.dart';
 /// Key prefixes: `photo_selection_add_to_album`, `photo_selection_slideshow`,
 /// `photo_selection_favorite`, `photo_selection_download`,
 /// `photo_selection_save_to_phone`, `photo_selection_export`,
-/// `photo_selection_tag`,
+/// `photo_selection_tag`, `photo_selection_location`,
 /// `photo_selection_share`, `photo_selection_copy`,
 /// `photo_selection_collage`, `photo_selection_animation`,
 /// `photo_selection_archive`, `photo_selection_private`,
@@ -66,6 +67,7 @@ class PhotoSelectionBar extends StatelessWidget {
     this.onSaveToPhone,
     this.onExport,
     this.onTag,
+    this.onLocation,
     this.onShare,
     this.onCopy,
     this.onCollage,
@@ -119,6 +121,10 @@ class PhotoSelectionBar extends StatelessWidget {
   /// Opens the tag editor for the selection (#3567). Null leaves the action
   /// out.
   final VoidCallback? onTag;
+
+  /// Opens the location editor for the selection, to set, remove or revert
+  /// where the photos were taken (#4175). Null leaves the action out.
+  final VoidCallback? onLocation;
 
   /// Opens the share sheet for the selection. Null leaves the action out.
   final VoidCallback? onShare;
@@ -221,6 +227,13 @@ class PhotoSelectionBar extends StatelessWidget {
               icon: QuarkIcons.photo_tag,
               label: 'Tag…',
               onPressed: onTag,
+            ),
+          if (onLocation case final onLocation?)
+            (
+              key: 'photo_selection_location',
+              icon: QuarkIcons.location_on_outlined,
+              label: 'Location…',
+              onPressed: onLocation,
             ),
           if (onShare case final onShare?)
             (
@@ -330,8 +343,10 @@ class PhotoSelectionBar extends StatelessWidget {
                     ),
                   ),
                 ),
+                // Three quarters of the row for the actions: the count needs
+                // little, and every action shows on a wide bar (#4175).
                 Flexible(
-                  flex: 2,
+                  flex: 3,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

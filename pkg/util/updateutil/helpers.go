@@ -511,3 +511,17 @@ func cancelUpdate() {
 	updateInProgress = false
 	restartMu.Unlock()
 }
+
+// restartHooks is the pause and the exit a restart uses, as they stand now.
+func restartHooks() (time.Duration, func(int)) {
+	restartMu.Lock()
+	defer restartMu.Unlock()
+	return restartDelay, processExit
+}
+
+// exitAfter exits the process with exit after delay, saying so first.
+func exitAfter(delay time.Duration, exit func(int)) {
+	fmt.Println("Exiting to allow process manager (launchctl/systemd) to restart...")
+	time.Sleep(delay)
+	exit(0)
+}

@@ -562,6 +562,8 @@ type FilterEventResult struct {
 //     Admins get no pass here either.
 //   - photo_tags_changed passes only to the account whose tags changed (#4550).
 //     Admins have their own tags and get no pass here either.
+//   - photos_changed passes with only the photos the account can
+//     read, and not at all when it can read none (#4175).
 //   - Otherwise an admin hears every event unchanged.
 //   - trash_changed, account_changed and music_library_changed carry no path
 //     and pass: each tells an open app to refetch something that answers for
@@ -636,6 +638,20 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	if evt.Kind == eventbus.EventUploadSessionChanged {
 		changed, ok := evt.Data.(eventbus.UploadSessionChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
+	}
+	if evt.Kind == eventbus.EventPhotosChanged {
+		changed, ok := evt.Data.(eventbus.PhotosChanged)
+		if !ok {
+			return FilterEventResult{}
+		}
+		var visible []eventbus.PhotoRef
+		for _, photo := range changed.Photos {
+			if access.Check(photo.Serial, photo.RelPath, Read).Readable {
+				visible = append(visible, photo)
+			}
+		}
+		evt.Data = eventbus.PhotosChanged{Photos: visible}
+		return FilterEventResult{Event: evt, Deliver: len(visible) > 0}
 	}
 	if access.principal.IsAdmin {
 		return FilterEventResult{Event: evt, Deliver: true}

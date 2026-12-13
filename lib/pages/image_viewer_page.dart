@@ -12,6 +12,7 @@ import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_metadata.dart';
+import 'package:quark/widgets/photos/show_photo_location_dialog.dart';
 import 'package:quark/models/photo_tag.dart';
 import 'package:quark/models/save_to_phone.dart';
 import 'package:quark/router.dart';
@@ -764,6 +765,24 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
+  /// Opens the location editor on the photo on screen (#4175), offered only
+  /// to an account that can write to it. A change reloads the metadata, so
+  /// the info panel shows the location now in use.
+  Future<void> _editLocation() async {
+    final target = _tagTarget;
+    final exif = _metadata?.exif;
+    if (target == null) return;
+    final changed = await showPhotoLocationDialog(
+      context,
+      photos: [target],
+      latitude: exif?.latitude,
+      longitude: exif?.longitude,
+      canRemove: exif?.hasLocation ?? false,
+      canRevert: _metadata?.locationOverridden ?? false,
+    );
+    if (changed && mounted) await _loadMetadataForCurrent();
+  }
+
   Future<void> _loadMetadataForCurrent() async {
     final relPath = _currentRelPath;
     final tagTarget = _tagTarget;
@@ -1418,6 +1437,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     // it opens flat.
     final projection = _rotationQuarters == 0 ? metadata?.projection : null;
     final lookingAround = projection != null && !_viewFlat;
+    // Only an account that can write to the photo changes where it was
+    // taken (#4175).
+    final canEditLocation =
+        _tagTarget != null && (metadata?.canEditLocation ?? false);
     // One menu for the bar's `more_vert` and a right-click on the photo.
     final locationDownload = flippedLocationDownload(_currentName);
     // Every account's tags on a Quark photo, the account's own to edit
@@ -1627,6 +1650,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   loading: _metadataLoading,
                   onAlbumTap: _navigateToAlbum,
                   tags: tags,
+                  onEditLocation: canEditLocation ? _editLocation : null,
                 )
               : MobileBody(
                   photoArea: clickablePhoto,
@@ -1638,6 +1662,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   loading: _metadataLoading,
                   onAlbumTap: _navigateToAlbum,
                   tags: tags,
+                  onEditLocation: canEditLocation ? _editLocation : null,
                 ),
         ),
       ),
