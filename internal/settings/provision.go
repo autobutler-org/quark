@@ -44,7 +44,7 @@ type ProvisionAuthKeyResult struct {
 	HouseholdToken string
 }
 
-// EnrollResult carries the key for this Quark's own tsnet node.
+// EnrollResult carries the key for this Quark's own Tailscale node.
 type EnrollResult struct {
 	// AuthKey is a single-use Headscale pre-auth key.
 	AuthKey string
@@ -158,7 +158,7 @@ func provisioningURL() string {
 
 // defaultDeviceID is the sha256 of the hostname and machine-id. It is stable
 // across restarts, so the service's per-device rate limit sees one device and
-// the tsnet hostname derived from it stays put.
+// the Tailscale hostname derived from it stays put.
 func defaultDeviceID() string {
 	hostname, _ := os.Hostname()
 	sum := sha256.Sum256([]byte(hostname + ":" + machineID()))

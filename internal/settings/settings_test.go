@@ -2,11 +2,13 @@ package settings_test
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"runtime"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	settingspkg "github.com/autobutler-org/quark/internal/settings"
@@ -26,6 +28,7 @@ type settingsHarness struct {
 // database-backed settings store.
 func newSettingsHarness(t *testing.T) settingsHarness {
 	t.Helper()
+	t.Setenv("QUARK_TAILSCALE_SOCKET", filepath.Join(t.TempDir(), "missing.sock"))
 	settings := testkit.NewSettingsStore(t)
 	remote := settingspkg.NewManager(settings)
 	deps := settingspkg.Deps{Settings: settings, Remote: remote}
@@ -40,6 +43,7 @@ func newSettingsHarness(t *testing.T) settingsHarness {
 // behind RequireAdmin, so they can be exercised directly.
 func newSettingsHarnessWithAdmin(t *testing.T) settingsHarness {
 	t.Helper()
+	t.Setenv("QUARK_TAILSCALE_SOCKET", filepath.Join(t.TempDir(), "missing.sock"))
 	settings := testkit.NewSettingsStore(t)
 	remote := settingspkg.NewManager(settings)
 	deps := settingspkg.Deps{Settings: settings, Remote: remote}
@@ -203,16 +207,11 @@ func TestRemoteAccessToggle_NotOnPublicRouter(t *testing.T) {
 }
 
 // newAdminHarness mounts the admin settings routes with an isolated settings
-// store and an empty $HOME, so tsnet finds no enrollment and never touches one
-// that belongs to the machine running the test.
+// store and a nonexistent tailscaled socket so tests never touch a real host
+// daemon.
 func newAdminHarness(t *testing.T) settingsHarness {
 	t.Helper()
-	if runtime.GOOS == "linux" {
-		if _, err := os.Stat("/var/lib/quark"); err == nil {
-			t.Skip("tsnet state would live in the real service dir on this machine")
-		}
-	}
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("QUARK_TAILSCALE_SOCKET", filepath.Join(t.TempDir(), "missing.sock"))
 	settings := testkit.NewSettingsStore(t)
 	remote := settingspkg.NewManager(settings)
 	t.Cleanup(func() { _ = remote.Disable() })
@@ -304,5 +303,117 @@ func TestGetRemoteAccessPaths_AdminOnly(t *testing.T) {
 
 	if w := doSettingsReq(newAdminHarness(t).engine, http.MethodGet, "/api/v0/settings/remote-access/paths?refresh=true", nil); w.Code != http.StatusOK {
 		t.Errorf("GET /settings/remote-access/paths?refresh=true returned %d: %s; want 200 with no node", w.Code, w.Body.String())
+	}
+}
+
+// TestRemoteAccess_EndToEndViaLocalAPI exercises enable, status, paths, and
+// disable through the HTTP routes against a mock tailscaled Unix socket.
+func TestRemoteAccess_EndToEndViaLocalAPI(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "qk-ts-http-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sockPath := filepath.Join(dir, "ts.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatalf("listen unix: %v", err)
+	}
+
+	var mu sync.Mutex
+	state := "Stopped"
+	var ip string
+	var gotAuthKey string
+	var loggedOut bool
+
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/localapi/v0/status":
+			mu.Lock()
+			st := map[string]any{"BackendState": state}
+			if ip != "" {
+				st["TailscaleIPs"] = []string{ip}
+			}
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(st)
+		case "/localapi/v0/prefs":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		case "/localapi/v0/start":
+			var body struct {
+				AuthKey string `json:"AuthKey"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			gotAuthKey = body.AuthKey
+			state = "Running"
+			ip = "100.64.0.42"
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		case "/localapi/v0/logout":
+			mu.Lock()
+			loggedOut = true
+			state = "Stopped"
+			ip = ""
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() {
+		_ = srv.Close()
+		_ = ln.Close()
+	})
+
+	provisioner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"auth_key":        "hskey-quark-1",
+			"household":       "household-xyz",
+			"household_token": "tok-xyz",
+		})
+	}))
+	t.Cleanup(provisioner.Close)
+
+	h := newSettingsHarnessWithAdmin(t)
+	t.Setenv("QUARK_TAILSCALE_SOCKET", sockPath)
+	t.Setenv("QUARK_PROVISIONING_URL", provisioner.URL+"/provision")
+
+	w := doSettingsReq(h.engine, http.MethodPost, "/api/v0/settings/remote-access", []byte("{}"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST /settings/remote-access = %d: %s", w.Code, w.Body.String())
+	}
+	var enabled settingspkg.RemoteAccessResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &enabled); err != nil {
+		t.Fatalf("decode enable response: %v", err)
+	}
+	if !enabled.Enabled || !enabled.Connected || enabled.RemoteURL != "http://100.64.0.42:80" || enabled.Household != "household-xyz" {
+		t.Errorf("enable response = %+v; want enabled, connected at http://100.64.0.42:80 in household-xyz", enabled)
+	}
+	mu.Lock()
+	ak := gotAuthKey
+	mu.Unlock()
+	if ak != "hskey-quark-1" {
+		t.Errorf("LocalAPI Start AuthKey = %q; want hskey-quark-1", ak)
+	}
+
+	w = doSettingsReq(h.engine, http.MethodDelete, "/api/v0/settings/remote-access", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("DELETE /settings/remote-access = %d: %s", w.Code, w.Body.String())
+	}
+	var disabled settingspkg.RemoteAccessResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &disabled); err != nil {
+		t.Fatalf("decode disable response: %v", err)
+	}
+	if disabled.Enabled || disabled.Connected {
+		t.Errorf("disable response = %+v; want disabled and disconnected", disabled)
+	}
+	mu.Lock()
+	lo := loggedOut
+	mu.Unlock()
+	if !lo {
+		t.Error("expected DELETE /settings/remote-access to call LocalAPI logout")
 	}
 }

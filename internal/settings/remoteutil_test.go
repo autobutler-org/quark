@@ -3,18 +3,15 @@ package settings
 import (
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
-	"net/url"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
-	"tailscale.com/ipn/ipnstate"
 )
 
 // TestControlURL_DefaultWhenEnvUnset verifies the default Headscale URL is
@@ -50,36 +47,19 @@ func TestControlURL_HTTPWarningDoesNotPanic(t *testing.T) {
 	}
 }
 
-// TestStateDir_IsAbsolutePath verifies that stateDir returns an absolute path
-// regardless of environment.
-func TestStateDir_IsAbsolutePath(t *testing.T) {
-	dir := stateDir()
-	if !filepath.IsAbs(dir) {
-		t.Errorf("stateDir() = %q; want absolute path", dir)
+// TestTailscaleSocketPath verifies override precedence: Manager field > env var
+// > default NixOS services.tailscale path.
+func TestTailscaleSocketPath(t *testing.T) {
+	t.Setenv(tailscaleSocketEnv, "")
+	if got := tailscaleSocketPath(""); got != defaultTailscaleSocket {
+		t.Errorf("default socket = %q; want %q", got, defaultTailscaleSocket)
 	}
-}
-
-// TestStateDir_ContainsTsnet verifies that the path references "tsnet" so
-// callers can locate the persistence directory predictably.
-func TestStateDir_ContainsTsnet(t *testing.T) {
-	dir := stateDir()
-	if !strings.Contains(dir, "tsnet") {
-		t.Errorf("stateDir() = %q; expected to contain 'tsnet'", dir)
+	t.Setenv(tailscaleSocketEnv, "/tmp/custom.sock")
+	if got := tailscaleSocketPath(""); got != "/tmp/custom.sock" {
+		t.Errorf("env socket = %q; want /tmp/custom.sock", got)
 	}
-}
-
-// TestStateDir_LinuxServicePath verifies that on Linux, when /var/lib/quark
-// exists on disk, stateDir returns the systemd service path. Skipped on non-Linux.
-func TestStateDir_LinuxServicePath(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Linux-only test")
-	}
-	if _, err := os.Stat("/var/lib/quark"); err != nil {
-		t.Skip("/var/lib/quark does not exist on this machine")
-	}
-	dir := stateDir()
-	if dir != "/var/lib/quark/tsnet" {
-		t.Errorf("stateDir() = %q; want /var/lib/quark/tsnet", dir)
+	if got := tailscaleSocketPath("/tmp/override.sock"); got != "/tmp/override.sock" {
+		t.Errorf("override socket = %q; want /tmp/override.sock", got)
 	}
 }
 
@@ -92,99 +72,24 @@ func TestIsRunning_FalseByDefault(t *testing.T) {
 	}
 }
 
-// TestHasPersistedState_FalseWhenDirMissing verifies HasPersistedState returns
-// false when the tsnet state directory does not exist.
-func TestHasPersistedState_FalseWhenDirMissing(t *testing.T) {
-	// Only meaningful when the actual state dir doesn't exist.
-	dir := stateDir()
-	if _, err := os.Stat(dir); err == nil {
-		t.Skip("tsnet state dir exists — skipping missing-dir test")
-	}
-	if HasPersistedState() {
-		t.Error("HasPersistedState() = true but state dir does not exist")
-	}
-}
-
-// TestHasPersistedState_TrueWhenFilePresent verifies HasPersistedState returns
-// true when at least one file exists in a temp dir that mirrors the tsnet state dir.
-func TestHasPersistedState_TrueWhenFilePresent(t *testing.T) {
-	// We can't override stateDir() without an env var, but we can verify the
-	// HasPersistedState logic independently via a temp dir + symlink trick.
-	// Instead, test the boundary logic directly: a dir with one file → true.
-	tmp := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tmp, "state.json"), []byte("{}"), 0600); err != nil {
-		t.Fatalf("write state file: %v", err)
-	}
-
-	// Validate the same logic HasPersistedState uses.
-	entries, err := os.ReadDir(tmp)
-	if err != nil {
-		t.Fatalf("ReadDir: %v", err)
-	}
-	hasFile := false
-	for _, e := range entries {
-		if !e.IsDir() {
-			hasFile = true
-		}
-	}
-	if !hasFile {
-		t.Error("expected to find a non-dir entry in temp state dir")
-	}
-}
-
-// TestNewProxy_SetsForwardedFor verifies that the remote-access proxy tells the
-// quark who the tailnet peer is. Without X-Forwarded-For every remote request
-// reaches the quark from loopback, and all tailnet peers share one login
-// rate-limit bucket. A header the client sent is dropped, not forwarded, so a
-// tailnet peer cannot name some other IP.
-func TestNewProxy_SetsForwardedFor(t *testing.T) {
-	var got string
-	backend := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("X-Forwarded-For")
-	}))
-	defer backend.Close()
-	target, err := url.Parse(backend.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proxy := httptest.NewServer(newProxy(target, false))
-	defer proxy.Close()
-
-	req, err := http.NewRequest(http.MethodGet, proxy.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("X-Forwarded-For", "198.51.100.9")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-
-	if want := "127.0.0.1"; got != want {
-		t.Errorf("X-Forwarded-For at the quark = %q; want %q", got, want)
-	}
-}
-
 // TestConnectionFromStatus verifies that only BackendState "Running" counts as
-// connected (#1815): tsnet.Server.Start returns before the node authenticates,
-// and a node waiting on login can already hold an IP. "NeedsLogin" is reported
-// as a rejected or expired key only once control sends an auth URL (#1876,
-// #2466).
+// connected (#1815): Start returns before the node authenticates, and a node
+// waiting on login can already hold an IP. "NeedsLogin" is reported as a
+// rejected or expired key only once control sends an auth URL (#1876, #2466).
 func TestConnectionFromStatus(t *testing.T) {
 	ip := []netip.Addr{netip.MustParseAddr("100.64.0.7")}
 	cases := []struct {
 		name string
-		st   *ipnstate.Status
+		st   *localStatus
 		want StatusResult
 	}{
 		{"nil status", nil, StatusResult{}},
-		{"no state yet", &ipnstate.Status{BackendState: "NoState"}, StatusResult{}},
-		{"starting", &ipnstate.Status{BackendState: "Starting", TailscaleIPs: ip}, StatusResult{}},
-		{"needs login, awaiting network map", &ipnstate.Status{BackendState: "NeedsLogin", TailscaleIPs: ip}, StatusResult{}},
-		{"needs interactive login", &ipnstate.Status{BackendState: "NeedsLogin", AuthURL: "https://control/register/x", TailscaleIPs: ip}, StatusResult{Error: errKeyRejected}},
-		{"running without an IP yet", &ipnstate.Status{BackendState: "Running"}, StatusResult{Connected: true}},
-		{"running", &ipnstate.Status{BackendState: "Running", TailscaleIPs: ip}, StatusResult{Connected: true, RemoteURL: "http://100.64.0.7:80"}},
+		{"no state yet", &localStatus{BackendState: stateNoState}, StatusResult{}},
+		{"starting", &localStatus{BackendState: stateStarting, TailscaleIPs: ip}, StatusResult{}},
+		{"needs login, awaiting network map", &localStatus{BackendState: stateNeedsLogin, TailscaleIPs: ip}, StatusResult{}},
+		{"needs interactive login", &localStatus{BackendState: stateNeedsLogin, AuthURL: "https://control/register/x", TailscaleIPs: ip}, StatusResult{Error: errKeyRejected}},
+		{"running without an IP yet", &localStatus{BackendState: stateRunning}, StatusResult{Connected: true}},
+		{"running", &localStatus{BackendState: stateRunning, TailscaleIPs: ip}, StatusResult{Connected: true, RemoteURL: "http://100.64.0.7:80"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -202,15 +107,15 @@ func TestConnectionFromStatus(t *testing.T) {
 func TestNeedsInteractiveLogin(t *testing.T) {
 	cases := []struct {
 		name string
-		st   *ipnstate.Status
+		st   *localStatus
 		want bool
 	}{
 		{"nil status", nil, false},
-		{"no state yet", &ipnstate.Status{BackendState: "NoState"}, false},
-		{"fresh key, awaiting network map", &ipnstate.Status{BackendState: "NeedsLogin"}, false},
-		{"control asks for a login", &ipnstate.Status{BackendState: "NeedsLogin", AuthURL: "https://control/register/x"}, true},
-		{"starting", &ipnstate.Status{BackendState: "Starting"}, false},
-		{"running", &ipnstate.Status{BackendState: "Running"}, false},
+		{"no state yet", &localStatus{BackendState: stateNoState}, false},
+		{"fresh key, awaiting network map", &localStatus{BackendState: stateNeedsLogin}, false},
+		{"control asks for a login", &localStatus{BackendState: stateNeedsLogin, AuthURL: "https://control/register/x"}, true},
+		{"starting", &localStatus{BackendState: stateStarting}, false},
+		{"running", &localStatus{BackendState: stateRunning}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -223,8 +128,9 @@ func TestNeedsInteractiveLogin(t *testing.T) {
 
 // TestRestartIfUnchanged verifies the re-enroll step in superviseLogin never
 // restarts a node that was stopped, or turned off, while its fresh key was
-// being provisioned (#2466). None of these cases reach tsnet.
+// being provisioned (#2466).
 func TestRestartIfUnchanged(t *testing.T) {
+	t.Setenv(tailscaleSocketEnv, filepath.Join(t.TempDir(), "missing.sock"))
 	settings := settingsutil.NewStore(dbtest.NewDB(t).Queries)
 	mgr := NewManager(settings)
 	stopCount := func() uint64 {
@@ -238,21 +144,21 @@ func TestRestartIfUnchanged(t *testing.T) {
 	}
 	gen := stopCount()
 	mgr.Stop() // a Disable lands during provisioning
-	if acted, err := mgr.restartIfUnchanged(gen, "tskey-test", nil, 0, false); acted || err != nil || mgr.IsRunning() {
+	if acted, err := mgr.restartIfUnchanged(gen, "tskey-test", nil); acted || err != nil || mgr.IsRunning() {
 		t.Errorf("after a stop: restartIfUnchanged() = %v, %v, running %v; want no restart", acted, err, mgr.IsRunning())
 	}
 
 	if err := settings.SetRemoteAccess(false); err != nil {
 		t.Fatalf("SetRemoteAccess(false) = %v", err)
 	}
-	if acted, err := mgr.restartIfUnchanged(stopCount(), "tskey-test", nil, 0, false); acted || err != nil || mgr.IsRunning() {
+	if acted, err := mgr.restartIfUnchanged(stopCount(), "tskey-test", nil); acted || err != nil || mgr.IsRunning() {
 		t.Errorf("with remote access off: restartIfUnchanged() = %v, %v, running %v; want no restart", acted, err, mgr.IsRunning())
 	}
 
 	if err := settings.SetRemoteAccess(true); err != nil {
 		t.Fatalf("SetRemoteAccess(true) = %v", err)
 	}
-	acted, err := mgr.restartIfUnchanged(stopCount(), "", errors.New("no secret"), 0, false)
+	acted, err := mgr.restartIfUnchanged(stopCount(), "", errors.New("no secret"))
 	if !acted || err == nil || !strings.Contains(mgr.Status().Error, "no secret") {
 		t.Errorf("provision failure: restartIfUnchanged() = %v, %v, Status %+v; want the error recorded", acted, err, mgr.Status())
 	}
@@ -284,28 +190,12 @@ func TestDeriveAccessState(t *testing.T) {
 // from before setup does not start the node or ask the provisioning service
 // (#3611). Enrollment is what makes the boot path run.
 func TestEnsureStarted_DoesNotProvisionWhenNotEnrolled(t *testing.T) {
-	if runtime.GOOS == "linux" {
-		if _, err := os.Stat("/var/lib/quark"); err == nil {
-			t.Skip("stateDir() is the real service dir on this machine")
-		}
-	}
-	t.Setenv("HOME", t.TempDir())
+	mock := startMockTailscaled(t, localStatus{BackendState: stateStopped, HaveNodeKey: true})
 	settings := settingsutil.NewStore(dbtest.NewDB(t).Queries)
 	mgr := NewManager(settings)
+	mgr.socketPath = mock.socketPath
 	if err := settings.SetRemoteAccess(true); err != nil {
 		t.Fatalf("SetRemoteAccess: %v", err)
-	}
-	// Saved node state is what a Quark enabled before households still has.
-	// It must not be started, and it must not stand in for enrollment.
-	dir := stateDir()
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte("{}"), 0600); err != nil {
-		t.Fatalf("write state file: %v", err)
-	}
-	if !HasPersistedState() {
-		t.Fatal("HasPersistedState() = false with a state file present")
 	}
 
 	asked := 0
@@ -321,15 +211,9 @@ func TestEnsureStarted_DoesNotProvisionWhenNotEnrolled(t *testing.T) {
 // TestEnsureStarted_RecordsProvisionFailure verifies a failed key request is
 // reported by Status, so a boot that could not provision shows as failing.
 func TestEnsureStarted_RecordsProvisionFailure(t *testing.T) {
-	if runtime.GOOS == "linux" {
-		if _, err := os.Stat("/var/lib/quark"); err == nil {
-			t.Skip("stateDir() is the real service dir on this machine")
-		}
-	}
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv(tailscaleSocketEnv, filepath.Join(t.TempDir(), "missing.sock"))
 	settings := settingsutil.NewStore(dbtest.NewDB(t).Queries)
 	mgr := NewManager(settings)
-	// The boot path provisions only after setup has enrolled the Quark.
 	if err := settings.SetHousehold("household", "token"); err != nil {
 		t.Fatalf("SetHousehold: %v", err)
 	}
@@ -346,70 +230,221 @@ func TestEnsureStarted_RecordsProvisionFailure(t *testing.T) {
 	}
 }
 
-// TestStatus_ReportsProxyFailureUntilDisable verifies that a failed start is
-// recorded for GET to report, and that Disable clears it (#1815) but keeps the
-// tsnet state dir, which holds the machine key the next Enable presents
-// (#2469).
-func TestStatus_ReportsProxyFailureUntilDisable(t *testing.T) {
-	if runtime.GOOS == "linux" {
-		if _, err := os.Stat("/var/lib/quark"); err == nil {
-			t.Skip("stateDir() is the real service dir on this machine; refusing to delete it")
+// TestEnsureStarted_ReusesRunningTailscaled verifies that if tailscaled is
+// already Running on boot, EnsureStarted adopts it without re-provisioning or
+// disrupting the connection.
+func TestEnsureStarted_ReusesRunningTailscaled(t *testing.T) {
+	mock := startMockTailscaled(t, localStatus{
+		BackendState: stateRunning,
+		HaveNodeKey:  true,
+		TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.7")},
+	})
+	settings := settingsutil.NewStore(dbtest.NewDB(t).Queries)
+	if err := settings.SetHousehold("household", "token"); err != nil {
+		t.Fatalf("SetHousehold: %v", err)
+	}
+	mgr := NewManager(settings)
+	mgr.socketPath = mock.socketPath
+	t.Cleanup(mgr.Stop)
+
+	asked := 0
+	if err := mgr.EnsureStarted(0, false, func() (string, error) {
+		asked++
+		return "tskey-unused", nil
+	}); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
+	}
+	if asked != 0 || !mgr.IsRunning() {
+		t.Fatalf("asked=%d running=%v; want 0, true", asked, mgr.IsRunning())
+	}
+	mock.mu.Lock()
+	starts := len(mock.startOpts)
+	mock.mu.Unlock()
+	if starts != 0 {
+		t.Errorf("start calls = %d; want 0 when tailscaled is already Running", starts)
+	}
+	got := mgr.Status()
+	if !got.Connected || got.RemoteURL != "http://100.64.0.7:80" || got.Error != "" {
+		t.Errorf("Status() = %+v; want connected at http://100.64.0.7:80", got)
+	}
+}
+
+// TestEnsureStarted_ReusesSavedNodeKey verifies that when tailscaled is Stopped
+// but still holds a saved node key, EnsureStarted brings it up without calling
+// provisionFn.
+func TestEnsureStarted_ReusesSavedNodeKey(t *testing.T) {
+	mock := startMockTailscaled(t, localStatus{
+		BackendState: stateStopped,
+		HaveNodeKey:  true,
+	})
+	mock.onStart = func(opts localStartOptions) {
+		mock.setStatus(localStatus{
+			BackendState: stateRunning,
+			HaveNodeKey:  true,
+			TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.8")},
+		})
+	}
+	settings := settingsutil.NewStore(dbtest.NewDB(t).Queries)
+	if err := settings.SetHousehold("household", "token"); err != nil {
+		t.Fatalf("SetHousehold: %v", err)
+	}
+	mgr := NewManager(settings)
+	mgr.socketPath = mock.socketPath
+	t.Cleanup(mgr.Stop)
+
+	asked := 0
+	if err := mgr.EnsureStarted(0, false, func() (string, error) {
+		asked++
+		return "tskey-unused", nil
+	}); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
+	}
+	if asked != 0 {
+		t.Errorf("provisionFn called %d times; want 0 when HaveNodeKey is true", asked)
+	}
+	mock.mu.Lock()
+	defer mock.mu.Unlock()
+	if len(mock.startOpts) != 1 || mock.startOpts[0].AuthKey != "" {
+		t.Errorf("startOpts = %+v; want one Start with empty AuthKey", mock.startOpts)
+	}
+}
+
+// TestEnable_ConfiguresHeadscaleAndAuthKey verifies Enable always provisions a
+// fresh key (even when tailscaled has a saved node key), patches ControlURL and
+// Hostname, and sends the pre-auth key to POST /localapi/v0/start (#2469).
+func TestEnable_ConfiguresHeadscaleAndAuthKey(t *testing.T) {
+	t.Setenv("QUARK_HEADSCALE_URL", "https://headscale.example.test")
+	mock := startMockTailscaled(t, localStatus{
+		BackendState: stateStopped,
+		HaveNodeKey:  true,
+	})
+	mock.onStart = func(opts localStartOptions) {
+		if opts.AuthKey == "tskey-fresh" {
+			mock.setStatus(localStatus{
+				BackendState: stateRunning,
+				HaveNodeKey:  true,
+				TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.9")},
+			})
 		}
-	}
-	// stateDir() lives under $HOME, so this keeps the test away from any real
-	// enrollment on the machine running it.
-	t.Setenv("HOME", t.TempDir())
-	dir := stateDir()
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte("{}"), 0600); err != nil {
-		t.Fatalf("write state file: %v", err)
-	}
-	if !HasPersistedState() {
-		t.Fatal("HasPersistedState() = false with a state file present")
 	}
 
 	mgr := NewManager(nil)
-	// No node is running, so the proxy has nothing to listen on.
-	if err := mgr.StartProxy(0, false); err == nil {
-		t.Fatal("StartProxy() = nil; want an error with no node started")
+	mgr.socketPath = mock.socketPath
+	t.Cleanup(mgr.Stop)
+
+	asked := 0
+	if err := mgr.Enable(0, false, func() (string, error) {
+		asked++
+		return "tskey-fresh", nil
+	}); err != nil {
+		t.Fatalf("Enable: %v", err)
 	}
-	if got := mgr.Status(); got.Error == "" || got.Connected || got.RemoteURL != "" {
-		t.Errorf("Status() after a failed start = %+v; want an error and not connected", got)
+	if asked != 1 || !mgr.IsRunning() {
+		t.Fatalf("asked=%d running=%v; want 1, true", asked, mgr.IsRunning())
+	}
+
+	mock.mu.Lock()
+	patches := append([]localPrefsPatch(nil), mock.prefsPatch...)
+	starts := append([]localStartOptions(nil), mock.startOpts...)
+	mock.mu.Unlock()
+
+	if len(patches) != 1 {
+		t.Fatalf("prefs patches = %+v; want 1", patches)
+	}
+	p := patches[0]
+	if !p.ControlURLSet || p.ControlURL != "https://headscale.example.test" {
+		t.Errorf("ControlURL patch = %q (set=%v); want https://headscale.example.test", p.ControlURL, p.ControlURLSet)
+	}
+	if !p.HostnameSet || !strings.HasPrefix(p.Hostname, "quark-") {
+		t.Errorf("Hostname patch = %q (set=%v); want quark-<id>", p.Hostname, p.HostnameSet)
+	}
+	if !p.WantRunningSet || !p.WantRunning || !p.LoggedOutSet || p.LoggedOut {
+		t.Errorf("WantRunning/LoggedOut patch = %+v; want WantRunning=true, LoggedOut=false", p)
+	}
+	if len(starts) != 1 || starts[0].AuthKey != "tskey-fresh" {
+		t.Errorf("startOpts = %+v; want AuthKey=tskey-fresh", starts)
+	}
+
+	got := mgr.Status()
+	if !got.Connected || got.RemoteURL != "http://100.64.0.9:80" || got.Error != "" {
+		t.Errorf("Status() = %+v; want connected at http://100.64.0.9:80", got)
+	}
+}
+
+// TestStatus_ReportsStartFailureUntilDisable verifies that a failed start
+// (such as an unreachable tailscaled socket) is recorded for Status to report,
+// and that Disable clears it (#1815).
+func TestStatus_ReportsStartFailureUntilDisable(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.sock")
+	mgr := NewManager(nil)
+	mgr.socketPath = missing
+
+	if err := mgr.Start("tskey-test"); err == nil {
+		t.Fatal("Start() = nil; want error when tailscaled socket is missing")
+	}
+	if got := mgr.Status(); got.Error == "" || !strings.Contains(got.Error, missing) || got.Connected || got.RemoteURL != "" {
+		t.Errorf("Status() after failed start = %+v; want socket error and not connected", got)
 	}
 
 	if err := mgr.Disable(); err != nil {
 		t.Fatalf("Disable() = %v", err)
 	}
-	if got := mgr.Status(); got.Error != "" {
-		t.Errorf("Status().Error after Disable = %q; want empty", got.Error)
+	if got := mgr.Status(); got.Error != "" || got.Connected {
+		t.Errorf("Status() after Disable = %+v; want empty error and not connected", got)
 	}
-	if !HasPersistedState() {
-		t.Error("HasPersistedState() = false after Disable; want the state dir, and its machine key, kept")
+}
+
+// TestDisable_LogsOutAndFallsBackOnError verifies Disable calls Logout and, if
+// Logout fails on a live tailscaled, falls back to WantRunning=false.
+func TestDisable_LogsOutAndFallsBackOnError(t *testing.T) {
+	mock := startMockTailscaled(t, localStatus{
+		BackendState: stateRunning,
+		HaveNodeKey:  true,
+		TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.7")},
+	})
+	mgr := NewManager(nil)
+	mgr.socketPath = mock.socketPath
+
+	if err := mgr.Start("tskey-ok"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := mgr.Disable(); err != nil {
+		t.Fatalf("Disable: %v", err)
+	}
+	if mgr.IsRunning() {
+		t.Error("IsRunning() = true after Disable; want false")
+	}
+	mock.mu.Lock()
+	logouts := mock.logoutCalls
+	mock.mu.Unlock()
+	if logouts != 1 {
+		t.Errorf("logoutCalls = %d; want 1", logouts)
+	}
+
+	// If Logout returns HTTP 500, Disable still succeeds and sets WantRunning=false.
+	mock.mu.Lock()
+	mock.logoutErr = http.StatusInternalServerError
+	mock.prefsPatch = nil
+	mock.mu.Unlock()
+
+	if err := mgr.Disable(); err != nil {
+		t.Fatalf("Disable with logout error = %v; want nil", err)
+	}
+	mock.mu.Lock()
+	patches := append([]localPrefsPatch(nil), mock.prefsPatch...)
+	mock.mu.Unlock()
+	if len(patches) != 1 || !patches[0].WantRunningSet || patches[0].WantRunning {
+		t.Errorf("fallback prefs patch = %+v; want WantRunning=false", patches)
 	}
 }
 
 // TestEnable_ProvisionsDespitePersistedState verifies Enable asks for a fresh
-// key even though tsnet state is on disk (#2469). Disable leaves that state
-// behind, logged out, so it is no credential; EnsureStarted, the boot path,
-// would reuse it instead. The provisioner fails, so no node starts.
+// key even though tailscaled reports HaveNodeKey=true (#2469).
 func TestEnable_ProvisionsDespitePersistedState(t *testing.T) {
-	if runtime.GOOS == "linux" {
-		if _, err := os.Stat("/var/lib/quark"); err == nil {
-			t.Skip("stateDir() is the real service dir on this machine")
-		}
-	}
-	t.Setenv("HOME", t.TempDir())
-	dir := stateDir()
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte("{}"), 0600); err != nil {
-		t.Fatalf("write state file: %v", err)
-	}
-
+	mock := startMockTailscaled(t, localStatus{BackendState: stateStopped, HaveNodeKey: true})
 	mgr := NewManager(nil)
+	mgr.socketPath = mock.socketPath
+
 	asked := 0
 	err := mgr.Enable(0, false, func() (string, error) {
 		asked++
@@ -426,8 +461,74 @@ func TestEnable_ProvisionsDespitePersistedState(t *testing.T) {
 	}
 }
 
-// TestNodeHostname verifies the tsnet hostname is per device and stable, and
-// never the shared "quark" every node used before #2358.
+// TestSuperviseLogin_ReEnrollsWhenSavedKeyRejected verifies that when
+// EnsureStarted reuses a saved node key and control responds with NeedsLogin +
+// AuthURL, superviseLogin re-enrolls once with a fresh key (#2466).
+func TestSuperviseLogin_ReEnrollsWhenSavedKeyRejected(t *testing.T) {
+	origPoll, origTimeout := loginPollInterval, loginTimeout
+	loginPollInterval = 5 * time.Millisecond
+	loginTimeout = 2 * time.Second
+	t.Cleanup(func() {
+		loginPollInterval = origPoll
+		loginTimeout = origTimeout
+	})
+
+	mock := startMockTailscaled(t, localStatus{
+		BackendState: stateStopped,
+		HaveNodeKey:  true,
+	})
+	mock.onStart = func(opts localStartOptions) {
+		if opts.AuthKey == "" {
+			// Saved key rejected by control.
+			mock.setStatus(localStatus{
+				BackendState: stateNeedsLogin,
+				AuthURL:      "https://control/login/1",
+			})
+			return
+		}
+		mock.setStatus(localStatus{
+			BackendState: stateRunning,
+			HaveNodeKey:  true,
+			TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.10")},
+		})
+	}
+
+	settings := settingsutil.NewStore(dbtest.NewDB(t).Queries)
+	if err := settings.SetRemoteAccess(true); err != nil {
+		t.Fatalf("SetRemoteAccess: %v", err)
+	}
+	if err := settings.SetHousehold("household", "token"); err != nil {
+		t.Fatalf("SetHousehold: %v", err)
+	}
+	mgr := NewManager(settings)
+	mgr.socketPath = mock.socketPath
+	t.Cleanup(mgr.Stop)
+
+	var provisioned atomic.Int32
+	if err := mgr.EnsureStarted(0, false, func() (string, error) {
+		provisioned.Add(1)
+		return "tskey-re-enroll", nil
+	}); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if st := mgr.Status(); st.Connected && st.RemoteURL == "http://100.64.0.10:80" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if provisioned.Load() != 1 {
+		t.Errorf("provisioned = %d; want 1 fresh key on re-enroll", provisioned.Load())
+	}
+	if st := mgr.Status(); !st.Connected || st.RemoteURL != "http://100.64.0.10:80" {
+		t.Errorf("Status() = %+v; want connected after re-enroll", st)
+	}
+}
+
+// TestNodeHostname verifies the Tailscale hostname is per device and stable,
+// and never the shared "quark" every node used before #2358.
 func TestNodeHostname(t *testing.T) {
 	id := strings.Repeat("ab12", 16)
 	if got := nodeHostname(id); got != "quark-ab12ab12" {

@@ -6,23 +6,24 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
     cat <<'USAGE'
 Usage: scripts/check-log-upload.bash
 
-Checks that release builds compile out the networking library's diagnostic
-log uploader (#3786):
+Checks that Quark binaries do not link the networking library's diagnostic
+log uploader (#3786, #4605):
 
-  1. .goreleaser.yaml passes the ts_omit_logtail build tag, and both phone
-     builds in packages/tailnet_flutter/hook/build.dart go through the argument
-     list that passes it.
-  2. With that tag, cmd/quark and packages/tailnet_flutter/cmd/tsnetbridge link
-     the omit variant of tailscale.com/logtail and the disabled log-upload
-     feature flag.
-  3. Binaries built with that tag do not link logtail.(*Logger).sendLocked,
-     which is the real uploader. The omit variant has no such method.
+  1. cmd/quark does not depend on tailscale.com at all (the server talks to
+     the system tailscaled over its Unix-socket LocalAPI).
+  2. Both phone builds in packages/tailnet_flutter/hook/build.dart go through
+     the argument list that passes the ts_omit_logtail build tag.
+  3. With that tag, packages/tailnet_flutter/cmd/tsnetbridge links the omit
+     variant of tailscale.com/logtail and the disabled log-upload feature flag.
+  4. A tsnetbridge binary built with that tag does not link
+     logtail.(*Logger).sendLocked, which is the real uploader. The omit variant
+     has no such method.
 
 The vendor log host name is not a useful signal. A normal link already drops
 it, so its absence does not mean the tag was applied. sendLocked is present
 without the tag and absent with it.
 
-Not part of `make check`: it builds two binaries. CI runs it from the
+Not part of `make check`: it builds a Go binary. CI runs it from the
 check-backend job.
 USAGE
     exit 0
@@ -41,8 +42,9 @@ fail() {
     exit 1
 }
 
-if ! grep -Eq '^[[:space:]]*-[[:space:]]*ts_omit_logtail[[:space:]]*$' .goreleaser.yaml; then
-    fail ".goreleaser.yaml must pass the ts_omit_logtail build tag so release binaries compile out diagnostic log upload (#3786)."
+server_ts_deps="$(go list -deps ./cmd/quark | grep -E '^tailscale\.com(/|$)' || true)"
+if [[ -n "$server_ts_deps" ]]; then
+    fail "./cmd/quark must not depend on tailscale.com (found: ${server_ts_deps})."
 fi
 
 hook_build="packages/tailnet_flutter/hook/build.dart"
@@ -96,7 +98,6 @@ check_omit() {
     fi
 }
 
-check_omit ./cmd/quark
 (
     cd packages/tailnet_flutter
     check_omit ./cmd/tsnetbridge
@@ -105,21 +106,18 @@ check_omit ./cmd/quark
 outdir="$(mktemp -d)"
 trap 'rm -rf "$outdir"' EXIT
 
-# CGO_ENABLED=0 matches the Quark release build. The phone libraries are
-# c-shared and c-archive, which need CGO, but the uploader is plain Go: the
-# tag decides which files are linked, not the build mode.
-echo "building cmd/quark and packages/tailnet_flutter/cmd/tsnetbridge with ts_omit_logtail"
-CGO_ENABLED=0 go build -tags ts_omit_logtail -o "$outdir/quark" ./cmd/quark
+# The phone libraries are c-shared and c-archive, which need CGO, but the
+# uploader is plain Go: the tag decides which files are linked, not the build
+# mode.
+echo "building packages/tailnet_flutter/cmd/tsnetbridge with ts_omit_logtail"
 (
     cd packages/tailnet_flutter
     CGO_ENABLED=0 go build -tags ts_omit_logtail -o "$outdir/tsnetbridge" ./cmd/tsnetbridge
 )
 
-for bin in quark tsnetbridge; do
-    nm_out="$(go tool nm "$outdir/$bin")" || fail "go tool nm failed on ${bin}."
-    if grep -F -q 'tailscale.com/logtail.(*Logger).sendLocked' <<<"$nm_out"; then
-        fail "${bin}: the diagnostic log uploader is linked (logtail.(*Logger).sendLocked). ts_omit_logtail did not compile it out."
-    fi
-done
+nm_out="$(go tool nm "$outdir/tsnetbridge")" || fail "go tool nm failed on tsnetbridge."
+if grep -F -q 'tailscale.com/logtail.(*Logger).sendLocked' <<<"$nm_out"; then
+    fail "tsnetbridge: the diagnostic log uploader is linked (logtail.(*Logger).sendLocked). ts_omit_logtail did not compile it out."
+fi
 
-echo "diagnostic log upload is compiled out of the release builds"
+echo "cmd/quark does not depend on tailscale.com and diagnostic log upload is compiled out of tsnetbridge"
