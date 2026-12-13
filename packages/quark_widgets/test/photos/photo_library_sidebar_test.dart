@@ -9,10 +9,12 @@ void main() {
     Widget? sizeControl,
     Widget? categories,
     Widget? collections,
+    Widget? mediaTypes,
   }) => PhotoLibrarySidebar(
     sizeControl: sizeControl,
     categories: categories,
     collections: collections,
+    mediaTypes: mediaTypes,
     albums: const Text('the albums'),
   );
 
@@ -51,6 +53,31 @@ void main() {
       lessThan(tester.getTopLeft(find.text('the albums')).dy),
     );
     expect(find.text('the size control'), findsOneWidget);
+  });
+
+  testBothViewports('puts the media types between the collections and the '
+      'albums', (tester, size) async {
+    await pumpAt(
+      tester,
+      inSplitView(
+        sidebar(
+          collections: const Text('the collections'),
+          mediaTypes: PhotoMediaTypeList(
+            counts: const {PhotoMediaType.videos: 3},
+            onSelected: (_) {},
+          ),
+        ),
+      ),
+      size: size,
+    );
+
+    expect(tester.takeException(), isNull);
+    final videos = tester.getTopLeft(find.text('Videos')).dy;
+    expect(
+      videos,
+      greaterThan(tester.getTopLeft(find.text('the collections')).dy),
+    );
+    expect(videos, lessThan(tester.getTopLeft(find.text('the albums')).dy));
   });
 
   // A phone shows the sidebar in a picker sheet, without the size control,

@@ -94,6 +94,9 @@ type ExifData struct {
 	HasGPS       bool
 	Width        int
 	Height       int
+	// UserComment is EXIF UserComment, which iOS sets to "Screenshot" on a
+	// screenshot (#4178).
+	UserComment string
 	// GPano holds the Google Photo Sphere XMP tags a panorama or a 360 photo
 	// carries, zero-valued for a photo without them.
 	GPano GPano
@@ -377,6 +380,11 @@ type ListPhotosParams struct {
 	// sorting and paging, so Total counts only what it keeps. A rule-based
 	// collection's rules are applied here (#3570).
 	Keep func(PhotoSummary) bool
+	// Kind keeps only the photos and videos that are this kind of media
+	// (#4178), by [MediaKinds] over the name and type and what the backfill
+	// stored from the headers. Zero keeps every one. A video kind lists
+	// videos whatever IncludeVideos says.
+	Kind MediaKind
 	// SkipDurations leaves DurationMs unset, for a caller that reports no
 	// duration and would otherwise have every video on its page probed.
 	SkipDurations bool
@@ -602,11 +610,24 @@ func ListPhotos(params ListPhotosParams) (ListPhotosResult, error) {
 // ListPhotos returns can never disagree (#4494). pending is fillTakenDates'
 // count of photos still undated.
 func sortedLibrary(params ListPhotosParams) (photos []PhotoSummary, pending int, err error) {
+	if params.Kind&(MediaKindVideo|MediaKindSlowMotion) != 0 {
+		params.IncludeVideos = true
+	}
 	if photos, err = libraryItems(params, false); err != nil {
 		return nil, 0, err
 	}
 	if params.Keep != nil {
 		photos = slices.DeleteFunc(photos, func(p PhotoSummary) bool { return !params.Keep(p) })
+	}
+	if params.Kind != 0 {
+		kindsOf, err := mediaKindsOf(params)
+		if err != nil {
+			return nil, 0, err
+		}
+		photos = slices.DeleteFunc(photos, func(p PhotoSummary) bool {
+			kinds, _ := kindsOf(p)
+			return kinds&params.Kind == 0
+		})
 	}
 	if params.Sort == SortTaken && params.Queries != nil {
 		if pending, err = fillTakenDates(params, photos); err != nil {
@@ -710,6 +731,30 @@ func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary,
 		allPhotos = append(allPhotos, photo)
 	}
 	return allPhotos, nil
+}
+
+// mediaKindsOf answers the media kinds of a listed photo or video: what
+// [MediaKinds] makes of its name, type and Live Photo flag, with the kinds the
+// backfill stored from its headers, and whether those were stored yet.
+// Without Queries nothing is stored.
+func mediaKindsOf(params ListPhotosParams) (func(PhotoSummary) (MediaKind, bool), error) {
+	stored := map[DuplicatePhoto]MediaKind{}
+	if params.Queries != nil {
+		rows, err := params.Queries.ListPhotoMediaKinds(params.Ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list media kinds: %w", err)
+		}
+		for _, row := range rows {
+			stored[DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}] = MediaKind(row.MediaKinds)
+		}
+	}
+	return func(p PhotoSummary) (MediaKind, bool) {
+		kinds, read := stored[DuplicatePhoto{DeviceSerial: p.Serial, RelPath: accessutil.Canonical(p.RelPath)}]
+		walked := MediaKinds(MediaFacts{
+			RelPath: p.RelPath, MimeType: vfs.MimeTypeForName(p.FileName), HasLiveVideo: p.HasLiveVideo,
+		})
+		return kinds | walked, read
+	}, nil
 }
 
 // stackPhotos marks the stacks among photos and moves each one's members
@@ -932,6 +977,7 @@ func recordTakenAt(params ListPhotosParams, photo DuplicatePhoto, stored bool) (
 			DeviceSerial: photo.DeviceSerial, RelPath: photo.RelPath,
 			TakenAt: facts.takenAt, Latitude: facts.latitude, Longitude: facts.longitude,
 			TakenChecked: true, Projection: sql.NullString{String: facts.projection, Valid: true},
+			MediaKinds: sql.NullInt64{Int64: int64(facts.kinds), Valid: true},
 		})
 	}
 	if err != nil {
@@ -1801,9 +1847,13 @@ type BackfillHashesResult struct {
 	Hashed int
 	// Dated is the photos whose hashes were complete but whose capture date
 	// had never been read (#2592), or which had never been looked at for an
-	// embedded video (#3502) or a panorama projection (#4505), and now have
-	// been.
+	// embedded video (#3502), a panorama projection (#4505) or its media
+	// kinds (#4178), and now have been.
 	Dated int
+	// Videos is the videos whose frame rate was read for their media kinds
+	// (#4178), each now with a row of its own. They are not counted in
+	// Scanned or the index status, which are about photos.
+	Videos int
 	// Failed is the photos that could not be read or stored, or that no
 	// decoder here could give a perceptual hash.
 	Failed int
@@ -1814,7 +1864,9 @@ type BackfillHashesResult struct {
 // alone. A complete row whose capture date was never read — every row a
 // device stored before #2592 — has its EXIF read, and nothing re-hashed; so
 // has one never looked at for an embedded video (#3502) or read for its
-// projection (#4505). Photos only used to be hashed when their thumbnail was generated,
+// projection (#4505) or its media kinds (#4178). Every video but a Live
+// Photo's companion gains a row with no hashes, holding the media kinds its
+// container header gives it, slow motion among them. Photos only used to be hashed when their thumbnail was generated,
 // and never by content, so a library whose thumbnails were already cached had
 // nothing for [ListDuplicates] to group (#1666). It is idempotent: once
 // everything is hashed a run costs one library listing and one query, and a
@@ -1833,6 +1885,7 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 	library, err := ListPhotos(ListPhotosParams{
 		Ctx: params.Ctx, Registry: params.Registry,
 		Access: system.Access, Limit: math.MaxInt, Index: params.Index,
+		IncludeVideos: true, SkipDurations: true,
 	})
 	if err != nil {
 		return BackfillHashesResult{}, fmt.Errorf("list photos: %w", err)
@@ -1845,21 +1898,32 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 	dated := map[DuplicatePhoto]bool{}
 	motionChecked := map[DuplicatePhoto]bool{}
 	projected := map[DuplicatePhoto]bool{}
+	kindsRead := map[DuplicatePhoto]bool{}
 	knownDHash := map[DuplicatePhoto]string{}
 	for _, row := range rows {
 		key := DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}
 		complete[key] = row.Dhash.Valid && row.HasContentHash
 		dated[key] = row.TakenChecked
 		motionChecked[key] = row.MotionChecked
-		projected[key] = row.ProjectionChecked
+		projected[key] = row.ProjectionChecked && row.KindsChecked
+		kindsRead[key] = row.KindsChecked
 		knownDHash[key] = row.Dhash.String
 	}
 
-	var todo, listed []DuplicatePhoto
-	total, hashed, datesRead := 0, 0, 0
+	var todo, listed, videos []DuplicatePhoto
+	scanned, total, hashed, datesRead := 0, 0, 0, 0
 	for _, photo := range library.Photos {
 		key := DuplicatePhoto{DeviceSerial: photo.Serial, RelPath: accessutil.Canonical(photo.RelPath)}
+		if !photo.IsVideo {
+			scanned++
+		}
 		if storageutil.IsTrashPath(key.RelPath) {
+			continue
+		}
+		if photo.IsVideo {
+			if !kindsRead[key] {
+				videos = append(videos, key)
+			}
 			continue
 		}
 		total++
@@ -1876,8 +1940,11 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 	}
 	params.Control.begin(total, hashed, datesRead)
 	publishIndexChanged(params.EventBus)
-	result := BackfillHashesResult{Scanned: len(library.Photos)}
+	result := BackfillHashesResult{Scanned: scanned}
 	err = backfillPhotos(params, todo, complete, dated, projected, knownDHash, &result)
+	if err == nil {
+		err = backfillVideos(params, videos, &result)
+	}
 	params.Control.finish(err == nil)
 	publishIndexChanged(params.EventBus)
 	if err == nil && params.Warm != nil {
@@ -1994,7 +2061,8 @@ func backfillPhoto(params BackfillHashesParams, photo DuplicatePhoto, dhash stri
 
 // backfillHeaders reads what one already-hashed photo's headers hold, under
 // the IO semaphore: its capture date and GPS position, unless dated says that
-// was read before, its projection, unless projected says the same, and the
+// was read before, its projection and media kinds, unless projected says the
+// same, and the
 // size of a video embedded in it. Only the EXIF header and the file's trailer
 // are read, not the whole file.
 func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated, projected bool) error {
@@ -2029,6 +2097,12 @@ func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated, p
 			}); err != nil {
 				return err
 			}
+			if err := params.Queries.SetPhotoMediaKinds(params.Ctx, db.SetPhotoMediaKindsParams{
+				MediaKinds:   sql.NullInt64{Int64: int64(facts.kinds), Valid: true},
+				DeviceSerial: photo.DeviceSerial, RelPath: photo.RelPath,
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	motionVideoBytes, ok := readMotionVideoBytes(f, photo.RelPath)
@@ -2038,6 +2112,52 @@ func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, dated, p
 	return params.Queries.SetPhotoMotionVideo(params.Ctx, db.SetPhotoMotionVideoParams{
 		MotionVideoBytes: sql.NullInt64{Int64: motionVideoBytes, Valid: true},
 		DeviceSerial:     photo.DeviceSerial, RelPath: photo.RelPath,
+	})
+}
+
+// backfillVideos stores the media kinds of each video in todo, one at a time
+// under the IO semaphore, waiting out a pause before each one. A video whose
+// container will not parse is stored with the kinds its name and type give
+// it, so it is not read again on every pass.
+func backfillVideos(params BackfillHashesParams, todo []DuplicatePhoto, result *BackfillHashesResult) error {
+	for _, video := range todo {
+		if err := params.Control.waitWhilePaused(params.Ctx); err != nil {
+			return err
+		}
+		if err := backfillVideo(params, video); err != nil {
+			log.Printf("[photo-hashes] %q (serial=%q): %v", video.RelPath, video.DeviceSerial, err)
+			continue
+		}
+		result.Videos++
+	}
+	return nil
+}
+
+// backfillVideo reads one video's frame rate from its container header and
+// stores its media kinds, on a row of its own with no hashes. The row's
+// capture date is left unread: a video sorts by its date added.
+func backfillVideo(params BackfillHashesParams, video DuplicatePhoto) error {
+	release, err := acquireBackfillSlot(params)
+	if err != nil {
+		return err
+	}
+	defer release()
+	fsys, err := vfs.FilesFS(params.Registry, video.DeviceSerial)
+	if err != nil {
+		return err
+	}
+	facts := MediaFacts{RelPath: video.RelPath, MimeType: vfs.MimeTypeForName(video.RelPath)}
+	src, err := videos.OpenSource(params.Ctx, videos.OpenSourceParams{FS: fsys, Path: video.RelPath})
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	if info, probeErr := videos.ProbeSource(params.Ctx, src); probeErr == nil {
+		facts.FrameRate = info.Framerate
+	}
+	return params.Queries.UpsertPhotoHash(params.Ctx, db.UpsertPhotoHashParams{
+		DeviceSerial: video.DeviceSerial, RelPath: video.RelPath,
+		MediaKinds: sql.NullInt64{Int64: int64(MediaKinds(facts)), Valid: true},
 	})
 }
 

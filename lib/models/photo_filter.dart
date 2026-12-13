@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
+import 'package:quark_widgets/quark_widgets.dart' show PhotoMediaType;
 
 /// What narrows a photo listing (#3567): the account's favorites, its tags,
-/// and a file name search. Everything ANDs: a photo is listed when it
+/// a file name search, and one kind of media (#4178), the media type view
+/// the sidebar opened. Everything ANDs: a photo is listed when it
 /// passes every filter set here.
 ///
 /// #3496's metadata filters (date range, camera, place) join as more fields
@@ -12,6 +14,7 @@ class PhotoFilter {
     this.favorites = false,
     this.tagIds = const [],
     this.q = '',
+    this.kind,
   });
 
   /// No filter: every photo the account can read.
@@ -28,25 +31,36 @@ class PhotoFilter {
   /// matches every name.
   final String q;
 
+  /// Keeps only this kind of media, or every kind for null.
+  final PhotoMediaType? kind;
+
   /// Whether nothing is filtered.
-  bool get isEmpty => !favorites && tagIds.isEmpty && q.trim().isEmpty;
+  bool get isEmpty =>
+      !favorites && tagIds.isEmpty && q.trim().isEmpty && kind == null;
 
   /// The listing's query parameters: `favorite=true`, one `tag=<id>` per tag,
-  /// and `q`. A filter not in use is left out. Ids travel in the URL, never
+  /// `q`, and `kind`. A filter not in use is left out. Ids travel in the URL, never
   /// tag names, so the request log records no name.
   Map<String, Object> get queryParameters => {
     if (favorites) 'favorite': 'true',
     if (tagIds.isNotEmpty) 'tag': [for (final id in tagIds) '$id'],
     if (q.trim().isNotEmpty) 'q': q.trim(),
+    if (kind case final kind?) 'kind': kind.id,
   };
 
-  /// This filter with each given field replaced.
+  /// This filter with each given field replaced. [withKind] replaces the
+  /// kind, which can be cleared.
   PhotoFilter copyWith({bool? favorites, List<int>? tagIds, String? q}) =>
       PhotoFilter(
         favorites: favorites ?? this.favorites,
         tagIds: tagIds ?? this.tagIds,
         q: q ?? this.q,
+        kind: kind,
       );
+
+  /// This filter keeping only [kind] of media, or every kind for null.
+  PhotoFilter withKind(PhotoMediaType? kind) =>
+      PhotoFilter(favorites: favorites, tagIds: tagIds, q: q, kind: kind);
 
   /// This filter also keeping photos tagged [id]. Unchanged when it already
   /// does.
@@ -77,8 +91,9 @@ class PhotoFilter {
     return tag == null ? this : withoutTag(tag);
   }
 
-  /// This filter with neither favorites nor tags, keeping the search.
-  PhotoFilter get withoutNarrowing => PhotoFilter(q: q);
+  /// This filter with neither favorites nor tags, keeping the search and the
+  /// media type view, which the sidebar shows and leaves.
+  PhotoFilter get withoutNarrowing => PhotoFilter(q: q, kind: kind);
 
   /// This filter asking only for the tags among [ids], for when a tag it
   /// asked for has been removed. Unchanged when every one is still there.
@@ -100,8 +115,9 @@ class PhotoFilter {
       other is PhotoFilter &&
           other.favorites == favorites &&
           listEquals(other.tagIds, tagIds) &&
-          other.q == q;
+          other.q == q &&
+          other.kind == kind;
 
   @override
-  int get hashCode => Object.hash(favorites, Object.hashAll(tagIds), q);
+  int get hashCode => Object.hash(favorites, Object.hashAll(tagIds), q, kind);
 }
