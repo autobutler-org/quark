@@ -40,6 +40,9 @@ class TrimController extends ChangeNotifier {
   bool _starting = false;
   bool _canceling = false;
   int? _jobId;
+  // Whether the list has held the job, so its leaving the list later (pruned,
+  // or no longer visible to this account) ends it too.
+  bool _seen = false;
   bool _disposed = false;
 
   /// Whether a trim is being queued or its job has not ended.
@@ -69,6 +72,7 @@ class TrimController extends ChangeNotifier {
     _starting = true;
     _notify();
     try {
+      _seen = false;
       _jobId = await _trimVideo(
         relPath,
         serial: serial,
@@ -102,16 +106,19 @@ class TrimController extends ChangeNotifier {
     return refusal;
   }
 
-  /// Lets go of the job once the list shows it ended.
+  /// Lets go of the job once the list shows it ended, or drops it after
+  /// having held it.
   void _onJobsChanged() {
     final id = _jobId;
     if (id == null) return;
-    final status = _jobs.jobById(id)?.status;
-    if (status == JobStatus.completed ||
-        status == JobStatus.failed ||
-        status == JobStatus.canceled) {
+    final job = _jobs.jobById(id);
+    if (job == null && _seen ||
+        job?.status == JobStatus.completed ||
+        job?.status == JobStatus.failed ||
+        job?.status == JobStatus.canceled) {
       _jobId = null;
     }
+    _seen |= job != null;
     _notify();
   }
 

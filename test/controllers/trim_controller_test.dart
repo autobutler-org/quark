@@ -151,6 +151,21 @@ void main() {
     expect(controller.isBusy, isFalse);
   });
 
+  test('a job that leaves the list after it was listed is let go', () async {
+    final controller = build();
+    await start(controller);
+    emit('job_progress', _trimJob(7, status: 'running', progress: 0.2));
+    await pumpEventQueue();
+    expect(controller.isBusy, isTrue);
+
+    // A resync finds the job gone, pruned or no longer visible.
+    served = [];
+    events.add(const FileEvent(kind: 'resync', path: ''));
+    await pumpEventQueue();
+
+    expect(controller.isBusy, isFalse);
+  });
+
   test('Cancel cancels the job and lets go of it', () async {
     final controller = build();
     await start(controller);
