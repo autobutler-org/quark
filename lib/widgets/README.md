@@ -265,6 +265,11 @@ lib/widgets/
     kept_albums_setting.dart    the albums kept on this phone (#4222): each
                                 one's size and download state, and Remove;
                                 listens to KeptAlbumsController
+    offline_map_section.dart    the Updates tab's Offline map card (#4278):
+                                the installed region, the region list,
+                                Download or Update and Remove, and the
+                                download's progress; drives
+                                OfflineMapController, words errors with Errors
     phone_backup_section.dart   the General tab's Phone backup section
                                 (#4162): the switch, storage device, phone
                                 name, Wi-Fi only, and Only while charging

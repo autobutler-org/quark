@@ -186,6 +186,10 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			IOSemaphore: deps.IOSemaphore.For(iosemutil.Decode),
 		}),
 	})
+	jobs.Register(jobutil.RegisterParams{
+		Kind:    photos.MapPackKind,
+		Handler: deps.MapPacks.InstallHandler(deps.EventBus),
+	})
 	jobs.Register(jobutil.RegisterParams{Kind: musicRescanKind, Handler: ingestion.music.rescanHandler()})
 
 	syncWorker := backup.NewSyncWorker(backup.SyncWorkerParams{

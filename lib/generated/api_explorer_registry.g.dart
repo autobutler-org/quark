@@ -8743,6 +8743,135 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/photos/map-pack',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Get the installed offline map tile pack',
+    description: 'Reports which offline map tile pack the Quark holds, the tiles GET /photos/map-tiles serves, so the Locations view can say when there is none and point an admin at Settings (#4278). installed is null when there is no pack; a tile tree put there by hand has an empty id and name. Reads the disk only, never the network. map_pack_changed events say when to fetch it again.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_MapPackStatus.json"],"format":"uri","readOnly":true,"type":"string"},"installed":{"additionalProperties":false,"properties":{"bytes":{"format":"int64","type":"integer"},"id":{"type":"string"},"installedAt":{"format":"date-time","type":"string"},"maxZoom":{"format":"int64","type":"integer"},"name":{"type":"string"},"tiles":{"format":"int64","type":"integer"},"version":{"type":"string"}},"required":["id","name","version","bytes","tiles","maxZoom","installedAt"],"type":"object"}},"required":["installed"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MapPackService.fetchInstalled'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/map-pack',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Install or update the offline map tile pack',
+    description: 'Admin only. Queues a job that downloads one region\'s pack from the catalog into the data directory and swaps it in for the installed one once its size and checksum match the catalog, so a failed or canceled download leaves the old pack in place (#4278). Installing the catalog\'s current version over an older one is the update. Its progress and outcome are on GET /jobs (kind map-pack-install), and map_pack_changed is published when it lands. 404 for a pack the catalog does not list, 503 when the catalog cannot be reached.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The pack to install',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_InstallMapPackRequest.json"],"format":"uri","readOnly":true,"type":"string"},"packId":{"type":"string"}},"required":["packId"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'Accepted',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_InstallMapPackResponse.json"],"format":"uri","readOnly":true,"type":"string"},"jobId":{"format":"int64","type":"integer"}},"required":["jobId"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MapPackService.install'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/photos/map-pack',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Remove the offline map tile pack',
+    description: 'Admin only. Deletes the installed map tile pack to free its space; the Locations view then draws its markers over a blank background (#4278). Removing when there is none changes nothing. Publishes map_pack_changed and answers with the status, whose installed is then null.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_MapPackStatus.json"],"format":"uri","readOnly":true,"type":"string"},"installed":{"additionalProperties":false,"properties":{"bytes":{"format":"int64","type":"integer"},"id":{"type":"string"},"installedAt":{"format":"date-time","type":"string"},"maxZoom":{"format":"int64","type":"integer"},"name":{"type":"string"},"tiles":{"format":"int64","type":"integer"},"version":{"type":"string"}},"required":["id","name","version","bytes","tiles","maxZoom","installedAt"],"type":"object"}},"required":["installed"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MapPackService.remove'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/photos/map-packs',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'List the offline map tile packs an admin can install',
+    description: 'Admin only. Fetches the map pack catalog, one pack per region with its size and version, and reports the installed pack beside it, so the app can offer an install, an update when the catalog\'s version differs, or a removal (#4278). The pack is chosen by region, never by where photos were taken. 503 when the catalog cannot be reached.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_ListMapPacksResponse.json"],"format":"uri","readOnly":true,"type":"string"},"installed":{"additionalProperties":false,"properties":{"bytes":{"format":"int64","type":"integer"},"id":{"type":"string"},"installedAt":{"format":"date-time","type":"string"},"maxZoom":{"format":"int64","type":"integer"},"name":{"type":"string"},"tiles":{"format":"int64","type":"integer"},"version":{"type":"string"}},"required":["id","name","version","bytes","tiles","maxZoom","installedAt"],"type":"object"},"packs":{"items":{"additionalProperties":false,"properties":{"bytes":{"format":"int64","type":"integer"},"description":{"type":"string"},"id":{"type":"string"},"maxZoom":{"format":"int64","type":"integer"},"name":{"type":"string"},"sha256":{"type":"string"},"url":{"type":"string"},"version":{"type":"string"}},"required":["id","name","description","version","url","bytes","sha256","maxZoom"],"type":"object"},"type":["array","null"]}},"required":["packs","installed"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MapPackService.fetchCatalog'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/photos/map-tiles/{z}/{x}/{y}',
     inSwagger: true,
     tags: ['photos'],

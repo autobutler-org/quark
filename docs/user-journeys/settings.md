@@ -10,7 +10,7 @@ unknown tab lands on General too. Admins get a sixth tab, Features, while the Qu
 | **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), auto-refresh interval, demo mode, a link to the drives |
 | **Account** | `/settings/account` | Sign out, your sessions, then an **Account and data** row at the bottom that leads to Delete account and (admins) Reset this Quark |
 | **Network** | `/settings/network` | Remote access, connected devices, SSH access (admins), and on a phone that phone's own remote access |
-| **Updates** | `/settings/updates` | The Quark's version, a note that updates are manual, updates (admins), Repair installation (admins), Restart Quark (admins), Rescan music library (admins) |
+| **Updates** | `/settings/updates` | The Quark's version, a note that updates are manual, updates (admins), Repair installation (admins), Restart Quark (admins), Rescan music library (admins), Offline map (admins) |
 | **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, the software bill of materials |
 | **Features** | `/settings/features` | A switch per beta feature (admins, only while a beta exists) |
 
@@ -873,3 +873,38 @@ installed service (`sudo quark install`), or in a container with a restart polic
 - These settings are kept on the phone, separately for each Quark and each account on it, so signing in as someone
   else on the same phone starts with backup off.
 - Turning backup off stops future runs. Nothing already on the Quark is removed.
+
+---
+
+### JN-ST-041: Download the offline map
+
+**Preconditions:** Logged in as an admin (JN-AUTH-002). The Quark can reach the internet.
+
+**Steps:**
+
+1. Navigate to `/settings/updates` and find **Offline map** under Maintenance.
+2. Pick a region from **Region** and tap **Download map**.
+3. Leave the page and open Jobs (JN-JOB-001), then come back.
+4. Once the download finishes, open the photo map.
+5. Tap **Remove map**, then confirm **Remove**.
+
+**Expected result:**
+
+- Step 1 says "No map is downloaded yet, so Locations shows your photos on a blank background." and lists the
+  catalog's regions by name with each one's size. The region is chosen by name, never from where photos were taken.
+- Step 2 shows a progress bar and says the progress also shows in Jobs; the region list and buttons are disabled
+  while it runs.
+- In step 3 the download is a job in Jobs, named "Download the <region> map", and the card shows its progress again
+  on return.
+- When it finishes the card says "Installed: <region> (<size>)." and **Download map** reads **Up to date**. The
+  photo map draws its tiles from the Quark, so no request leaves the household.
+- When the catalog has a newer version of the installed region, the card says so and the button reads
+  **Update map**. Updating keeps the old map until the new one is whole.
+- A download that fails, is canceled, or does not match the catalog's size and checksum leaves the installed map as
+  it was, and the card says it couldn't download the map.
+- Step 5 removes the map and the card goes back to the step 1 wording.
+- If the Quark cannot reach the catalog, the card says "Your Quark couldn't reach the map download site. Check its
+  internet connection and try again."
+
+**Notes:** Admin-only; other accounts don't see the card, and `/api/v0/photos/map-packs` and the install and remove
+calls answer them 403. Anyone may read which map is installed (`GET /api/v0/photos/map-pack`).

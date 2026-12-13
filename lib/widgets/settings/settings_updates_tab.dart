@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/widgets/settings/repair_installation_section.dart';
 import 'package:quark/widgets/settings/reset_quark_section.dart';
+import 'package:quark/widgets/settings/offline_map_section.dart';
 import 'package:quark/widgets/settings/rescan_music_section.dart';
 import 'package:quark/widgets/settings/restart_quark_section.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -229,6 +230,8 @@ class SettingsUpdatesTab extends StatelessWidget {
                 RestartQuarkSection(),
                 // Queues a scan of every drive's music (#3283).
                 RescanMusicSection(),
+                // Downloads the region's map the Locations view draws (#4278).
+                OfflineMapSection(),
                 // Wipes the household's whole device, so it lives here with
                 // the device's upkeep, not under one account (#4151).
                 ResetQuarkSection(),
