@@ -138,6 +138,38 @@ void main() {
     );
   }
 
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    final label = size.width < 600 ? 'narrow' : 'wide';
+    testWidgets('a color band picked and shifted is saved ($label)', (
+      tester,
+    ) async {
+      final c = controller();
+      await open(tester, c, size);
+
+      final blue = find.byKey(const ValueKey('photo_hsl_band_blue'));
+      await tester.ensureVisible(blue);
+      await tester.pumpAndSettle();
+      await tester.tap(blue);
+      await tester.pumpAndSettle();
+      expect(c.hslBand, PhotoColorBand.blue);
+
+      // The slider's left end is -1.
+      final slider = find.byKey(const ValueKey('photo_hsl_saturation'));
+      await tester.ensureVisible(slider);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getTopLeft(slider) + const Offset(2, 12));
+      await tester.pumpAndSettle();
+      expect(c.historyLabels, ['Start', 'HSL Blue']);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('photo_edit_save')));
+      await tester.pumpAndSettle();
+      final hsl = saves.single.adjustments['hsl']! as Map;
+      expect(hsl.keys, ['blue']);
+      expect((hsl['blue'] as Map)['saturation'], -1);
+    });
+  }
+
   testWidgets('a HEIC offers only Save as copy', (tester) async {
     final c = controller(relPath: 'Trip/a.heic');
     final popped = await open(tester, c, const Size(1280, 800));

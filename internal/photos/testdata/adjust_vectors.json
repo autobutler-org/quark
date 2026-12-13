@@ -1,5 +1,5 @@
 {
-  "description": "Light and color (#4204), levels and curves (#4536) test vectors. Each input is a uniform photo of one color; expect is the adjusted color, within tolerance per channel, on both the preview and the save. Generated from the formula in docs/architecture/photo-edits.md by an implementation independent of the Go one.",
+  "description": "Light and color (#4204), levels and curves (#4536), per-color hue, saturation and luminance (#4537) test vectors. Each input is a uniform photo of one color; expect is the adjusted color, within tolerance per channel, on both the preview and the save. Generated from the formula in docs/architecture/photo-edits.md by an implementation independent of the Go one.",
   "tolerance": 1,
   "vectors": [
     {
@@ -820,6 +820,378 @@
         45,
         158,
         223
+      ]
+    },
+    {
+      "name": "hsl red hue up",
+      "input": [
+        200,
+        40,
+        40
+      ],
+      "adjustments": {
+        "hsl": {
+          "red": {
+            "hue": 1
+          }
+        }
+      },
+      "expect": [
+        200,
+        120,
+        40
+      ]
+    },
+    {
+      "name": "hsl orange desaturated",
+      "input": [
+        220,
+        140,
+        40
+      ],
+      "adjustments": {
+        "hsl": {
+          "orange": {
+            "saturation": -1
+          }
+        }
+      },
+      "expect": [
+        133,
+        130,
+        127
+      ]
+    },
+    {
+      "name": "hsl yellow lighter",
+      "input": [
+        210,
+        200,
+        50
+      ],
+      "adjustments": {
+        "hsl": {
+          "yellow": {
+            "luminance": 1
+          }
+        }
+      },
+      "expect": [
+        232,
+        226,
+        148
+      ]
+    },
+    {
+      "name": "hsl green hue down",
+      "input": [
+        60,
+        180,
+        70
+      ],
+      "adjustments": {
+        "hsl": {
+          "green": {
+            "hue": -0.5
+          }
+        }
+      },
+      "expect": [
+        79,
+        180,
+        60
+      ]
+    },
+    {
+      "name": "hsl aqua more saturated",
+      "input": [
+        60,
+        170,
+        180
+      ],
+      "adjustments": {
+        "hsl": {
+          "aqua": {
+            "saturation": 0.5
+          }
+        }
+      },
+      "expect": [
+        31,
+        195,
+        209
+      ]
+    },
+    {
+      "name": "hsl blue darker",
+      "input": [
+        50,
+        70,
+        210
+      ],
+      "adjustments": {
+        "hsl": {
+          "blue": {
+            "luminance": -1
+          }
+        }
+      },
+      "expect": [
+        24,
+        35,
+        111
+      ]
+    },
+    {
+      "name": "hsl purple hue and saturation",
+      "input": [
+        130,
+        60,
+        200
+      ],
+      "adjustments": {
+        "hsl": {
+          "purple": {
+            "hue": 1,
+            "saturation": -0.3
+          }
+        }
+      },
+      "expect": [
+        179,
+        81,
+        179
+      ]
+    },
+    {
+      "name": "hsl magenta lighter",
+      "input": [
+        200,
+        50,
+        180
+      ],
+      "adjustments": {
+        "hsl": {
+          "magenta": {
+            "luminance": 0.6
+          }
+        }
+      },
+      "expect": [
+        218,
+        106,
+        203
+      ]
+    },
+    {
+      "name": "hsl between yellow and green",
+      "input": [
+        150,
+        210,
+        40
+      ],
+      "adjustments": {
+        "hsl": {
+          "yellow": {
+            "saturation": -1
+          },
+          "green": {
+            "luminance": 0.8
+          }
+        }
+      },
+      "expect": [
+        146,
+        162,
+        117
+      ]
+    },
+    {
+      "name": "hsl between magenta and red",
+      "input": [
+        210,
+        40,
+        90
+      ],
+      "adjustments": {
+        "hsl": {
+          "magenta": {
+            "hue": 1
+          },
+          "red": {
+            "luminance": -0.5
+          }
+        }
+      },
+      "expect": [
+        168,
+        32,
+        58
+      ]
+    },
+    {
+      "name": "hsl other bands leave red alone",
+      "input": [
+        200,
+        40,
+        40
+      ],
+      "adjustments": {
+        "hsl": {
+          "yellow": {
+            "hue": 1,
+            "saturation": -1,
+            "luminance": 1
+          },
+          "green": {
+            "hue": 1,
+            "saturation": -1,
+            "luminance": 1
+          },
+          "aqua": {
+            "hue": 1,
+            "saturation": -1,
+            "luminance": 1
+          },
+          "blue": {
+            "hue": 1,
+            "saturation": -1,
+            "luminance": 1
+          },
+          "purple": {
+            "hue": 1,
+            "saturation": -1,
+            "luminance": 1
+          }
+        }
+      },
+      "expect": [
+        200,
+        40,
+        40
+      ]
+    },
+    {
+      "name": "hsl every band turns every hue",
+      "input": [
+        40,
+        120,
+        200
+      ],
+      "adjustments": {
+        "hsl": {
+          "red": {
+            "hue": 0.5
+          },
+          "orange": {
+            "hue": 0.5
+          },
+          "yellow": {
+            "hue": 0.5
+          },
+          "green": {
+            "hue": 0.5
+          },
+          "aqua": {
+            "hue": 0.5
+          },
+          "blue": {
+            "hue": 0.5
+          },
+          "purple": {
+            "hue": 0.5
+          },
+          "magenta": {
+            "hue": 0.5
+          }
+        }
+      },
+      "expect": [
+        40,
+        80,
+        200
+      ]
+    },
+    {
+      "name": "hsl near gray moves less",
+      "input": [
+        134,
+        124,
+        120
+      ],
+      "adjustments": {
+        "hsl": {
+          "red": {
+            "saturation": 1,
+            "luminance": 1
+          },
+          "orange": {
+            "saturation": 1,
+            "luminance": 1
+          }
+        }
+      },
+      "expect": [
+        149,
+        138,
+        133
+      ]
+    },
+    {
+      "name": "hsl gray does not move",
+      "input": [
+        128,
+        128,
+        128
+      ],
+      "adjustments": {
+        "hsl": {
+          "red": {
+            "hue": 1,
+            "saturation": 1,
+            "luminance": 1
+          },
+          "orange": {
+            "hue": 1,
+            "saturation": 1,
+            "luminance": 1
+          },
+          "yellow": {
+            "hue": 1,
+            "saturation": 1,
+            "luminance": 1
+          },
+          "green": {
+            "hue": 1,
+            "saturation": 1,
+            "luminance": 1
+          },
+          "aqua": {
+            "hue": 1,
+            "saturation": 1,
+            "luminance": 1
+          },
+          "blue": {
+            "hue": 1,
+            "saturation": 1,
+            "luminance": 1
+          },
+          "purple": {
+            "hue": 1,
+            "saturation": 1,
+            "luminance": 1
+          },
+          "magenta": {
+            "hue": 1,
+            "saturation": 1,
+            "luminance": 1
+          }
+        }
+      },
+      "expect": [
+        128,
+        128,
+        128
       ]
     }
   ]

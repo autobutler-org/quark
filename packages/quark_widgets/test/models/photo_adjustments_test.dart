@@ -84,4 +84,40 @@ void main() {
     expect(mixed.curve(PhotoChannel.rgb), anchor);
     expect((mixed.toJson()['curves']! as Map).keys, ['red']);
   });
+
+  test('sets, writes and reads a color band', () {
+    const shift = PhotoHsl(hue: 0.2, saturation: -0.5, luminance: 1);
+    final set = const PhotoAdjustments().withHsl(PhotoColorBand.aqua, shift);
+    expect(set.isIdentity, isFalse);
+    expect(set.hsl(PhotoColorBand.aqua), shift);
+    expect(set.hsl(PhotoColorBand.red), const PhotoHsl());
+
+    final json = set.toJson();
+    expect(json['hsl'], {
+      'aqua': {'hue': 0.2, 'saturation': -0.5, 'luminance': 1.0},
+    });
+    expect(PhotoAdjustments.fromJson(json), set);
+    expect(PhotoAdjustments.fromJson(json).hashCode, set.hashCode);
+
+    final back = set.withHsl(PhotoColorBand.aqua, const PhotoHsl());
+    expect(back, const PhotoAdjustments());
+    expect(back.toJson().containsKey('hsl'), isFalse);
+  });
+
+  test('holds a color band read from json to -1 to 1', () {
+    final read = PhotoAdjustments.fromJson({
+      'hsl': {
+        'blue': {'hue': 3, 'saturation': 'x', 'luminance': -2},
+        'teal': {'hue': 1},
+      },
+    });
+    expect(
+      read.hsl(PhotoColorBand.blue),
+      const PhotoHsl(hue: 1, luminance: -1),
+    );
+    expect(
+      const PhotoHsl().copyWith(saturation: 5),
+      const PhotoHsl(saturation: 1),
+    );
+  });
 }

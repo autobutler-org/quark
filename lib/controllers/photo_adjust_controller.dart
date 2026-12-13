@@ -22,9 +22,10 @@ typedef SavePhotoAdjustmentsFn =
       bool asCopy,
     });
 
-/// State behind the photo adjustments editor, light and color (#4204) and
-/// levels and curves (#4536): the adjustments, the channel each levels or
-/// curves panel shows, the preview the Quark drew for them, and the save;
+/// State behind the photo adjustments editor, light and color (#4204),
+/// levels and curves (#4536) and color by hue (#4537): the adjustments, the
+/// channel each levels or curves panel shows, the band the color panel
+/// shows, the preview the Quark drew for them, and the save;
 /// and the workflow around
 /// them (#4205): the session's history with undo and redo, the original to
 /// compare against, and the account's presets.
@@ -82,6 +83,7 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
 
   PhotoAdjustments _adjustments = const PhotoAdjustments();
   Map<PhotoAdjustmentGroup, PhotoChannel> _channels = const {};
+  PhotoColorBand _hslBand = PhotoColorBand.red;
   final List<_Step> _steps = [
     const _Step(startLabel, PhotoAdjustments(), null),
   ];
@@ -106,6 +108,9 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
   /// The channel the levels and the curves panels show, by group; RGB for a
   /// group missing.
   Map<PhotoAdjustmentGroup, PhotoChannel> get channels => _channels;
+
+  /// The color band the color by hue panel shows.
+  PhotoColorBand get hslBand => _hslBand;
 
   /// The latest preview, a JPEG, or null until the first one arrives.
   Uint8List? get preview => _preview;
@@ -165,7 +170,8 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
 
   /// Replaces the adjustments as the panels or Reset set them, as a step
   /// named after what changed: "Shadows +30" for one slider, "Levels Red"
-  /// or "Curve RGB" for one channel's level or curve, "Reset" for none left
+  /// or "Curve RGB" for one channel's level or curve, "HSL Blue" for one
+  /// color band, "Reset" for none left
   /// set. A control still moving changes its open step rather than adding
   /// one.
   void setAdjustments(PhotoAdjustments adjustments) {
@@ -181,6 +187,9 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
         if (adjustments.curve(c) != old.curve(c))
           ('curves.${c.jsonKey}', 'Curve ${c.label}'),
       ],
+      for (final b in PhotoColorBand.values)
+        if (adjustments.hsl(b) != old.hsl(b))
+          ('hsl.${b.jsonKey}', 'HSL ${b.label}'),
     ];
     final control = changed.length == 1 ? changed.single : null;
     final label = adjustments.isIdentity
@@ -204,6 +213,14 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
   void setChannel(PhotoAdjustmentGroup group, PhotoChannel channel) {
     if (_channels[group] == channel) return;
     _channels = Map.unmodifiable({..._channels, group: channel});
+    notifyListeners();
+  }
+
+  /// Shows [band] in the color by hue panel. Not a step, as for
+  /// [setChannel].
+  void setHslBand(PhotoColorBand band) {
+    if (_hslBand == band) return;
+    _hslBand = band;
     notifyListeners();
   }
 
@@ -404,7 +421,7 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
 
 /// One step of an editing session: its name, the adjustments it leaves, and
 /// the control it moved when it moved exactly one: a slider's JSON key, or
-/// `levels.<channel>` or `curves.<channel>`.
+/// `levels.<channel>`, `curves.<channel>` or `hsl.<band>`.
 class _Step {
   const _Step(this.label, this.adjustments, this.control);
 
