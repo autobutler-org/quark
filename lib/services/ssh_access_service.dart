@@ -9,8 +9,8 @@ import 'package:quark/utils/error_text.dart';
 /// The admin-only SSH access API: `/api/v0/ssh` (#2131).
 ///
 /// A 4xx carries the Quark's own hand-written sentence ("that key is already
-/// allowed"), so it goes through [throwApiError]. A 5xx carries the helper's
-/// output, which is a diagnostic, so it becomes a bare [ApiException].
+/// allowed"), so it goes through [throwApiError]. A 5xx carries a diagnostic,
+/// so it becomes a bare [ApiException].
 class SshAccessService with AuthenticatedService {
   SshAccessService._();
   static final SshAccessService instance = SshAccessService._();
@@ -65,28 +65,6 @@ class SshAccessService with AuthenticatedService {
       ),
     );
     _check(response, 'remove the SSH key');
-  }
-
-  /// Sets the quark login account's password.
-  ///
-  /// api: PUT /api/v0/ssh/password
-  static Future<void> setPassword(String password) async {
-    final response = await instance.authenticatedPut(
-      apiBaseUri.resolve('/api/v0/ssh/password'),
-      headers: _json,
-      body: jsonEncode({'password': password}),
-    );
-    _check(response, 'set the SSH password');
-  }
-
-  /// Clears the quark login account's password.
-  ///
-  /// api: DELETE /api/v0/ssh/password
-  static Future<void> clearPassword() async {
-    final response = await instance.authenticatedDelete(
-      apiBaseUri.resolve('/api/v0/ssh/password'),
-    );
-    _check(response, 'clear the SSH password');
   }
 
   static void _check(http.Response response, String context) =>

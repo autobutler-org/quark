@@ -317,9 +317,6 @@ lib/widgets/
                                 (#4221): its size, the preview budget and
                                 "Clear cached photos"; reads PhotoDiskCache
                                 and saves the budget through AppSettings
-    repair_installation_section.dart
-                                hosts RepairController: the repair button and
-                                its confirmation, or the one-time install step
     restart_quark_section.dart  hosts RestartController: the restart button,
                                 its confirmation, and the wait until the
                                 Quark answers again
@@ -355,7 +352,7 @@ lib/widgets/
                                 signing one out or all the others, each
                                 behind a confirmation
     ssh_access_section.dart     hosts SshAccessPanel around SshAccessController,
-                                with its confirmation, key and password dialogs
+                                with its confirmation and key dialogs
   pdf_viewer/
     browser_pdf_view.dart       the browser's own PDF viewer in an iframe, and
                                 whether the browser has one; web-only behind a
@@ -544,8 +541,8 @@ maps the Quark's status onto the package `RemoteAccessPanel`),
 along by `RemoteAccessController`) and `connected_devices_card.dart`. The page still loads everything and hands each
 tab its values and callbacks; the tabs stay app-side because they take the
 app's service models and host `HostManager`, `SessionsSection`,
-`HostnameSection`, `SshAccessSection`, `RepairInstallationSection`,
-`RestartQuarkSection` and `ResetQuarkSection`.
+`HostnameSection`, `SshAccessSection`, `RestartQuarkSection` and
+`ResetQuarkSection`.
 
 ## Adding a widget
 

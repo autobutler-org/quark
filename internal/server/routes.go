@@ -244,11 +244,10 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	adminGroup := group.Group("", middleware.RequireAdmin(deps.Database))
 	adminRouters := []serverutil.Router{
 		admin.NewRouter(admin.Deps{
-			Database:     deps.Database,
-			EventBus:     deps.EventBus,
-			RepairSystem: deps.RepairSystem,
-			VFSRegistry:  deps.VFSRegistry,
-			Settings:     deps.Settings,
+			Database:    deps.Database,
+			EventBus:    deps.EventBus,
+			VFSRegistry: deps.VFSRegistry,
+			Settings:    deps.Settings,
 		}),
 		system.NewDevicesAdminRouter(system.DevicesDeps{
 			Database: deps.Database,
@@ -271,7 +270,6 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			SSHSystem: deps.SSHSystem,
 		}),
 		storage.NewAdminRouter(storageDeps),
-		system.NewVersionAdminRouter(),
 	}
 	for _, r := range adminRouters {
 		policies.RegisterRouterHuma(api, adminGroup, r)

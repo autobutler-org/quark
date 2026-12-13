@@ -2,7 +2,17 @@
 
 package system
 
-// hostnameUnavailableReason: only a Linux Quark has systemd, sudoers and the helper.
+import "context"
+
+// hostnameUnavailableReason: only a Linux Quark has systemd-hostnamed and Avahi on D-Bus.
 func hostnameUnavailableReason() Reason {
 	return ReasonUnsupportedOS
+}
+
+func dbusSetStaticHostname(context.Context, string) error {
+	return ErrHostnameUnavailable
+}
+
+func dbusAdvertisedHostname(context.Context) (string, error) {
+	return "", nil
 }

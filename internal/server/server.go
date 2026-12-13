@@ -13,7 +13,6 @@ import (
 	"maps"
 	"net"
 	"net/http"
-	"os"
 	"os/signal"
 	"sync"
 	"syscall"
@@ -42,7 +41,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/tlsutil"
-	"github.com/autobutler-org/quark/pkg/util/updateutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 
 	"github.com/gin-gonic/gin"
@@ -675,12 +673,6 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		deps.HostnameSystem.RefreshCertificate = func() error { return nil }
 	}
 
-	if result, err := updateutil.RemoveStaleBackups(updateutil.RemoveStaleBackupsParams{}); err != nil {
-		log.Printf("[update] failed to remove stale binary backups: %v", err)
-	} else if len(result.Removed) > 0 {
-		log.Printf("[update] removed %d stale binary backup(s) from %s", len(result.Removed), os.TempDir())
-	}
-
 	systemCollector, err := system.Register()
 	if err != nil {
 		return fmt.Errorf("failed to initialize system collector: %w", err)
@@ -697,7 +689,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// install it was built for (#3085).
 	if _, err := watchInstallReset(ctx, deps.Database.Queries, 0, func() {
 		log.Println("[server] this install was factory reset; restarting")
-		updateutil.ExitForRestart()
+		admin.ExitForRestart()
 	}); err != nil {
 		return fmt.Errorf("failed to watch for a factory reset: %w", err)
 	}

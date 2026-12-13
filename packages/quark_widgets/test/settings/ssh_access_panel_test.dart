@@ -24,13 +24,17 @@ void main() {
   ) async {
     await pumpAt(
       tester,
-      const SshAccessPanel(unavailableReason: 'Run sudo quark install.'),
+      const SshAccessPanel(
+        unavailableReason: 'SSH access can only be managed on Linux.',
+      ),
     );
     expect(find.byKey(const ValueKey('ssh_unavailable')), findsOneWidget);
-    expect(find.text('Run sudo quark install.'), findsOneWidget);
+    expect(
+      find.text('SSH access can only be managed on Linux.'),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('ssh_enabled_switch')), findsNothing);
     expect(find.byKey(const ValueKey('ssh_add_key')), findsNothing);
-    expect(find.byKey(const ValueKey('ssh_set_password')), findsNothing);
   });
 
   testWidgets('lists keys by comment, or type without one', (tester) async {
@@ -75,8 +79,6 @@ void main() {
           onEnabledChanged: (on) => events.add('enabled $on'),
           onAddKey: () => events.add('add'),
           onRemoveKey: (fingerprint) => events.add('remove $fingerprint'),
-          onSetPassword: () => events.add('set'),
-          onClearPassword: () => events.add('clear'),
         ),
       ),
       size: size,
@@ -85,21 +87,13 @@ void main() {
       'ssh_enabled_switch',
       'ssh_add_key',
       'ssh_remove_key_SHA256:abc/def+ghi',
-      'ssh_set_password',
-      'ssh_clear_password',
     ]) {
       final finder = find.byKey(ValueKey(key));
       await tester.ensureVisible(finder);
       await tester.tap(finder);
       await tester.pump();
     }
-    expect(events, [
-      'enabled true',
-      'add',
-      'remove SHA256:abc/def+ghi',
-      'set',
-      'clear',
-    ]);
+    expect(events, ['enabled true', 'add', 'remove SHA256:abc/def+ghi']);
   });
 
   testBothViewports('disables every control while working', (
@@ -116,8 +110,6 @@ void main() {
           onEnabledChanged: (on) => events.add('enabled'),
           onAddKey: () => events.add('add'),
           onRemoveKey: (_) => events.add('remove'),
-          onSetPassword: () => events.add('set'),
-          onClearPassword: () => events.add('clear'),
         ),
       ),
       size: size,
@@ -126,8 +118,6 @@ void main() {
       'ssh_enabled_switch',
       'ssh_add_key',
       'ssh_remove_key_SHA256:abc/def+ghi',
-      'ssh_set_password',
-      'ssh_clear_password',
     ]) {
       final finder = find.byKey(ValueKey(key));
       await tester.ensureVisible(finder);

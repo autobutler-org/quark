@@ -17,11 +17,10 @@ import (
 
 // Deps holds the dependencies required by the /api/v0/admin router.
 type Deps struct {
-	Database     *db.DatabaseSqlc
-	EventBus     *eventbus.Bus
-	RepairSystem System
-	VFSRegistry  vfs.Registry
-	Settings     *settingsutil.Store
+	Database    *db.DatabaseSqlc
+	EventBus    *eventbus.Bus
+	VFSRegistry vfs.Registry
+	Settings    *settingsutil.Store
 }
 
 func NewRouter(deps Deps) serverutil.Router {
@@ -153,22 +152,9 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		Errors: []int{400, 401, 403, 404, 500},
 	},
-	"GET /admin/repair": {
-		Summary:     "Get whether the installation can be repaired",
-		Description: "Whether restarting Quark would reapply its system setup, and why not when it would not: unsupported_os, not_service, or unit_outdated (the installed unit predates the setup step; a one-time `sudo quark install` fixes that). Admin-only.",
-		Tags:        []string{"admin"},
-		Response:    repairStatusResponse{},
-		Errors:      []int{401, 403, 500},
-	},
-	"POST /admin/repair": {
-		Summary:     "Repair the installation",
-		Description: "Restarts Quark so the service reapplies its system setup as root before it starts again. The response goes out first; the process exits about two seconds later and is unavailable for a few seconds. Admin-only.",
-		Tags:        []string{"admin"},
-		Errors:      []int{401, 403, 409, 500},
-	},
 	"GET /admin/restart": {
 		Summary:     "Get whether Quark can restart itself",
-		Description: "Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not the installed service and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again). Admin-only.",
+		Description: "Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again). Admin-only.",
 		Tags:        []string{"admin"},
 		Response:    restartStatusResponse{},
 		Errors:      []int{401, 403, 500},
@@ -231,8 +217,6 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("DELETE", "/admin/groups/:id", r.deleteGroup),
 		serverutil.ApiRoute("PUT", "/admin/groups/:id/members/:userId", r.addGroupMember),
 		serverutil.ApiRoute("DELETE", "/admin/groups/:id/members/:userId", r.removeGroupMember),
-		serverutil.ApiRoute("GET", "/admin/repair", r.getRepairStatus),
-		serverutil.ApiRoute("POST", "/admin/repair", r.repairInstallation),
 		serverutil.ApiRoute("GET", "/admin/restart", r.getRestartStatus),
 		serverutil.ApiRoute("POST", "/admin/restart", r.restartQuark),
 	}, routeOps)
@@ -272,14 +256,6 @@ type userSummary struct {
 	// #3183: the same rule GET /auth/status prompts the owner with. The key's
 	// hash itself is never returned.
 	ShortRecoveryPhrase bool `json:"shortRecoveryPhrase"`
-}
-
-// repairStatusResponse is whether repairing the installation will work.
-type repairStatusResponse struct {
-	Available bool `json:"available"`
-	// Reason is why not, when available is false: unsupported_os,
-	// not_service or unit_outdated. Empty when available.
-	Reason string `json:"reason"`
 }
 
 // restartStatusResponse is whether restarting Quark from Settings will bring

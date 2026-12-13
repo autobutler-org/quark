@@ -19,22 +19,15 @@ class SshAccessController extends ChangeNotifier with SafeNotifier {
     Future<void> Function(String key) addKey = SshAccessService.addKey,
     Future<void> Function(String fingerprint) removeKey =
         SshAccessService.removeKey,
-    Future<void> Function(String password) setPassword =
-        SshAccessService.setPassword,
-    Future<void> Function() clearPassword = SshAccessService.clearPassword,
   }) : _getStatus = getStatus,
        _setEnabled = setEnabled,
        _addKey = addKey,
-       _removeKey = removeKey,
-       _setPassword = setPassword,
-       _clearPassword = clearPassword;
+       _removeKey = removeKey;
 
   final Future<SshAccessStatus> Function() _getStatus;
   final Future<void> Function(bool enabled) _setEnabled;
   final Future<void> Function(String key) _addKey;
   final Future<void> Function(String fingerprint) _removeKey;
-  final Future<void> Function(String password) _setPassword;
-  final Future<void> Function() _clearPassword;
 
   SshAccessStatus? _status;
   bool _isLoading = false;
@@ -53,8 +46,8 @@ class SshAccessController extends ChangeNotifier with SafeNotifier {
   /// User-facing copy for the last failure, or null. Always from [Errors].
   String? get error => _error;
 
-  /// Why SSH access can't be managed, with the fix, or null when it can (or
-  /// the status is not known yet).
+  /// Why SSH access can't be managed, or null when it can (or the status is
+  /// not known yet).
   String? get unavailableReason {
     final status = _status;
     if (status == null || status.available) return null;
@@ -89,27 +82,15 @@ class SshAccessController extends ChangeNotifier with SafeNotifier {
   Future<bool> removeKey(String fingerprint) =>
       _change(() => _removeKey(fingerprint), 'remove the key');
 
-  /// Sets the login password. True on success.
-  Future<bool> setPassword(String password) =>
-      _change(() => _setPassword(password), 'set the password', reload: false);
-
-  /// Clears the login password. True on success.
-  Future<bool> clearPassword() =>
-      _change(_clearPassword, 'clear the password', reload: false);
-
-  /// Runs [request], then reloads the status when it can have changed.
+  /// Runs [request], then reloads the status.
   /// [action] names what was attempted, for [Errors.message].
-  Future<bool> _change(
-    Future<void> Function() request,
-    String action, {
-    bool reload = true,
-  }) async {
+  Future<bool> _change(Future<void> Function() request, String action) async {
     _isWorking = true;
     _error = null;
     notifyListeners();
     try {
       await request();
-      if (reload) _status = await _getStatus();
+      _status = await _getStatus();
       return true;
     } catch (error) {
       _error = Errors.message(error, action);

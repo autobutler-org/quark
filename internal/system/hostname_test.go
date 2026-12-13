@@ -3,8 +3,6 @@ package system_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -20,8 +18,8 @@ import (
 
 type hostnameHarness struct {
 	engine *gin.Engine
-	// calls records every command the handlers ran, stdin included.
-	calls  *[][]string
+	// calls records every D-Bus operation the handlers ran.
+	calls  *[]string
 	events <-chan eventbus.Event
 }
 
@@ -29,30 +27,19 @@ type hostnameHarness struct {
 // Avahi advertises as advertised.
 func newHostnameHarness(t *testing.T, reason syspkg.Reason, advertised string) hostnameHarness {
 	t.Helper()
-	calls := &[][]string{}
-	// The fake keeps the name the helper was given, as the real host does.
+	calls := &[]string{}
 	hostname := "quark"
 	system := syspkg.HostnameSystem{
 		Unavailable: func() syspkg.Reason { return reason },
 		Hostname:    func() (string, error) { return hostname, nil },
-		Run: func(_ context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
-			in := ""
-			if stdin != nil {
-				b, err := io.ReadAll(stdin)
-				if err != nil {
-					t.Fatal(err)
-				}
-				in = string(b)
-			}
-			*calls = append(*calls, append(append([]string{name}, args...), "stdin="+in))
-			switch name {
-			case "sudo":
-				hostname = strings.TrimSuffix(in, "\n")
-				return nil, nil
-			case "busctl":
-				return []byte(`{"type":"s","data":["` + advertised + `"]}`), nil
-			}
-			return nil, errors.New("unexpected command " + name)
+		SetStaticHostname: func(_ context.Context, name string) error {
+			*calls = append(*calls, "SetStaticHostname:"+name)
+			hostname = name
+			return nil
+		},
+		AdvertisedHostname: func(_ context.Context) (string, error) {
+			*calls = append(*calls, "GetHostName")
+			return advertised, nil
 		},
 		RefreshCertificate: func() error { return nil },
 	}
@@ -126,7 +113,7 @@ func TestGetHostname_Unavailable(t *testing.T) {
 		t.Errorf("GET = %v, want unavailable for unsupported_os and still named quark", got)
 	}
 	if _, ok := got["advertisedHostname"]; ok || len(*h.calls) != 0 {
-		t.Errorf("GET = %v after running %v, want no advertised name and no commands", got, *h.calls)
+		t.Errorf("GET = %v after running %v, want no advertised name and no calls", got, *h.calls)
 	}
 
 	w = h.do(http.MethodPut, `{"hostname":"kitchen"}`)
@@ -138,7 +125,7 @@ func TestGetHostname_Unavailable(t *testing.T) {
 	}
 }
 
-// A rename hands the name to the root helper on stdin, answers with the name
+// A rename updates the static hostname via D-Bus, answers with the name
 // the device ends up advertising, tells every open app, and shows on the next
 // read.
 func TestSetHostname(t *testing.T) {
@@ -151,8 +138,8 @@ func TestSetHostname(t *testing.T) {
 	if got["available"] != true || got["hostname"] != "kitchen" || got["advertisedHostname"] != "kitchen-2" {
 		t.Errorf("PUT = %v, want kitchen advertised as kitchen-2", got)
 	}
-	if want := []string{"sudo", "-n", syspkg.HostnameHelperPath, "stdin=kitchen\n"}; len(*h.calls) == 0 || !slices.Equal((*h.calls)[0], want) {
-		t.Errorf("PUT ran %v, want %v first", *h.calls, want)
+	if want := []string{"SetStaticHostname:kitchen", "GetHostName"}; !slices.Equal(*h.calls, want) {
+		t.Errorf("PUT ran %v, want %v", *h.calls, want)
 	}
 	want := []eventbus.HostnameChanged{{Hostname: "kitchen", AdvertisedHostname: "kitchen-2"}}
 	if events := h.published(); !slices.Equal(events, want) {

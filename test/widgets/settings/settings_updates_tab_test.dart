@@ -7,10 +7,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 import '../../support/text_scale.dart';
 
-/// #2792: the Updates tab says updates are manual and has no automatic
-/// updates switch. #2605, #2606: the tab, with an update on offer, survives
-/// 200% text, and at both text sizes every control on it, the release notes
-/// link included, is a 48dp target a screen reader can name.
+/// #2792, #2605, #2606: the Updates tab notes that updates are managed by
+/// NixOS, survives 200% text, and at both text sizes every control on it, the
+/// release notes link included, is a 48dp target a screen reader can name.
 ///
 /// #4151: Reset this Quark lives at the end of the tab's Maintenance group,
 /// for admins only, rather than beside Delete account.
@@ -121,7 +120,7 @@ void main() {
     );
   });
 
-  testWidgets('says updates are manual and offers no automatic switch', (
+  testWidgets('says updates are managed by NixOS and offers no switch', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -132,14 +131,14 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('updates_manual_note')), findsOneWidget);
-    expect(find.textContaining('Updates are manual'), findsOneWidget);
+    expect(find.byKey(const ValueKey('updates_managed_note')), findsOneWidget);
+    expect(find.textContaining('NixOS'), findsOneWidget);
     expect(find.byType(Switch), findsNothing);
     expect(find.textContaining('Automatic updates'), findsNothing);
-    expect(find.text('Start update'), findsOneWidget);
+    expect(find.text('Start update'), findsNothing);
   });
 
-  testLargeText('the tab with an update on offer lays out', (tester, _) async {
+  testLargeText('the tab lays out', (tester, _) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
@@ -217,20 +216,14 @@ void main() {
   }
 }
 
-/// The tab with an update on offer and release notes for the installed
-/// version.
+/// The tab with release notes for the installed version.
 SettingsUpdatesTab updatesTab({bool isAdmin = true}) => SettingsUpdatesTab(
   hasHost: true,
   isAdmin: isAdmin,
   disconnected: false,
   installedVersion: 'v1.42.0',
   installedReleaseUrl: 'https://example.com/releases/v1.42.0',
-  availableVersions: const ['v1.43.0', 'v1.42.0'],
-  selectedVersion: 'v1.43.0',
   isLoadingVersion: false,
-  isUpdating: false,
   versionError: null,
-  onSelectVersion: (_) {},
-  onUpdate: () {},
   onOpenReleaseNotes: (_) {},
 );

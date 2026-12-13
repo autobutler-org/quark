@@ -10,24 +10,17 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// #2607: every busy indicator in Settings is a `QuarkLoader`, which pulses
 /// under reduced motion, never a Material spinner, which turns regardless.
 void main() {
-  SettingsUpdatesTab updatesTab({
-    bool isLoadingVersion = false,
-    bool isUpdating = false,
-  }) => SettingsUpdatesTab(
-    hasHost: true,
-    isAdmin: true,
-    disconnected: false,
-    installedVersion: 'v1.42.0',
-    installedReleaseUrl: null,
-    availableVersions: const ['v1.43.0', 'v1.42.0'],
-    selectedVersion: 'v1.43.0',
-    isLoadingVersion: isLoadingVersion,
-    isUpdating: isUpdating,
-    versionError: null,
-    onSelectVersion: (_) {},
-    onUpdate: () {},
-    onOpenReleaseNotes: (_) {},
-  );
+  SettingsUpdatesTab updatesTab({bool isLoadingVersion = false}) =>
+      SettingsUpdatesTab(
+        hasHost: true,
+        isAdmin: true,
+        disconnected: false,
+        installedVersion: 'v1.42.0',
+        installedReleaseUrl: null,
+        isLoadingVersion: isLoadingVersion,
+        versionError: null,
+        onOpenReleaseNotes: (_) {},
+      );
 
   RemoteAccessCard remoteAccess({
     RemoteAccessStatus? status,
@@ -48,7 +41,6 @@ void main() {
 
   final busy = <String, Widget>{
     'updates, reading the version': updatesTab(isLoadingVersion: true),
-    'updates, updating': updatesTab(isUpdating: true),
     'remote access, reading': remoteAccess(isLoading: true),
     'remote access, enabling': remoteAccess(
       status: const RemoteAccessStatus(enabled: false),

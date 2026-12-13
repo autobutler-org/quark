@@ -8,7 +8,6 @@ import (
 
 	"github.com/autobutler-org/quark/internal/server"
 	"github.com/autobutler-org/quark/pkg/util/memutil"
-	"github.com/autobutler-org/quark/pkg/util/updateutil"
 
 	"github.com/spf13/cobra"
 )
@@ -35,11 +34,6 @@ func Cmd() *cobra.Command {
 			}
 			if tlsKey == "" {
 				tlsKey = os.Getenv("QUARK_TLS_KEY")
-			}
-			// A newer binary installed by self-update takes over before anything
-			// starts. Failing that is no reason not to serve with this one.
-			if err := updateutil.RunInstalledUpdate(); err != nil {
-				fmt.Printf("Warning: failed to run the installed update: %v\n", err)
 			}
 			// Before anything allocates: the heap collects near its live
 			// set instead of growing to twice it (#2761).

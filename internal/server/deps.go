@@ -5,7 +5,6 @@ import (
 	"log"
 	"sync"
 
-	"github.com/autobutler-org/quark/internal/admin"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/server/middleware"
@@ -61,7 +60,6 @@ type Deps struct {
 	PhotoPresets          *photos.PresetStore
 	PhotoUnlocks          *visibilityutil.UnlockStore
 	Remote                *settings.Manager
-	RepairSystem          admin.System
 	Settings              *settingsutil.Store
 	SSHSystem             system.SSHSystem
 	StorageService        *storageutil.StorageService
@@ -87,7 +85,6 @@ func NewDeps() *Deps {
 		ChatRateLimiter:       ratelimitutil.NewWithRate(ChatWriteRate, ChatWriteBurst),
 		PairDeviceRateLimiter: ratelimitutil.NewWithRate(settings.PairDeviceRate, settings.PairDeviceBurst),
 		SSHSystem:             system.DefaultSSHSystem(),
-		RepairSystem:          admin.DefaultSystem(),
 		HostnameSystem:        system.DefaultHostnameSystem(),
 		PhotoIndex:            photos.NewIndexControl(),
 		MapPacks:              photos.NewMapPackSource(),

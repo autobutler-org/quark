@@ -2165,26 +2165,6 @@ class FilesService with AuthenticatedService {
     return Map<String, dynamic>.from(decoded);
   }
 
-  /// api: GET /api/v0/version/available
-  static Future<List<Map<String, dynamic>>> listAvailableVersions() async {
-    final uri = apiBaseUri.resolve('/api/v0/version/available');
-    final response = await instance.authenticatedGet(uri);
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(
-        response.statusCode,
-        'Failed to list available versions',
-      );
-    }
-    final decoded = jsonDecode(response.body);
-    if (decoded is! List) {
-      throw Exception('Unexpected available versions response format');
-    }
-    return decoded
-        .whereType<Map<String, dynamic>>()
-        .map(Map<String, dynamic>.from)
-        .toList(growable: false);
-  }
-
   /// Trims [relPath] to the range [startMs, endMs] and saves a new file.
   /// Returns where the clip was saved and where it really starts.
   ///
@@ -2278,19 +2258,5 @@ class FilesService with AuthenticatedService {
     return TranscodeFormat.listFromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
-  }
-
-  /// api: POST /api/v0/version/update
-  static Future<void> updateToVersion(String version) async {
-    final endpointUri = apiBaseUri.resolve('/api/v0/version/update');
-    final body = jsonEncode({'version': version});
-    final response = await instance.authenticatedPost(
-      endpointUri,
-      headers: {'Content-Type': 'application/json'},
-      body: body,
-    );
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(response.statusCode, 'Failed to perform update');
-    }
   }
 }

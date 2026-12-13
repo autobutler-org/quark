@@ -10,7 +10,6 @@ import 'package:quark/widgets/settings/reset_quark_dialog.dart';
 import 'package:quark/widgets/settings/sbom_expansion_tile.dart';
 import 'package:quark/widgets/settings/settings_profile_card.dart';
 import 'package:quark/widgets/settings/ssh_key_dialog.dart';
-import 'package:quark/widgets/settings/ssh_password_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../support/text_scale.dart';
@@ -121,7 +120,6 @@ void main() {
     ),
     'reset dialog': ResetQuarkDialog(onConfirm: (_, _) {}, onCancel: () {}),
     'SSH key dialog': SshKeyDialog(onSubmit: (_) {}, onCancel: () {}),
-    'SSH password dialog': SshPasswordDialog(onSubmit: (_) {}, onCancel: () {}),
   };
 
   for (final MapEntry(key: name, value: widget) in widgets.entries) {

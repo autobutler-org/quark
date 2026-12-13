@@ -24,8 +24,7 @@ class HostnameStatus {
   /// installed Linux service.
   final bool available;
 
-  /// Why not, when [available] is false: `unsupported_os`, `not_service` or
-  /// `helper_missing`.
+  /// Why not, when [available] is false: `unsupported_os` or `not_service`.
   final String? reason;
 
   /// The system hostname.

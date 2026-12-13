@@ -3,7 +3,6 @@ package system_test
 import (
 	"context"
 	"errors"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -11,14 +10,14 @@ import (
 	"github.com/autobutler-org/quark/internal/system"
 )
 
-// fakeHostnameSystem records every command with its stdin, and answers Avahi's
+// fakeHostnameSystem records every D-Bus operation and answers Avahi's
 // GetHostName with advertised.
 type fakeHostnameSystem struct {
 	reason        system.Reason
 	advertised    string
-	helperErr     error
+	setErr        error
 	refreshErr    error
-	calls         [][]string
+	calls         []string
 	certRefreshes int
 }
 
@@ -27,27 +26,16 @@ func (f *fakeHostnameSystem) system(t *testing.T) system.HostnameSystem {
 	return system.HostnameSystem{
 		Unavailable: func() system.Reason { return f.reason },
 		Hostname:    func() (string, error) { return "quark", nil },
-		Run: func(_ context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
-			in := ""
-			if stdin != nil {
-				b, err := io.ReadAll(stdin)
-				if err != nil {
-					t.Fatal(err)
-				}
-				in = string(b)
+		SetStaticHostname: func(_ context.Context, name string) error {
+			f.calls = append(f.calls, "SetStaticHostname:"+name)
+			return f.setErr
+		},
+		AdvertisedHostname: func(_ context.Context) (string, error) {
+			f.calls = append(f.calls, "GetHostName")
+			if f.advertised == "" {
+				return "", errors.New("no such name")
 			}
-			f.calls = append(f.calls, append(append([]string{name}, args...), "stdin="+in))
-			switch name {
-			case "sudo":
-				return []byte("helper output"), f.helperErr
-			case "busctl":
-				if f.advertised == "" {
-					return []byte("Call failed: no such name"), errors.New("exit status 1")
-				}
-				return []byte(`{"type":"s","data":["` + f.advertised + `"]}` + "\n"), nil
-			}
-			t.Fatalf("unexpected command %s %v", name, args)
-			return nil, nil
+			return f.advertised, nil
 		},
 		RefreshCertificate: func() error {
 			f.certRefreshes++
@@ -105,22 +93,14 @@ func TestSetHostname_AcceptsRFC1123Labels(t *testing.T) {
 	}
 }
 
-// The name reaches the root helper on stdin and nowhere else: sudo runs the
-// helper with no arguments, and no shell is involved.
-func TestSetHostname_RunsTheHelperThenRefreshesTheCert(t *testing.T) {
+func TestSetHostname_SetsHostnameThenRefreshesTheCert(t *testing.T) {
 	f := &fakeHostnameSystem{advertised: "kitchen-2"}
 	got, err := system.SetHostname(context.Background(), system.SetHostnameParams{System: f.system(t), Hostname: "kitchen"})
 	if err != nil {
 		t.Fatalf("SetHostname: %v", err)
 	}
-	if len(f.calls) != 2 {
-		t.Fatalf("ran %v, want the helper then one Avahi query", f.calls)
-	}
-	if want := []string{"sudo", "-n", system.HostnameHelperPath, "stdin=kitchen\n"}; !slices.Equal(f.calls[0], want) {
-		t.Errorf("helper call = %v, want %v", f.calls[0], want)
-	}
-	if f.calls[1][0] != "busctl" || !slices.Contains(f.calls[1], "--auto-start=no") || !slices.Contains(f.calls[1], "GetHostName") {
-		t.Errorf("Avahi query = %v, want a busctl GetHostName that starts nothing", f.calls[1])
+	if want := []string{"SetStaticHostname:kitchen", "GetHostName"}; !slices.Equal(f.calls, want) {
+		t.Fatalf("ran %v, want %v", f.calls, want)
 	}
 	if f.certRefreshes != 1 {
 		t.Errorf("certificate refreshed %d times, want 1", f.certRefreshes)
@@ -133,7 +113,7 @@ func TestSetHostname_RunsTheHelperThenRefreshesTheCert(t *testing.T) {
 }
 
 func TestSetHostname_Unavailable(t *testing.T) {
-	for _, reason := range []system.Reason{system.ReasonUnsupportedOS, system.ReasonNotService, system.ReasonHelperMissing} {
+	for _, reason := range []system.Reason{system.ReasonUnsupportedOS, system.ReasonNotService} {
 		f := &fakeHostnameSystem{reason: reason}
 		_, err := system.SetHostname(context.Background(), system.SetHostnameParams{System: f.system(t), Hostname: "kitchen"})
 		if !errors.Is(err, system.ErrHostnameUnavailable) {
@@ -145,14 +125,14 @@ func TestSetHostname_Unavailable(t *testing.T) {
 	}
 }
 
-func TestSetHostname_HelperFailure(t *testing.T) {
-	f := &fakeHostnameSystem{helperErr: errors.New("exit status 1")}
+func TestSetHostname_DBusFailure(t *testing.T) {
+	f := &fakeHostnameSystem{setErr: errors.New("access denied")}
 	_, err := system.SetHostname(context.Background(), system.SetHostnameParams{System: f.system(t), Hostname: "kitchen"})
-	if err == nil || !strings.Contains(err.Error(), "helper output") {
-		t.Errorf("SetHostname = %v, want the helper's failure with its output", err)
+	if err == nil || !strings.Contains(err.Error(), "access denied") {
+		t.Errorf("SetHostname = %v, want the D-Bus failure", err)
 	}
 	if errors.Is(err, system.ErrInvalidHostname) || errors.Is(err, system.ErrHostnameUnavailable) {
-		t.Errorf("a helper failure was reported as %v", err)
+		t.Errorf("a D-Bus failure was reported as %v", err)
 	}
 	if f.certRefreshes != 0 {
 		t.Error("certificate refreshed although the hostname did not change")
@@ -193,6 +173,6 @@ func TestHostnameService_GetHostname(t *testing.T) {
 	}
 	want = system.GetHostnameResult{Reason: system.ReasonUnsupportedOS, Hostname: "quark"}
 	if got != want || len(f.calls) != 0 {
-		t.Errorf("GetHostname = %+v after running %v, want %+v and no commands", got, f.calls, want)
+		t.Errorf("GetHostname = %+v after running %v, want %+v and no calls", got, f.calls, want)
 	}
 }
