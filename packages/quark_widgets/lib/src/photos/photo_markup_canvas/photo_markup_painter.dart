@@ -7,7 +7,9 @@ import '../../models/photo_markup.dart';
 
 /// Paints the markup editor's photo and its marks (#4196), then the mark
 /// being drawn, the way the Quark renders them on save: round caps and
-/// joins, a highlighter see-through and no darker where it crosses itself.
+/// joins, a highlighter see-through and no darker where it crosses itself,
+/// and a line drawn with pressure (#4643) as wide at each point as Go's
+/// `addStroke` makes it.
 class PhotoMarkupPainter extends CustomPainter {
   /// Creates the painter.
   const PhotoMarkupPainter({
@@ -60,6 +62,14 @@ class PhotoMarkupPainter extends CustomPainter {
       ..strokeWidth = width
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
+    final pressures = mark.pressures;
+    if (pressures != null) {
+      final path = _pressedOutline(mark.strokes(rect.size).single, [
+        for (final p in pressures) math.max(width * p / 2, 0.5),
+      ]);
+      canvas.drawPath(path, paint..style = PaintingStyle.fill);
+      return;
+    }
     final lines = mark.strokes(rect.size);
     if (lines.length == 1 && lines.first.length == 1) {
       // A single point is a dot as wide as the line.
@@ -79,6 +89,50 @@ class PhotoMarkupPainter extends CustomPainter {
       }
     }
     canvas.drawPath(path, paint);
+  }
+
+  /// The outline of a line along [line] reaching [radii] from each point, as
+  /// Go's `addStroke` builds it: a disc at each point and, along each
+  /// segment, the trapezoid touching both discs on their outer tangents.
+  /// Every part winds the same way, so the nonzero fill covers each pixel
+  /// once.
+  static Path _pressedOutline(List<Offset> line, List<double> radii) {
+    final path = Path();
+    void add(List<Offset> pts) {
+      var area = 0.0;
+      for (var i = 0; i < pts.length; i++) {
+        final p = pts[i], q = pts[(i + 1) % pts.length];
+        area += p.dx * q.dy - q.dx * p.dy;
+      }
+      final ordered = area < 0 ? pts.reversed.toList() : pts;
+      path.addPolygon(ordered, true);
+    }
+
+    for (var i = 0; i < line.length; i++) {
+      final p = line[i], rp = radii[i];
+      final sides = (2 * math.pi * rp / 2).ceil().clamp(8, 256);
+      add([
+        for (var k = 0; k < sides; k++)
+          p +
+              Offset(
+                rp * math.cos(2 * math.pi * k / sides),
+                rp * math.sin(2 * math.pi * k / sides),
+              ),
+      ]);
+      if (i + 1 == line.length) break;
+      final q = line[i + 1], rq = radii[i + 1];
+      final d = q - p;
+      final length = d.distance;
+      // One disc inside the other covers the segment.
+      if (length <= (rp - rq).abs()) continue;
+      final u = d / length;
+      final sin = (rp - rq) / length;
+      final cos = math.sqrt(1 - sin * sin);
+      final a = Offset(sin * u.dx - cos * u.dy, sin * u.dy + cos * u.dx);
+      final b = Offset(sin * u.dx + cos * u.dy, sin * u.dy - cos * u.dx);
+      add([p + a * rp, q + a * rq, q + b * rq, p + b * rp]);
+    }
+    return path;
   }
 
   @override

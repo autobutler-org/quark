@@ -386,15 +386,21 @@ stroking, so the two agree in shape rather than to the byte.
   rasterized as one outline, so it is no darker where it crosses itself. **Arrow** is a line from the first point to
   the second with a head of two lines at 30° to the shaft, four line widths long or the shaft's length if that is
   shorter. **Rectangle** and **ellipse** are outlines of the box with opposite corners at their two points.
+- **Pen pressure (#4643).** A pen or highlighter line drawn with a stylus that reports pressure carries `pressures`,
+  one per point from 0 to 1, and is that fraction of its `width` at each point. `PhotoMarkupCanvas` reads
+  `PointerEvent.pressure` against `pressureMin` and `pressureMax`; a mouse, a finger, or a stylus without a range
+  sends none, and a line without them renders byte for byte as it did before.
 - **Rendering.** Each mark becomes a set of closed outlines, a disc at each point and a rectangle along each segment,
-  all wound the same way so overlaps cover a pixel once, and `golang.org/x/image/vector` fills them. Points snap to
-  1/256 of a pixel, so a band rasterizes a mark exactly as the whole photo would, with no seam between bands. A band
-  only touches the marks whose bounds reach it.
+  all wound the same way so overlaps cover a pixel once, and `golang.org/x/image/vector` fills them. Between two
+  points pressed differently, the segment is the trapezoid on the two discs' outer tangents. Points snap to 1/256 of
+  a pixel, and each fill starts on a 64-row tile, because `vector`'s fixed-point math carries rounding from one
+  row to the next. Together these make a band rasterize a mark exactly as the whole photo would, with no seam between
+  bands. A band only touches the marks whose bounds reach it.
 - **The eraser** in the editor removes a whole mark it touches, as a step of the history. Nothing erases pixels of
   the photo.
 - **Undo and redo** live in the editor (`PhotoMarkupController`): each mark drawn and each mark erased is a step, and
   only the marks as they stand are sent on save. A saved markup can be reopened and changed (below).
-- **Not yet.** Text boxes and pen pressure are follow-ups of #4196. No AI: no shape or handwriting recognition.
+- **Not yet.** Text boxes are a follow-up of #4196. No AI: no shape or handwriting recognition.
 
 ### A saved signature (#4642)
 

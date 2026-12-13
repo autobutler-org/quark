@@ -3,6 +3,8 @@ package photos
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"image"
 	"image/color"
@@ -65,6 +67,12 @@ func markupOf(tool MarkupTool, c MarkupColor, width float64, pts ...MarkupPoint)
 	return MarkupMark{Tool: tool, Points: pts, Color: c, Width: width}
 }
 
+// markupPressed is mark drawn with a stylus pressing as hard as pressures.
+func markupPressed(mark MarkupMark, pressures ...float64) MarkupMark {
+	mark.Pressures = pressures
+	return mark
+}
+
 func TestMarkupValidateRefuses(t *testing.T) {
 	ok := markupOf(MarkupPen, markupRed, 0.01, MarkupPoint{0.5, 0.5})
 	tooMany := make([]MarkupMark, MaxMarkupMarks+1)
@@ -82,6 +90,10 @@ func TestMarkupValidateRefuses(t *testing.T) {
 		"zero width":         {Marks: []MarkupMark{markupOf(MarkupPen, markupRed, 0, MarkupPoint{0.5, 0.5})}},
 		"too wide":           {Marks: []MarkupMark{markupOf(MarkupPen, markupRed, MaxMarkupWidth*1.01, MarkupPoint{0.5, 0.5})}},
 		"point off photo":    {Marks: []MarkupMark{markupOf(MarkupEllipse, markupRed, 0.01, MarkupPoint{0, 0}, MarkupPoint{1.2, 1})}},
+		"pressures short":    {Marks: []MarkupMark{markupPressed(markupOf(MarkupPen, markupRed, 0.01, MarkupPoint{0, 0}, MarkupPoint{1, 1}), 0.5)}},
+		"pressure above 1":   {Marks: []MarkupMark{markupPressed(markupOf(MarkupPen, markupRed, 0.01, MarkupPoint{0.5, 0.5}), 1.5)}},
+		"pressure below 0":   {Marks: []MarkupMark{markupPressed(markupOf(MarkupPen, markupRed, 0.01, MarkupPoint{0.5, 0.5}), -0.1)}},
+		"pressured arrow":    {Marks: []MarkupMark{markupPressed(markupOf(MarkupArrow, markupRed, 0.01, MarkupPoint{0, 0}, MarkupPoint{1, 1}), 1, 1)}},
 	}
 	for name, m := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -96,6 +108,7 @@ func TestMarkupValidateRefuses(t *testing.T) {
 		markupOf(MarkupArrow, markupRed, 0.02, MarkupPoint{0, 0}, MarkupPoint{1, 1}),
 		markupOf(MarkupRectangle, markupRed, 0.02, MarkupPoint{0.2, 0.2}, MarkupPoint{0.4, 0.4}),
 		markupOf(MarkupEllipse, markupRed, 0.02, MarkupPoint{0.2, 0.2}, MarkupPoint{0.4, 0.4}),
+		markupPressed(markupOf(MarkupPen, markupRed, 0.02, MarkupPoint{0.2, 0.2}, MarkupPoint{0.4, 0.4}), 0, 1),
 	}}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("Validate = %v", err)
@@ -113,6 +126,29 @@ func TestMarkupPenPaintsItsLineOnly(t *testing.T) {
 		t.Fatalf("on the line = %v, want markupRed", c)
 	}
 	for _, p := range []image.Point{{50, 20}, {50, 40}, {2, 30}, {97, 30}} {
+		if c := got.RGBAAt(p.X, p.Y); c != markupGray {
+			t.Fatalf("%v off the line = %v, want the photo", p, c)
+		}
+	}
+}
+
+// A pen line drawn harder toward one end is wider there: its width at each
+// point is its pressure times the mark's width, and it narrows smoothly in
+// between.
+func TestMarkupPressureWidensTheLine(t *testing.T) {
+	// 0.1 of the 200-pixel long side: 4 pixels wide at the left end, 20 at
+	// the right.
+	got := renderMarkupPNG(t, markupFlat(200, 60, markupGray), Markup{Marks: []MarkupMark{
+		markupPressed(markupOf(MarkupPen, markupRed, 0.1, MarkupPoint{0.1, 0.5}, MarkupPoint{0.4, 0.5}), 0.2, 1),
+	}})
+	red := color.RGBA{R: 255, A: 255}
+	// Halfway, the line is 12 pixels wide.
+	for _, p := range []image.Point{{20, 30}, {50, 25}, {50, 34}, {80, 21}, {80, 38}} {
+		if c := got.RGBAAt(p.X, p.Y); c != red {
+			t.Fatalf("%v on the line = %v, want markupRed", p, c)
+		}
+	}
+	for _, p := range []image.Point{{20, 26}, {20, 33}, {50, 22}, {50, 37}} {
 		if c := got.RGBAAt(p.X, p.Y); c != markupGray {
 			t.Fatalf("%v off the line = %v, want the photo", p, c)
 		}
@@ -195,18 +231,44 @@ func TestMarkupBandsHaveNoSeams(t *testing.T) {
 	}
 }
 
+// markupSample is a markup of every kind of line: a pen through three points,
+// a highlighter, an ellipse and an arrow.
+func markupSample() Markup {
+	return Markup{Marks: []MarkupMark{
+		markupOf(MarkupPen, markupRed, 0.03, MarkupPoint{0.1, 0.1}, MarkupPoint{0.5, 0.9}, MarkupPoint{0.9, 0.2}),
+		markupOf(MarkupHighlighter, markupBlue, 0.08, MarkupPoint{0.05, 0.5}, MarkupPoint{0.95, 0.55}),
+		markupOf(MarkupEllipse, markupRed, 0.02, MarkupPoint{0.3, 0.3}, MarkupPoint{0.7, 0.8}),
+		markupOf(MarkupArrow, markupBlue, 0.02, MarkupPoint{0.9, 0.9}, MarkupPoint{0.4, 0.4}),
+	}}
+}
+
+// A markup with no pressures saves byte for byte as it did before pen
+// pressure (#4643). The hashes are of the pixels RenderMarkup wrote for
+// markupSample on a w × 150 photo, three bands tall, before pressure existed.
+func TestMarkupWithoutPressuresRendersAsBefore(t *testing.T) {
+	want := map[int]string{
+		90:  "26ca61b4869a1076c3d9507e57214616ea95f8f41892838a12c2c262e8a4c5ef",
+		600: "7141921382347e791397562d2058e8263f4b397301ed9c60d7ba5af460ab16da",
+	}
+	for w, hash := range want {
+		sum := sha256.Sum256(renderMarkupPNG(t, markupFlat(w, 150, markupGray), markupSample()).Pix)
+		if got := hex.EncodeToString(sum[:]); got != hash {
+			t.Errorf("%d wide: hash = %s, want %s", w, got, hash)
+		}
+	}
+}
+
 func markupBandsMatchWhole(t *testing.T, w int) {
 	src := markupEncodePNG(t, markupFlat(w, 70, markupGray))
 	photo, err := Decode(bytes.NewReader(src), "p.png")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := Markup{Marks: []MarkupMark{
-		markupOf(MarkupPen, markupRed, 0.03, MarkupPoint{0.1, 0.1}, MarkupPoint{0.5, 0.9}, MarkupPoint{0.9, 0.2}),
-		markupOf(MarkupHighlighter, markupBlue, 0.08, MarkupPoint{0.05, 0.5}, MarkupPoint{0.95, 0.55}),
-		markupOf(MarkupEllipse, markupRed, 0.02, MarkupPoint{0.3, 0.3}, MarkupPoint{0.7, 0.8}),
-		markupOf(MarkupArrow, markupBlue, 0.02, MarkupPoint{0.9, 0.9}, MarkupPoint{0.4, 0.4}),
-	}}
+	m := markupSample()
+	m.Marks = append(m.Marks, markupPressed(
+		markupOf(MarkupHighlighter, markupRed, 0.06, MarkupPoint{0.1, 0.8}, MarkupPoint{0.3, 0.2}, MarkupPoint{0.35, 0.25}, MarkupPoint{0.9, 0.6}),
+		0.1, 1, 0.05, 0.6,
+	))
 	whole := image.NewRGBA(image.Rect(0, 0, w, 70))
 	prepareMarkup(context.Background(), photo, m).Renderer.Render(whole)
 	for _, rows := range []int{1, 7, 16} {

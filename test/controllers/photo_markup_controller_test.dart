@@ -80,6 +80,16 @@ void main() {
     c.dispose();
   });
 
+  test('a mark drawn with pressure keeps it, and saves it', () async {
+    final c = make();
+    await c.load();
+    c.addMark(line, [0.3, 0.9]);
+    expect(c.marks.single.pressures, [0.3, 0.9]);
+    await c.save(asCopy: false);
+    expect(saves.single.$1.single['pressures'], [0.3, 0.9]);
+    c.dispose();
+  });
+
   test('each mark uses the tool, color and width set when drawn', () async {
     final c = make();
     await c.load();

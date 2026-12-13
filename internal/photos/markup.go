@@ -92,6 +92,10 @@ type MarkupMark struct {
 	// Width is the line's width as a fraction of the photo's long side,
 	// above 0 and at most MaxMarkupWidth.
 	Width float64 `json:"width" minimum:"0" maximum:"0.1"`
+	// Pressures are, for a pen or a highlighter drawn with a stylus that
+	// reports it, how hard it pressed at each point, from 0 to 1: one per
+	// point, each scaling Width there. Absent draws every point at Width.
+	Pressures []float64 `json:"pressures,omitempty"`
 }
 
 // Markup is one markup edit: its marks, drawn in order, so a later one
@@ -302,6 +306,7 @@ const markupSubpixel = 256
 
 // markupBandRows is the band markup asks the pipeline for. Each band rasterizes the
 // marks that reach it, so a taller band spreads that setup over more rows.
+// It is also the tile Render rasterizes in: see Render.
 const markupBandRows = 64
 
 // markupVec is a point in pixels of the upright photo.
@@ -329,6 +334,8 @@ type markupRenderer struct {
 	photo  *LoadedPhoto
 	shapes []markupShape
 	raster *vector.Rasterizer
+	// scratch holds a tile Render draws from above the band it was asked for.
+	scratch []uint8
 }
 
 // validate reports whether a mark can be rendered.
@@ -347,6 +354,19 @@ func (mark MarkupMark) validate() error {
 	}
 	if math.IsNaN(mark.Width) || mark.Width <= 0 || mark.Width > MaxMarkupWidth {
 		return fmt.Errorf("width must be above 0 and at most %v", MaxMarkupWidth)
+	}
+	if mark.Pressures != nil {
+		if mark.Tool != MarkupPen && mark.Tool != MarkupHighlighter {
+			return fmt.Errorf("a %s takes no pressures", mark.Tool)
+		}
+		if len(mark.Pressures) != len(mark.Points) {
+			return errors.New("pressures must be one per point")
+		}
+		for _, p := range mark.Pressures {
+			if !markupBetween(p, 0, 1) {
+				return errors.New("pressures must be from 0 to 1")
+			}
+		}
 	}
 	for _, p := range mark.Points {
 		if !markupBetween(p.X, 0, 1) || !markupBetween(p.Y, 0, 1) {
@@ -383,10 +403,17 @@ func newMarkupShape(mark MarkupMark, w, h int) markupShape {
 	width := mark.Width * float64(max(w, h))
 	r := math.Max(width/2, markupMinRadius)
 	var path []markupVec
+	var radii []float64
 	closed := false
 	switch mark.Tool {
 	case MarkupPen, MarkupHighlighter:
 		path = pts
+		if mark.Pressures != nil {
+			radii = make([]float64, len(pts))
+			for i, p := range mark.Pressures {
+				radii[i] = math.Max(width*p/2, markupMinRadius)
+			}
+		}
 	case MarkupArrow:
 		path = []markupVec{pts[0], pts[1]}
 	case MarkupRectangle:
@@ -398,10 +425,10 @@ func newMarkupShape(mark MarkupMark, w, h int) markupShape {
 		closed = true
 	}
 	s := markupShape{color: markupMarkColor(mark)}
-	s.addStroke(path, r, closed)
+	s.addStroke(path, r, radii, closed)
 	if mark.Tool == MarkupArrow {
 		for _, arm := range markupArrowHead(pts[0], pts[1], width) {
-			s.addStroke([]markupVec{pts[1], arm}, r, false)
+			s.addStroke([]markupVec{pts[1], arm}, r, nil, false)
 		}
 	}
 	return s
@@ -453,16 +480,26 @@ func markupCurveSides(r float64) int {
 	return min(max(int(math.Ceil(2*math.Pi*r/markupCurveStep)), markupMinCurveSides), markupMaxCurveSides)
 }
 
-// addStroke adds the outlines of a line r pixels from path, with round caps
-// and joins: a disc at each point and a rectangle along each segment, and
-// one from the last point back to the first when closed.
-func (s *markupShape) addStroke(path []markupVec, r float64, closed bool) {
-	n := markupCurveSides(r)
+// addStroke adds the outlines of a line along path, with round caps and
+// joins: a disc at each point and a band along each segment, and one from
+// the last point back to the first when closed. The line reaches r pixels
+// from path, or radii[i] from point i when radii is not nil (pen pressure,
+// #4643). A segment between two radii is the trapezoid touching both discs
+// along their outer tangents, and one between equal radii a rectangle.
+func (s *markupShape) addStroke(path []markupVec, r float64, radii []float64, closed bool) {
+	radius := func(i int) float64 {
+		if radii == nil {
+			return r
+		}
+		return radii[i]
+	}
 	for i, p := range path {
+		rp := radius(i)
+		n := markupCurveSides(rp)
 		disc := make([]markupVec, n)
 		for k := range disc {
 			sin, cos := math.Sincos(2 * math.Pi * float64(k) / float64(n))
-			disc[k] = markupVec{p.x + r*cos, p.y + r*sin}
+			disc[k] = markupVec{p.x + rp*cos, p.y + rp*sin}
 		}
 		s.addPolygon(disc)
 		j := i + 1
@@ -472,14 +509,29 @@ func (s *markupShape) addStroke(path []markupVec, r float64, closed bool) {
 			}
 			j = 0
 		}
-		q := path[j]
+		q, rq := path[j], radius(j)
 		dx, dy := q.x-p.x, q.y-p.y
 		length := math.Hypot(dx, dy)
-		if length == 0 {
+		if length <= math.Abs(rp-rq) {
+			// Nothing, or one disc inside the other, which covers the segment.
 			continue
 		}
-		nx, ny := -dy/length*r, dx/length*r
-		s.addPolygon([]markupVec{{p.x + nx, p.y + ny}, {q.x + nx, q.y + ny}, {q.x - nx, q.y - ny}, {p.x - nx, p.y - ny}})
+		if rp == rq {
+			nx, ny := -dy/length*rp, dx/length*rp
+			s.addPolygon([]markupVec{{p.x + nx, p.y + ny}, {q.x + nx, q.y + ny}, {q.x - nx, q.y - ny}, {p.x - nx, p.y - ny}})
+			continue
+		}
+		// The outer tangents touch each disc where its normal n has
+		// n·(q-p)/length = (rp-rq)/length.
+		ux, uy := dx/length, dy/length
+		sin := (rp - rq) / length
+		cos := math.Sqrt(1 - sin*sin)
+		ax, ay := sin*ux-cos*uy, sin*uy+cos*ux
+		bx, by := sin*ux+cos*uy, sin*uy-cos*ux
+		s.addPolygon([]markupVec{
+			{p.x + ax*rp, p.y + ay*rp}, {q.x + ax*rq, q.y + ay*rq},
+			{q.x + bx*rq, q.y + by*rq}, {p.x + bx*rp, p.y + by*rp},
+		})
 	}
 }
 
@@ -513,9 +565,42 @@ func (s *markupShape) addPolygon(pts []markupVec) {
 }
 
 // Render fills dst with the photo and draws, in order, each mark that
-// reaches it. A mark's outlines are rasterized together, so a highlighter
-// crossing itself is no darker where it does.
+// reaches it, a tile of markupBandRows rows at a time.
+//
+// The rasterizer's fixed-point math rounds as it goes and carries that
+// rounding from one row into the next, so a tile drawn from a different
+// first row can differ by a level. Tiles therefore start at a multiple of
+// markupBandRows, and a band that starts inside one draws the rows above it
+// as well, so any band draws as the whole photo would. The pipeline's bands
+// start on a tile, which draws straight into them.
 func (mk *markupRenderer) Render(dst *image.RGBA) {
+	for y0 := dst.Rect.Min.Y; y0 < dst.Rect.Max.Y; {
+		top := y0 - y0%markupBandRows
+		y1 := min(top+markupBandRows, dst.Rect.Max.Y)
+		rows := image.Rect(dst.Rect.Min.X, y0, dst.Rect.Max.X, y1)
+		if top == y0 {
+			mk.renderTile(dst.SubImage(rows).(*image.RGBA))
+		} else {
+			tile := image.Rect(dst.Rect.Min.X, top, dst.Rect.Max.X, y1)
+			n := 4 * tile.Dx() * tile.Dy()
+			if cap(mk.scratch) < n {
+				mk.scratch = make([]uint8, n)
+			}
+			scratch := &image.RGBA{Pix: mk.scratch[:n], Stride: 4 * tile.Dx(), Rect: tile}
+			mk.renderTile(scratch)
+			for y := y0; y < y1; y++ {
+				i, j := dst.PixOffset(rows.Min.X, y), scratch.PixOffset(rows.Min.X, y)
+				copy(dst.Pix[i:i+4*rows.Dx()], scratch.Pix[j:j+4*rows.Dx()])
+			}
+		}
+		y0 = y1
+	}
+}
+
+// renderTile fills dst with the photo and draws the marks that reach it. A
+// mark's outlines are rasterized together, so a highlighter crossing itself
+// is no darker where it does.
+func (mk *markupRenderer) renderTile(dst *image.RGBA) {
 	for y := dst.Rect.Min.Y; y < dst.Rect.Max.Y; y++ {
 		if mk.canceled() {
 			return

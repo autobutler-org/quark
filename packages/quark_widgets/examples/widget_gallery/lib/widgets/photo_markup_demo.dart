@@ -7,7 +7,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The markup editor's canvas and controls together, over a drawn landscape,
 /// so drawing with each tool shows the mark the way the Quark saves it, the
 /// signature tool places a sample signature, and the eraser takes a whole
-/// mark back off.
+/// mark back off. One line starts drawn with pen pressure, which a mouse
+/// cannot make.
 class PhotoMarkupDemo extends StatefulWidget {
   /// Creates the demo. [log] hears every change.
   const PhotoMarkupDemo({required this.log, super.key});
@@ -27,6 +28,21 @@ class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
       tool: PhotoMarkupTool.arrow,
       points: [Offset(0.2, 0.25), Offset(0.45, 0.55)],
       color: Color(0xFFE53935),
+    ),
+    // A stylus stroke that presses harder toward its middle (#4643).
+    const PhotoMarkupMark(
+      tool: PhotoMarkupTool.pen,
+      points: [
+        Offset(0.6, 0.2),
+        Offset(0.66, 0.17),
+        Offset(0.72, 0.16),
+        Offset(0.78, 0.17),
+        Offset(0.84, 0.2),
+        Offset(0.9, 0.25),
+      ],
+      pressures: [0.1, 0.45, 0.85, 1, 0.6, 0.15],
+      color: Color(0xFF1E88E5),
+      width: 0.03,
     ),
   ];
   var _undone = <PhotoMarkupMark>[];
@@ -93,8 +109,11 @@ class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
               tool: _tool,
               color: _color,
               width: _width,
-              onMarkDrawn: (points) {
-                widget.log('PhotoMarkupCanvas.onMarkDrawn ${points.length}');
+              onMarkDrawn: (points, pressures) {
+                widget.log(
+                  'PhotoMarkupCanvas.onMarkDrawn ${points.length}'
+                  '${pressures == null ? '' : ' with pressure'}',
+                );
                 _setMarks([
                   ..._marks,
                   PhotoMarkupMark(
@@ -102,6 +121,7 @@ class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
                     points: points,
                     color: _color,
                     width: _width,
+                    pressures: pressures,
                   ),
                 ]);
               },
