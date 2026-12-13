@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 	"github.com/gin-gonic/gin"
+	"net/http"
 	"strconv"
 	"strings"
 )
@@ -141,7 +142,7 @@ func (r *router) createAlbum(c *gin.Context) *serverutil.Response {
 		if err != nil {
 			return albumWriteError(err)
 		}
-		return serverutil.Ok().WithStatusCode(201).WithData(toAlbumJSON(result.Album, 0))
+		return serverutil.Ok().WithStatusCode(201).WithData(toAlbumJSON(result.Album, albumSummary{}))
 	}
 
 	params := CreateParams{
@@ -347,7 +348,7 @@ func (r *router) listAlbumItems(c *gin.Context) *serverutil.Response {
 		Queries: r.deps.Database.Queries,
 		Access:  access,
 		AlbumID: id,
-		Sort:    photos.ParseSort(c.Query("sort")),
+		Sort:    parseItemSort(c.Query("sort")),
 		Order:   photos.ParseOrder(c.Query("order")),
 		// An archived photo stays in its albums; a private one is out of them.
 		Visibility: view,
@@ -546,6 +547,41 @@ func (r *router) renameAlbum(c *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(toAlbumJSON(result, count))
 }
 
+// reorderAlbum saves the order the account dragged an album's photos into
+// (#4194).
+func (r *router) reorderAlbum(c *gin.Context) *serverutil.Response {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return serverutil.BadRequest(errors.New("invalid album id"))
+	}
+	var req reorderAlbumRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("itemIds is required"))
+	}
+
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	album, resp := loadAlbum(c.Request.Context(), r.deps.Database.Queries, access.Principal().UserID, id)
+	if resp != nil {
+		return resp
+	}
+	if resp := forbidPicking(album); resp != nil {
+		return resp
+	}
+	if err := Reorder(c.Request.Context(), ReorderParams{
+		Database:   r.deps.Database,
+		Access:     access,
+		Visibility: view,
+		AlbumID:    id,
+		ItemIDs:    req.ItemIDs,
+	}); err != nil {
+		return albumWriteError(err)
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
 func (r *router) restoreAlbumExclusion(c *gin.Context) *serverutil.Response {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -585,6 +621,42 @@ func (r *router) setAlbumAutoAdd(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("invalid request body"))
 	}
 	return r.writeAutoAdd(c, id, &req.Rule, req.Paused)
+}
+
+// setAlbumCover makes one of an album's photos its cover (#4194).
+func (r *router) setAlbumCover(c *gin.Context) *serverutil.Response {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return serverutil.BadRequest(errors.New("invalid album id"))
+	}
+	var req addPhotoRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	album, resp := loadAlbum(c.Request.Context(), r.deps.Database.Queries, access.Principal().UserID, id)
+	if resp != nil {
+		return resp
+	}
+	if resp := forbidPicking(album); resp != nil {
+		return resp
+	}
+	result, err := SetCover(c.Request.Context(), SetCoverParams{
+		Queries:      r.deps.Database.Queries,
+		Access:       access,
+		UserID:       access.Principal().UserID,
+		AlbumID:      id,
+		DeviceSerial: req.DeviceSerial,
+		RelPath:      accessutil.Canonical(req.RelPath),
+	})
+	if err != nil {
+		return albumWriteError(err)
+	}
+	return serverutil.Ok().WithData(toAlbumJSON(result, r.countItems(c, access, view, result)))
 }
 
 func (r *router) setAlbumRules(c *gin.Context) *serverutil.Response {

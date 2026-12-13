@@ -10,6 +10,7 @@ import 'photo_grid/photo_grid_drag_selection.dart';
 import 'photo_grid/photo_grid_drag_target.dart';
 import 'photo_grid/photo_grid_geometry.dart';
 import 'photo_grid/photo_grid_placeholder.dart';
+import 'photo_grid/photo_grid_reorder_tile.dart';
 import 'photo_grid/photo_grid_section_header.dart';
 import 'photo_grid_tile.dart';
 
@@ -61,6 +62,14 @@ import 'photo_grid_tile.dart';
 /// index it covers each time that changes, then [onDragSelectEnd]. Held near
 /// the top or bottom of the scroll view, it scrolls. It only covers loaded
 /// tiles. Without [onDragSelectUpdate] a drag selects nothing.
+///
+/// [onReorder] lets photos be dragged onto one another, for an album's own
+/// order (#4194): a mouse drags a tile at once, a finger holds it a moment
+/// first, a shorter hold than a long press, so the hold picks the photo up
+/// and no longer opens its menu or selects. Dropping it on another tile
+/// calls [onReorder] with both indices. Outside [selectionMode] only; a
+/// caller passes no [onDragSelectUpdate] beside it, or a mouse drag would
+/// both select and move.
 ///
 /// A library too big to load at once can be laid out whole (#4494): an item
 /// made by [PhotoItem.placeholder] is drawn as a plain card, with nothing to
@@ -114,6 +123,7 @@ class PhotoGrid extends StatefulWidget {
     this.onDragSelectUpdate,
     this.onDragSelectEnd,
     this.onPlaceholderShown,
+    this.onReorder,
     this.sections,
     this.longPressOpensMenu = true,
     this.selectedIds = const {},
@@ -178,6 +188,11 @@ class PhotoGrid extends StatefulWidget {
   /// built: the slots scrolled into view, or near it. Called again each time
   /// one is built anew, so the caller keeps track of what it has asked for.
   final ValueChanged<int>? onPlaceholderShown;
+
+  /// Called with the index of a photo dragged onto another and that photo's
+  /// index, for the caller to move the first to where the second is. Null
+  /// leaves the photos where they are.
+  final void Function(int from, int to)? onReorder;
 
   /// Whether a long press opens a tile's menu rather than calling
   /// [onLongPress]. See [PhotoGridTile.longPressOpensMenu].
@@ -306,6 +321,7 @@ class PhotoGridState extends State<PhotoGrid> {
       :onMenu,
       :onStackTap,
       :onRangeSelect,
+      :onReorder,
       :sections,
     ) = widget;
     final gap = QuarkTokens.of(context).spacingXs / 2;
@@ -360,34 +376,42 @@ class PhotoGridState extends State<PhotoGrid> {
           key: ValueKey('photo_grid_placeholder_${photo.id}'),
         );
       }
+      final tile = PhotoGridTile(
+        item: photo,
+        isSelected: selectedIds.contains(photo.id),
+        selectionMode: selectionMode,
+        thumbnailBuilder: thumbnailBuilder,
+        onTap: () =>
+            onRangeSelect != null && HardwareKeyboard.instance.isShiftPressed
+            ? onRangeSelect(index)
+            : onTap(index),
+        onLongPress: () {
+          onLongPress(index);
+          _drag.longPressed(index);
+        },
+        onDoubleTap: onDoubleTap != null && photo.isRemote && !selectionMode
+            ? () => onDoubleTap(index)
+            : null,
+        onMenu: onMenu != null && photo.isRemote && !selectionMode
+            ? (position) => onMenu(index, position)
+            : null,
+        longPressOpensMenu: longPressOpensMenu,
+        onStackTap: onStackTap != null && photo.isStack
+            ? () => onStackTap(index)
+            : null,
+      );
       return PhotoGridDragTarget(
         key: ValueKey(photo.id),
         selection: _drag,
         index: index,
-        child: PhotoGridTile(
-          item: photo,
-          isSelected: selectedIds.contains(photo.id),
-          selectionMode: selectionMode,
-          thumbnailBuilder: thumbnailBuilder,
-          onTap: () =>
-              onRangeSelect != null && HardwareKeyboard.instance.isShiftPressed
-              ? onRangeSelect(index)
-              : onTap(index),
-          onLongPress: () {
-            onLongPress(index);
-            _drag.longPressed(index);
-          },
-          onDoubleTap: onDoubleTap != null && photo.isRemote && !selectionMode
-              ? () => onDoubleTap(index)
-              : null,
-          onMenu: onMenu != null && photo.isRemote && !selectionMode
-              ? (position) => onMenu(index, position)
-              : null,
-          longPressOpensMenu: longPressOpensMenu,
-          onStackTap: onStackTap != null && photo.isStack
-              ? () => onStackTap(index)
-              : null,
-        ),
+        child: onReorder == null || selectionMode
+            ? tile
+            : PhotoGridReorderTile(
+                index: index,
+                feedback: thumbnailBuilder(context, photo),
+                onReorder: onReorder,
+                child: tile,
+              ),
       );
     }
 

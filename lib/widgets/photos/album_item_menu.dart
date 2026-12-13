@@ -9,24 +9,31 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Leave [onRemoveFromFavorites] and [onRemoveFromAlbum] null to hide them:
 /// only Favorites offers the first, only a user album the second, since the
-/// Quark fills other system albums itself (#992).
+/// Quark fills other system albums itself (#992). [onMakeCover] is likewise
+/// only an ordinary album's: Favorites, the inbox and a collection have no
+/// cover choice (#4194).
 ///
 /// The menu closes before an entry fires, so the next sheet or dialog opens
 /// over the page rather than over the menu.
 ///
-/// Key prefixes: `album_item_action_add`, `album_item_action_unfavorite` and
-/// `album_item_action_remove` on the entries.
+/// Key prefixes: `album_item_action_add`, `album_item_action_cover`,
+/// `album_item_action_unfavorite` and `album_item_action_remove` on the
+/// entries.
 @immutable
 class AlbumItemMenu {
   /// Creates the menu.
   const AlbumItemMenu({
     required this.onAddToAnotherAlbum,
+    this.onMakeCover,
     this.onRemoveFromFavorites,
     this.onRemoveFromAlbum,
   });
 
   /// Opens the album picker for this photo.
   final VoidCallback onAddToAnotherAlbum;
+
+  /// Makes the photo the album's cover.
+  final VoidCallback? onMakeCover;
 
   /// Un-stars the photo, which takes it out of Favorites.
   final VoidCallback? onRemoveFromFavorites;
@@ -36,6 +43,7 @@ class AlbumItemMenu {
 
   /// Opens the menu at [globalPosition].
   Future<void> showAt(BuildContext context, Offset globalPosition) {
+    final onMakeCover = this.onMakeCover;
     final onRemoveFromFavorites = this.onRemoveFromFavorites;
     final onRemoveFromAlbum = this.onRemoveFromAlbum;
     return showQuarkMenu(
@@ -48,6 +56,13 @@ class AlbumItemMenu {
           icon: QuarkIcons.photo_album_outlined,
           onSelected: onAddToAnotherAlbum,
         ),
+        if (onMakeCover != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_item_action_cover'),
+            label: 'Make cover photo',
+            icon: QuarkIcons.album_cover,
+            onSelected: onMakeCover,
+          ),
         if (onRemoveFromFavorites != null)
           QuarkMenuEntry(
             key: const ValueKey('album_item_action_unfavorite'),

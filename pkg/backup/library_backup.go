@@ -90,16 +90,19 @@ var libraryRestoreSteps = []restoreStep{
 	// checks parent_id when the statement ends.
 	{"photo_albums", `
 		INSERT INTO main.photo_albums (id, name, parent_id, created_at, updated_at, smart_type, user_id, rules,
-		    auto_add, auto_add_paused)
+		    auto_add, auto_add_paused, cover_item_id)
 		SELECT a.id, a.name, a.parent_id, a.created_at, a.updated_at, a.smart_type, u.live_id, a.rules,
-		    a.auto_add, a.auto_add_paused
+		    a.auto_add, a.auto_add_paused, a.cover_item_id
 		FROM library_backup.photo_albums AS a
 		JOIN temp.restore_users AS u ON u.backup_id = a.user_id`},
 	// OR IGNORE: a drive that changed serial can bring a photo to a path the
-	// album already holds.
+	// album already holds. Items keep their ids, so an album's cover_item_id
+	// still names its cover; one left out reads as no cover chosen (#4194).
 	{"photo_album_items", `
-		INSERT OR IGNORE INTO main.photo_album_items (id, album_id, device_serial, rel_path, added_at, auto_added)
-		SELECT i.id, i.album_id, COALESCE(s.live_serial, i.device_serial), i.rel_path, i.added_at, i.auto_added
+		INSERT OR IGNORE INTO main.photo_album_items (id, album_id, device_serial, rel_path, added_at, auto_added,
+		    sort_position)
+		SELECT i.id, i.album_id, COALESCE(s.live_serial, i.device_serial), i.rel_path, i.added_at, i.auto_added,
+		    i.sort_position
 		FROM library_backup.photo_album_items AS i
 		JOIN main.photo_albums AS a ON a.id = i.album_id
 		LEFT JOIN temp.restore_serials AS s ON s.backup_serial = i.device_serial`},

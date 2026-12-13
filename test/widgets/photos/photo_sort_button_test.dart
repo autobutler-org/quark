@@ -69,4 +69,78 @@ void main() {
 
     expect(row, findsNothing);
   });
+
+  group('Custom (#4194)', () {
+    Future<void> pumpSort(
+      WidgetTester tester, {
+      required bool customOrder,
+      VoidCallback? onCustomOrder,
+      List<String>? events,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+          home: Scaffold(
+            body: Center(
+              child: PhotoSortButton(
+                sortField: PhotoSortField.taken,
+                sortOrder: PhotoSortOrder.desc,
+                onChanged: (field, order) =>
+                    events?.add('${field.apiValue}_${order.apiValue}'),
+                customOrder: customOrder,
+                onCustomOrder: onCustomOrder,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('photos_sort')));
+      await tester.pumpAndSettle();
+    }
+
+    final custom = find.byKey(const ValueKey('photos_sort_option_custom'));
+    final takenDesc = find.byKey(
+      const ValueKey('photos_sort_option_taken_desc'),
+    );
+    Finder checkIn(Finder row) =>
+        find.descendant(of: row, matching: find.byIcon(QuarkIcons.check));
+
+    testWidgets('is left out without its callback', (tester) async {
+      await pumpSort(tester, customOrder: false);
+
+      expect(custom, findsNothing);
+      expect(checkIn(takenDesc), findsOneWidget);
+    });
+
+    testWidgets('is offered, and picking it reports', (tester) async {
+      final events = <String>[];
+      await pumpSort(
+        tester,
+        customOrder: false,
+        onCustomOrder: () => events.add('custom'),
+      );
+
+      expect(checkIn(custom), findsNothing);
+      await tester.tap(custom);
+      await tester.pumpAndSettle();
+      expect(events, ['custom']);
+    });
+
+    testWidgets('checked, it is the only row checked, and another sort '
+        'reports as usual', (tester) async {
+      final events = <String>[];
+      await pumpSort(
+        tester,
+        customOrder: true,
+        onCustomOrder: () => events.add('custom'),
+        events: events,
+      );
+
+      expect(checkIn(custom), findsOneWidget);
+      expect(checkIn(takenDesc), findsNothing);
+      await tester.tap(takenDesc);
+      await tester.pumpAndSettle();
+      expect(events, ['taken_desc']);
+    });
+  });
 }

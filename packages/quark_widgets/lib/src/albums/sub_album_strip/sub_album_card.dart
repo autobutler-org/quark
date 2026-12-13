@@ -3,18 +3,25 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/album_item.dart';
 import '../../theme/quark_tokens.dart';
+import '../album_cover.dart';
 
 /// One sub-album in a `SubAlbumStrip`: a bordered card with the album's
-/// glyph, name and photo count, which opens the album on a tap.
+/// cover or glyph, name and photo count, which opens the album on a tap.
 ///
-/// Key prefix: `sub_album_<id>` on the card.
+/// Key prefixes: `sub_album_<id>` on the card, and `album_cover_<id>` on its
+/// cover.
 ///
 /// ```dart
 /// SubAlbumCard(album: album, onTap: () => open(album));
 /// ```
 class SubAlbumCard extends StatelessWidget {
   /// Creates a card for [album].
-  const SubAlbumCard({required this.album, required this.onTap, super.key});
+  const SubAlbumCard({
+    required this.album,
+    required this.onTap,
+    this.coverBuilder,
+    super.key,
+  });
 
   /// How wide every card is, so two fit side by side on a phone.
   static const double width = 156;
@@ -24,6 +31,9 @@ class SubAlbumCard extends StatelessWidget {
 
   /// Called when the card is tapped.
   final VoidCallback onTap;
+
+  /// Builds the album's cover photo when it has one. Null shows its glyph.
+  final Widget Function(BuildContext context, AlbumItem album)? coverBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -46,11 +56,16 @@ class SubAlbumCard extends StatelessWidget {
             padding: EdgeInsets.all(tokens.spacingSm),
             child: Row(
               children: [
-                Icon(
-                  album.children.isEmpty
-                      ? QuarkIcons.photo_album_outlined
-                      : QuarkIcons.folder,
-                  color: tokens.mutedForeground,
+                AlbumCover(
+                  album: album,
+                  size: 40,
+                  coverBuilder: coverBuilder,
+                  fallback: Icon(
+                    album.children.isEmpty
+                        ? QuarkIcons.photo_album_outlined
+                        : QuarkIcons.folder,
+                    color: tokens.mutedForeground,
+                  ),
                 ),
                 SizedBox(width: tokens.spacingSm),
                 Expanded(

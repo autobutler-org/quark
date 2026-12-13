@@ -12,6 +12,7 @@ class AlbumSidebarDemo extends StatefulWidget {
     required this.albums,
     required this.log,
     this.shrinkWrap = false,
+    this.coverBuilder,
     super.key,
   });
 
@@ -23,6 +24,9 @@ class AlbumSidebarDemo extends StatefulWidget {
 
   /// Passed through to [AlbumSidebar.shrinkWrap].
   final bool shrinkWrap;
+
+  /// Passed through to [AlbumSidebar.coverBuilder].
+  final Widget Function(BuildContext context, AlbumItem album)? coverBuilder;
 
   @override
   State<AlbumSidebarDemo> createState() => _AlbumSidebarDemoState();
@@ -42,6 +46,7 @@ class _AlbumSidebarDemoState extends State<AlbumSidebarDemo> {
       expandedIds: _expanded,
       selectedAlbumId: _selected,
       shrinkWrap: widget.shrinkWrap,
+      coverBuilder: widget.coverBuilder,
       onAllPhotosSelected: () {
         widget.log('AlbumSidebar.onAllPhotosSelected');
         setState(() {
