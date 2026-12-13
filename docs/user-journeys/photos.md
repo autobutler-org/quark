@@ -2667,6 +2667,10 @@ that can view the photo but not change it.
 
 ### JN-PH-077: Clean up bursts, screenshots and very large videos
 
+---
+
+### JN-PH-077: Clean up bursts, screenshots and very large videos
+
 **Preconditions:** Demo mode is off, and the library holds a burst (several photos taken a moment apart that look
 alike), some screenshots, or videos of 256 MB or more. Photos has looked through the library (JN-PH-022's index).
 
