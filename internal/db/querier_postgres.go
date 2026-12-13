@@ -353,6 +353,10 @@ func (a *postgresQueries) DeleteDeviceRole(ctx context.Context, deviceSerial str
 	return a.q.DeleteDeviceRole(ctx, deviceSerial)
 }
 
+func (a *postgresQueries) DeleteEmptyPhotoEdit(ctx context.Context, arg DeleteEmptyPhotoEditParams) error {
+	return a.q.DeleteEmptyPhotoEdit(ctx, pgdb.DeleteEmptyPhotoEditParams(arg))
+}
+
 func (a *postgresQueries) DeleteExpiredSessions(ctx context.Context) error {
 	return a.q.DeleteExpiredSessions(ctx)
 }
@@ -732,6 +736,11 @@ func (a *postgresQueries) GetOldestActiveAdmin(ctx context.Context, id int64) (U
 
 func (a *postgresQueries) GetPhotoCaption(ctx context.Context, arg GetPhotoCaptionParams) (string, error) {
 	return a.q.GetPhotoCaption(ctx, pgdb.GetPhotoCaptionParams(arg))
+}
+
+func (a *postgresQueries) GetPhotoDateEdit(ctx context.Context, arg GetPhotoDateEditParams) (GetPhotoDateEditRow, error) {
+	row, err := a.q.GetPhotoDateEdit(ctx, pgdb.GetPhotoDateEditParams(arg))
+	return GetPhotoDateEditRow(row), err
 }
 
 func (a *postgresQueries) GetPhotoLocationEdit(ctx context.Context, arg GetPhotoLocationEditParams) (GetPhotoLocationEditRow, error) {
@@ -1577,6 +1586,18 @@ func (a *postgresQueries) ListPhotoCaptionTexts(ctx context.Context) ([]ListPhot
 	return items, nil
 }
 
+func (a *postgresQueries) ListPhotoDateEdits(ctx context.Context) ([]ListPhotoDateEditsRow, error) {
+	rows, err := a.q.ListPhotoDateEdits(ctx)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	items := make([]ListPhotoDateEditsRow, len(rows))
+	for i, row := range rows {
+		items[i] = ListPhotoDateEditsRow(row)
+	}
+	return items, nil
+}
+
 func (a *postgresQueries) ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error) {
 	rows, err := a.q.ListPhotoHashStates(ctx)
 	if err != nil || rows == nil {
@@ -1989,6 +2010,10 @@ func (a *postgresQueries) RetryJob(ctx context.Context, arg RetryJobParams) (Job
 	return Job(row), err
 }
 
+func (a *postgresQueries) RevertPhotoDateEdit(ctx context.Context, arg RevertPhotoDateEditParams) error {
+	return a.q.RevertPhotoDateEdit(ctx, pgdb.RevertPhotoDateEditParams(arg))
+}
+
 func (a *postgresQueries) RevertPhotoLocationEdit(ctx context.Context, arg RevertPhotoLocationEditParams) error {
 	return a.q.RevertPhotoLocationEdit(ctx, pgdb.RevertPhotoLocationEditParams(arg))
 }
@@ -2069,6 +2094,10 @@ func (a *postgresQueries) SetPhotoBackupLastUpload(ctx context.Context, arg SetP
 
 func (a *postgresQueries) SetPhotoBackupLibrary(ctx context.Context, arg SetPhotoBackupLibraryParams) error {
 	return a.q.SetPhotoBackupLibrary(ctx, pgdb.SetPhotoBackupLibraryParams(arg))
+}
+
+func (a *postgresQueries) SetPhotoDateEdit(ctx context.Context, arg SetPhotoDateEditParams) error {
+	return a.q.SetPhotoDateEdit(ctx, pgdb.SetPhotoDateEditParams(arg))
 }
 
 func (a *postgresQueries) SetPhotoEmbeddedCaption(ctx context.Context, arg SetPhotoEmbeddedCaptionParams) error {

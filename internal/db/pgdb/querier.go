@@ -212,6 +212,9 @@ type Querier interface {
 	DeleteChatReaction(ctx context.Context, id int64) error
 	DeleteConnectedDevice(ctx context.Context, id int64) error
 	DeleteDeviceRole(ctx context.Context, deviceSerial string) error
+	// DeleteEmptyPhotoEdit deletes a photo's row once it holds no edit, after a
+	// revert cleared the last one.
+	DeleteEmptyPhotoEdit(ctx context.Context, arg DeleteEmptyPhotoEditParams) error
 	DeleteExpiredSessions(ctx context.Context) error
 	// DeleteFavoritesUnder drops the favorite for a deleted path, and every
 	// favorite under it when the path is a folder, for every account.
@@ -396,6 +399,9 @@ type Querier interface {
 	// Photo captions (#4176). A caption belongs to the photo, so no query names
 	// an account; the caller has checked the photo's access.
 	GetPhotoCaption(ctx context.Context, arg GetPhotoCaptionParams) (string, error)
+	// GetPhotoDateEdit reads one photo's corrected capture date and its time
+	// zone, when it has one (#4174).
+	GetPhotoDateEdit(ctx context.Context, arg GetPhotoDateEditParams) (GetPhotoDateEditRow, error)
 	// GetPhotoLocationEdit reads one photo's location edit, when it has one:
 	// location_state 'set' with a position, or 'removed' (#4175).
 	GetPhotoLocationEdit(ctx context.Context, arg GetPhotoLocationEditParams) (GetPhotoLocationEditRow, error)
@@ -675,6 +681,9 @@ type Querier interface {
 	// Go, so case folds the same way on both engines and for every alphabet. The
 	// caller checks access to each path, so no order is promised.
 	ListPhotoCaptionTexts(ctx context.Context) ([]ListPhotoCaptionTextsRow, error)
+	// ListPhotoDateEdits returns every corrected capture date, for the
+	// date-taken sort and everything else that orders or groups by it.
+	ListPhotoDateEdits(ctx context.Context) ([]ListPhotoDateEditsRow, error)
 	// ListPhotoHashStates reports what is stored for every photo, for the
 	// backfill to find what is missing.
 	ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashStatesRow, error)
@@ -882,10 +891,13 @@ type Querier interface {
 	// The status guard makes a second, racing retry match no row. created_at is
 	// left alone.
 	RetryJob(ctx context.Context, arg RetryJobParams) (Job, error)
+	// RevertPhotoDateEdit drops a photo's date edit, so the camera's date applies
+	// again. It clears only the date columns; the caller then runs
+	// DeleteEmptyPhotoEdit for a row left with no edit.
+	RevertPhotoDateEdit(ctx context.Context, arg RevertPhotoDateEditParams) error
 	// RevertPhotoLocationEdit drops a photo's location edit, so the location in
-	// its EXIF applies again. Location is the only edit a row holds yet, so the
-	// row goes; once the date edit (#4174) joins, this clears the location
-	// columns and deletes only a row left with no edit.
+	// its EXIF applies again. It clears only the location columns; the caller
+	// then runs DeleteEmptyPhotoEdit for a row left with no edit.
 	RevertPhotoLocationEdit(ctx context.Context, arg RevertPhotoLocationEditParams) error
 	// For a reset that leaves the database standing (files or devices only): the
 	// other instances still have to drop what they hold for the wiped install.
@@ -944,6 +956,9 @@ type Querier interface {
 	// SetPhotoBackupLibrary stores what a device said about its own photo
 	// library. All three are NULL for a device that cannot read it.
 	SetPhotoBackupLibrary(ctx context.Context, arg SetPhotoBackupLibraryParams) error
+	// SetPhotoDateEdit records a photo's corrected capture date and time zone,
+	// leaving a location edit on the same row as it is.
+	SetPhotoDateEdit(ctx context.Context, arg SetPhotoDateEditParams) error
 	// SetPhotoEmbeddedCaption records the caption the file of a photo whose
 	// hashes are already stored carries, '' for a photo without one (#4176).
 	SetPhotoEmbeddedCaption(ctx context.Context, arg SetPhotoEmbeddedCaptionParams) error

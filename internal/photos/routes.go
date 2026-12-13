@@ -416,7 +416,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /photos/metadata": {
 		Summary:     "Get metadata for a single photo",
-		Description: "Returns EXIF, with a location set or removed by hand through POST /photos/location in place of the file's and locationOverridden set, canEditLocation (whether the caller can write to the photo and so change its location), file info, the caller's own favorite state, archive and private marks and album membership, and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1. caption is the caption typed onto the photo in Quark and embeddedCaption the one its file carries, shown while caption is empty; both are the photo's, the same for every account. canEditCaption says whether the caller may change it, which needs write access.",
+		Description: "Returns EXIF, with a location set or removed by hand through POST /photos/location in place of the file's and locationOverridden set, canEditLocation (whether the caller can write to the photo and so change its location), file info, the caller's own favorite state, archive and private marks and album membership, the capture date in use (a correction when one was made, with the original date beside it) and canEditDate (whether the caller may correct it), and, for a photo an edit was saved over, where its original is kept. A motion photo, whose file holds a short video beside the still, carries motionVideo; its reason says why a video that cannot be played cannot. A photo carrying an HDR gain map has hdr set. A panorama or a 360 photo carries projection, read from its Photo Sphere XMP tags or, without them, a shape wider than 2.5:1. caption is the caption typed onto the photo in Quark and embeddedCaption the one its file carries, shown while caption is empty; both are the photo's, the same for every account. canEditCaption says whether the caller may change it, which needs write access.",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "query", Description: "Device serial"},
@@ -524,6 +524,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        PhotoCaptionJSON{},
 		Errors:          []int{400, 403, 404, 500},
 	},
+	"POST /photos/date": {
+		Summary:         "Correct, shift or revert the capture date of photos",
+		Description:     "Changes when one or more photos (at most 5000) count as taken, without touching their files (#4174). The correction is kept beside the photo and wins wherever a capture date is used: the Taken sort, month headers, albums, the map and exports. action set gives every photo takenAt, the first photo exactly and each later one a second more so they keep their order; shift moves each photo's date by shiftSeconds and keeps the gaps between them; zone says the photos were taken in offsetMinutes, keeping the moment and moving the clock time shown; revert drops the correction so the original date shows again; restore puts back previous from an earlier response, which is Undo. A photo with no date to shift is skipped with reason no_date. The date describes the photo, so everyone who can open it sees the correction, and every photo must be one the caller can write to: one the caller cannot read is a 404 and one it can only read is a 403, and either changes nothing. The changes land together or not at all. Publishes one photos_changed event naming the photos changed.",
+		Tags:            []string{"photos"},
+		Request:         adjustPhotoDatesRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The action, its value and the photos",
+		Response:        AdjustPhotoDatesJSON{},
+		Errors:          []int{400, 403, 404, 500},
+	},
 	"POST /photos/rotate": {
 		Summary:         "Save the rotation for a photo",
 		Description:     "Persists the viewer rotation (0/1/2/3 \u00d7 90\u00b0 CW) for a photo server-side. Needs write access on the photo.",
@@ -595,6 +605,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/photos/rotate", r.rotatePhoto, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/location", r.setPhotoLocation, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("PUT", "/photos/caption", r.savePhotoCaption, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/photos/date", r.adjustPhotoDates, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/copy", r.copyPhoto, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit", r.savePhotoEdit, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/adjust", r.savePhotoAdjustments, serverutil.WithQueryToken()),
@@ -1404,4 +1415,56 @@ func (r *router) libraryFilter(c *gin.Context, access accessutil.Access) (func(P
 		return nil, nil
 	}
 	return func(p PhotoSummary) bool { return filter.Keep(p.Serial, p.RelPath) }, nil
+}
+
+// adjustPhotoDatesRequest is the body of POST /photos/date.
+type adjustPhotoDatesRequest struct {
+	// Action is set, shift, zone, revert or restore.
+	Action string `json:"action" binding:"required" enum:"set,shift,zone,revert,restore"`
+	// Photos are the photos to change; restore reads Previous instead.
+	Photos []PhotoRef `json:"photos"`
+	// TakenAt is, for set, the date in RFC 3339 with the zone the photos
+	// were taken in: "1994-07-01T12:00:00+02:00".
+	TakenAt string `json:"takenAt"`
+	// ShiftSeconds is, for shift, how far to move each date.
+	ShiftSeconds int64 `json:"shiftSeconds"`
+	// OffsetMinutes is, for zone, the time zone the photos were taken in,
+	// minutes east of UTC.
+	OffsetMinutes int `json:"offsetMinutes" minimum:"-840" maximum:"840"`
+	// Previous is, for restore, the previous list a response returned.
+	Previous []PhotoDateEditJSON `json:"previous"`
+}
+
+// PhotoDateJSON is a corrected capture date.
+type PhotoDateJSON struct {
+	// TakenAt is RFC 3339 in the zone the photo was taken in, or UTC.
+	TakenAt string `json:"takenAt"`
+	// OffsetMinutes is the zone, minutes east of UTC; absent when unknown.
+	OffsetMinutes *int `json:"offsetMinutes,omitempty"`
+}
+
+// PhotoDateEditJSON is one photo's correction before a change; a null edit
+// is no correction.
+type PhotoDateEditJSON struct {
+	Serial  string         `json:"serial"`
+	RelPath string         `json:"relPath"`
+	Edit    *PhotoDateJSON `json:"edit"`
+}
+
+// SkippedPhotoJSON is a photo a date change left alone, and why: no_date
+// for a photo with no date to shift.
+type SkippedPhotoJSON struct {
+	Serial  string `json:"serial"`
+	RelPath string `json:"relPath"`
+	Reason  string `json:"reason" enum:"no_date"`
+}
+
+// AdjustPhotoDatesJSON is the response of POST /photos/date.
+type AdjustPhotoDatesJSON struct {
+	// Changed is how many photos now carry a different date.
+	Changed int `json:"changed"`
+	// Skipped are the photos left as they were.
+	Skipped []SkippedPhotoJSON `json:"skipped"`
+	// Previous, sent back with action restore, undoes this change.
+	Previous []PhotoDateEditJSON `json:"previous"`
 }

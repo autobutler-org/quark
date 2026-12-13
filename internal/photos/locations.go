@@ -155,6 +155,10 @@ func Locations(params LocationsParams) (LocationsResult, error) {
 	if err != nil {
 		return LocationsResult{}, err
 	}
+	taken, err := TakenDates(TakenDatesParams{Ctx: list.Ctx, Queries: list.Queries})
+	if err != nil {
+		return LocationsResult{}, err
+	}
 	states, err := list.Queries.ListPhotoHashStates(list.Ctx)
 	if err != nil {
 		return LocationsResult{}, fmt.Errorf("list photo hashes: %w", err)
@@ -180,8 +184,8 @@ func Locations(params LocationsParams) (LocationsResult, error) {
 			Serial: photo.Serial, RelPath: photo.RelPath, FileName: photo.FileName,
 			Lat: lat, Lon: lon, MTime: photo.MTime,
 		}
-		if position.takenAt.Valid {
-			point.TakenAt = position.takenAt.Time.Unix()
+		if at, ok := taken[key]; ok {
+			point.TakenAt = at.Unix()
 		}
 		result.Points = append(result.Points, point)
 	}
@@ -462,10 +466,9 @@ func distanceKm(lat1, lon1, lat2, lon2 float64) float64 {
 	return 2 * earthRadiusKm * math.Asin(math.Min(1, math.Sqrt(a)))
 }
 
-// position is where one photo was taken, and when.
+// position is where one photo was taken.
 type position struct {
 	lat, lon float64
-	takenAt  sql.NullTime
 }
 
 // photoPositions is every photo's position: the one the index read from its
@@ -485,11 +488,10 @@ func photoPositions(ctx context.Context, q db.Querier) (map[DuplicatePhoto]posit
 	positions := make(map[DuplicatePhoto]position, len(locations)+len(edits))
 	for _, row := range locations {
 		positions[DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}] = position{
-			lat: row.Latitude.Float64, lon: row.Longitude.Float64, takenAt: row.TakenAt,
+			lat: row.Latitude.Float64, lon: row.Longitude.Float64,
 		}
 	}
 	overridden := make(map[DuplicatePhoto]bool, len(edits))
-	var undated []DuplicatePhoto
 	for _, row := range edits {
 		key := DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}
 		overridden[key] = true
@@ -497,29 +499,7 @@ func photoPositions(ctx context.Context, q db.Querier) (map[DuplicatePhoto]posit
 			delete(positions, key)
 			continue
 		}
-		p, had := positions[key]
-		p.lat, p.lon = row.Latitude.Float64, row.Longitude.Float64
-		positions[key] = p
-		if !had {
-			undated = append(undated, key)
-		}
-	}
-	// A photo placed by hand that had no EXIF position still has a capture
-	// date to sort by, stored apart from the positions.
-	if len(undated) > 0 {
-		dates, err := q.ListPhotoTakenAt(ctx)
-		if err != nil {
-			return nil, nil, fmt.Errorf("list photo dates: %w", err)
-		}
-		taken := make(map[DuplicatePhoto]sql.NullTime, len(dates))
-		for _, row := range dates {
-			taken[DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: row.RelPath}] = row.TakenAt
-		}
-		for _, key := range undated {
-			p := positions[key]
-			p.takenAt = taken[key]
-			positions[key] = p
-		}
+		positions[key] = position{lat: row.Latitude.Float64, lon: row.Longitude.Float64}
 	}
 	return positions, overridden, nil
 }
