@@ -57,6 +57,26 @@ type ExifSummary struct {
 }
 
 // AlbumRef is a minimal album reference for embedding in photo metadata.
+// TakenDateInfo is the capture date a photo is shown and sorted by, and the
+// camera's own when a person corrected it (#4174). Dates are RFC 3339 in the
+// zone the photo was taken in, or in UTC when that is unknown.
+type TakenDateInfo struct {
+	// TakenAt is the date in use: the correction when there is one.
+	TakenAt string `json:"takenAt"`
+	// OffsetMinutes is TakenAt's time zone, minutes east of UTC; absent
+	// when unknown.
+	OffsetMinutes *int `json:"offsetMinutes,omitempty"`
+	// Edited is true when TakenAt is a correction.
+	Edited bool `json:"edited"`
+	// OriginalTakenAt is the date before the correction, set only when
+	// Edited: the one the file records, or the one a Takeout import pinned.
+	// Absent when there is neither.
+	OriginalTakenAt string `json:"originalTakenAt,omitempty"`
+	// OriginalOffsetMinutes is OriginalTakenAt's time zone; absent when it
+	// is unknown.
+	OriginalOffsetMinutes *int `json:"originalOffsetMinutes,omitempty"`
+}
+
 type AlbumRef struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
@@ -92,6 +112,9 @@ type MetadataResult struct {
 	// LocationOverridden is whether Exif's location was set or removed by
 	// hand rather than read from the file (#4175).
 	LocationOverridden bool
+	// Date is the capture date in use and, when corrected, the original.
+	// Nil for a photo with neither.
+	Date               *TakenDateInfo
 	Albums             []AlbumRef
 	LivePhotoVideoPath string
 	// OriginalPath is where the file the photo held before its first saved
@@ -147,11 +170,6 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		return MetadataResult{}, fmt.Errorf("get photo rotation: %w", rotErr)
 	}
 
-	exif, locationOverridden, err := applyLocationEdit(params.Ctx, params.Queries, params.Serial, params.RelPath, stat.exif)
-	if err != nil {
-		return MetadataResult{}, fmt.Errorf("get photo location edit: %w", err)
-	}
-
 	softErrors := stat.softErrors
 
 	// A capture date a Takeout import pinned (#4446) is the one shown: it is
@@ -164,8 +182,14 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		}
 		taken := pinned.Time.UTC().Format(time.RFC3339)
 		stat.exif.DateTaken = &taken
+		stat.cameraDate = &PhotoDate{TakenAt: pinned.Time.UTC()}
 	} else if pinErr != nil && !errors.Is(pinErr, sql.ErrNoRows) {
 		softErrors = append(softErrors, fmt.Errorf("read the pinned capture date of %q: %w", params.RelPath, pinErr))
+	}
+
+	exif, locationOverridden, err := applyLocationEdit(params.Ctx, params.Queries, params.Serial, params.RelPath, stat.exif)
+	if err != nil {
+		return MetadataResult{}, fmt.Errorf("get photo location edit: %w", err)
 	}
 
 	caption, captionErr := params.Queries.GetPhotoCaption(params.Ctx, db.GetPhotoCaptionParams{
@@ -202,6 +226,11 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		albumRefs = append(albumRefs, AlbumRef{ID: a.ID, Name: a.Name})
 	}
 
+	date, err := takenDateInfo(params, stat.cameraDate)
+	if err != nil {
+		return MetadataResult{}, err
+	}
+
 	liveVideoPath := FindLivePhotoVideo(params.Ctx, fsys, params.RelPath)
 
 	original, originalErr := Original(OriginalParams{
@@ -220,6 +249,7 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		IsFavorite:         isFavorite,
 		Exif:               exif,
 		LocationOverridden: locationOverridden,
+		Date:               date,
 		Albums:             albumRefs,
 		LivePhotoVideoPath: liveVideoPath,
 		OriginalPath:       original.Path,
@@ -272,6 +302,9 @@ type photoStat struct {
 	width  int
 	height int
 	exif   *ExifSummary
+	// cameraDate is the capture date before any correction here: the one
+	// the file records, or the one a Takeout import pinned. Nil without one.
+	cameraDate *PhotoDate
 	// motionVideo is the video embedded in the file, nil without one.
 	motionVideo *MotionVideoInfo
 	// hdr is whether the file carries a gain map.
@@ -314,6 +347,9 @@ func statPhoto(params MetadataParams, fsys vfs.VFS) (photoStat, error) {
 	defer f.Close()
 	if data, exifErr := DecodeExif(f, imgFormat); exifErr == nil && data != nil {
 		stat.exif = SummarizeExif(data)
+		if data.DateTaken != nil {
+			stat.cameraDate = &PhotoDate{TakenAt: *data.DateTaken, OffsetMinutes: data.DateTakenOffset}
+		}
 		stat.width = data.Width
 		stat.height = data.Height
 		stat.projection = DetectProjection(data)
@@ -549,6 +585,7 @@ func DecodeExif(r io.ReadSeeker, format imagemeta.ImageFormat) (*ExifData, error
 	if t, err := tags.GetDateTime(); err == nil && !t.IsZero() {
 		utc := t.UTC()
 		data.DateTaken = &utc
+		data.DateTakenOffset = exifOffset(exif)
 		empty = false
 	}
 
@@ -2609,4 +2646,42 @@ func ExportClip(params ExportClipParams) (ExportClipResult, error) {
 		params.EventBus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: dest, DeviceSerial: params.Serial})
 	}
 	return ExportClipResult{RelPath: dest}, nil
+}
+
+// exifOffset reads the time zone the capture date was recorded in, minutes
+// east of UTC, from the offset tag that goes with the date imagemeta read:
+// OffsetTimeOriginal beside DateTimeOriginal, else OffsetTime beside
+// DateTime. "+05:30", "-04:00" and "Z" are understood; anything else is nil.
+func exifOffset(exif map[string]imagemeta.TagInfo) *int {
+	tag := "OffsetTimeOriginal"
+	if _, ok := exif["DateTimeOriginal"]; !ok {
+		tag = "OffsetTime"
+	}
+	v, ok := exifString(exif, tag)
+	if !ok {
+		return nil
+	}
+	return ParseOffset(v)
+}
+
+// takenDateInfo lays a photo's correction, if it has one, over the date its
+// file records.
+func takenDateInfo(params MetadataParams, camera *PhotoDate) (*TakenDateInfo, error) {
+	override, err := DateOverride(params.Ctx, params.Queries, params.Serial, params.RelPath)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case override != nil:
+		info := &TakenDateInfo{TakenAt: FormatPhotoDate(*override), OffsetMinutes: override.OffsetMinutes, Edited: true}
+		if camera != nil {
+			info.OriginalTakenAt = FormatPhotoDate(*camera)
+			info.OriginalOffsetMinutes = camera.OffsetMinutes
+		}
+		return info, nil
+	case camera != nil:
+		return &TakenDateInfo{TakenAt: FormatPhotoDate(*camera), OffsetMinutes: camera.OffsetMinutes}, nil
+	default:
+		return nil, nil
+	}
 }

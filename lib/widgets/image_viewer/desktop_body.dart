@@ -50,6 +50,10 @@ class DesktopBody extends StatelessWidget {
   /// change the photo's location.
   final VoidCallback? onEditLocation;
 
+  /// Opens the date editor (#4174); null leaves the Edit row out, for a
+  /// photo the account can only read.
+  final VoidCallback? onEditDate;
+
   const DesktopBody({
     super.key,
     required this.photoArea,
@@ -65,6 +69,7 @@ class DesktopBody extends StatelessWidget {
     this.caption,
     this.tags,
     this.onEditLocation,
+    this.onEditDate,
   });
 
   @override
@@ -90,6 +95,7 @@ class DesktopBody extends StatelessWidget {
             caption: caption,
             tags: tags,
             onEditLocation: onEditLocation,
+            onEditDate: onEditDate,
           ),
         ),
       ],

@@ -454,6 +454,7 @@ func exerciseQuerier(t *testing.T, conn *sql.DB) {
 	exerciseMusic(ctx, t, q)
 	exerciseFileIndex(ctx, t, conn, q)
 	exerciseCaptions(ctx, t, q)
+	exercisePhotoDateEdits(ctx, t, q)
 }
 
 // exerciseCaptions checks the caption search source (#4176): a typed caption
@@ -520,6 +521,74 @@ func exerciseCaptions(ctx context.Context, t *testing.T, q db.Querier) {
 	// The hashes stayed at the old path, so the embedded caption shows again.
 	if got := listed()[":cap/a.jpg"]; got != "From Lightroom" {
 		t.Fatalf("after clearing, cap/a.jpg shows %q, want the embedded caption", got)
+	}
+}
+
+// exercisePhotoDateEdits runs the corrected capture date queries
+// (075_photo_edit_dates): a set that replaces, a nullable time zone, a date
+// and a location edit sharing one photo_edits row, a folder move that takes
+// the dates along, and reverts that clear one edit and keep the other.
+func exercisePhotoDateEdits(ctx context.Context, t *testing.T, q db.Querier) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	taken := time.Date(1994, 7, 1, 10, 0, 0, 0, time.UTC)
+	for _, p := range []string{"Scans/a.jpg", "Scans/b.jpg", "Scans2/c.jpg"} {
+		must(q.SetPhotoDateEdit(ctx, db.SetPhotoDateEditParams{RelPath: p, TakenAt: sql.NullTime{Time: taken, Valid: true}}))
+	}
+	must(q.SetPhotoDateEdit(ctx, db.SetPhotoDateEditParams{
+		RelPath: "Scans/a.jpg", TakenAt: sql.NullTime{Time: taken.Add(time.Hour), Valid: true},
+		TakenOffsetMinutes: sql.NullInt64{Int64: 120, Valid: true},
+	}))
+	must(q.SetPhotoLocationEdit(ctx, db.SetPhotoLocationEditParams{
+		RelPath: "Scans/a.jpg", LocationState: sql.NullString{String: "removed", Valid: true},
+	}))
+	got, err := q.GetPhotoDateEdit(ctx, db.GetPhotoDateEditParams{RelPath: "Scans/a.jpg"})
+	if err != nil || !got.TakenAt.Time.Equal(taken.Add(time.Hour)) || got.TakenOffsetMinutes.Int64 != 120 {
+		t.Fatalf("GetPhotoDateEdit = %+v, %v, want 11:00 at +120 beside the location edit", got, err)
+	}
+	must(q.MovePhotoEdits(ctx, db.MovePhotoEditsParams{OldRelPath: "Scans", NewDeviceSerial: "USB", NewRelPath: "Box"}))
+	keys := func() []string {
+		t.Helper()
+		rows, err := q.ListPhotoDateEdits(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, r := range rows {
+			out = append(out, r.DeviceSerial+"|"+r.RelPath)
+		}
+		sort.Strings(out)
+		return out
+	}
+	if got, want := keys(), []string{"USB|Box/a.jpg", "USB|Box/b.jpg", "|Scans2/c.jpg"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the move: %v, want %v", got, want)
+	}
+
+	// Reverting a's date keeps its location edit, and the row with it.
+	revert := func(serial, relPath string) {
+		t.Helper()
+		must(q.RevertPhotoDateEdit(ctx, db.RevertPhotoDateEditParams{DeviceSerial: serial, RelPath: relPath}))
+		must(q.DeleteEmptyPhotoEdit(ctx, db.DeleteEmptyPhotoEditParams{DeviceSerial: serial, RelPath: relPath}))
+	}
+	revert("USB", "Box/a.jpg")
+	if _, err := q.GetPhotoLocationEdit(ctx, db.GetPhotoLocationEditParams{DeviceSerial: "USB", RelPath: "Box/a.jpg"}); err != nil {
+		t.Fatalf("the location edit after the date revert: %v", err)
+	}
+	// Reverting a's location then leaves nothing, so the row goes.
+	must(q.RevertPhotoLocationEdit(ctx, db.RevertPhotoLocationEditParams{DeviceSerial: "USB", RelPath: "Box/a.jpg"}))
+	must(q.DeleteEmptyPhotoEdit(ctx, db.DeleteEmptyPhotoEditParams{DeviceSerial: "USB", RelPath: "Box/a.jpg"}))
+	revert("", "Scans2/c.jpg")
+	must(q.DeletePhotoEditsUnder(ctx, db.DeletePhotoEditsUnderParams{DeviceSerial: "USB", RelPath: "Box"}))
+	if got := keys(); len(got) != 0 {
+		t.Fatalf("after the reverts and the delete: %v, want none", got)
+	}
+	if locations, err := q.ListPhotoLocationEdits(ctx); err != nil || len(locations) != 0 {
+		t.Fatalf("location edits left: %v, %v", locations, err)
 	}
 }
 

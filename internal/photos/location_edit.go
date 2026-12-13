@@ -106,7 +106,14 @@ func SetLocation(params SetLocationParams) (SetLocationResult, error) {
 		if params.Action == LocationActionRevert {
 			err = params.Queries.RevertPhotoLocationEdit(params.Ctx, db.RevertPhotoLocationEditParams{
 				DeviceSerial: key.DeviceSerial, RelPath: key.RelPath,
+				UpdatedBy: sql.NullInt64{Int64: params.UserID, Valid: params.UserID != 0},
 			})
+			if err == nil {
+				// A date edit (#4174) on the same row stays.
+				err = params.Queries.DeleteEmptyPhotoEdit(params.Ctx, db.DeleteEmptyPhotoEditParams{
+					DeviceSerial: key.DeviceSerial, RelPath: key.RelPath,
+				})
+			}
 		} else {
 			err = params.Queries.SetPhotoLocationEdit(params.Ctx, db.SetPhotoLocationEditParams{
 				DeviceSerial: key.DeviceSerial, RelPath: key.RelPath,

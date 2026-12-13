@@ -1,8 +1,10 @@
 # Photo date and location edits
 
-**Status: Proposed.** Nothing here is built. Covers #4174 (fix a photo's date, time and time zone) and #4175
-(edit or remove a photo's location without touching the file). The open questions at the end need the owner's
-answer before either ticket is ready to work.
+**Status: built (#4174, #4175).** Both halves follow Option A on one `photo_edits` table: the location edit
+(#4175) created it, and the date edit (#4174) adds `taken_at` and `taken_offset_minutes` to it, with
+`POST /api/v0/photos/date` and the Undo and Revert described here. Both publish `photos_changed`. Writing the
+date into an exported copy is deferred. Covers #4174 (fix a photo's date, time and time zone) and #4175 (edit
+or remove a photo's location without touching the file).
 
 ## The problem
 

@@ -45,7 +45,9 @@ class FileEvent {
   /// account, or its groups changed, so what it can see may have too.
   /// `resync` means the Quark dropped events this socket was too slow for,
   /// or the socket reconnected and missed whatever was published while it
-  /// was down, so anything might have changed.
+  /// was down, so anything might have changed. `photos_changed` means an edit
+  /// stored beside the photos changed them, such as a corrected capture date
+  /// (#4174) that may sort and group them elsewhere.
   bool get changesListing => const {
     'upload',
     'delete',
@@ -53,6 +55,7 @@ class FileEvent {
     'new_folder',
     'access_changed',
     'resync',
+    'photos_changed',
   }.contains(kind);
 }
 

@@ -10,6 +10,27 @@ import (
 	"database/sql"
 )
 
+const deleteEmptyPhotoEdit = `-- name: DeleteEmptyPhotoEdit :exec
+DELETE FROM photo_edits
+WHERE
+    device_serial = ?1
+    AND rel_path = ?2
+    AND location_state IS NULL
+    AND taken_at IS NULL
+`
+
+type DeleteEmptyPhotoEditParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// DeleteEmptyPhotoEdit deletes a photo's row once it holds no edit, after a
+// revert cleared the last one.
+func (q *Queries) DeleteEmptyPhotoEdit(ctx context.Context, arg DeleteEmptyPhotoEditParams) error {
+	_, err := q.db.ExecContext(ctx, deleteEmptyPhotoEdit, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
 const deletePhotoEditsUnder = `-- name: DeletePhotoEditsUnder :exec
 DELETE FROM photo_edits
 WHERE
@@ -30,6 +51,39 @@ type DeletePhotoEditsUnderParams struct {
 func (q *Queries) DeletePhotoEditsUnder(ctx context.Context, arg DeletePhotoEditsUnderParams) error {
 	_, err := q.db.ExecContext(ctx, deletePhotoEditsUnder, arg.DeviceSerial, arg.RelPath)
 	return err
+}
+
+const getPhotoDateEdit = `-- name: GetPhotoDateEdit :one
+SELECT
+    taken_at,
+    taken_offset_minutes
+FROM
+    photo_edits
+WHERE
+    device_serial = ?1
+    AND rel_path = ?2
+    AND taken_at IS NOT NULL
+LIMIT
+    1
+`
+
+type GetPhotoDateEditParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+type GetPhotoDateEditRow struct {
+	TakenAt            sql.NullTime
+	TakenOffsetMinutes sql.NullInt64
+}
+
+// GetPhotoDateEdit reads one photo's corrected capture date and its time
+// zone, when it has one (#4174).
+func (q *Queries) GetPhotoDateEdit(ctx context.Context, arg GetPhotoDateEditParams) (GetPhotoDateEditRow, error) {
+	row := q.db.QueryRowContext(ctx, getPhotoDateEdit, arg.DeviceSerial, arg.RelPath)
+	var i GetPhotoDateEditRow
+	err := row.Scan(&i.TakenAt, &i.TakenOffsetMinutes)
+	return i, err
 }
 
 const getPhotoLocationEdit = `-- name: GetPhotoLocationEdit :one
@@ -72,6 +126,48 @@ func (q *Queries) GetPhotoLocationEdit(ctx context.Context, arg GetPhotoLocation
 		&i.UpdatedBy,
 	)
 	return i, err
+}
+
+const listPhotoDateEdits = `-- name: ListPhotoDateEdits :many
+SELECT
+    device_serial,
+    rel_path,
+    taken_at
+FROM
+    photo_edits
+WHERE
+    taken_at IS NOT NULL
+`
+
+type ListPhotoDateEditsRow struct {
+	DeviceSerial string
+	RelPath      string
+	TakenAt      sql.NullTime
+}
+
+// ListPhotoDateEdits returns every corrected capture date, for the
+// date-taken sort and everything else that orders or groups by it.
+func (q *Queries) ListPhotoDateEdits(ctx context.Context) ([]ListPhotoDateEditsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPhotoDateEdits)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPhotoDateEditsRow
+	for rows.Next() {
+		var i ListPhotoDateEditsRow
+		if err := rows.Scan(&i.DeviceSerial, &i.RelPath, &i.TakenAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPhotoLocationEdits = `-- name: ListPhotoLocationEdits :many
@@ -159,24 +255,89 @@ func (q *Queries) MovePhotoEdits(ctx context.Context, arg MovePhotoEditsParams) 
 	return err
 }
 
-const revertPhotoLocationEdit = `-- name: RevertPhotoLocationEdit :exec
-DELETE FROM photo_edits
+const revertPhotoDateEdit = `-- name: RevertPhotoDateEdit :exec
+UPDATE photo_edits
+SET
+    taken_at = NULL,
+    taken_offset_minutes = NULL,
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now'),
+    updated_by = ?1
 WHERE
-    device_serial = ?1
-    AND rel_path = ?2
+    device_serial = ?2
+    AND rel_path = ?3
+`
+
+type RevertPhotoDateEditParams struct {
+	UpdatedBy    sql.NullInt64
+	DeviceSerial string
+	RelPath      string
+}
+
+// RevertPhotoDateEdit drops a photo's date edit, so the camera's date applies
+// again. It clears only the date columns; the caller then runs
+// DeleteEmptyPhotoEdit for a row left with no edit.
+func (q *Queries) RevertPhotoDateEdit(ctx context.Context, arg RevertPhotoDateEditParams) error {
+	_, err := q.db.ExecContext(ctx, revertPhotoDateEdit, arg.UpdatedBy, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
+const revertPhotoLocationEdit = `-- name: RevertPhotoLocationEdit :exec
+UPDATE photo_edits
+SET
+    location_state = NULL,
+    latitude = NULL,
+    longitude = NULL,
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now'),
+    updated_by = ?1
+WHERE
+    device_serial = ?2
+    AND rel_path = ?3
 `
 
 type RevertPhotoLocationEditParams struct {
+	UpdatedBy    sql.NullInt64
 	DeviceSerial string
 	RelPath      string
 }
 
 // RevertPhotoLocationEdit drops a photo's location edit, so the location in
-// its EXIF applies again. Location is the only edit a row holds yet, so the
-// row goes; once the date edit (#4174) joins, this clears the location
-// columns and deletes only a row left with no edit.
+// its EXIF applies again. It clears only the location columns; the caller
+// then runs DeleteEmptyPhotoEdit for a row left with no edit.
 func (q *Queries) RevertPhotoLocationEdit(ctx context.Context, arg RevertPhotoLocationEditParams) error {
-	_, err := q.db.ExecContext(ctx, revertPhotoLocationEdit, arg.DeviceSerial, arg.RelPath)
+	_, err := q.db.ExecContext(ctx, revertPhotoLocationEdit, arg.UpdatedBy, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
+const setPhotoDateEdit = `-- name: SetPhotoDateEdit :exec
+INSERT INTO
+    photo_edits (device_serial, rel_path, taken_at, taken_offset_minutes, updated_at, updated_by)
+VALUES
+    (?1, ?2, ?3, ?4, strftime('%Y-%m-%d %H:%M:%f', 'now'), ?5)
+ON CONFLICT (device_serial, rel_path) DO UPDATE SET
+    taken_at = excluded.taken_at,
+    taken_offset_minutes = excluded.taken_offset_minutes,
+    updated_at = excluded.updated_at,
+    updated_by = excluded.updated_by
+`
+
+type SetPhotoDateEditParams struct {
+	DeviceSerial       string
+	RelPath            string
+	TakenAt            sql.NullTime
+	TakenOffsetMinutes sql.NullInt64
+	UpdatedBy          sql.NullInt64
+}
+
+// SetPhotoDateEdit records a photo's corrected capture date and time zone,
+// leaving a location edit on the same row as it is.
+func (q *Queries) SetPhotoDateEdit(ctx context.Context, arg SetPhotoDateEditParams) error {
+	_, err := q.db.ExecContext(ctx, setPhotoDateEdit,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.TakenAt,
+		arg.TakenOffsetMinutes,
+		arg.UpdatedBy,
+	)
 	return err
 }
 

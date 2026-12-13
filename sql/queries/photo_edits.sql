@@ -44,14 +44,83 @@ ON CONFLICT (device_serial, rel_path) DO UPDATE SET
     updated_by = excluded.updated_by;
 
 -- RevertPhotoLocationEdit drops a photo's location edit, so the location in
--- its EXIF applies again. Location is the only edit a row holds yet, so the
--- row goes; once the date edit (#4174) joins, this clears the location
--- columns and deletes only a row left with no edit.
+-- its EXIF applies again. It clears only the location columns; the caller
+-- then runs DeleteEmptyPhotoEdit for a row left with no edit.
 -- name: RevertPhotoLocationEdit :exec
-DELETE FROM photo_edits
+UPDATE photo_edits
+SET
+    location_state = NULL,
+    latitude = NULL,
+    longitude = NULL,
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now'),
+    updated_by = sqlc.arg(updated_by)
 WHERE
     device_serial = sqlc.arg(device_serial)
     AND rel_path = sqlc.arg(rel_path);
+
+-- GetPhotoDateEdit reads one photo's corrected capture date and its time
+-- zone, when it has one (#4174).
+-- name: GetPhotoDateEdit :one
+SELECT
+    taken_at,
+    taken_offset_minutes
+FROM
+    photo_edits
+WHERE
+    device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path)
+    AND taken_at IS NOT NULL
+LIMIT
+    1;
+
+-- ListPhotoDateEdits returns every corrected capture date, for the
+-- date-taken sort and everything else that orders or groups by it.
+-- name: ListPhotoDateEdits :many
+SELECT
+    device_serial,
+    rel_path,
+    taken_at
+FROM
+    photo_edits
+WHERE
+    taken_at IS NOT NULL;
+
+-- SetPhotoDateEdit records a photo's corrected capture date and time zone,
+-- leaving a location edit on the same row as it is.
+-- name: SetPhotoDateEdit :exec
+INSERT INTO
+    photo_edits (device_serial, rel_path, taken_at, taken_offset_minutes, updated_at, updated_by)
+VALUES
+    (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(taken_at), sqlc.arg(taken_offset_minutes), strftime('%Y-%m-%d %H:%M:%f', 'now'), sqlc.arg(updated_by))
+ON CONFLICT (device_serial, rel_path) DO UPDATE SET
+    taken_at = excluded.taken_at,
+    taken_offset_minutes = excluded.taken_offset_minutes,
+    updated_at = excluded.updated_at,
+    updated_by = excluded.updated_by;
+
+-- RevertPhotoDateEdit drops a photo's date edit, so the camera's date applies
+-- again. It clears only the date columns; the caller then runs
+-- DeleteEmptyPhotoEdit for a row left with no edit.
+-- name: RevertPhotoDateEdit :exec
+UPDATE photo_edits
+SET
+    taken_at = NULL,
+    taken_offset_minutes = NULL,
+    updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now'),
+    updated_by = sqlc.arg(updated_by)
+WHERE
+    device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path);
+
+-- DeleteEmptyPhotoEdit deletes a photo's row once it holds no edit, after a
+-- revert cleared the last one.
+-- name: DeleteEmptyPhotoEdit :exec
+DELETE FROM photo_edits
+WHERE
+    device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path)
+    AND location_state IS NULL
+    AND taken_at IS NULL;
 
 -- DeletePhotoEditsUnder drops the edits of a deleted path, and of every photo
 -- under it when the path is a folder.

@@ -188,8 +188,8 @@ func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSer
 	}); err != nil {
 		return err
 	}
-	// A location edit describes the photo too, so the moved one wins
-	// the same way (#4175).
+	// A location or date edit describes the photo too, so the moved one
+	// wins the same way (#4175, #4174).
 	if err := q.DeletePhotoEditsUnder(ctx, db.DeletePhotoEditsUnderParams{DeviceSerial: newSerial, RelPath: newPath}); err != nil {
 		return err
 	}
