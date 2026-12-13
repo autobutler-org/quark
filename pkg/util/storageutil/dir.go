@@ -109,14 +109,6 @@ func GetDataDir() string {
 	}
 }
 
-func GetMountsDir() (string, error) {
-	mountDir := filepath.Join(GetDataDir(), "mounts")
-	if err := os.MkdirAll(mountDir, 0755); err != nil {
-		return "", fmt.Errorf("failed to create mounts directory: %w", err)
-	}
-	return mountDir, nil
-}
-
 // DataFilesystemPath returns a path that exists on the filesystem holding the
 // data directory. The internal device's capacity is the statfs of this path,
 // and anything else reporting how full Quark's disk is measures it here too,

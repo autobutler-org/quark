@@ -1,8 +1,8 @@
 package storageutil
 
 import (
+	"context"
 	"errors"
-	"os/exec"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -15,12 +15,13 @@ type sizedPartition struct {
 	size   int
 }
 
-func (p sizedPartition) FsType() string                { return p.fsType }
-func (p sizedPartition) MountCommand(string) *exec.Cmd { return nil }
-func (p sizedPartition) MountPath() (string, error)    { return "", errors.New("not mounted") }
-func (p sizedPartition) Path() string                  { return p.path }
-func (p sizedPartition) SizeBytes() (int, error)       { return p.size, nil }
-func (p sizedPartition) Stat() (*unix.Statfs_t, error) { return nil, errors.New("not mounted") }
+func (p sizedPartition) FsType() string                        { return p.fsType }
+func (p sizedPartition) Mount(context.Context) (string, error) { return "", nil }
+func (p sizedPartition) Unmount(context.Context) error         { return nil }
+func (p sizedPartition) MountPath() (string, error)            { return "", errors.New("not mounted") }
+func (p sizedPartition) Path() string                          { return p.path }
+func (p sizedPartition) SizeBytes() (int, error)               { return p.size, nil }
+func (p sizedPartition) Stat() (*unix.Statfs_t, error)         { return nil, errors.New("not mounted") }
 
 func TestPickPartition(t *testing.T) {
 	const mib = 1 << 20

@@ -34,6 +34,7 @@ func (r *adminRouter) enableUsbStorageDevice(c *gin.Context) *serverutil.Respons
 	}
 
 	result, err := deviceutil.Enable(deviceutil.EnableParams{
+		Ctx:     c.Request.Context(),
 		Storage: r.deps.Storage,
 		Serial:  serial,
 	})
@@ -55,6 +56,7 @@ func (r *adminRouter) disableUsbStorageDevice(c *gin.Context) *serverutil.Respon
 	}
 
 	if _, err := deviceutil.Disable(deviceutil.DisableParams{
+		Ctx:     c.Request.Context(),
 		Storage: r.deps.Storage,
 		Serial:  serial,
 	}); err != nil {

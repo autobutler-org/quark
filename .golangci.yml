@@ -41,7 +41,6 @@ linters:
             - "**/pkg/**"
             - "!$test"
             - "!**/internal/photos/decode.go"
-            - "!**/pkg/util/storageutil/**"
             - "!**/pkg/backup/postgres_backup.go"
           deny:
             - pkg: os/exec
@@ -74,7 +73,6 @@ linters:
             - "!**/internal/testkit/**"
             # Low-level storage, host config, backup, and data-dir utility packages.
             - "!**/pkg/util/storageutil/**"
-            - "!**/pkg/util/deviceutil/mount.go"
             - "!**/pkg/util/settingsutil/**"
             - "!**/pkg/util/usersettingsutil/**"
             - "!**/pkg/util/authutil/**"

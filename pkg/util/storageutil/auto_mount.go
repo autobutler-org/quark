@@ -1,10 +1,9 @@
 package storageutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 )
 
 // AutoMountResult holds the outcome of a successful auto-mount operation.
@@ -14,8 +13,7 @@ type AutoMountResult struct {
 }
 
 // AutoMountDevice mounts the [PickPartition] choice of the given USB storage device
-// under the quark mounts directory, then initializes the files data
-// directory structure on it.
+// via udisks2, then initializes the files data directory structure on it.
 //
 // It is a no-op (returns nil, nil) if the device is already mounted.
 // Returns an error if any step fails.
@@ -38,18 +36,9 @@ func AutoMountDevice(device UsbDevice) (*AutoMountResult, error) {
 		return nil, err
 	}
 
-	mountsDir, err := GetMountsDir()
+	mountTargetPath, err := partition.Mount(context.Background())
 	if err != nil {
-		return nil, fmt.Errorf("failed to resolve mounts directory: %w", err)
-	}
-
-	mountTargetPath := filepath.Join(mountsDir, serial)
-	if err := os.MkdirAll(mountTargetPath, os.ModeDir|os.ModePerm); err != nil {
-		return nil, fmt.Errorf("failed to create mount target %s: %w", mountTargetPath, err)
-	}
-
-	if err := RunMountCommand(partition.MountCommand(mountTargetPath)); err != nil {
-		return nil, fmt.Errorf("mount command failed: %w", err)
+		return nil, fmt.Errorf("failed to mount device: %w", err)
 	}
 
 	if err := InitializeDeviceDataDir(mountTargetPath); err != nil {

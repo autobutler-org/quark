@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -169,8 +170,9 @@ func (d mountUsbDevice) GetSerial() string    { return d.serial }
 func (d mountUsbDevice) GetMountPath() string { return d.mountPath }
 func (d mountUsbDevice) GetPath() string      { return d.path }
 
-// TestMountedUsbSerials checks the set usbDeviceMonitor compares between
-// ticks: a pulled drive leaves it, so the VFS device namespaces re-sync (#2639).
+// TestMountedUsbSerials checks the set watchUsbDevices compares across
+// hotplug events: a pulled drive leaves it, so the VFS device namespaces
+// re-sync (#2639).
 func TestMountedUsbSerials(t *testing.T) {
 	got := mountedUsbSerials([]storageutil.UsbDevice{
 		mountUsbDevice{serial: "A", mountPath: "/mnt/a"},
@@ -218,9 +220,78 @@ func TestUsbAutoMounter_DeviceIdentityChangeAllowsAnotherAttempt(t *testing.T) {
 		return nil, fmt.Errorf("mount failed")
 	})
 
-	mounter.mount([]storageutil.UsbDevice{mountUsbDevice{serial: "A", path: "/sys/bus/usb/devices/1-1"}})
-	mounter.mount([]storageutil.UsbDevice{mountUsbDevice{serial: "A", path: "/sys/bus/usb/devices/1-2"}})
+	mounter.mount([]storageutil.UsbDevice{mountUsbDevice{serial: "A", path: "/org/freedesktop/UDisks2/drives/drive1"}})
+	mounter.mount([]storageutil.UsbDevice{mountUsbDevice{serial: "A", path: "/org/freedesktop/UDisks2/drives/drive2"}})
 	if calls != 2 {
 		t.Fatalf("mount calls after identity change = %d, want 2", calls)
+	}
+}
+
+func TestWatchUsbDevicesWith_InitialScanAndHotplugEvents(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	events := make(chan storageutil.UsbWatchEvent, 4)
+	var mountedSerials []string
+	invalidations := 0
+
+	initialDrive := mountUsbDevice{serial: "BOOT1", path: "/org/freedesktop/UDisks2/drives/boot1"}
+	hotplugDrive := mountUsbDevice{serial: "HOT2", path: "/org/freedesktop/UDisks2/drives/hot2"}
+
+	// Queue hotplug add followed by unplug of both drives, then close channel.
+	events <- storageutil.UsbWatchEvent{
+		Kind: storageutil.UsbEventAdded,
+		Devices: []storageutil.UsbDevice{
+			mountUsbDevice{serial: "BOOT1", path: initialDrive.path, mountPath: "/media/quark/BOOT1"},
+			hotplugDrive,
+		},
+	}
+	events <- storageutil.UsbWatchEvent{
+		Kind:    storageutil.UsbEventRemoved,
+		Devices: []storageutil.UsbDevice{},
+	}
+	close(events)
+
+	watchUsbDevicesWith(
+		ctx,
+		func() ([]storageutil.UsbDevice, error) {
+			return []storageutil.UsbDevice{initialDrive}, nil
+		},
+		events,
+		func(dev storageutil.UsbDevice) (*storageutil.AutoMountResult, error) {
+			mountedSerials = append(mountedSerials, dev.GetSerial())
+			return &storageutil.AutoMountResult{
+				Serial:          dev.GetSerial(),
+				MountTargetPath: "/media/quark/" + dev.GetSerial(),
+			}, nil
+		},
+		func() {
+			invalidations++
+		},
+	)
+
+	if len(mountedSerials) != 2 || mountedSerials[0] != "BOOT1" || mountedSerials[1] != "HOT2" {
+		t.Fatalf("mountedSerials = %v, want [BOOT1 HOT2]", mountedSerials)
+	}
+	// Expect 3 invalidations: startup auto-mount, hotplug auto-mount, and unplug removal.
+	if invalidations != 3 {
+		t.Fatalf("invalidations = %d, want 3", invalidations)
+	}
+}
+
+func TestWatchUsbDevicesWith_NilEventsExitsCleanly(t *testing.T) {
+	invalidations := 0
+	watchUsbDevicesWith(
+		context.Background(),
+		func() ([]storageutil.UsbDevice, error) { return nil, nil },
+		nil,
+		func(storageutil.UsbDevice) (*storageutil.AutoMountResult, error) {
+			t.Fatal("mountDevice should not be called when no devices exist")
+			return nil, nil
+		},
+		func() { invalidations++ },
+	)
+	if invalidations != 0 {
+		t.Fatalf("invalidations = %d, want 0", invalidations)
 	}
 }

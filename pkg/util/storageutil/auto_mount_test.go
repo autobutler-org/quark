@@ -1,63 +1,98 @@
 package storageutil
 
 import (
-	"os/exec"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
 )
 
-// failingPartition is a partition whose mount command prints to stderr and
-// fails, the way mount does on a bad filesystem.
-type failingPartition struct{}
-
-func (failingPartition) MountCommand(string) *exec.Cmd {
-	return exec.Command("sh", "-c", "echo 'mount: wrong fs type, boom' >&2; exit 32")
-}
-func (failingPartition) FsType() string                { return "ext4" }
-func (failingPartition) MountPath() (string, error)    { return "", nil }
-func (failingPartition) Path() string                  { return "/dev/fake1" }
-func (failingPartition) SizeBytes() (int, error)       { return 0, nil }
-func (failingPartition) Stat() (*unix.Statfs_t, error) { return nil, nil }
-
-// unmountedDevice is a storage device with one failingPartition.
-type unmountedDevice struct{}
-
-func (unmountedDevice) GetPath() string                 { return "/sys/bus/usb/devices/fake" }
-func (unmountedDevice) GetVendorID() string             { return "0781" }
-func (unmountedDevice) GetProductID() string            { return "55dd" }
-func (unmountedDevice) GetManufacturer() string         { return "Fake" }
-func (unmountedDevice) GetProduct() string              { return "Drive" }
-func (unmountedDevice) GetSerial() string               { return "fake-serial" }
-func (unmountedDevice) GetMountPath() string            { return "" }
-func (unmountedDevice) BlockDevicePath() (string, bool) { return "/dev/fake", true }
-func (unmountedDevice) IsStorageDevice() bool           { return true }
-func (unmountedDevice) Partitions() ([]Partition, error) {
-	return []Partition{failingPartition{}}, nil
+type stubPartition struct {
+	mountPath string
+	mountErr  error
 }
 
-// A failed mount has to say why. "exit status 1" alone could not tell sudo
-// refusing apart from mount failing (#2115).
-func TestAutoMountDevice_FailureCarriesMountOutput(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-
-	_, err := AutoMountDevice(unmountedDevice{})
-	if err == nil {
-		t.Fatal("AutoMountDevice succeeded with a failing mount command")
+func (p stubPartition) FsType() string { return "ext4" }
+func (p stubPartition) Mount(context.Context) (string, error) {
+	if p.mountErr != nil {
+		return "", p.mountErr
 	}
-	for _, want := range []string{"mount command failed", "exit status 32", "wrong fs type, boom"} {
+	return p.mountPath, nil
+}
+func (p stubPartition) Unmount(context.Context) error { return nil }
+func (p stubPartition) MountPath() (string, error)    { return "", errors.New("not mounted") }
+func (p stubPartition) Path() string                  { return "/dev/fake1" }
+func (p stubPartition) SizeBytes() (int, error)       { return 1 << 30, nil }
+func (p stubPartition) Stat() (*unix.Statfs_t, error) { return nil, errors.New("not mounted") }
+
+type stubUsbDevice struct {
+	serial    string
+	mountPath string
+	partition Partition
+}
+
+func (d stubUsbDevice) GetPath() string                 { return "/org/freedesktop/UDisks2/drives/fake" }
+func (d stubUsbDevice) GetVendorID() string             { return "" }
+func (d stubUsbDevice) GetProductID() string            { return "" }
+func (d stubUsbDevice) GetManufacturer() string         { return "Fake" }
+func (d stubUsbDevice) GetProduct() string              { return "Drive" }
+func (d stubUsbDevice) GetSerial() string               { return d.serial }
+func (d stubUsbDevice) GetMountPath() string            { return d.mountPath }
+func (d stubUsbDevice) BlockDevicePath() (string, bool) { return "/dev/fake", true }
+func (d stubUsbDevice) IsStorageDevice() bool           { return true }
+func (d stubUsbDevice) Partitions() ([]Partition, error) {
+	return []Partition{d.partition}, nil
+}
+
+func TestAutoMountDevice_FailureCarriesMountError(t *testing.T) {
+	dev := stubUsbDevice{
+		serial:    "fake-serial",
+		partition: stubPartition{mountErr: errors.New("udisks2 Filesystem.Mount: wrong fs type, boom")},
+	}
+
+	_, err := AutoMountDevice(dev)
+	if err == nil {
+		t.Fatal("AutoMountDevice succeeded with a failing mount")
+	}
+	for _, want := range []string{"failed to mount device", "wrong fs type, boom"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not contain %q", err, want)
 		}
 	}
 }
 
-func TestRunMountCommand(t *testing.T) {
-	if err := RunMountCommand(exec.Command("sh", "-c", "echo fine")); err != nil {
-		t.Errorf("a succeeding command returned %v", err)
+func TestAutoMountDevice_SuccessInitializesDataDir(t *testing.T) {
+	mountDir := t.TempDir()
+	dev := stubUsbDevice{
+		serial:    "SER-123",
+		partition: stubPartition{mountPath: mountDir},
 	}
-	if err := RunMountCommand(exec.Command("sh", "-c", "exit 1")); err == nil || err.Error() != "exit status 1" {
-		t.Errorf("a silent failure = %v, want the bare exit status", err)
+
+	res, err := AutoMountDevice(dev)
+	if err != nil {
+		t.Fatalf("AutoMountDevice: %v", err)
+	}
+	if res == nil || res.Serial != "SER-123" || res.MountTargetPath != mountDir {
+		t.Fatalf("result = %+v, want serial SER-123 at %s", res, mountDir)
+	}
+	filesDir := filepath.Join(mountDir, "quark", "data", "files")
+	if _, err := os.Stat(filesDir); err != nil {
+		t.Errorf("expected data files dir at %s: %v", filesDir, err)
+	}
+}
+
+func TestAutoMountDevice_AlreadyMountedIsNoOp(t *testing.T) {
+	dev := stubUsbDevice{
+		serial:    "SER-123",
+		mountPath: "/media/quark/SER-123",
+		partition: stubPartition{mountErr: errors.New("should not be called")},
+	}
+	res, err := AutoMountDevice(dev)
+	if err != nil || res != nil {
+		t.Fatalf("AutoMountDevice(already mounted) = %+v, %v; want nil, nil", res, err)
 	}
 }

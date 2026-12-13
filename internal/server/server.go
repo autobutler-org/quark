@@ -250,7 +250,7 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		})
 	})
 
-	rt.goLoop(func() { usbDeviceMonitor(ctx, deps) })
+	rt.goLoop(func() { watchUsbDevices(ctx, deps) })
 
 	// The periodic tasks below each run once per interval across every
 	// instance on the database, not once per instance (#2966): an instance
@@ -452,53 +452,51 @@ func clearDataTmp(when string) {
 	}
 }
 
-// usbDeviceMonitor polls for newly connected USB storage devices and
-// auto-mounts them via storageutil.AutoMountDevice so they are immediately
-// operational without manual user intervention. When the set of mounted USB
-// devices changes any other way — a drive pulled out, or on macOS a volume
-// the OS mounted — it invalidates the device cache, which re-syncs the VFS
-// device namespaces (#2639, #3957).
-func usbDeviceMonitor(ctx context.Context, deps *Deps) {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
+// watchUsbDevices listens for USB storage hotplug events via udisks2 D-Bus
+// signals and auto-mounts newly connected drives via storageutil.AutoMountDevice
+// so they are immediately operational without manual user intervention. On
+// startup it performs one initial scan for drives already attached. When the
+// set of mounted USB devices changes — a drive plugged in, unmounted, or pulled
+// out — it invalidates the device cache, which re-syncs the VFS device
+// namespaces (#2639, #3957). On non-Linux hosts or when udisks2 is unavailable,
+// it exits cleanly with no polling.
+func watchUsbDevices(ctx context.Context, deps *Deps) {
+	events, err := storageutil.WatchUsbDevices(ctx)
+	if err != nil {
+		log.Printf("[storage] watchUsbDevices: hotplug watch unavailable: %v", err)
+	}
+	watchUsbDevicesWith(
+		ctx,
+		func() ([]storageutil.UsbDevice, error) { return storageutil.ListUsbDevices(true) },
+		events,
+		storageutil.AutoMountDevice,
+		deps.StorageService.InvalidateDeviceCache,
+	)
+}
 
-	autoMounter := newUsbAutoMounter(storageutil.AutoMountDevice)
+func watchUsbDevicesWith(
+	ctx context.Context,
+	listDevices func() ([]storageutil.UsbDevice, error),
+	events <-chan storageutil.UsbWatchEvent,
+	mountDevice func(storageutil.UsbDevice) (*storageutil.AutoMountResult, error),
+	invalidate func(),
+) {
+	autoMounter := newUsbAutoMounter(mountDevice)
 
-	// An enumeration failure is usually permanent, so log it on transition
-	// rather than on every 5s tick — otherwise one bad host produces 17k
-	// identical lines a day and buries everything else (#1788).
-	lastErr := ""
-
-	// The serials mounted at the last tick; nil until the first one.
+	// The serials mounted as of the last scan or hotplug event; nil until the
+	// initial startup scan finishes.
 	var mounted map[string]bool
 
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		devices, err := storageutil.MonitorUsbDevices()
-		if err != nil {
-			if err.Error() != lastErr {
-				lastErr = err.Error()
-				log.Printf("[storage] usbDeviceMonitor: failed to list USB devices: %v", err)
-			}
-			continue
-		}
-		lastErr = ""
-
+	reconcile := func(devices []storageutil.UsbDevice) {
 		nowMounted := mountedUsbSerials(devices)
-		if mounted != nil && !maps.Equal(mounted, nowMounted) {
-			deps.StorageService.InvalidateDeviceCache()
-		}
+		changed := mounted != nil && !maps.Equal(mounted, nowMounted)
 		mounted = nowMounted
 
 		for _, outcome := range autoMounter.mount(devices) {
 			serial := outcome.device.GetSerial()
 			result, err := outcome.result, outcome.err
 			if err != nil {
-				log.Printf("[storage] usbDeviceMonitor: failed to auto-mount %s: %v", serial, err)
+				log.Printf("[storage] watchUsbDevices: failed to auto-mount %s: %v", serial, err)
 				if result == nil {
 					continue // mount itself failed — wait for another device appearance
 				}
@@ -508,8 +506,35 @@ func usbDeviceMonitor(ctx context.Context, deps *Deps) {
 				continue // device became mounted between enumeration and the attempt
 			}
 
-			deps.StorageService.InvalidateDeviceCache()
+			mounted[serial] = true
+			changed = true
 			log.Printf("[storage] auto-mounted new device %s at %s", serial, result.MountTargetPath)
+		}
+
+		if changed {
+			invalidate()
+		}
+	}
+
+	if devices, err := listDevices(); err != nil {
+		log.Printf("[storage] watchUsbDevices: initial device scan failed: %v", err)
+	} else {
+		reconcile(devices)
+	}
+
+	if events == nil {
+		return
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-events:
+			if !ok {
+				return
+			}
+			reconcile(ev.Devices)
 		}
 	}
 }
@@ -520,11 +545,9 @@ type usbAutoMountOutcome struct {
 	err    error
 }
 
-// usbAutoMounter remembers each physical appearance it has considered. A
-// failed mount must not be attempted again on every five-second poll: sudo may
-// count each non-interactive authentication failure toward an account lockout
-// (#3433). Once a device disappears, the same serial may be tried again when
-// it is reconnected.
+// usbAutoMounter remembers each physical appearance it has considered so a
+// failed mount is not retried on unrelated hotplug events (#3433). Once a
+// device disappears, the same serial may be tried again when it is reconnected.
 type usbAutoMounter struct {
 	handled     map[string]string
 	mountDevice func(storageutil.UsbDevice) (*storageutil.AutoMountResult, error)
