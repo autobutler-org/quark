@@ -54,10 +54,25 @@ type xPresentation struct {
 		RelID string `xml:"http://schemas.openxmlformats.org/officeDocument/2006/relationships id,attr"`
 	} `xml:"sldIdLst>sldId"`
 	DefaultTextStyle *xListStyle `xml:"defaultTextStyle"`
-	// EmbeddedFonts names the typefaces the package carries in ppt/fonts.
-	EmbeddedFonts []struct {
+	// EmbeddedFonts are the typefaces the package carries in ppt/fonts.
+	EmbeddedFonts []xEmbeddedFont `xml:"embeddedFontLst>embeddedFont"`
+}
+
+// xEmbeddedFont is one embedded typeface and the relationships to the font
+// parts of each of its styles; a style the deck does not embed has none.
+type xEmbeddedFont struct {
+	Font struct {
 		Typeface string `xml:"typeface,attr"`
-	} `xml:"embeddedFontLst>embeddedFont>font"`
+	} `xml:"font"`
+	Regular    xFontRef `xml:"regular"`
+	Bold       xFontRef `xml:"bold"`
+	Italic     xFontRef `xml:"italic"`
+	BoldItalic xFontRef `xml:"boldItalic"`
+}
+
+// xFontRef names one style's font part by relationship id.
+type xFontRef struct {
+	RelID string `xml:"http://schemas.openxmlformats.org/officeDocument/2006/relationships id,attr"`
 }
 
 // xCore is docProps/core.xml.

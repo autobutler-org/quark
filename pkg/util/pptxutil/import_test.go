@@ -120,6 +120,7 @@ func importPptx(t *testing.T, body []byte, media *mediaStore) (map[string]any, p
 	params := pptxutil.ImportPptxParams{Source: bytes.NewReader(body), Size: int64(len(body)), Out: &out, Title: "Fallback"}
 	if media != nil {
 		params.StoreMedia = media.store
+		params.StoreFont = media.store
 	}
 	result, err := pptxutil.ImportPptx(params)
 	if err != nil {

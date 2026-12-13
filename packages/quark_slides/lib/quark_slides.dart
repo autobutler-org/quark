@@ -83,6 +83,7 @@ export 'src/model/chart_data.dart';
 export 'src/model/chart_kind.dart';
 export 'src/model/chart_options.dart';
 export 'src/model/chart_series.dart';
+export 'src/model/deck_font.dart';
 export 'src/model/element_frame.dart';
 export 'src/model/element_shadow.dart';
 export 'src/model/element_style.dart';

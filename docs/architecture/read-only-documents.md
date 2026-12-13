@@ -434,7 +434,9 @@ should cost one failed request.
     as `xlsxutil` brings XLSX formulas today.
   - RTF `\object`, `\objdata` and `\*\datastore` groups are skipped.
 - **Embedded fonts are ignored.** Font parsers are a classic exploit target, and fonts would only matter for
-  fidelity.
+  fidelity. Importing a presentation is different: `pptxutil` reads only an embedded font's table directory
+  and its `OS/2` embedding permissions, copies the fonts whose license allows editing with them, and the
+  editor hands those to the platform's font engine (#3657). A preview still carries none.
 - **The part endpoint is not a general zip browser.** `/previews/part` serves only:
   - entries under the format's media folders (`word/media/`, `ppt/media/`, ODF `Pictures/`);
   - after `path.Clean`, with no `..`, and present in the zip's directory;

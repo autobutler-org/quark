@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/deck_font_registry.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/image_header_size.dart';
@@ -14,6 +15,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/secure_storage.dart';
 
 /// Reading and writing `.qslide` files through the files API (#1161).
+// cspell:words Lato
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -92,6 +95,31 @@ void main() {
     final deck = SlidesService.newPresentation('Pitch');
     download = QslideCodec.encode(deck);
     expect(await SlidesService.load('talks/Pitch.qslide'), deck);
+  });
+
+  // The fonts a PowerPoint import carried are registered before the deck
+  // opens, so its text first draws in them (#3657).
+  test('loading a deck registers the fonts it carries', () async {
+    download = QslideCodec.encode(
+      SlidesService.newPresentation('Pitch').copyWith(
+        fonts: const [
+          DeckFont(
+            family: 'Lato',
+            source: 'talks/Pitch_media/Lato-Regular.ttf',
+          ),
+        ],
+      ),
+    );
+    final loaded = <String, int>{};
+    final fonts = DeckFontRegistry(
+      load: (family, files) async => loaded[family] = files.length,
+    );
+    await SlidesService.load('talks/Pitch.qslide', fonts: fonts);
+    expect(loaded, {'Lato': 1});
+    expect(
+      requests.map((r) => r.url.queryParameters['filePath']),
+      contains('talks/Pitch_media/Lato-Regular.ttf'),
+    );
   });
 
   // A deck is drawn and exported in the light theme when it has none, so a

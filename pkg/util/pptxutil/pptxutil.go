@@ -208,8 +208,9 @@ func ImageSources(source io.Reader) (string, []string, error) {
 	return imageSources(&cappedReader{r: source, remaining: MaxQslideBytes})
 }
 
-// StoreMediaFunc stores a picture an import found, under a name like
-// image1.png whose extension matches its content, and returns the reference
+// StoreMediaFunc stores a picture or font an import found, under a name like
+// image1.png or Arial-Bold.ttf whose extension matches its content, and
+// returns the reference
 // the .qslide names it by. Part is the picture's entry in the package, such
 // as ppt/media/image3.png, for a caller that refers to it in place rather
 // than storing it. It reads r to EOF, even when it keeps nothing: the size
@@ -231,6 +232,11 @@ type ImportPptxParams struct {
 	// StoreMedia stores the pictures the slides show. Each is stored once,
 	// however many slides show it. Nil skips every picture, with a warning.
 	StoreMedia StoreMediaFunc
+	// StoreFont stores the embedded fonts whose licenses allow it, as
+	// TrueType or OpenType files, each once. Its reader fails with
+	// [ErrTooLarge] past [MaxFontBytes]. Nil stores none, and the import
+	// warns that the deck's embedded fonts were not carried over.
+	StoreFont StoreMediaFunc
 	// Title is the presentation's title when the package names none.
 	Title string
 }
@@ -241,6 +247,8 @@ type ImportPptxResult struct {
 	Slides int
 	// Pictures is the number of distinct pictures stored.
 	Pictures int
+	// Fonts is the number of font styles stored.
+	Fonts int
 	// Warnings lists what was left out or approximated, slide by slide.
 	Warnings []ImportWarning
 }

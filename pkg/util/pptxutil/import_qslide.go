@@ -21,6 +21,7 @@ type outPresentation struct {
 	SchemaVersion int        `json:"schemaVersion"`
 	Title         string     `json:"title"`
 	Size          outSize    `json:"size"`
+	Fonts         []outFont  `json:"fonts,omitempty"`
 	Theme         string     `json:"theme,omitempty"`
 	Slides        []outSlide `json:"slides"`
 }
@@ -29,6 +30,16 @@ type outPresentation struct {
 type outSize struct {
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
+}
+
+// outFont is one style of a typeface the deck carries: the font file at
+// Source, which the editor registers under Family. Bold and italic are left
+// out when false.
+type outFont struct {
+	Family string `json:"family"`
+	Bold   bool   `json:"bold,omitempty"`
+	Italic bool   `json:"italic,omitempty"`
+	Source string `json:"source"`
 }
 
 // outSlide is one slide; Elements is never nil.
@@ -168,8 +179,9 @@ type qslideWriter struct {
 	slides int
 }
 
-// header writes everything ahead of the first slide.
-func (q *qslideWriter) header(title string, size outSize) error {
+// header writes everything ahead of the first slide; fonts are left out
+// when there are none.
+func (q *qslideWriter) header(title string, size outSize, fonts []outFont) error {
 	t, err := marshalIndented(title, "  ")
 	if err != nil {
 		return err
@@ -178,8 +190,16 @@ func (q *qslideWriter) header(title string, size outSize) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(q.w, "{\n  \"schemaVersion\": %d,\n  \"title\": %s,\n  \"size\": %s,\n  \"slides\": [",
-		importSchemaVersion, t, s)
+	f := ""
+	if len(fonts) > 0 {
+		list, err := marshalIndented(fonts, "  ")
+		if err != nil {
+			return err
+		}
+		f = ",\n  \"fonts\": " + list
+	}
+	_, err = fmt.Fprintf(q.w, "{\n  \"schemaVersion\": %d,\n  \"title\": %s,\n  \"size\": %s%s,\n  \"slides\": [",
+		importSchemaVersion, t, s, f)
 	return err
 }
 

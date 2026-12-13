@@ -1,5 +1,7 @@
 package files_test
 
+// cspell:words Lato fntdata
+
 import (
 	"archive/zip"
 	"bytes"
@@ -11,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -307,5 +310,97 @@ func TestIsPptxPath(t *testing.T) {
 		if got := files.IsPptxPath(p); got != want {
 			t.Errorf("IsPptxPath(%q) = %v", p, got)
 		}
+	}
+}
+
+// withEmbeddedFont rewrites the .pptx at rel under root to embed font, the
+// regular style of typeface Lato, as ppt/fonts/font1.fntdata.
+func withEmbeddedFont(t *testing.T, root, rel string, font []byte) {
+	t.Helper()
+	full := filepath.Join(root, filepath.FromSlash(rel))
+	body, err := os.ReadFile(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	zw := zip.NewWriter(&out)
+	write := func(name string, data []byte) {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, zf := range zr.File {
+		rc, err := zf.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch zf.Name {
+		case "ppt/presentation.xml":
+			data = []byte(strings.Replace(string(data), "</p:presentation>",
+				`<p:embeddedFontLst><p:embeddedFont><p:font typeface="Lato"/><p:regular r:id="rIdFont1"/>`+
+					`</p:embeddedFont></p:embeddedFontLst></p:presentation>`, 1))
+		case "ppt/_rels/presentation.xml.rels":
+			data = []byte(strings.Replace(string(data), "</Relationships>",
+				`<Relationship Id="rIdFont1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font" `+
+					`Target="fonts/font1.fntdata"/></Relationships>`, 1))
+		}
+		write(zf.Name, data)
+	}
+	write("ppt/fonts/font1.fntdata", font)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, root, rel, out.Bytes())
+}
+
+func TestImportPptxToQslideStoresAnInstallableEmbeddedFontBesideItsPictures(t *testing.T) {
+	f := newImportFixture(t)
+	seedPptx(t, f.root, "decks/Talk.pptx")
+	// A TrueType table directory with one OS/2 table whose fsType is 0,
+	// installable embedding.
+	font := append([]byte{0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 'O', 'S', '/', '2', 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 96},
+		make([]byte, 96)...)
+	withEmbeddedFont(t, f.root, "decks/Talk.pptx", font)
+
+	params := f.params
+	params.FilePath = "decks/Talk.pptx"
+	params.RootDir = "decks"
+	result, err := files.ImportPptxToQslide(params)
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if len(result.Warnings) != 0 || !slices.Contains(result.Media, "decks/Talk_media/Lato-Regular.ttf") {
+		t.Errorf("result = %+v", result)
+	}
+	stored, err := os.ReadFile(filepath.Join(f.root, "decks", "Talk_media", "Lato-Regular.ttf"))
+	if err != nil || !bytes.Equal(stored, font) {
+		t.Errorf("stored font = %d bytes, err %v; want the %d embedded", len(stored), err, len(font))
+	}
+	raw, err := os.ReadFile(filepath.Join(f.root, "decks", "Talk.qslide"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Fonts []map[string]any `json:"fonts"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{{"family": "Lato", "source": "decks/Talk_media/Lato-Regular.ttf"}}
+	if !reflect.DeepEqual(doc.Fonts, want) {
+		t.Errorf("fonts = %v, want %v", doc.Fonts, want)
 	}
 }
