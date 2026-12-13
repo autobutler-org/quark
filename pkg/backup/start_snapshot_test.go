@@ -9,8 +9,6 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-
-	_ "modernc.org/sqlite"
 )
 
 // newRolesQueries returns queries over the real schema. StartSnapshotBackup

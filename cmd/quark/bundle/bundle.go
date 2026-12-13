@@ -1,5 +1,5 @@
 // Package bundle is the quark bundle subcommand: export writes a bundle of this install, its database rows and its
-// files, and import starts a new, uninitialized install from one, on either database backend (#3838).
+// files, and import starts a new, uninitialized install from one (#3838).
 package bundle
 
 import (
@@ -20,27 +20,24 @@ func Cmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "bundle",
 		Short: "Move a whole Quark to a new install: its accounts, data and files",
-		Long: `A bundle is one tar file holding an install's database rows and its files. Take it with
-quark bundle export on the source and start a new, uninitialized install from it with quark bundle import.
-Either side may run on SQLite or on PostgreSQL.`,
+		Long: `A bundle is one tar file holding an install's PostgreSQL database dump and its files. Take it with
+quark bundle export on the source and start a new, uninitialized install from it with quark bundle import.`,
 	}
 	cmd.AddCommand(exportCmd(), importCmd())
 	return cmd
 }
 
 // databaseFlags adds --database-url and --data-dir, and returns a function
-// that reads the database the command works on: PostgreSQL when a URL is
-// given, otherwise whatever the environment names, as the server reads it.
+// that reads the PostgreSQL database URL from the flag or QUARK_DATABASE_URL.
 func databaseFlags(cmd *cobra.Command, dataDir *string) func() (db.Config, error) {
 	var databaseURL string
 	// The default is read when the command runs, not given here: the help would print it, password and all.
 	cmd.Flags().StringVar(&databaseURL, "database-url", "",
-		"the install's PostgreSQL database; leave it out on SQLite (default $"+db.DatabaseURLEnv+" when $"+
-			db.BackendEnv+"=postgres)")
+		"the install's PostgreSQL database URL (default $"+db.DatabaseURLEnv+")")
 	cmd.Flags().StringVar(dataDir, "data-dir", storageutil.GetDataDir(), "the install's data directory")
 	return func() (db.Config, error) {
 		if databaseURL != "" {
-			return db.Config{Backend: db.Postgres, PostgresURL: databaseURL}, nil
+			return db.Config{PostgresURL: databaseURL}, nil
 		}
 		return db.ConfigFromEnv()
 	}
@@ -125,17 +122,14 @@ accounts, so running it again is safe.`,
 			return fmt.Errorf("%w\nThe install has no accounts yet, so running this again is safe", err)
 		}
 		printSummary(os.Stdout, "Imported", result.Database, result.Files, result.Bytes)
-		if database.Backend == db.Postgres {
-			fmt.Printf(`
-If the service is not already on PostgreSQL, run sudo systemctl edit quark and add
+		fmt.Printf(`
+Ensure the service has its PostgreSQL URL configured (sudo systemctl edit quark):
 
   [Service]
-  Environment="%s=%s"
   Environment="%s=<the URL you passed>"
 
-`, db.BackendEnv, db.Postgres, db.DatabaseURLEnv)
-		}
-		fmt.Println("\nStart the service with sudo systemctl start quark and sign in with an account from the bundle.")
+`, db.DatabaseURLEnv)
+		fmt.Println("Start the service with sudo systemctl start quark and sign in with an account from the bundle.")
 		return nil
 	}
 	return cmd

@@ -16,21 +16,247 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 )
 
-// sqliteFileForMove returns a migrated SQLite database with seed run against
-// it, closed, and the path to its file.
+// sqliteTestDSN builds a SQLite connection string for migrator test fixtures.
+func sqliteTestDSN(path string) string {
+	const params = "_time_format=datetime&_timezone=UTC&_foreign_keys=on&_pragma=busy_timeout(5000)"
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	return path + sep + params
+}
+
+// sqliteFileForMove returns a SQLite database with a representative Quark
+// SQLite schema and seed statements applied, closed, and the path to its file.
 func sqliteFileForMove(t *testing.T, seed ...string) string {
 	t.Helper()
-	database := dbtest.NewDB(t)
-	var path string
-	if err := database.Db.QueryRow(`SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
+	path := filepath.Join(t.TempDir(), "quark.db")
+	sqlDB, err := sql.Open("sqlite", sqliteTestDSN(path))
+	if err != nil {
 		t.Fatal(err)
 	}
+	fixtureDDL := []string{
+		`CREATE TABLE schema_migrations (version INTEGER NOT NULL, dirty BOOLEAN NOT NULL)`,
+		`INSERT INTO schema_migrations (version, dirty) VALUES (69, 0)`,
+		`CREATE TABLE install (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			install_id TEXT NOT NULL
+		)`,
+		`INSERT INTO install (id, install_id) VALUES (1, '0123456789abcdef0123456789abcdef')`,
+		`CREATE TABLE users (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			username TEXT NOT NULL UNIQUE,
+			password_hash TEXT NOT NULL DEFAULT '',
+			recovery_phrase_hash TEXT NOT NULL DEFAULT '',
+			auth_key_hash TEXT NOT NULL DEFAULT '',
+			is_admin INTEGER NOT NULL DEFAULT 0,
+			status TEXT NOT NULL DEFAULT 'active',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE sessions (
+			token TEXT PRIMARY KEY,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			expires_at DATETIME NOT NULL,
+			last_used_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE groups (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL UNIQUE,
+			builtin INTEGER NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`INSERT INTO groups (name, builtin) VALUES ('everyone', 1)`,
+		`CREATE TABLE group_members (
+			group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			PRIMARY KEY (group_id, user_id)
+		)`,
+		`CREATE TABLE path_access (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			device_serial TEXT NOT NULL DEFAULT '',
+			rel_path TEXT NOT NULL,
+			user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+			group_id INTEGER REFERENCES groups(id) ON DELETE CASCADE,
+			level TEXT NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE vault_keys (
+			user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+			wrapped_by_password BLOB NOT NULL,
+			salt_pw BLOB NOT NULL,
+			wrapped_by_phrase BLOB,
+			salt_rp BLOB,
+			kdf_params TEXT NOT NULL,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE vault_items (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			ciphertext BLOB NOT NULL,
+			nonce BLOB NOT NULL,
+			format_version INTEGER NOT NULL DEFAULT 1,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE chat_servers (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`INSERT INTO chat_servers (name) VALUES ('Household')`,
+		`CREATE TABLE chat_channels (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			server_id INTEGER NOT NULL REFERENCES chat_servers(id) ON DELETE CASCADE,
+			name TEXT NOT NULL,
+			is_default INTEGER NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`INSERT INTO chat_channels (server_id, name, is_default) SELECT id, 'general', 1 FROM chat_servers LIMIT 1`,
+		`CREATE TABLE chat_channel_keys (
+			channel_id INTEGER NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+			version INTEGER NOT NULL,
+			created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (channel_id, version)
+		)`,
+		`CREATE TABLE chat_messages (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			channel_id INTEGER NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+			author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+			key_version INTEGER NOT NULL,
+			ciphertext BLOB NOT NULL,
+			nonce BLOB NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE calendars (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			is_default INTEGER NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`INSERT INTO calendars (name, is_default) VALUES ('Household', 1)`,
+		`CREATE TABLE calendar_events (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			calendar_id INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+			title TEXT NOT NULL,
+			starts_at TEXT NOT NULL,
+			ends_at TEXT NOT NULL,
+			created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE feeds (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			url TEXT NOT NULL,
+			title TEXT NOT NULL DEFAULT '',
+			name TEXT NOT NULL DEFAULT '',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE feed_entries (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			feed_id INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+			guid TEXT NOT NULL,
+			title TEXT NOT NULL DEFAULT '',
+			content TEXT NOT NULL DEFAULT '',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE photo_albums (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			parent_id INTEGER REFERENCES photo_albums(id) ON DELETE CASCADE,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE photo_album_items (
+			album_id INTEGER NOT NULL REFERENCES photo_albums(id) ON DELETE CASCADE,
+			device_serial TEXT NOT NULL DEFAULT '',
+			rel_path TEXT NOT NULL,
+			added_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (album_id, device_serial, rel_path)
+		)`,
+		`CREATE TABLE photo_hashes (
+			device_serial TEXT NOT NULL DEFAULT '',
+			rel_path TEXT NOT NULL,
+			taken_checked BOOLEAN NOT NULL DEFAULT 0,
+			PRIMARY KEY (device_serial, rel_path)
+		)`,
+		`CREATE TABLE music_tracks (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			serial TEXT NOT NULL DEFAULT '',
+			rel_path TEXT NOT NULL,
+			size INTEGER NOT NULL,
+			mtime INTEGER NOT NULL,
+			scanner_version INTEGER NOT NULL,
+			title TEXT NOT NULL DEFAULT '',
+			artist TEXT NOT NULL DEFAULT '',
+			album_artist TEXT NOT NULL DEFAULT '',
+			album TEXT NOT NULL DEFAULT '',
+			album_key TEXT NOT NULL DEFAULT '',
+			genre TEXT NOT NULL DEFAULT '',
+			UNIQUE (serial, rel_path)
+		)`,
+		`CREATE TABLE jobs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			kind TEXT NOT NULL,
+			name TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'pending',
+			params TEXT NOT NULL DEFAULT '{}',
+			user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE settings (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE user_settings (
+			user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+			settings TEXT NOT NULL DEFAULT '{}',
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE device_names (
+			device_serial TEXT PRIMARY KEY,
+			display_name TEXT NOT NULL,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE device_roles (
+			device_serial TEXT PRIMARY KEY,
+			role TEXT NOT NULL,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE connected_devices (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			ip_address TEXT NOT NULL,
+			user_agent TEXT NOT NULL,
+			request_count INTEGER NOT NULL DEFAULT 1,
+			first_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE file_content (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			serial TEXT NOT NULL DEFAULT '',
+			rel_path TEXT NOT NULL,
+			extracted TEXT NOT NULL,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE (serial, rel_path)
+		)`,
+	}
+	for _, stmt := range fixtureDDL {
+		if _, err := sqlDB.Exec(stmt); err != nil {
+			sqlDB.Close()
+			t.Fatalf("fixture DDL %s: %v", stmt, err)
+		}
+	}
 	for _, statement := range seed {
-		if _, err := database.Db.Exec(statement); err != nil {
+		if _, err := sqlDB.Exec(statement); err != nil {
+			sqlDB.Close()
 			t.Fatalf("%s: %v", statement, err)
 		}
 	}
-	if err := database.Db.Close(); err != nil {
+	if err := sqlDB.Close(); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -89,7 +315,7 @@ var populatedMultiUserSeed = []string{
 func legacySQLiteFile(t *testing.T, dir string) string {
 	t.Helper()
 	path := filepath.Join(dir, db.SQLiteDBFilename)
-	sqlDB, err := sql.Open("sqlite", db.DSN(path))
+	sqlDB, err := sql.Open("sqlite", sqliteTestDSN(path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +520,7 @@ func TestMoveToPostgres_CopiesEveryRow(t *testing.T) {
 		t.Errorf("photo_hashes.taken_checked = %v, %v; want true", takenChecked, err)
 	}
 
-	sqliteDB, err := sql.Open("sqlite", db.DSN("file:"+path+"?mode=ro"))
+	sqliteDB, err := sql.Open("sqlite", sqliteTestDSN("file:"+path+"?mode=ro"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -542,11 +768,11 @@ func TestMoveToPostgres_RefusesAnAccountBeforeMigrating(t *testing.T) {
 	if _, err := target.Db.Exec(`INSERT INTO users (username, password_hash, recovery_phrase_hash) VALUES ('ada', 'p', 'r')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := target.Db.Exec(`UPDATE schema_migrations SET version = version - 1`); err != nil {
+	if _, err := target.Db.Exec(`DELETE FROM quark_migrations WHERE version = (SELECT MAX(version) FROM quark_migrations)`); err != nil {
 		t.Fatal(err)
 	}
 	var version int64
-	if err := target.Db.QueryRow(`SELECT version FROM schema_migrations`).Scan(&version); err != nil {
+	if err := target.Db.QueryRow(`SELECT MAX(version) FROM quark_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 
@@ -556,12 +782,11 @@ func TestMoveToPostgres_RefusesAnAccountBeforeMigrating(t *testing.T) {
 		t.Fatalf("MoveToPostgres = %v, want a refusal naming the account", err)
 	}
 	var gotVersion, users int64
-	var dirty bool
-	if err := target.Db.QueryRow(`SELECT version, dirty FROM schema_migrations`).Scan(&gotVersion, &dirty); err != nil {
+	if err := target.Db.QueryRow(`SELECT MAX(version) FROM quark_migrations`).Scan(&gotVersion); err != nil {
 		t.Fatal(err)
 	}
-	if gotVersion != version || dirty {
-		t.Errorf("schema_migrations after the refusal = %d (dirty: %t), want %d, clean", gotVersion, dirty, version)
+	if gotVersion != version {
+		t.Errorf("quark_migrations max version after the refusal = %d, want %d", gotVersion, version)
 	}
 	if err := target.Db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users); err != nil || users != 1 {
 		t.Errorf("users after the refusal = %d, %v; want 1", users, err)

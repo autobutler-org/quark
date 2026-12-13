@@ -13,9 +13,9 @@ import (
 const deleteGroupPathAccess = `-- name: DeleteGroupPathAccess :execrows
 DELETE FROM path_access
 WHERE
-    group_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
+    group_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
 `
 
 type DeleteGroupPathAccessParams struct {
@@ -36,10 +36,10 @@ func (q *Queries) DeleteGroupPathAccess(ctx context.Context, arg DeleteGroupPath
 const deletePathAccessTree = `-- name: DeletePathAccessTree :execrows
 DELETE FROM path_access
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -60,9 +60,9 @@ func (q *Queries) DeletePathAccessTree(ctx context.Context, arg DeletePathAccess
 const deleteUserPathAccess = `-- name: DeleteUserPathAccess :execrows
 DELETE FROM path_access
 WHERE
-    user_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
+    user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
 `
 
 type DeleteUserPathAccessParams struct {
@@ -199,14 +199,14 @@ SELECT
 FROM
     path_access
 WHERE
-    path_access.user_id = ?1
+    path_access.user_id = $1
     OR path_access.group_id IN (
         SELECT
             group_id
         FROM
             group_members
         WHERE
-            group_members.user_id = ?1
+            group_members.user_id = $1
     )
     OR path_access.group_id IN (
         SELECT
@@ -264,11 +264,11 @@ FROM
     LEFT JOIN users ON users.id = path_access.user_id
     LEFT JOIN groups ON groups.id = path_access.group_id
 WHERE
-    path_access.device_serial = ?1
+    path_access.device_serial = $1
     AND (
         path_access.rel_path = ''
-        OR path_access.rel_path = ?2
-        OR substr(?2, 1, length(path_access.rel_path) + 1) = path_access.rel_path || '/'
+        OR path_access.rel_path = $2
+        OR substr($2, 1, length(path_access.rel_path) + 1) = path_access.rel_path || '/'
     )
 ORDER BY
     path_access.rel_path,
@@ -380,13 +380,13 @@ func (q *Queries) ListPathOwners(ctx context.Context) ([]ListPathOwnersRow, erro
 const movePathAccessTree = `-- name: MovePathAccessTree :execrows
 UPDATE path_access
 SET
-    device_serial = ?1,
-    rel_path = ?2 || substr(rel_path, length(CAST(?3 AS TEXT)) + 1)
+    device_serial = $1,
+    rel_path = $2 || substr(rel_path, length(CAST($3 AS TEXT)) + 1)
 WHERE
-    device_serial = ?4
+    device_serial = $4
     AND (
-        rel_path = ?3
-        OR substr(rel_path, 1, length(?3) + 1) = ?3 || '/'
+        rel_path = $3
+        OR substr(rel_path, 1, length($3) + 1) = $3 || '/'
     )
 `
 
@@ -420,12 +420,12 @@ INSERT INTO
 SELECT
     device_serial,
     rel_path,
-    CAST(?1 AS BIGINT),
+    CAST($1 AS BIGINT),
     'owner'
 FROM
     path_access
 WHERE
-    path_access.user_id = ?2
+    path_access.user_id = $2
     AND level = 'owner' ON CONFLICT (user_id, device_serial, rel_path)
 WHERE
     user_id IS NOT NULL DO
@@ -456,7 +456,7 @@ const setGroupPathAccess = `-- name: SetGroupPathAccess :exec
 INSERT INTO
     path_access (device_serial, rel_path, group_id, level)
 VALUES
-    (?1, ?2, ?3, ?4) ON CONFLICT (group_id, device_serial, rel_path)
+    ($1, $2, $3, $4) ON CONFLICT (group_id, device_serial, rel_path)
 WHERE
     group_id IS NOT NULL DO
 UPDATE
@@ -487,7 +487,7 @@ const setUserPathAccess = `-- name: SetUserPathAccess :exec
 INSERT INTO
     path_access (device_serial, rel_path, user_id, level)
 VALUES
-    (?1, ?2, ?3, ?4) ON CONFLICT (user_id, device_serial, rel_path)
+    ($1, $2, $3, $4) ON CONFLICT (user_id, device_serial, rel_path)
 WHERE
     user_id IS NOT NULL DO
 UPDATE

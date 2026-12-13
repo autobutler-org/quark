@@ -20,7 +20,7 @@ func TestVaultQueriesStayInsideTheAccount(t *testing.T) {
 	ctx := context.Background()
 	var alice, bob int64
 	for name, id := range map[string]*int64{"alice": &alice, "bob": &bob} {
-		if err := database.Db.QueryRow(`INSERT INTO users (username, password_hash, recovery_phrase_hash) VALUES (?, '', '') RETURNING id`, name).Scan(id); err != nil {
+		if err := database.Db.QueryRow(`INSERT INTO users (username, password_hash, recovery_phrase_hash) VALUES ($1, '', '') RETURNING id`, name).Scan(id); err != nil {
 			t.Fatal(err)
 		}
 	}

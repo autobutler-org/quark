@@ -1,11 +1,8 @@
-// Package dbtest opens a real Quark database for a test.
+// Package dbtest opens a real Quark PostgreSQL database for a test.
 //
-// It exists to stop tests from hand-writing their own copy of the schema. A
-// copy drifts: it keeps columns the migrations dropped, misses the ones they
-// added, and — because a hand-written CREATE TABLE is usually trimmed to the
-// two tables the test touches — quietly omits the foreign keys that make the
-// real schema behave the way it does. A test that passes against a schema
-// nothing runs in production is not evidence.
+// Each test gets its own isolated PostgreSQL schema with the real embedded
+// migration set applied, dropped when the test ends, so tests run against the
+// exact schema, constraints, and triggers production runs with.
 package dbtest
 
 import (
@@ -18,97 +15,127 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	// Registers the "pgx" driver PostgresURL makes its schema with.
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"golang.org/x/crypto/bcrypt"
-	// Registers the "sqlite" driver these connections use.
-	_ "modernc.org/sqlite"
 
 	"github.com/autobutler-org/quark/internal/db"
 )
 
-// NewDB returns a database with the real embedded migration set applied,
-// opened through db.DSN so it carries the timestamp format and the foreign key
-// enforcement production runs with. The file lives in the test's temporary
-// directory and the handle is closed when the test ends.
-//
-// The returned value carries both halves callers need: Db for raw SQL and
-// Queries for the generated ones.
+// defaultPostgresURL is the local development PostgreSQL started by
+// `make serve/postgres` (compose.yaml).
+const defaultPostgresURL = "postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable"
+
+const (
+	// testMaxOpenConns bounds each test's connection pool so concurrent
+	// package test binaries stay well below PostgreSQL's max_connections.
+	testMaxOpenConns = 4
+	testMaxIdleConns = 1
+)
+
+var (
+	adminPoolsMu sync.Mutex
+	adminPools   = map[string]*sql.DB{}
+)
+
+func sharedAdminPool(rawURL string) (*sql.DB, error) {
+	adminPoolsMu.Lock()
+	defer adminPoolsMu.Unlock()
+	if pool, ok := adminPools[rawURL]; ok {
+		return pool, nil
+	}
+	pool, err := sql.Open("pgx", rawURL)
+	if err != nil {
+		return nil, err
+	}
+	pool.SetMaxOpenConns(2)
+	pool.SetMaxIdleConns(0)
+	adminPools[rawURL] = pool
+	return pool, nil
+}
+
+// NewDB returns a PostgreSQL database in an isolated per-test schema with the
+// real embedded migration set applied. The connection pool is closed and the
+// schema is dropped when the test ends.
 func NewDB(t testing.TB) *db.DatabaseSqlc {
 	t.Helper()
-
-	// A file rather than :memory:, because database/sql pools connections and
-	// every connection to :memory: gets a database of its own — the migrations
-	// would land somewhere the queries never look.
-	sqlDB, err := sql.Open("sqlite", db.DSN(filepath.Join(t.TempDir(), "quark.db")))
+	database, err := db.ConnectToPostgres(PostgresURL(t))
 	if err != nil {
-		t.Fatalf("dbtest: open database: %v", err)
+		t.Fatalf("dbtest: connect to PostgreSQL: %v", err)
 	}
-	// Close does not wait for a connection still in use, such as a goroutine the
-	// code under test started and did not join. Wait for it here, or it writes
-	// the journal while t.TempDir's cleanup is removing the directory.
+	database.Db.SetMaxOpenConns(testMaxOpenConns)
+	database.Db.SetMaxIdleConns(testMaxIdleConns)
 	t.Cleanup(func() {
-		sqlDB.Close()
-		deadline := time.Now().Add(10 * time.Second)
-		for sqlDB.Stats().OpenConnections > 0 && time.Now().Before(deadline) {
-			time.Sleep(time.Millisecond)
-		}
+		database.Db.Close()
 	})
-
-	database := &db.DatabaseSqlc{Db: sqlDB, Queries: db.NewQueries(sqlDB)}
-	// The file is empty, so the drop half is a no-op and this is just "run
-	// every migration" — the same schema production boots with.
-	if err := db.ResetDatabase(database); err != nil {
-		t.Fatalf("dbtest: apply migrations: %v", err)
-	}
 	return database
 }
 
-// PostgresURL returns the URL of an empty PostgreSQL schema of the test's own,
-// on the database the Makefile's DB_BACKEND switch names, and drops the schema
-// when the test ends. Open it with db.ConnectToPostgres, which migrates it.
-//
-// On the default backend the test is skipped by name. With the backend set
-// to postgres a database that cannot be reached fails the test: a PostgreSQL
-// check that quietly did not run would read as a pass.
-func PostgresURL(t *testing.T) string {
+// NewDBPair returns two independent connection pools pointed at the same
+// isolated per-test PostgreSQL schema, modeling two Quark instances sharing one
+// database.
+func NewDBPair(t testing.TB) (*db.DatabaseSqlc, *db.DatabaseSqlc) {
 	t.Helper()
-	if os.Getenv(db.BackendEnv) != string(db.Postgres) {
-		t.Skip("PostgreSQL only: run `make test/db/postgres`, or any backend test target with DB_BACKEND=postgres")
+	u := PostgresURL(t)
+	first, err := db.ConnectToPostgres(u)
+	if err != nil {
+		t.Fatalf("dbtest: connect first PostgreSQL pool: %v", err)
 	}
-	databaseURL, err := url.Parse(os.Getenv(db.DatabaseURLEnv))
+	first.Db.SetMaxOpenConns(testMaxOpenConns)
+	first.Db.SetMaxIdleConns(testMaxIdleConns)
+	t.Cleanup(func() { first.Db.Close() })
+	second, err := db.ConnectToPostgres(u)
+	if err != nil {
+		t.Fatalf("dbtest: connect second PostgreSQL pool: %v", err)
+	}
+	second.Db.SetMaxOpenConns(testMaxOpenConns)
+	second.Db.SetMaxIdleConns(testMaxIdleConns)
+	t.Cleanup(func() { second.Db.Close() })
+	return first, second
+}
+
+// PostgresURL returns the URL of an empty PostgreSQL schema of the test's own
+// (on QUARK_DATABASE_URL, or the default local dev PostgreSQL when unset), and
+// drops the schema when the test ends. Open it with db.ConnectToPostgres, which
+// migrates it.
+func PostgresURL(t testing.TB) string {
+	t.Helper()
+	rawURL := strings.TrimSpace(os.Getenv(db.DatabaseURLEnv))
+	if rawURL == "" {
+		rawURL = defaultPostgresURL
+	}
+	databaseURL, err := url.Parse(rawURL)
 	if err != nil || databaseURL.Host == "" {
-		t.Fatalf("%s=postgres but %s is not a database URL (%v). Run the tests through make, which sets both: `make test/db/postgres`",
-			db.BackendEnv, db.DatabaseURLEnv, err)
+		t.Fatalf("%s is not a valid PostgreSQL URL (%v). Start PostgreSQL with `make serve/postgres` or set %s",
+			db.DatabaseURLEnv, err, db.DatabaseURLEnv)
 	}
-	admin, err := sql.Open("pgx", databaseURL.String())
+	admin, err := sharedAdminPool(databaseURL.String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := admin.PingContext(ctx); err != nil {
-		admin.Close()
-		t.Fatalf("no PostgreSQL answers at %s (%v). Run `make serve/postgres`, then run this again", databaseURL.Host, err)
+		t.Fatalf("no PostgreSQL answers at %s (%v). Start PostgreSQL with `make serve/postgres` or set %s",
+			databaseURL.Host, err, db.DatabaseURLEnv)
 	}
 
 	var suffix [8]byte
 	_, _ = rand.Read(suffix[:])
 	schema := "quark_test_" + hex.EncodeToString(suffix[:])
 	if _, err := admin.Exec("CREATE SCHEMA " + schema); err != nil {
-		admin.Close()
 		t.Fatalf("dbtest: create schema %s: %v", schema, err)
 	}
 	t.Cleanup(func() {
 		if _, err := admin.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
 			t.Errorf("dbtest: drop schema %s: %v", schema, err)
 		}
-		admin.Close()
 	})
 	query := databaseURL.Query()
 	query.Set("search_path", schema)
@@ -156,6 +183,50 @@ func HideTable(t *testing.T, sqlDB *sql.DB, table string) (restore func()) {
 	}
 }
 
+// RefuseWrite installs a BEFORE trigger on table that aborts matching writes
+// with msg, and returns a function that removes the trigger. event is a
+// PostgreSQL trigger event such as "INSERT", "UPDATE", or
+// "UPDATE OF auth_key_hash". when, when non-empty, is a boolean condition
+// without outer parentheses such as "NEW.user_id IS NOT NULL".
+func RefuseWrite(t testing.TB, sqlDB *sql.DB, name, event, table, when, msg string) (drop func()) {
+	t.Helper()
+	return installTrigger(t, sqlDB, name, event, table, when, fmt.Sprintf("RAISE EXCEPTION '%s';", strings.ReplaceAll(msg, "'", "''")))
+}
+
+// IgnoreWrite installs a BEFORE trigger on table that silently skips matching
+// row writes (returning NULL), modeling a lost concurrent update race, and
+// returns a function that removes the trigger.
+func IgnoreWrite(t testing.TB, sqlDB *sql.DB, name, event, table, when string) (drop func()) {
+	t.Helper()
+	return installTrigger(t, sqlDB, name, event, table, when, "RETURN NULL;")
+}
+
+func installTrigger(t testing.TB, sqlDB *sql.DB, name, event, table, when, body string) func() {
+	t.Helper()
+	fn := name + "_fn"
+	createFn := fmt.Sprintf("CREATE OR REPLACE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN %s END; $$", fn, body)
+	if _, err := sqlDB.Exec(createFn); err != nil {
+		t.Fatalf("dbtest: create trigger function %s: %v", fn, err)
+	}
+	whenClause := ""
+	if when != "" {
+		whenClause = " WHEN (" + when + ")"
+	}
+	createTrig := fmt.Sprintf("CREATE TRIGGER %s BEFORE %s ON %s FOR EACH ROW%s EXECUTE FUNCTION %s()", name, event, table, whenClause, fn)
+	if _, err := sqlDB.Exec(createTrig); err != nil {
+		t.Fatalf("dbtest: create trigger %s: %v", name, err)
+	}
+	return func() {
+		t.Helper()
+		if _, err := sqlDB.Exec(fmt.Sprintf("DROP TRIGGER %s ON %s", name, table)); err != nil {
+			t.Fatalf("dbtest: drop trigger %s: %v", name, err)
+		}
+		if _, err := sqlDB.Exec(fmt.Sprintf("DROP FUNCTION %s()", fn)); err != nil {
+			t.Fatalf("dbtest: drop trigger function %s: %v", fn, err)
+		}
+	}
+}
+
 // SaltSecret stands in for the install's salt secret, which settingsutil keeps
 // in the settings table, so an account a test makes with an auth key gets the same
 // salt on every run.
@@ -163,22 +234,15 @@ func SaltSecret() ([]byte, error) {
 	return []byte("dbtest salt secret, 32 bytes...."), nil
 }
 
-var (
-	// generatedQuery matches one statement constant in a file sqlc generated.
-	generatedQuery = regexp.MustCompile("(?s)const \\w+ = `-- name: (\\w+) :\\w+\n(.*?)`")
-	// slicePlaceholder is what sqlc.slice leaves for the generated method to
-	// expand at call time; one placeholder is its shortest valid expansion.
-	slicePlaceholder = regexp.MustCompile(`/\*SLICE:\w+\*/\?`)
-)
+// generatedQuery matches one statement constant in a file sqlc generated.
+var generatedQuery = regexp.MustCompile("(?s)const \\w+ = `-- name: (\\w+) :\\w+\n(.*?)`")
 
 // PrepareAll prepares every statement in the source of a file sqlc generated,
-// and returns how many it found and one line per statement the database
-// rejected. sqlc accepting a query is not the engine accepting it, so each
-// engine's tests run this over their generated package.
+// and returns how many it found and one line per statement PostgreSQL rejected.
 func PrepareAll(database *sql.DB, source string) (checked int, failures []string) {
 	for _, match := range generatedQuery.FindAllStringSubmatch(source, -1) {
 		checked++
-		stmt, err := database.Prepare(slicePlaceholder.ReplaceAllString(match[2], "?"))
+		stmt, err := database.Prepare(match[2])
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", match[1], err))
 			continue

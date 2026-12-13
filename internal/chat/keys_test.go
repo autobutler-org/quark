@@ -145,7 +145,7 @@ func TestDeleteUser_RemovesChatKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM user_chat_keys WHERE user_id = ?`, f.users["bob"]).Scan(&n); err != nil {
+	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM user_chat_keys WHERE user_id = $1`, f.users["bob"]).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 0 {

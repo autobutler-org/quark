@@ -15,7 +15,7 @@ const createChatChannel = `-- name: CreateChatChannel :one
 INSERT INTO
     chat_channels (server_id, name, topic, created_by, anonymous)
 VALUES
-    ((SELECT MIN(id) FROM chat_servers), ?1, ?2, ?3, ?4) RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
+    ((SELECT MIN(id) FROM chat_servers), $1, $2, $3, $4) RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
 `
 
 type CreateChatChannelParams struct {
@@ -57,7 +57,7 @@ const createChatDirectMessage = `-- name: CreateChatDirectMessage :one
 INSERT INTO
     chat_channels (server_id, kind, created_by, dm_key, forked)
 VALUES
-    ((SELECT MIN(id) FROM chat_servers), 'dm', ?1, ?2, ?3) ON CONFLICT (dm_key) DO NOTHING RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
+    ((SELECT MIN(id) FROM chat_servers), 'dm', $1, $2, $3) ON CONFLICT (dm_key) DO NOTHING RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
 `
 
 type CreateChatDirectMessageParams struct {
@@ -92,7 +92,7 @@ func (q *Queries) CreateChatDirectMessage(ctx context.Context, arg CreateChatDir
 }
 
 const deleteChatChannel = `-- name: DeleteChatChannel :execrows
-DELETE FROM chat_channels WHERE id = ?1 AND is_default = 0
+DELETE FROM chat_channels WHERE id = $1 AND is_default = 0
 `
 
 // DeleteChatChannel drops a channel and, by ON DELETE CASCADE, its members.
@@ -106,7 +106,7 @@ func (q *Queries) DeleteChatChannel(ctx context.Context, id int64) (int64, error
 }
 
 const deleteChatChannelGroupMember = `-- name: DeleteChatChannelGroupMember :execrows
-DELETE FROM chat_channel_members WHERE channel_id = ?1 AND group_id = ?2
+DELETE FROM chat_channel_members WHERE channel_id = $1 AND group_id = $2
 `
 
 type DeleteChatChannelGroupMemberParams struct {
@@ -123,7 +123,7 @@ func (q *Queries) DeleteChatChannelGroupMember(ctx context.Context, arg DeleteCh
 }
 
 const deleteChatChannelUserMember = `-- name: DeleteChatChannelUserMember :execrows
-DELETE FROM chat_channel_members WHERE channel_id = ?1 AND user_id = ?2
+DELETE FROM chat_channel_members WHERE channel_id = $1 AND user_id = $2
 `
 
 type DeleteChatChannelUserMemberParams struct {
@@ -140,7 +140,7 @@ func (q *Queries) DeleteChatChannelUserMember(ctx context.Context, arg DeleteCha
 }
 
 const getChatChannel = `-- name: GetChatChannel :one
-SELECT id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history FROM chat_channels WHERE id = ?1 LIMIT 1
+SELECT id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history FROM chat_channels WHERE id = $1 LIMIT 1
 `
 
 func (q *Queries) GetChatChannel(ctx context.Context, id int64) (ChatChannel, error) {
@@ -165,7 +165,7 @@ func (q *Queries) GetChatChannel(ctx context.Context, id int64) (ChatChannel, er
 }
 
 const getChatDirectMessage = `-- name: GetChatDirectMessage :one
-SELECT id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history FROM chat_channels WHERE dm_key = ?1 LIMIT 1
+SELECT id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history FROM chat_channels WHERE dm_key = $1 LIMIT 1
 `
 
 func (q *Queries) GetChatDirectMessage(ctx context.Context, dmKey sql.NullString) (ChatChannel, error) {
@@ -302,7 +302,7 @@ FROM
         )
     )
 WHERE
-    chat_channel_members.channel_id = ?1
+    chat_channel_members.channel_id = $1
 ORDER BY
     LOWER(users.username)
 `
@@ -363,7 +363,7 @@ FROM
         )
     )
 WHERE
-    chat_channel_members.channel_id = ?1
+    chat_channel_members.channel_id = $1
 ORDER BY
     LOWER(users.username),
     users.id
@@ -413,7 +413,7 @@ FROM
     LEFT JOIN users ON users.id = chat_channel_members.user_id
     LEFT JOIN groups ON groups.id = chat_channel_members.group_id
 WHERE
-    chat_channel_members.channel_id = ?1
+    chat_channel_members.channel_id = $1
 ORDER BY
     chat_channel_members.group_id IS NULL,
     LOWER(COALESCE(users.username, groups.name))
@@ -464,16 +464,16 @@ SELECT
 FROM
     chat_channel_members
 WHERE
-    chat_channel_members.channel_id = ?1
+    chat_channel_members.channel_id = $1
     AND (
-        chat_channel_members.user_id = ?2
+        chat_channel_members.user_id = $2
         OR chat_channel_members.group_id IN (
             SELECT
                 group_id
             FROM
                 group_members
             WHERE
-                group_members.user_id = ?2
+                group_members.user_id = $2
         )
         OR chat_channel_members.group_id IN (
             SELECT
@@ -547,14 +547,14 @@ FROM
     chat_channels
     JOIN chat_channel_members ON chat_channel_members.channel_id = chat_channels.id
 WHERE
-    chat_channel_members.user_id = ?1
+    chat_channel_members.user_id = $1
     OR chat_channel_members.group_id IN (
         SELECT
             group_id
         FROM
             group_members
         WHERE
-            group_members.user_id = ?1
+            group_members.user_id = $1
     )
     OR chat_channel_members.group_id IN (
         SELECT
@@ -632,7 +632,7 @@ func (q *Queries) ListChatChannelsForUser(ctx context.Context, userID sql.NullIn
 }
 
 const lockChatChannel = `-- name: LockChatChannel :exec
-UPDATE chat_channels SET name = name WHERE id = ?1
+UPDATE chat_channels SET name = name WHERE id = $1
 `
 
 // LockChatChannel changes nothing: it is a no-op UPDATE run for the row lock it
@@ -654,7 +654,7 @@ const setChatChannelGroupMember = `-- name: SetChatChannelGroupMember :exec
 INSERT INTO
     chat_channel_members (channel_id, group_id, permissions)
 VALUES
-    (?1, ?2, ?3) ON CONFLICT (group_id, channel_id)
+    ($1, $2, $3) ON CONFLICT (group_id, channel_id)
 WHERE
     group_id IS NOT NULL DO
 UPDATE
@@ -676,7 +676,7 @@ func (q *Queries) SetChatChannelGroupMember(ctx context.Context, arg SetChatChan
 }
 
 const setChatChannelHideHistory = `-- name: SetChatChannelHideHistory :one
-UPDATE chat_channels SET hide_history = ?1 WHERE id = ?2 RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
+UPDATE chat_channels SET hide_history = $1 WHERE id = $2 RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
 `
 
 type SetChatChannelHideHistoryParams struct {
@@ -711,7 +711,7 @@ const setChatChannelUserMember = `-- name: SetChatChannelUserMember :exec
 INSERT INTO
     chat_channel_members (channel_id, user_id, permissions)
 VALUES
-    (?1, ?2, ?3) ON CONFLICT (user_id, channel_id)
+    ($1, $2, $3) ON CONFLICT (user_id, channel_id)
 WHERE
     user_id IS NOT NULL DO
 UPDATE
@@ -733,7 +733,7 @@ func (q *Queries) SetChatChannelUserMember(ctx context.Context, arg SetChatChann
 }
 
 const updateChatChannel = `-- name: UpdateChatChannel :one
-UPDATE chat_channels SET name = ?1, topic = ?2, slow_mode_seconds = ?3 WHERE id = ?4 RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
+UPDATE chat_channels SET name = $1, topic = $2, slow_mode_seconds = $3 WHERE id = $4 RETURNING id, server_id, kind, name, topic, is_default, created_by, created_at, dm_key, forked, anonymous, slow_mode_seconds, hide_history
 `
 
 type UpdateChatChannelParams struct {

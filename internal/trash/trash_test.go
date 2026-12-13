@@ -113,6 +113,7 @@ func (h harness) rows(t *testing.T) []string {
 		}
 		paths = append(paths, p)
 	}
+	slices.Sort(paths)
 	return paths
 }
 

@@ -12,8 +12,8 @@ import (
 const deletePhotoRotation = `-- name: DeletePhotoRotation :exec
 DELETE FROM photo_rotations
 WHERE
-    device_serial = ?1
-    AND rel_path = ?2
+    device_serial = $1
+    AND rel_path = $2
 `
 
 type DeletePhotoRotationParams struct {
@@ -29,10 +29,10 @@ func (q *Queries) DeletePhotoRotation(ctx context.Context, arg DeletePhotoRotati
 const deletePhotoRotationsUnder = `-- name: DeletePhotoRotationsUnder :exec
 DELETE FROM photo_rotations
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -54,8 +54,8 @@ SELECT
 FROM
     photo_rotations
 WHERE
-    device_serial = ?1
-    AND rel_path = ?2
+    device_serial = $1
+    AND rel_path = $2
 LIMIT
     1
 `
@@ -75,13 +75,13 @@ func (q *Queries) GetPhotoRotation(ctx context.Context, arg GetPhotoRotationPara
 const movePhotoRotations = `-- name: MovePhotoRotations :exec
 UPDATE photo_rotations
 SET
-    device_serial = ?1,
-    rel_path = ?2 || substr(photo_rotations.rel_path, length(CAST(?3 AS TEXT)) + 1)
+    device_serial = $1,
+    rel_path = $2 || substr(photo_rotations.rel_path, length(CAST($3 AS TEXT)) + 1)
 WHERE
-    photo_rotations.device_serial = ?4
+    photo_rotations.device_serial = $4
     AND (
-        photo_rotations.rel_path = ?3
-        OR substr(photo_rotations.rel_path, 1, length(?3) + 1) = ?3 || '/'
+        photo_rotations.rel_path = $3
+        OR substr(photo_rotations.rel_path, 1, length($3) + 1) = $3 || '/'
     )
 `
 
@@ -109,7 +109,7 @@ const upsertPhotoRotation = `-- name: UpsertPhotoRotation :exec
 INSERT INTO
     photo_rotations (device_serial, rel_path, rotation_quarters, updated_at)
 VALUES
-    (?1, ?2, ?3, strftime('%Y-%m-%d %H:%M:%f', 'now'))
+    ($1, $2, $3, strftime('%Y-%m-%d %H:%M:%f', 'now'))
 ON CONFLICT (device_serial, rel_path) DO UPDATE SET
     rotation_quarters = excluded.rotation_quarters,
     updated_at = excluded.updated_at

@@ -1,17 +1,19 @@
+-- Chat attachments (#2425), the PostgreSQL half of 047_chat_attachments.
+-- Column order, nullability and types follow internal/db/AGENTS.md so sqlc
+-- generates the same Go types as the SQLite table. BYTEA is not used: the
+-- ciphertext lives on disk, and this row only names it.
+
 -- attach_files (128) joins the Member preset. Every row that can already
 -- send (send_messages is 2) gains it and keeps matching its preset.
 UPDATE chat_channel_members SET permissions = permissions | 128 WHERE permissions & 2 = 2;
 
--- Ciphertext for a chat attachment (#2425). The name, media type and key
--- stay inside the message. message_id is null until a later change binds
--- the file to a message. id is 64 hex characters, chosen by the client.
 CREATE TABLE chat_attachments (
     id TEXT PRIMARY KEY,
-    channel_id INTEGER NOT NULL REFERENCES chat_channels (id) ON DELETE CASCADE,
-    message_id INTEGER REFERENCES chat_messages (id) ON DELETE CASCADE,
-    uploader_id INTEGER NOT NULL REFERENCES users (id),
-    byte_size INTEGER NOT NULL,
-    created_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+    channel_id BIGINT NOT NULL REFERENCES chat_channels (id) ON DELETE CASCADE,
+    message_id BIGINT REFERENCES chat_messages (id) ON DELETE CASCADE,
+    uploader_id BIGINT NOT NULL REFERENCES users (id),
+    byte_size BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX idx_chat_attachments_channel ON chat_attachments (channel_id);

@@ -12,7 +12,7 @@ import (
 
 const deletePhotoHash = `-- name: DeletePhotoHash :exec
 DELETE FROM photo_hashes
-WHERE device_serial = ?1 AND rel_path = ?2
+WHERE device_serial = $1 AND rel_path = $2
 `
 
 type DeletePhotoHashParams struct {
@@ -29,10 +29,10 @@ func (q *Queries) DeletePhotoHash(ctx context.Context, arg DeletePhotoHashParams
 const deletePhotoHashesUnder = `-- name: DeletePhotoHashesUnder :exec
 DELETE FROM photo_hashes
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -51,7 +51,7 @@ func (q *Queries) DeletePhotoHashesUnder(ctx context.Context, arg DeletePhotoHas
 const getPinnedPhotoTakenAt = `-- name: GetPinnedPhotoTakenAt :one
 SELECT taken_at
 FROM photo_hashes
-WHERE device_serial = ?1 AND rel_path = ?2 AND taken_pinned = TRUE
+WHERE device_serial = $1 AND rel_path = $2 AND taken_pinned = TRUE
 `
 
 type GetPinnedPhotoTakenAtParams struct {
@@ -367,7 +367,7 @@ func (q *Queries) ListPhotoTakenAt(ctx context.Context) ([]ListPhotoTakenAtRow, 
 const listPhotosByContentHash = `-- name: ListPhotosByContentHash :many
 SELECT device_serial, rel_path
 FROM photo_hashes
-WHERE content_hash = ?1
+WHERE content_hash = $1
 ORDER BY id
 `
 
@@ -444,7 +444,7 @@ func (q *Queries) ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhoto
 
 const pinPhotoTakenAt = `-- name: PinPhotoTakenAt :exec
 INSERT INTO photo_hashes (device_serial, rel_path, taken_at, taken_pinned)
-VALUES (?1, ?2, ?3, TRUE)
+VALUES ($1, $2, $3, TRUE)
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET taken_at = excluded.taken_at, taken_pinned = TRUE
 `
@@ -466,8 +466,8 @@ func (q *Queries) PinPhotoTakenAt(ctx context.Context, arg PinPhotoTakenAtParams
 
 const setPhotoEmbeddedCaption = `-- name: SetPhotoEmbeddedCaption :exec
 UPDATE photo_hashes
-SET embedded_caption = ?1
-WHERE device_serial = ?2 AND rel_path = ?3
+SET embedded_caption = $1
+WHERE device_serial = $2 AND rel_path = $3
 `
 
 type SetPhotoEmbeddedCaptionParams struct {
@@ -485,8 +485,8 @@ func (q *Queries) SetPhotoEmbeddedCaption(ctx context.Context, arg SetPhotoEmbed
 
 const setPhotoMediaKinds = `-- name: SetPhotoMediaKinds :exec
 UPDATE photo_hashes
-SET media_kinds = ?1
-WHERE device_serial = ?2 AND rel_path = ?3
+SET media_kinds = $1
+WHERE device_serial = $2 AND rel_path = $3
 `
 
 type SetPhotoMediaKindsParams struct {
@@ -504,8 +504,8 @@ func (q *Queries) SetPhotoMediaKinds(ctx context.Context, arg SetPhotoMediaKinds
 
 const setPhotoMotionVideo = `-- name: SetPhotoMotionVideo :exec
 UPDATE photo_hashes
-SET motion_video_bytes = ?1
-WHERE device_serial = ?2 AND rel_path = ?3
+SET motion_video_bytes = $1
+WHERE device_serial = $2 AND rel_path = $3
 `
 
 type SetPhotoMotionVideoParams struct {
@@ -523,8 +523,8 @@ func (q *Queries) SetPhotoMotionVideo(ctx context.Context, arg SetPhotoMotionVid
 
 const setPhotoProjection = `-- name: SetPhotoProjection :exec
 UPDATE photo_hashes
-SET projection = ?1
-WHERE device_serial = ?2 AND rel_path = ?3
+SET projection = $1
+WHERE device_serial = $2 AND rel_path = $3
 `
 
 type SetPhotoProjectionParams struct {
@@ -542,8 +542,8 @@ func (q *Queries) SetPhotoProjection(ctx context.Context, arg SetPhotoProjection
 
 const setPhotoTakenAt = `-- name: SetPhotoTakenAt :exec
 UPDATE photo_hashes
-SET taken_at = CASE WHEN photo_hashes.taken_pinned THEN photo_hashes.taken_at ELSE ?1 END, latitude = ?2, longitude = ?3, taken_checked = TRUE
-WHERE device_serial = ?4 AND rel_path = ?5
+SET taken_at = CASE WHEN photo_hashes.taken_pinned THEN photo_hashes.taken_at ELSE $1 END, latitude = $2, longitude = $3, taken_checked = TRUE
+WHERE device_serial = $4 AND rel_path = $5
 `
 
 type SetPhotoTakenAtParams struct {
@@ -570,7 +570,7 @@ func (q *Queries) SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams
 
 const upsertPhotoHash = `-- name: UpsertPhotoHash :exec
 INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds, embedded_caption)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,

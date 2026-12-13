@@ -2,15 +2,10 @@
 
 # Fails when a migration can commit on its own.
 #
-# golang-migrate writes the dirty flag, runs the migration, then clears the
-# flag, in three transactions. Startup replays a dirty migration to see which
-# of those commits landed (internal/db/dirty_repair.go). That is only sound
-# when the migration body is one transaction: applied whole, or not at all.
-# A COMMIT, a ROLLBACK, a BEGIN of its own, a VACUUM, an ATTACH, or
-# PRAGMA writable_schema breaks that.
-#
-# 044_millisecond_timestamps rewrites sqlite_master, which is how SQLite
-# changes a column default. It is already shipped. A new file may not do it.
+# Each embedded PostgreSQL migration runs inside one transaction together with
+# its version insert into quark_migrations (internal/db/migrate.go). A COMMIT,
+# ROLLBACK, BEGIN of its own, or VACUUM inside a migration file would break
+# transactional atomicity.
 
 set -euo pipefail
 
@@ -18,9 +13,9 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
 	cat <<'USAGE'
 Usage: scripts/check-migration-transactions.bash
 
-Checks every migration under internal/db/migrations and
-internal/db/migrations_postgres. Exits 0 when each file stays inside the
-transaction golang-migrate wraps it in. Exits 1 and names the file otherwise.
+Checks every migration under internal/db/migrations. Exits 0 when each file
+stays inside the single PostgreSQL transaction the migration runner wraps it
+in. Exits 1 and names the file otherwise.
 USAGE
 	exit 0
 fi
@@ -34,12 +29,7 @@ import sys
 root = sys.argv[1]
 dirs = [
     os.path.join(root, "internal/db/migrations"),
-    os.path.join(root, "internal/db/migrations_postgres"),
 ]
-allowed_pragma = {
-    "internal/db/migrations/044_millisecond_timestamps.up.sql",
-    "internal/db/migrations/044_millisecond_timestamps.down.sql",
-}
 begin_modes = {"TRANSACTION", "DEFERRED", "IMMEDIATE", "EXCLUSIVE", "WORK"}
 forbidden = {"COMMIT", "ROLLBACK", "VACUUM", "ATTACH", "DETACH"}
 
@@ -65,12 +55,7 @@ def strip_dollar(sql: str) -> str:
 
 
 def scan(sql: str) -> str | None:
-    """Return the offending statement, or None when the file is one transaction.
-
-    Strings and comments are not statements. Dollar-quoted function bodies
-    are removed first. Statements split on semicolons, so a trigger's BEGIN
-    stays inside the CREATE TRIGGER statement and is not a transaction.
-    """
+    """Return the offending statement, or None when the file is one transaction."""
     sql = strip_dollar(sql)
     statements = []
     current = []
@@ -178,8 +163,6 @@ def main() -> None:
             sql = open(path, encoding="utf-8").read()
             found = scan(sql)
             if found is None:
-                continue
-            if "writable_schema" in found.lower() and rel in allowed_pragma:
                 continue
             print(f"{rel}: a migration must stay inside one transaction: {found}")
             violations += 1

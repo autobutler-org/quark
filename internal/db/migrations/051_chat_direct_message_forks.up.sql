@@ -3,4 +3,4 @@
 -- direct message opened that way: 1 when its opener started it from a direct
 -- message they were in, whose people it all keeps. Which one it came from
 -- isn't kept.
-ALTER TABLE chat_channels ADD COLUMN forked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chat_channels ADD COLUMN forked BIGINT NOT NULL DEFAULT 0;

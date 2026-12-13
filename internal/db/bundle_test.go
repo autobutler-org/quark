@@ -16,18 +16,17 @@ import (
 // self-referencing album, a blob, a flag, and derived content-search text.
 var bundleSeed = []string{
 	`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, is_admin, created_at)
-		VALUES (7, 'ada', 'p', 'r', 1, '2026-01-02 03:04:05')`,
-	`INSERT INTO sessions (token, user_id, expires_at) VALUES ('t1', 7, '2026-12-31 23:59:59')`,
+		VALUES (7, 'ada', 'p', 'r', 1, '2026-01-02 03:04:05+00')`,
+	`INSERT INTO sessions (token, user_id, expires_at) VALUES ('t1', 7, '2026-12-31 23:59:59+00')`,
 	`INSERT INTO photo_albums (id, name, user_id) VALUES (5, 'trips', 7)`,
 	`INSERT INTO photo_albums (id, name, parent_id, user_id) VALUES (3, 'paris', 5, 7)`,
 	`INSERT INTO vault_keys (user_id, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params)
-		VALUES (7, x'00ff10', x'01', x'', x'01', '{}')`,
-	`INSERT INTO photo_hashes (device_serial, rel_path, taken_checked) VALUES ('', 'a.jpg', 1)`,
+		VALUES (7, '\x00ff10'::bytea, '\x01'::bytea, ''::bytea, '\x01'::bytea, '{}')`,
+	`INSERT INTO photo_hashes (device_serial, rel_path, taken_checked) VALUES ('', 'a.jpg', true)`,
 	`INSERT INTO group_members (group_id, user_id) SELECT id, 7 FROM groups WHERE name = 'everyone'`,
 	`INSERT INTO file_content (serial, rel_path, extracted) VALUES ('', 'a.txt', 'hello')`,
 }
 
-// bundleRows reads back what bundleSeed wrote, the same on either engine.
 func bundleRows(t *testing.T, sqlDB *sql.DB) string {
 	t.Helper()
 	var username, wrapped, empty, installID string
@@ -44,9 +43,6 @@ func bundleRows(t *testing.T, sqlDB *sql.DB) string {
 		{`SELECT COUNT(*) FROM file_content`, []any{&content}},
 		{`SELECT install_id FROM install`, []any{&installID}},
 	}
-	if db.BackendOf(sqlDB) == db.SQLite {
-		queries[1].query = `SELECT hex(wrapped_by_password), hex(wrapped_by_phrase) FROM vault_keys WHERE user_id = 7`
-	}
 	for _, q := range queries {
 		if err := sqlDB.QueryRow(q.query).Scan(q.dest...); err != nil {
 			t.Fatalf("%s: %v", q.query, err)
@@ -55,33 +51,35 @@ func bundleRows(t *testing.T, sqlDB *sql.DB) string {
 	return fmt.Sprint(username, strings.ToLower(wrapped), "["+empty+"]", installID, isAdmin, albums, parent.Int64, content)
 }
 
-func export(t *testing.T, params db.ExportDatabaseParams) string {
+func exportBundle(t *testing.T, params db.ExportDatabaseParams) string {
 	t.Helper()
-	params.Dest = filepath.Join(t.TempDir(), "bundle.db")
+	params.Dest = filepath.Join(t.TempDir(), "bundle.dump")
 	if _, err := db.ExportDatabase(context.Background(), params); err != nil {
 		t.Fatalf("ExportDatabase: %v", err)
 	}
 	return params.Dest
 }
 
-func TestBundle_SQLiteToSQLite(t *testing.T) {
-	source := sqliteFileForMove(t, bundleSeed...)
-	contents, modTime := fileState(t, source)
-	bundle := export(t, db.ExportDatabaseParams{Source: db.Config{Backend: db.SQLite}, SQLitePath: source})
-	requireUnchanged(t, source, contents, modTime)
+func TestBundle_PostgresToPostgres(t *testing.T) {
+	firstURL := dbtest.PostgresURL(t)
+	secondURL := dbtest.PostgresURL(t)
+	ctx := context.Background()
 
-	sourceDB, err := sql.Open("sqlite", db.DSN(source))
-	if err != nil {
-		t.Fatal(err)
+	firstDB := connectToPostgres(t, firstURL)
+	for _, stmt := range bundleSeed {
+		if _, err := firstDB.Db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
 	}
-	t.Cleanup(func() { sourceDB.Close() })
-	want := bundleRows(t, sourceDB)
-	// file_content is rebuilt, not copied.
+	want := bundleRows(t, firstDB.Db)
+	// file_content is rebuilt on startup, not copied.
 	want = want[:len(want)-1] + "0"
 
-	target := filepath.Join(t.TempDir(), "quark.db")
-	params := db.ImportDatabaseParams{BundleDB: bundle, Target: db.Config{Backend: db.SQLite}, SQLitePath: target}
-	result, err := db.ImportDatabase(context.Background(), params)
+	dump := exportBundle(t, db.ExportDatabaseParams{Source: db.Config{PostgresURL: firstURL}})
+
+	targetCfg := db.Config{PostgresURL: secondURL}
+	params := db.ImportDatabaseParams{BundleDB: dump, Target: targetCfg}
+	result, err := db.ImportDatabase(ctx, params)
 	if err != nil {
 		t.Fatalf("ImportDatabase: %v", err)
 	}
@@ -92,87 +90,52 @@ func TestBundle_SQLiteToSQLite(t *testing.T) {
 	if counts["users"] != 1 || counts["photo_albums"] != 2 || counts["install"] != 1 || counts["groups"] != 1 {
 		t.Errorf("imported counts = %v", counts)
 	}
-	targetDB, err := sql.Open("sqlite", db.DSN(target))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { targetDB.Close() })
-	if got := bundleRows(t, targetDB); got != want {
-		t.Errorf("rows after the import = %q, want %q", got, want)
+
+	secondDB := connectToPostgres(t, secondURL)
+	if got := bundleRows(t, secondDB.Db); got != want {
+		t.Errorf("rows on target PostgreSQL = %q, want %q", got, want)
 	}
 
-	// The install is in use now: a second import is refused and changes nothing.
-	contents, modTime = fileState(t, target)
-	if _, err := db.ImportDatabase(context.Background(), params); err == nil || !strings.Contains(err.Error(), "already has 1 account") {
+	// The target install is in use now: a second import is refused and changes nothing.
+	if _, err := db.ImportDatabase(ctx, params); err == nil || !strings.Contains(err.Error(), "already has 1 account") {
 		t.Fatalf("second ImportDatabase = %v, want a refusal", err)
 	}
-	requireUnchanged(t, target, contents, modTime)
 }
 
 func TestBundle_ExportRefusesAnOlderSchema(t *testing.T) {
-	source := sqliteFileForMove(t, `UPDATE schema_migrations SET version = version - 1`)
+	databaseURL := dbtest.PostgresURL(t)
+	database := connectToPostgres(t, databaseURL)
+	if _, err := database.Db.Exec(`DELETE FROM quark_migrations WHERE version = (SELECT MAX(version) FROM quark_migrations)`); err != nil {
+		t.Fatal(err)
+	}
 	_, err := db.ExportDatabase(context.Background(), db.ExportDatabaseParams{
-		Source: db.Config{Backend: db.SQLite}, SQLitePath: source, Dest: filepath.Join(t.TempDir(), "b.db"),
+		Source: db.Config{PostgresURL: databaseURL},
+		Dest:   filepath.Join(t.TempDir(), "b.dump"),
 	})
-	if err == nil || !strings.Contains(err.Error(), "Start this build of Quark on SQLite once") {
+	if err == nil || !strings.Contains(err.Error(), "Start this build of Quark once") {
 		t.Fatalf("ExportDatabase on an older schema = %v, want a refusal", err)
 	}
 }
 
-// TestBundle_EveryDirection carries one install through all four directions:
-// SQLite to PostgreSQL, PostgreSQL to PostgreSQL, PostgreSQL to SQLite, and
-// (in TestBundle_SQLiteToSQLite) SQLite to SQLite.
-func TestBundle_EveryDirection(t *testing.T) {
-	firstURL := dbtest.PostgresURL(t)
-	secondURL := dbtest.PostgresURL(t)
-	source := sqliteFileForMove(t, bundleSeed...)
-	sourceDB, err := sql.Open("sqlite", db.DSN(source))
+func TestBundle_ImportsLegacySQLiteBundle(t *testing.T) {
+	targetURL := dbtest.PostgresURL(t)
+	legacyBundle := sqliteFileForMove(t,
+		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, is_admin, created_at)
+			VALUES (7, 'ada', 'p', 'r', 1, '2026-01-02 03:04:05')`,
+		`INSERT INTO photo_albums (id, name, user_id) VALUES (5, 'trips', 7)`,
+	)
+	result, err := db.ImportDatabase(context.Background(), db.ImportDatabaseParams{
+		BundleDB: legacyBundle,
+		Target:   db.Config{PostgresURL: targetURL},
+	})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ImportDatabase from legacy SQLite bundle: %v", err)
 	}
-	t.Cleanup(func() { sourceDB.Close() })
-	want := bundleRows(t, sourceDB)
-	want = want[:len(want)-1] + "0"
-	ctx := context.Background()
-
-	fromSQLite := export(t, db.ExportDatabaseParams{Source: db.Config{Backend: db.SQLite}, SQLitePath: source})
-	first := db.Config{Backend: db.Postgres, PostgresURL: firstURL}
-	if _, err := db.ImportDatabase(ctx, db.ImportDatabaseParams{BundleDB: fromSQLite, Target: first}); err != nil {
-		t.Fatalf("SQLite to PostgreSQL: %v", err)
+	counts := map[string]int64{}
+	for _, table := range result.Tables {
+		counts[table.Table] = table.Rows
 	}
-
-	fromPostgres := export(t, db.ExportDatabaseParams{Source: first})
-	second := db.Config{Backend: db.Postgres, PostgresURL: secondURL}
-	if _, err := db.ImportDatabase(ctx, db.ImportDatabaseParams{BundleDB: fromPostgres, Target: second}); err != nil {
-		t.Fatalf("PostgreSQL to PostgreSQL: %v", err)
-	}
-	secondDB, err := db.ConnectToPostgres(secondURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { secondDB.Db.Close() })
-	if got := bundleRows(t, secondDB.Db); got != want {
-		t.Errorf("rows on PostgreSQL = %q, want %q", got, want)
-	}
-
-	fromPostgres = export(t, db.ExportDatabaseParams{Source: second})
-	target := filepath.Join(t.TempDir(), "quark.db")
-	if _, err := db.ImportDatabase(ctx, db.ImportDatabaseParams{
-		BundleDB: fromPostgres, Target: db.Config{Backend: db.SQLite}, SQLitePath: target,
-	}); err != nil {
-		t.Fatalf("PostgreSQL to SQLite: %v", err)
-	}
-	targetDB, err := sql.Open("sqlite", db.DSN(target))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { targetDB.Close() })
-	if got := bundleRows(t, targetDB); got != want {
-		t.Errorf("rows on SQLite after PostgreSQL = %q, want %q", got, want)
-	}
-	var createdAt string
-	if err := targetDB.QueryRow(`SELECT created_at FROM users WHERE id = 7`).Scan(&createdAt); err != nil ||
-		!strings.HasPrefix(createdAt, "2026-01-02") {
-		t.Errorf("created_at after the round trip = %q, %v", createdAt, err)
+	if counts["users"] != 1 || counts["photo_albums"] != 1 {
+		t.Errorf("imported legacy counts = %v", counts)
 	}
 }

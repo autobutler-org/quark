@@ -6,7 +6,6 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
-	_ "modernc.org/sqlite"
 )
 
 func newDeviceDB(t *testing.T) db.Querier {

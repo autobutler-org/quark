@@ -127,7 +127,7 @@ func assertSnapshotFile(t *testing.T, target vfs.VFS, run Run, rel, want string)
 func addTestUsers(t *testing.T, sqlDB *sql.DB, usernames ...string) {
 	t.Helper()
 	for _, u := range usernames {
-		if _, err := sqlDB.Exec(`INSERT INTO users (username, password_hash, recovery_phrase_hash, auth_salt) VALUES (?, 'h', 'r', ?)`,
+		if _, err := sqlDB.Exec(`INSERT INTO users (username, password_hash, recovery_phrase_hash, auth_salt) VALUES ($1, 'h', 'r', $2)`,
 			u, "c2FsdC1vZi0"+u); err != nil {
 			t.Fatalf("insert user %s: %v", u, err)
 		}
@@ -143,14 +143,15 @@ type testVaultOwner struct {
 func seedTestVault(t *testing.T, sqlDB *sql.DB, owners ...testVaultOwner) {
 	t.Helper()
 	const validKdf = `{"alg":"argon2id13","opsLimit":3,"memLimit":67108864}`
+	saltPw := []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
 	for _, o := range owners {
 		if _, err := sqlDB.Exec(`INSERT INTO vault_keys (user_id, wrapped_by_password, salt_pw, kdf_params)
-			SELECT id, ?, x'00112233445566778899aabbccddeeff', ? FROM users WHERE username = ?`, o.wrapped, validKdf, o.username); err != nil {
+			SELECT id, $1, $2, $3 FROM users WHERE username = $4`, o.wrapped, saltPw, validKdf, o.username); err != nil {
 			t.Fatalf("insert vault_keys for %s: %v", o.username, err)
 		}
 		for _, item := range o.items {
 			if _, err := sqlDB.Exec(`INSERT INTO vault_items (user_id, ciphertext, nonce, format_version)
-				SELECT id, ?, x'bb', 1 FROM users WHERE username = ?`, []byte(item), o.username); err != nil {
+				SELECT id, $1, '\xbb'::bytea, 1 FROM users WHERE username = $2`, []byte(item), o.username); err != nil {
 				t.Fatalf("insert vault_items for %s: %v", o.username, err)
 			}
 		}

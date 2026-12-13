@@ -57,7 +57,7 @@ func TestListJobsFiltersByKindAndUser(t *testing.T) {
 		{"ann", []string{}, []string{}},
 		{"ann", nil, []string{}},
 	} {
-		jobs, err := q.ListUserJobs(ctx, db.ListUserJobsParams{UserID: users[tc.user], Kinds: tc.kinds})
+		jobs, err := q.ListUserJobs(ctx, db.ListUserJobsParams{UserID: users[tc.user], Kinds: db.MarshalStringList(tc.kinds)})
 		if err != nil {
 			t.Fatalf("ListUserJobs(%s, %q): %v", tc.user, tc.kinds, err)
 		}
@@ -74,7 +74,7 @@ func TestListJobsFiltersByKindAndUser(t *testing.T) {
 		{[]string{"scan"}, []string{"ann:scan", "bob:scan"}},
 		{[]string{}, []string{}},
 	} {
-		jobs, err := q.ListJobs(ctx, tc.kinds)
+		jobs, err := q.ListJobs(ctx, db.MarshalStringList(tc.kinds))
 		if err != nil {
 			t.Fatalf("ListJobs(%q): %v", tc.kinds, err)
 		}

@@ -148,12 +148,10 @@ func TestTableBackupsOnPostgresRoundTrip(t *testing.T) {
 		t.Errorf("ImportChat = %+v, want at least 2 channels", chatRes)
 	}
 
-	for backend, d := range map[string]*db.DatabaseSqlc{"PostgreSQL": database, "SQLite": dbtest.NewDB(t)} {
-		if _, err := StartSnapshotBackup(StartSnapshotBackupParams{
-			Ctx: ctx, Queries: d.Queries, TargetDeviceSerial: "SER1",
-		}); !errors.Is(err, ErrTargetRoleRequired) {
-			t.Errorf("StartSnapshotBackup on %s = %v, want ErrTargetRoleRequired", backend, err)
-		}
+	if _, err := StartSnapshotBackup(StartSnapshotBackupParams{
+		Ctx: ctx, Queries: database.Queries, TargetDeviceSerial: "SER1",
+	}); !errors.Is(err, ErrTargetRoleRequired) {
+		t.Errorf("StartSnapshotBackup = %v, want ErrTargetRoleRequired", err)
 	}
 }
 

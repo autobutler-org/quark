@@ -19,7 +19,7 @@ SELECT
                 FROM
                     users
                 WHERE
-                    LOWER(username) = LOWER(?1)
+                    LOWER(username) = LOWER($1)
             ) THEN 1
             ELSE 0
         END AS BIGINT
@@ -41,7 +41,7 @@ SET
     box_public_key = NULL,
     sign_public_key = NULL
 WHERE
-    user_id = ?1
+    user_id = $1
 `
 
 // ClearChatChannelPseudonymKeysForUser forgets an account's per-channel keys
@@ -56,7 +56,7 @@ const createChatChannelPseudonym = `-- name: CreateChatChannelPseudonym :execrow
 INSERT INTO
     chat_channel_pseudonyms (channel_id, user_id, pseudonym_id, alias)
 VALUES
-    (?1, ?2, ?3, ?4) ON CONFLICT (channel_id, user_id) DO NOTHING
+    ($1, $2, $3, $4) ON CONFLICT (channel_id, user_id) DO NOTHING
 `
 
 type CreateChatChannelPseudonymParams struct {
@@ -89,7 +89,7 @@ SELECT
 FROM
     chat_channel_pseudonyms
 WHERE
-    channel_id = ?1
+    channel_id = $1
 ORDER BY
     user_id
 `
@@ -129,10 +129,10 @@ func (q *Queries) ListChatChannelPseudonyms(ctx context.Context, channelID int64
 const setChatChannelPseudonymAlias = `-- name: SetChatChannelPseudonymAlias :execrows
 UPDATE chat_channel_pseudonyms
 SET
-    alias = ?1
+    alias = $1
 WHERE
-    channel_id = ?2
-    AND user_id = ?3
+    channel_id = $2
+    AND user_id = $3
 `
 
 type SetChatChannelPseudonymAliasParams struct {
@@ -155,11 +155,11 @@ func (q *Queries) SetChatChannelPseudonymAlias(ctx context.Context, arg SetChatC
 const setChatChannelPseudonymKeys = `-- name: SetChatChannelPseudonymKeys :execrows
 UPDATE chat_channel_pseudonyms
 SET
-    box_public_key = ?1,
-    sign_public_key = ?2
+    box_public_key = $1,
+    sign_public_key = $2
 WHERE
-    channel_id = ?3
-    AND user_id = ?4
+    channel_id = $3
+    AND user_id = $4
     AND box_public_key IS NULL
 `
 

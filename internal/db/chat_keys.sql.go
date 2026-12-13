@@ -12,7 +12,7 @@ import (
 const deleteUserChatKeys = `-- name: DeleteUserChatKeys :exec
 DELETE FROM user_chat_keys
 WHERE
-    user_id = ?1
+    user_id = $1
 `
 
 // DeleteUserChatKeys removes an account's chat identity. The foreign key
@@ -28,7 +28,7 @@ SELECT
 FROM
     user_chat_keys
 WHERE
-    user_id = ?1
+    user_id = $1
 `
 
 // GetUserChatKeys returns an account's whole chat identity row, wrapped
@@ -60,7 +60,7 @@ FROM
     user_chat_keys
     JOIN users ON users.id = user_chat_keys.user_id
 WHERE
-    user_chat_keys.user_id = ?1
+    user_chat_keys.user_id = $1
     AND users.status = 'active'
 `
 
@@ -90,7 +90,7 @@ INSERT INTO user_chat_keys (
     salt_rp,
     kdf_params
 ) VALUES (
-    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+    $1, $2, $3, $4, $5, $6, $7, $8
 )
 ON CONFLICT (user_id) DO UPDATE SET
     box_public_key = excluded.box_public_key,

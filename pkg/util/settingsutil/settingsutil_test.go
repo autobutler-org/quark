@@ -13,7 +13,13 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
+)
+
+var (
+	testStoreSchemasMu sync.Mutex
+	testStoreSchemas   = map[string]string{}
 )
 
 // settingsFile returns the path used by settingsutil during the test.
@@ -22,20 +28,30 @@ func settingsFile(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "settings.json")
 }
 
-// openTestStore opens (or reopens) the SQLite database beside path, migrates
-// it, and opens a Store importing path if present. Calling it a second time
-// with the same path models a process restart on the same database.
+// openTestStore opens (or reopens) the PostgreSQL schema paired with path, and
+// opens a Store importing path if present. Calling it a second time with the
+// same path models a process restart on the same database.
 func openTestStore(t *testing.T, path string) (*settingsutil.Store, db.Querier) {
 	t.Helper()
-	sqlDB, err := sql.Open("sqlite", db.DSN(path+".db"))
+	testStoreSchemasMu.Lock()
+	pgURL, ok := testStoreSchemas[path]
+	testStoreSchemasMu.Unlock()
+	if !ok {
+		pgURL = dbtest.PostgresURL(t)
+		testStoreSchemasMu.Lock()
+		testStoreSchemas[path] = pgURL
+		testStoreSchemasMu.Unlock()
+		t.Cleanup(func() {
+			testStoreSchemasMu.Lock()
+			delete(testStoreSchemas, path)
+			testStoreSchemasMu.Unlock()
+		})
+	}
+	database, err := db.ConnectToPostgres(pgURL)
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
 	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	database := &db.DatabaseSqlc{Db: sqlDB, Queries: db.NewQueries(sqlDB)}
-	if err := db.ResetDatabase(database); err != nil {
-		t.Fatalf("migrate test database: %v", err)
-	}
+	t.Cleanup(func() { _ = database.Db.Close() })
 	store, _ := settingsutil.Open(database, path)
 	return store, database.Queries
 }

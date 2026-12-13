@@ -24,7 +24,7 @@ func grantRow(t *testing.T, q db.Querier, userID int64, rel, level string) {
 // levels maps each path a user has a direct row on to that row's level.
 func levels(t *testing.T, database *db.DatabaseSqlc, userID int64) map[string]string {
 	t.Helper()
-	rows, err := database.Db.Query(`SELECT rel_path, level FROM path_access WHERE user_id = ?`, userID)
+	rows, err := database.Db.Query(`SELECT rel_path, level FROM path_access WHERE user_id = $1`, userID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestDeleteUser_ReassignsOwnerRowsToActor(t *testing.T) {
 	if _, err := database.Db.Exec(`INSERT INTO groups (name) VALUES ('kids')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.Db.Exec(`INSERT INTO group_members (group_id, user_id) SELECT id, ? FROM groups WHERE name = 'kids'`, bobID); err != nil {
+	if _, err := database.Db.Exec(`INSERT INTO group_members (group_id, user_id) SELECT id, $1 FROM groups WHERE name = 'kids'`, bobID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := authutil.Login(ctx, q, authutil.LoginParams{Username: "bob", AuthKey: statusKey}); err != nil {
@@ -103,12 +103,12 @@ func TestDeleteUser_ReassignsOwnerRowsToActor(t *testing.T) {
 		}
 	}
 	for what, query := range map[string]string{
-		"access rows":       `SELECT COUNT(*) FROM path_access WHERE user_id = ?`,
-		"group memberships": `SELECT COUNT(*) FROM group_members WHERE user_id = ?`,
-		"sessions":          `SELECT COUNT(*) FROM sessions WHERE user_id = ?`,
-		"account row":       `SELECT COUNT(*) FROM users WHERE id = ?`,
-		"vault keys":        `SELECT COUNT(*) FROM vault_keys WHERE user_id = ?`,
-		"vault items":       `SELECT COUNT(*) FROM vault_items WHERE user_id = ?`,
+		"access rows":       `SELECT COUNT(*) FROM path_access WHERE user_id = $1`,
+		"group memberships": `SELECT COUNT(*) FROM group_members WHERE user_id = $1`,
+		"sessions":          `SELECT COUNT(*) FROM sessions WHERE user_id = $1`,
+		"account row":       `SELECT COUNT(*) FROM users WHERE id = $1`,
+		"vault keys":        `SELECT COUNT(*) FROM vault_keys WHERE user_id = $1`,
+		"vault items":       `SELECT COUNT(*) FROM vault_items WHERE user_id = $1`,
 	} {
 		if n := count(t, database, query, bobID); n != 0 {
 			t.Errorf("deleted account left %d %s", n, what)

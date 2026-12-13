@@ -14,7 +14,7 @@ import (
 const createChatMessage = `-- name: CreateChatMessage :one
 
 INSERT INTO chat_messages (channel_id, author_id, key_version, ciphertext, nonce, client_message_id, root_id)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id
 `
 
@@ -62,9 +62,9 @@ func (q *Queries) CreateChatMessage(ctx context.Context, arg CreateChatMessagePa
 
 const editChatMessage = `-- name: EditChatMessage :one
 UPDATE chat_messages
-SET ciphertext = ?1, key_version = ?2, nonce = ?3,
+SET ciphertext = $1, key_version = $2, nonce = $3,
     edited_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
-WHERE id = ?4 AND deleted_at IS NULL
+WHERE id = $4 AND deleted_at IS NULL
 RETURNING id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id
 `
 
@@ -104,7 +104,7 @@ func (q *Queries) EditChatMessage(ctx context.Context, arg EditChatMessageParams
 }
 
 const getChatMessage = `-- name: GetChatMessage :one
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE id = ?1
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE id = $1
 `
 
 func (q *Queries) GetChatMessage(ctx context.Context, id int64) (ChatMessage, error) {
@@ -127,7 +127,7 @@ func (q *Queries) GetChatMessage(ctx context.Context, id int64) (ChatMessage, er
 }
 
 const getChatMessageByClientID = `-- name: GetChatMessageByClientID :one
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = ?1 AND author_id = ?2 AND client_message_id = ?3
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = $1 AND author_id = $2 AND client_message_id = $3
 `
 
 type GetChatMessageByClientIDParams struct {
@@ -158,7 +158,7 @@ func (q *Queries) GetChatMessageByClientID(ctx context.Context, arg GetChatMessa
 }
 
 const getChatMessageByNonce = `-- name: GetChatMessageByNonce :one
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = ?1 AND key_version = ?2 AND nonce = ?3
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = $1 AND key_version = $2 AND nonce = $3
 `
 
 type GetChatMessageByNonceParams struct {
@@ -188,7 +188,7 @@ func (q *Queries) GetChatMessageByNonce(ctx context.Context, arg GetChatMessageB
 }
 
 const getPreviousChatMessageTime = `-- name: GetPreviousChatMessageTime :one
-SELECT created_at FROM chat_messages WHERE channel_id = ?1 AND author_id = ?2 AND id < ?3 ORDER BY id DESC LIMIT 1
+SELECT created_at FROM chat_messages WHERE channel_id = $1 AND author_id = $2 AND id < $3 ORDER BY id DESC LIMIT 1
 `
 
 type GetPreviousChatMessageTimeParams struct {
@@ -213,21 +213,21 @@ SELECT
     summary.reply_count,
     newest.created_at AS last_reply_at,
     summary.unread_count,
-    CAST(COALESCE(root.author_id, 0) = CAST(?1 AS BIGINT) OR summary.mine > 0 AS BOOLEAN) AS involved
+    CAST(COALESCE(root.author_id, 0) = CAST($1 AS BIGINT) OR summary.mine > 0 AS BOOLEAN) AS involved
 FROM (
     SELECT
         CAST(reply.root_id AS BIGINT) AS root_id,
         COUNT(*) AS reply_count,
         MAX(reply.id) AS newest_id,
         COUNT(CASE WHEN reply.id > COALESCE(marker.last_read_message_id, 0)
-            AND COALESCE(reply.author_id, 0) <> ?1 THEN 1 END) AS unread_count,
-        COUNT(CASE WHEN reply.author_id = ?1 THEN 1 END) AS mine
+            AND COALESCE(reply.author_id, 0) <> $1 THEN 1 END) AS unread_count,
+        COUNT(CASE WHEN reply.author_id = $1 THEN 1 END) AS mine
     FROM chat_messages AS reply
     LEFT JOIN chat_branch_read_markers AS marker ON marker.root_id = reply.root_id
-        AND marker.user_id = ?1
-    WHERE reply.channel_id = ?2
-      AND reply.root_id >= CAST(?3 AS BIGINT)
-      AND reply.root_id <= CAST(?4 AS BIGINT)
+        AND marker.user_id = $1
+    WHERE reply.channel_id = $2
+      AND reply.root_id >= CAST($3 AS BIGINT)
+      AND reply.root_id <= CAST($4 AS BIGINT)
       AND reply.deleted_at IS NULL
     GROUP BY reply.root_id
 ) AS summary
@@ -299,28 +299,28 @@ SELECT
     summary.newest_id,
     newest.created_at AS last_reply_at,
     summary.unread_count,
-    CAST(COALESCE(root.author_id, 0) = CAST(?1 AS BIGINT) OR summary.mine > 0 AS BOOLEAN) AS involved
+    CAST(COALESCE(root.author_id, 0) = CAST($1 AS BIGINT) OR summary.mine > 0 AS BOOLEAN) AS involved
 FROM (
     SELECT
         CAST(reply.root_id AS BIGINT) AS root_id,
         COUNT(*) AS reply_count,
         CAST(MAX(reply.id) AS BIGINT) AS newest_id,
         COUNT(CASE WHEN reply.id > COALESCE(marker.last_read_message_id, 0)
-            AND COALESCE(reply.author_id, 0) <> ?1 THEN 1 END) AS unread_count,
-        COUNT(CASE WHEN reply.author_id = ?1 THEN 1 END) AS mine
+            AND COALESCE(reply.author_id, 0) <> $1 THEN 1 END) AS unread_count,
+        COUNT(CASE WHEN reply.author_id = $1 THEN 1 END) AS mine
     FROM chat_messages AS reply
     LEFT JOIN chat_branch_read_markers AS marker ON marker.root_id = reply.root_id
-        AND marker.user_id = ?1
-    WHERE reply.channel_id = ?2
+        AND marker.user_id = $1
+    WHERE reply.channel_id = $2
       AND reply.root_id IS NOT NULL
       AND reply.deleted_at IS NULL
     GROUP BY reply.root_id
-    HAVING MAX(reply.id) < CAST(?3 AS BIGINT)
+    HAVING MAX(reply.id) < CAST($3 AS BIGINT)
 ) AS summary
 JOIN chat_messages AS newest ON newest.id = summary.newest_id
 JOIN chat_messages AS root ON root.id = summary.root_id
 ORDER BY summary.newest_id DESC
-LIMIT CAST(?4 AS BIGINT)
+LIMIT CAST($4 AS BIGINT)
 `
 
 type ListChatBranchesBeforeParams struct {
@@ -391,7 +391,7 @@ func (q *Queries) ListChatBranchesBefore(ctx context.Context, arg ListChatBranch
 }
 
 const listChatMessagesAfter = `-- name: ListChatMessagesAfter :many
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = ?1 AND root_id IS NULL AND key_version >= ?2 AND id > ?3 ORDER BY id LIMIT CAST(?4 AS BIGINT)
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = $1 AND root_id IS NULL AND key_version >= $2 AND id > $3 ORDER BY id LIMIT CAST($4 AS BIGINT)
 `
 
 type ListChatMessagesAfterParams struct {
@@ -444,7 +444,7 @@ func (q *Queries) ListChatMessagesAfter(ctx context.Context, arg ListChatMessage
 }
 
 const listChatMessagesBefore = `-- name: ListChatMessagesBefore :many
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = ?1 AND root_id IS NULL AND key_version >= ?2 AND id < ?3 ORDER BY id DESC LIMIT CAST(?4 AS BIGINT)
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE channel_id = $1 AND root_id IS NULL AND key_version >= $2 AND id < $3 ORDER BY id DESC LIMIT CAST($4 AS BIGINT)
 `
 
 type ListChatMessagesBeforeParams struct {
@@ -499,7 +499,7 @@ func (q *Queries) ListChatMessagesBefore(ctx context.Context, arg ListChatMessag
 }
 
 const listChatRepliesAfter = `-- name: ListChatRepliesAfter :many
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE root_id = ?1 AND key_version >= ?2 AND id > ?3 ORDER BY id LIMIT CAST(?4 AS BIGINT)
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE root_id = $1 AND key_version >= $2 AND id > $3 ORDER BY id LIMIT CAST($4 AS BIGINT)
 `
 
 type ListChatRepliesAfterParams struct {
@@ -552,7 +552,7 @@ func (q *Queries) ListChatRepliesAfter(ctx context.Context, arg ListChatRepliesA
 }
 
 const listChatRepliesBefore = `-- name: ListChatRepliesBefore :many
-SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE root_id = ?1 AND key_version >= ?2 AND id < ?3 ORDER BY id DESC LIMIT CAST(?4 AS BIGINT)
+SELECT id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id FROM chat_messages WHERE root_id = $1 AND key_version >= $2 AND id < $3 ORDER BY id DESC LIMIT CAST($4 AS BIGINT)
 `
 
 type ListChatRepliesBeforeParams struct {
@@ -608,7 +608,7 @@ func (q *Queries) ListChatRepliesBefore(ctx context.Context, arg ListChatReplies
 const tombstoneChatMessage = `-- name: TombstoneChatMessage :one
 UPDATE chat_messages
 SET ciphertext = NULL, deleted_at = COALESCE(deleted_at, strftime('%Y-%m-%d %H:%M:%f', 'now'))
-WHERE id = ?1
+WHERE id = $1
 RETURNING id, channel_id, author_id, key_version, ciphertext, created_at, edited_at, deleted_at, nonce, client_message_id, root_id
 `
 

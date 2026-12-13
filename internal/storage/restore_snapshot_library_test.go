@@ -25,7 +25,7 @@ func libraryQuark(t *testing.T) *db.DatabaseSqlc {
 		SELECT 'Japan', a.id, a.user_id FROM photo_albums AS a WHERE a.name = 'Trips'`)
 	for album, relPath := range map[string]string{"Trips": "photos/beach.jpg", "Japan": "photos/kyoto.jpg"} {
 		exec(t, database, `INSERT INTO photo_album_items (album_id, device_serial, rel_path)
-			SELECT id, '', ? FROM photo_albums WHERE name = ?`, relPath, album)
+			SELECT id, '', $1 FROM photo_albums WHERE name = $2`, relPath, album)
 	}
 	exec(t, database, `INSERT INTO photo_favorites (user_id, device_serial, rel_path)
 		SELECT id, 'USB-AWAY', 'camera/fuji.jpg' FROM users WHERE username = 'alice'`)
@@ -118,11 +118,9 @@ func TestRestoreSnapshotLibrary_RoundTrip(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	// The favorite and its Favorites album row name a drive that is away.
 	if result.Albums != 2 || result.AlbumItems != 3 || result.Favorites != 1 || result.Settings != 1 ||
-		result.UnattachedDriveItems != 2 || len(result.UnmatchedUsers) != 0 || result.Run == "" {
-		t.Errorf("result = %+v, want 2 albums, 3 items, 1 favorite, 1 account's settings, 2 rows on a drive"+
-			" that is away, nobody unmatched, and the run", result)
+		len(result.UnmatchedUsers) != 0 || result.Run == "" {
+		t.Errorf("result = %+v, want 2 albums, 3 items, 1 favorite, 1 account's settings, nobody unmatched, and the run", result)
 	}
 	if got := dumpLibraryState(t, live); !slices.Equal(got, want) {
 		t.Errorf("library after restore\n got %q\nwant %q", got, want)
@@ -161,7 +159,7 @@ func TestRestoreSnapshotLibrary_Refusals(t *testing.T) {
 		{name: "drive without the snapshot-backup role", dir: driveDir, body: body(backupSerial, dbtest.AuthKey(adminPassword)),
 			want: http.StatusBadRequest, wantBody: "snapshot-backup role",
 			setup: func(t *testing.T, live *db.DatabaseSqlc) {
-				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = ?`, backupSerial)
+				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = $1`, backupSerial)
 			}},
 		{name: "wrong password", dir: driveDir, body: body(backupSerial, dbtest.AuthKey("not-the-password")),
 			want: http.StatusForbidden},

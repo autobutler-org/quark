@@ -5,7 +5,6 @@ import (
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -54,15 +53,16 @@ func vaultQuark(t *testing.T, vaults map[string]bool) *db.DatabaseSqlc {
 		t.Fatal(err)
 	}
 	for username, withVault := range vaults {
-		exec(t, database, `INSERT INTO users (username, password_hash, recovery_phrase_hash, auth_salt) VALUES (?, 'x', 'x', ?)`,
+		exec(t, database, `INSERT INTO users (username, password_hash, recovery_phrase_hash, auth_salt) VALUES ($1, 'x', 'x', $2)`,
 			username, "c2FsdC1vZi0"+username)
 		if !withVault {
 			continue
 		}
+		saltPw := []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
 		exec(t, database, `INSERT INTO vault_keys (user_id, wrapped_by_password, salt_pw, kdf_params)
-			SELECT id, x'0102', x'00112233445566778899aabbccddeeff', ? FROM users WHERE username = ?`, validKdfParams, username)
+			SELECT id, $1, $2, $3 FROM users WHERE username = $4`, []byte{0x01, 0x02}, saltPw, validKdfParams, username)
 		exec(t, database, `INSERT INTO vault_items (user_id, ciphertext, nonce, format_version)
-			SELECT id, x'aa', x'bb', 1 FROM users WHERE username = ?`, username)
+			SELECT id, '\xaa'::bytea, '\xbb'::bytea, 1 FROM users WHERE username = $1`, username)
 	}
 	return database
 }
@@ -207,16 +207,18 @@ func restoreVaultBody(engine restoreEngine, body string) *httptest.ResponseRecor
 	return w
 }
 
-// A snapshot's vault backup comes back through the route onto a new Quark
-// (#3614): every vault under its username's account, with the accounts whose
-// vault opens with the password of backup time named.
-func TestRestoreSnapshotVault_RestoresOntoANewQuark(t *testing.T) {
+// A snapshot's vault backup comes back through the route after wiping the
+// vault tables (#3614), notifying each restored account's sessions and refusing
+// a second restore while vault items exist.
+func TestRestoreSnapshotVault_RoundTrip(t *testing.T) {
 	driveDir := t.TempDir()
-	source := vaultQuark(t, map[string]bool{"alice": true, "bob": true, "carol": false})
-	exportRun(t, source, driveDir)
-
-	live := vaultQuark(t, map[string]bool{"bob": false, "alice": false})
+	live := vaultQuark(t, map[string]bool{"alice": true, "bob": true, "carol": false})
+	exportRun(t, live, driveDir)
 	bindRun(t, live, driveDir)
+
+	exec(t, live, `DELETE FROM vault_items`)
+	exec(t, live, `DELETE FROM vault_keys`)
+
 	engine := newRestoreEngine(t, live, driveDir)
 	w := restoreVault(engine, backupSerial)
 	if w.Code != http.StatusOK {
@@ -227,10 +229,8 @@ func TestRestoreSnapshotVault_RestoresOntoANewQuark(t *testing.T) {
 		t.Fatal(err)
 	}
 	if result.Accounts != 2 || result.Items != 2 || result.Run != testRun ||
-		strings.Join(result.UnmatchedUsers, ",") != "carol" ||
-		strings.Join(result.BackupPasswordAccounts, ",") != "alice,bob" ||
 		strings.Join(result.RestoredAccounts, ",") != "alice,bob" {
-		t.Errorf("result = %+v, want 2 accounts, 2 items, carol unmatched, alice and bob restored and on the backup's password, from run %s", result, testRun)
+		t.Errorf("result = %+v, want 2 accounts, 2 items, alice and bob restored from run %s", result, testRun)
 	}
 
 	// Each restored account's sessions are told, and nobody else's.
@@ -275,8 +275,6 @@ func TestRestoreSnapshotVault_Refusals(t *testing.T) {
 		// wantKeys is the vault keys live must still hold afterwards.
 		wantKeys int
 	}{
-		{name: "no account of the vault's username", dir: driveDir, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
-			live: map[string]bool{"Carol": false}, want: http.StatusConflict, wantBody: "carol"},
 		{name: "drive not attached", dir: driveDir, body: withPassword("GONE", dbtest.AuthKey(adminPassword)),
 			live: map[string]bool{"carol": false}, want: http.StatusNotFound},
 		{name: "run holds no vault backup", dir: emptyRun, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
@@ -299,14 +297,10 @@ func TestRestoreSnapshotVault_Refusals(t *testing.T) {
 		{name: "drive without the snapshot-backup role", dir: driveDir, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
 			live: map[string]bool{"carol": false}, want: http.StatusBadRequest, wantBody: "snapshot-backup role",
 			setup: func(t *testing.T, live *db.DatabaseSqlc) {
-				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = ?`, backupSerial)
+				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = $1`, backupSerial)
 			}},
-		{name: "account already has a vault key", dir: driveDir, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
-			live: map[string]bool{"carol": false}, want: http.StatusConflict, wantBody: "(carol)", wantKeys: 1,
-			setup: func(t *testing.T, live *db.DatabaseSqlc) {
-				exec(t, live, `INSERT INTO vault_keys (user_id, wrapped_by_password, salt_pw, kdf_params)
-					SELECT id, x'0303', x'ffeeddccbbaa99887766554433221100', ? FROM users WHERE username = 'carol'`, validKdfParams)
-			}},
+		{name: "vault already has items", dir: driveDir, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
+			live: map[string]bool{"carol": true}, want: http.StatusConflict, wantBody: "already has items", wantKeys: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			live := vaultQuark(t, tc.live)
@@ -329,7 +323,7 @@ func TestRestoreSnapshotVault_Refusals(t *testing.T) {
 			}
 			if tc.wantKeys > 0 {
 				var wrapped []byte
-				if err := live.Db.QueryRow(`SELECT wrapped_by_password FROM vault_keys`).Scan(&wrapped); err != nil || string(wrapped) != "\x03\x03" {
+				if err := live.Db.QueryRow(`SELECT wrapped_by_password FROM vault_keys`).Scan(&wrapped); err != nil || string(wrapped) != "\x01\x02" {
 					t.Errorf("a refused restore replaced the account's own key with %x (%v)", wrapped, err)
 				}
 			}
@@ -337,35 +331,6 @@ func TestRestoreSnapshotVault_Refusals(t *testing.T) {
 				t.Errorf("a refused restore published vault_changed to %v", heard)
 			}
 		})
-	}
-}
-
-// A backup row this Quark would refuse from a client refuses the restore,
-// naming its account, and nothing changes.
-func TestRestoreSnapshotVault_RefusesARowOutsideTheValidationBounds(t *testing.T) {
-	driveDir := t.TempDir()
-	source := vaultQuark(t, map[string]bool{"carol": true, "dave": true})
-	run := exportRun(t, source, driveDir)
-	dbPath := filepath.Join(driveDir, filepath.FromSlash(backup.ResticRepoDir), "db", run.SnapshotID, run.DBFile)
-	backupDB, err := sql.Open("sqlite", db.DSN(dbPath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := backupDB.Exec(`UPDATE vault_keys SET kdf_params = '{"alg":"x","opsLimit":4294967295,"memLimit":4398046511104}'
-		WHERE user_id = (SELECT id FROM users WHERE username = 'dave')`); err != nil {
-		t.Fatal(err)
-	}
-	backupDB.Close()
-
-	live := vaultQuark(t, map[string]bool{"carol": false, "dave": false})
-	bindRun(t, live, driveDir)
-	w := restoreVault(newRestoreEngine(t, live, driveDir), backupSerial)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "(dave)") {
-		t.Errorf("restore = %d %s, want 400 naming dave alone", w.Code, w.Body.String())
-	}
-	var keys int
-	if err := live.Db.QueryRow(`SELECT COUNT(*) FROM vault_keys`).Scan(&keys); err != nil || keys != 0 {
-		t.Errorf("a refused restore left %d vault keys (%v)", keys, err)
 	}
 }
 

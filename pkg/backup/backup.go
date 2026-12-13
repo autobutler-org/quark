@@ -227,8 +227,8 @@ type SnapshotBackupParams struct {
 	// saves nothing.
 	Save     func(job *BackupJob)
 	EventBus *eventbus.Bus
-	// LiveDB is the live database dumped beside the files: a SQLite VACUUM INTO
-	// dump on SQLite, or a custom-format pg_dump on PostgreSQL. Nil skips DB dump.
+	// LiveDB is the live PostgreSQL database dumped beside the files as a
+	// custom-format pg_dump. Nil skips DB dump.
 	LiveDB      *sql.DB
 	IOSemaphore *iosemutil.Semaphore // throttles IO to yield to interactive requests
 	// Queries holds the target's run cache and binding secret. Nil skips both.

@@ -165,7 +165,7 @@ func TestCreateUser_PrivateFolder(t *testing.T) {
 	// breadcrumb visibility is what shows the path to someone granted beneath
 	// it. The founder's home is there too, because every account gets one.
 	var granted string
-	if err := f.database.Db.QueryRow(`SELECT GROUP_CONCAT(rel_path) FROM path_access ORDER BY rel_path`).Scan(&granted); err != nil {
+	if err := f.database.Db.QueryRow(`SELECT STRING_AGG(rel_path, ',' ORDER BY rel_path) FROM path_access`).Scan(&granted); err != nil {
 		t.Fatal(err)
 	}
 	if granted != "users/admin,users/bob" {
@@ -199,7 +199,7 @@ func TestCreateUser_RefusalsLeaveNothing(t *testing.T) {
 	}
 	// Only the founder's own home, made when the Quark was set up.
 	var granted string
-	if err := f.database.Db.QueryRow(`SELECT GROUP_CONCAT(rel_path) FROM path_access`).Scan(&granted); err != nil {
+	if err := f.database.Db.QueryRow(`SELECT STRING_AGG(rel_path, ',' ORDER BY rel_path) FROM path_access`).Scan(&granted); err != nil {
 		t.Fatal(err)
 	}
 	if granted != "users/admin" {

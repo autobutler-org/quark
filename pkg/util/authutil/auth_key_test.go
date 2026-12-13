@@ -219,10 +219,7 @@ func TestLogin_UpgradeWriteFails(t *testing.T) {
 	database := setupAda(t)
 	queries := database.Queries
 	addLegacy(t, queries)
-	if _, err := database.Db.Exec(`CREATE TRIGGER refuse_upgrade BEFORE UPDATE OF auth_key_hash ON users
-		BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
-		t.Fatal(err)
-	}
+	dbtest.RefuseWrite(t, database.Db, "refuse_upgrade", "UPDATE OF auth_key_hash", "users", "", "disk full")
 
 	result, err := authutil.Login(ctx, queries, authutil.LoginParams{Username: "old", Password: "old-password", AuthKey: authKeyOf(5), SaltSecret: saltSecret})
 	if err == nil {
@@ -248,10 +245,7 @@ func TestLogin_UpgradeLostRace(t *testing.T) {
 	database := setupAda(t)
 	queries := database.Queries
 	addLegacy(t, queries)
-	if _, err := database.Db.Exec(`CREATE TRIGGER lose_upgrade BEFORE UPDATE OF auth_key_hash ON users
-		BEGIN SELECT RAISE(IGNORE); END`); err != nil {
-		t.Fatal(err)
-	}
+	dbtest.IgnoreWrite(t, database.Db, "lose_upgrade", "UPDATE OF auth_key_hash", "users", "")
 
 	result, err := authutil.Login(ctx, queries, authutil.LoginParams{Username: "old", Password: "old-password", AuthKey: authKeyOf(5), SaltSecret: saltSecret})
 	if err == nil {
@@ -465,10 +459,7 @@ func TestAuthKey_RehashFailureStillSignsIn(t *testing.T) {
 	database := setupAda(t)
 	queries := database.Queries
 	seeded := addBcryptKeyed(t, queries, "bea")
-	if _, err := database.Db.Exec(`CREATE TRIGGER refuse_rehash BEFORE UPDATE OF auth_key_hash ON users
-		BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
-		t.Fatal(err)
-	}
+	dbtest.RefuseWrite(t, database.Db, "refuse_rehash", "UPDATE OF auth_key_hash", "users", "", "disk full")
 	for range 2 {
 		if err := login(queries, "bea", authKeyOf(3)); err != nil {
 			t.Fatalf("login with a failing rehash: %v", err)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -13,17 +12,8 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 )
 
-// ConnectToDatabase is what the server calls, and the environment picks what
-// it opens. The SQLite half is every other test: it is the same code it was.
 func TestConnectToDatabaseOpensWhatTheEnvironmentNames(t *testing.T) {
-	t.Run("an unknown backend is refused", func(t *testing.T) {
-		t.Setenv(db.BackendEnv, "mysql")
-		if database, err := db.ConnectToDatabase(); err == nil || !strings.Contains(err.Error(), `"sqlite"`) {
-			t.Fatalf("ConnectToDatabase() = %v, %v, want a refusal naming the backends", database, err)
-		}
-	})
-	t.Run("postgres without a URL is refused", func(t *testing.T) {
-		t.Setenv(db.BackendEnv, "postgres")
+	t.Run("missing URL is refused", func(t *testing.T) {
 		t.Setenv(db.DatabaseURLEnv, "")
 		if database, err := db.ConnectToDatabase(); err == nil || !strings.Contains(err.Error(), db.DatabaseURLEnv) {
 			t.Fatalf("ConnectToDatabase() = %v, %v, want a refusal naming %s", database, err, db.DatabaseURLEnv)
@@ -31,41 +21,21 @@ func TestConnectToDatabaseOpensWhatTheEnvironmentNames(t *testing.T) {
 	})
 	t.Run("postgres", func(t *testing.T) {
 		databaseURL := dbtest.PostgresURL(t)
-		t.Setenv(db.BackendEnv, "postgres")
 		t.Setenv(db.DatabaseURLEnv, databaseURL)
 		database, err := db.ConnectToDatabase()
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer database.Db.Close()
-		if got := database.Backend(); got != db.Postgres {
-			t.Errorf("Backend() = %q, want %q", got, db.Postgres)
+		if _, err := database.Queries.GetInstallID(context.Background()); err != nil {
+			t.Errorf("GetInstallID: %v", err)
 		}
 	})
 }
 
-func TestRequireSQLite(t *testing.T) {
-	if err := db.RequireSQLite(dbtest.NewDB(t).Db, "Content search", 2958); err != nil {
-		t.Errorf("RequireSQLite on SQLite = %v, want nil", err)
-	}
-
-	database := connectToPostgres(t, dbtest.PostgresURL(t))
-	err := db.RequireSQLite(database.Db, "Content search", 2958)
-	var unsupported *db.UnsupportedError
-	if !errors.As(err, &unsupported) {
-		t.Fatalf("RequireSQLite on PostgreSQL = %v, want a *db.UnsupportedError", err)
-	}
-	if want := "Content search is not supported on the PostgreSQL backend yet (#2958)"; err.Error() != want {
-		t.Errorf("the refusal reads %q, want %q", err, want)
-	}
-	if got := unsupported.HTTPStatus(); got != http.StatusNotImplemented {
-		t.Errorf("HTTPStatus() = %d, want %d", got, http.StatusNotImplemented)
-	}
-}
-
-// The reset an admin asks for works on PostgreSQL as it does on SQLite:
-// everything goes but the settings and the account request history, a new
-// install id is issued, and the pool that was open before it keeps working.
+// The reset an admin asks for drops and recreates the schema in one
+// transaction while keeping settings and account request history, issues a new
+// install id, and leaves the open pool usable.
 func TestResetDatabaseOnPostgres(t *testing.T) {
 	databaseURL := dbtest.PostgresURL(t)
 	database := connectToPostgres(t, databaseURL)
@@ -128,12 +98,11 @@ func TestResetDatabaseOnPostgres(t *testing.T) {
 		t.Errorf("after the reset there are %d groups (%v), want the built-in one", len(groups), err)
 	}
 
-	// The schema version is untouched, so the next start has nothing to do
-	// and finds the database it left.
+	// The recorded migration versions are untouched, so the next start has
+	// nothing to do and finds the database it left.
 	var version int
-	var dirty bool
-	if err := database.Db.QueryRow(`SELECT version, dirty FROM schema_migrations`).Scan(&version, &dirty); err != nil || dirty {
-		t.Fatalf("schema_migrations = %d, dirty %v, %v", version, dirty, err)
+	if err := database.Db.QueryRow(`SELECT MAX(version) FROM quark_migrations`).Scan(&version); err != nil || version < 32 {
+		t.Fatalf("quark_migrations max version = %d, %v", version, err)
 	}
 	again := connectToPostgres(t, databaseURL)
 	if got, err := again.Queries.GetSetting(ctx, "deviceId"); err != nil || got != `"abc"` {

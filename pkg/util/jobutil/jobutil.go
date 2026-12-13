@@ -325,18 +325,16 @@ func (q *Queue) List(ctx context.Context, params ListParams) (ListResult, error)
 		return ListResult{}, err
 	}
 	var rows []db.Job
-	err := retryBusy(ctx, func() error {
-		var err error
-		if params.UserID == 0 {
-			rows, err = q.database.Queries.ListJobs(ctx, params.Kinds)
-		} else {
-			rows, err = q.database.Queries.ListUserJobs(ctx, db.ListUserJobsParams{
-				UserID: sql.NullInt64{Int64: params.UserID, Valid: true},
-				Kinds:  params.Kinds,
-			})
-		}
-		return err
-	})
+	var err error
+	kindsJSON := db.MarshalStringList(params.Kinds)
+	if params.UserID == 0 {
+		rows, err = q.database.Queries.ListJobs(ctx, kindsJSON)
+	} else {
+		rows, err = q.database.Queries.ListUserJobs(ctx, db.ListUserJobsParams{
+			UserID: sql.NullInt64{Int64: params.UserID, Valid: true},
+			Kinds:  kindsJSON,
+		})
+	}
 	if err != nil {
 		return ListResult{}, fmt.Errorf("list jobs: %w", err)
 	}

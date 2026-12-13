@@ -238,7 +238,7 @@ func TestOpenSQLiteSnapshot_ReadsUncheckpointedWALWithoutMutatingSource(t *testi
 	// -wal file by copying quark.db + quark.db-wal while the writer holds the WAL.
 	writerDir := t.TempDir()
 	writerPath := filepath.Join(writerDir, "quark.db")
-	writerDB, err := sql.Open("sqlite", DSN(writerPath))
+	writerDB, err := sql.Open("sqlite", sqliteMigratorDSN(writerPath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestValidateSQLiteSource_AcceptsLegacySchemaAndRejectsInvalidOrDirty(t *tes
 
 	t.Run("accepts legacy schema missing newer tables and columns", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "legacy.db")
-		sqlDB, err := sql.Open("sqlite", DSN(path))
+		sqlDB, err := sql.Open("sqlite", sqliteMigratorDSN(path))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -368,7 +368,7 @@ func TestValidateSQLiteSource_AcceptsLegacySchemaAndRejectsInvalidOrDirty(t *tes
 
 	t.Run("rejects dirty schema_migrations", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "dirty.db")
-		sqlDB, err := sql.Open("sqlite", DSN(path))
+		sqlDB, err := sql.Open("sqlite", sqliteMigratorDSN(path))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -397,7 +397,7 @@ func TestValidateSQLiteSource_AcceptsLegacySchemaAndRejectsInvalidOrDirty(t *tes
 
 	t.Run("rejects non-quark sqlite missing users table", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "other.db")
-		sqlDB, err := sql.Open("sqlite", DSN(path))
+		sqlDB, err := sql.Open("sqlite", sqliteMigratorDSN(path))
 		if err != nil {
 			t.Fatal(err)
 		}

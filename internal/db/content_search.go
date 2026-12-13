@@ -22,8 +22,8 @@ type ContentMatch struct {
 // SearchContentParams is one page of a content search.
 type SearchContentParams struct {
 	// Query is the search text as the user typed it. Plain text is searched
-	// as one phrase; FTS5 syntax (quotes, AND, OR, NOT, NEAR, prefix stars,
-	// column filters) is honored on SQLite and translated on PostgreSQL.
+	// as one phrase; FTS5-style syntax (quotes, AND, OR, NOT, NEAR, prefix
+	// stars, column filters) is translated for PostgreSQL websearch_to_tsquery.
 	Query string
 	// Limit and Offset pick the page out of the ranked matches. The caller
 	// bounds Limit.
@@ -31,26 +31,12 @@ type SearchContentParams struct {
 	Offset int
 }
 
-// SearchContent runs a content search over file_content and returns up to
-// Limit matches, best ranked first, after the first Offset.
-//
-// Raw SQL rather than sqlc, and one statement per engine, which is why it
-// lives here and not in a caller: nothing outside this package branches on
-// the engine. On SQLite it is FTS5's MATCH, rank and snippet(), which sqlc's
-// SQLite parser does not accept. On PostgreSQL it is the tsvector column and
-// GIN index from 041_content_search, ranked with ts_rank and excerpted with
-// ts_headline. The two find the same files for the same words, stemmed the
-// same way, but rank them by different formulas;
-// docs/architecture/data.md says how they differ.
+// SearchContent runs a full-text search over file_content using PostgreSQL's
+// tsvector column and GIN index (041_content_search), ranked with ts_rank and
+// excerpted with ts_headline, and returns up to Limit matches after Offset.
 func SearchContent(ctx context.Context, sqlDB *sql.DB, params SearchContentParams) ([]ContentMatch, error) {
-	var rows *sql.Rows
-	var err error
-	if BackendOf(sqlDB) == Postgres {
-		function, text := postgresTSQuery(params.Query)
-		rows, err = sqlDB.QueryContext(ctx, fmt.Sprintf(postgresContentSearch, function), text, params.Limit, params.Offset)
-	} else {
-		rows, err = sqlDB.QueryContext(ctx, sqliteContentSearch, FTS5Query(params.Query), params.Limit, params.Offset)
-	}
+	function, text := postgresTSQuery(params.Query)
+	rows, err := sqlDB.QueryContext(ctx, fmt.Sprintf(postgresContentSearch, function), text, params.Limit, params.Offset)
 	if err != nil {
 		return nil, fmt.Errorf("content search: %w", err)
 	}
@@ -70,11 +56,9 @@ func SearchContent(ctx context.Context, sqlDB *sql.DB, params SearchContentParam
 	return matches, nil
 }
 
-// FTS5Query makes search text safe to hand to FTS5's MATCH. Text with no FTS5
-// syntax becomes one quoted phrase, so a stray character cannot raise a
-// syntax error; text that uses the syntax, with its quotes and parentheses
-// paired, passes through, so "artist:nina" still filters a column. Empty
-// text matches nothing.
+// FTS5Query normalizes user search text: plain text without boolean/quote
+// syntax becomes a quoted phrase; balanced FTS-style syntax passes through.
+// Empty text returns `""`.
 func FTS5Query(q string) string {
 	q = strings.TrimSpace(q)
 	if q == "" {
@@ -86,25 +70,13 @@ func FTS5Query(q string) string {
 	return `"` + strings.ReplaceAll(q, `"`, `""`) + `"`
 }
 
-// sqliteContentSearch is SearchContent's statement on SQLite.
-const sqliteContentSearch = `
-	SELECT
-	    fc.serial,
-	    fc.rel_path,
-	    snippet(file_content_fts, 0, '<b>', '</b>', '…', 20) AS snippet
-	FROM file_content_fts
-	JOIN file_content fc ON fc.id = file_content_fts.rowid
-	WHERE file_content_fts MATCH ?
-	ORDER BY rank
-	LIMIT ? OFFSET ?`
-
 // postgresContentSearch is SearchContent's statement on PostgreSQL, with the
 // tsquery function postgresTSQuery picks in place of %s.
 //
 // The page is ranked and cut in the inner query and only then excerpted:
 // ts_headline re-reads a file's whole text, so it runs for the rows returned
 // and not for every match. ts_rank's normalization 1 divides by the log of
-// the text's length, the nearest it has to bm25's length normalization.
+// the text's length.
 const postgresContentSearch = `
 	SELECT
 	    fc.serial,
@@ -121,10 +93,8 @@ const postgresContentSearch = `
 	JOIN file_content fc ON fc.id = hit.id
 	ORDER BY hit.rank DESC, hit.id`
 
-// usesFTS5Syntax reports whether q is meant as an FTS5 query rather than
-// plain text: it uses the syntax, and its quotes and parentheses pair up.
-// FTS5 rejects unpaired ones as a syntax error, so such text is searched for
-// as text instead.
+// usesFTS5Syntax reports whether q uses search query syntax (quotes, boolean
+// operators, column filters, parentheses) with balanced quotes and parens.
 func usesFTS5Syntax(q string) bool {
 	upper := strings.ToUpper(q)
 	balanced := strings.Count(q, `"`)%2 == 0 && strings.Count(q, "(") == strings.Count(q, ")")
@@ -135,7 +105,7 @@ func usesFTS5Syntax(q string) bool {
 		strings.Contains(upper, "NEAR("))
 }
 
-// The FTS5 syntax postgresTSQuery rewrites for websearch_to_tsquery.
+// The FTS-style syntax postgresTSQuery rewrites for websearch_to_tsquery.
 var (
 	fts5ColumnFilter = regexp.MustCompile(`\{[^}]*\}\s*:|\b\w+\s*:`)
 	fts5NearDistance = regexp.MustCompile(`,\s*\d+\s*\)`)
@@ -144,12 +114,9 @@ var (
 	fts5Not          = regexp.MustCompile(`\bNOT\s+`)
 )
 
-// postgresTSQuery turns search text into the tsquery function and argument
-// that find what FTS5Query's form finds on SQLite. Plain text is a phrase,
-// phraseto_tsquery. FTS5 syntax goes to websearch_to_tsquery, which reads
-// quoted phrases, OR and a leading minus: NOT becomes the minus, AND and NEAR
-// become its implicit AND, and column filters and prefix stars are dropped,
-// so a prefix matches its whole word only and parentheses do not group.
+// postgresTSQuery turns search text into a PostgreSQL tsquery function and
+// argument. Plain text becomes phraseto_tsquery; search syntax goes to
+// websearch_to_tsquery.
 func postgresTSQuery(q string) (function, text string) {
 	q = strings.TrimSpace(q)
 	if !usesFTS5Syntax(q) {

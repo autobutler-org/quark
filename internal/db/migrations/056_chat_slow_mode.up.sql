@@ -1,8 +1,6 @@
--- Slow mode (#4434): how many seconds each member of a channel waits between
--- two posts there, or 0 when it is off. The Quark enforces it from the
--- created_at of the poster's previous message, which it already holds, so
--- nothing else is stored.
-ALTER TABLE chat_channels ADD COLUMN slow_mode_seconds INTEGER NOT NULL DEFAULT 0;
+-- The PostgreSQL half of 056_chat_slow_mode: a channel's slow mode in
+-- seconds, 0 when off (#4434).
+ALTER TABLE chat_channels ADD COLUMN slow_mode_seconds BIGINT NOT NULL DEFAULT 0;
 
 -- The poster's previous message in the channel, which slow mode reads on
 -- every post there.

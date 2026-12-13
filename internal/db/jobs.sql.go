@@ -16,7 +16,7 @@ SET
     status = 'canceled',
     finished_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?1
+    id = $1
     AND status IN ('pending', 'running')
 RETURNING id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
 `
@@ -51,21 +51,29 @@ SET
     status = 'running',
     attempts = attempts + 1,
     started_at = strftime('%Y-%m-%d %H:%M:%f', 'now'),
-    owner = ?1,
+    owner = $1,
     heartbeat_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    jobs.id = ?2
-    AND jobs.status = 'pending'
-    AND (
+    jobs.id = (
         SELECT
-            COUNT(*)
+            candidate.id
         FROM
-            jobs AS busy
+            jobs AS candidate
         WHERE
-            busy.status = 'running'
-            AND busy.kind = jobs.kind
-            AND busy.lane = jobs.lane
-    ) < CAST(?3 AS BIGINT)
+            candidate.id = $2
+            AND candidate.status = 'pending'
+            AND (
+                SELECT
+                    COUNT(*)
+                FROM
+                    jobs AS busy
+                WHERE
+                    busy.status = 'running'
+                    AND busy.kind = candidate.kind
+                    AND busy.lane = candidate.lane
+            ) < CAST($3 AS BIGINT)
+        FOR UPDATE SKIP LOCKED
+    )
 RETURNING id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
 `
 
@@ -75,12 +83,9 @@ type ClaimJobParams struct {
 	LaneLimit int64
 }
 
-// Claims a pending job for an instance (#2966). The status guard makes a job
-// canceled or claimed by another instance since it was picked match no row,
-// and so does the lane count, which is what holds a lane's limit across
-// instances. The count is exact on SQLite, which has one writer at a time.
-// PostgreSQL at READ COMMITTED lets two claims count before either commits,
-// so that backend has to serialize claims per lane when it lands.
+// Claims a pending job for an instance (#2966). Uses PostgreSQL's
+// FOR UPDATE SKIP LOCKED so concurrent instances do not block on or double-claim
+// the same pending row, and enforces the lane's running limit.
 func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (Job, error) {
 	row := q.db.QueryRowContext(ctx, claimJob, arg.Owner, arg.ID, arg.LaneLimit)
 	var i Job
@@ -109,7 +114,7 @@ const createJob = `-- name: CreateJob :one
 INSERT INTO
     jobs (kind, name, params, lane, user_id)
 VALUES
-    (?1, ?2, ?3, ?4, ?5)
+    ($1, $2, $3, $4, $5)
 RETURNING id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
 `
 
@@ -155,14 +160,14 @@ const failExhaustedStaleJobs = `-- name: FailExhaustedStaleJobs :many
 UPDATE jobs
 SET
     status = 'failed',
-    error = ?1,
+    error = $1,
     finished_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     status = 'running'
-    AND attempts >= ?2
+    AND attempts >= $2
     AND (
         heartbeat_at IS NULL
-        OR heartbeat_at < datetime('now', '-' || CAST(?3 AS BIGINT) || ' seconds')
+        OR heartbeat_at < datetime('now', '-' || CAST($3 AS BIGINT) || ' seconds')
     )
 RETURNING id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
 `
@@ -221,14 +226,14 @@ func (q *Queries) FailExhaustedStaleJobs(ctx context.Context, arg FailExhaustedS
 const finishJob = `-- name: FinishJob :one
 UPDATE jobs
 SET
-    status = ?1,
-    error = ?2,
-    progress = ?3,
+    status = $1,
+    error = $2,
+    progress = $3,
     finished_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?4
+    id = $4
     AND status = 'running'
-    AND owner = ?5
+    AND owner = $5
 RETURNING id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
 `
 
@@ -281,7 +286,7 @@ FROM
 WHERE
     kind = 'snapshot-backup'
     AND status IN ('pending', 'running')
-    AND json_extract(params, '$.targetDeviceSerial') = CAST(?1 AS TEXT)
+    AND json_extract(params, '$.targetDeviceSerial') = CAST($1 AS TEXT)
 LIMIT
     1
 `
@@ -320,7 +325,7 @@ FROM
 WHERE
     kind = 'snapshot-restore'
     AND status IN ('pending', 'running')
-    AND json_extract(params, '$.backupSerial') = CAST(?1 AS TEXT)
+    AND json_extract(params, '$.backupSerial') = CAST($1 AS TEXT)
 LIMIT
     1
 `
@@ -357,7 +362,7 @@ SELECT
 FROM
     jobs
 WHERE
-    id = ?1
+    id = $1
 LIMIT
     1
 `
@@ -391,7 +396,7 @@ UPDATE jobs
 SET
     heartbeat_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    owner = ?1
+    owner = $1
     AND status = 'running'
 RETURNING id
 `
@@ -411,6 +416,60 @@ func (q *Queries) HeartbeatJobs(ctx context.Context, owner string) ([]int64, err
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJobs = `-- name: ListJobs :many
+SELECT
+    id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
+FROM
+    jobs
+WHERE
+    kind IN (SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)))
+ORDER BY
+    id DESC
+`
+
+// ListJobs lists every job of the given kinds, newest first.
+// Kinds travels as a JSON array in TEXT (db.MarshalStringList) rather than
+// TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
+func (q *Queries) ListJobs(ctx context.Context, kinds string) ([]Job, error) {
+	rows, err := q.db.QueryContext(ctx, listJobs, kinds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Job
+	for rows.Next() {
+		var i Job
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.Status,
+			&i.Params,
+			&i.Progress,
+			&i.Lane,
+			&i.Attempts,
+			&i.Error,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.UserID,
+			&i.Detail,
+			&i.Owner,
+			&i.HeartbeatAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -464,12 +523,71 @@ func (q *Queries) ListPendingJobs(ctx context.Context) ([]ListPendingJobsRow, er
 	return items, nil
 }
 
+const listUserJobs = `-- name: ListUserJobs :many
+SELECT
+    id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
+FROM
+    jobs
+WHERE
+    user_id = $1
+    AND kind IN (SELECT jsonb_array_elements_text(CAST(CAST($2 AS TEXT) AS JSONB)))
+ORDER BY
+    id DESC
+`
+
+type ListUserJobsParams struct {
+	UserID sql.NullInt64
+	Kinds  string
+}
+
+// ListUserJobs lists one account's jobs of the given kinds, newest first, so a
+// non-admin's listing never loads another account's jobs (#2756).
+func (q *Queries) ListUserJobs(ctx context.Context, arg ListUserJobsParams) ([]Job, error) {
+	rows, err := q.db.QueryContext(ctx, listUserJobs, arg.UserID, arg.Kinds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Job
+	for rows.Next() {
+		var i Job
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.Status,
+			&i.Params,
+			&i.Progress,
+			&i.Lane,
+			&i.Attempts,
+			&i.Error,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.UserID,
+			&i.Detail,
+			&i.Owner,
+			&i.HeartbeatAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pruneFinishedJobs = `-- name: PruneFinishedJobs :execrows
 DELETE FROM jobs
 WHERE
     jobs.status IN ('completed', 'failed', 'canceled')
     AND (
-        jobs.finished_at < ?1
+        jobs.finished_at < $1
         OR jobs.id <= (
             SELECT
                 newer.id
@@ -489,7 +607,7 @@ WHERE
             LIMIT
                 1
             OFFSET
-                CAST(?2 AS BIGINT)
+                CAST($2 AS BIGINT)
         )
     )
 `
@@ -519,9 +637,9 @@ SET
     heartbeat_at = NULL,
     started_at = NULL
 WHERE
-    id = ?1
+    id = $1
     AND status = 'running'
-    AND owner = ?2
+    AND owner = $2
 RETURNING id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
 `
 
@@ -568,7 +686,7 @@ WHERE
     status = 'running'
     AND (
         heartbeat_at IS NULL
-        OR heartbeat_at < datetime('now', '-' || CAST(?1 AS BIGINT) || ' seconds')
+        OR heartbeat_at < datetime('now', '-' || CAST($1 AS BIGINT) || ' seconds')
     )
 RETURNING id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
 `
@@ -619,13 +737,13 @@ const retryJob = `-- name: RetryJob :one
 UPDATE jobs
 SET
     status = 'pending',
-    lane = ?1,
+    lane = $1,
     progress = 0,
     error = '',
     started_at = NULL,
     finished_at = NULL
 WHERE
-    id = ?2
+    id = $2
     AND status = 'failed'
 RETURNING id, kind, name, status, params, progress, lane, attempts, error, created_at, started_at, finished_at, user_id, detail, owner, heartbeat_at
 `
@@ -665,9 +783,9 @@ func (q *Queries) RetryJob(ctx context.Context, arg RetryJobParams) (Job, error)
 const updateJobDetail = `-- name: UpdateJobDetail :exec
 UPDATE jobs
 SET
-    detail = ?1
+    detail = $1
 WHERE
-    id = ?2
+    id = $2
     AND status = 'running'
 `
 
@@ -685,11 +803,11 @@ func (q *Queries) UpdateJobDetail(ctx context.Context, arg UpdateJobDetailParams
 const updateJobProgress = `-- name: UpdateJobProgress :execrows
 UPDATE jobs
 SET
-    progress = ?1
+    progress = $1
 WHERE
-    id = ?2
+    id = $2
     AND status = 'running'
-    AND owner = ?3
+    AND owner = $3
 `
 
 type UpdateJobProgressParams struct {

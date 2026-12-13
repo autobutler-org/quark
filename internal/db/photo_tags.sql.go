@@ -14,7 +14,7 @@ const addPhotoTagItem = `-- name: AddPhotoTagItem :exec
 INSERT INTO
     photo_tag_items (tag_id, device_serial, rel_path)
 VALUES
-    (?1, ?2, ?3)
+    ($1, $2, $3)
 ON CONFLICT (tag_id, device_serial, rel_path) DO NOTHING
 `
 
@@ -35,7 +35,7 @@ const copyPhotoTagItem = `-- name: CopyPhotoTagItem :exec
 INSERT INTO
     photo_tag_items (tag_id, device_serial, rel_path, added_at)
 VALUES
-    (?1, ?2, ?3, ?4)
+    ($1, $2, $3, $4)
 ON CONFLICT (tag_id, device_serial, rel_path) DO NOTHING
 `
 
@@ -63,7 +63,7 @@ const createPhotoTag = `-- name: CreatePhotoTag :one
 INSERT INTO
     photo_tags (user_id, name, name_key)
 VALUES
-    (?1, ?2, ?3)
+    ($1, $2, $3)
 RETURNING id, user_id, name, name_key, created_at
 `
 
@@ -92,8 +92,8 @@ func (q *Queries) CreatePhotoTag(ctx context.Context, arg CreatePhotoTagParams) 
 const deletePhotoTag = `-- name: DeletePhotoTag :execrows
 DELETE FROM photo_tags
 WHERE
-    id = ?1
-    AND user_id = ?2
+    id = $1
+    AND user_id = $2
 `
 
 type DeletePhotoTagParams struct {
@@ -113,10 +113,10 @@ func (q *Queries) DeletePhotoTag(ctx context.Context, arg DeletePhotoTagParams) 
 const deletePhotoTagItemsUnder = `-- name: DeletePhotoTagItemsUnder :exec
 DELETE FROM photo_tag_items
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -138,8 +138,8 @@ SELECT
 FROM
     photo_tags
 WHERE
-    id = ?1
-    AND user_id = ?2
+    id = $1
+    AND user_id = $2
 `
 
 type GetPhotoTagParams struct {
@@ -166,8 +166,8 @@ SELECT
 FROM
     photo_tags
 WHERE
-    user_id = ?1
-    AND name_key = ?2
+    user_id = $1
+    AND name_key = $2
 `
 
 type GetPhotoTagByKeyParams struct {
@@ -197,7 +197,7 @@ FROM
     photo_tag_items
     JOIN photo_tags ON photo_tags.id = photo_tag_items.tag_id
 WHERE
-    photo_tags.user_id = ?1
+    photo_tags.user_id = $1
 `
 
 type ListPhotoTagItemsRow struct {
@@ -242,8 +242,8 @@ FROM
     photo_tag_items
     JOIN photo_tags ON photo_tags.id = photo_tag_items.tag_id
 WHERE
-    photo_tag_items.device_serial = ?1
-    AND photo_tag_items.rel_path = ?2
+    photo_tag_items.device_serial = $1
+    AND photo_tag_items.rel_path = $2
 ORDER BY
     photo_tag_items.id
 `
@@ -291,7 +291,7 @@ SELECT
 FROM
     photo_tags
 WHERE
-    user_id = ?1
+    user_id = $1
 ORDER BY
     name_key,
     id
@@ -337,8 +337,8 @@ FROM
     JOIN photo_tags ON photo_tags.id = photo_tag_items.tag_id
     JOIN users ON users.id = photo_tags.user_id
 WHERE
-    photo_tag_items.device_serial = ?1
-    AND photo_tag_items.rel_path = ?2
+    photo_tag_items.device_serial = $1
+    AND photo_tag_items.rel_path = $2
 ORDER BY
     photo_tags.name_key,
     photo_tags.id
@@ -391,13 +391,13 @@ func (q *Queries) ListPhotoTagsOnPhoto(ctx context.Context, arg ListPhotoTagsOnP
 const movePhotoTagItems = `-- name: MovePhotoTagItems :exec
 UPDATE photo_tag_items
 SET
-    device_serial = ?1,
-    rel_path = ?2 || substr(photo_tag_items.rel_path, length(CAST(?3 AS TEXT)) + 1)
+    device_serial = $1,
+    rel_path = $2 || substr(photo_tag_items.rel_path, length(CAST($3 AS TEXT)) + 1)
 WHERE
-    photo_tag_items.device_serial = ?4
+    photo_tag_items.device_serial = $4
     AND (
-        photo_tag_items.rel_path = ?3
-        OR substr(photo_tag_items.rel_path, 1, length(?3) + 1) = ?3 || '/'
+        photo_tag_items.rel_path = $3
+        OR substr(photo_tag_items.rel_path, 1, length($3) + 1) = $3 || '/'
     )
     AND (
         SELECT
@@ -406,8 +406,8 @@ WHERE
             photo_tag_items AS held
         WHERE
             held.tag_id = photo_tag_items.tag_id
-            AND held.device_serial = ?1
-            AND held.rel_path = ?2 || substr(photo_tag_items.rel_path, length(CAST(?3 AS TEXT)) + 1)
+            AND held.device_serial = $1
+            AND held.rel_path = $2 || substr(photo_tag_items.rel_path, length(CAST($3 AS TEXT)) + 1)
     ) = 0
 `
 
@@ -435,9 +435,9 @@ func (q *Queries) MovePhotoTagItems(ctx context.Context, arg MovePhotoTagItemsPa
 const removePhotoTagItem = `-- name: RemovePhotoTagItem :exec
 DELETE FROM photo_tag_items
 WHERE
-    tag_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
+    tag_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
 `
 
 type RemovePhotoTagItemParams struct {
@@ -454,11 +454,11 @@ func (q *Queries) RemovePhotoTagItem(ctx context.Context, arg RemovePhotoTagItem
 const renamePhotoTag = `-- name: RenamePhotoTag :one
 UPDATE photo_tags
 SET
-    name = ?1,
-    name_key = ?2
+    name = $1,
+    name_key = $2
 WHERE
-    id = ?3
-    AND user_id = ?4
+    id = $3
+    AND user_id = $4
 RETURNING id, user_id, name, name_key, created_at
 `
 

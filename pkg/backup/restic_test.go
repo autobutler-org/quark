@@ -245,8 +245,8 @@ func TestExecResticRunner_RestoreFilesAndRestoreDB(t *testing.T) {
 			case dbHostDir:
 				dir := filepath.Join(targetDir, dbHostDir)
 				_ = os.MkdirAll(dir, 0o755)
-				_ = os.WriteFile(filepath.Join(dir, backupSQLiteFilename), []byte("sqlite-bytes"), 0o600)
-				_ = os.WriteFile(filepath.Join(dir, backupSQLiteFilename+bindingSuffix), []byte("deadbeef"), 0o600)
+				_ = os.WriteFile(filepath.Join(dir, backupPostgresFilename), []byte("pg-bytes"), 0o600)
+				_ = os.WriteFile(filepath.Join(dir, backupPostgresFilename+bindingSuffix), []byte("deadbeef"), 0o600)
 			}
 			return nil, nil
 		},
@@ -258,7 +258,7 @@ func TestExecResticRunner_RestoreFilesAndRestoreDB(t *testing.T) {
 		Folder:     "2026-11-07 21.57",
 		SnapshotID: "snap0001",
 		Drives:     []ManifestDrive{{Folder: builtInFolder, Serial: "", Name: "Pi", HostPath: srcHostPath}},
-		DBFile:     backupSQLiteFilename,
+		DBFile:     backupPostgresFilename,
 		DBHostDir:  dbHostDir,
 	}
 
@@ -279,11 +279,11 @@ func TestExecResticRunner_RestoreFilesAndRestoreDB(t *testing.T) {
 	// RestoreDB extracts DB dump and .mac into destDir.
 	destDir := t.TempDir()
 	dbFile, err := r.RestoreDB(context.Background(), target.VFS, run, destDir)
-	if err != nil || dbFile != backupSQLiteFilename {
-		t.Fatalf("RestoreDB = %q, %v; want %q", dbFile, err, backupSQLiteFilename)
+	if err != nil || dbFile != backupPostgresFilename {
+		t.Fatalf("RestoreDB = %q, %v; want %q", dbFile, err, backupPostgresFilename)
 	}
-	assertFileContent(t, filepath.Join(destDir, backupSQLiteFilename), "sqlite-bytes")
-	assertFileContent(t, filepath.Join(destDir, backupSQLiteFilename+bindingSuffix), "deadbeef")
+	assertFileContent(t, filepath.Join(destDir, backupPostgresFilename), "pg-bytes")
+	assertFileContent(t, filepath.Join(destDir, backupPostgresFilename+bindingSuffix), "deadbeef")
 
 	// Snapshot without DB metadata returns fs.ErrNotExist.
 	if _, err := r.RestoreDB(context.Background(), target.VFS, Run{SnapshotID: "snap0002"}, t.TempDir()); !errors.Is(err, fs.ErrNotExist) {

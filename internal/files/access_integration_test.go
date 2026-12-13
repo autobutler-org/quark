@@ -654,7 +654,7 @@ func TestAccess_ReplacingAFileKeepsItsOwner(t *testing.T) {
 
 	var owner int64
 	if err := h.database.Db.QueryRow(
-		`SELECT user_id FROM path_access WHERE rel_path = ? AND level = 'owner'`,
+		`SELECT user_id FROM path_access WHERE rel_path = $1 AND level = 'owner'`,
 		accessutil.Canonical("shared/theirs.txt"),
 	).Scan(&owner); err != nil {
 		t.Fatalf("the owner row did not survive the replace: %v", err)

@@ -14,7 +14,7 @@ func TestListPrincipals(t *testing.T) {
 	f := newFixture(t)
 	carol := createUser(t, f.database, "carol")
 	pending := createUser(t, f.database, "pending")
-	if _, err := f.database.Db.Exec(`UPDATE users SET status = 'pending' WHERE id = ?`, pending); err != nil {
+	if _, err := f.database.Db.Exec(`UPDATE users SET status = 'pending' WHERE id = $1`, pending); err != nil {
 		t.Fatal(err)
 	}
 

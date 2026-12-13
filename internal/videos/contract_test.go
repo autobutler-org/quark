@@ -585,7 +585,7 @@ func TestContractTrimIsTheCallersClip(t *testing.T) {
 	got := h.trimOK(t, rel, 700, 1900)
 	level := func(rel string) string {
 		var level string
-		_ = h.database.Db.QueryRow(`SELECT level FROM path_access WHERE rel_path = ? AND user_id = ?`, rel, user).Scan(&level)
+		_ = h.database.Db.QueryRow(`SELECT level FROM path_access WHERE rel_path = $1 AND user_id = $2`, rel, user).Scan(&level)
 		return level
 	}
 	if l := level(got.RelPath); l != "owner" {

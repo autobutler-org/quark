@@ -12,11 +12,11 @@ import (
 const claimMaintenanceRun = `-- name: ClaimMaintenanceRun :execrows
 UPDATE maintenance_runs
 SET
-    owner = ?1,
+    owner = $1,
     started_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    name = ?2
-    AND started_at <= datetime('now', '-' || CAST(?3 AS BIGINT) || ' seconds')
+    name = $2
+    AND started_at <= datetime('now', '-' || CAST($3 AS BIGINT) || ' seconds')
 `
 
 type ClaimMaintenanceRunParams struct {
@@ -42,7 +42,7 @@ const ensureMaintenanceRun = `-- name: EnsureMaintenanceRun :exec
 INSERT INTO
     maintenance_runs (name, owner, started_at)
 VALUES
-    (?1, '', '1970-01-01 00:00:00')
+    ($1, '', '1970-01-01 00:00:00')
 ON CONFLICT (name) DO NOTHING
 `
 

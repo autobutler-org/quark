@@ -12,19 +12,19 @@ import (
 const countChatBranchUnreadForUser = `-- name: CountChatBranchUnreadForUser :many
 SELECT
     branch.channel_id,
-    CAST(SUM(CASE WHEN COALESCE(root.author_id, 0) = CAST(?1 AS BIGINT) OR branch.mine > 0 THEN branch.unread ELSE 0 END) AS BIGINT) AS involved_unread,
-    CAST(SUM(CASE WHEN COALESCE(root.author_id, 0) = CAST(?1 AS BIGINT) OR branch.mine > 0 THEN 0 ELSE branch.unread END) AS BIGINT) AS other_unread
+    CAST(SUM(CASE WHEN COALESCE(root.author_id, 0) = CAST($1 AS BIGINT) OR branch.mine > 0 THEN branch.unread ELSE 0 END) AS BIGINT) AS involved_unread,
+    CAST(SUM(CASE WHEN COALESCE(root.author_id, 0) = CAST($1 AS BIGINT) OR branch.mine > 0 THEN 0 ELSE branch.unread END) AS BIGINT) AS other_unread
 FROM (
     SELECT
         reply.channel_id,
         reply.root_id,
         COUNT(CASE WHEN reply.id > COALESCE(marker.last_read_message_id, 0)
-            AND COALESCE(reply.author_id, 0) <> ?1 THEN 1 END) AS unread,
-        COUNT(CASE WHEN reply.author_id = ?1 THEN 1 END) AS mine
+            AND COALESCE(reply.author_id, 0) <> $1 THEN 1 END) AS unread,
+        COUNT(CASE WHEN reply.author_id = $1 THEN 1 END) AS mine
     FROM
         chat_messages AS reply
         LEFT JOIN chat_branch_read_markers AS marker ON marker.root_id = reply.root_id
-        AND marker.user_id = ?1
+        AND marker.user_id = $1
     WHERE
         reply.root_id IS NOT NULL
         AND reply.deleted_at IS NULL
@@ -83,14 +83,14 @@ FROM
     chat_messages
     JOIN chat_channels ON chat_channels.id = chat_messages.channel_id
     LEFT JOIN chat_read_markers ON chat_read_markers.channel_id = chat_messages.channel_id
-    AND chat_read_markers.user_id = ?1
+    AND chat_read_markers.user_id = $1
     LEFT JOIN chat_channel_joins ON chat_channel_joins.channel_id = chat_messages.channel_id
-    AND chat_channel_joins.user_id = ?1
+    AND chat_channel_joins.user_id = $1
 WHERE
     chat_messages.id > COALESCE(chat_read_markers.last_read_message_id, 0)
     AND chat_messages.deleted_at IS NULL
     AND chat_messages.root_id IS NULL
-    AND COALESCE(chat_messages.author_id, 0) <> ?1
+    AND COALESCE(chat_messages.author_id, 0) <> $1
     AND (
         chat_channels.hide_history = 0
         OR chat_messages.key_version >= COALESCE(
@@ -148,7 +148,7 @@ func (q *Queries) CountChatUnreadForUser(ctx context.Context, userID int64) ([]C
 }
 
 const getChatBranchReadMarker = `-- name: GetChatBranchReadMarker :one
-SELECT last_read_message_id FROM chat_branch_read_markers WHERE user_id = ?1 AND root_id = ?2
+SELECT last_read_message_id FROM chat_branch_read_markers WHERE user_id = $1 AND root_id = $2
 `
 
 type GetChatBranchReadMarkerParams struct {
@@ -164,7 +164,7 @@ func (q *Queries) GetChatBranchReadMarker(ctx context.Context, arg GetChatBranch
 }
 
 const getChatReadMarker = `-- name: GetChatReadMarker :one
-SELECT last_read_message_id FROM chat_read_markers WHERE user_id = ?1 AND channel_id = ?2
+SELECT last_read_message_id FROM chat_read_markers WHERE user_id = $1 AND channel_id = $2
 `
 
 type GetChatReadMarkerParams struct {
@@ -181,7 +181,7 @@ func (q *Queries) GetChatReadMarker(ctx context.Context, arg GetChatReadMarkerPa
 
 const setChatBranchReadMarker = `-- name: SetChatBranchReadMarker :execrows
 INSERT INTO chat_branch_read_markers (user_id, root_id, last_read_message_id)
-VALUES (?1, ?2, ?3)
+VALUES ($1, $2, $3)
 ON CONFLICT (user_id, root_id) DO UPDATE
 SET last_read_message_id = excluded.last_read_message_id
 WHERE excluded.last_read_message_id > chat_branch_read_markers.last_read_message_id
@@ -207,7 +207,7 @@ func (q *Queries) SetChatBranchReadMarker(ctx context.Context, arg SetChatBranch
 const setChatReadMarker = `-- name: SetChatReadMarker :execrows
 
 INSERT INTO chat_read_markers (user_id, channel_id, last_read_message_id)
-VALUES (?1, ?2, ?3)
+VALUES ($1, $2, $3)
 ON CONFLICT (user_id, channel_id) DO UPDATE
 SET last_read_message_id = excluded.last_read_message_id
 WHERE excluded.last_read_message_id > chat_read_markers.last_read_message_id

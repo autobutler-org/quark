@@ -6805,7 +6805,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['health'],
     summary: 'Get system health status',
-    description: 'Returns current hardware health: CPU, memory, disk usage and temperature. Sets healthy=false with alert messages when any metric exceeds its critical threshold, or when the database (SQLite or PostgreSQL) does not answer a ping within 2 seconds.',
+    description: 'Returns current hardware health: CPU, memory, disk usage and temperature. Sets healthy=false with alert messages when any metric exceeds its critical threshold, or when the PostgreSQL database does not answer a ping within 2 seconds.',
     responses: [
       ApiResponse(
         status: '200',
@@ -11378,7 +11378,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Start a snapshot backup to a device',
-    description: 'Queues a job that backs up the data drives and a canonical full database dump (SQLite VACUUM INTO or PostgreSQL pg_dump) into an encrypted restic repository under backups/restic on the target snapshot-backup device. sourceSerials names the data drives to copy; empty or absent is every data drive, every managed device but the target and the other snapshot-backup drives. Built-in storage is the serial "", as it is for targetDeviceSerial. Each named serial must be an attached data drive; the target, another snapshot-backup drive, or a drive that is not attached is a 400. Answers 409 while the target already has a pending or running backup, whichever instance started it, and 409 when the target\'s health.verdict is replace-soon unless acknowledgeHealth is true. Watch does not block. It asks for no password. No source\'s own backups/ folder is archived. jobId is what the status route takes.',
+    description: 'Queues a job that backs up the data drives and a canonical full PostgreSQL database dump (pg_dump) into an encrypted restic repository under backups/restic on the target snapshot-backup device. sourceSerials names the data drives to copy; empty or absent is every data drive, every managed device but the target and the other snapshot-backup drives. Built-in storage is the serial "", as it is for targetDeviceSerial. Each named serial must be an attached data drive; the target, another snapshot-backup drive, or a drive that is not attached is a 400. Answers 409 while the target already has a pending or running backup, whichever instance started it, and 409 when the target\'s health.verdict is replace-soon unless acknowledgeHealth is true. Watch does not block. It asks for no password. No source\'s own backups/ folder is archived. jobId is what the status route takes.',
     parameters: [
       ApiParameter(
         name: 'body',

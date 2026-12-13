@@ -49,10 +49,7 @@ func TestLoginUser_Upgrade(t *testing.T) {
 // not land, and the account stays on its password.
 func TestLoginUser_UpgradeWriteFails(t *testing.T) {
 	engine, database := newAuthKeyEngine(t)
-	if _, err := database.Db.Exec(`CREATE TRIGGER refuse_upgrade BEFORE UPDATE OF auth_key_hash ON users
-		BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
-		t.Fatal(err)
-	}
+	dbtest.RefuseWrite(t, database.Db, "refuse_upgrade", "UPDATE OF auth_key_hash", "users", "", "disk full")
 	w := postJSON(engine, "/api/v0/auth/login", map[string]string{"username": "old", "password": "old-password", "authKey": dbtest.AuthKey("old-password")})
 	if _, hasToken := decodeBody(t, w)["token"]; w.Code != http.StatusInternalServerError || hasToken {
 		t.Errorf("failed upgrade = %d %s, want 500 and no token", w.Code, w.Body)

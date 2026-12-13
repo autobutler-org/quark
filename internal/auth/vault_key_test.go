@@ -80,15 +80,11 @@ func TestChangePassword_VaultKey(t *testing.T) {
 	}
 	unchanged("a malformed vault key")
 
-	if _, err := database.Db.Exec(`CREATE TRIGGER refuse_vault_keys BEFORE UPDATE ON vault_keys BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
-		t.Fatal(err)
-	}
+	dropTrigger := dbtest.RefuseWrite(t, database.Db, "refuse_vault_keys", "UPDATE", "vault_keys", "", "refused")
 	if w := putAs(t, database, bob, path, map[string]any{"password": oldKey, "newAuthKey": newKey, "chatKeys": chatKeysOf(3), "vaultKey": vaultKeyOf(3)}); w.Code != http.StatusInternalServerError {
 		t.Errorf("failing vault key write = %d %s, want 500", w.Code, w.Body)
 	}
-	if _, err := database.Db.Exec(`DROP TRIGGER refuse_vault_keys`); err != nil {
-		t.Fatal(err)
-	}
+	dropTrigger()
 	unchanged("a failed vault key write")
 
 	if w := putAs(t, database, bob, path, map[string]any{"password": oldKey, "newAuthKey": newKey, "chatKeys": chatKeysOf(3), "vaultKey": vaultKeyOf(3)}); w.Code != http.StatusNoContent {

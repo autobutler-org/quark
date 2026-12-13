@@ -42,7 +42,7 @@ func (q *Queries) GetAllDeviceNames(ctx context.Context) ([]GetAllDeviceNamesRow
 }
 
 const getDeviceName = `-- name: GetDeviceName :one
-SELECT display_name FROM device_names WHERE device_serial = ?1 LIMIT 1
+SELECT display_name FROM device_names WHERE device_serial = $1 LIMIT 1
 `
 
 func (q *Queries) GetDeviceName(ctx context.Context, deviceSerial string) (string, error) {
@@ -54,7 +54,7 @@ func (q *Queries) GetDeviceName(ctx context.Context, deviceSerial string) (strin
 
 const upsertDeviceName = `-- name: UpsertDeviceName :exec
 INSERT INTO device_names (device_serial, display_name, updated_at)
-VALUES (?1, ?2, strftime('%Y-%m-%d %H:%M:%f', 'now'))
+VALUES ($1, $2, strftime('%Y-%m-%d %H:%M:%f', 'now'))
 ON CONFLICT(device_serial) DO UPDATE SET
     display_name = excluded.display_name,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')

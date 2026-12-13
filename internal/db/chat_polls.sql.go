@@ -12,7 +12,7 @@ import (
 
 const closeChatPoll = `-- name: CloseChatPoll :execrows
 UPDATE chat_polls SET closed_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
-WHERE message_id = ?1 AND closed_at IS NULL
+WHERE message_id = $1 AND closed_at IS NULL
 `
 
 // CloseChatPoll closes a poll by hand, once: a poll already closed keeps its
@@ -28,7 +28,7 @@ func (q *Queries) CloseChatPoll(ctx context.Context, messageID int64) (int64, er
 const createChatPoll = `-- name: CreateChatPoll :exec
 
 INSERT INTO chat_polls (message_id, closes_at, allow_change, anonymous, results_after_close)
-VALUES (?1, ?2, ?3, ?4, ?5)
+VALUES ($1, $2, $3, $4, $5)
 `
 
 type CreateChatPollParams struct {
@@ -54,9 +54,9 @@ func (q *Queries) CreateChatPoll(ctx context.Context, arg CreateChatPollParams) 
 
 const createChatPollAnonymousAnswer = `-- name: CreateChatPollAnonymousAnswer :one
 INSERT INTO chat_poll_answers (message_id, voter_tag, key_version, ciphertext)
-SELECT message_id, ?1, ?2, ?3
+SELECT message_id, $1, $2, $3
 FROM chat_polls
-WHERE chat_polls.message_id = ?4
+WHERE chat_polls.message_id = $4
 ON CONFLICT (message_id, voter_tag) DO NOTHING
 RETURNING id, message_id, user_id, key_version, ciphertext, created_at, updated_at, voter_tag
 `
@@ -93,9 +93,9 @@ func (q *Queries) CreateChatPollAnonymousAnswer(ctx context.Context, arg CreateC
 
 const createChatPollAnswer = `-- name: CreateChatPollAnswer :one
 INSERT INTO chat_poll_answers (message_id, user_id, key_version, ciphertext)
-SELECT message_id, CAST(?1 AS BIGINT), ?2, ?3
+SELECT message_id, CAST($1 AS BIGINT), $2, $3
 FROM chat_polls
-WHERE chat_polls.message_id = ?4
+WHERE chat_polls.message_id = $4
 ON CONFLICT (message_id, user_id) DO NOTHING
 RETURNING id, message_id, user_id, key_version, ciphertext, created_at, updated_at, voter_tag
 `
@@ -132,7 +132,7 @@ func (q *Queries) CreateChatPollAnswer(ctx context.Context, arg CreateChatPollAn
 }
 
 const deleteChatPollAnswer = `-- name: DeleteChatPollAnswer :exec
-DELETE FROM chat_poll_answers WHERE id = ?1
+DELETE FROM chat_poll_answers WHERE id = $1
 `
 
 func (q *Queries) DeleteChatPollAnswer(ctx context.Context, id int64) error {
@@ -142,7 +142,7 @@ func (q *Queries) DeleteChatPollAnswer(ctx context.Context, id int64) error {
 
 const deleteChatPollAnswerByVoterTag = `-- name: DeleteChatPollAnswerByVoterTag :exec
 DELETE FROM chat_poll_answers
-WHERE message_id = ?1 AND voter_tag = ?2
+WHERE message_id = $1 AND voter_tag = $2
 `
 
 type DeleteChatPollAnswerByVoterTagParams struct {
@@ -156,7 +156,7 @@ func (q *Queries) DeleteChatPollAnswerByVoterTag(ctx context.Context, arg Delete
 }
 
 const getChatPoll = `-- name: GetChatPoll :one
-SELECT message_id, closes_at, closed_at, allow_change, anonymous, results_after_close FROM chat_polls WHERE message_id = ?1
+SELECT message_id, closes_at, closed_at, allow_change, anonymous, results_after_close FROM chat_polls WHERE message_id = $1
 `
 
 func (q *Queries) GetChatPoll(ctx context.Context, messageID int64) (ChatPoll, error) {
@@ -203,7 +203,7 @@ func (q *Queries) ListAnonymousChatPollIDs(ctx context.Context) ([]int64, error)
 }
 
 const listChatPollAnswers = `-- name: ListChatPollAnswers :many
-SELECT id, message_id, user_id, key_version, ciphertext, created_at, updated_at, voter_tag FROM chat_poll_answers WHERE message_id = ?1 ORDER BY id
+SELECT id, message_id, user_id, key_version, ciphertext, created_at, updated_at, voter_tag FROM chat_poll_answers WHERE message_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListChatPollAnswers(ctx context.Context, messageID int64) ([]ChatPollAnswer, error) {
@@ -242,9 +242,9 @@ const listChatPollAnswersBetween = `-- name: ListChatPollAnswersBetween :many
 SELECT chat_poll_answers.id, chat_poll_answers.message_id, chat_poll_answers.user_id, chat_poll_answers.key_version, chat_poll_answers.ciphertext, chat_poll_answers.created_at, chat_poll_answers.updated_at, chat_poll_answers.voter_tag
 FROM chat_poll_answers
 JOIN chat_messages ON chat_messages.id = chat_poll_answers.message_id
-WHERE chat_messages.channel_id = ?1
-  AND chat_poll_answers.message_id >= ?2
-  AND chat_poll_answers.message_id <= ?3
+WHERE chat_messages.channel_id = $1
+  AND chat_poll_answers.message_id >= $2
+  AND chat_poll_answers.message_id <= $3
 ORDER BY chat_poll_answers.id
 `
 
@@ -292,9 +292,9 @@ const listChatPollsBetween = `-- name: ListChatPollsBetween :many
 SELECT chat_polls.message_id, chat_polls.closes_at, chat_polls.closed_at, chat_polls.allow_change, chat_polls.anonymous, chat_polls.results_after_close
 FROM chat_polls
 JOIN chat_messages ON chat_messages.id = chat_polls.message_id
-WHERE chat_messages.channel_id = ?1
-  AND chat_polls.message_id >= ?2
-  AND chat_polls.message_id <= ?3
+WHERE chat_messages.channel_id = $1
+  AND chat_polls.message_id >= $2
+  AND chat_polls.message_id <= $3
 ORDER BY chat_polls.message_id
 `
 
@@ -378,9 +378,9 @@ func (q *Queries) ListUntaggedAnonymousChatPollAnswers(ctx context.Context) ([]L
 
 const setChatPollAnonymousAnswer = `-- name: SetChatPollAnonymousAnswer :one
 INSERT INTO chat_poll_answers (message_id, voter_tag, key_version, ciphertext)
-SELECT message_id, ?1, ?2, ?3
+SELECT message_id, $1, $2, $3
 FROM chat_polls
-WHERE chat_polls.message_id = ?4
+WHERE chat_polls.message_id = $4
 ON CONFLICT (message_id, voter_tag) DO UPDATE SET
     key_version = excluded.key_version,
     ciphertext = excluded.ciphertext,
@@ -420,9 +420,9 @@ func (q *Queries) SetChatPollAnonymousAnswer(ctx context.Context, arg SetChatPol
 
 const setChatPollAnswer = `-- name: SetChatPollAnswer :one
 INSERT INTO chat_poll_answers (message_id, user_id, key_version, ciphertext)
-SELECT message_id, CAST(?1 AS BIGINT), ?2, ?3
+SELECT message_id, CAST($1 AS BIGINT), $2, $3
 FROM chat_polls
-WHERE chat_polls.message_id = ?4
+WHERE chat_polls.message_id = $4
 ON CONFLICT (message_id, user_id) DO UPDATE SET
     key_version = excluded.key_version,
     ciphertext = excluded.ciphertext,
@@ -462,8 +462,8 @@ func (q *Queries) SetChatPollAnswer(ctx context.Context, arg SetChatPollAnswerPa
 }
 
 const tagChatPollAnswer = `-- name: TagChatPollAnswer :exec
-UPDATE chat_poll_answers SET voter_tag = ?1, user_id = NULL
-WHERE id = ?2
+UPDATE chat_poll_answers SET voter_tag = $1, user_id = NULL
+WHERE id = $2
 `
 
 type TagChatPollAnswerParams struct {

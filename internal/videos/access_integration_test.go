@@ -135,7 +135,7 @@ func (h videoHarness) expect(t *testing.T, rel string, read, edit int) {
 func (h videoHarness) level(t *testing.T, rel string) string {
 	t.Helper()
 	var level string
-	err := h.database.Db.QueryRow(`SELECT level FROM path_access WHERE rel_path = ?`, rel).Scan(&level)
+	err := h.database.Db.QueryRow(`SELECT level FROM path_access WHERE rel_path = $1`, rel).Scan(&level)
 	if err != nil && err != sql.ErrNoRows {
 		t.Fatal(err)
 	}

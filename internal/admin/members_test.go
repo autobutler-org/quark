@@ -54,7 +54,7 @@ func TestMembers(t *testing.T) {
 	bob := addUser(t, database, "bob", authutil.StatusActive)
 	pending := addUser(t, database, "pending", authutil.StatusPending)
 	disabled := addUser(t, database, "disabled", authutil.StatusDisabled)
-	if _, err := database.Db.Exec(`INSERT INTO path_access (rel_path, group_id, level) VALUES ('shared', ?, 'write')`, family.ID); err != nil {
+	if _, err := database.Db.Exec(`INSERT INTO path_access (rel_path, group_id, level) VALUES ('shared', $1, 'write')`, family.ID); err != nil {
 		t.Fatal(err)
 	}
 	level := func() accessutil.Level {

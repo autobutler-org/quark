@@ -17,33 +17,22 @@ type MusicMatch struct {
 // SearchMusicParams is one page of a music search.
 type SearchMusicParams struct {
 	// Query is the search text as the user typed it. Plain text is searched as
-	// one phrase; FTS5 syntax (quotes, column filters, AND, OR, NOT) is honored
-	// on SQLite and translated on PostgreSQL.
+	// one phrase; quotes, column filters, AND, OR, NOT are translated for
+	// PostgreSQL full-text search.
 	Query  string
 	Limit  int
 	Offset int
 }
 
-// SearchMusicTracks runs a full-text search over music_tracks and returns up
-// to Limit matches, best ranked first, after the first Offset.
-//
-// Raw SQL rather than sqlc, and one statement per engine, mirroring
-// SearchContent: nothing outside this package branches on the engine. On
-// SQLite it queries music_tracks_fts (036_music_library). On PostgreSQL it
-// uses the music_search text search configuration and GIN index from
-// 066_music_search, ranked with ts_rank and excerpted with ts_headline.
+// SearchMusicTracks runs a full-text search over music_tracks using the
+// music_search text search configuration and GIN index from 066_music_search,
+// ranked with ts_rank and excerpted with ts_headline.
 func SearchMusicTracks(ctx context.Context, sqlDB *sql.DB, params SearchMusicParams) ([]MusicMatch, error) {
-	var rows *sql.Rows
-	var err error
-	if BackendOf(sqlDB) == Postgres {
-		query, args, ok := buildPostgresMusicQuery(params.Query, params.Limit, params.Offset)
-		if !ok {
-			return []MusicMatch{}, nil
-		}
-		rows, err = sqlDB.QueryContext(ctx, query, args...)
-	} else {
-		rows, err = sqlDB.QueryContext(ctx, sqliteMusicSearch, FTS5Query(params.Query), params.Limit, params.Offset)
+	query, args, ok := buildPostgresMusicQuery(params.Query, params.Limit, params.Offset)
+	if !ok {
+		return []MusicMatch{}, nil
 	}
+	rows, err := sqlDB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("music search: %w", err)
 	}
@@ -70,20 +59,6 @@ func SearchMusicTracks(ctx context.Context, sqlDB *sql.DB, params SearchMusicPar
 	return results, nil
 }
 
-// sqliteMusicSearch is SearchMusicTracks' statement on SQLite.
-const sqliteMusicSearch = `
-	SELECT
-	    t.id, t.serial, t.rel_path, t.size, t.mtime, t.scanner_version,
-	    t.title, t.artist, t.album_artist, t.album, t.album_key, t.genre,
-	    t.track_no, t.disc_no, t.year, t.duration_ms, t.duration_exact,
-	    t.cover_source, t.cover_key,
-	    snippet(music_tracks_fts, -1, '<b>', '</b>', '…', 12) AS snippet
-	FROM music_tracks_fts
-	JOIN music_tracks t ON t.id = music_tracks_fts.rowid
-	WHERE music_tracks_fts MATCH ?
-	ORDER BY rank, t.id
-	LIMIT ? OFFSET ?`
-
 // postgresMusicVector matches idx_music_tracks_search_vector (066_music_search)
 // verbatim so the planner uses the GIN index.
 const postgresMusicVector = `(
@@ -105,7 +80,7 @@ var musicSearchColumns = map[string]string{
 }
 
 // musicColumnFilterPattern matches column:value or column:"quoted value"
-// filters for music_tracks_fts columns.
+// filters for music track metadata columns.
 var (
 	musicColumnFilterPattern = regexp.MustCompile(`(?i)\b(title|artist|album_artist|album|genre)\s*:\s*(?:"([^"]*)"|([^\s()]+))`)
 	danglingBoolEdges        = regexp.MustCompile(`(?i)^(?:\s*(?:AND|OR)\b\s*)+|(?:\s*\b(?:AND|OR)\s*)+$`)

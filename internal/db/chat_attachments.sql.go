@@ -13,10 +13,10 @@ import (
 
 const bindChatAttachment = `-- name: BindChatAttachment :execrows
 UPDATE chat_attachments
-SET message_id = ?1
-WHERE id = ?2
-    AND channel_id = ?3
-    AND uploader_id = ?4
+SET message_id = $1
+WHERE id = $2
+    AND channel_id = $3
+    AND uploader_id = $4
     AND message_id IS NULL
 `
 
@@ -47,10 +47,10 @@ const createChatAttachment = `-- name: CreateChatAttachment :one
 
 INSERT INTO chat_attachments (id, channel_id, uploader_id, byte_size, created_at)
 VALUES (
-    ?1,
-    ?2,
-    ?3,
-    ?4,
+    $1,
+    $2,
+    $3,
+    $4,
     strftime('%Y-%m-%d %H:%M:%f', 'now')
 )
 RETURNING id, channel_id, message_id, uploader_id, byte_size, created_at
@@ -87,7 +87,7 @@ func (q *Queries) CreateChatAttachment(ctx context.Context, arg CreateChatAttach
 }
 
 const deleteChatAttachment = `-- name: DeleteChatAttachment :exec
-DELETE FROM chat_attachments WHERE id = ?1
+DELETE FROM chat_attachments WHERE id = $1
 `
 
 func (q *Queries) DeleteChatAttachment(ctx context.Context, id string) error {
@@ -96,7 +96,7 @@ func (q *Queries) DeleteChatAttachment(ctx context.Context, id string) error {
 }
 
 const deleteChatAttachmentsByMessage = `-- name: DeleteChatAttachmentsByMessage :exec
-DELETE FROM chat_attachments WHERE message_id = ?1
+DELETE FROM chat_attachments WHERE message_id = $1
 `
 
 // DeleteChatAttachmentsByMessage drops the rows a deleted message bound.
@@ -108,7 +108,7 @@ func (q *Queries) DeleteChatAttachmentsByMessage(ctx context.Context, messageID 
 
 const deleteUnboundChatAttachmentsBefore = `-- name: DeleteUnboundChatAttachmentsBefore :exec
 DELETE FROM chat_attachments
-WHERE message_id IS NULL AND created_at < ?1
+WHERE message_id IS NULL AND created_at < $1
 `
 
 // DeleteUnboundChatAttachmentsBefore drops those rows. The cutoff is the
@@ -119,7 +119,7 @@ func (q *Queries) DeleteUnboundChatAttachmentsBefore(ctx context.Context, create
 }
 
 const getChatAttachment = `-- name: GetChatAttachment :one
-SELECT id, channel_id, message_id, uploader_id, byte_size, created_at FROM chat_attachments WHERE id = ?1
+SELECT id, channel_id, message_id, uploader_id, byte_size, created_at FROM chat_attachments WHERE id = $1
 `
 
 func (q *Queries) GetChatAttachment(ctx context.Context, id string) (ChatAttachment, error) {
@@ -137,7 +137,7 @@ func (q *Queries) GetChatAttachment(ctx context.Context, id string) (ChatAttachm
 }
 
 const listChatAttachmentIDsByChannel = `-- name: ListChatAttachmentIDsByChannel :many
-SELECT id FROM chat_attachments WHERE channel_id = ?1 ORDER BY id
+SELECT id FROM chat_attachments WHERE channel_id = $1 ORDER BY id
 `
 
 // ListChatAttachmentIDsByChannel is every attachment in one channel, so
@@ -167,7 +167,7 @@ func (q *Queries) ListChatAttachmentIDsByChannel(ctx context.Context, channelID 
 
 const listChatAttachmentIDsByMessage = `-- name: ListChatAttachmentIDsByMessage :many
 SELECT id FROM chat_attachments
-WHERE message_id = ?1
+WHERE message_id = $1
 ORDER BY id
 `
 
@@ -200,7 +200,7 @@ func (q *Queries) ListChatAttachmentIDsByMessage(ctx context.Context, messageID 
 const listUnboundChatAttachmentsBefore = `-- name: ListUnboundChatAttachmentsBefore :many
 SELECT id, channel_id
 FROM chat_attachments
-WHERE message_id IS NULL AND created_at < ?1
+WHERE message_id IS NULL AND created_at < $1
 ORDER BY id
 `
 

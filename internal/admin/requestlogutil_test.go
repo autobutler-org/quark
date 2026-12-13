@@ -2,7 +2,6 @@ package admin_test
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -144,24 +143,12 @@ func TestImport_NoFileIsNothingToDo(t *testing.T) {
 	}
 }
 
-// twoInstances returns two handles on one migrated database file, as two
+// twoInstances returns two handles on one migrated PostgreSQL schema, as two
 // server instances on one database would hold.
 func twoInstances(t *testing.T) (db.Querier, db.Querier) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "quark.db")
-	open := func() *sql.DB {
-		sqlDB, err := sql.Open("sqlite", db.DSN(path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { sqlDB.Close() })
-		return sqlDB
-	}
-	first, second := open(), open()
-	if err := db.ResetDatabase(&db.DatabaseSqlc{Db: first, Queries: db.New(first)}); err != nil {
-		t.Fatal(err)
-	}
-	return db.New(first), db.New(second)
+	first, second := dbtest.NewDBPair(t)
+	return first.Queries, second.Queries
 }
 
 // TestAppend_TwoInstancesShareTheHistory checks a decision recorded by one

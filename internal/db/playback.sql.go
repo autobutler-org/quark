@@ -13,9 +13,9 @@ import (
 const deletePlaybackState = `-- name: DeletePlaybackState :exec
 DELETE FROM playback_state
 WHERE
-    user_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
+    user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
 `
 
 type DeletePlaybackStateParams struct {
@@ -42,9 +42,9 @@ SELECT
 FROM
     playback_state
 WHERE
-    user_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
+    user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
 `
 
 type GetPlaybackStateParams struct {
@@ -73,7 +73,7 @@ const upsertPlaybackState = `-- name: UpsertPlaybackState :exec
 INSERT INTO
     playback_state (user_id, device_serial, rel_path, position_ms, duration_ms, watched, updated_at)
 VALUES
-    (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+    ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (user_id, device_serial, rel_path) DO UPDATE SET
     position_ms = excluded.position_ms,
     duration_ms = excluded.duration_ms,

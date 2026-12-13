@@ -17,8 +17,12 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
-// databaseEntry is the bundle's first entry, its database.
-const databaseEntry = "quark.db"
+// databaseEntry is the bundle's first entry, its PostgreSQL custom-format dump.
+// legacySQLiteEntry is accepted on import for bundles exported prior to #4609.
+const (
+	databaseEntry     = "postgres.dump"
+	legacySQLiteEntry = "quark.db"
+)
 
 // bundledDirs are the directories of the data directory a bundle carries: the
 // files, the trash beside them, and profile pictures. Everything else there is
@@ -27,14 +31,6 @@ const databaseEntry = "quark.db"
 var bundledDirs = []string{"files", storageutil.TrashDir, "avatars"}
 
 func export(ctx context.Context, params ExportParams) (ExportResult, error) {
-	sqlitePath := filepath.Join(params.DataDir, databaseEntry)
-	if params.Database.Backend != db.Postgres {
-		if _, err := os.Stat(sqlitePath); err != nil {
-			return ExportResult{}, fmt.Errorf("no SQLite database at %s (%w). Run as the user the service runs "+
-				"as (quark on a device), or pass the install's data directory with --data-dir; if it runs on "+
-				"PostgreSQL, pass --database-url", sqlitePath, err)
-		}
-	}
 	tmp, err := os.MkdirTemp("", "quark-bundle-")
 	if err != nil {
 		return ExportResult{}, err
@@ -42,7 +38,7 @@ func export(ctx context.Context, params ExportParams) (ExportResult, error) {
 	defer os.RemoveAll(tmp)
 	dbPath := filepath.Join(tmp, databaseEntry)
 	copied, err := db.ExportDatabase(ctx, db.ExportDatabaseParams{
-		Source: params.Database, SQLitePath: sqlitePath, Dest: dbPath,
+		Source: params.Database, Dest: dbPath,
 	})
 	if err != nil {
 		return ExportResult{}, err
@@ -125,14 +121,23 @@ func addEntry(tw *tar.Writer, file, name string, files, bytes *int64) error {
 }
 
 func importBundle(ctx context.Context, params ImportParams) (ImportResult, error) {
-	sqlitePath := filepath.Join(params.DataDir, databaseEntry)
 	tr := tar.NewReader(params.Bundle)
 	header, err := tr.Next()
-	if err != nil || header.Name != databaseEntry {
+	if err != nil {
 		return ImportResult{}, fmt.Errorf("not a Quark bundle: it does not start with %s (%v). Take one with "+
 			"quark bundle export on the source install", databaseEntry, err)
 	}
-	if err := db.RequireUninitialized(ctx, params.Database, sqlitePath); err != nil {
+	var dbName string
+	switch header.Name {
+	case databaseEntry:
+		dbName = databaseEntry
+	case legacySQLiteEntry:
+		dbName = legacySQLiteEntry
+	default:
+		return ImportResult{}, fmt.Errorf("not a Quark bundle: it does not start with %s (%v). Take one with "+
+			"quark bundle export on the source install", databaseEntry, err)
+	}
+	if err := db.RequireUninitialized(ctx, params.Database); err != nil {
 		return ImportResult{}, err
 	}
 
@@ -141,7 +146,7 @@ func importBundle(ctx context.Context, params ImportParams) (ImportResult, error
 		return ImportResult{}, err
 	}
 	defer os.RemoveAll(tmp)
-	dbPath := filepath.Join(tmp, databaseEntry)
+	dbPath := filepath.Join(tmp, dbName)
 	if err := writeFile(dbPath, tr, 0o600); err != nil {
 		return ImportResult{}, fmt.Errorf("failed to read the bundle's database: %w", err)
 	}
@@ -174,7 +179,7 @@ func importBundle(ctx context.Context, params ImportParams) (ImportResult, error
 	}
 
 	copied, err := db.ImportDatabase(ctx, db.ImportDatabaseParams{
-		BundleDB: dbPath, Target: params.Database, SQLitePath: sqlitePath,
+		BundleDB: dbPath, Target: params.Database,
 	})
 	if err != nil {
 		return ImportResult{}, err

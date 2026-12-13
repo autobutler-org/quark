@@ -21,6 +21,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+	// Registers the "sqlite" driver strictly for the one-shot read-only
+	// SQLite-to-PostgreSQL migrator (#4608, #4609).
+	_ "modernc.org/sqlite"
 )
 
 // MoveToPostgresParams names the two databases MoveToPostgres copies between.
@@ -238,19 +241,15 @@ func moveToPostgres(ctx context.Context, params MoveToPostgresParams, hooks move
 	}, nil
 }
 
-// openSQLiteForMove opens the SQLite file at path read-only. mode=ro is what
-// keeps the file unchanged: the driver refuses every write, and a missing file
-// is an error rather than a new one. Retained for bundle.go.
-func openSQLiteForMove(path string) (*sql.DB, error) {
-	if _, err := os.Stat(path); err != nil {
-		return nil, fmt.Errorf("no SQLite database at %s (%w). Pass the install's quark.db with --sqlite, and run "+
-			"as the user the service runs as (quark on a device), whose data directory holds it", path, err)
+// sqliteMigratorDSN appends the per-connection read parameters needed by the
+// one-shot SQLite-to-PostgreSQL migrator.
+func sqliteMigratorDSN(path string) string {
+	const params = "_time_format=datetime&_timezone=UTC&_foreign_keys=on&_pragma=busy_timeout(5000)"
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
 	}
-	sqlDB, err := sql.Open("sqlite", DSN(sqliteFileURI(path, "mode=ro")))
-	if err != nil {
-		return nil, fmt.Errorf("failed to open %s: %w", path, err)
-	}
-	return sqlDB, nil
+	return path + sep + params
 }
 
 // openSQLiteSnapshot opens the SQLite database at path strictly without
@@ -297,7 +296,7 @@ func openSQLiteSnapshot(path string) (*sql.DB, func(), error) {
 				}
 			}
 		}
-		sqlDB, err := sql.Open("sqlite", DSN(tempPath))
+		sqlDB, err := sql.Open("sqlite", sqliteMigratorDSN(tempPath))
 		if err != nil {
 			_ = os.RemoveAll(tempDir)
 			return nil, nil, fmt.Errorf("failed to open snapshot of %s: %w", path, err)
@@ -309,7 +308,7 @@ func openSQLiteSnapshot(path string) (*sql.DB, func(), error) {
 		return sqlDB, cleanup, nil
 	}
 
-	sqlDB, err := sql.Open("sqlite", DSN(sqliteFileURI(path, "mode=ro")))
+	sqlDB, err := sql.Open("sqlite", sqliteMigratorDSN(sqliteFileURI(path, "mode=ro")))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to open %s: %w", path, err)
 	}
@@ -493,34 +492,6 @@ func intersectColumns(pgCols []columnSpec, sqliteCols map[string]bool) []columnS
 		}
 	}
 	return shared
-}
-
-// requireCurrentSchema refuses a database that is not at this build's newest
-// migration; name is how the error refers to it and backend what it runs on.
-// Retained for bundle.go.
-func requireCurrentSchema(sqlDB *sql.DB, name string, backend Backend) error {
-	migrationSource, err := newMigrationSource()
-	if err != nil {
-		return err
-	}
-	defer migrationSource.Close()
-	versions, err := migrationVersions(migrationSource)
-	if err != nil {
-		return err
-	}
-	latest := versions[len(versions)-1]
-	var version uint
-	var dirty bool
-	if err := sqlDB.QueryRow(`SELECT version, dirty FROM schema_migrations LIMIT 1`).Scan(&version, &dirty); err != nil {
-		return fmt.Errorf("%s has no schema version Quark can read (%w): is it a Quark database?", name, err)
-	}
-	if dirty || version != latest {
-		label := map[Backend]string{SQLite: "SQLite", Postgres: "PostgreSQL"}[backend]
-		return fmt.Errorf("%s is at schema version %d (dirty: %t), and this build copies version %d. Start this "+
-			"build of Quark on %s once so it migrates the database, stop it, and run this again",
-			name, version, dirty, latest, label)
-	}
-	return nil
 }
 
 // copyTables empties the tables to be replaced on conn (inside a transaction),
@@ -726,12 +697,13 @@ func refuseAccounts(ctx context.Context, target interface {
 	return nil
 }
 
-// postgresTablesAndRefs lists the schema's tables, schema_migrations aside,
-// each after every table it references, along with the foreign-key map.
+// postgresTablesAndRefs lists the schema's tables, migration bookkeeping tables
+// aside, each after every table it references, along with the foreign-key map.
 func postgresTablesAndRefs(ctx context.Context, conn *sql.Conn) ([]string, map[string][]string, error) {
 	rows, err := conn.QueryContext(ctx, `
 		SELECT table_name FROM information_schema.tables
-		WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`)
+		WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+			AND table_name NOT IN ('schema_migrations', 'quark_migrations')`)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to list the PostgreSQL tables: %w", err)
 	}

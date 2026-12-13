@@ -42,12 +42,9 @@ type Querier interface {
 	// ChatAliasIsUsername is whether an alias is some account's username in any
 	// case, which an alias may never be, so it can't pass for an account.
 	ChatAliasIsUsername(ctx context.Context, alias string) (int64, error)
-	// Claims a pending job for an instance (#2966). The status guard makes a job
-	// canceled or claimed by another instance since it was picked match no row,
-	// and so does the lane count, which is what holds a lane's limit across
-	// instances. The count is exact on SQLite, which has one writer at a time.
-	// PostgreSQL at READ COMMITTED lets two claims count before either commits,
-	// so that backend has to serialize claims per lane when it lands.
+	// Claims a pending job for an instance (#2966). Uses PostgreSQL's
+	// FOR UPDATE SKIP LOCKED so concurrent instances do not block on or double-claim
+	// the same pending row, and enforces the lane's running limit.
 	ClaimJob(ctx context.Context, arg ClaimJobParams) (Job, error)
 	// Takes a periodic task's turn (#2966): the row is written only when the task
 	// last started at least interval_seconds ago, so of the instances ticking on
@@ -607,12 +604,10 @@ type Querier interface {
 	// 046_file_index.
 	ListIndexedFilesPage(ctx context.Context, arg ListIndexedFilesPageParams) ([]ListIndexedFilesPageRow, error)
 	ListIndexedSerials(ctx context.Context) ([]string, error)
-	// ListJobs lists every job of the given kinds, newest first. It and
-	// ListUserJobs are written once per engine, because an IN-list over a
-	// parameter has no form both accept (rule 15 in sql/queries/AGENTS.md). This
-	// is the SQLite form and sql/queries/postgres/jobs_postgres.sql the PostgreSQL
-	// one: change both together.
-	ListJobs(ctx context.Context, kinds []string) ([]Job, error)
+	// ListJobs lists every job of the given kinds, newest first.
+	// Kinds travels as a JSON array in TEXT (db.MarshalStringList) rather than
+	// TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
+	ListJobs(ctx context.Context, kinds string) ([]Job, error)
 	// ListMotionPhotos returns every photo known to hold an embedded video, for
 	// the listing to badge.
 	ListMotionPhotos(ctx context.Context) ([]ListMotionPhotosRow, error)
@@ -732,11 +727,8 @@ type Querier interface {
 	// still name their account: stored before migration 052, and converted once
 	// at start (#3942).
 	ListUntaggedAnonymousChatPollAnswers(ctx context.Context) ([]ListUntaggedAnonymousChatPollAnswersRow, error)
-	// ListJobs for one account, so a non-admin's listing never loads every other
-	// account's jobs (#2756).
-	// user_id stays ahead of the slice: SQLite numbers the slice's bare
-	// placeholders from the highest number before them, so a named parameter
-	// written after it would bind a kind (sqlc-dev/sqlc#2452).
+	// ListUserJobs lists one account's jobs of the given kinds, newest first, so a
+	// non-admin's listing never loads another account's jobs (#2756).
 	ListUserJobs(ctx context.Context, arg ListUserJobsParams) ([]Job, error)
 	// For a folder move, which keeps every account's photo folders on it (#4172).
 	ListUserSettings(ctx context.Context) ([]UserSetting, error)
