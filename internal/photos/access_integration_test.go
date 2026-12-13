@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/thumbnails"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
@@ -107,6 +108,13 @@ func newPhotoHarness(t *testing.T, opts ...func(*photos.Deps)) photoHarness {
 	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), files.NewRouter(files.Deps{
 		Database:    database,
 		EventBus:    bus,
+		Storage:     svc,
+		VFSRegistry: registry,
+	}))
+	// The thumbnails routes serve what the grid and the viewer show of an
+	// edited photo (#4207).
+	serverutil.RegisterRouterWithGroup(engine.Group("/api/v0"), thumbnails.NewRouter(thumbnails.Deps{
+		Database:    database,
 		Storage:     svc,
 		VFSRegistry: registry,
 	}))
