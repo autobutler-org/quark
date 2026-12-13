@@ -32,14 +32,6 @@ func setupFilesDirIn(dataDir string) error {
 	return nil
 }
 
-func readFileTrim(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
-}
-
 // safeJoin joins base with the provided path segments and returns an error if
 // the resulting path would escape the base directory (path traversal guard).
 func safeJoin(base string, parts ...string) (string, error) {

@@ -1,10 +1,8 @@
 package storageutil
 
 import (
+	"context"
 	"errors"
-	"fmt"
-	"os/exec"
-	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -13,7 +11,10 @@ type Partition interface {
 	// FsType names the filesystem on the partition ("exfat", "ext4"), or ""
 	// when it has none or it cannot be read.
 	FsType() string
-	MountCommand(mountTargetPath string) *exec.Cmd
+	// Mount mounts the partition via udisks2 and returns the resulting mount path.
+	Mount(ctx context.Context) (string, error)
+	// Unmount unmounts the partition via udisks2.
+	Unmount(ctx context.Context) error
 	MountPath() (string, error)
 	Path() string
 	SizeBytes() (int, error)
@@ -46,19 +47,4 @@ func PickPartition(partitions []Partition) (Partition, error) {
 		return nil, ErrNoFilesystem
 	}
 	return picked, nil
-}
-
-// RunMountCommand runs a mount or umount command and, when it fails, puts
-// what the command printed into the error. A bare "exit status 1" cannot tell
-// sudo refusing apart from mount failing (#2115); the output can. It is a
-// command's diagnostics, bounded by that command, not file content.
-func RunMountCommand(cmd *exec.Cmd) error {
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		return nil
-	}
-	if text := strings.TrimSpace(string(out)); text != "" {
-		return fmt.Errorf("%w: %s", err, text)
-	}
-	return err
 }

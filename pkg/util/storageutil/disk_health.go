@@ -1,13 +1,9 @@
-// cspell:words smartctl nvme mmcblk libexec
+// cspell:words udisks nvme mmcblk
 
 package storageutil
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"os/exec"
 	"path"
 	"regexp"
 	"strings"
@@ -54,17 +50,12 @@ const (
 	// ReasonReplaceWear is the one sentence when a solid-state drive has used
 	// up its rated life.
 	ReasonReplaceWear = "This drive has used up its solid-state life. Replace it soon."
-	// ReasonToolMissing is the one sentence when smartctl, or diskutil on
-	// macOS, is not installed. The device list still loads.
+	// ReasonToolMissing is the one sentence when the udisks2 service is not
+	// reachable on the host. The device list still loads.
 	ReasonToolMissing = "Drive health could not be read because the health tool is not installed."
-	// ReasonUnreadable is the one sentence when the tool ran but SMART did not
+	// ReasonUnreadable is the one sentence when udisks2 ran but SMART did not
 	// come back, including a USB bridge that rejects SATA passthrough.
 	ReasonUnreadable = "Drive health could not be read."
-
-	// HelperPath is the root-owned helper `quark install` writes. It runs a
-	// fixed smartctl read and checks the device path itself. The service
-	// account may run it through sudo and cannot rewrite it.
-	HelperPath = "/usr/local/libexec/quark/drive-health"
 
 	// heavilyUsedHours is power-on time that marks a drive heavily used.
 	// SMART reports hours powered on, not a manufacture date.
@@ -74,19 +65,15 @@ const (
 	ssdReplacePercent = 90
 
 	// healthCacheTTL is how long a verdict is reused. Health changes slowly,
-	// and smartctl is a root command, so the device list does not read every time.
+	// so the device list does not re-query udisks2 on every request.
 	healthCacheTTL = 15 * time.Minute
-	// healthReadTimeout bounds one drive's smartctl or diskutil read.
+	// healthReadTimeout bounds one drive's udisks2 SMART query.
 	healthReadTimeout = 30 * time.Second
 )
 
-// wholeDiskName is the whole-disk names the root helper accepts. Partitions
-// are stripped before the match. The helper's case statement accepts the same set.
+// wholeDiskName matches standard Linux whole-disk block device names after
+// partition suffixes are stripped.
 var wholeDiskName = regexp.MustCompile(`^(sd[a-z]{1,2}|vd[a-z]|xvd[a-z]|nvme[0-9]{1,2}n[0-9]|mmcblk[0-9]{1,2})$`)
-
-// errHealthToolMissing means the health tool is not on PATH, or the helper
-// exited 127 because smartctl is not installed.
-var errHealthToolMissing = errors.New("health tool is not installed")
 
 // DiskHealth is one drive's health verdict and the SMART detail behind it.
 // Verdict is healthy, watch, replace-soon, or unknown. Reason is one sentence.
@@ -106,20 +93,6 @@ type DiskHealth struct {
 	// healthy, then watch, then unknown, then replace soon. It is left false
 	// when this drive is the default, or when no default is assigned.
 	WorseThanDefault bool `json:"worseThanDefault,omitempty"`
-}
-
-// HealthSystem is how a health read talks to the host. A zero value uses the
-// real commands. Tests set the funcs they care about.
-type HealthSystem struct {
-	// LookPath finds a command. Nil uses exec.LookPath.
-	LookPath func(file string) (string, error)
-	// Run runs name with args and returns its stdout. A non-zero exit still
-	// returns whatever was written, because smartctl encodes SMART failure in
-	// its status and prints JSON anyway. Nil uses exec.CommandContext.
-	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
-	// HelperInstalled reports whether quark install has written HelperPath.
-	// Nil stats that path on Linux and reports false on macOS.
-	HelperInstalled func() bool
 }
 
 // UnknownDiskHealth is the verdict when a read was not attempted or produced
@@ -143,9 +116,10 @@ func HealthRank(verdict string) int {
 	}
 }
 
-// ReadDriveHealth reads one drive. It always returns a verdict: a missing tool
-// or a failed read is Unknown and is not an error, so a device list still loads.
-func ReadDriveHealth(ctx context.Context, devicePath string, system HealthSystem) DiskHealth {
+// ReadDriveHealth reads one drive's SMART health via udisks2. It always
+// returns a verdict: an unavailable service or unreadable drive is Unknown
+// rather than an error, so a device list still loads.
+func ReadDriveHealth(ctx context.Context, devicePath string) DiskHealth {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -154,94 +128,20 @@ func ReadDriveHealth(ctx context.Context, devicePath string, system HealthSystem
 	if strings.TrimSpace(devicePath) == "" {
 		return UnknownDiskHealth()
 	}
-	return readPlatform(ctx, devicePath, system.orDefault())
+	return defaultUDisks.ReadDriveHealth(ctx, devicePath)
 }
 
 // CachedDriveHealth is ReadDriveHealth through a process-wide cache that
 // refreshes every healthCacheTTL. The returned pointer is a copy; callers may
 // set WorseThanDefault on it.
 func CachedDriveHealth(ctx context.Context, devicePath string) *DiskHealth {
-	health := defaultHealthCache.get(ctx, devicePath, func(ctx context.Context, path string) DiskHealth {
-		return ReadDriveHealth(ctx, path, HealthSystem{})
-	})
+	health := defaultHealthCache.get(ctx, devicePath, ReadDriveHealth)
 	return &health
 }
 
-func (s HealthSystem) orDefault() HealthSystem {
-	if s.LookPath == nil {
-		s.LookPath = exec.LookPath
-	}
-	if s.Run == nil {
-		s.Run = defaultHealthRun
-	}
-	if s.HelperInstalled == nil {
-		s.HelperInstalled = defaultHelperInstalled
-	}
-	return s
-}
-
-func defaultHealthRun(ctx context.Context, name string, args ...string) ([]byte, error) {
-	out, err := exec.CommandContext(ctx, name, args...).Output()
-	if err == nil {
-		return out, nil
-	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && exitErr.ExitCode() == 127 {
-		return out, errHealthToolMissing
-	}
-	return out, err
-}
-
-// readSmartctl reads Linux SMART. It tries the root helper when quark install
-// has written it, and otherwise smartctl itself. A USB bridge that hides SMART
-// is tried again with SATA passthrough. Both failing is Unknown.
-func readSmartctl(ctx context.Context, devicePath string, system HealthSystem) DiskHealth {
-	disk := wholeDisk(devicePath)
-	if disk == "" {
-		return UnknownDiskHealth()
-	}
-	system = system.orDefault()
-	if system.HelperInstalled() {
-		out, err := system.Run(ctx, "sudo", "-n", HelperPath, disk)
-		if errors.Is(err, errHealthToolMissing) {
-			return toolMissingHealth()
-		}
-		if health, ok := classifySmartctlJSON(out); ok {
-			return health
-		}
-		return UnknownDiskHealth()
-	}
-	if _, err := system.LookPath("smartctl"); err != nil {
-		return toolMissingHealth()
-	}
-	return readSmartctlAttempts(ctx, disk, system.Run)
-}
-
-func readSmartctlAttempts(ctx context.Context, disk string, run func(context.Context, string, ...string) ([]byte, error)) DiskHealth {
-	for _, deviceType := range []string{"", "sat"} {
-		args := []string{"-j"}
-		if deviceType != "" {
-			args = append(args, "-d", deviceType)
-		}
-		args = append(args, disk)
-		out, err := run(ctx, "smartctl", args...)
-		if errors.Is(err, errHealthToolMissing) {
-			return toolMissingHealth()
-		}
-		if health, ok := classifySmartctlJSON(out); ok {
-			return health
-		}
-	}
-	return UnknownDiskHealth()
-}
-
-func toolMissingHealth() DiskHealth {
-	return DiskHealth{Verdict: HealthUnknown, Reason: ReasonToolMissing}
-}
-
-// wholeDisk is the whole-disk path a SMART read is allowed to name.
+// wholeDisk normalizes a Linux partition path to its whole-disk path:
 // /dev/sda1 and /dev/nvme0n1p2 become /dev/sda and /dev/nvme0n1. A path that
-// is not a disk name returns empty, and the caller reports Unknown.
+// is not a recognized Linux disk name returns empty.
 func wholeDisk(devicePath string) string {
 	if !strings.HasPrefix(devicePath, "/dev/") || strings.Contains(devicePath, "..") {
 		return ""
@@ -280,180 +180,6 @@ func allDigits(s string) bool {
 		}
 	}
 	return true
-}
-
-type smartctlReport struct {
-	SmartStatus *struct {
-		Passed bool `json:"passed"`
-	} `json:"smart_status"`
-	Temperature *struct {
-		Current int `json:"current"`
-	} `json:"temperature"`
-	PowerOnTime *struct {
-		Hours int64 `json:"hours"`
-	} `json:"power_on_time"`
-	RotationRate *int `json:"rotation_rate"`
-	Interface    struct {
-		Current struct {
-			String string `json:"string"`
-		} `json:"current"`
-	} `json:"interface_speed"`
-	ATA struct {
-		Table []struct {
-			ID  int `json:"id"`
-			Raw struct {
-				Value float64 `json:"value"`
-			} `json:"raw"`
-		} `json:"table"`
-	} `json:"ata_smart_attributes"`
-	NVMe *struct {
-		CriticalWarning int   `json:"critical_warning"`
-		Temperature     int   `json:"temperature"`
-		PercentageUsed  int   `json:"percentage_used"`
-		PowerOnHours    int64 `json:"power_on_hours"`
-		MediaErrors     int64 `json:"media_errors"`
-	} `json:"nvme_smart_health_information_log"`
-}
-
-// classifySmartctlJSON parses smartctl --json. The bool is false when the
-// output is not a SMART report, and the caller must not treat that as healthy.
-func classifySmartctlJSON(output []byte) (DiskHealth, bool) {
-	output = bytes.TrimSpace(output)
-	if len(output) == 0 || output[0] != '{' {
-		return DiskHealth{}, false
-	}
-	var report smartctlReport
-	if err := json.Unmarshal(output, &report); err != nil {
-		return DiskHealth{}, false
-	}
-	if report.SmartStatus == nil && report.NVMe == nil && len(report.ATA.Table) == 0 {
-		return DiskHealth{}, false
-	}
-
-	health := DiskHealth{}
-	var pending, offline int64
-	var sawPending, sawOffline bool
-	var attrHours *int64
-	for _, attr := range report.ATA.Table {
-		value := int64(attr.Raw.Value)
-		switch attr.ID {
-		case 5:
-			health.ReallocatedSectors = int64Ptr(value)
-		case 9:
-			attrHours = int64Ptr(value)
-		case 197:
-			pending = value
-			sawPending = true
-			health.PendingSectors = int64Ptr(value)
-		case 198:
-			offline = value
-			sawOffline = true
-		}
-	}
-	switch {
-	case report.PowerOnTime != nil:
-		health.PowerOnHours = int64Ptr(report.PowerOnTime.Hours)
-	case attrHours != nil:
-		health.PowerOnHours = attrHours
-	case report.NVMe != nil:
-		health.PowerOnHours = int64Ptr(report.NVMe.PowerOnHours)
-	}
-	if report.Temperature != nil && report.Temperature.Current > 0 {
-		health.TemperatureCelsius = intPtr(report.Temperature.Current)
-	} else if report.NVMe != nil && report.NVMe.Temperature > 0 {
-		health.TemperatureCelsius = intPtr(celsiusFromNVMe(report.NVMe.Temperature))
-	}
-	if report.Interface.Current.String != "" {
-		health.LinkSpeed = report.Interface.Current.String
-	}
-	switch {
-	case report.NVMe != nil:
-		health.Media = MediaSolidState
-	case report.RotationRate != nil && *report.RotationRate > 0:
-		health.Media = MediaSpinning
-	case report.RotationRate != nil:
-		health.Media = MediaSolidState
-	}
-	if report.SmartStatus != nil {
-		if report.SmartStatus.Passed {
-			health.SmartStatus = SmartPassed
-		} else {
-			health.SmartStatus = SmartFailed
-		}
-	}
-
-	var hours int64
-	if health.PowerOnHours != nil {
-		hours = *health.PowerOnHours
-	}
-	var reallocated int64
-	if health.ReallocatedSectors != nil {
-		reallocated = *health.ReallocatedSectors
-	}
-	percent := 0
-	if report.NVMe != nil {
-		percent = report.NVMe.PercentageUsed
-	}
-	smartFailed := report.SmartStatus != nil && !report.SmartStatus.Passed
-	nvmeFailed := report.NVMe != nil && (report.NVMe.CriticalWarning != 0 || report.NVMe.MediaErrors > 0)
-	pendingBad := (sawPending && pending > 0) || (sawOffline && offline > 0)
-
-	switch {
-	case smartFailed || nvmeFailed:
-		health.Verdict = HealthReplaceSoon
-		health.Reason = ReasonReplaceFailed
-	case pendingBad:
-		health.Verdict = HealthReplaceSoon
-		health.Reason = ReasonReplaceSectors
-	case percent >= ssdReplacePercent:
-		health.Verdict = HealthReplaceSoon
-		health.Reason = ReasonReplaceWear
-	case reallocated > 0:
-		health.Verdict = HealthWatch
-		health.Reason = ReasonWatchSectors
-	case percent >= ssdWatchPercent:
-		health.Verdict = HealthWatch
-		health.Reason = ReasonWatchWear
-	case hours >= heavilyUsedHours:
-		health.Verdict = HealthWatch
-		health.Reason = ReasonWatchHours
-	default:
-		health.Verdict = HealthHealthy
-		health.Reason = ReasonHealthy
-	}
-	return health, true
-}
-
-// classifyDiskutilInfo reads the SMART Status line `diskutil info` prints.
-// Verified is healthy, Failing is replace soon, and anything else — including
-// Not Supported and a missing line — is Unknown.
-func classifyDiskutilInfo(info string) DiskHealth {
-	const marker = "SMART Status:"
-	i := strings.Index(info, marker)
-	if i < 0 {
-		return UnknownDiskHealth()
-	}
-	rest := info[i+len(marker):]
-	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
-		rest = rest[:nl]
-	}
-	switch strings.TrimSpace(rest) {
-	case "Verified":
-		return DiskHealth{Verdict: HealthHealthy, Reason: ReasonHealthy, SmartStatus: SmartPassed}
-	case "Failing":
-		return DiskHealth{Verdict: HealthReplaceSoon, Reason: ReasonReplaceFailed, SmartStatus: SmartFailed}
-	default:
-		return UnknownDiskHealth()
-	}
-}
-
-// celsiusFromNVMe converts an NVMe temperature. Older smartctl JSON reported
-// Kelvin (a value above 200); current JSON reports Celsius.
-func celsiusFromNVMe(temp int) int {
-	if temp > 200 {
-		return temp - 273
-	}
-	return temp
 }
 
 func int64Ptr(v int64) *int64 { return &v }

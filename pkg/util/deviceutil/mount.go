@@ -1,17 +1,18 @@
 package deviceutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
 // EnableParams mounts the [storageutil.PickPartition] choice of a USB storage
-// device under the mounts directory and prepares the Quark data directory on it.
+// device via udisks2 and prepares the Quark data directory on it.
 type EnableParams struct {
+	// Ctx bounds the udisks2 D-Bus mount call. Nil defaults to context.Background.
+	Ctx context.Context
 	// Storage finds the device and holds the status cache to invalidate.
 	Storage *storageutil.StorageService
 	// Serial identifies the USB device to mount.
@@ -24,7 +25,7 @@ type EnableResult struct {
 	FilesDir  string
 }
 
-// Enable mounts a USB storage device.
+// Enable mounts a USB storage device via udisks2.
 func Enable(params EnableParams) (EnableResult, error) {
 	targetDevice, err := params.Storage.FindUsbDeviceBySerial(params.Serial)
 	if err != nil {
@@ -52,16 +53,13 @@ func Enable(params EnableParams) (EnableResult, error) {
 		return EnableResult{}, invalid(errors.New("partition is already mounted"))
 	}
 
-	mountTargetDir, err := storageutil.GetMountsDir()
+	ctx := params.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	mountTargetPath, err := partition.Mount(ctx)
 	if err != nil {
-		return EnableResult{}, fmt.Errorf("failed to get mounts directory: %w", err)
-	}
-	mountTargetPath := filepath.Join(mountTargetDir, targetDevice.GetSerial())
-	if err := os.MkdirAll(mountTargetPath, os.ModeDir|os.ModePerm); err != nil {
-		return EnableResult{}, fmt.Errorf("failed to create mount target directory: %w", err)
-	}
-	if err := storageutil.RunMountCommand(partition.MountCommand(mountTargetPath)); err != nil {
-		return EnableResult{}, fmt.Errorf("failed to execute mount command: %w", err)
+		return EnableResult{}, fmt.Errorf("failed to mount device: %w", err)
 	}
 
 	// Invalidate the device status cache so the next poll reflects the new
@@ -76,8 +74,10 @@ func Enable(params EnableParams) (EnableResult, error) {
 	return EnableResult{MountPath: mountTargetPath, FilesDir: filesDir}, nil
 }
 
-// DisableParams unmounts a USB storage device.
+// DisableParams unmounts a USB storage device via udisks2.
 type DisableParams struct {
+	// Ctx bounds the udisks2 D-Bus unmount call. Nil defaults to context.Background.
+	Ctx context.Context
 	// Storage finds the device and holds the status cache to invalidate.
 	Storage *storageutil.StorageService
 	// Serial identifies the USB device to unmount.
@@ -87,7 +87,7 @@ type DisableParams struct {
 // DisableResult reports a completed unmount.
 type DisableResult struct{}
 
-// Disable unmounts a USB storage device.
+// Disable unmounts a USB storage device via udisks2.
 func Disable(params DisableParams) (DisableResult, error) {
 	targetDevice, err := params.Storage.FindUsbDeviceBySerial(params.Serial)
 	if err != nil {
@@ -98,13 +98,31 @@ func Disable(params DisableParams) (DisableResult, error) {
 		return DisableResult{}, invalid(errors.New("specified USB device is not a storage device"))
 	}
 
-	mountPath := targetDevice.GetMountPath()
-	if mountPath == "" {
+	if targetDevice.GetMountPath() == "" {
 		return DisableResult{}, invalid(errors.New("USB storage device is not mounted"))
 	}
 
-	if err := storageutil.RunMountCommand(storageutil.UnmountCommand(mountPath)); err != nil {
-		return DisableResult{}, fmt.Errorf("failed to execute unmount command: %w", err)
+	partitions, err := targetDevice.Partitions()
+	if err != nil {
+		return DisableResult{}, fmt.Errorf("failed to retrieve partitions: %w", err)
+	}
+	var mounted storageutil.Partition
+	for _, p := range partitions {
+		if mp, err := p.MountPath(); err == nil && mp != "" {
+			mounted = p
+			break
+		}
+	}
+	if mounted == nil {
+		return DisableResult{}, invalid(errors.New("USB storage device is not mounted"))
+	}
+
+	ctx := params.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := mounted.Unmount(ctx); err != nil {
+		return DisableResult{}, fmt.Errorf("failed to unmount device: %w", err)
 	}
 
 	// Invalidate the device status cache so the UI reflects the unmount immediately.

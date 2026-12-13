@@ -1,3 +1,5 @@
+//go:build linux
+
 package storageutil
 
 import (
@@ -10,18 +12,17 @@ import (
 	"syscall"
 )
 
-// detector implements storage detection for Linux
+// detector implements storage detection for Linux.
 type detector struct{}
 
 func NewDetector() Detector {
 	return &detector{}
 }
 
-// DetectDevices finds all storage devices on Linux using read-only commands.
+// DetectDevices finds all storage devices on Linux.
 //
-// If a device is a USB storage device, it is enriched with USB-specific metadata
-// by cross-referencing with ListUsbDevices. The UsbInfo field will be set
-// if a match is found by block device path or mount point.
+// External USB storage devices are discovered through udisks2 over D-Bus and
+// enriched with mount-point capacity via statfs.
 func (d *detector) DetectDevices() ([]Device, error) {
 	return detectDevices(true)
 }
@@ -32,17 +33,34 @@ func (d *detector) DetectRoots() ([]Device, error) {
 	return detectDevices(false)
 }
 
-// bytesFromStatfs reports total, used, and available bytes for one filesystem.
-//
-// Used is (blocks - free) * blockSize, matching health and gopsutil, not df's
-// available column. Available stays Bavail * blockSize, the space a write can
-// actually use. Root-reserved blocks sit in neither figure, so they are not
-// shown as used twice, and used + available is not total.
-func bytesFromStatfs(blocks, free, available, blockSize uint64) (total, used, avail uint64) {
-	total = blocks * blockSize
-	used = (blocks - free) * blockSize
-	avail = available * blockSize
-	return total, used, avail
+func usbDeviceDisplayName(usb UsbDevice) string {
+	manufacturer := strings.TrimSpace(usb.GetManufacturer())
+	product := strings.TrimSpace(usb.GetProduct())
+	switch {
+	case manufacturer != "" && product != "":
+		return fmt.Sprintf("%s - %s", manufacturer, product)
+	case product != "":
+		return product
+	case manufacturer != "":
+		return manufacturer
+	case usb.GetSerial() != "":
+		return usb.GetSerial()
+	default:
+		return "USB Drive"
+	}
+}
+
+func mountedPartitionFsType(usb UsbDevice, mountPath string) string {
+	partitions, err := usb.Partitions()
+	if err != nil {
+		return ""
+	}
+	for _, p := range partitions {
+		if mp, err := p.MountPath(); err == nil && mp == mountPath {
+			return p.FsType()
+		}
+	}
+	return ""
 }
 
 func detectDevices(categorize bool) ([]Device, error) {
@@ -56,16 +74,16 @@ func detectDevices(categorize bool) ([]Device, error) {
 		devices = append(devices, *rootDevice)
 	}
 
-	// Now add USB storage devices
 	usbDevices, err := ListUsbDevices(true)
 	if err == nil {
 		for _, usb := range usbDevices {
-			name := fmt.Sprintf("%s - %s", usb.GetManufacturer(), usb.GetProduct())
+			name := usbDeviceDisplayName(usb)
 			mountPath := usb.GetMountPath()
+			devicePath, hasBlock := usb.BlockDevicePath()
 			if mountPath == "" {
 				dev := Device{
 					Name:           name,
-					DevicePath:     "",
+					DevicePath:     devicePath,
 					MountPoint:     "",
 					TotalBytes:     0,
 					UsedBytes:      0,
@@ -73,7 +91,6 @@ func detectDevices(categorize bool) ([]Device, error) {
 					IsInternal:     false,
 					Model:          usb.GetProduct(),
 					UsbInfo:        usb,
-					NeedsRestart:   DeviceNeedsRestart(usb),
 				}
 				devices = append(devices, dev)
 				continue
@@ -85,8 +102,7 @@ func detectDevices(categorize bool) ([]Device, error) {
 			if err := syscall.Statfs(mountPath, &stat); err != nil {
 				continue
 			}
-			devicePath, exists := usb.BlockDevicePath()
-			if !exists {
+			if !hasBlock {
 				continue
 			}
 			sizeBytes, usedBytes, availableBytes := bytesFromStatfs(
@@ -100,6 +116,7 @@ func detectDevices(categorize bool) ([]Device, error) {
 				Name:           name,
 				DevicePath:     devicePath,
 				MountPoint:     mountPath,
+				FileSystem:     mountedPartitionFsType(usb, mountPath),
 				TotalBytes:     sizeBytes,
 				UsedBytes:      usedBytes,
 				AvailableBytes: availableBytes,
