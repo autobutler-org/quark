@@ -124,6 +124,55 @@ void main() {
 
   // #3448: Photos reloaded once per event, so a burst of uploads or resyncs
   // from the socket reloaded it again and again while the grid sat idle.
+  group('eventsUri', () {
+    // The web build on its own Quark has the host `/`, which names no server,
+    // so the socket address comes from the page's origin (#4521).
+    test('a relative host takes ws from an http page', () {
+      expect(
+        EventsService.eventsUri(
+          Uri.parse('/'),
+          page: Uri.parse('http://127.0.0.1:8087/photos'),
+        ),
+        Uri.parse('ws://127.0.0.1:8087/api/v0/events'),
+      );
+    });
+
+    test('a relative host takes wss from an https page', () {
+      expect(
+        EventsService.eventsUri(
+          Uri.parse('/'),
+          page: Uri.parse('https://quark.local/files/a'),
+        ),
+        Uri.parse('wss://quark.local/api/v0/events'),
+      );
+    });
+
+    test('a host with its own authority ignores the page', () {
+      final page = Uri.parse('http://127.0.0.1:8087/photos');
+      expect(
+        EventsService.eventsUri(Uri.parse('https://quark.local'), page: page),
+        Uri.parse('wss://quark.local/api/v0/events'),
+      );
+      expect(
+        EventsService.eventsUri(
+          Uri.parse('http://192.168.1.5:8080'),
+          page: page,
+        ),
+        Uri.parse('ws://192.168.1.5:8080/api/v0/events'),
+      );
+    });
+
+    test('a bearer token rides in the query', () {
+      expect(
+        EventsService.eventsUri(
+          Uri.parse('https://quark.local'),
+          token: 'a-token',
+        ),
+        Uri.parse('wss://quark.local/api/v0/events?token=a-token'),
+      );
+    });
+  });
+
   group('listingChanges', () {
     const upload = FileEvent(kind: 'upload', path: 'a.jpg');
     const resync = FileEvent(kind: 'resync', path: '');
