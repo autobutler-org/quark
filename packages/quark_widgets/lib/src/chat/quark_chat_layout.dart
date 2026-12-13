@@ -8,25 +8,27 @@ import '../layout/quark_split_view.dart';
 import '../theme/quark_tokens.dart';
 
 /// The chat page's frame: channels, then messages, then members, side by side
-/// on a wide window, and messages alone on a narrow one with the channels in
-/// a drawer and the members in a sheet.
+/// on a wide window. On a narrow one it is the channel list full screen, or
+/// one channel full screen with the members in a sheet (#4232).
 ///
-/// It collapses at the same window width as [QuarkSplitView], so chat
-/// changes layout where every other sidebar page does. The split view itself
-/// is not reused because it stacks its sidebar into one shared scroll view,
-/// and a chat pane is three scroll views of its own.
+/// It collapses at [collapseBreakpoint], the same window width as
+/// [QuarkSplitView], so chat changes layout where every other sidebar page
+/// does. The split view itself is not reused because it stacks its sidebar
+/// into one shared scroll view, and a chat pane is three scroll views of its
+/// own.
 ///
 /// The panes are the caller's widgets: usually a `QuarkChannelList`, a
 /// `Column` of a `QuarkMessageList` over a `QuarkMessageComposer`, and a
-/// `QuarkMemberList`. In the collapsed layout, whether the drawer and the
-/// sheet are showing is the caller's too: [isChannelListOpen] and
-/// [isMemberListOpen] in, [onToggleChannelList] and [onToggleMemberList] out,
-/// fired by the buttons beside [header] and by a tap on the scrim. The member
-/// sheet is a [QuarkSheet] with a close button that fires
-/// [onToggleMemberList] too, and system back closes an open drawer or sheet
-/// through the same callbacks rather than leaving the page (#2585). A caller
-/// closes the drawer itself when a channel is picked from it. Nothing slides:
-/// the drawer and the sheet appear in place, so there is no motion to reduce.
+/// `QuarkMemberList`. In the collapsed layout, which screen shows is the
+/// caller's: [isChannelOpen] false shows [channelList] alone, and true shows
+/// [messages] under [header], with a back button before it that fires
+/// [onCloseChannel]. Whether the member sheet is showing is the caller's
+/// too: [isMemberListOpen] in, [onToggleMemberList] out, fired by the button
+/// after [header], by a tap on the scrim and by the [QuarkSheet]'s close
+/// button. System back closes an open sheet (#2585), then the channel,
+/// through the same callbacks, and leaves the page only from the list.
+/// Nothing slides: the screens and the sheet appear in place, so there is no
+/// motion to reduce.
 ///
 /// In the wide layout each side pane is a [QuarkResizablePane]: drag its
 /// inner edge to resize it, or below its min width to collapse it (#4294).
@@ -49,11 +51,12 @@ import '../theme/quark_tokens.dart';
 ///
 /// Key prefixes: `chat_layout_channels`, `chat_layout_messages` and
 /// `chat_layout_members` on the three panes, `chat_layout_branch` on the
-/// side conversation's pane or sheet, `chat_layout_channels_toggle`
-/// and `chat_layout_members_toggle` on the buttons beside [header],
+/// side conversation's pane or sheet, `chat_layout_channels_toggle`,
+/// `chat_layout_back` and `chat_layout_members_toggle` on the buttons beside
+/// [header],
 /// [QuarkResizablePane]'s keys with the ids `chat_channels`,
 /// `chat_members` and `chat_branch` on the wide layout's panes and handles,
-/// `chat_layout_scrim` behind an open drawer or sheet, and [QuarkSheet]'s
+/// `chat_layout_scrim` behind an open sheet, and [QuarkSheet]'s
 /// `quark_sheet_close` on the member and side conversation sheets' close
 /// buttons.
 ///
@@ -68,8 +71,8 @@ import '../theme/quark_tokens.dart';
 ///     ],
 ///   ),
 ///   memberList: QuarkMemberList(...),
-///   isChannelListOpen: controller.isChannelDrawerOpen,
-///   onToggleChannelList: controller.toggleChannelDrawer,
+///   isChannelOpen: channelId != null,
+///   onCloseChannel: () => context.go('/chat'),
 ///   isMemberListOpen: controller.isMemberSheetOpen,
 ///   onToggleMemberList: controller.toggleMemberSheet,
 /// );
@@ -81,9 +84,9 @@ class QuarkChatLayout extends StatelessWidget {
     required this.messages,
     this.memberList,
     this.header,
-    this.isChannelListOpen = false,
+    this.isChannelOpen = true,
+    this.onCloseChannel,
     this.isMemberListOpen = false,
-    this.onToggleChannelList,
     this.onToggleMemberList,
     this.channelPaneWidth = channelListWidth,
     this.isChannelPaneCollapsed = false,
@@ -101,8 +104,11 @@ class QuarkChatLayout extends StatelessWidget {
     super.key,
   });
 
-  /// The default width of the channel pane in the wide layout, and the
-  /// width of the drawer in the collapsed one.
+  /// The window width below which the layout collapses to one screen at a
+  /// time, [QuarkSplitView]'s.
+  static const double collapseBreakpoint = QuarkSplitView.collapseBreakpoint;
+
+  /// The default width of the channel pane in the wide layout.
   static const double channelListWidth = QuarkSplitView.defaultSidebarWidth;
 
   /// The default width of the member pane in the wide layout.
@@ -115,11 +121,13 @@ class QuarkChatLayout extends StatelessWidget {
   /// leave the messages at least half.
   static const double paneMaxFraction = 0.25;
 
-  /// The channel list: a pane when wide, a drawer when collapsed.
+  /// The channel list: a pane when wide, the whole screen when collapsed and
+  /// no channel [isChannelOpen].
   final Widget channelList;
 
-  /// The open channel's messages and composer. Always showing, and given the
-  /// remaining height and width.
+  /// The open channel's messages and composer, given the remaining height
+  /// and width. Always showing when wide, and when collapsed while
+  /// [isChannelOpen].
   final Widget messages;
 
   /// The member list: a pane when wide, a sheet when collapsed. Null leaves
@@ -127,29 +135,28 @@ class QuarkChatLayout extends StatelessWidget {
   final Widget? memberList;
 
   /// A title above [messages], such as the channel's name. In the collapsed
-  /// layout it sits between the two buttons.
+  /// layout it sits between the back and members buttons.
   final Widget? header;
 
-  /// Whether the channel drawer is showing in the collapsed layout. Ignored
-  /// when wide.
-  final bool isChannelListOpen;
+  /// Whether the collapsed layout shows the open channel rather than the
+  /// channel list. Ignored when wide.
+  final bool isChannelOpen;
+
+  /// Fires when the collapsed layout's back button is tapped, or system back
+  /// pressed, while [isChannelOpen], with the caller expected to show the
+  /// channel list. Null leaves the button out.
+  final VoidCallback? onCloseChannel;
 
   /// Whether the member sheet is showing in the collapsed layout. Ignored
   /// when wide.
   final bool isMemberListOpen;
-
-  /// Fires when the channel button or the scrim behind the drawer is tapped,
-  /// with the caller expected to flip [isChannelListOpen]. Null disables the
-  /// button.
-  final VoidCallback? onToggleChannelList;
 
   /// Fires when the member button or the scrim behind the sheet is tapped,
   /// with the caller expected to flip [isMemberListOpen]. Null disables the
   /// button.
   final VoidCallback? onToggleMemberList;
 
-  /// The channel pane's width in the wide layout. Ignored when collapsed to
-  /// a drawer, which is always [channelListWidth].
+  /// The channel pane's width in the wide layout. Ignored when collapsed.
   final double channelPaneWidth;
 
   /// Whether the channel pane is hidden in the wide layout. Ignored when
@@ -209,13 +216,23 @@ class QuarkChatLayout extends StatelessWidget {
     final wide = !QuarkSplitView.isCollapsed(context);
     final onChannelPaneCollapsedChanged = this.onChannelPaneCollapsedChanged;
     final onMemberPaneCollapsedChanged = this.onMemberPaneCollapsedChanged;
-    // The narrow layout always has its buttons; the wide one only once the
-    // caller lets the panes collapse.
+    final onCloseChannel = this.onCloseChannel;
+    // The narrow layout goes back to the channel list; the wide one hides
+    // and shows the channel pane once the caller lets it collapse.
     final channelButton = !wide
-        ? (tooltip: 'Channels', onPressed: onToggleChannelList)
+        ? onCloseChannel == null
+              ? null
+              : (
+                  key: 'chat_layout_back',
+                  icon: QuarkIcons.arrow_back,
+                  tooltip: 'Channels',
+                  onPressed: onCloseChannel,
+                )
         : onChannelPaneCollapsedChanged == null
         ? null
         : (
+            key: 'chat_layout_channels_toggle',
+            icon: QuarkIcons.menu,
             tooltip: isChannelPaneCollapsed ? 'Show channels' : 'Hide channels',
             onPressed: () =>
                 onChannelPaneCollapsedChanged(!isChannelPaneCollapsed),
@@ -249,9 +266,9 @@ class QuarkChatLayout extends StatelessWidget {
               children: [
                 if (channelButton != null) ...[
                   QuarkBarIconButton(
-                    key: const ValueKey('chat_layout_channels_toggle'),
+                    key: ValueKey(channelButton.key),
                     tooltip: channelButton.tooltip,
-                    icon: QuarkIcons.menu,
+                    icon: channelButton.icon,
                     onPressed: channelButton.onPressed,
                   ),
                   SizedBox(width: tokens.spacingSm),
@@ -339,6 +356,16 @@ class QuarkChatLayout extends StatelessWidget {
       );
     }
 
+    // A Material, not a ColoredBox: the lists' ListTiles paint their ink on
+    // the nearest Material, which a ColoredBox would cover.
+    if (!isChannelOpen) {
+      return Material(
+        key: const ValueKey('chat_layout_channels'),
+        color: tokens.sidebar,
+        child: channelList,
+      );
+    }
+
     final scrimColor = tokens.background.withValues(alpha: 0.7);
     // One sheet at a time: a side conversation ahead of the members.
     final sheet = branch != null
@@ -357,39 +384,17 @@ class QuarkChatLayout extends StatelessWidget {
           )
         : null;
 
-    final closeOverlay = isChannelListOpen
-        ? onToggleChannelList
-        : sheet?.onClose;
-
-    // Back closes the drawer or the sheet before it leaves the page.
+    // Back closes the sheet, then the channel, before it leaves the page.
+    final goBack = sheet != null ? sheet.onClose : onCloseChannel;
     return PopScope(
-      canPop: closeOverlay == null,
+      canPop: goBack == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) closeOverlay?.call();
+        if (!didPop) goBack?.call();
       },
       child: Stack(
         children: [
           messagePane,
-          if (isChannelListOpen) ...[
-            ModalBarrier(
-              key: const ValueKey('chat_layout_scrim'),
-              color: scrimColor,
-              onDismiss: onToggleChannelList,
-            ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: SizedBox(
-                width: channelListWidth,
-                height: double.infinity,
-                child: Material(
-                  key: const ValueKey('chat_layout_channels'),
-                  color: tokens.sidebar,
-                  elevation: 8,
-                  child: SafeArea(right: false, child: channelList),
-                ),
-              ),
-            ),
-          ] else if (sheet != null) ...[
+          if (sheet != null) ...[
             ModalBarrier(
               key: const ValueKey('chat_layout_scrim'),
               color: scrimColor,

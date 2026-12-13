@@ -5,7 +5,7 @@ import 'chat_demo_data.dart';
 import 'framed_viewport.dart';
 
 /// Shows [QuarkChatLayout] wide and narrow at once, composed from the real
-/// chat widgets, and holds the drawer, sheet, side conversation, channel and
+/// chat widgets, and holds the open channel, sheet, side conversation and
 /// expansion state the widgets refuse to hold: the gallery is the caller. It
 /// opens with a side conversation open.
 class ChatLayoutDemo extends StatefulWidget {
@@ -21,7 +21,7 @@ class ChatLayoutDemo extends StatefulWidget {
 
 class _ChatLayoutDemoState extends State<ChatLayoutDemo> {
   String _channelId = 'general';
-  bool _channelsOpen = false;
+  bool _channelOpen = true;
   bool _membersOpen = false;
   Set<String> _expanded = const {};
   double _channelWidth = QuarkChatLayout.channelListWidth;
@@ -59,7 +59,7 @@ class _ChatLayoutDemoState extends State<ChatLayoutDemo> {
           widget.log('QuarkChannelList.onSelect($id)');
           setState(() {
             _channelId = id;
-            _channelsOpen = false;
+            _channelOpen = true;
           });
         },
       ),
@@ -150,12 +150,12 @@ class _ChatLayoutDemoState extends State<ChatLayoutDemo> {
         );
         setState(() => _branchWidth = width);
       },
-      isChannelListOpen: _channelsOpen,
-      isMemberListOpen: _membersOpen,
-      onToggleChannelList: () {
-        widget.log('QuarkChatLayout.onToggleChannelList');
-        setState(() => _channelsOpen = !_channelsOpen);
+      isChannelOpen: _channelOpen,
+      onCloseChannel: () {
+        widget.log('QuarkChatLayout.onCloseChannel');
+        setState(() => _channelOpen = false);
       },
+      isMemberListOpen: _membersOpen,
       onToggleMemberList: () {
         widget.log('QuarkChatLayout.onToggleMemberList');
         setState(() => _membersOpen = !_membersOpen);
@@ -199,8 +199,9 @@ class _ChatLayoutDemoState extends State<ChatLayoutDemo> {
         FramedViewport(width: 1100, height: 520, child: layout),
         SizedBox(height: tokens.spacingLg),
         Text(
-          'Below it: messages alone; the buttons open the channel drawer and '
-          'the member sheet, and a side conversation opens as a sheet',
+          'Below it: one channel full screen; back shows the channel list '
+          'full screen, members open as a sheet, and so does a side '
+          'conversation',
           style: theme.textTheme.titleSmall,
         ),
         SizedBox(height: tokens.spacingSm),

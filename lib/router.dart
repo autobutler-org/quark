@@ -56,7 +56,8 @@ import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/markdown_viewer_files.dart';
 import 'package:quark/utils/model_viewer_files.dart';
 import 'package:quark_slides/quark_slides.dart' show Presentation;
-import 'package:quark_widgets/quark_widgets.dart' show CalendarDates;
+import 'package:quark_widgets/quark_widgets.dart'
+    show CalendarDates, QuarkChatLayout;
 
 // Route paths — use these constants everywhere instead of string literals.
 class AppRoutes {
@@ -167,8 +168,9 @@ class AppRoutes {
 
   static const trash = '/trash';
 
-  /// The chat beta (#2421). This bare path redirects to the default channel,
-  /// [chatChannel] of `general`.
+  /// The chat beta (#2421). On a wide window this bare path redirects to the
+  /// default channel, [chatChannel] of `general`; on a narrow one it is the
+  /// channel list (#4232).
   static const chat = '/chat';
 
   /// One chat channel by id, e.g. chatChannel('12') → '/chat/12'. `general`
@@ -722,6 +724,19 @@ final Listenable routerRefreshListenable = Listenable.merge([
   AppSettings.instance.isAdmin,
 ]);
 
+/// The chat page for `/chat` and `/chat/:channelId` alike. One page key for
+/// both, so moving between the channel list and a channel, or between
+/// channels, hands the new id to the page already on screen rather than
+/// building it, and loading its channels, again (#4232).
+Page<void> _chatPage(BuildContext context, GoRouterState state) =>
+    MaterialPage<void>(
+      key: ChatPage.pageKey,
+      child: ChatPage(
+        channelId: state.pathParameters['channelId'],
+        branchId: state.uri.queryParameters[AppRoutes.chatBranchParam],
+      ),
+    );
+
 /// Every route in the app. It opens on the login page, and [authRedirect] sends a visitor who is signed out, or
 /// has not accepted the terms, to the page that fixes it.
 final router = GoRouter(
@@ -871,21 +886,22 @@ final router = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.chat,
-      redirect: (_, state) => state.uri
-          .replace(
-            path: AppRoutes.chatChannel(ChatController.defaultChannelSlug),
-          )
-          .toString(),
+      // A narrow window opens on the channel list (#4232); a wide one shows
+      // the list beside general. The view's size, not MediaQuery's, so a
+      // resize doesn't parse the URL again.
+      redirect: (context, state) {
+        final view = View.of(context);
+        final width = view.physicalSize.width / view.devicePixelRatio;
+        if (width < QuarkChatLayout.collapseBreakpoint) return null;
+        return state.uri
+            .replace(
+              path: AppRoutes.chatChannel(ChatController.defaultChannelSlug),
+            )
+            .toString();
+      },
+      pageBuilder: _chatPage,
     ),
-    GoRoute(
-      // One route for every channel, so switching channels hands the new id
-      // to the page already on screen rather than building it again.
-      path: '${AppRoutes.chat}/:channelId',
-      builder: (context, state) => ChatPage(
-        channelId: state.pathParameters['channelId']!,
-        branchId: state.uri.queryParameters[AppRoutes.chatBranchParam],
-      ),
-    ),
+    GoRoute(path: '${AppRoutes.chat}/:channelId', pageBuilder: _chatPage),
     GoRoute(
       path: AppRoutes.docs,
       builder: (context, state) => const DocsPage(),

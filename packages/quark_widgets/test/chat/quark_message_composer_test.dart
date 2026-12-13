@@ -40,6 +40,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // #4232: a rounded field one touch target tall, with 16 px text a phone's browser
+  // does not zoom into, beside a send button as tall.
+  testBothViewports('a rounded field one touch target tall with 16 px text', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.bottomCenter,
+        child: QuarkMessageComposer(onSend: (_) {}),
+      ),
+      size: size,
+    );
+
+    final box = find.descendant(
+      of: find.byKey(field),
+      matching: find.byType(InputDecorator),
+    );
+    expect(tester.getSize(box).height, QuarkMessageComposer.fieldHeight);
+    final text = tester.widget<EditableText>(find.byType(EditableText));
+    expect(text.style.fontSize, 16);
+    final decoration = tester.widget<InputDecorator>(box).decoration;
+    expect(
+      (decoration.enabledBorder! as OutlineInputBorder).borderRadius,
+      BorderRadius.circular(QuarkMessageComposer.fieldHeight / 2),
+    );
+    expect(
+      tester.getSize(find.byKey(send)).height,
+      greaterThanOrEqualTo(QuarkMessageComposer.fieldHeight),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   // #3254: a channel switch builds a new composer. It has to show the draft
   // it was given, and report edits so the caller can keep them.
   testBothViewports('shows a restored draft and reports edits', (

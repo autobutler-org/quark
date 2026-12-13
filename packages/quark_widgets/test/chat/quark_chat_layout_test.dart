@@ -4,16 +4,16 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/pump.dart';
 
-/// The chat page's frame (#2420): three panes on a wide window, messages
-/// alone on a narrow one, with the channels in a drawer and the members in a
-/// sheet that the caller opens and closes.
+/// The chat page's frame (#2420): three panes on a wide window; on a narrow
+/// one the channel list or one channel full screen (#4232), with the members
+/// in a sheet that the caller opens and closes.
 void main() {
   const channels = ValueKey('channels_body');
   const messages = ValueKey('messages_body');
   const members = ValueKey('members_body');
 
   QuarkChatLayout layout({
-    bool channelsOpen = false,
+    bool channelOpen = true,
     bool membersOpen = false,
     bool withMembers = true,
     List<String>? events,
@@ -22,9 +22,9 @@ void main() {
     channelList: const SizedBox.expand(key: channels),
     messages: const SizedBox.expand(key: messages),
     memberList: withMembers ? const SizedBox.expand(key: members) : null,
-    isChannelListOpen: channelsOpen,
+    isChannelOpen: channelOpen,
     isMemberListOpen: membersOpen,
-    onToggleChannelList: events == null ? null : () => events.add('channels'),
+    onCloseChannel: events == null ? null : () => events.add('back'),
     onToggleMemberList: events == null ? null : () => events.add('members'),
   );
 
@@ -188,68 +188,74 @@ void main() {
     );
   });
 
-  testWidgets('narrow: resizable panes keep the drawer and sheet', (
-    tester,
-  ) async {
+  testWidgets('narrow: resizable panes are left out', (tester) async {
     await pumpAt(tester, resizable([]), size: narrowViewport);
 
     expect(find.byType(QuarkResizablePane), findsNothing);
-    expect(find.byTooltip('Channels'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('narrow: shows messages alone with both buttons', (tester) async {
-    await pumpAt(tester, layout(), size: narrowViewport);
-
-    expect(find.byKey(messages), findsOneWidget);
-    expect(find.byKey(channels), findsNothing);
-    expect(find.byKey(members), findsNothing);
-    expect(find.text('# general'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('chat_layout_channels_toggle')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('chat_layout_members_toggle')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('narrow: the buttons report which pane to toggle', (
+  // #4232: a phone opens on the channel list, not inside a channel.
+  testWidgets('narrow: with no channel open, the list fills the screen', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      layout(channelOpen: false, events: []),
+      size: narrowViewport,
+    );
+
+    expect(find.byKey(channels), findsOneWidget);
+    expect(find.byKey(messages), findsNothing);
+    expect(find.byKey(members), findsNothing);
+    expect(find.text('# general'), findsNothing);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('chat_layout_channels'))),
+      narrowViewport,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'narrow: an open channel fills the screen with back and members',
+    (tester) async {
+      await pumpAt(tester, layout(events: []), size: narrowViewport);
+
+      expect(find.byKey(messages), findsOneWidget);
+      expect(find.byKey(channels), findsNothing);
+      expect(find.byKey(members), findsNothing);
+      expect(find.text('# general'), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat_layout_back')), findsOneWidget);
+      expect(find.byTooltip('Channels'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('chat_layout_members_toggle')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('narrow: the buttons report back and the members', (
     tester,
   ) async {
     final events = <String>[];
     await pumpAt(tester, layout(events: events), size: narrowViewport);
 
-    await tester.tap(find.byKey(const ValueKey('chat_layout_channels_toggle')));
+    await tester.tap(find.byKey(const ValueKey('chat_layout_back')));
     await tester.tap(find.byKey(const ValueKey('chat_layout_members_toggle')));
     await tester.pump();
 
-    expect(events, ['channels', 'members']);
+    expect(events, ['back', 'members']);
   });
 
-  testWidgets('narrow: an open drawer shows the channels over a scrim', (
-    tester,
-  ) async {
-    final events = <String>[];
-    await pumpAt(
-      tester,
-      layout(channelsOpen: true, events: events),
-      size: narrowViewport,
-    );
+  testWidgets('narrow: no back button without onCloseChannel', (tester) async {
+    await pumpAt(tester, layout(), size: narrowViewport);
 
-    expect(find.byKey(channels), findsOneWidget);
-    expect(find.byKey(members), findsNothing);
-    expect(
-      tester.getSize(find.byKey(const ValueKey('chat_layout_channels'))).width,
-      QuarkChatLayout.channelListWidth,
-    );
-
-    await tester.tapAt(const Offset(350, 320));
-    await tester.pump();
-    expect(events, ['channels']);
-    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('chat_layout_back')), findsNothing);
   });
 
   testWidgets('narrow: an open sheet shows the members over a scrim', (
@@ -293,7 +299,7 @@ void main() {
   });
 
   // #2585: back used to pop the whole chat page with the sheet still open.
-  // With nothing open, back leaves the page as usual.
+  // #4232: back from a channel goes to the list; from the list it leaves.
   for (final (name, open, events, page) in [
     (
       'narrow: back closes an open sheet, not the page',
@@ -302,14 +308,14 @@ void main() {
       findsOneWidget,
     ),
     (
-      'narrow: back closes an open drawer, not the page',
-      (List<String> e) => layout(channelsOpen: true, events: e),
-      ['channels'],
+      'narrow: back from a channel goes to the list, not off the page',
+      (List<String> e) => layout(events: e),
+      ['back'],
       findsOneWidget,
     ),
     (
-      'narrow: back leaves the page when nothing is open',
-      (List<String> e) => layout(events: e),
+      'narrow: back leaves the page from the list',
+      (List<String> e) => layout(channelOpen: false, events: e),
       <String>[],
       findsNothing,
     ),
@@ -382,6 +388,7 @@ void main() {
 
     for (final key in const [
       'chat_layout_channels_toggle',
+      'chat_layout_back',
       'chat_layout_members_toggle',
     ]) {
       if (find.byKey(ValueKey(key)).evaluate().isEmpty) continue;
@@ -406,7 +413,7 @@ void main() {
       messages: const SizedBox.expand(key: messages),
       memberList: const SizedBox.expand(key: members),
       isMemberListOpen: membersOpen,
-      onToggleChannelList: () => events.add('channels'),
+      onCloseChannel: () => events.add('back'),
       onToggleMemberList: () => events.add('members'),
       branch: const SizedBox.expand(key: branch),
       branchTitle: 'The sink is leaking',

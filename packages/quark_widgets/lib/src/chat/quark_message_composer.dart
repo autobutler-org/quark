@@ -17,7 +17,11 @@ import 'quark_mention_suggestions.dart';
 
 /// The field under a message list where a message is written and sent.
 ///
-/// The field grows with what is typed, up to [maxLines], then scrolls. On a
+/// The field is a rounded [fieldHeight] box with 16 px text, which a phone's
+/// browser does not zoom into on focus, beside a send button as tall (#4232).
+/// The height is the 48 dp minimum touch target, so the field and the button
+/// are each one comfortable tap.
+/// It grows with what is typed, up to [maxLines], then scrolls. On a
 /// desktop, including a desktop browser, Enter sends and Shift+Enter starts a new line; on a
 /// phone, Enter starts a new line and the send button sends. The send button
 /// is there on every platform. Enter never sends while an input method is
@@ -243,6 +247,10 @@ class QuarkMessageComposer extends StatefulWidget {
 
   /// The label of the "Also send to channel" checkbox.
   static const String alsoToChannelLabel = 'Also send to channel';
+
+  /// The height of a one-line field and of the send button: the minimum
+  /// touch target.
+  static const double fieldHeight = 48;
 
   /// Said when Enter is pressed on a blank message, under the field with key
   /// `message_composer_hint`, and as the turned-off send button's tooltip.
@@ -511,6 +519,16 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
           final counter = over || max == null || -overBy! > max ~/ 10
               ? null
               : '${-overBy} characters left';
+          // The theme's borders, rounded into a pill around one line.
+          final inputTheme = Theme.of(context).inputDecorationTheme;
+          InputBorder? round(InputBorder? border) =>
+              border is OutlineInputBorder
+              ? border.copyWith(
+                  borderRadius: BorderRadius.circular(
+                    QuarkMessageComposer.fieldHeight / 2,
+                  ),
+                )
+              : border;
           WidgetStateProperty<T?> disabledOr<T>(T disabled, [T? enabled]) =>
               WidgetStateProperty.resolveWith(
                 (states) =>
@@ -675,7 +693,24 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                             shift: HardwareKeyboard.instance.isShiftPressed,
                           ),
                           textInputAction: TextInputAction.send,
+                          style: const TextStyle(fontSize: 16),
                           decoration: InputDecoration(
+                            isDense: true,
+                            constraints: const BoxConstraints(
+                              minHeight: QuarkMessageComposer.fieldHeight,
+                            ),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: tokens.spacingMd,
+                              vertical: tokens.spacingSm,
+                            ),
+                            border: round(inputTheme.border),
+                            enabledBorder: round(inputTheme.enabledBorder),
+                            disabledBorder: round(inputTheme.disabledBorder),
+                            focusedBorder: round(inputTheme.focusedBorder),
+                            errorBorder: round(inputTheme.errorBorder),
+                            focusedErrorBorder: round(
+                              inputTheme.focusedErrorBorder,
+                            ),
                             hintText: widget.hintText,
                             helper: _showBlankHint
                                 ? const Text(
@@ -724,6 +759,9 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                       // [QuarkTokens.outline] with a muted glyph, unlike the
                       // filled button but 3:1 (#3257).
                       style: ButtonStyle(
+                        fixedSize: const WidgetStatePropertyAll(
+                          Size.square(QuarkMessageComposer.fieldHeight),
+                        ),
                         backgroundColor: disabledOr(tokens.input),
                         foregroundColor: disabledOr(
                           tokens.mutedForeground,

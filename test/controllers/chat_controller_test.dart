@@ -45,16 +45,56 @@ void main() {
   // from leaking one into the next.
   tearDown(ChatController.clearSessionDrafts);
 
-  test('opens general for the bare path and the general slug', () async {
-    for (final requested in [null, 'general']) {
+  test('opens general for the general slug, and before any select', () async {
+    for (final requested in ['general', 'unselected']) {
       final chat = FakeChat();
-      chat.controller.select(requested);
+      if (requested == 'general') chat.controller.select(requested);
       await chat.controller.refresh();
       expect(chat.controller.selectedChannel?.id, 1, reason: requested);
       expect(chat.controller.isChannelMissing, isFalse);
       expect(chat.opened[1]!.opens, 1);
       chat.controller.dispose();
     }
+  });
+
+  // #4232: bare /chat on a phone is the channel list, with no channel open,
+  // so none is marked read and every unread count shows.
+  test('selecting null opens no channel and closes the open one', () async {
+    final chat = FakeChat();
+    chat.controller.select('general');
+    await chat.controller.refresh();
+
+    chat.controller.select(null);
+    expect(chat.controller.selectedChannel, isNull);
+    expect(chat.controller.isChannelMissing, isFalse);
+    expect(chat.opened[1]!.disposed, isTrue);
+    expect(chat.controller.memberCount, 0);
+
+    chat.controller.select('2');
+    expect(chat.controller.selectedChannel?.name, 'random');
+    chat.controller.dispose();
+  });
+
+  test('memberCount counts each account once, named or in a group', () async {
+    final chat = FakeChat(
+      members: [
+        ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+        ChatMember(
+          groupId: 3,
+          name: 'family',
+          permissions: memberSet,
+          users: const [
+            ChatMemberUser(id: 7, username: 'ada'),
+            ChatMemberUser(id: 8, username: 'bob'),
+          ],
+        ),
+      ],
+    );
+    chat.controller.select('general');
+    await chat.controller.refresh();
+
+    expect(chat.controller.memberCount, 2);
+    chat.controller.dispose();
   });
 
   // #2499: a link to a channel that doesn't exist, or that this account
