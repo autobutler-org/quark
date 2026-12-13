@@ -25,6 +25,10 @@ abstract final class JobKinds {
   /// Downloading and installing a region's offline map (#4278).
   static const String mapPackInstall = 'map-pack-install';
 
+  /// Importing a Google Takeout export of Google Photos, with its capture
+  /// dates and albums (#4446).
+  static const String takeoutImport = 'takeout-import';
+
   /// Every kind above, for a listing that shows them all.
   static const List<String> all = [
     videoTranscode,
@@ -34,6 +38,7 @@ abstract final class JobKinds {
     photoFileExport,
     photoApplyPreset,
     mapPackInstall,
+    takeoutImport,
   ];
 }
 

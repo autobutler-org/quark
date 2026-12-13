@@ -46,6 +46,10 @@ enum FileMenuAction {
   /// Saves every photo in a phone backup folder into this phone's photo
   /// library (#4167).
   restoreToPhone,
+
+  /// Imports a Google Takeout export of Google Photos, with its dates and
+  /// albums, into a "Google Photos" folder beside it (#4446).
+  importGooglePhotos,
 }
 
 enum SortDirection { asc, desc }
@@ -148,6 +152,7 @@ class FileBrowserView extends StatefulWidget {
     FileMenuAction.convertVideo,
     FileMenuAction.openAsPresentation,
     FileMenuAction.restoreToPhone,
+    FileMenuAction.importGooglePhotos,
     FileMenuAction.navigateToFolder,
   };
 

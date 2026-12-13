@@ -383,6 +383,9 @@ type Querier interface {
 	GetPhotoRotation(ctx context.Context, arg GetPhotoRotationParams) (int64, error)
 	GetPhotoTag(ctx context.Context, arg GetPhotoTagParams) (PhotoTag, error)
 	GetPhotoTagByKey(ctx context.Context, arg GetPhotoTagByKeyParams) (PhotoTag, error)
+	// GetPinnedPhotoTakenAt returns a photo's pinned capture date (#4446), for
+	// the detail view to show in place of the EXIF's. No row means none.
+	GetPinnedPhotoTakenAt(ctx context.Context, arg GetPinnedPhotoTakenAtParams) (sql.NullTime, error)
 	// Queries behind pkg/util/playbackutil: per-user video resume position and watched flag.
 	GetPlaybackState(ctx context.Context, arg GetPlaybackStateParams) (PlaybackState, error)
 	// GetPreviousChatMessageTime is when an author last posted to a channel
@@ -790,6 +793,11 @@ type Querier interface {
 	// device copied, from the dates the library index read out of each photo. No
 	// row when none of them has a date yet.
 	NewestPhotoBackupTakenAt(ctx context.Context, backupDeviceID int64) (sql.NullTime, error)
+	// PinPhotoTakenAt records a capture date that did not come from the photo's
+	// EXIF, such as the one a Google Takeout sidecar carries (#4446), and marks
+	// it so an EXIF reread keeps it. A photo with no row gets one holding only
+	// the date: the backfill fills in its hashes and position.
+	PinPhotoTakenAt(ctx context.Context, arg PinPhotoTakenAtParams) error
 	// Only an active account can be promoted; anything else matches no row.
 	PromoteToAdmin(ctx context.Context, username string) (PromoteToAdminRow, error)
 	// Drops peers not seen since the cutoff, and every peer past the newest keep
@@ -895,7 +903,8 @@ type Querier interface {
 	// projected, '' for a flat photo (#4505).
 	SetPhotoProjection(ctx context.Context, arg SetPhotoProjectionParams) error
 	// SetPhotoTakenAt records the capture date (#2592) and GPS position (#3557)
-	// of a photo whose hashes are already stored.
+	// of a photo whose hashes are already stored. A pinned capture date (#4446)
+	// is kept.
 	SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams) error
 	// SetRecoveryKey gives an account the recovery key its client derived from a
 	// phrase it generated (#2430), and clears the phrase hash so the old phrase,
@@ -979,6 +988,7 @@ type Querier interface {
 	// read it keeps the date and position already stored. motion_video_bytes is
 	// kept the same way: NULL says the file was not looked at for an embedded
 	// video (#3502). So is projection: NULL says it was not read for one (#4505).
+	// A pinned capture date (#4446) outlasts every reread of the EXIF.
 	UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error
 	UpsertPhotoRotation(ctx context.Context, arg UpsertPhotoRotationParams) error
 	UpsertPlaybackState(ctx context.Context, arg UpsertPlaybackStateParams) error

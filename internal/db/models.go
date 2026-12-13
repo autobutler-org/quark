@@ -413,6 +413,7 @@ type PhotoHash struct {
 	Latitude         sql.NullFloat64
 	Longitude        sql.NullFloat64
 	Projection       sql.NullString
+	TakenPinned      bool
 }
 
 type PhotoRotation struct {

@@ -3,6 +3,7 @@
 -- read it keeps the date and position already stored. motion_video_bytes is
 -- kept the same way: NULL says the file was not looked at for an embedded
 -- video (#3502). So is projection: NULL says it was not read for one (#4505).
+-- A pinned capture date (#4446) outlasts every reread of the EXIF.
 -- name: UpsertPhotoHash :exec
 INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection)
 VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(latitude), sqlc.arg(longitude), sqlc.arg(taken_checked), sqlc.arg(motion_video_bytes), sqlc.arg(projection))
@@ -10,7 +11,7 @@ ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
     content_hash  = excluded.content_hash,
-    taken_at      = CASE WHEN excluded.taken_checked THEN excluded.taken_at ELSE photo_hashes.taken_at END,
+    taken_at      = CASE WHEN excluded.taken_checked AND NOT photo_hashes.taken_pinned THEN excluded.taken_at ELSE photo_hashes.taken_at END,
     latitude      = CASE WHEN excluded.taken_checked THEN excluded.latitude ELSE photo_hashes.latitude END,
     longitude     = CASE WHEN excluded.taken_checked THEN excluded.longitude ELSE photo_hashes.longitude END,
     taken_checked = photo_hashes.taken_checked OR excluded.taken_checked,
@@ -19,11 +20,29 @@ DO UPDATE SET
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now');
 
 -- SetPhotoTakenAt records the capture date (#2592) and GPS position (#3557)
--- of a photo whose hashes are already stored.
+-- of a photo whose hashes are already stored. A pinned capture date (#4446)
+-- is kept.
 -- name: SetPhotoTakenAt :exec
 UPDATE photo_hashes
-SET taken_at = sqlc.arg(taken_at), latitude = sqlc.arg(latitude), longitude = sqlc.arg(longitude), taken_checked = TRUE
+SET taken_at = CASE WHEN photo_hashes.taken_pinned THEN photo_hashes.taken_at ELSE sqlc.arg(taken_at) END, latitude = sqlc.arg(latitude), longitude = sqlc.arg(longitude), taken_checked = TRUE
 WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
+
+-- PinPhotoTakenAt records a capture date that did not come from the photo's
+-- EXIF, such as the one a Google Takeout sidecar carries (#4446), and marks
+-- it so an EXIF reread keeps it. A photo with no row gets one holding only
+-- the date: the backfill fills in its hashes and position.
+-- name: PinPhotoTakenAt :exec
+INSERT INTO photo_hashes (device_serial, rel_path, taken_at, taken_pinned)
+VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(taken_at), TRUE)
+ON CONFLICT (device_serial, rel_path)
+DO UPDATE SET taken_at = excluded.taken_at, taken_pinned = TRUE;
+
+-- GetPinnedPhotoTakenAt returns a photo's pinned capture date (#4446), for
+-- the detail view to show in place of the EXIF's. No row means none.
+-- name: GetPinnedPhotoTakenAt :one
+SELECT taken_at
+FROM photo_hashes
+WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path) AND taken_pinned = TRUE;
 
 -- ListPhotoHashStates reports what is stored for every photo, for the
 -- backfill to find what is missing.

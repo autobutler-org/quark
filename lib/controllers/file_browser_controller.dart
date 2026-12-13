@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/file_node.dart';
+import 'package:quark/models/takeout_import.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
@@ -12,6 +13,7 @@ import 'package:quark/services/file_browser_actions.dart';
 import 'package:quark/services/photo_jpeg_download.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/services/storage_service.dart';
+import 'package:quark/services/takeout_import_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_landing_config.dart';
@@ -26,6 +28,11 @@ import 'package:quark/widgets/photos/save_to_phone/save_to_phone_dialog.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/slides/import/import_power_point.dart';
 import 'package:quark/widgets/video_viewer/convert_video.dart';
+
+/// What Import into Photos says once the import is queued.
+const String takeoutImportStartedMessage =
+    'Importing your Google Photos. They will appear in Photos as they '
+    'arrive, and a summary will be in the "Google Photos" folder.';
 
 class FileMenuActionOutcome {
   const FileMenuActionOutcome({
@@ -147,6 +154,7 @@ class FileBrowserController {
     this.listTranscodeFormats = FilesService.listTranscodeFormats,
     this.transcodeVideo = FilesService.transcodeVideo,
     this.importPowerPoint = SlidesService.importPowerPoint,
+    this.startTakeoutImport = TakeoutImportService.start,
     this.saveNode = downloadNode,
     this.saveArchiveFile = FilesService.saveArchiveFile,
     this.saveBytesToFile = FilesService.saveBytesToFile,
@@ -206,6 +214,11 @@ class FileBrowserController {
   /// injectable so a test can fake it.
   final Future<PowerPointImport> Function(String path, {String? serial})
   importPowerPoint;
+
+  /// The call Import into Photos queues a Google Takeout import with,
+  /// injectable so a test can see it.
+  final Future<QueuedTakeoutImport> Function(String path, {String? serial})
+  startTakeoutImport;
 
   /// The `serial` filter for the devices whose paths are in [activePaths]:
   /// null when every known device is selected (no filter), otherwise their
@@ -652,6 +665,15 @@ class FileBrowserController {
           ),
         );
         return null;
+      case FileMenuAction.importGooglePhotos:
+        await startTakeoutImport(
+          node.apiPath,
+          serial: serialOrNull(node.deviceSerial),
+        );
+        return const FileMenuActionOutcome(
+          message: takeoutImportStartedMessage,
+          shouldRefresh: true,
+        );
       case FileMenuAction.delete:
         // The page deletes, optimistically, before calling handleFileAction.
         return null;
@@ -677,6 +699,7 @@ class FileBrowserController {
         FileMenuAction.convertVideo => 'convert the video',
         FileMenuAction.openAsPresentation => 'import the presentation',
         FileMenuAction.restoreToPhone => 'restore the photos to this phone',
+        FileMenuAction.importGooglePhotos => 'start the Google Photos import',
       });
 
   /// The path a move of [nodeApiPath] to [targetInput] lands on, or null when
