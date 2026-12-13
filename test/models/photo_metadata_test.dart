@@ -173,4 +173,42 @@ void main() {
       isNull,
     );
   });
+
+  // #4176: the typed caption overrides the file's, and a Quark that sends
+  // none leaves the photo without a caption and not editable.
+  test('reads the caption, the file\'s caption and who may edit it', () {
+    final meta = PhotoMetadata.fromJson(
+      body({
+        'caption': 'Typed',
+        'embeddedCaption': 'From the file',
+        'canEditCaption': true,
+      }),
+    );
+    expect(meta.caption, 'Typed');
+    expect(meta.shownCaption, 'Typed');
+    expect(meta.canEditCaption, isTrue);
+    expect(meta.withCaption('').shownCaption, 'From the file');
+
+    final bare = PhotoMetadata.fromJson(body());
+    expect(bare.shownCaption, '');
+    expect(bare.canEditCaption, isFalse);
+  });
+
+  // Saving a caption must not reset the rest of the panel, such as a
+  // location set by hand (#4175).
+  test('withCaption keeps everything but the caption', () {
+    final meta = PhotoMetadata.fromJson(
+      body({
+        'locationOverridden': true,
+        'canEditLocation': true,
+        'embeddedCaption': 'From the file',
+        'canEditCaption': true,
+      }),
+    ).withCaption('Typed');
+    expect(meta.caption, 'Typed');
+    expect(meta.embeddedCaption, 'From the file');
+    expect(meta.canEditCaption, isTrue);
+    expect(meta.locationOverridden, isTrue);
+    expect(meta.canEditLocation, isTrue);
+  });
 }

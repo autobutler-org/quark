@@ -105,7 +105,11 @@ func TestListPhotos_TagAndFavoriteFilters(t *testing.T) {
 		{"tag", tagQuery(f.summer), []string{"a.jpg", "b.jpg", "d.jpg"}},
 		{"two tags", tagQuery(f.summer, f.garden), []string{"a.jpg", "b.jpg"}},
 		{"favorite", "favorite=true", []string{"b.jpg"}},
-		{"q and a tag", "q=D&" + tagQuery(f.summer), []string{"d.jpg"}},
+		{"q and a tag", "q=D.JPG&" + tagQuery(f.summer), []string{"d.jpg"}},
+		// q matches the caller's own tags as well as names (#4176); another
+		// account's tag never matches.
+		{"q matching an own tag", "q=gard", []string{"a.jpg", "b.jpg"}},
+		{"q matching another account's tag", "q=hers", []string{}},
 		{"tag and favorite", tagQuery(f.garden) + "&favorite=true", []string{"b.jpg"}},
 	}
 	for _, sort := range []string{"added", "taken", "name", "size"} {

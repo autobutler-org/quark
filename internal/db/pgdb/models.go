@@ -379,6 +379,14 @@ type PhotoBackupUpload struct {
 	RelPath        string
 }
 
+type PhotoCaption struct {
+	ID           int64
+	DeviceSerial string
+	RelPath      string
+	Caption      string
+	UpdatedAt    time.Time
+}
+
 type PhotoEdit struct {
 	DeviceSerial  string
 	RelPath       string
@@ -412,6 +420,7 @@ type PhotoHash struct {
 	Projection       sql.NullString
 	TakenPinned      bool
 	MediaKinds       sql.NullInt64
+	EmbeddedCaption  sql.NullString
 }
 
 type PhotoRotation struct {

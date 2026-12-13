@@ -28,7 +28,9 @@ import 'package:url_launcher/url_launcher.dart';
 /// "Edit location" row (`photo_info_edit_location`), or "Add location" for a
 /// photo with none, and shows the section even then.
 ///
-/// [tags], when given, is the photo's Tags section (#3567), last.
+/// [caption], when given, is the photo's Caption section (#4176), first:
+/// it says what the photo is. [tags], when given, is the photo's Tags section
+/// (#3567), last.
 ///
 /// File Info always shows. Without [PhotoMetadata] it falls back to [name]
 /// and, when the caller knows it, the file's size, so a photo with no
@@ -43,6 +45,7 @@ class MetadataContent {
     required PhotoMetadata? metadata,
     required bool loading,
     required void Function(AlbumRef) onAlbumTap,
+    Widget? caption,
     Widget? tags,
     VoidCallback? onEditLocation,
   }) {
@@ -54,7 +57,7 @@ class MetadataContent {
       ];
     }
 
-    final sections = <Widget>[];
+    final sections = <Widget>[?caption];
 
     final exif = metadata?.exif;
     final dateTaken = exif?.dateTaken;

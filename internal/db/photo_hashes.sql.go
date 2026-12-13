@@ -194,7 +194,8 @@ SELECT
     taken_checked,
     CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked,
     CAST(projection IS NOT NULL AS BOOLEAN) AS projection_checked,
-    CAST(media_kinds IS NOT NULL AS BOOLEAN) AS kinds_checked
+    CAST(media_kinds IS NOT NULL AS BOOLEAN) AS kinds_checked,
+    CAST(embedded_caption IS NOT NULL AS BOOLEAN) AS caption_checked
 FROM photo_hashes
 `
 
@@ -207,6 +208,7 @@ type ListPhotoHashStatesRow struct {
 	MotionChecked     bool
 	ProjectionChecked bool
 	KindsChecked      bool
+	CaptionChecked    bool
 }
 
 // ListPhotoHashStates reports what is stored for every photo, for the
@@ -229,6 +231,7 @@ func (q *Queries) ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashState
 			&i.MotionChecked,
 			&i.ProjectionChecked,
 			&i.KindsChecked,
+			&i.CaptionChecked,
 		); err != nil {
 			return nil, err
 		}
@@ -461,6 +464,25 @@ func (q *Queries) PinPhotoTakenAt(ctx context.Context, arg PinPhotoTakenAtParams
 	return err
 }
 
+const setPhotoEmbeddedCaption = `-- name: SetPhotoEmbeddedCaption :exec
+UPDATE photo_hashes
+SET embedded_caption = ?1
+WHERE device_serial = ?2 AND rel_path = ?3
+`
+
+type SetPhotoEmbeddedCaptionParams struct {
+	EmbeddedCaption sql.NullString
+	DeviceSerial    string
+	RelPath         string
+}
+
+// SetPhotoEmbeddedCaption records the caption the file of a photo whose
+// hashes are already stored carries, ” for a photo without one (#4176).
+func (q *Queries) SetPhotoEmbeddedCaption(ctx context.Context, arg SetPhotoEmbeddedCaptionParams) error {
+	_, err := q.db.ExecContext(ctx, setPhotoEmbeddedCaption, arg.EmbeddedCaption, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
 const setPhotoMediaKinds = `-- name: SetPhotoMediaKinds :exec
 UPDATE photo_hashes
 SET media_kinds = ?1
@@ -547,8 +569,8 @@ func (q *Queries) SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams
 }
 
 const upsertPhotoHash = `-- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds, embedded_caption)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
@@ -560,6 +582,7 @@ DO UPDATE SET
     motion_video_bytes = COALESCE(excluded.motion_video_bytes, photo_hashes.motion_video_bytes),
     projection    = COALESCE(excluded.projection, photo_hashes.projection),
     media_kinds   = COALESCE(excluded.media_kinds, photo_hashes.media_kinds),
+    embedded_caption = COALESCE(excluded.embedded_caption, photo_hashes.embedded_caption),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now')
 `
 
@@ -575,6 +598,7 @@ type UpsertPhotoHashParams struct {
 	MotionVideoBytes sql.NullInt64
 	Projection       sql.NullString
 	MediaKinds       sql.NullInt64
+	EmbeddedCaption  sql.NullString
 }
 
 // UpsertPhotoHash stores a photo's hashes, and its capture date and GPS
@@ -582,7 +606,8 @@ type UpsertPhotoHashParams struct {
 // read it keeps the date and position already stored. motion_video_bytes is
 // kept the same way: NULL says the file was not looked at for an embedded
 // video (#3502). So is projection: NULL says it was not read for one (#4505),
-// and media_kinds: NULL says the file was not read for its kinds (#4178).
+// and media_kinds: NULL says the file was not read for its kinds (#4178),
+// and embedded_caption: NULL says the file's caption was not read (#4176).
 // A pinned capture date (#4446) outlasts every reread of the EXIF.
 func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPhotoHash,
@@ -597,6 +622,7 @@ func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams
 		arg.MotionVideoBytes,
 		arg.Projection,
 		arg.MediaKinds,
+		arg.EmbeddedCaption,
 	)
 	return err
 }
