@@ -9,7 +9,6 @@ import (
 	"path"
 	"sort"
 	"strconv"
-	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/files"
@@ -40,9 +39,9 @@ var (
 // RestoreFolder is one device's folder in a run and where its files go back
 // to.
 type RestoreFolder struct {
-	// Folder is the device's folder in the run, as its manifest names it:
-	// "Built-in storage", or the drive's name and the first 8 characters of
-	// its serial, as "Photos (USB 90C82C65)".
+	// Folder is the device's folder in the run: "Built-in storage", or the
+	// drive's name and the first 8 characters of its serial, as
+	// "Photos (USB 90C82C65)".
 	Folder string `json:"folder"`
 	// TargetSerial is the device the files go back onto, "" for built-in
 	// storage.
@@ -55,54 +54,34 @@ type RestoreFolder struct {
 // RestoreJobParams is what a restore job stores. Nothing secret goes here.
 type RestoreJobParams struct {
 	BackupSerial string `json:"backupSerial"`
-	// Run is the run's folder under backups/.
+	// Run is the run name to restore.
 	Run     string          `json:"run"`
 	Folders []RestoreFolder `json:"folders"`
 }
 
 // StartRestoreFilesParams asks for the files a snapshot holds to go back.
 type StartRestoreFilesParams struct {
-	// Ctx bounds the checks made before the job is queued.
-	Ctx context.Context
-	// Queries reads the drive's role, which must be snapshot-backup.
-	Queries db.Querier
-	// Registry holds the snapshot drive's files namespace and every device's.
-	Registry vfs.Registry
-	// Queue runs the restore. Its Handler for [RestoreKind] comes from
-	// [NewRestoreHandler].
-	Queue *jobutil.Queue
-	// UserID is the admin starting the restore. 0 records none.
-	UserID int64
-	// BackupSerial is the snapshot drive, "" for built-in storage.
-	BackupSerial string
-	// Storage names the snapshot drive in the job name. Nil names it by
-	// serial.
-	Storage *storageutil.StorageService
-	// MissingToBuiltIn puts the files of a device that is no longer attached
-	// on built-in storage. Unset, they stay on the snapshot drive and are
-	// named in [StartRestoreFilesResult.Missing].
+	Ctx              context.Context
+	Queries          db.Querier
+	Registry         vfs.Registry
+	Queue            *jobutil.Queue
+	UserID           int64
+	BackupSerial     string
+	Storage          *storageutil.StorageService
 	MissingToBuiltIn bool
-	// Run is the run to restore, a folder under backups/. Empty is the
-	// newest complete run.
-	Run string
+	Run              string
 }
 
 // StartRestoreFilesResult is the restore that was queued.
 type StartRestoreFilesResult struct {
-	JobID string `json:"jobId"`
-	// Run is the run being restored, a folder under backups/.
-	Run string `json:"run"`
-	// Folders is where each device's files are going, in folder order.
+	JobID   string          `json:"jobId"`
+	Run     string          `json:"run"`
 	Folders []RestoreFolder `json:"folders"`
-	// Missing is the folders, sorted, whose device is gone and whose files
-	// were left on the snapshot drive.
-	Missing []string `json:"missing"`
+	Missing []string        `json:"missing"`
 }
 
-// StartRestoreFiles matches each device folder in a run on the snapshot
-// drive to the device it was copied from, as the run's manifest records it,
-// and queues a job that copies the files back. The run is params.Run, or the
-// newest complete one; a run the drive does not hold is [ErrRunNotFound].
+// StartRestoreFiles matches each drive in a snapshot run to the device it was
+// copied from and queues a restore job.
 func StartRestoreFiles(params StartRestoreFilesParams) (StartRestoreFilesResult, error) {
 	ctx := params.Ctx
 	role, err := params.Queries.GetDeviceRole(ctx, params.BackupSerial)
@@ -163,15 +142,11 @@ type RestoreFilesParams struct {
 	Ctx          context.Context
 	Registry     vfs.Registry
 	BackupSerial string
-	// Run is the run's folder under backups/ the folders are in.
-	Run     string
-	Folders []RestoreFolder
-	// EventBus is told of every file restored. Nil publishes nothing.
-	EventBus *eventbus.Bus
-	// IOSemaphore throttles the copies to yield to interactive requests.
-	IOSemaphore *iosemutil.Semaphore
-	// Report receives the fraction of files done. Nil reports nothing.
-	Report func(float64)
+	Run          string
+	Folders      []RestoreFolder
+	EventBus     *eventbus.Bus
+	IOSemaphore  *iosemutil.Semaphore
+	Report       func(float64)
 }
 
 // RestoreFilesResult counts what a restore did.
@@ -183,105 +158,55 @@ type RestoreFilesResult struct {
 	BytesCopied int64
 }
 
-// RestoreFiles copies each folder's files from a run on the snapshot drive
-// back onto its device. A file already at the target path is kept as it is, so a
-// restore never overwrites what changed since the snapshot, and each copy
-// lands under its name only once it is whole. A failure stops the restore
-// and leaves every file already copied, and everything else on the target,
-// in place.
+// RestoreFiles extracts each folder's files from the restic snapshot back onto
+// its target device without overwriting existing files.
 func RestoreFiles(params RestoreFilesParams) (RestoreFilesResult, error) {
 	ctx := params.Ctx
 	drive, err := files.FilesVFS(params.Registry, params.BackupSerial)
 	if err != nil {
 		return RestoreFilesResult{}, err
 	}
-	total := 0
-	for _, folder := range params.Folders {
-		files, err := countFiles(ctx, drive, path.Join(runDir(params.Run), folder.Folder))
-		if err != nil {
-			return RestoreFilesResult{}, fmt.Errorf("scan %s: %w", folder.Folder, err)
-		}
-		total += files
+	run, err := resolveRun(ctx, drive, params.Run)
+	if err != nil {
+		return RestoreFilesResult{}, err
 	}
-
-	var result RestoreFilesResult
-	lastReport := time.Time{}
-	for _, folder := range params.Folders {
-		target, err := files.FilesVFS(params.Registry, folder.TargetSerial)
-		if err != nil {
-			return result, fmt.Errorf("restore %s: %w", folder.Folder, err)
-		}
-		root := path.Join(runDir(params.Run), folder.Folder)
-		err = walkBackedUp(ctx, drive, root, func(info vfs.FileInfo) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			rel := relTo(root, info.Path)
-			if folder.ToBuiltIn {
-				rel = path.Join(folder.Folder, rel)
-			}
-			if info.IsDir {
-				return target.MkdirAll(ctx, rel)
-			}
-			copied, err := restoreFile(ctx, params, drive, info.Path, target, rel)
-			if err != nil {
-				return err
-			}
-			if copied {
-				result.FilesCopied++
-				result.BytesCopied += info.Size
-				if params.EventBus != nil {
-					params.EventBus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: rel, DeviceSerial: folder.TargetSerial})
-				}
-			} else {
-				result.FilesKept++
-			}
-			if params.Report != nil && total > 0 && time.Since(lastReport) > time.Second {
-				params.Report(float64(result.FilesCopied+result.FilesKept) / float64(total))
-				lastReport = time.Now()
-			}
-			return nil
-		})
-		if err != nil {
-			return result, fmt.Errorf("restore %s: %w", folder.Folder, err)
-		}
-	}
-	return result, nil
+	return currentResticRunner().RestoreFiles(ctx, drive, ResticRestoreFilesRequest{
+		Run:      run,
+		Folders:  params.Folders,
+		Registry: params.Registry,
+		EventBus: params.EventBus,
+		IOSem:    params.IOSemaphore,
+		Report:   params.Report,
+	})
 }
 
-// restoreFile copies one file back unless the target already has one there,
-// and reports whether it copied.
-func restoreFile(ctx context.Context, params RestoreFilesParams, drive vfs.VFS, srcPath string, target vfs.VFS, dstPath string) (bool, error) {
-	if _, err := target.Stat(ctx, dstPath); err == nil {
-		return false, nil
+func restoreVFSFile(ctx context.Context, ioSem *iosemutil.Semaphore, src vfs.VFS, srcPath string, dst vfs.VFS, dstPath string) (bool, int64, error) {
+	if _, err := dst.Stat(ctx, dstPath); err == nil {
+		return false, 0, nil
 	} else if !errors.Is(err, vfs.ErrNotFound) {
-		return false, fmt.Errorf("stat %s: %w", dstPath, err)
+		return false, 0, fmt.Errorf("stat %s: %w", dstPath, err)
 	}
-	if params.IOSemaphore != nil {
-		if !params.IOSemaphore.AcquireDefault(ctx) {
-			return false, fmt.Errorf("restore: IO semaphore timeout copying %s", srcPath)
+	if ioSem != nil {
+		if !ioSem.AcquireDefault(ctx) {
+			return false, 0, fmt.Errorf("restore: IO semaphore timeout copying %s", srcPath)
 		}
-		defer params.IOSemaphore.Release()
+		defer ioSem.Release()
 	}
-	err := vfs.CopyBetween(ctx, drive, srcPath, target, dstPath, vfs.CopyOptions{IfNoneMatch: "*"})
+	info, err := src.Stat(ctx, srcPath)
+	if err != nil {
+		return false, 0, err
+	}
+	if err := dst.MkdirAll(ctx, path.Dir(dstPath)); err != nil {
+		return false, 0, err
+	}
+	err = vfs.CopyBetween(ctx, src, srcPath, dst, dstPath, vfs.CopyOptions{IfNoneMatch: "*"})
 	if errors.Is(err, vfs.ErrConflict) {
-		return false, nil
+		return false, 0, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("copy %s: %w", srcPath, err)
+		return false, 0, fmt.Errorf("copy %s: %w", srcPath, err)
 	}
-	return true, nil
-}
-
-// countFiles counts the files under dir in fsys.
-func countFiles(ctx context.Context, fsys vfs.VFS, dir string) (files int, err error) {
-	err = walkBackedUp(ctx, fsys, dir, func(fi vfs.FileInfo) error {
-		if !fi.IsDir {
-			files++
-		}
-		return nil
-	})
-	return
+	return true, info.Size, nil
 }
 
 // NewRestoreHandlerParams configures [NewRestoreHandler].
@@ -291,8 +216,7 @@ type NewRestoreHandlerParams struct {
 	IOSemaphore *iosemutil.Semaphore
 }
 
-// NewRestoreHandler returns the jobutil Handler for [RestoreKind]. It runs
-// the restore its job was queued with.
+// NewRestoreHandler returns the jobutil Handler for [RestoreKind].
 func NewRestoreHandler(params NewRestoreHandlerParams) jobutil.Handler {
 	return jobutil.Handler{
 		Run: func(ctx context.Context, raw json.RawMessage, report func(float64)) error {

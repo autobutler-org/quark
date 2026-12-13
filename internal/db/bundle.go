@@ -52,7 +52,7 @@ type CopyDatabaseResult struct {
 }
 
 // ExportDatabase copies every row of the install's database into a new SQLite
-// file at Dest, in one read-only transaction on the source, and checks that
+// file at Dest, in one read-only snapshot on the source, and checks that
 // every table ends with the source's row count. The source is not changed.
 // Derived tables (rebuiltTables) are left empty.
 func ExportDatabase(ctx context.Context, params ExportDatabaseParams) (CopyDatabaseResult, error) {
@@ -60,29 +60,20 @@ func ExportDatabase(ctx context.Context, params ExportDatabaseParams) (CopyDatab
 	if _, err := os.Stat(params.Dest); err == nil {
 		return CopyDatabaseResult{}, fmt.Errorf("%s already exists; the export writes a new file", params.Dest)
 	}
-	var source *sql.DB
-	var options *sql.TxOptions
-	name := params.SQLitePath
-	if params.Source.Backend == Postgres {
-		config, err := pgx.ParseConfig(params.Source.PostgresURL)
-		if err != nil {
-			// pgx blanks the password in what it quotes back.
-			return CopyDatabaseResult{}, fmt.Errorf("not a PostgreSQL connection URL: %w", err)
-		}
-		config.RuntimeParams["timezone"] = "UTC"
-		source = openPostgresPool(*config)
-		name = "the PostgreSQL database"
-		// One snapshot for every table and every count.
-		options = &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
-	} else {
-		var err error
-		if source, err = openSQLiteForMove(params.SQLitePath); err != nil {
-			return CopyDatabaseResult{}, err
-		}
-		options = &sql.TxOptions{ReadOnly: true}
+	if params.Source.Backend != Postgres {
+		return exportSQLiteBundle(ctx, params.SQLitePath, params.Dest, start)
 	}
+	config, err := pgx.ParseConfig(params.Source.PostgresURL)
+	if err != nil {
+		// pgx blanks the password in what it quotes back.
+		return CopyDatabaseResult{}, fmt.Errorf("not a PostgreSQL connection URL: %w", err)
+	}
+	config.RuntimeParams["timezone"] = "UTC"
+	source := openPostgresPool(*config)
 	defer source.Close()
-	if err := requireCurrentSchema(source, name, params.Source.Backend); err != nil {
+	// One snapshot for every table and every count.
+	options := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
+	if err := requireCurrentSchema(source, "the PostgreSQL database", Postgres); err != nil {
 		return CopyDatabaseResult{}, err
 	}
 
@@ -96,6 +87,51 @@ func ExportDatabase(ctx context.Context, params ExportDatabaseParams) (CopyDatab
 		return CopyDatabaseResult{}, err
 	}
 	return CopyDatabaseResult{Tables: tables, Elapsed: time.Since(start)}, nil
+}
+
+// exportSQLiteBundle dumps sqlitePath via VACUUM INTO (DumpSQLite), clears
+// derived tables in the copy, and returns each table's row count.
+func exportSQLiteBundle(ctx context.Context, sqlitePath, destPath string, start time.Time) (CopyDatabaseResult, error) {
+	source, err := openSQLiteForMove(sqlitePath)
+	if err != nil {
+		return CopyDatabaseResult{}, err
+	}
+	defer source.Close()
+	if err := requireCurrentSchema(source, sqlitePath, SQLite); err != nil {
+		return CopyDatabaseResult{}, err
+	}
+	if err := DumpSQLite(ctx, source, destPath); err != nil {
+		return CopyDatabaseResult{}, err
+	}
+	dest, err := sql.Open("sqlite", DSN(destPath))
+	if err != nil {
+		return CopyDatabaseResult{}, fmt.Errorf("failed to open %s: %w", destPath, err)
+	}
+	defer dest.Close()
+	conn, err := dest.Conn(ctx)
+	if err != nil {
+		return CopyDatabaseResult{}, err
+	}
+	defer conn.Close()
+	tables, err := sqliteTables(ctx, conn)
+	if err != nil {
+		return CopyDatabaseResult{}, err
+	}
+	moved := make([]MovedTable, 0, len(tables))
+	for _, table := range tables {
+		rebuilt := slices.Contains(rebuiltTables, table)
+		if rebuilt {
+			if _, err := conn.ExecContext(ctx, `DELETE FROM `+pgx.Identifier{table}.Sanitize()); err != nil {
+				return CopyDatabaseResult{}, fmt.Errorf("failed to empty %s: %w", table, err)
+			}
+		}
+		var count int64
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+pgx.Identifier{table}.Sanitize()).Scan(&count); err != nil {
+			return CopyDatabaseResult{}, fmt.Errorf("failed to count %s: %w", table, err)
+		}
+		moved = append(moved, MovedTable{Table: table, Rows: count, Rebuilt: rebuilt})
+	}
+	return CopyDatabaseResult{Tables: moved, Elapsed: time.Since(start)}, nil
 }
 
 // ImportDatabase fills a new install's database with the rows of a bundle's

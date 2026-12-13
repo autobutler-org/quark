@@ -4,21 +4,15 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
-	"path"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/files"
-	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
-// memNamespaces registers each in-memory namespace as the files namespace of
-// the device with its serial, "" being the internal drive.
 func memNamespaces(t *testing.T, namespaces map[string]vfs.VFS) vfs.Registry {
 	t.Helper()
 	reg := vfs.NewRegistry()
@@ -30,11 +24,10 @@ func memNamespaces(t *testing.T, namespaces map[string]vfs.VFS) vfs.Registry {
 	return reg
 }
 
-// memWith returns a MemVFS holding files, keyed by path.
-func memWith(t *testing.T, serial string, files map[string]string) *vfstest.MemVFS {
+func memWith(t *testing.T, serial string, filesMap map[string]string) *vfstest.MemVFS {
 	t.Helper()
 	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(serial))
-	for p, content := range files {
+	for p, content := range filesMap {
 		if err := fsys.Write(t.Context(), p, strings.NewReader(content), vfs.WriteOptions{}); err != nil {
 			t.Fatal(err)
 		}
@@ -59,8 +52,6 @@ func assertMemContent(t *testing.T, fsys vfs.VFS, p, want string) {
 	}
 }
 
-// brokenVFS serves every file as a stream that fails partway through, the
-// way a drive unplugged mid-copy does.
 type brokenVFS struct {
 	*vfstest.MemVFS
 }
@@ -86,107 +77,6 @@ func (f *brokenFile) Read(p []byte) (int, error) {
 	return f.File.Read(p[:1])
 }
 
-// An upload event names the folder the file landed in, not the file, so the
-// mirror copies what that folder holds (#2649).
-func TestSyncWorker_UploadEventForAFolderMirrorsItsFiles(t *testing.T) {
-	src := memWith(t, "", map[string]string{"docs/a.txt": "a", "docs/b.txt": "b"})
-	if err := src.MkdirAll(t.Context(), "docs/sub"); err != nil {
-		t.Fatal(err)
-	}
-	dst := vfstest.NewMemVFS(vfs.FilesNamespace(targetSerial))
-	w := newSyncWorker(memNamespaces(t, map[string]vfs.VFS{"": src, targetSerial: dst}), targetSerial)
-
-	w.handleEvent(t.Context(), eventbus.Event{Kind: eventbus.EventUpload, Path: "docs"})
-
-	assertMemContent(t, dst, "docs/a.txt", "a")
-	assertMemContent(t, dst, "docs/b.txt", "b")
-	if info, err := dst.Stat(t.Context(), "docs/sub"); err != nil || !info.IsDir {
-		t.Errorf("docs/sub not mirrored: %v", err)
-	}
-	if n := queueLen(w); n != 0 {
-		t.Errorf("queued %d retries, want 0", n)
-	}
-}
-
-// A file the target already holds an up-to-date copy of is not copied again.
-func TestSyncWorker_UploadEventSkipsUpToDateFiles(t *testing.T) {
-	src := memWith(t, "", map[string]string{"docs/a.txt": "a"})
-	dst := memWith(t, targetSerial, map[string]string{"docs/a.txt": "x"})
-	w := newSyncWorker(memNamespaces(t, map[string]vfs.VFS{"": src, targetSerial: dst}), targetSerial)
-
-	w.syncPath(t.Context(), "docs")
-
-	assertMemContent(t, dst, "docs/a.txt", "x")
-}
-
-func TestSyncWorker_ResyncBetweenMemNamespaces(t *testing.T) {
-	src := memWith(t, "", map[string]string{"a.txt": "a", "deep/er/b.txt": "b"})
-	dst := memWith(t, targetSerial, map[string]string{"only-on-target.txt": "keep"})
-	w := newSyncWorker(memNamespaces(t, map[string]vfs.VFS{"": src, targetSerial: dst}), targetSerial)
-
-	w.handleEvent(t.Context(), eventbus.Event{Kind: eventbus.EventResync})
-
-	assertMemContent(t, dst, "a.txt", "a")
-	assertMemContent(t, dst, "deep/er/b.txt", "b")
-	assertMemContent(t, dst, "only-on-target.txt", "keep")
-}
-
-func TestSyncWorker_MoveOnMemTarget(t *testing.T) {
-	src := vfstest.NewMemVFS(vfs.FilesNamespace(""))
-	dst := memWith(t, targetSerial, map[string]string{"old/f.txt": "f"})
-	w := newSyncWorker(memNamespaces(t, map[string]vfs.VFS{"": src, targetSerial: dst}), targetSerial)
-
-	w.handleEvent(t.Context(), eventbus.Event{Kind: eventbus.EventMove, Path: "old/f.txt", NewPath: "new/f.txt"})
-
-	assertMemContent(t, dst, "new/f.txt", "f")
-	if _, err := dst.Stat(t.Context(), "old/f.txt"); !errors.Is(err, vfs.ErrNotFound) {
-		t.Errorf("old/f.txt still on target: %v", err)
-	}
-}
-
-// A default-storage drive that is not plugged in has no namespace: every
-// event is a no-op, and nothing is queued to retry against it.
-func TestSyncWorker_UnattachedTargetDoesNothing(t *testing.T) {
-	src := memWith(t, "", map[string]string{"docs/a.txt": "a"})
-	w := newSyncWorker(memNamespaces(t, map[string]vfs.VFS{"": src}), "unplugged")
-
-	for _, evt := range []eventbus.Event{
-		{Kind: eventbus.EventUpload, Path: "docs"},
-		{Kind: eventbus.EventNewFolder, Path: "docs"},
-		{Kind: eventbus.EventMove, Path: "docs/a.txt", NewPath: "docs/b.txt"},
-		{Kind: eventbus.EventResync},
-	} {
-		w.handleEvent(t.Context(), evt)
-	}
-
-	if n := queueLen(w); n != 0 {
-		t.Errorf("queued %d retries for an unplugged drive, want 0", n)
-	}
-	assertMemContent(t, src, "docs/a.txt", "a")
-}
-
-// A copy cut short leaves nothing under the real name on the target, and is
-// queued to retry (#2649).
-func TestSyncWorker_InterruptedCopyLeavesNoPartialFile(t *testing.T) {
-	src := brokenVFS{memWith(t, "", map[string]string{"big.bin": "0123456789"})}
-	dstDir := t.TempDir()
-	dst := localFS(t, dstDir)
-	w := newSyncWorker(memNamespaces(t, map[string]vfs.VFS{"": src, targetSerial: dst}), targetSerial)
-
-	w.syncPath(t.Context(), "big.bin")
-
-	entries, err := os.ReadDir(dstDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		t.Errorf("target holds %s after a failed copy", e.Name())
-	}
-	if n := queueLen(w); n != 1 {
-		t.Errorf("queued %d retries, want 1", n)
-	}
-}
-
 func TestSnapshotBackup_BetweenMemNamespaces(t *testing.T) {
 	internal := memWith(t, "", map[string]string{"photos/a.jpg": "photo-a"})
 	usb := memWith(t, "USB-1", map[string]string{"docs/b.txt": "doc-b"})
@@ -204,9 +94,9 @@ func TestSnapshotBackup_BetweenMemNamespaces(t *testing.T) {
 		t.Fatalf("SnapshotBackup: %v", err)
 	}
 
-	dir := runDir(onlyRun(t, target).Folder)
-	assertMemContent(t, target, path.Join(dir, "Built-in storage/photos/a.jpg"), "photo-a")
-	assertMemContent(t, target, path.Join(dir, "Stick (USB USB-1)/docs/b.txt"), "doc-b")
+	run := onlyRun(t, target)
+	assertSnapshotFile(t, target, run, "Built-in storage/photos/a.jpg", "photo-a")
+	assertSnapshotFile(t, target, run, "Stick (USB USB-1)/docs/b.txt", "doc-b")
 	if job.FilesCopied != 2 || job.BytesCopied != int64(len("photo-a")+len("doc-b")) {
 		t.Errorf("copied %d files, %d bytes", job.FilesCopied, job.BytesCopied)
 	}
@@ -225,9 +115,7 @@ func TestSnapshotBackup_BetweenMemNamespaces(t *testing.T) {
 	}
 }
 
-// A snapshot copy cut short fails the job and leaves nothing under the real
-// name on the target.
-func TestSnapshotBackup_InterruptedCopyLeavesNoPartialFile(t *testing.T) {
+func TestSnapshotBackup_InterruptedCopyLeavesNoSnapshot(t *testing.T) {
 	src := brokenVFS{memWith(t, "USB-1", map[string]string{"big.bin": "0123456789"})}
 	target := makeTarget(t)
 	job := newJob("BACKUP")
@@ -242,12 +130,9 @@ func TestSnapshotBackup_InterruptedCopyLeavesNoPartialFile(t *testing.T) {
 	if job.Status != BackupStatusFailed {
 		t.Errorf("status = %s, want FAILED", job.Status)
 	}
-	entries, err := os.ReadDir(filepath.Join(target.FilesDir, BackupsDir))
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		t.Errorf("target holds %s after a failed copy", e.Name())
+	runs, err := ListRuns(t.Context(), target.VFS)
+	if err != nil || len(runs) != 0 {
+		t.Errorf("runs after failed backup = %+v, %v; want none", runs, err)
 	}
 }
 

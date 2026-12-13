@@ -1,12 +1,11 @@
 package backup
 
 import (
+	"bufio"
+	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +17,6 @@ import (
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
-	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
@@ -36,6 +34,7 @@ var (
 type pgCommandRunner struct {
 	lookPath func(name string) (string, error)
 	run      func(ctx context.Context, name string, args []string, env []string) ([]byte, error)
+	runStdin func(ctx context.Context, name string, args []string, env []string, stdin io.Reader) ([]byte, error)
 	connInfo func(ctx context.Context, sqlDB *sql.DB) (db.PostgresConnInfo, error)
 }
 
@@ -46,18 +45,24 @@ var pgRunner = pgCommandRunner{
 		cmd.Env = append(os.Environ(), env...)
 		return cmd.CombinedOutput()
 	},
+	runStdin: func(ctx context.Context, name string, args []string, env []string, stdin io.Reader) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Env = append(os.Environ(), env...)
+		cmd.Stdin = stdin
+		return cmd.CombinedOutput()
+	},
 	connInfo: db.PostgresConnectionInfo,
 }
 
 // ExportPostgres writes a custom-format pg_dump of liveDB to
-// postgres_backup.dump in targetDir and returns its path (#4606). A failed
-// export leaves any previous backup intact.
+// postgres_backup.dump in targetDir and returns its path. A failed export
+// leaves any previous backup intact.
 func ExportPostgres(ctx context.Context, liveDB *sql.DB, targetDir string) (string, error) {
 	return exportPostgresDump(ctx, liveDB, targetDir, backupPostgresFilename, nil, nil)
 }
 
 // ImportPostgres restores postgres_backup.dump from backupDir into liveDB
-// using pg_restore in a single transaction (#4606).
+// using pg_restore in a single transaction.
 func ImportPostgres(ctx context.Context, liveDB *sql.DB, backupDir string) error {
 	return importPostgresDump(ctx, liveDB, filepath.Join(backupDir, backupPostgresFilename), nil)
 }
@@ -65,28 +70,11 @@ func ImportPostgres(ctx context.Context, liveDB *sql.DB, backupDir string) error
 // RestorePostgres restores the full PostgreSQL backup a snapshot wrote to the
 // drive params.DeviceSerial names, from params.Run or the newest complete run.
 func RestorePostgres(params RestorePostgresParams) (PostgresImportResult, error) {
-	drive, err := files.FilesVFS(params.Registry, params.DeviceSerial)
+	run, dir, cleanup, err := extractBoundDBFromDrive(params, ErrPostgresRestoreRoleRequired)
 	if err != nil {
 		return PostgresImportResult{}, err
 	}
-	role, err := params.Queries.GetDeviceRole(params.Ctx, params.DeviceSerial)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && role != "snapshot-backup") {
-		return PostgresImportResult{}, ErrPostgresRestoreRoleRequired
-	}
-	if err != nil {
-		return PostgresImportResult{}, fmt.Errorf("read the drive's role: %w", err)
-	}
-	run, err := resolveRun(params.Ctx, drive, params.Run)
-	if err != nil {
-		return PostgresImportResult{}, err
-	}
-	dir, err := hostDir(params.Ctx, drive, runDir(run.Folder))
-	if err != nil {
-		return PostgresImportResult{}, err
-	}
-	if err := checkFileBinding(params.Ctx, params.Queries, dir, backupPostgresFilename); err != nil {
-		return PostgresImportResult{}, err
-	}
+	defer cleanup()
 	if err := ImportPostgres(params.Ctx, params.LiveDB, dir); err != nil {
 		return PostgresImportResult{}, err
 	}
@@ -122,7 +110,7 @@ func pgRestoreArgs(info db.PostgresConnInfo, dumpPath string, tables []string) [
 		args = append(args, "--schema="+info.Schema)
 	}
 	if len(tables) > 0 {
-		args = append(args, "--data-only")
+		args = append(args, "--data-only", "--disable-triggers")
 		for _, table := range tables {
 			args = append(args, "--table="+table)
 		}
@@ -221,6 +209,16 @@ func importPostgresDump(ctx context.Context, liveDB *sql.DB, dumpPath string, ta
 		return err
 	}
 
+	if len(tables) > 0 && info.Schema != "" {
+		dumpSchema, err := inspectPostgresDumpSchema(ctx, pgRestoreBin, dumpPath)
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", filename, err)
+		}
+		if dumpSchema != "" && dumpSchema != info.Schema {
+			return importPostgresDumpAcrossSchemas(ctx, pgRestoreBin, info, dumpPath, dumpSchema, tables)
+		}
+	}
+
 	args := pgRestoreArgs(info, dumpPath, tables)
 	if output, err := pgRunner.run(ctx, pgRestoreBin, args, pgCommandEnv(info)); err != nil {
 		msg := strings.TrimSpace(string(output))
@@ -232,156 +230,207 @@ func importPostgresDump(ctx context.Context, liveDB *sql.DB, dumpPath string, ta
 	return nil
 }
 
-// pgFilename is b's PostgreSQL custom-format dump file name (e.g.
-// chat_backup.dump).
-func (b tableBackup) pgFilename() string {
-	return b.schema() + ".dump"
+// inspectPostgresDumpSchema reads the TOC of a custom-format dump with
+// pg_restore --list and returns the schema of its TABLE DATA entries.
+func inspectPostgresDumpSchema(ctx context.Context, pgRestoreBin, dumpPath string) (string, error) {
+	output, err := pgRunner.run(ctx, pgRestoreBin, []string{"--list", dumpPath}, nil)
+	if err != nil {
+		msg := strings.TrimSpace(string(output))
+		if msg != "" {
+			return "", fmt.Errorf("pg_restore --list failed: %s (%w)", msg, err)
+		}
+		return "", fmt.Errorf("pg_restore --list failed: %w", err)
+	}
+	return parsePostgresDumpSchema(output), nil
 }
 
-// resolvePostgresDump returns the dump file in backupDir for b: b's own dump
-// if present, otherwise the full snapshot dump postgres_backup.dump.
-func (b tableBackup) resolvePostgresDump(backupDir string) (filename, path string, err error) {
-	candidates := []string{b.pgFilename(), backupPostgresFilename}
-	for _, name := range candidates {
-		candidate := filepath.Join(backupDir, name)
-		if _, statErr := os.Stat(candidate); statErr == nil {
-			return name, candidate, nil
-		} else if !errors.Is(statErr, fs.ErrNotExist) {
-			if pathErr, ok := errors.AsType[*fs.PathError](statErr); ok {
-				statErr = pathErr.Err
+func parsePostgresDumpSchema(toc []byte) string {
+	scanner := bufio.NewScanner(bytes.NewReader(toc))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, ";") {
+			continue
+		}
+		// Format: "<id>; <oid> <oid> TABLE DATA <schema> <table> <owner>"
+		if _, after, ok := strings.Cut(line, " TABLE DATA "); ok {
+			fields := strings.Fields(after)
+			if len(fields) >= 2 {
+				return fields[0]
 			}
-			return "", "", fmt.Errorf("read %s on device: %w", name, statErr)
 		}
 	}
-	return "", "", fmt.Errorf("%s not found on device: %w", b.pgFilename(), fs.ErrNotExist)
+	return ""
 }
 
-// restorePostgres restores b's tables into a PostgreSQL liveDB from either b's
-// own dump or the full snapshot dump in backupDir.
-func (b tableBackup) restorePostgres(ctx context.Context, liveDB *sql.DB, backupDir string) (map[string]int64, []string, restoreReport, error) {
-	_, dumpPath, err := b.resolvePostgresDump(backupDir)
+// importPostgresDumpAcrossSchemas restores selected tables from a dump taken
+// from dumpSchema into info.Schema by emitting a data-only SQL script with
+// triggers disabled, rewriting schema qualifiers outside COPY payloads, and
+// applying it via psql in a single transaction.
+func importPostgresDumpAcrossSchemas(ctx context.Context, pgRestoreBin string, info db.PostgresConnInfo, dumpPath, dumpSchema string, tables []string) error {
+	filename := filepath.Base(dumpPath)
+	psqlBin, err := pgRunner.lookPath("psql")
 	if err != nil {
-		return nil, nil, restoreReport{}, err
+		return fmt.Errorf("%w: install postgresql-client so psql is available: %v", ErrPostgresToolsNotFound, err)
+	}
+
+	tmpSQL, err := os.CreateTemp("", "quark-pg-restore-*.sql")
+	if err != nil {
+		return fmt.Errorf("create temp restore script: %w", err)
+	}
+	tmpSQLPath := tmpSQL.Name()
+	tmpSQL.Close()
+	defer os.Remove(tmpSQLPath)
+
+	dumpArgs := []string{"--data-only", "--disable-triggers", "--no-owner", "--no-acl", "--schema=" + dumpSchema}
+	for _, table := range tables {
+		dumpArgs = append(dumpArgs, "--table="+table)
+	}
+	dumpArgs = append(dumpArgs, "--file="+tmpSQLPath, dumpPath)
+	if output, err := pgRunner.run(ctx, pgRestoreBin, dumpArgs, nil); err != nil {
+		msg := strings.TrimSpace(string(output))
+		if msg != "" {
+			return fmt.Errorf("pg_restore %s failed: %s (%w)", filename, msg, err)
+		}
+		return fmt.Errorf("pg_restore %s failed: %w", filename, err)
+	}
+
+	srcFile, err := os.Open(tmpSQLPath)
+	if err != nil {
+		return fmt.Errorf("read temp restore script: %w", err)
+	}
+	var script bytes.Buffer
+	rewriteErr := rewritePostgresDataSQL(&script, srcFile, dumpSchema, info.Schema)
+	srcFile.Close()
+	if rewriteErr != nil {
+		return fmt.Errorf("rewrite restore script: %w", rewriteErr)
+	}
+
+	psqlArgs := []string{"--single-transaction", "--set", "ON_ERROR_STOP=1"}
+	psqlArgs = appendPGConnArgs(psqlArgs, info)
+	if output, err := pgRunner.runStdin(ctx, psqlBin, psqlArgs, pgCommandEnv(info), &script); err != nil {
+		msg := strings.TrimSpace(string(output))
+		if msg != "" {
+			return fmt.Errorf("psql restore %s failed: %s (%w)", filename, msg, err)
+		}
+		return fmt.Errorf("psql restore %s failed: %w", filename, err)
+	}
+	return nil
+}
+
+// rewritePostgresDataSQL copies a pg_restore --data-only SQL stream from src
+// to dst, rewriting srcSchema qualifiers to dstSchema on non-comment SQL
+// statement lines while leaving COPY ... \. data blocks untouched.
+func rewritePostgresDataSQL(dst *bytes.Buffer, src io.Reader, srcSchema, dstSchema string) error {
+	reader := bufio.NewReader(src)
+	inCopy := false
+	srcPrefix := srcSchema + "."
+	dstPrefix := dstSchema + "."
+	quotedSrc := `"` + strings.ReplaceAll(srcSchema, `"`, `""`) + `".`
+	quotedDst := `"` + strings.ReplaceAll(dstSchema, `"`, `""`) + `".`
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if line != "" {
+			trimmed := strings.TrimRight(line, "\r\n")
+			if inCopy {
+				dst.WriteString(line)
+				if trimmed == `\.` {
+					inCopy = false
+				}
+			} else if strings.HasPrefix(trimmed, "--") {
+				dst.WriteString(line)
+			} else {
+				if strings.HasPrefix(trimmed, "COPY ") && strings.HasSuffix(trimmed, " FROM stdin;") {
+					inCopy = true
+				}
+				rewritten := strings.ReplaceAll(line, quotedSrc, quotedDst)
+				rewritten = strings.ReplaceAll(rewritten, srcPrefix, dstPrefix)
+				dst.WriteString(rewritten)
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+	}
+	return nil
+}
+
+type postgresSubsystem struct {
+	tables      []string
+	occupiedSQL string
+	errOccupied error
+	clearSQL    string
+}
+
+func restorePostgresTables(ctx context.Context, liveDB *sql.DB, backupDir string, sub postgresSubsystem) (map[string]int64, error) {
+	dumpPath := filepath.Join(backupDir, backupPostgresFilename)
+	if _, err := os.Stat(dumpPath); err != nil {
+		if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+			err = pathErr.Err
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%s not found on device: %w", backupPostgresFilename, fs.ErrNotExist)
+		}
+		return nil, fmt.Errorf("read %s on device: %w", backupPostgresFilename, err)
 	}
 	if _, err := pgRunner.lookPath("pg_restore"); err != nil {
-		return nil, nil, restoreReport{}, fmt.Errorf("%w: install postgresql-client so pg_restore is available: %v", ErrPostgresToolsNotFound, err)
+		return nil, fmt.Errorf("%w: install postgresql-client so pg_restore is available: %v", ErrPostgresToolsNotFound, err)
 	}
 
-	pgOccupied := strings.ReplaceAll(b.occupied, "main.", "")
 	var occupied bool
-	if err := liveDB.QueryRowContext(ctx, pgOccupied).Scan(&occupied); err != nil {
-		return nil, nil, restoreReport{}, fmt.Errorf("check live tables for %s: %w", b.pgFilename(), err)
+	if err := liveDB.QueryRowContext(ctx, sub.occupiedSQL).Scan(&occupied); err != nil {
+		return nil, fmt.Errorf("check live tables for %s: %w", backupPostgresFilename, err)
 	}
 	if occupied {
-		return nil, nil, restoreReport{}, b.errOccupied
+		return nil, sub.errOccupied
 	}
 
-	if b.pgClear != "" {
-		if _, err := liveDB.ExecContext(ctx, b.pgClear); err != nil {
-			return nil, nil, restoreReport{}, fmt.Errorf("clear seeded tables for %s: %w", b.pgFilename(), err)
+	if sub.clearSQL != "" {
+		if _, err := liveDB.ExecContext(ctx, sub.clearSQL); err != nil {
+			return nil, fmt.Errorf("clear seeded tables for %s: %w", backupPostgresFilename, err)
 		}
 	}
 
-	if err := importPostgresDump(ctx, liveDB, dumpPath, b.tables); err != nil {
-		return nil, nil, restoreReport{}, err
+	if err := importPostgresDump(ctx, liveDB, dumpPath, sub.tables); err != nil {
+		return nil, err
 	}
-	if err := db.AdvancePostgresIdentities(ctx, liveDB, b.tables); err != nil {
-		return nil, nil, restoreReport{}, err
+	if err := db.AdvancePostgresIdentities(ctx, liveDB, sub.tables); err != nil {
+		return nil, err
 	}
 
-	counts := make(map[string]int64, len(b.tables))
-	for _, table := range b.tables {
+	counts := make(map[string]int64, len(sub.tables))
+	for _, table := range sub.tables {
 		var n int64
 		if err := liveDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM "`+table+`"`).Scan(&n); err != nil {
-			return nil, nil, restoreReport{}, fmt.Errorf("count restored %s: %w", table, err)
+			return nil, fmt.Errorf("count restored %s: %w", table, err)
 		}
 		counts[table] = n
 	}
+	return counts, nil
+}
 
-	var report restoreReport
-	if b.pgSettle != nil {
-		if report, err = b.pgSettle(ctx, liveDB); err != nil {
-			return nil, nil, restoreReport{}, err
+func listRestoredPostgresVaultAccounts(ctx context.Context, liveDB *sql.DB) ([]string, []int64, error) {
+	rows, err := liveDB.QueryContext(ctx, `
+		SELECT u.id, u.username
+		FROM vault_keys AS k
+		JOIN users AS u ON u.id = k.user_id
+		ORDER BY u.username`)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list restored vault accounts: %w", err)
+	}
+	defer rows.Close()
+	var names []string
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, nil, fmt.Errorf("scan restored vault account: %w", err)
 		}
+		names = append(names, name)
+		ids = append(ids, id)
 	}
-	return counts, nil, report, nil
-}
-
-// fileMACFor computes the HMAC-SHA256 binding over filename, a NUL byte, and
-// the file's bytes at path.
-func fileMACFor(key []byte, filename, path string) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(filename + "\x00"))
-	if _, err := io.Copy(mac, f); err != nil {
-		return nil, err
-	}
-	return mac.Sum(nil), nil
-}
-
-// writeFileBinding writes the MAC of filePath (bound under filename) into
-// targetDir atomically, or removes any existing binding when key is nil.
-func writeFileBinding(key []byte, filename, filePath, targetDir string) error {
-	macPath := filepath.Join(targetDir, filename+bindingSuffix)
-	if key == nil {
-		if err := os.Remove(macPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove the old %s binding: %w", filename, err)
-		}
-		return nil
-	}
-	sum, err := fileMACFor(key, filename, filePath)
-	if err != nil {
-		return fmt.Errorf("bind %s: %w", filename, err)
-	}
-	tmpPath := filepath.Join(targetDir, storageutil.WriteTempPrefix+rand.Text()+"-"+filename+bindingSuffix)
-	defer os.Remove(tmpPath)
-	if err := os.WriteFile(tmpPath, []byte(hex.EncodeToString(sum)), 0o600); err != nil {
-		return fmt.Errorf("bind %s: %w", filename, err)
-	}
-	if err := storageutil.SyncFile(tmpPath); err != nil {
-		return fmt.Errorf("flush the %s binding: %w", filename, err)
-	}
-	if err := os.Rename(tmpPath, macPath); err != nil {
-		return fmt.Errorf("replace the %s binding: %w", filename, err)
-	}
-	return nil
-}
-
-// checkFileBinding verifies the binding MAC of filename in backupDir using
-// this Quark's binding key. A missing file is left to the restore to report.
-func checkFileBinding(ctx context.Context, queries db.Querier, backupDir, filename string) error {
-	filePath := filepath.Join(backupDir, filename)
-	if _, err := os.Stat(filePath); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	key, err := bindingKey(ctx, queries)
-	if err != nil {
-		return err
-	}
-	return checkFileBindingWithKey(backupDir, filename, key)
-}
-
-func checkFileBindingWithKey(backupDir, filename string, key []byte) error {
-	filePath := filepath.Join(backupDir, filename)
-	want, err := readBinding(filepath.Join(backupDir, filename+bindingSuffix))
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w: %s has no binding, and this Quark binds every snapshot it writes",
-			ErrBackupNotFromThisQuark, filename)
-	}
-	if err != nil {
-		return fmt.Errorf("read the %s binding on device: %w", filename, err)
-	}
-	got, err := fileMACFor(key, filename, filePath)
-	if err != nil {
-		return fmt.Errorf("check the %s binding on device: %w", filename, err)
-	}
-	if !hmac.Equal(got, want) {
-		return fmt.Errorf("%w: %s was written by another Quark, or changed after the snapshot wrote it",
-			ErrBackupNotFromThisQuark, filename)
-	}
-	return nil
+	return names, ids, rows.Err()
 }

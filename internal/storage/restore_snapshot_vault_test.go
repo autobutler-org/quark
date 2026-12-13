@@ -131,35 +131,54 @@ func newRestoreEngine(t *testing.T, live *db.DatabaseSqlc, driveDir string) rest
 	return restoreEngine{Engine: engine, events: events}
 }
 
-// exportRun writes source's vault backup into a run on the drive at driveDir,
+// exportRun writes source's canonical database dump into a run on driveDir,
 // with no binding; [bindRun] adds one.
-func exportRun(t *testing.T, source *db.DatabaseSqlc, driveDir string) {
+func exportRun(t *testing.T, source *db.DatabaseSqlc, driveDir string) backup.Run {
 	t.Helper()
+	ctx := context.Background()
 	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
 	if err != nil {
 		t.Fatal(err)
 	}
-	putRun(t, drive, testRun, nil, nil)
-	if _, err := backup.ExportVault(context.Background(), source.Db, runHostDir(driveDir)); err != nil {
+	stageDir := t.TempDir()
+	dbFile, err := backup.ExportDatabaseDump(ctx, source.Db, stageDir)
+	if err != nil {
 		t.Fatal(err)
 	}
+	run, err := fakeRestic.SeedRun(ctx, drive, backup.SeedRunParams{
+		Folder:    testRun,
+		DBDumpDir: stageDir,
+		DBFile:    dbFile,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run
 }
 
-// bindRun binds the vault backup in the test run on the drive at driveDir to
-// live, as live's own snapshot would have: the hex of HMAC-SHA256, under the
-// HKDF of live's salt secret, over the file's name, a NUL and its bytes. A
-// drive with no vault backup is left alone.
+// bindRun binds the canonical DB dump in the test run on driveDir to live, as
+// live's own snapshot would have. A drive with no DB dump is left alone.
 func bindRun(t *testing.T, live *db.DatabaseSqlc, driveDir string) {
 	t.Helper()
-	const name = "vault_items_backup.db"
-	data, err := os.ReadFile(filepath.Join(runHostDir(driveDir), name))
+	ctx := context.Background()
+	drive, err := vfstest.NewLocalVFS(driveDir, vfs.FilesNamespace(backupSerial))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := backup.ListRuns(ctx, drive)
+	if err != nil || len(runs) == 0 || runs[0].DBFile == "" {
+		return
+	}
+	run := runs[0]
+	dbDir := filepath.Join(driveDir, filepath.FromSlash(backup.ResticRepoDir), "db", run.SnapshotID)
+	data, err := os.ReadFile(filepath.Join(dbDir, run.DBFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	secret, err := settingsutil.AuthSaltSecretIn(context.Background(), live.Queries)
+	secret, err := settingsutil.AuthSaltSecretIn(ctx, live.Queries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,15 +187,10 @@ func bindRun(t *testing.T, live *db.DatabaseSqlc, driveDir string) {
 		t.Fatal(err)
 	}
 	mac := hmac.New(sha256.New, key)
-	mac.Write(append([]byte(name+"\x00"), data...))
-	if err := os.WriteFile(filepath.Join(runHostDir(driveDir), name+".mac"), []byte(hex.EncodeToString(mac.Sum(nil))), 0o600); err != nil {
+	mac.Write(append([]byte(run.DBFile+"\x00"), data...))
+	if err := os.WriteFile(filepath.Join(dbDir, run.DBFile+".mac"), []byte(hex.EncodeToString(mac.Sum(nil))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// runHostDir is the host folder of the test run on the drive at driveDir.
-func runHostDir(driveDir string) string {
-	return filepath.Join(driveDir, backup.BackupsDir, testRun)
 }
 
 // restoreVault restores from serial's drive as the admin, re-confirmed.
@@ -266,7 +280,7 @@ func TestRestoreSnapshotVault_Refusals(t *testing.T) {
 		{name: "drive not attached", dir: driveDir, body: withPassword("GONE", dbtest.AuthKey(adminPassword)),
 			live: map[string]bool{"carol": false}, want: http.StatusNotFound},
 		{name: "run holds no vault backup", dir: emptyRun, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
-			live: map[string]bool{"carol": false}, want: http.StatusNotFound, wantBody: "vault_items_backup.db not found"},
+			live: map[string]bool{"carol": false}, want: http.StatusNotFound, wantBody: "not found on device"},
 		{name: "drive holds no run", dir: noRun, body: withPassword(backupSerial, dbtest.AuthKey(adminPassword)),
 			live: map[string]bool{"carol": false}, want: http.StatusNotFound, wantBody: "holds no snapshot"},
 		{name: "no such run", dir: driveDir,
@@ -331,8 +345,9 @@ func TestRestoreSnapshotVault_Refusals(t *testing.T) {
 func TestRestoreSnapshotVault_RefusesARowOutsideTheValidationBounds(t *testing.T) {
 	driveDir := t.TempDir()
 	source := vaultQuark(t, map[string]bool{"carol": true, "dave": true})
-	exportRun(t, source, driveDir)
-	backupDB, err := sql.Open("sqlite", db.DSN(filepath.Join(runHostDir(driveDir), "vault_items_backup.db")))
+	run := exportRun(t, source, driveDir)
+	dbPath := filepath.Join(driveDir, filepath.FromSlash(backup.ResticRepoDir), "db", run.SnapshotID, run.DBFile)
+	backupDB, err := sql.Open("sqlite", db.DSN(dbPath))
 	if err != nil {
 		t.Fatal(err)
 	}

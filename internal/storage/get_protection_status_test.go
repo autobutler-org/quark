@@ -86,26 +86,21 @@ func setRole(t *testing.T, database *db.DatabaseSqlc, serial, role string) {
 	}
 }
 
-// putCopy puts a complete run on a backup drive, holding a copy of the data
-// drive source and completed at at, and returns the run's folder.
-func putCopy(t *testing.T, drive vfs.VFS, source string, at time.Time) string {
+// putCopy seeds a complete run on a backup drive, holding a copy of the data
+// drive source and completed at at, and returns the seeded run.
+func putCopy(t *testing.T, drive vfs.VFS, source string, at time.Time) backup.Run {
 	t.Helper()
 	ctx := context.Background()
 	folder := at.Format("2006-01-02 15.04")
-	dir := path.Join(backup.BackupsDir, folder)
-	if err := drive.MkdirAll(ctx, dir); err != nil {
-		t.Fatal(err)
-	}
-	m, err := backup.GenerateManifest(ctx, drive, dir)
+	run, err := fakeRestic.SeedRun(ctx, drive, backup.SeedRunParams{
+		Folder:      folder,
+		CompletedAt: at,
+		Drives:      []backup.ManifestDrive{{Folder: "drive", Serial: source, Name: "Drive " + source}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.CompletedAt = at
-	m.Drives = []backup.ManifestDrive{{Folder: "drive", Serial: source, Name: "Drive " + source}}
-	if err := backup.WriteManifest(ctx, m, drive, dir); err != nil {
-		t.Fatal(err)
-	}
-	return folder
+	return run
 }
 
 // memDrive is an empty files namespace for the drive serial.
@@ -217,7 +212,7 @@ func TestGetProtectionStatus_CopiesComeFromRuns(t *testing.T) {
 		t.Fatalf("backup drive = %+v, want current, holding built-in storage", backupDrive)
 	}
 
-	if err := drive.Delete(context.Background(), path.Join(backup.BackupsDir, recentRun), vfs.DeleteOptions{Recursive: true}); err != nil {
+	if err := fakeRestic.Forget(context.Background(), drive, recentRun.SnapshotID, true); err != nil {
 		t.Fatal(err)
 	}
 	got = getProtection(t, engine)
@@ -229,15 +224,14 @@ func TestGetProtectionStatus_CopiesComeFromRuns(t *testing.T) {
 	}
 }
 
-// A run still being written is not a copy.
+// A run still being written (stray partial dir with no completed snapshot) does not count.
 func TestGetProtectionStatus_PartialRunDoesNotCount(t *testing.T) {
 	database := dbtest.NewDB(t)
 	const serial = "USB-1"
 	setRole(t, database, serial, "snapshot-backup")
 	drive := memDrive(serial)
-	run := putCopy(t, drive, "", time.Now().Add(-time.Hour))
-	partial := path.Join(backup.BackupsDir, "."+run+".partial")
-	if err := drive.Move(context.Background(), path.Join(backup.BackupsDir, run), partial); err != nil {
+	partial := path.Join(backup.BackupsDir, ".2026-11-01 09.00.partial")
+	if err := drive.MkdirAll(context.Background(), partial); err != nil {
 		t.Fatal(err)
 	}
 	got := getProtection(t, protectionEngine(t, database, []storageutil.Device{

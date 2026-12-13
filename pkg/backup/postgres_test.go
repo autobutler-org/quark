@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -78,8 +77,8 @@ func TestTableBackupsOnPostgresRoundTrip(t *testing.T) {
 		t.Fatalf("CreateUser: %v", err)
 	}
 
-	// Vault round-trip.
-	vaultDir := t.TempDir()
+	// Canonical full Postgres dump covers vault, library, and chat.
+	dumpDir := t.TempDir()
 	if _, err := database.Queries.CreateVaultKey(ctx, db.CreateVaultKeyParams{
 		UserID: user.ID, WrappedByPassword: []byte("wp"), SaltPw: []byte("sp"), KdfParams: `{"m":64}`,
 	}); err != nil {
@@ -90,16 +89,28 @@ func TestTableBackupsOnPostgresRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateVaultItem: %v", err)
 	}
-	if _, err := ExportVault(ctx, database.Db, vaultDir); err != nil {
-		t.Fatalf("ExportVault: %v", err)
+	if _, err := database.Queries.CreateAlbum(ctx, db.CreateAlbumParams{
+		Name: "Summer", UserID: user.ID,
+	}); err != nil {
+		t.Fatalf("CreateAlbum: %v", err)
 	}
-	if _, err := ImportVault(ctx, database.Db, vaultDir); !errors.Is(err, ErrVaultNotEmpty) {
+	if _, err := database.Queries.CreateChatChannel(ctx, db.CreateChatChannelParams{
+		Name: "random", CreatedBy: sql.NullInt64{Int64: user.ID, Valid: true},
+	}); err != nil {
+		t.Fatalf("CreateChatChannel: %v", err)
+	}
+	if _, err := ExportPostgres(ctx, database.Db, dumpDir); err != nil {
+		t.Fatalf("ExportPostgres: %v", err)
+	}
+
+	// Vault round-trip.
+	if _, err := ImportVault(ctx, database.Db, dumpDir); !errors.Is(err, ErrVaultNotEmpty) {
 		t.Errorf("ImportVault into non-empty vault = %v, want ErrVaultNotEmpty", err)
 	}
 	if _, err := database.Db.ExecContext(ctx, `DELETE FROM vault_items; DELETE FROM vault_keys;`); err != nil {
 		t.Fatal(err)
 	}
-	vaultRes, err := ImportVault(ctx, database.Db, vaultDir)
+	vaultRes, err := ImportVault(ctx, database.Db, dumpDir)
 	if err != nil {
 		t.Fatalf("ImportVault: %v", err)
 	}
@@ -108,22 +119,13 @@ func TestTableBackupsOnPostgresRoundTrip(t *testing.T) {
 	}
 
 	// Library round-trip.
-	libDir := t.TempDir()
-	if _, err := database.Queries.CreateAlbum(ctx, db.CreateAlbumParams{
-		Name: "Summer", UserID: user.ID,
-	}); err != nil {
-		t.Fatalf("CreateAlbum: %v", err)
-	}
-	if _, err := ExportLibrary(ctx, database.Db, libDir); err != nil {
-		t.Fatalf("ExportLibrary: %v", err)
-	}
-	if _, err := ImportLibrary(ctx, database.Db, libDir); !errors.Is(err, ErrLibraryNotEmpty) {
+	if _, err := ImportLibrary(ctx, database.Db, dumpDir); !errors.Is(err, ErrLibraryNotEmpty) {
 		t.Errorf("ImportLibrary into non-empty library = %v, want ErrLibraryNotEmpty", err)
 	}
 	if _, err := database.Db.ExecContext(ctx, `DELETE FROM photo_albums;`); err != nil {
 		t.Fatal(err)
 	}
-	libRes, err := ImportLibrary(ctx, database.Db, libDir)
+	libRes, err := ImportLibrary(ctx, database.Db, dumpDir)
 	if err != nil {
 		t.Fatalf("ImportLibrary: %v", err)
 	}
@@ -132,22 +134,13 @@ func TestTableBackupsOnPostgresRoundTrip(t *testing.T) {
 	}
 
 	// Chat round-trip.
-	chatDir := t.TempDir()
-	if _, err := database.Queries.CreateChatChannel(ctx, db.CreateChatChannelParams{
-		Name: "random", CreatedBy: sql.NullInt64{Int64: user.ID, Valid: true},
-	}); err != nil {
-		t.Fatalf("CreateChatChannel: %v", err)
-	}
-	if _, err := ExportChat(ctx, database.Db, chatDir); err != nil {
-		t.Fatalf("ExportChat: %v", err)
-	}
-	if _, err := ImportChat(ctx, database.Db, chatDir); !errors.Is(err, ErrChatNotEmpty) {
+	if _, err := ImportChat(ctx, database.Db, dumpDir); !errors.Is(err, ErrChatNotEmpty) {
 		t.Errorf("ImportChat into non-empty chat = %v, want ErrChatNotEmpty", err)
 	}
 	if _, err := database.Db.ExecContext(ctx, `DELETE FROM chat_channels WHERE is_default = 0;`); err != nil {
 		t.Fatal(err)
 	}
-	chatRes, err := ImportChat(ctx, database.Db, chatDir)
+	chatRes, err := ImportChat(ctx, database.Db, dumpDir)
 	if err != nil {
 		t.Fatalf("ImportChat: %v", err)
 	}
@@ -165,11 +158,10 @@ func TestTableBackupsOnPostgresRoundTrip(t *testing.T) {
 }
 
 // TestSnapshotBackupOnPostgresIncludesDatabaseDump verifies a snapshot on a
-// PostgreSQL-backed Quark writes postgres_backup.dump beside the files,
-// records it in the integrity manifest, and does not write SQLite table files.
+// PostgreSQL-backed Quark archives postgres_backup.dump beside the files.
 func TestSnapshotBackupOnPostgresIncludesDatabaseDump(t *testing.T) {
 	database := postgresDatabase(t)
-	src := makeSource(t, "Drive A", "SERIAL-A", map[string]string{"a.txt": "a", backupChatFilename: "mine"})
+	src := makeSource(t, "Drive A", "SERIAL-A", map[string]string{"a.txt": "a"})
 	target := makeTarget(t)
 
 	if err := SnapshotBackup(context.Background(), SnapshotBackupParams{
@@ -180,26 +172,9 @@ func TestSnapshotBackupOnPostgresIncludesDatabaseDump(t *testing.T) {
 		t.Fatalf("SnapshotBackup: %v", err)
 	}
 
-	dir := runHostDir(t, target)
-	if info, err := os.Stat(filepath.Join(dir, backupPostgresFilename)); err != nil || info.Size() == 0 {
-		t.Fatalf("expected non-empty %s in snapshot run: %v", backupPostgresFilename, err)
+	run := onlyRun(t, target)
+	if run.DBFile != backupPostgresFilename {
+		t.Fatalf("run.DBFile = %q, want %q", run.DBFile, backupPostgresFilename)
 	}
-	for _, name := range []string{backupChatFilename, backupVaultFilename, backupLibraryFilename} {
-		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
-			t.Errorf("the snapshot wrote SQLite file %s (%v)", name, err)
-		}
-	}
-	manifest, err := ReadManifest(context.Background(), target, runDir(onlyRun(t, target).Folder))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := manifest.Files[backupPostgresFilename]; !ok {
-		t.Errorf("the manifest does not cover %s: %v", backupPostgresFilename, manifest.Files)
-	}
-	if len(manifest.Files) != 3 {
-		t.Errorf("the manifest covers %v, want the two source files plus %s", manifest.Files, backupPostgresFilename)
-	}
-	if _, err := os.Stat(filepath.Join(dir, driveDirName(src.Name, src.Serial), backupChatFilename)); err != nil {
-		t.Errorf("the device directory's %s is gone: %v", backupChatFilename, err)
-	}
+	assertSnapshotFile(t, target.VFS, run, driveDirName(src.Name, src.Serial)+"/a.txt", "a")
 }

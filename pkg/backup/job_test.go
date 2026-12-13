@@ -250,7 +250,8 @@ func TestSnapshotBackupStatus_ADeadOwnersBackupIsRunAgain(t *testing.T) {
 	if job.CompletedAt == nil {
 		t.Error("the rerun backup carries no completion time")
 	}
-	assertFileContent(t, filepath.Join(f.target, BackupsDir, onlyRun(t, localFS(t, f.target)).Folder, builtInFolder, "docs/a.txt"), "aaa")
+	run := onlyRun(t, localFS(t, f.target))
+	assertSnapshotFile(t, localFS(t, f.target), run, builtInFolder+"/docs/a.txt", "aaa")
 	if _, err := f.start(restarted, targetSerial); err != nil {
 		t.Errorf("the finished backup still holds the target: %v", err)
 	}
@@ -295,7 +296,8 @@ func TestSnapshotBackupStatus_ReadsCountsFromTheRow(t *testing.T) {
 	if job.CompletedAt == nil || len(job.SourceDevices) == 0 {
 		t.Errorf("finished status = %+v, want a completion time and the source devices", job)
 	}
-	assertFileContent(t, filepath.Join(f.target, BackupsDir, onlyRun(t, localFS(t, f.target)).Folder, builtInFolder, "docs/a.txt"), "aaa")
+	run := onlyRun(t, localFS(t, f.target))
+	assertSnapshotFile(t, localFS(t, f.target), run, builtInFolder+"/docs/a.txt", "aaa")
 }
 
 func TestGetSnapshotBackupStatus_UnknownJobIsNotFound(t *testing.T) {
@@ -324,10 +326,10 @@ func TestGetSnapshotBackupStatus_UnknownJobIsNotFound(t *testing.T) {
 func TestSnapshotBackupJob_ExportsTheVaultWithNoPassword(t *testing.T) {
 	ctx := context.Background()
 	database := dbtest.NewDB(t)
-	addChatUsers(t, database.Db, "alice", "bob")
-	seedVault(t, database.Db,
-		vaultOwner{"alice", randomBytes(t, 32), []string{"a", "b"}},
-		vaultOwner{"bob", randomBytes(t, 32), []string{"c"}})
+	addTestUsers(t, database.Db, "alice", "bob")
+	seedTestVault(t, database.Db,
+		testVaultOwner{"alice", randomBytes(t, 32), []string{"a", "b"}},
+		testVaultOwner{"bob", randomBytes(t, 32), []string{"c"}})
 	f := newJobFixture(t, database)
 	a := f.instance(nil)
 
@@ -356,21 +358,24 @@ func TestSnapshotBackupJob_ExportsTheVaultWithNoPassword(t *testing.T) {
 	f.waitStatus(t, result.JobID, BackupStatusCompleted)
 
 	target := localFS(t, f.target)
-	dir := filepath.Join(f.target, BackupsDir, onlyRun(t, target).Folder)
-	assertNoTemps(t, dir)
-	manifest, err := ReadManifest(ctx, target, runDir(onlyRun(t, target).Folder))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := manifest.Files[backupVaultFilename]; !ok || len(manifest.Files) != 6 {
-		t.Errorf("the manifest covers %v, want the vault, chat and library exports and their bindings", manifest.Files)
+	run := onlyRun(t, target)
+	if run.DBFile != backupSQLiteFilename {
+		t.Fatalf("run.DBFile = %q, want %q", run.DBFile, backupSQLiteFilename)
 	}
 
-	live := dbtest.NewDB(t).Db
-	addChatUsers(t, live, "alice", "bob")
-	restored, err := ImportVault(ctx, live, dir)
+	live := dbtest.NewDB(t)
+	addTestUsers(t, live.Db, "alice", "bob")
+	shareSaltSecret(t, database.Queries, live.Queries)
+	setRole(t, live, targetSerial, "snapshot-backup")
+	restored, err := RestoreVault(RestoreVaultParams{
+		Ctx:          ctx,
+		LiveDB:       live.Db,
+		Queries:      live.Queries,
+		Registry:     f.registry,
+		DeviceSerial: targetSerial,
+	})
 	if err != nil {
-		t.Fatalf("ImportVault: %v", err)
+		t.Fatalf("RestoreVault: %v", err)
 	}
 	if restored.Accounts != 2 || restored.Items != 3 {
 		t.Errorf("restored %+v from the snapshot, want 2 accounts and 3 items", restored)

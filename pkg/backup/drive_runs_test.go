@@ -1,7 +1,6 @@
 package backup
 
 import (
-	"context"
 	"errors"
 	"path"
 	"reflect"
@@ -108,11 +107,9 @@ func TestDeleteRun(t *testing.T) {
 	if err != nil || result.Run.Folder != "2026-11-01 09.00" {
 		t.Fatalf("DeleteRun = %+v, %v", result, err)
 	}
-	if _, err := f.drive.Stat(t.Context(), runDir("2026-11-01 09.00")); !errors.Is(err, vfs.ErrNotFound) {
-		t.Errorf("the run's folder is still there: %v", err)
-	}
-	if _, err := f.drive.Stat(t.Context(), runDir("2026-11-02 09.00")); err != nil {
-		t.Errorf("the other run went too: %v", err)
+	runs, err := ListRuns(t.Context(), f.drive)
+	if err != nil || len(runs) != 1 || runs[0].Folder != "2026-11-02 09.00" {
+		t.Errorf("runs after delete = %+v, %v; want only 2026-11-02 09.00", runs, err)
 	}
 
 	// The drive is away now: its copies come from the cache the delete rewrote.
@@ -142,7 +139,7 @@ func TestDeleteRun_OnlyAListedRun(t *testing.T) {
 			t.Errorf("delete of %q = %v, want ErrRunNotFound", run, err)
 		}
 	}
-	if _, err := f.drive.Stat(t.Context(), partialDir("2026-11-03 09.00")); err != nil {
+	if _, err := f.drive.Stat(t.Context(), path.Join(BackupsDir, ".2026-11-03 09.00.partial")); err != nil {
 		t.Errorf("the partial run was touched: %v", err)
 	}
 	if runs, err := ListRuns(t.Context(), f.drive); err != nil || len(runs) != 2 {
@@ -178,7 +175,7 @@ func TestDeleteRun_RefusedWhileTheDriveIsBusy(t *testing.T) {
 	if _, err := deleteRun(t, f, nil, "2026-11-01 09.00"); !errors.Is(err, ErrDriveBusy) {
 		t.Errorf("delete during a backup = %v, want ErrDriveBusy", err)
 	}
-	if _, err := f.drive.Stat(context.Background(), path.Join(runDir("2026-11-01 09.00"), manifestFilename)); err != nil {
-		t.Errorf("a refused delete removed the run: %v", err)
+	if runs, err := ListRuns(t.Context(), f.drive); err != nil || len(runs) != 1 || runs[0].Folder != "2026-11-01 09.00" {
+		t.Errorf("a refused delete removed the run: %+v (%v)", runs, err)
 	}
 }

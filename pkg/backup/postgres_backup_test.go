@@ -1,9 +1,11 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -78,13 +80,17 @@ func TestPGRestoreArgs(t *testing.T) {
 		t.Errorf("pgRestoreArgs(public) =\n  %v\nwant\n  %v", fullPublic, wantPublic)
 	}
 
+	if slices.Contains(fullPublic, "--disable-triggers") {
+		t.Errorf("pgRestoreArgs(full) unexpectedly includes --disable-triggers: %v", fullPublic)
+	}
+
 	customSchema := base
 	customSchema.Schema = "quark_test_abc"
 	subset := pgRestoreArgs(customSchema, "/tmp/in.dump", []string{"vault_keys", "vault_items"})
 	if slices.Contains(subset, "--clean") {
 		t.Errorf("pgRestoreArgs(subset) unexpectedly includes --clean: %v", subset)
 	}
-	for _, want := range []string{"--data-only", "--schema=quark_test_abc", "--table=vault_keys", "--table=vault_items"} {
+	for _, want := range []string{"--data-only", "--disable-triggers", "--schema=quark_test_abc", "--table=vault_keys", "--table=vault_items"} {
 		if !slices.Contains(subset, want) {
 			t.Errorf("pgRestoreArgs(subset) = %v, want %q", subset, want)
 		}
@@ -293,5 +299,111 @@ func TestImportPostgresDump_Success(t *testing.T) {
 	}
 	if !slices.Contains(gotEnv, "PGPASSWORD=pw") {
 		t.Errorf("env missing PGPASSWORD: %v", gotEnv)
+	}
+}
+
+func TestParsePostgresDumpSchema(t *testing.T) {
+	toc := strings.Join([]string{
+		";",
+		"; Archive created at 2026-12-13",
+		"4010; 2615 16390 SCHEMA - quark_test_src quark",
+		"4123; 0 16400 TABLE DATA quark_test_src vault_keys quark",
+		"4124; 0 16415 TABLE DATA quark_test_src vault_items quark",
+	}, "\n")
+	if got := parsePostgresDumpSchema([]byte(toc)); got != "quark_test_src" {
+		t.Errorf("parsePostgresDumpSchema = %q, want %q", got, "quark_test_src")
+	}
+	if got := parsePostgresDumpSchema([]byte("; empty\n")); got != "" {
+		t.Errorf("parsePostgresDumpSchema(empty) = %q, want empty", got)
+	}
+}
+
+func TestRewritePostgresDataSQL(t *testing.T) {
+	input := strings.Join([]string{
+		"-- Data for Name: vault_items; Schema: quark_test_src",
+		"SET SESSION AUTHORIZATION DEFAULT;",
+		"ALTER TABLE quark_test_src.vault_items DISABLE TRIGGER ALL;",
+		`COPY "quark_test_src".vault_items (id, payload) FROM stdin;`,
+		"1\tquark_test_src.must_stay_verbatim",
+		`\.`,
+		"ALTER TABLE quark_test_src.vault_items ENABLE TRIGGER ALL;",
+		"",
+	}, "\n")
+	var out bytes.Buffer
+	if err := rewritePostgresDataSQL(&out, strings.NewReader(input), "quark_test_src", "quark_test_dst"); err != nil {
+		t.Fatalf("rewritePostgresDataSQL: %v", err)
+	}
+	want := strings.Join([]string{
+		"-- Data for Name: vault_items; Schema: quark_test_src",
+		"SET SESSION AUTHORIZATION DEFAULT;",
+		"ALTER TABLE quark_test_dst.vault_items DISABLE TRIGGER ALL;",
+		`COPY "quark_test_dst".vault_items (id, payload) FROM stdin;`,
+		"1\tquark_test_src.must_stay_verbatim",
+		`\.`,
+		"ALTER TABLE quark_test_dst.vault_items ENABLE TRIGGER ALL;",
+		"",
+	}, "\n")
+	if out.String() != want {
+		t.Errorf("rewritePostgresDataSQL mismatch:\ngot:\n%s\nwant:\n%s", out.String(), want)
+	}
+}
+
+func TestImportPostgresDump_AcrossSchemas(t *testing.T) {
+	dir := t.TempDir()
+	dumpPath := filepath.Join(dir, backupPostgresFilename)
+	if err := os.WriteFile(dumpPath, []byte("PGDMP"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var psqlArgs, psqlEnv []string
+	var psqlStdin string
+	withMockPGRunner(t, pgCommandRunner{
+		lookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		connInfo: func(context.Context, *sql.DB) (db.PostgresConnInfo, error) {
+			return db.PostgresConnInfo{
+				Host: "127.0.0.1", Port: 5432, Database: "quark", User: "quark",
+				Password: "pw", Schema: "quark_test_dst", SSLMode: "disable",
+			}, nil
+		},
+		run: func(_ context.Context, _ string, args []string, _ []string) ([]byte, error) {
+			if slices.Contains(args, "--list") {
+				return []byte("4123; 0 16400 TABLE DATA quark_test_src vault_keys quark\n"), nil
+			}
+			for _, a := range args {
+				if outPath, ok := strings.CutPrefix(a, "--file="); ok {
+					sqlScript := "ALTER TABLE quark_test_src.vault_keys DISABLE TRIGGER ALL;\n" +
+						"COPY quark_test_src.vault_keys (user_id) FROM stdin;\n1\n\\.\n" +
+						"ALTER TABLE quark_test_src.vault_keys ENABLE TRIGGER ALL;\n"
+					return nil, os.WriteFile(outPath, []byte(sqlScript), 0o600)
+				}
+			}
+			return nil, errors.New("unexpected pg_restore call")
+		},
+		runStdin: func(_ context.Context, name string, args []string, env []string, stdin io.Reader) ([]byte, error) {
+			if name != "/usr/bin/psql" {
+				t.Errorf("stdin command = %q, want /usr/bin/psql", name)
+			}
+			psqlArgs = slices.Clone(args)
+			psqlEnv = slices.Clone(env)
+			b, err := io.ReadAll(stdin)
+			if err != nil {
+				return nil, err
+			}
+			psqlStdin = string(b)
+			return nil, nil
+		},
+	})
+
+	if err := importPostgresDump(context.Background(), nil, dumpPath, []string{"vault_keys"}); err != nil {
+		t.Fatalf("importPostgresDump across schemas: %v", err)
+	}
+	if !slices.Contains(psqlArgs, "--single-transaction") || !slices.Contains(psqlArgs, "ON_ERROR_STOP=1") {
+		t.Errorf("unexpected psql args: %v", psqlArgs)
+	}
+	if !slices.Contains(psqlEnv, "PGPASSWORD=pw") {
+		t.Errorf("psql env missing PGPASSWORD: %v", psqlEnv)
+	}
+	if !strings.Contains(psqlStdin, "COPY quark_test_dst.vault_keys") || strings.Contains(psqlStdin, "quark_test_src.") {
+		t.Errorf("psql stdin did not rewrite schema:\n%s", psqlStdin)
 	}
 }

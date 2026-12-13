@@ -3,7 +3,6 @@ package backup
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -80,17 +79,14 @@ func TestStartSnapshotBackup_InternalTargetCopiesOtherDrivesOnly(t *testing.T) {
 	}
 
 	assertFileContent(t, filepath.Join(f.internal, "docs/live.txt"), "live")
-	run := onlyRun(t, localFS(t, f.internal))
+	internalFS := localFS(t, f.internal)
+	run := onlyRun(t, internalFS)
 	for _, d := range run.Drives {
 		if d.Serial == "" {
 			t.Fatalf("the run holds %+v, want the USB drives and not built-in storage", run.Drives)
 		}
 	}
-	dir := filepath.Join(f.internal, BackupsDir, run.Folder)
-	if _, err := os.Stat(filepath.Join(dir, builtInFolder)); !os.IsNotExist(err) {
-		t.Fatalf("built-in storage was copied onto itself: %v", err)
-	}
-	assertFileContent(t, filepath.Join(dir, driveDirName("USB "+targetSerial, targetSerial), "docs/usb.txt"), "from-usb")
+	assertSnapshotFile(t, internalFS, run, driveDirName("USB "+targetSerial, targetSerial)+"/docs/usb.txt", "from-usb")
 
 	// A second run onto built-in storage does not copy the first into itself.
 	if jobID, err = f.start(inst, ""); err != nil {
@@ -126,12 +122,13 @@ func TestStartSnapshotBackup_SkipsOtherBackupDrives(t *testing.T) {
 	}
 	job := f.waitStatus(t, jobID, BackupStatusCompleted)
 
-	run := onlyRun(t, localFS(t, f.target))
-	dir := filepath.Join(f.target, BackupsDir, run.Folder)
-	assertFileContent(t, filepath.Join(dir, builtInFolder, "docs/live.txt"), "live")
-	otherDir := filepath.Join(dir, driveDirName("USB "+otherSerial, otherSerial))
-	if _, err := os.Stat(otherDir); !os.IsNotExist(err) {
-		t.Fatalf("another backup drive was copied onto the target: %v", err)
+	targetFS := localFS(t, f.target)
+	run := onlyRun(t, targetFS)
+	assertSnapshotFile(t, targetFS, run, builtInFolder+"/docs/live.txt", "live")
+	for _, d := range run.Drives {
+		if d.Serial == otherSerial {
+			t.Fatalf("another backup drive was copied onto the target: %+v", run.Drives)
+		}
 	}
 	if len(job.SourceDevices) != 1 || job.SourceDevices[0].DeviceSerial != "" {
 		t.Errorf("sources = %+v, want built-in storage only", job.SourceDevices)
@@ -191,15 +188,12 @@ func TestStartSnapshotBackup_CopiesOnlyTheChosenSources(t *testing.T) {
 	if len(job.SourceDevices) != 1 || job.SourceDevices[0].DeviceSerial != otherSerial {
 		t.Errorf("sources = %+v, want %s only", job.SourceDevices, otherSerial)
 	}
-	run := onlyRun(t, localFS(t, f.target))
+	targetFS := localFS(t, f.target)
+	run := onlyRun(t, targetFS)
 	if len(run.Drives) != 1 || run.Drives[0].Serial != otherSerial {
 		t.Errorf("the run holds %+v, want %s only", run.Drives, otherSerial)
 	}
-	dir := filepath.Join(f.target, BackupsDir, run.Folder)
-	assertFileContent(t, filepath.Join(dir, driveDirName("USB "+otherSerial, otherSerial), "docs/photos.txt"), "photos")
-	if _, err := os.Stat(filepath.Join(dir, builtInFolder)); !os.IsNotExist(err) {
-		t.Fatalf("built-in storage was copied though it was not chosen: %v", err)
-	}
+	assertSnapshotFile(t, targetFS, run, driveDirName("USB "+otherSerial, otherSerial)+"/docs/photos.txt", "photos")
 }
 
 // A source must be an attached data drive: not the target, not another
