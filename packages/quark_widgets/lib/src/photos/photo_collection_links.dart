@@ -7,16 +7,20 @@ import 'package:quark_icons/quark_icons.dart';
 /// wherever the library's categories and albums are: the wide sidebar and a
 /// phone's library sheet.
 ///
-/// Opening a collection is the caller's: [onArchive] and [onPrivate] go out,
-/// and the caller navigates.
+/// [onLocations], when given, adds a third way out: Locations, the library
+/// on a map (#3557).
 ///
-/// Key prefixes: `photo_collection_link_archive` and
-/// `photo_collection_link_private`.
+/// Opening a collection is the caller's: [onArchive], [onPrivate] and
+/// [onLocations] go out, and the caller navigates.
+///
+/// Key prefixes: `photo_collection_link_archive`,
+/// `photo_collection_link_private` and `photo_collection_link_locations`.
 ///
 /// ```dart
 /// PhotoCollectionLinks(
 ///   onArchive: () => context.go('/photos/archive'),
 ///   onPrivate: () => context.go('/photos/private'),
+///   onLocations: () => context.go('/photos/locations'),
 /// );
 /// ```
 class PhotoCollectionLinks extends StatelessWidget {
@@ -24,6 +28,7 @@ class PhotoCollectionLinks extends StatelessWidget {
   const PhotoCollectionLinks({
     required this.onArchive,
     required this.onPrivate,
+    this.onLocations,
     super.key,
   });
 
@@ -32,6 +37,10 @@ class PhotoCollectionLinks extends StatelessWidget {
 
   /// Opens the private collection.
   final VoidCallback onPrivate;
+
+  /// Opens the Locations view. Null leaves its link out, as when the photo
+  /// map is turned off.
+  final VoidCallback? onLocations;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +65,15 @@ class PhotoCollectionLinks extends StatelessWidget {
           title: Text('Private', style: style),
           onTap: onPrivate,
         ),
+        if (onLocations != null)
+          ListTile(
+            key: const ValueKey('photo_collection_link_locations'),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(QuarkIcons.map),
+            title: Text('Locations', style: style),
+            onTap: onLocations,
+          ),
       ],
     );
   }

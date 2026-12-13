@@ -17,6 +17,26 @@ void main() {
 
     expect(find.text('Archive'), findsOneWidget);
     expect(find.text('Private'), findsOneWidget);
+    // #3557: Locations is left out unless the caller offers it.
+    expect(find.text('Locations'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports('offers Locations when given and lays out', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      PhotoCollectionLinks(
+        onArchive: () {},
+        onPrivate: () {},
+        onLocations: () {},
+      ),
+      size: size,
+    );
+
+    expect(find.text('Locations'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -27,6 +47,7 @@ void main() {
       PhotoCollectionLinks(
         onArchive: () => events.add('archive'),
         onPrivate: () => events.add('private'),
+        onLocations: () => events.add('locations'),
       ),
     );
 
@@ -37,6 +58,10 @@ void main() {
       find.byKey(const ValueKey('photo_collection_link_private')),
     );
 
-    expect(events, ['archive', 'private']);
+    await tester.tap(
+      find.byKey(const ValueKey('photo_collection_link_locations')),
+    );
+
+    expect(events, ['archive', 'private', 'locations']);
   });
 }

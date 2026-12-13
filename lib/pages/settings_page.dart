@@ -43,6 +43,7 @@ import 'package:quark/widgets/settings/settings_about_tab.dart';
 import 'package:quark/widgets/settings/sessions_section.dart';
 import 'package:quark/widgets/settings/settings_account_tab.dart';
 import 'package:quark/widgets/settings/settings_features_tab.dart';
+import 'package:quark/widgets/photo_locations/photo_map_settings.dart';
 import 'package:quark/widgets/settings/settings_general_tab.dart';
 import 'package:quark/widgets/settings/settings_network_tab.dart';
 import 'package:quark/widgets/settings/this_phone_card.dart';
@@ -667,6 +668,11 @@ class _SettingsPageState extends State<SettingsPage> {
                   : null,
               onQuarkThemeColorChanged: hasHost && isAdmin
                   ? _setQuarkThemeColor
+                  : null,
+              // The photo map follows the account (#4277), so it is not
+              // offered signed out.
+              photoMap: hasHost && settings.sessionToken != null
+                  ? const PhotoMapSettings()
                   : null,
               defaultCalendarView: settings.defaultCalendarView.value,
               onDefaultCalendarViewChanged: settings.setDefaultCalendarView,
