@@ -59,6 +59,8 @@ flutter: &flutter
 web:
   - *flutter
   - web/**
+  # build/frontend/web ends with this check: nothing in the build loads from Google.
+  - scripts/check-web-offline.bash
   # build/frontend/web copies its output here for the backend to embed.
   - internal/server/public/**
 android:

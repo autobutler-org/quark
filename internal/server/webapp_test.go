@@ -1,5 +1,7 @@
 package server
 
+// cspell:ignore notosanssc
+
 import (
 	"compress/gzip"
 	"io"
@@ -24,6 +26,11 @@ func TestServeWebApp(t *testing.T) {
 		"index.html":   {Data: []byte(index)},
 		"main.dart.js": {Data: []byte(mainJS)},
 		"icon.png":     {Data: []byte("\x89PNG not really")},
+		// Contents that sniff as plain text, so only the extension can type them.
+		"canvaskit/canvaskit.wasm":       {Data: []byte("not really wasm")},
+		"fonts/roboto/v32/roboto.woff2":  {Data: []byte("not really woff2")},
+		"assets/fonts/MaterialIcons.otf": {Data: []byte("not really otf")},
+		"assets/packages/icons.ttf":      {Data: []byte("not really ttf")},
 	}))
 	get := func(path string, header map[string]string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -116,6 +123,35 @@ func TestServeWebApp(t *testing.T) {
 		rec := get("/icon.png", map[string]string{"Accept-Encoding": "gzip, br"})
 		if got := rec.Header().Get("Content-Encoding"); got != "" {
 			t.Errorf("Content-Encoding %q on a png", got)
+		}
+	})
+
+	// CanvasKit and the fonts come from the Quark rather than Google (#4216),
+	// so their types cannot depend on the device's /etc/mime.types.
+	t.Run("renderer and fonts carry their types", func(t *testing.T) {
+		for path, want := range map[string]string{
+			"/canvaskit/canvaskit.wasm":       "application/wasm",
+			"/fonts/roboto/v32/roboto.woff2":  "font/woff2",
+			"/assets/fonts/MaterialIcons.otf": "font/otf",
+			"/assets/packages/icons.ttf":      "font/ttf",
+		} {
+			rec := get(path, map[string]string{"Accept-Encoding": "gzip, br"})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s: status %d", path, rec.Code)
+			}
+			if got := rec.Header().Get("Content-Type"); got != want {
+				t.Errorf("%s: Content-Type %q, want %q", path, got, want)
+			}
+		}
+	})
+
+	// The engine treats a 404 as "try the next font"; index.html in its place
+	// would cost a download and a parse failure for every font not bundled.
+	t.Run("a missing build file is a 404, not index.html", func(t *testing.T) {
+		for _, path := range []string{"/fonts/notosanssc/v40/absent.woff2", "/canvaskit/absent.wasm", "/assets/absent.png"} {
+			if rec := get(path, nil); rec.Code != http.StatusNotFound {
+				t.Errorf("%s: status %d, want 404", path, rec.Code)
+			}
 		}
 	})
 

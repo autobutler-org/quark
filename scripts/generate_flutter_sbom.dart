@@ -1,5 +1,6 @@
 // Generates assets/sbom_flutter.json from pubspec.lock.
 // Run via: make generate/frontend/sbom
+// cspell:ignore Noto notocoloremoji notosanshk notosansjp notosanskr notosanssc notosanssymbols notosanstc
 import 'dart:convert';
 import 'dart:io';
 
@@ -70,6 +71,7 @@ void main() async {
     );
   }
 
+  packages.addAll(_webFonts());
   packages.sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
 
   final outputDir = Directory('assets');
@@ -85,6 +87,48 @@ void main() async {
   stdout.writeln(
     'Generated assets/sbom_flutter.json with ${packages.length} packages.',
   );
+}
+
+/// The Noto fallback fonts web/fonts/ bundles for the web engine (#4216), by
+/// directory. All are under the SIL Open Font License 1.1, whose text ships
+/// beside them in web/fonts/OFL.txt.
+const _webFontFamilies = <String, String>{
+  'notocoloremoji': 'Noto Color Emoji',
+  'notosanshk': 'Noto Sans HK',
+  'notosansjp': 'Noto Sans JP',
+  'notosanskr': 'Noto Sans KR',
+  'notosanssc': 'Noto Sans SC',
+  'notosanssymbols': 'Noto Sans Symbols',
+  'notosanssymbols2': 'Noto Sans Symbols 2',
+  'notosanstc': 'Noto Sans TC',
+};
+
+/// One entry per font family in `web/fonts/<family>/<version>/`. A family with
+/// no row in [_webFontFamilies] fails the build, so none ships unlisted.
+List<Map<String, dynamic>> _webFonts() {
+  final fontsDir = Directory('web/fonts');
+  if (!fontsDir.existsSync()) return const [];
+  final entries = <Map<String, dynamic>>[];
+  for (final family in fontsDir.listSync().whereType<Directory>()) {
+    final dir = family.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+    final name = _webFontFamilies[dir];
+    if (name == null) {
+      stderr.writeln(
+        'web/fonts/$dir has no family name in _webFontFamilies '
+        '(scripts/generate_flutter_sbom.dart).',
+      );
+      exit(1);
+    }
+    for (final version in family.listSync().whereType<Directory>()) {
+      entries.add({
+        'name': '$name (web font, OFL-1.1)',
+        'version': version.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
+        'source': 'bundled',
+        'url': 'https://fonts.google.com/',
+      });
+    }
+  }
+  return entries;
 }
 
 Map<String, dynamic> _buildEntry(

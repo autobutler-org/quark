@@ -1,5 +1,7 @@
 # Build and tooling
 
+<!-- cspell:ignore Noto -->
+
 Everything runs through the Makefile (`make help` lists it). This page shows how the pieces feed each other; the
 rules for using them are in [`AGENTS.md`](../../AGENTS.md).
 
@@ -17,6 +19,7 @@ flowchart LR
     widgetComments["quark_widgets /// docs"] --> wd{{generate/frontend/widget-docs}} --> widgetDocs["docs.g.dart"]
     deps["go.mod · pubspec"] --> sbom{{generate/frontend/sbom}} --> sbomFiles["assets/sbom_*.json"]
     lib["lib/ + packages/"] --> web{{build/frontend/web}} --> public["internal/server/public/"]
+    webDir["web/ (index.html, flutter_bootstrap.js, fonts/)"] --> web
     public -- "//go:embed" --> binary[["quark binary"]]
     sqlcCode --> binary
     swagger --> binary
@@ -34,7 +37,14 @@ flowchart TB
     ci["CI only"] --> mig["check/migrations"]
     ci --> vuln["govulncheck"]
     ci --> cross["cross-compile darwin/arm64, linux/arm64"]
+    ci --> offline["check/frontend/web/offline<br/>run by build/frontend/web"]
 ```
+
+The web build has to run with no internet, and must not tell Google who is using it (#4216). `build/frontend/web`
+passes `--no-web-resources-cdn`, which bundles CanvasKit and Roboto, and `web/flutter_bootstrap.js` points the
+engine's fallback fonts at `web/fonts/`, which carries the Noto files the app's own text needs, under the paths the
+engine asks for. `check/frontend/web/offline` fails the build when anything else names a Google host, or when a
+Flutter upgrade moves the engine's fonts away from the ones bundled.
 
 ## Running locally
 

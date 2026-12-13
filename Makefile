@@ -926,9 +926,14 @@ publish/frontend/android: ## Upload the Android AAB to Google Play (ANDROID_TRAC
 		$(if $(ANDROID_PUBLISH_DRY_RUN),--dry-run,)
 
 .PHONY: build/frontend/web
+# cspell:ignore gstatic
+# --no-web-resources-cdn bundles CanvasKit into the build, so the Quark serves it
+# rather than www.gstatic.com; web/flutter_bootstrap.js does the same for fonts
+# (#4216). check/frontend/web/offline then fails the build on any Google host left.
 build/frontend/web: internal/server/public/stub.txt generate/frontend/sbom ## Build web app
-	flutter build web --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
+	flutter build web --$(FLUTTER_BUILD_MODE) --no-web-resources-cdn $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
 	cp -R ./build/web/. ./internal/server/public/
+	$(MAKE) check/frontend/web/offline
 
 .PHONY: build/provisioning
 build/provisioning: ## Build provisioning service
@@ -1556,6 +1561,10 @@ test/unit/frontend/app: ## Run the app's unit tests (optional TOTAL_SHARDS=<n> S
 .PHONY: check/frontend/test-shards
 check/frontend/test-shards: ## Check CI's app test shards cover every test file exactly once
 	./scripts/frontend-test-shard.bash check
+
+.PHONY: check/frontend/web/offline
+check/frontend/web/offline: ## Check the embedded web build loads nothing from Google (CanvasKit, fonts)
+	./scripts/check-web-offline.bash internal/server/public
 
 .PHONY: test/unit/frontend/packages
 test/unit/frontend/packages: $(FRONTEND_PACKAGE_TESTS) ## Run unit tests for every package under packages/
