@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photo_markup_controller.dart';
 import 'package:quark/pages/photo_markup_page.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/tap_target_guidelines.dart';
 
@@ -28,6 +29,8 @@ void main() {
   late List<bool> saves;
   late List<List<Map<String, Object?>>> sent;
   late Object? saveError;
+  late List<PhotoMarkupSignature> signatures;
+  late Object? signatureError;
 
   PhotoMarkupController controller(String relPath) => PhotoMarkupController(
     relPath: relPath,
@@ -40,12 +43,20 @@ void main() {
       if (error != null) throw error;
       return asCopy ? 'Trip/beach (edited).jpg' : path;
     },
+    loadSignature: () async => null,
+    saveSignatureTo: (signature) async {
+      final error = signatureError;
+      if (error != null) throw error;
+      signatures.add(signature);
+    },
   );
 
   setUp(() {
     saves = [];
     sent = [];
     saveError = null;
+    signatures = [];
+    signatureError = null;
   });
 
   /// Opens the editor from a page that shows what it popped with.
@@ -175,5 +186,68 @@ void main() {
     expect(find.byType(PhotoMarkupPage), findsNothing);
     expect(popped.value, isNull);
     expect(saves, isEmpty);
+  });
+
+  // #4642: the saved signature.
+  const pad = ValueKey('photo_signature_pad_area');
+  const padSave = ValueKey('photo_signature_pad_save');
+  const signatureTool = ValueKey('photo_markup_tool_signature');
+
+  /// Signs the pad with one wavy stroke.
+  Future<void> sign(WidgetTester tester) async {
+    final center = tester.getCenter(find.byKey(pad));
+    final gesture = await tester.startGesture(center - const Offset(50, 0));
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(Offset(10, i.isEven ? 5 : -5));
+    }
+    await gesture.up();
+    await tester.pump();
+  }
+
+  for (final size in [narrowViewport, wideViewport]) {
+    testWidgets('the first signature is drawn on the pad, then placed with a '
+        'tap and saved as pen marks (${size.width})', (tester) async {
+      await open(tester, size: size);
+      await tester.ensureVisible(find.byKey(signatureTool));
+      await tester.tap(find.byKey(signatureTool));
+      await tester.pumpAndSettle();
+      expect(find.byType(PhotoSignaturePad), findsOneWidget);
+
+      await sign(tester);
+      await tester.tap(find.byKey(padSave));
+      await tester.pumpAndSettle();
+      expect(find.byType(PhotoSignaturePad), findsNothing);
+      expect(signatures.single.strokes, hasLength(1));
+      expect(find.text('Change signature'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tapAt(tester.getCenter(find.byKey(canvas)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(sent.single.single['tool'], 'pen');
+    });
+  }
+
+  testWidgets('says why a signature was not saved and keeps the pad open', (
+    tester,
+  ) async {
+    signatureError = ApiException(500, 'test');
+    await open(tester);
+    await tester.tap(find.byKey(signatureTool));
+    await tester.pumpAndSettle();
+    await sign(tester);
+    await tester.tap(find.byKey(padSave));
+    await tester.pumpAndSettle();
+    expect(find.byType(PhotoSignaturePad), findsOneWidget);
+    expect(
+      find.text(Errors.message(signatureError, 'save your signature')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('photo_signature_pad_cancel')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PhotoSignaturePad), findsNothing);
+    expect(find.text('Draw signature'), findsOneWidget);
   });
 }

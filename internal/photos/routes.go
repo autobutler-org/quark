@@ -466,6 +466,31 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		Errors: []int{400, 404, 500},
 	},
+	"GET /photos/markup/signature": {
+		Summary:     "Read the caller's saved signature",
+		Description: "The signature the caller drew once for the markup editor's Signature tool (#4642): pen strokes in a box, its points in fractions of the box, with the box's width over its height and the line's width as a fraction of its long side. It is kept in a hidden file in the caller's home, so every client of the account sees the same one and no other account sees it. signature is null when the caller has not saved one. A placed signature is ordinary pen marks for POST /photos/edit/markup.",
+		Tags:        []string{"photos"},
+		Response:    markupSignatureResponse{},
+		Errors:      []int{403, 500},
+	},
+	"PUT /photos/markup/signature": {
+		Summary:         "Save the caller's signature",
+		Description:     "Replaces the caller's saved signature (#4642) with 1 to 32 strokes and at most 4096 points, each from 0 to 1 in the box, a box from 0.1 to 10 times as wide as it is high, and a line width above 0 and at most 0.1 of the box's long side. Photos the old one was placed on keep it.",
+		Tags:            []string{"photos"},
+		Request:         Signature{},
+		RequestRequired: true,
+		RequestDesc:     "The signature",
+		Response:        Signature{},
+		Errors:          []int{400, 403, 413, 500},
+	},
+	"DELETE /photos/markup/signature": {
+		Summary:        "Forget the caller's saved signature",
+		Description:    "Removes the caller's saved signature (#4642), so the Signature tool asks for a new one. Photos it was placed on keep it: a placed signature is pen marks rendered into the file. Deleting when there is none is not an error.",
+		Tags:           []string{"photos"},
+		ResponseStatus: 204,
+		ResponseDesc:   "No Content",
+		Errors:         []int{403, 500},
+	},
 	"GET /photos/presets": {
 		Summary:     "List the caller's photo edit presets",
 		Description: "A preset is a name and a set of light and color adjustments the caller saved from the editor (#4205). They are kept in a hidden file in the caller's home, so every client of the account sees the same ones and no other account sees them. Oldest first.",
@@ -694,6 +719,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/photos/edit/geometry/preview", r.previewPhotoGeometry, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/retouch", r.savePhotoRetouch, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/markup", r.savePhotoMarkup, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/photos/markup/signature", r.getMarkupSignature, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PUT", "/photos/markup/signature", r.saveMarkupSignature, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("DELETE", "/photos/markup/signature", r.deleteMarkupSignature, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/export", r.exportPhotos, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/photos/export", r.downloadPhotoExport, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/photos/edit/revert", r.revertPhotoEdit, serverutil.WithQueryToken()),
@@ -940,6 +968,12 @@ type applyPhotoAdjustmentsRequest struct {
 // applyPhotoAdjustmentsResponse is the job queued.
 type applyPhotoAdjustmentsResponse struct {
 	JobID int64 `json:"jobId"`
+}
+
+// markupSignatureResponse is the caller's saved signature, null when they have
+// none.
+type markupSignatureResponse struct {
+	Signature *Signature `json:"signature"`
 }
 
 // listPhotoPresetsResponse is the caller's presets, oldest first.
@@ -1249,13 +1283,13 @@ func (r *router) acquireDecode(c *gin.Context) (release func(), busy *serverutil
 	return sem.Release, nil
 }
 
-// presetOwner is the signed-in caller's username and the internal drive their
-// home is on, or the response that refuses the request. Presets belong to an
-// account, so a request without one has none.
-func (r *router) presetOwner(c *gin.Context) (vfs.VFS, string, *serverutil.Response) {
+// accountOwner is the signed-in caller's username and the internal drive their
+// home is on, or the response that refuses the request. Presets and a saved
+// signature belong to an account, so a request without one has none.
+func (r *router) accountOwner(c *gin.Context) (vfs.VFS, string, *serverutil.Response) {
 	username, ok := ctxutil.Get[string](c, "username")
 	if !ok || username == "" {
-		return nil, "", serverutil.Forbidden(errors.New("presets belong to an account"))
+		return nil, "", serverutil.Forbidden(errors.New("this belongs to an account"))
 	}
 	files, err := authutil.InternalFiles(r.deps.VFSRegistry)
 	if err != nil {

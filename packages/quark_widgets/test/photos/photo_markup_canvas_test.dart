@@ -36,6 +36,8 @@ void main() {
     PhotoMarkupTool tool = PhotoMarkupTool.pen,
     ValueChanged<List<Offset>>? onDrawn,
     ValueChanged<int>? onErased,
+    PhotoMarkupSignature? signature,
+    ValueChanged<Rect>? onPlaced,
   }) => PhotoMarkupCanvas(
     image: image,
     error: error,
@@ -44,6 +46,8 @@ void main() {
     color: const Color(0xFF1E88E5),
     onMarkDrawn: onDrawn ?? (_) {},
     onMarkErased: onErased ?? (_) {},
+    signature: signature,
+    onSignaturePlaced: onPlaced,
   );
 
   testWidgets('shows a loader until the photo is decoded', (tester) async {
@@ -150,6 +154,88 @@ void main() {
     await tester.tapAt(center + const Offset(0, 60));
     await tester.pump();
     expect(erased, [0]);
+    expect(drawn, isEmpty);
+  });
+
+  const signature = PhotoMarkupSignature(
+    strokes: [
+      [Offset(0, 0.5), Offset(1, 0.5)],
+    ],
+  );
+
+  testBothViewports('a signature tap places it centered at the tap width', (
+    tester,
+    size,
+  ) async {
+    final placed = <Rect>[];
+    final drawn = <List<Offset>>[];
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        tool: PhotoMarkupTool.signature,
+        signature: signature,
+        onPlaced: placed.add,
+        onDrawn: drawn.add,
+      ),
+      size: size,
+    );
+    await tester.tap(find.byKey(canvas));
+    await tester.pump();
+    expect(drawn, isEmpty);
+    final box = placed.single;
+    expect(box.center.dx, moreOrLessEquals(0.5, epsilon: 0.01));
+    expect(box.center.dy, moreOrLessEquals(0.5, epsilon: 0.01));
+    expect(box.width, moreOrLessEquals(PhotoMarkupSignature.tapWidth));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a signature drag sizes it from where it starts', (tester) async {
+    final placed = <Rect>[];
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        tool: PhotoMarkupTool.signature,
+        signature: signature,
+        onPlaced: placed.add,
+      ),
+    );
+    final center = tester.getCenter(find.byKey(canvas));
+    final gesture = await tester.startGesture(center);
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(-20, 2));
+    }
+    await tester.pump();
+    // The signature shows while it is sized.
+    expect(tester.takeException(), isNull);
+    await gesture.up();
+    await tester.pump();
+    final box = placed.single;
+    expect(box.right, moreOrLessEquals(0.5, epsilon: 0.01));
+    expect(box.top, moreOrLessEquals(0.5, epsilon: 0.01));
+    expect(box.width, lessThan(PhotoMarkupSignature.tapWidth + 0.5));
+    expect(box.width, greaterThan(0.1));
+  });
+
+  testWidgets('with no saved signature the signature tool does nothing', (
+    tester,
+  ) async {
+    final placed = <Rect>[];
+    final drawn = <List<Offset>>[];
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        tool: PhotoMarkupTool.signature,
+        onPlaced: placed.add,
+        onDrawn: drawn.add,
+      ),
+    );
+    await tester.tap(find.byKey(canvas));
+    await tester.drag(find.byKey(canvas), const Offset(60, 20));
+    await tester.pump();
+    expect(placed, isEmpty);
     expect(drawn, isEmpty);
   });
 }

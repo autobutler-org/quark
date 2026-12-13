@@ -1881,8 +1881,46 @@ folder it is in.
 **Notes:**
 
 - Nothing is recognized: a rough circle stays a rough line, and handwriting stays a drawing.
-- Text boxes, a saved signature, pen pressure, and reopening a saved markup to change its marks are not there yet.
+- Text boxes, pen pressure, and reopening a saved markup to change its marks are not there yet. Placing a saved
+  signature is JN-PH-077.
 - **Save as copy**, the formats that can be saved over, and what the saved JPEG keeps are as in JN-PH-049.
+
+---
+
+### JN-PH-077: Sign a photo with a saved signature
+
+**Preconditions:** JN-PH-072, signed in to an account that has not saved a signature yet.
+
+**Steps:**
+
+1. Open a photo in the viewer, then **More › Markup**.
+2. Pick **Signature**. The signature pad opens.
+3. Sign in the box with a finger, a stylus or the mouse, then tap **Save**.
+4. Pick a color, then tap the photo where the signature should go.
+5. Drag from another spot on the photo to place a second, larger signature.
+6. Tap **Undo**, then **Save**.
+7. Open another photo's markup editor, on this or another device signed in to the same account, and pick
+   **Signature**.
+8. Tap **Change signature**, sign again and tap **Save**.
+
+**Expected result:**
+
+- The pad starts empty with **Save** off; **Clear** wipes what was drawn.
+- After the pad's **Save** the hint reads "Tap the photo to place your signature, or drag to size it.", and the
+  button below the colors reads **Change signature**. There is no **Width**: the line grows with the signature.
+- A tap places the signature centered where it was tapped, in the color picked. A drag shows the signature growing
+  from where the drag started, keeping its shape, and it never runs off the photo.
+- One **Undo** takes the whole second signature away.
+- After **Save** the photo carries the signature, and **More › Revert to original** puts back the photo exactly as it
+  was, as with any markup.
+- In step 7 the pad does not open: the saved signature is placed with a tap straight away. Another account never
+  sees it and is asked to draw its own.
+- After step 8 new placements use the new signature; photos already saved keep the old one.
+
+**Notes:**
+
+- The signature is kept in a hidden file in the account's home, not shown in Files.
+- If saving the signature fails, the pad stays open and says so.
 
 ---
 
