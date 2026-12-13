@@ -2280,10 +2280,11 @@ final List<GalleryEntry> registry = [
     name: 'PhotoAdjustControls',
     group: 'Photos',
     build: (context, log) {
-      var adjustments = const PhotoAdjustments().withValue(
-        PhotoAdjustment.shadows,
-        0.3,
-      );
+      // Shadows lifted, a little sharpening, and a soft dark vignette.
+      var adjustments = const PhotoAdjustments()
+          .withValue(PhotoAdjustment.shadows, 0.3)
+          .withValue(PhotoAdjustment.sharpenAmount, 0.4)
+          .withValue(PhotoAdjustment.vignetteAmount, -0.3);
       var channels = const <PhotoAdjustmentGroup, PhotoChannel>{};
       var hslBand = PhotoColorBand.red;
       return StatefulBuilder(

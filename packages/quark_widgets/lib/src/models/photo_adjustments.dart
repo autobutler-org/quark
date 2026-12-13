@@ -3,9 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'photo_color_bands.dart';
 import 'photo_tone_channels.dart';
 
-/// A panel of the photo editor: the [PhotoAdjustment] sliders of light or
-/// color, the levels or curves of a [PhotoChannel], or the hue, saturation
-/// and luminance of a [PhotoColorBand].
+/// A panel of the photo editor: the [PhotoAdjustment] sliders of light,
+/// color, detail or effects, the levels or curves of a [PhotoChannel], or the
+/// hue, saturation and luminance of a [PhotoColorBand].
 enum PhotoAdjustmentGroup {
   /// Brightness and contrast.
   light('Light'),
@@ -20,7 +20,13 @@ enum PhotoAdjustmentGroup {
   curves('Curves'),
 
   /// Each color band's hue, saturation and luminance (#4537).
-  hsl('Color by hue');
+  hsl('Color by hue'),
+
+  /// Clarity, sharpening and noise reduction (#4538).
+  detail('Detail'),
+
+  /// Vignette and grain (#4538).
+  effects('Effects');
 
   const PhotoAdjustmentGroup(this.label);
 
@@ -28,10 +34,13 @@ enum PhotoAdjustmentGroup {
   final String label;
 }
 
-/// One light or color slider (#4204), from -1 to 1 with 0 changing nothing.
+/// One light, color, detail or effects slider (#4204, #4538), from [min] to
+/// 1, 0 changing nothing: from -1 for a slider with two directions, and from
+/// 0 for an amount with no opposite. A slider that shapes another one, such
+/// as the sharpening radius, changes nothing while that amount is 0.
 ///
-/// [jsonKey] is the field the Quark's `photoadjustutil.Adjustments` reads it
-/// from. What each one does is written in `docs/architecture/photo-edits.md`.
+/// [jsonKey] is the field the Quark's `Adjustments` reads it from. What each
+/// one does is written in `docs/architecture/photo-edits.md`.
 enum PhotoAdjustment {
   /// Brightens or recovers the bright tones.
   highlights('highlights', 'Highlights', PhotoAdjustmentGroup.light),
@@ -53,9 +62,77 @@ enum PhotoAdjustment {
   vibrance('vibrance', 'Vibrance', PhotoAdjustmentGroup.color),
 
   /// Shifts colors toward magenta, or toward green below 0.
-  tint('tint', 'Tint', PhotoAdjustmentGroup.color);
+  tint('tint', 'Tint', PhotoAdjustmentGroup.color),
 
-  const PhotoAdjustment(this.jsonKey, this.label, this.group);
+  /// Raises the contrast of middle tones against their surroundings, or
+  /// softens it below 0.
+  clarity('clarity', 'Clarity', PhotoAdjustmentGroup.detail),
+
+  /// How strongly the photo is sharpened.
+  sharpenAmount(
+    'sharpenAmount',
+    'Sharpening',
+    PhotoAdjustmentGroup.detail,
+    min: 0,
+  ),
+
+  /// How wide the edges sharpening finds are.
+  sharpenRadius(
+    'sharpenRadius',
+    'Sharpening radius',
+    PhotoAdjustmentGroup.detail,
+  ),
+
+  /// How faint a detail sharpening leaves alone.
+  sharpenThreshold(
+    'sharpenThreshold',
+    'Sharpening threshold',
+    PhotoAdjustmentGroup.detail,
+    min: 0,
+  ),
+
+  /// Smooths grainy noise in the brightness, keeping edges.
+  noiseLuminance(
+    'noiseLuminance',
+    'Luminance noise',
+    PhotoAdjustmentGroup.detail,
+    min: 0,
+  ),
+
+  /// Smooths blotches of colored noise.
+  noiseColor('noiseColor', 'Color noise', PhotoAdjustmentGroup.detail, min: 0),
+
+  /// Darkens the edges of the photo, or lightens them above 0.
+  vignetteAmount('vignetteAmount', 'Vignette', PhotoAdjustmentGroup.effects),
+
+  /// Moves where the vignette starts, outward above 0.
+  vignetteMidpoint(
+    'vignetteMidpoint',
+    'Vignette midpoint',
+    PhotoAdjustmentGroup.effects,
+  ),
+
+  /// Turns the vignette toward a circle, or toward a rectangle below 0.
+  vignetteRoundness(
+    'vignetteRoundness',
+    'Vignette roundness',
+    PhotoAdjustmentGroup.effects,
+  ),
+
+  /// Softens the vignette's edge, or hardens it below 0.
+  vignetteFeather(
+    'vignetteFeather',
+    'Vignette feather',
+    PhotoAdjustmentGroup.effects,
+  ),
+
+  /// How much film grain is added.
+  grainAmount('grainAmount', 'Grain', PhotoAdjustmentGroup.effects, min: 0),
+
+  /// Makes the grain coarser, or finer below 0.
+  grainSize('grainSize', 'Grain size', PhotoAdjustmentGroup.effects);
+
+  const PhotoAdjustment(this.jsonKey, this.label, this.group, {this.min = -1});
 
   /// The field's name in the request the Quark renders from.
   final String jsonKey;
@@ -65,10 +142,20 @@ enum PhotoAdjustment {
 
   /// The panel the slider sits in.
   final PhotoAdjustmentGroup group;
+
+  /// The slider's least value: -1, or 0 for an amount with no opposite.
+  final double min;
+
+  /// [value] as it reads beside the slider and in the editor's history:
+  /// "+30" or "-5", or "30" for an amount with no opposite.
+  String format(double value) {
+    final shown = (value * 100).round();
+    return shown > 0 && min < 0 ? '+$shown' : '$shown';
+  }
 }
 
-/// The adjustments of one edit: a value from -1 to 1 for each
-/// [PhotoAdjustment], 0 when the person has not moved it, and a
+/// The adjustments of one edit: a value from its [PhotoAdjustment.min] to 1
+/// for each [PhotoAdjustment], 0 when the person has not moved it, and a
 /// [PhotoLevel] and a [PhotoCurve] for each [PhotoChannel], and a [PhotoHsl]
 /// for each [PhotoColorBand], the identity when the person has not set one.
 ///
@@ -91,7 +178,8 @@ class PhotoAdjustments {
   const PhotoAdjustments._(this._values, this._levels, this._curves, this._hsl);
 
   /// Reads the adjustments the Quark sends, as [toJson] writes them. A field
-  /// that is missing or not a number is 0, and a value is held to -1 to 1. A
+  /// that is missing or not a number is 0, and a value is held to its
+  /// slider's range. A
   /// level or a curve the Quark would not take is left out, and a band's
   /// value is held to -1 to 1.
   factory PhotoAdjustments.fromJson(Map<String, dynamic> json) {
@@ -149,9 +237,9 @@ class PhotoAdjustments {
   /// The shift of [band], the identity when it is not set.
   PhotoHsl hsl(PhotoColorBand band) => _hsl[band] ?? const PhotoHsl();
 
-  /// A copy with [adjustment] at [value], held to -1 to 1.
+  /// A copy with [adjustment] at [value], held to [PhotoAdjustment.min] to 1.
   PhotoAdjustments withValue(PhotoAdjustment adjustment, double value) {
-    final clamped = value.clamp(-1.0, 1.0);
+    final clamped = value.clamp(adjustment.min, 1.0);
     return PhotoAdjustments._(
       _with(_values, adjustment, clamped == 0 ? null : clamped),
       _levels,

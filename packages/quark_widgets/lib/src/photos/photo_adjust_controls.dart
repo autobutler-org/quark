@@ -16,7 +16,11 @@ import 'photo_hsl_panel.dart';
 /// and **Curves** (#4536), a channel picker (RGB, Red, Green, Blue) over
 /// that channel's black point, white point and gamma, or its curve in a
 /// [PhotoCurveEditor]; and under **Color by hue** (#4537), a
-/// [PhotoHslPanel] of eight color bands.
+/// [PhotoHslPanel] of eight color bands; under **Detail** (#4538), clarity,
+/// sharpening with its radius and threshold, and luminance and color noise
+/// reduction; and under **Effects**, the vignette with its midpoint,
+/// roundness and feather, and grain with its size. An amount with no
+/// opposite (sharpening, threshold, noise, grain) runs from 0 to 100.
 ///
 /// The adjustments are the caller's: [adjustments] in, [onChanged] out with
 /// the whole new set as a slider or a curve moves. So is the channel each

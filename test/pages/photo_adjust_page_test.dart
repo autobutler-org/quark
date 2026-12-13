@@ -171,6 +171,34 @@ void main() {
     });
   }
 
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    final label = size.width < 600 ? 'narrow' : 'wide';
+    testWidgets('noise reduction and grain set are saved ($label)', (
+      tester,
+    ) async {
+      final c = controller();
+      await open(tester, c, size);
+
+      // The right end of an amount is 1.
+      for (final key in ['noiseLuminance', 'grainAmount']) {
+        final slider = find.byKey(ValueKey('photo_adjust_slider_$key'));
+        await tester.ensureVisible(slider);
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getTopRight(slider) + const Offset(-2, 12));
+        await tester.pumpAndSettle();
+        c.endAdjusting();
+      }
+      expect(c.historyLabels, ['Start', 'Luminance noise 100', 'Grain 100']);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('photo_edit_save')));
+      await tester.pumpAndSettle();
+      expect(saves.single.adjustments['noiseLuminance'], 1);
+      expect(saves.single.adjustments['grainAmount'], 1);
+      expect(saves.single.adjustments['sharpenAmount'], 0);
+    });
+  }
+
   testWidgets('a HEIC offers only Save as copy', (tester) async {
     final c = controller(relPath: 'Trip/a.heic');
     final popped = await open(tester, c, const Size(1280, 800));

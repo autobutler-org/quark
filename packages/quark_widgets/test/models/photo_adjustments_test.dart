@@ -13,7 +13,51 @@ void main() {
       'localContrast': 0.0,
       'vibrance': 0.0,
       'tint': 0.0,
+      'clarity': 0.0,
+      'sharpenAmount': 0.0,
+      'sharpenRadius': 0.0,
+      'sharpenThreshold': 0.0,
+      'noiseLuminance': 0.0,
+      'noiseColor': 0.0,
+      'vignetteAmount': 0.0,
+      'vignetteMidpoint': 0.0,
+      'vignetteRoundness': 0.0,
+      'vignetteFeather': 0.0,
+      'grainAmount': 0.0,
+      'grainSize': 0.0,
     });
+  });
+
+  test('an amount with no opposite runs from 0, the rest from -1', () {
+    const amounts = {
+      PhotoAdjustment.sharpenAmount,
+      PhotoAdjustment.sharpenThreshold,
+      PhotoAdjustment.noiseLuminance,
+      PhotoAdjustment.noiseColor,
+      PhotoAdjustment.grainAmount,
+    };
+    for (final adjustment in PhotoAdjustment.values) {
+      final low = const PhotoAdjustments().withValue(adjustment, -3);
+      expect(
+        low[adjustment],
+        amounts.contains(adjustment) ? 0 : -1,
+        reason: adjustment.name,
+      );
+    }
+    expect(PhotoAdjustment.sharpenAmount.format(0.4), '40');
+    expect(PhotoAdjustment.clarity.format(0.4), '+40');
+    expect(PhotoAdjustment.vignetteAmount.format(-0.25), '-25');
+
+    final read = PhotoAdjustments.fromJson({
+      'sharpenAmount': 0.5,
+      'noiseColor': -0.5,
+      'grainSize': -2,
+      'vignetteFeather': 0.3,
+    });
+    expect(read[PhotoAdjustment.sharpenAmount], 0.5);
+    expect(read[PhotoAdjustment.noiseColor], 0);
+    expect(read[PhotoAdjustment.grainSize], -1);
+    expect(read.toJson()['vignetteFeather'], 0.3);
   });
 
   test('sets, clamps and clears a value', () {

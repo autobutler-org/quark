@@ -211,7 +211,7 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
     final changed = [
       for (final a in PhotoAdjustment.values)
         if (adjustments[a] != old[a])
-          (a.jsonKey, '${a.label} ${_signed(adjustments[a])}'),
+          (a.jsonKey, '${a.label} ${a.format(adjustments[a])}'),
       for (final c in PhotoChannel.values) ...[
         if (adjustments.level(c) != old.level(c))
           ('levels.${c.jsonKey}', 'Levels ${c.label}'),
@@ -436,12 +436,6 @@ class PhotoAdjustController extends ChangeNotifier with SafeNotifier {
     } finally {
       _loadingOriginal = false;
     }
-  }
-
-  /// A slider's value as it reads beside the slider: "+30", "-5".
-  static String _signed(double value) {
-    final shown = (value * 100).round();
-    return shown > 0 ? '+$shown' : '$shown';
   }
 
   /// Draws previews until one matches the adjustments as they stand. A call

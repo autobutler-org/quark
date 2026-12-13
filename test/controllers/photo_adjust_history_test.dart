@@ -66,6 +66,24 @@ void main() {
       expect(c.canRedo, isFalse);
     });
 
+    test('names detail and effects steps, an amount without a sign', () {
+      final c = controller();
+      c.setAdjustments(set(PhotoAdjustment.sharpenAmount, 0.4));
+      c.endAdjusting();
+      c.setAdjustments(
+        c.adjustments.withValue(PhotoAdjustment.vignetteMidpoint, 0.2),
+      );
+      c.endAdjusting();
+      c.setAdjustments(c.adjustments.withValue(PhotoAdjustment.grainSize, -1));
+
+      expect(c.historyLabels, [
+        'Start',
+        'Sharpening 40',
+        'Vignette midpoint +20',
+        'Grain size -100',
+      ]);
+    });
+
     test('a drag is one step until the slider is let go', () {
       final c = controller();
       for (final v in [0.1, 0.2, 0.3]) {

@@ -141,6 +141,10 @@ func TestPhotoAdjust_Refusals(t *testing.T) {
 		{"color band out of range", "/api/v0/photos/edit/adjust", map[string]any{"relPath": "shared/a.jpg", "mode": "copy", "adjustments": map[string]any{
 			"hsl": map[string]any{"aqua": map[string]any{"hue": 0, "saturation": 1.5, "luminance": 0}},
 		}}, http.StatusBadRequest},
+		{"sharpening below 0", "/api/v0/photos/edit/adjust/preview", map[string]any{"relPath": "shared/a.jpg", "adjustments": map[string]any{"sharpenAmount": -0.5}}, http.StatusBadRequest},
+		{"detail and effects", "/api/v0/photos/edit/adjust/preview", map[string]any{"relPath": "shared/a.jpg", "adjustments": map[string]any{
+			"sharpenAmount": 0.5, "noiseLuminance": 0.5, "noiseColor": 0.5, "clarity": -0.3, "vignetteAmount": -0.4, "grainAmount": 0.2,
+		}}, http.StatusOK},
 	} {
 		if w := h.do(http.MethodPost, tc.path, adjustBody(t, tc.body)); w.Code != tc.want {
 			t.Errorf("%s = %d %s, want %d", tc.name, w.Code, w.Body.String(), tc.want)

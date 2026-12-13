@@ -1,6 +1,6 @@
 # Photo edits: Save, Save as copy and Revert
 
-<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip hexcone smoothstep colorsys rasterizes -->
+<!-- cspell:ignore PCHIP interpolant Fritsch Butland Pchip hexcone smoothstep colorsys rasterizes bilateral MurmurHash unsharp finalizer -->
 
 Every photo editing tool finishes the same way (#4163): the person chooses **Save**, which applies the edit to the
 photo, or **Save as copy**, which writes it as a new photo. A saved edit is a real, rendered image file. The Quark
@@ -9,7 +9,7 @@ edit without knowing one was made. `pkg/util/photoeditutil` holds the logic, and
 serves it.
 
 This page describes what each editing tool calls when the person is done, the render pipeline a tool that renders on
-the Quark goes through, the tools built on it (light and color, #4204, levels and curves, #4536, hue, saturation and luminance by color, #4537, perspective and lens correction, #4206, and
+the Quark goes through, the tools built on it (light and color, #4204, levels and curves, #4536, hue, saturation and luminance by color, #4537, sharpening, noise reduction, clarity, vignette and grain, #4538, perspective and lens correction, #4206, and
 blur, pixelate, red eye, the clone stamp and spot heal, #4207, #4512, #4513 and #4514, and markup, #4196), and the viewer's **Revert to original** and **Download original**, which work on any photo
 an edit was saved over.
 
@@ -59,7 +59,9 @@ and writes a photo the same way, and only the pixels differ.
   between the pixel centers around it.
 - **The tool is a `Renderer`**, whose `Render` fills a rectangle of the upright output. The pipeline asks for one
   band of stored rows at a time as the encoder reads them, so the output is never held whole beside the source. A
-  tool that reads around each pixel asks for taller bands through `Output.BandRows`.
+  tool that reads around each pixel asks for taller bands through `Output.BandRows`. For a JPEG the band is rounded
+  up to a multiple of 16 rows, the height of the blocks `image/jpeg` encodes: a band edge inside a block would make
+  the encoder ask for the bands either side of it in turn for every block across, rendering each again and again.
 - **What is written.** A JPEG stays a JPEG in its stored frame, so its EXIF orientation still applies. It keeps its
   EXIF, ICC profile, JFIF and comments. The EXIF's embedded thumbnail (IFD1) and maker note are zeroed and IFD1 is
   unlinked, because both are pictures of the photo before the edit. XMP, the multi-picture index and Adobe's
@@ -79,6 +81,7 @@ preview is what Save writes. Each takes an IO semaphore decode slot, since each 
 Each channel is sRGB-encoded, from 0 to 1, and transparent pixels pass through. The luminance L is
 0.2126 R + 0.7152 G + 0.0722 B. For each pixel, in this order:
 
+0. **Noise reduction, then sharpening** (#4538) read the pixels around each one, below.
 1. **Tint** scales red and blue by 1 + 0.1 × tint and green by 1 − 0.1 × tint.
 2. **Tone curve.** L moves to T(L), the clamp to 0 to 1 of
    L + blacks × 0.15 (1 − L)³ + shadows × 0.945 L (1 − L)² + highlights × 0.945 L² (1 − L) + whites × 0.15 L³,
@@ -89,6 +92,7 @@ Each channel is sRGB-encoded, from 0 to 1, and transparent pixels pass through. 
    luminance of the pixel's surroundings: the photo's upright luminance averaged onto a grid 128 cells on its long
    side, blurred by three box blurs of radius 5 cells each way (about 5% of the photo's long side), and read
    bilinearly at the pixel's center. The mask is built from the full photo for the preview too.
+   **Clarity** (#4538) then adds clarity × (L₀ − C) × 4 T (1 − T), clamped, below.
 4. The color is scaled by the new luminance over L, which keeps its hue, and each channel is clamped to 0 to 1. A
    black pixel becomes the gray of its new luminance.
 5. **Vibrance** moves each channel away from the luminance Y of the result by a factor of
@@ -96,6 +100,8 @@ Each channel is sRGB-encoded, from 0 to 1, and transparent pixels pass through. 
 
 6. **Levels, then curves** (#4536) map each channel on its own through its channel curve, below.
 7. **Color bands** (#4537) shift the hue, saturation and lightness of each band of hue, below.
+8. **Vignette** (#4538) darkens or lightens the pixel by how far it is from the center, below.
+9. **Grain** (#4538) adds film grain, below.
 
 ### Levels and curves (#4536)
 
@@ -149,20 +155,95 @@ Quark answers 400 outside that. They apply last, after levels and curves, to the
 The editor shows one band at a time, picked from eight swatches above its three sliders. Presets carry the bands
 with everything else.
 
+### Detail and effects (#4538)
+
+The same request carries the detail and effects sliders. `clarity`, `sharpenRadius`, `vignetteAmount`,
+`vignetteMidpoint`, `vignetteRoundness`, `vignetteFeather` and `grainSize` are from -1 to 1; `sharpenAmount`,
+`sharpenThreshold`, `noiseLuminance`, `noiseColor` and `grainAmount`, which have no opposite, are from 0 to 1. 0 is
+the middle setting of each shaping slider (radius, threshold, midpoint, roundness, feather, size), and nothing
+changes while the amount it shapes is 0. The Quark answers 400 outside those ranges. The constants live in
+`internal/photos/adjust_detail.go`.
+
+**Every radius is a share of the photo's long side**, in units of 1/4000 of it: one unit is one pixel of a photo
+4000 pixels long, two of one 8000 long, and 0.32 of a 1280-pixel preview of either. A preview and the save so blur
+the same share of the picture. A Gaussian of sigma s pixels is sampled at whole pixels out to ⌈3s⌉ and normalized.
+**Below half a pixel**, where sampling leaves only the center tap, it is the three taps (s²/2, 1 − s², s²/2), which
+spread by the same variance s²: the effect shrinks smoothly toward nothing as the radius does, which is what the
+full render averaged down to that pixel shows. Sharpening at 1 unit is close to invisible at 1280 pixels for the
+same reason: it works at the scale of the photo's own pixels.
+
+- **Step 0, noise reduction and sharpening**, run on the photo's colors before tint, so the tone steps do not change
+  how much noise or detail they find. With Y the luminance, the color is split into Y, R − Y and B − Y.
+  - **Luminance noise** (`noiseLuminance` n): Y goes through a bilateral filter of spatial sigma 1 unit, across the
+    rows and then down the columns. Each value becomes the mean of its neighbors weighted by the Gaussian and by
+    exp(−Δ² / 2σᵣ²), Δ being how far a neighbor's value is from its own and σᵣ = 0.1 n, so edges more than about
+    σᵣ high are kept. The range weight is tabulated at 4097 differences from 0 to 1 and read at the nearest.
+  - **Color noise** (`noiseColor` c): R − Y and B − Y are blurred by a Gaussian of 3 units, across then down, and
+    each moves c of the way to its blur.
+  - Back to RGB: R = Y + (R − Y), B = Y + (B − Y), G = (Y − 0.2126 R − 0.0722 B) / 0.7152, each clamped to 0 to 1.
+  - **Sharpening** is an unsharp mask on the luminance. B is Y blurred by a Gaussian of 1.5 + `sharpenRadius` units
+    (0.5 to 2.5), and the detail D = Y − B. Below the threshold τ = 0.1 × `sharpenThreshold`, D becomes D × |D| / τ,
+    so faint detail and noise are spared and there is no step at τ. 2 × `sharpenAmount` × D is added to each
+    channel, which keeps the hue, and each is clamped.
+- **Clarity** is midtone contrast against a medium-radius blur, in step 3. C is the photo's luminance averaged
+  onto a grid 512 cells on its long side and blurred by three box blurs of radius 4 cells each way, about 0.9% of
+  the long side, read bilinearly like the local contrast mask and built from the full photo for the preview too.
+  L₀ is the pixel's luminance as step 0 leaves it, before tint. T moves by clarity × (L₀ − C) × 4 T (1 − T): at -1
+  a midtone's difference from its surroundings is flattened away, and at 1 doubled. A blur this wide (about 80
+  pixels on a 50 MP photo) would need a halo of hundreds of rows, so it is read from the grid instead.
+- **Vignette**, step 8. Each pixel's center is at u and v from -1 to 1 across the output each way. Roundness above
+  0 scales u by 1 + roundness × (W / long − 1) and v by 1 + roundness × (H / long − 1), toward a circle; below 0
+  the distance's exponent rises from 2 to p = 2 − 6 × roundness, toward a rounded rectangle. The distance is
+  d = (|u|ᵖ + |v|ᵖ)^(1/p), so at 0 the vignette is an oval following the frame, 1 at the middle of each edge. With
+  the midpoint m = 0.85 + 0.45 × midpoint and the half-width h = 0.3 × (1 + 0.9 × feather), s is the smoothstep of
+  d from m − h to m + h, and k = amount × s. Each channel becomes c × (1 + k) when k is below 0, darkening toward
+  black, and c + k (1 − c) above, lightening toward white.
+- **Grain**, step 9, last. The grain is value noise: a lattice of values from -1 to 1, one per cell of
+  2 × 2^size units, each the 32-bit (i × 0x8da6b343) XOR (j × 0xd8163841) XOR 0x5bd1e995 through MurmurHash3's
+  finalizer, over 2³², stretched to -1 to 1, from that fixed seed. Between lattice points it blends the four
+  around it by the smoothstep of where it falls, across then down. Its coordinates are in cells of the photo, so a
+  preview and the save draw the same grain. Each output pixel averages it at n × n points spread evenly over the
+  pixel, n = ⌈2 / cell in pixels⌉ held to 1 to 4: a preview pixel covering many cells shows their mean, as the save
+  averaged down does, instead of an aliased sample. 0.15 × amount × that mean is added to each channel, which is
+  clamped. The same edit renders the same grain every time.
+
+**The halo.** A pixel after step 0 depends on the pixels within the halo of it: the wider noise reduction kernel's
+radius plus the sharpening kernel's. The renderer runs step 0 over its band plus the halo all around, clipped to the
+photo, with the photo's edges repeating, and keeps the band: every stage leaves wrong only the pixels within its
+own radius of a cut edge, so a pixel of the band comes out exactly as it would from the whole photo at once
+(`TestDetailRendersTheSameInAnyPieces` checks this byte for byte, in row bands and in the column strips of a JPEG
+turned a quarter). The renderer asks for bands four times the halo, so the margin is shared by more rows, and holds
+four planes of 32-bit floats the size of a band and its halo, reused from band to band. On a 50 MP photo the halo
+is at most 37 rows: a band of 160 rows and four planes of 234 × 8660 values, 32 MiB. Each stage runs its rows on
+every CPU.
+
 ### Preview and test vectors
 
 A preview pixel is the average of the photo pixels it covers, adjusted, so it differs from the full render
 averaged down only where the adjustment bends sharply inside one preview pixel.
-`pkg/util/photoadjustutil/testdata/vectors.json` holds test vectors: a uniform photo, its settings and the color
+`internal/photos/testdata/adjust_vectors.json` holds test vectors: a uniform photo, its settings and the color
 it must become within 1 of 255, worked out from the formula above by a separate implementation (the levels and
 curves ones with NumPy and SciPy's `PchipInterpolator`, the color band ones with Python's `colorsys`), for every
 channel's level and curve, every color band, colors between two bands and across magenta and red, and a gray that
 must not move. The tests run each
 through the save and the preview, and compare a scaled-down preview of a varied photo with its full render.
 
-A 50 MP JPEG save peaked at 143 MiB of heap above what the process held before it (the decoded photo is most of
-it), measured by `TestSaveHeapAt50MP` with `QUARK_HEAP_TEST=1`; with levels and curves set as well it still
-peaked at 143 MiB, since their tables are three arrays of 1025 numbers.
+The detail and effects read around a pixel or where it is, so a uniform photo cannot test them.
+`internal/photos/testdata/detail_vectors.json` holds probe pixels of a test pattern (checks, ramps and hashed noise,
+drawn from the same integer formula on both sides) at two sizes: 4000 pixels long, where every kernel is sampled,
+and 600, where every one is below half a pixel. They were worked out by `testdata/detail_vectors.py`, which shares
+no code with the Go renderer, works in float64 and computes the range weight with `exp` itself, for each slider
+alone, the shaping sliders at their ends, and everything at once. Each must come out within 1 of 255 on the save,
+rendered in bands and written, and on the preview at the photo's own size, rendered in one piece.
+`TestDetailPreviewShowsWhatTheSaveWrites` draws a 1600 × 1200 pattern at 400 pixels and compares it with the full
+render averaged down: within 2 of 255 on average for each adjustment, sharpening the furthest at 1.4.
+
+A 50 MP JPEG save peaked at 144 MiB of heap above what the process held before it (the decoded photo is most of
+it), measured by `TestSaveHeapAt50MP` with `QUARK_HEAP_TEST=1`; levels and curves add three arrays of 1025
+numbers. With every detail and effect set as well it peaked at 227 MiB and took 13.6 s on 8 CPUs, 17.9 s on 4: the
+four planes are 32 MiB of it, and the rest is the collector's headroom over the bigger live heap. That was measured
+on an x86-64 workstation, not the ARM board, so the board's time will be longer; its heap should not differ, since
+the planes depend only on the photo's width and the halo.
 
 ## Geometry: perspective and lens (#4206)
 
@@ -323,7 +404,7 @@ preview of the photo as the session opened, which the editor draws first anyway.
 renders the edit into the file, so the next session starts from the saved photo, and **Revert to original** still
 brings back the kept original.
 
-**A preset** is a name and a set of the light and color values, levels, curves and color bands above, nothing else: no crop,
+**A preset** is a name and a set of the light and color values, levels, curves, color bands, detail and effects above, nothing else: no crop,
 geometry, retouch or markup. An account's presets are one JSON file, `users/<username>/.quark-photo-presets.json`, in its home on the
 internal drive, rather than rows in a table (`AGENTS.md`, "Minimizing Database Usage"). The per-account settings
 row was not used because a new account starts from a copy of an admin's settings (#1914), which would hand it the
