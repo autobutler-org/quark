@@ -1,5 +1,7 @@
 # Architecture
 
+<!-- cspell:ignore IGES -->
+
 Detailed architecture notes for Quark. The one-page summary is [`ARCHITECTURE.md`](../../ARCHITECTURE.md) at the
 repository root; everything here expands on it. Diagrams are Mermaid, so GitHub renders them inline.
 
@@ -19,6 +21,7 @@ repository root; everything here expands on it. Diagrams are Mermaid, so GitHub 
 | [Styling](styling.md)                 | design tokens, the theme, and what keeps pages visually consistent |
 | [Build and tooling](tooling.md)       | code generation, checks, how the knowledge base stays true     |
 | [Music library](music-library.md)    | scan, tags, cover art, and search for local music              |
+| [STEP and IGES](cad-formats.md)       | how CAD files would reach the 3D model viewer: the mesh hand-off and where tessellation runs |
 | [PostgreSQL for development](postgres-dev.md) | the local instance and the `DB_BACKEND` switch         |
 | [Moving to PostgreSQL](postgres-move.md) | `quark move-to-postgres`: copying an install's SQLite data into PostgreSQL in place |
 | [Moving a whole Quark](bundle.md)     | `quark bundle`: a new install on either backend from one on either backend |
