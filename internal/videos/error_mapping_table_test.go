@@ -127,7 +127,7 @@ func TestErrorMappingProbe(t *testing.T) {
 			want: []error{ErrNotAVideo, sprocket.ErrUnsupportedContainer}},
 		{name: "a truncated MP4", file: truncatedClip,
 			want: []error{ErrNotAVideo, sprocket.ErrCorrupt}},
-		{name: "a ProRes MOV", file: fixture(proresFixture), codec: "apco"},
+		{name: "a ProRes MOV", file: fixture(proresFixture), codec: "prores"},
 		{name: "an HEVC Matroska", file: fixture(hevcMKVFixture), codec: "hevc"},
 		{name: "a fragmented MP4", file: fixture(fragmentedFixture), codec: "h264"},
 		// An audio-only file is a readable file with no video track, not a

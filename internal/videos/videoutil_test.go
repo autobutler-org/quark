@@ -1,3 +1,5 @@
+// cspell:ignore apco prores sowt
+
 package videos
 
 import (
@@ -124,6 +126,7 @@ func TestCounterclockwise(t *testing.T) {
 func TestFFprobeCodecName(t *testing.T) {
 	for name, want := range map[string]string{
 		"ac-3": "ac3", "ec-3": "eac3", "fLaC": "flac", "samr": "amr_nb", "sawb": "amr_wb",
+		"apco": "prores", "ap4x": "prores", "sowt": "pcm_s16le", "twos": "pcm_s16be",
 		"h264": "h264", "aac": "aac", "alac": "alac", "": "",
 	} {
 		if got := ffprobeCodecName(name); got != want {

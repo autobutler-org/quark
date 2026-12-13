@@ -1,3 +1,5 @@
+// cspell:ignore apco apcs apcn apch prores sowt ulaw mulaw alaw
+
 // Package videos owns video probing, keyframes, trimming, transcoding, and HTTP routes.
 package videos
 
@@ -479,13 +481,24 @@ var formatSpecs = []formatSpec{
 
 // ffprobeCodecNames maps the sprocket codec names that differ from ffprobe's
 // to ffprobe's, which the metadata endpoint has always returned. sprocket
-// reports a codec off its short list by its four-character sample entry code.
+// reports a codec off its short list by its four-character sample entry code:
+// each ProRes profile has its own, and so does each fixed-endian PCM.
 var ffprobeCodecNames = map[string]string{
 	"ac-3": "ac3",
 	"ec-3": "eac3",
 	"fLaC": "flac",
 	"samr": "amr_nb",
 	"sawb": "amr_wb",
+	"apco": "prores",
+	"apcs": "prores",
+	"apcn": "prores",
+	"apch": "prores",
+	"ap4h": "prores",
+	"ap4x": "prores",
+	"sowt": "pcm_s16le",
+	"twos": "pcm_s16be",
+	"ulaw": "pcm_mulaw",
+	"alaw": "pcm_alaw",
 }
 
 // progressWriter is the output of a Trim or Remux. It stops the write once
