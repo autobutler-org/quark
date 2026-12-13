@@ -102,7 +102,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"DELETE /settings/remote-access": {
 		Summary:     "Disable remote access",
-		Description: "Logs the Tailscale tsnet node out and stops it. Its state, with the machine key, is kept, so re-enabling rejoins as the same node with the same IP. Admin only.",
+		Description: "Logs the Tailscale node out and brings it down via tailscaled. Its machine key is kept, so re-enabling rejoins as the same node with the same IP. Admin only.",
 		Tags:        []string{"settings"},
 		Response:    RemoteAccessResponse{},
 		Errors:      []int{403, 500},
@@ -115,7 +115,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /settings/remote-access": {
 		Summary:     "Enable remote access via Tailscale",
-		Description: "Starts a Tailscale tsnet node and proxies traffic to the local server. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.",
+		Description: "Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.",
 		Tags:        []string{"settings"},
 		Request:     RemoteAccessRequest{},
 		RequestDesc: "Optional pre-auth key override",
@@ -267,8 +267,8 @@ type photoMapDefaultsSetting struct {
 	OpenStreetMapAllowed *bool `json:"openStreetMapAllowed" binding:"required"`
 }
 
-// remoteAccessResponse pairs the derived on/off state with what the tsnet
-// node is actually doing, so "on, but not connected" is visible (#1815).
+// remoteAccessResponse pairs the derived on/off state with what tailscaled
+// is actually doing, so "on, but not connected" is visible (#1815).
 // On requires enrollment. A stored flag without it is needsSetup, and the
 // node status is left out so a stale node cannot read as connected (#3611).
 // The support identity is there whenever the Quark has enrolled (#4543).

@@ -10918,7 +10918,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Enable remote access via Tailscale',
-    description: 'Starts a Tailscale tsnet node and proxies traffic to the local server. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.',
+    description: 'Configures and starts tailscaled over its LocalAPI so peers reach the Quark on the tailnet. Every enable presents a fresh pre-auth key from the provisioning service, which authKey overrides. The node keeps its machine key across disable, so it rejoins the tailnet as the same node with the same IP. The node joins the tailnet asynchronously; poll GET for connected. Admin only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -10958,7 +10958,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Disable remote access',
-    description: 'Logs the Tailscale tsnet node out and stops it. Its state, with the machine key, is kept, so re-enabling rejoins as the same node with the same IP. Admin only.',
+    description: 'Logs the Tailscale node out and brings it down via tailscaled. Its machine key is kept, so re-enabling rejoins as the same node with the same IP. Admin only.',
     responses: [
       ApiResponse(
         status: '200',

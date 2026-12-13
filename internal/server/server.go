@@ -750,10 +750,10 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// protocol instead of guessing.
 	serverutil.SetServingAddr(portNum, !opts.Insecure)
 
-	// A failure here is recorded by remoteutil and reported by GET
+	// A failure here is recorded by settings.Manager and reported by GET
 	// /settings/remote-access. The setting stays on: the user asked for remote
-	// access, and Settings shows it as on but failing (#1815). The persisted
-	// tsnet state is reused; a key is provisioned only when there is none
+	// access, and Settings shows it as on but failing (#1815). Persisted
+	// tailscaled state is reused; a key is provisioned only when there is none
 	// (#1876). In the background, so a slow provisioning service cannot hold
 	// up the server's own listener.
 	if deps.Settings.GetRemoteAccess() {
