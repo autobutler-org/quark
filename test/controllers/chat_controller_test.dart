@@ -1829,6 +1829,132 @@ void main() {
     chat.controller.dispose();
   });
 
+  group('presence (#4636)', () {
+    const dm = ChatChannel(
+      id: 8,
+      name: '',
+      kind: ChatChannel.directKind,
+      isPrivate: true,
+      permissions: memberSet,
+      members: [
+        ChatMemberUser(id: 7, username: 'ada'),
+        ChatMemberUser(id: 9, username: 'bob'),
+      ],
+    );
+    final people = [
+      ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+      const ChatMember(userId: 11, name: 'cy', permissions: memberSet),
+      const ChatMember(
+        groupId: 4,
+        name: 'family',
+        permissions: memberSet,
+        users: [ChatMemberUser(id: 9, username: 'bob')],
+      ),
+    ];
+
+    test('refresh marks online members and direct messages', () async {
+      final chat = FakeChat(channels: [...fakeChannels, dm], members: people)
+        ..online = {9};
+      chat.controller.select('general');
+      await chat.controller.refresh();
+      await pumpEventQueue();
+      final c = chat.controller;
+
+      expect(c.isOnline(9), isTrue);
+      expect(c.memberItems.map((m) => (m.id, m.isOnline)), [
+        ('7', false),
+        ('11', false),
+        ('group_4', false),
+      ]);
+      expect(c.memberItems.last.members.single.isOnline, isTrue);
+      expect(c.directMessageItems.single.isOnline, isTrue);
+      c.dispose();
+    });
+
+    test('chat_presence_changed moves the dot without a fetch', () async {
+      final chat = FakeChat(channels: [...fakeChannels, dm], members: people);
+      chat.controller.select('general');
+      await chat.controller.refresh();
+      await pumpEventQueue();
+      final c = chat.controller;
+      final fetches = chat.presenceFetches;
+
+      chat.events.add(
+        const FileEvent(
+          kind: 'chat_presence_changed',
+          path: '',
+          data: {'userId': 11, 'online': true},
+        ),
+      );
+      await pumpEventQueue();
+      expect(c.memberItems[1].isOnline, isTrue);
+
+      chat.events.add(
+        const FileEvent(
+          kind: 'chat_presence_changed',
+          path: '',
+          data: {'userId': 11, 'online': false},
+        ),
+      );
+      await pumpEventQueue();
+      expect(c.memberItems[1].isOnline, isFalse);
+      expect(
+        chat.presenceFetches,
+        fetches,
+        reason: 'the event carries the change',
+      );
+      c.dispose();
+    });
+
+    test('a reconnect and a channel change fetch presence again', () async {
+      final chat = FakeChat(members: people);
+      chat.controller.select('general');
+      await chat.controller.refresh();
+      await pumpEventQueue();
+      expect(chat.controller.isOnline(11), isFalse);
+
+      chat.online = {11};
+      chat.events.add(const FileEvent(kind: 'resync', path: ''));
+      await pumpEventQueue();
+      expect(chat.controller.isOnline(11), isTrue);
+
+      chat.online = {};
+      chat.events.add(
+        const FileEvent(
+          kind: 'chat_channel_changed',
+          path: '',
+          data: {'channelId': 2},
+        ),
+      );
+      await pumpEventQueue();
+      expect(chat.controller.isOnline(11), isFalse);
+      chat.controller.dispose();
+    });
+
+    test('an anonymous channel shows no one online', () async {
+      const whispers = ChatChannel(
+        id: 5,
+        name: 'whispers',
+        anonymous: true,
+        selfId: -70,
+        permissions: memberSet,
+      );
+      final chat = FakeChat(
+        channels: [...fakeChannels, whispers],
+        members: const [
+          ChatMember(userId: 9, name: 'Fox', permissions: memberSet),
+        ],
+      )..online = {9};
+      chat.controller.select('5');
+      await chat.controller.refresh();
+      await pumpEventQueue();
+
+      expect(chat.controller.isOnline(9), isTrue);
+      expect(chat.controller.memberItems.single.isOnline, isFalse);
+      chat.controller.dispose();
+    });
+  });
+
   group('anonymous channels (#2949)', () {
     const whispers = ChatChannel(
       id: 5,

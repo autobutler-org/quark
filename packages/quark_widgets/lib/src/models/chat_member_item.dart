@@ -17,6 +17,7 @@ class ChatMemberItem {
     this.permissions,
     this.members = const [],
     this.accountName,
+    this.isOnline = false,
   });
 
   /// The member's id, unique across accounts and groups in one list, and what
@@ -30,6 +31,11 @@ class ChatMemberItem {
   /// The username behind an anonymous channel's alias, for a viewer allowed
   /// to see it, shown beside the alias. Null shows nothing.
   final String? accountName;
+
+  /// Whether the account has Quark open right now (#4636), drawn as a dot
+  /// on its avatar with the tooltip and label "Online". Always false for a
+  /// group, and for every account in an anonymous channel.
+  final bool isOnline;
 
   /// Whether this is a group, whose [members] can be expanded under it.
   final bool isGroup;
@@ -51,6 +57,7 @@ class ChatMemberItem {
           other.name == name &&
           other.accountName == accountName &&
           other.isGroup == isGroup &&
+          other.isOnline == isOnline &&
           setEquals(other.permissions, permissions) &&
           listEquals(other.members, members);
 
@@ -60,6 +67,7 @@ class ChatMemberItem {
     name,
     accountName,
     isGroup,
+    isOnline,
     Object.hashAllUnordered(permissions ?? const <ChatPermission>{}),
     Object.hashAll(members),
   );

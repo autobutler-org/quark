@@ -50,6 +50,7 @@ type harness struct {
 	events   <-chan eventbus.Event
 	database *db.DatabaseSqlc
 	bus      *eventbus.Bus
+	presence *chat.PresenceTracker
 }
 
 func newHarness(t *testing.T) harness {
@@ -71,6 +72,7 @@ func newHarness(t *testing.T) harness {
 		events:   events,
 		database: database,
 		bus:      bus,
+		presence: chat.NewPresenceTracker(chat.NewPresenceTrackerParams{Database: database, EventBus: bus, Grace: presenceGrace}),
 	}
 	h.setRateLimiter(nil)
 	srv := httptest.NewServer(h.handler)
@@ -89,6 +91,7 @@ func (h harness) setRateLimiter(limiter *ratelimitutil.Limiter) {
 			ChatRateLimiter: limiter,
 			Database:        h.database,
 			EventBus:        h.bus,
+			Presence:        h.presence,
 		})),
 	)
 	h.handler.set(engine)

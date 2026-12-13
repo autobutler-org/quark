@@ -31,12 +31,17 @@ import 'quark_member_list/chat_member_row.dart';
 /// account, in a group or not, for a caller holding
 /// [ChatPermission.manageMembers], and on [selfId]'s own row for anyone.
 ///
+/// An account whose [ChatMemberItem.isOnline] is set has a dot on its
+/// avatar, with the tooltip and label "Online" (#4636). The caller leaves it
+/// unset for every account in an anonymous channel.
+///
 /// Key prefixes: `member_row_<id>` on each top-level row, where tapping a
 /// group's row expands or collapses it, `member_row_<groupId>_<id>` on an
 /// account listed under an expanded group, `member_list_add` on the add
 /// button, `member_remove_<id>` on each row's remove button,
-/// `member_message_<id>` on an account's Message button, and
-/// `member_alias_<id>` on an account's alias button.
+/// `member_message_<id>` on an account's Message button,
+/// `member_alias_<id>` on an account's alias button, and
+/// `member_online_<id>` on an online account's presence badge.
 ///
 /// ```dart
 /// QuarkMemberList(

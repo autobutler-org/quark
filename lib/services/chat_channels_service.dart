@@ -16,8 +16,8 @@ typedef ChatMembersChange = ({
 });
 
 /// The chat channel routes (#2421, #2422, #2424): listing, creating, renaming
-/// and deleting channels, opening a direct message (#2423), reading and changing who is in one, and moving the
-/// signed-in account's read marker.
+/// and deleting channels, opening a direct message (#2423), reading and changing who is in one, moving the
+/// signed-in account's read marker, and who is online (#4636).
 ///
 /// A refusal the Quark words itself, such as "this would leave no one who
 /// can manage the channel", reaches the user as written. A name already taken is
@@ -200,6 +200,23 @@ class ChatChannelsService with AuthenticatedService {
     );
     throwUnlessOk(response, 'mark chat channel $channelId read');
     return ChatReadMarker.fromJson(_json(response));
+  }
+
+  /// The ids of the accounts online now that share a channel or direct
+  /// message with the signed-in account (#4636), for the first paint and to
+  /// catch up after the events socket reconnects. `chat_presence_changed`
+  /// keeps it current in between.
+  ///
+  /// api: GET /api/v0/chat/presence
+  static Future<Set<int>> listPresence() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.resolve('/api/v0/chat/presence'),
+    );
+    throwUnlessOk(response, 'list chat presence');
+    return {
+      for (final id in _json(response)['userIds'] as List? ?? const [])
+        (id as num).toInt(),
+    };
   }
 
   /// api: GET /api/v0/chat/channels

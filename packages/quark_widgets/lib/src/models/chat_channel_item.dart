@@ -18,6 +18,7 @@ class ChatChannelItem {
     this.permissions,
     this.unreadCount = 0,
     this.mentionCount = 0,
+    this.isOnline = false,
   });
 
   /// The channel's id on the Quark, and what callbacks carry.
@@ -33,6 +34,11 @@ class ChatChannelItem {
   /// Whether this is a direct message (#2423), named for the people in it.
   /// Drawn with a person, not a `#`.
   final bool isDirect;
+
+  /// Whether someone else in a direct message has Quark open right now
+  /// (#4636), drawn as a dot on its person with the tooltip and label
+  /// "Online". Ignored for a channel that is not [isDirect].
+  final bool isOnline;
 
   /// What the signed-in account may do in the channel, shown under its name
   /// as a preset or Custom. Null shows nothing.
@@ -56,6 +62,7 @@ class ChatChannelItem {
           other.isDirect == isDirect &&
           other.unreadCount == unreadCount &&
           other.mentionCount == mentionCount &&
+          other.isOnline == isOnline &&
           setEquals(other.permissions, permissions);
 
   @override
@@ -66,6 +73,7 @@ class ChatChannelItem {
     isDirect,
     unreadCount,
     mentionCount,
+    isOnline,
     Object.hashAllUnordered(permissions ?? const <ChatPermission>{}),
   );
 }

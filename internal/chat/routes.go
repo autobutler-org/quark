@@ -23,6 +23,8 @@ type Deps struct {
 	ChatRateLimiter *ratelimitutil.Limiter
 	Database        *db.DatabaseSqlc
 	EventBus        *eventbus.Bus
+	// Presence says who is online for GET /chat/presence. Nil reports no one.
+	Presence *PresenceTracker
 }
 
 // NewRouter returns the chat routes.
@@ -322,6 +324,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        MarkReadResult{},
 		Errors:          []int{400, 401, 404, 429, 500},
 	},
+	"GET /chat/presence": {
+		Summary:     "List the online accounts the caller shares a chat with",
+		Description: "Returns the ids of the accounts online now that share at least one channel or direct message with the caller, both holding read_messages there, for the first paint and to catch up after a reconnect: the socket has no replay. An account is online while it has a live /api/v0/events socket, and for a grace period of about 30 seconds after its last one closes. An anonymous channel shares nobody, and an admin who reads none of an account's channels does not see it. chat_presence_changed with {userId, online} reaches the same accounts when someone comes or goes. Nothing about presence is stored or logged.",
+		Tags:        []string{"chat"},
+		Response:    PresenceResult{},
+		Errors:      []int{401, 500},
+	},
 	"POST /chat/channels/{id}/typing": {
 		Summary:     "Say the caller is typing in a chat channel",
 		Description: "Sends chat_typing with {channelId, userId} to the channel's other readers, the holders of read_messages, and to no one else. It is ephemeral: nothing is stored or logged, there is no body, and it carries nothing of what is typed. A client sends it every few seconds while its user types and readers let it lapse on their own. Needs send_messages; a reader without it gets 403, and anyone without read_messages 404, delegated managers and admins included.",
@@ -523,6 +532,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/chat/channels/:id/read", r.markRead),
 		serverutil.ApiRoute("PUT", "/chat/messages/:id/read", r.markBranchRead),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/typing", r.postTyping),
+		serverutil.ApiRoute("GET", "/chat/presence", r.getPresence),
 		serverutil.ApiRoute("POST", "/chat/messages/:id/reactions", r.addReaction),
 		serverutil.ApiRoute("DELETE", "/chat/reactions/:id", r.deleteReaction),
 		serverutil.ApiRoute("PUT", "/chat/messages/:id/answer", r.answerPoll),

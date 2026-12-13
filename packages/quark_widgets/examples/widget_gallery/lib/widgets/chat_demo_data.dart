@@ -13,7 +13,13 @@ const List<ChatChannelItem> galleryChatChannels = [
     mentionCount: 1,
   ),
   ChatChannelItem(id: 'book-club', name: 'book-club'),
-  ChatChannelItem(id: 'dm-bob', name: 'bob', isPrivate: true, isDirect: true),
+  ChatChannelItem(
+    id: 'dm-bob',
+    name: 'bob',
+    isPrivate: true,
+    isDirect: true,
+    isOnline: true,
+  ),
 ];
 
 /// The fake members the chat entries share: an owner, a group of members, a
@@ -23,6 +29,7 @@ final List<ChatMemberItem> galleryChatMembers = [
     id: 'ada',
     name: 'Ada Lovelace',
     permissions: ChatPermissionPreset.owner.permissions,
+    isOnline: true,
   ),
   ChatMemberItem(
     id: 'family',
@@ -30,7 +37,7 @@ final List<ChatMemberItem> galleryChatMembers = [
     isGroup: true,
     permissions: ChatPermissionPreset.member.permissions,
     members: const [
-      ChatMemberItem(id: 'bob', name: 'Bob Byron'),
+      ChatMemberItem(id: 'bob', name: 'Bob Byron', isOnline: true),
       ChatMemberItem(id: 'cy', name: 'Cy'),
     ],
   ),

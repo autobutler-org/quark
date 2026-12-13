@@ -199,6 +199,10 @@ class FakeChat {
         return [...this.channels, ...otherChannels];
       },
       isAdmin: () => isAdmin,
+      listPresence: () async {
+        presenceFetches++;
+        return {...online};
+      },
       createChannel: (name, topic, {anonymous = false}) async {
         calls.add('create $name "$topic"${anonymous ? ' anonymous' : ''}');
         _fail();
@@ -491,6 +495,12 @@ class FakeChat {
 
   /// The events socket.
   final StreamController<FileEvent> events = StreamController.broadcast();
+
+  /// The accounts the Quark says are online (#4636).
+  Set<int> online = {};
+
+  /// How many times the controller asked who is online.
+  int presenceFetches = 0;
 
   /// The newest timeline made for each channel.
   final Map<int, FakeChatMessages> opened = {};
