@@ -6,8 +6,7 @@ import 'package:quark/widgets/settings/ssh_access_section.dart';
 
 import '../support/tap_target_guidelines.dart' show setViewport;
 
-/// #2131: turning SSH on opens a shell to the network, so it asks first; and
-/// the password dialog will not submit a short or mistyped password.
+/// #2131: turning SSH on opens a shell to the network, so it asks first.
 void main() {
   const narrowViewport = Size(360, 640);
   const wideViewport = Size(1280, 800);
@@ -22,7 +21,6 @@ void main() {
       getStatus: () async =>
           const SshAccessStatus(available: true, enabled: false, keys: []),
       setEnabled: (on) async => calls.add('enabled $on'),
-      setPassword: (password) async => calls.add('password $password'),
     );
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -56,45 +54,6 @@ void main() {
       await tester.tap(find.text('Turn on'));
       await tester.pumpAndSettle();
       expect(calls, ['enabled true']);
-    });
-
-    testWidgets('sets a password only once it is typed twice ($label)', (
-      tester,
-    ) async {
-      final calls = await pumpSection(tester, size);
-      final setPassword = find.byKey(const ValueKey('ssh_set_password'));
-      await tester.ensureVisible(setPassword);
-      await tester.tap(setPassword);
-      await tester.pumpAndSettle();
-
-      final submit = find.byKey(const ValueKey('ssh_password_submit'));
-      await tester.enterText(
-        find.byKey(const ValueKey('ssh_password_field')),
-        'short',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('ssh_password_confirm_field')),
-        'short',
-      );
-      await tester.pump();
-      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-
-      await tester.enterText(
-        find.byKey(const ValueKey('ssh_password_field')),
-        'long enough password',
-      );
-      await tester.pump();
-      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-
-      await tester.enterText(
-        find.byKey(const ValueKey('ssh_password_confirm_field')),
-        'long enough password',
-      );
-      await tester.pump();
-      await tester.tap(submit);
-      await tester.pumpAndSettle();
-      expect(calls, ['password long enough password']);
-      expect(find.text('SSH password set'), findsOneWidget);
     });
   }
 }

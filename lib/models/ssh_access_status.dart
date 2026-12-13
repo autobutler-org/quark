@@ -54,7 +54,7 @@ class SshAccessStatus {
   /// Whether SSH access can be managed here at all.
   final bool available;
 
-  /// Why not, as the Quark's code (`sshd_missing`, ...), when [available] is
+  /// Why not, as the Quark's code (`not_service`, ...), when [available] is
   /// false.
   final String? reason;
 

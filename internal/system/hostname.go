@@ -1,22 +1,18 @@
 package system
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/tlsutil"
 	"github.com/gin-gonic/gin"
-	"io"
-	"log/slog"
-	"net/http"
-	"os"
-	"os/exec"
-	"strings"
-	"time"
 )
 
 func (r *hostnameRouter) getHostname(c *gin.Context) *serverutil.Response {
@@ -51,14 +47,14 @@ func NewHostnameRouter(deps HostnameDeps) serverutil.Router {
 var hostnameRouteOps = map[string]serverutil.OperationSpec{
 	"GET /hostname": {
 		Summary:     "Get the device hostname",
-		Description: "The device's hostname, the name it answers to on the local network when that differs (another device already had the name, so Avahi took the next free one), and whether this Quark can be renamed. A Quark that is not the installed Linux service reports available false with a reason. Admin-only.",
+		Description: "The device's hostname, the name it answers to on the local network when that differs (another device already had the name, so Avahi took the next free one), and whether this Quark can be renamed. A Quark that is not running as a Linux systemd service reports available false with a reason. Admin-only.",
 		Tags:        []string{"hostname"},
 		Response:    hostnameResponse{},
 		Errors:      []int{401, 403, 500},
 	},
 	"PUT /hostname": {
 		Summary:         "Rename the device",
-		Description:     "Sets the device's hostname with no reboot, and publishes hostname_changed. The device then answers to the new name under .local, advertises itself as \"Quark on\" that name, and serves a regenerated TLS certificate that covers the new name, so an app that saved the old address has to move to the new one. hostname is one RFC 1123 label: 1 to 63 lowercase letters, digits or hyphens, with at least one letter and no hyphen at either end. advertisedHostname in the answer differs from hostname when another device already had the name; that can take a second to show, so read GET /hostname afterwards. Admin-only.",
+		Description:     "Sets the device's hostname via systemd-hostnamed with no reboot, and publishes hostname_changed. The device then answers to the new name under .local and serves a regenerated TLS certificate that covers the new name, so an app that saved the old address has to move to the new one. hostname is one RFC 1123 label: 1 to 63 lowercase letters, digits or hyphens, with at least one letter and no hyphen at either end. advertisedHostname in the answer differs from hostname when another device already had the name; that can take a second to show, so read GET /hostname afterwards. Admin-only.",
 		Tags:            []string{"hostname"},
 		Request:         setHostnameBody{},
 		RequestRequired: true,
@@ -110,8 +106,7 @@ func (r *hostnameRouter) Routes() []*serverutil.Route {
 type hostnameResponse struct {
 	// Available is whether this Quark can be renamed.
 	Available bool `json:"available"`
-	// Reason is why not, when available is false: unsupported_os, not_service
-	// or helper_missing.
+	// Reason is why not, when available is false: unsupported_os or not_service.
 	Reason string `json:"reason,omitempty"`
 	// Hostname is the system hostname.
 	Hostname string `json:"hostname"`
@@ -127,15 +122,8 @@ type setHostnameBody struct {
 	Hostname string `json:"hostname" binding:"required"`
 }
 
-const (
-	// HostnameHelperPath is the root-owned helper that performs the rename. It sits
-	// outside the self-updatable /opt/quark/bin so the service cannot rewrite
-	// what root runs.
-	HostnameHelperPath = "/usr/local/libexec/quark/set-hostname"
-
-	// MaxHostnameLength is the longest hostname accepted: one DNS label.
-	MaxHostnameLength = 63
-)
+// MaxHostnameLength is the longest hostname accepted: one DNS label.
+const MaxHostnameLength = 63
 
 var (
 	// ErrHostnameUnavailable is returned by SetHostname while this Quark cannot be
@@ -145,15 +133,16 @@ var (
 	ErrInvalidHostname error = serverutil.NewHttpError(http.StatusBadRequest, "hostname must be 1 to 63 lowercase letters, digits or hyphens, contain a letter, and not start or end with a hyphen")
 )
 
-// HostnameSystem is everything hostnameutil touches on the host, so tests can swap it.
+// HostnameSystem is everything hostname management touches on the host, so tests can swap it.
 type HostnameSystem struct {
 	// Unavailable reports why this Quark cannot be renamed, or ReasonNone.
 	Unavailable func() Reason
 	// Hostname reads the system hostname.
 	Hostname func() (string, error)
-	// Run runs a command with stdin (which may be nil) and returns its
-	// combined output. It never goes through a shell.
-	Run func(ctx context.Context, stdin io.Reader, name string, args ...string) ([]byte, error)
+	// SetStaticHostname updates the static hostname via org.freedesktop.hostname1.
+	SetStaticHostname func(ctx context.Context, name string) error
+	// AdvertisedHostname reads the mDNS hostname from org.freedesktop.Avahi.
+	AdvertisedHostname func(ctx context.Context) (string, error)
 	// RefreshCertificate regenerates the TLS certificate when it does not
 	// name the current hostname.
 	RefreshCertificate func() error
@@ -162,9 +151,10 @@ type HostnameSystem struct {
 // DefaultHostnameSystem is the real host.
 func DefaultHostnameSystem() HostnameSystem {
 	return HostnameSystem{
-		Unavailable: hostnameUnavailableReason,
-		Hostname:    os.Hostname,
-		Run:         runHostnameCommand,
+		Unavailable:        hostnameUnavailableReason,
+		Hostname:           os.Hostname,
+		SetStaticHostname:  dbusSetStaticHostname,
+		AdvertisedHostname: dbusAdvertisedHostname,
 		RefreshCertificate: func() error {
 			_, _, err := tlsutil.EnsureSelfSignedCert(storageutil.GetDataDir())
 			return err
@@ -223,9 +213,8 @@ type SetHostnameResult struct {
 	AdvertisedHostname string
 }
 
-// SetHostname renames this Quark with no reboot: the system hostname and
-// /etc/hosts, then Avahi, so <name>.local resolves and DNS-SD advertises
-// `Quark on <name>`, then the TLS certificate, so it covers <name> and
+// SetHostname renames this Quark with no reboot via systemd-hostnamed over
+// D-Bus, then regenerates the TLS certificate so it covers <name> and
 // <name>.local. Clients that saved the old address have to find the Quark
 // again.
 func SetHostname(ctx context.Context, params SetHostnameParams) (SetHostnameResult, error) {
@@ -236,14 +225,11 @@ func SetHostname(ctx context.Context, params SetHostnameParams) (SetHostnameResu
 	if reason := system.Unavailable(); reason != ReasonNone {
 		return SetHostnameResult{}, ErrHostnameUnavailable
 	}
-	// The helper changes several things in turn, so a caller that hangs up
-	// must not stop it halfway.
-	helperCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), helperTimeout)
+	// A caller that hangs up must not cancel the D-Bus call halfway.
+	dbusCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hostnameTimeout)
 	defer cancel()
-	// `sudo -n` fails rather than prompting when the sudoers entry is missing.
-	out, err := system.Run(helperCtx, strings.NewReader(params.Hostname+"\n"), "sudo", "-n", HostnameHelperPath)
-	if err != nil {
-		return SetHostnameResult{}, fmt.Errorf("set-hostname: %w: %s", err, strings.TrimSpace(string(out)))
+	if err := system.SetStaticHostname(dbusCtx, params.Hostname); err != nil {
+		return SetHostnameResult{}, fmt.Errorf("set hostname: %w", err)
 	}
 	// The rename is done, so a certificate that could not be regenerated is
 	// not a failed rename: https://<name>.local fails verification until the
@@ -253,28 +239,21 @@ func SetHostname(ctx context.Context, params SetHostnameParams) (SetHostnameResu
 	}
 	return SetHostnameResult{
 		Hostname:           params.Hostname,
-		AdvertisedHostname: advertisedHostname(helperCtx, system),
+		AdvertisedHostname: advertisedHostname(dbusCtx, system),
 	}, nil
 }
 
 const (
-	// helperTimeout bounds the whole rename: the hostname, then an Avahi restart.
-	helperTimeout = 30 * time.Second
-	// avahiTimeout bounds asking Avahi for its name, which is one D-Bus call.
+	// hostnameTimeout bounds the D-Bus rename call.
+	hostnameTimeout = 30 * time.Second
+	// avahiTimeout bounds asking Avahi for its name over D-Bus.
 	avahiTimeout = 3 * time.Second
 )
 
-func runHostnameCommand(ctx context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdin = stdin
-	return cmd.CombinedOutput()
-}
-
 // validateHostname accepts one RFC 1123 label, lowercase only: letters,
-// digits and hyphens, 1 to MaxHostnameLength long, no hyphen at either end. The root
-// helper applies the same rules again, since it is the one sudo trusts. Two
-// names that fit the label are refused as well: a bare number, which resolvers
-// read as an IP address, and localhost.
+// digits and hyphens, 1 to MaxHostnameLength long, no hyphen at either end.
+// Two names that fit the label are refused as well: a bare number, which
+// resolvers read as an IP address, and localhost.
 func validateHostname(name string) error {
 	if name == "" || len(name) > MaxHostnameLength || name == "localhost" {
 		return ErrInvalidHostname
@@ -301,21 +280,15 @@ func validateHostname(name string) error {
 
 // advertisedHostname asks Avahi over D-Bus which name it answers to, or
 // returns "" when it does not say: Avahi is not installed or not running.
-// Any account may make this call, and --auto-start=no keeps it from starting
-// a stopped daemon. busctl ships with systemd, so it needs no avahi-utils.
 func advertisedHostname(ctx context.Context, system HostnameSystem) string {
+	if system.AdvertisedHostname == nil {
+		return ""
+	}
 	ctx, cancel := context.WithTimeout(ctx, avahiTimeout)
 	defer cancel()
-	out, err := system.Run(ctx, nil, "busctl", "--system", "--auto-start=no", "--json=short",
-		"call", "org.freedesktop.Avahi", "/", "org.freedesktop.Avahi.Server", "GetHostName")
+	name, err := system.AdvertisedHostname(ctx)
 	if err != nil {
 		return ""
 	}
-	var reply struct {
-		Data []string `json:"data"`
-	}
-	if err := json.Unmarshal(bytes.TrimSpace(out), &reply); err != nil || len(reply.Data) != 1 {
-		return ""
-	}
-	return reply.Data[0]
+	return name
 }

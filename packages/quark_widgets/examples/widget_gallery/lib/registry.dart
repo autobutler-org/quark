@@ -5195,14 +5195,12 @@ final List<GalleryEntry> registry = [
           onAddKey: () => log('SshAccessPanel.onAddKey'),
           onRemoveKey: (fingerprint) =>
               log('SshAccessPanel.onRemoveKey($fingerprint)'),
-          onSetPassword: () => log('SshAccessPanel.onSetPassword'),
-          onClearPassword: () => log('SshAccessPanel.onClearPassword'),
         ),
         const Divider(),
         const SshAccessPanel(
           unavailableReason:
-              "Quark's SSH helper isn't installed yet. On the device, run "
-              '`sudo quark install` to add it.',
+              "Quark isn't running as a systemd service, so SSH access can't "
+              'be managed here.',
         ),
       ],
     ),

@@ -2,41 +2,13 @@ package system
 
 import (
 	"context"
-	"errors"
-	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/updateutil"
-	"github.com/autobutler-org/quark/pkg/util/versionutil"
-	"github.com/danielgtaylor/huma/v2"
-	"github.com/gin-gonic/gin"
 	"net/http"
 	"runtime/debug"
+
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/versionutil"
+	"github.com/danielgtaylor/huma/v2"
 )
-
-type UpdateRequest struct {
-	Version string `json:"version"`
-}
-
-func (r *versionAdminRouter) doUpdate(c *gin.Context) *serverutil.Response {
-	params := UpdateParams{}
-	if err := c.ShouldBind(&params); err != nil {
-		return serverutil.BadRequest(err)
-	}
-	if params.Version == "" {
-		return serverutil.BadRequest(
-			errors.New("version parameter is required"),
-		)
-	}
-
-	if err := updateutil.ApplyUpdate(params.Source, params.Version); err != nil {
-		if errors.Is(err, updateutil.ErrUpdateInProgress) {
-			return serverutil.Conflict(err)
-		}
-		return serverutil.InternalServerError(err)
-	}
-
-	updateutil.ExitForRestartInBackground()
-	return serverutil.Ok().WithData(params)
-}
 
 func (r *versionRouter) getInstalledVersion(_ context.Context, _ *struct{}) (*versionOutput, error) {
 	version := versionutil.GetVersion()
@@ -88,22 +60,6 @@ func (r *versionRouter) getSbom(_ context.Context, _ *struct{}) (*sbomOutput, er
 	}, nil
 }
 
-func (r *versionRouter) listVersions(_ context.Context, input *listVersionsInput) (*listVersionsOutput, error) {
-	result, err := updateutil.ListPossibleUpdatesFromDefaultSources(input.All)
-	if err != nil {
-		return nil, serverutil.NewHttpError(http.StatusInternalServerError, err.Error())
-	}
-
-	return &listVersionsOutput{Body: result.Versions}, nil
-}
-
-// UpdateParams defines the parameters for updating to a specific version
-type UpdateParams struct {
-	Version string                   `json:"version"`
-	Source  *updateutil.UpdateSource `json:"source,omitempty"`
-	Force   bool                     `json:"force,omitempty"`
-}
-
 // VersionJSON is the JSON representation of the current version
 type VersionJSON struct {
 	Semver    string `json:"semver"`
@@ -142,14 +98,6 @@ type sbomOutput struct {
 	Body SbomJSON
 }
 
-type listVersionsInput struct {
-	All bool `query:"all" doc:"Include all versions, including old and development versions"`
-}
-
-type listVersionsOutput struct {
-	Body []*updateutil.UpdateVersion
-}
-
 type versionRouter struct{}
 
 func (r *versionRouter) Routes() []*serverutil.Route {
@@ -174,48 +122,9 @@ func (r *versionRouter) Routes() []*serverutil.Route {
 			},
 			r.getSbom,
 		),
-		serverutil.HumaRoute(
-			huma.Operation{
-				Method:      http.MethodGet,
-				Path:        "/version/available",
-				Summary:     "List available versions",
-				Description: "Lists all available versions for update",
-				Tags:        []string{"version"},
-			},
-			r.listVersions,
-		),
-	}
-}
-
-// versionAdminRouter holds the route that installs a version and restarts the Quark.
-type versionAdminRouter struct{}
-
-func (r *versionAdminRouter) Routes() []*serverutil.Route {
-	return []*serverutil.Route{
-		serverutil.ApiRoute(
-			http.MethodPost,
-			"/version/update",
-			r.doUpdate,
-			serverutil.WithOperation(serverutil.OperationSpec{
-				Summary:         "Perform update",
-				Description:     "Installs the version and restarts Quark. A second request while that restart is pending is rejected and does not download again.",
-				Tags:            []string{"version"},
-				Request:         UpdateParams{},
-				RequestRequired: true,
-				RequestDesc:     "Update Request",
-				Response:        UpdateRequest{},
-				Errors:          []int{http.StatusBadRequest, http.StatusConflict, http.StatusInternalServerError},
-			}),
-		),
 	}
 }
 
 func NewVersionRouter() serverutil.Router {
 	return &versionRouter{}
-}
-
-// NewVersionAdminRouter returns the route that updates the Quark. Mount it behind
-// middleware.RequireAdmin: it installs software and restarts the appliance.
-func NewVersionAdminRouter() serverutil.Router {
-	return &versionAdminRouter{}
 }

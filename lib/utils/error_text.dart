@@ -893,23 +893,16 @@ abstract final class Errors {
   static const String demoModeReadOnly =
       "Sample albums can't be changed in demo mode.";
 
-  /// Why SSH access can't be managed on this Quark, and what fixes it.
+  /// Why SSH access can't be managed on this Quark.
   /// [reason] is the code `GET /api/v0/ssh/status` sends (#2131).
   static String sshUnavailable(String? reason) => switch (reason) {
     'unsupported_os' =>
       'SSH access can only be managed on a Quark running Linux.',
     'not_service' =>
-      "Quark isn't running as its installed service. On the device, run "
-          '`sudo quark install`, then manage SSH access here.',
-    'sshd_missing' =>
-      "The SSH server isn't installed. On the device, run "
-          '`sudo apt install openssh-server`, then `sudo quark install`.',
-    'helper_missing' =>
-      "Quark's SSH helper isn't installed yet. On the device, run "
-          '`sudo quark install` to add it.',
+      "Quark isn't running as a systemd service, so SSH access can't be "
+          'managed here.',
     'no_login_shell' =>
-      "The quark account can't sign in yet. On the device, run "
-          '`sudo quark install` to give it a login shell.',
+      "The quark account doesn't have a login shell configured.",
     _ => "SSH access can't be managed on this Quark.",
   };
 
@@ -1151,29 +1144,11 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
-  /// An update the Quark refused with a 409: one is already installing or
-  /// waiting to restart, so another try would download the release again
-  /// (#3218).
-  static const String updateAlreadyInProgress =
-      'An update is already in progress. Wait for Quark to finish restarting.';
-
-  /// The update was installed, but the Quark never reported the new version
-  /// before the page stopped waiting for the restart (#3218).
-  static const String updateDidNotFinish =
-      "Quark didn't finish restarting. Check that it's running, then try again.";
-
   /// An admin restarted the Quark from Settings, and it never answered again
   /// before the section stopped waiting (#4019).
   static const String restartDidNotFinish =
       "Quark didn't come back after restarting. Check that it's running on "
       'the device, then reload this page.';
-
-  /// A failed update. A 409 gets [updateAlreadyInProgress]. Anything else
-  /// reads like [message] for starting the update.
-  static String update(Object? error) => switch (error) {
-    ApiException(statusCode: 409) => updateAlreadyInProgress,
-    _ => message(error, 'start the update'),
-  };
 
   /// The Quark answered, and what it said maps to copy worth the difference.
   /// Anything unmapped falls back to [couldNot] — a vague-but-true sentence

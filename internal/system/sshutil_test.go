@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,15 +14,10 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-type fakeCall struct {
-	name  string
-	args  []string
-	stdin string
-}
-
 type fakeHost struct {
 	reason Reason
-	calls  []fakeCall
+	active bool
+	calls  []string
 	err    error
 }
 
@@ -31,20 +25,24 @@ func (f *fakeHost) system(t *testing.T) SSHSystem {
 	t.Helper()
 	return SSHSystem{
 		Unavailable: func() Reason { return f.reason },
-		Run: func(_ context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
-			in := ""
-			if stdin != nil {
-				b, err := io.ReadAll(stdin)
-				if err != nil {
-					t.Fatal(err)
-				}
-				in = string(b)
-			}
-			f.calls = append(f.calls, fakeCall{name: name, args: args, stdin: in})
+		IsActive: func(_ context.Context) (bool, error) {
+			f.calls = append(f.calls, "IsActive")
 			if f.err != nil {
-				return []byte("helper said no"), f.err
+				return false, f.err
 			}
-			return nil, nil
+			return f.active, nil
+		},
+		SetUnitEnabled: func(_ context.Context, enabled bool) error {
+			if enabled {
+				f.calls = append(f.calls, "enable")
+			} else {
+				f.calls = append(f.calls, "disable")
+			}
+			if f.err != nil {
+				return f.err
+			}
+			f.active = enabled
+			return nil
 		},
 		AuthorizedKeysPath: filepath.Join(t.TempDir(), ".ssh", "authorized_keys"),
 	}
@@ -65,7 +63,7 @@ func newKeyLine(t *testing.T, comment string) (string, string) {
 }
 
 func TestKeys_AddListRemove(t *testing.T) {
-	host := &fakeHost{}
+	host := &fakeHost{active: true}
 	sys := host.system(t)
 	line, fingerprint := newKeyLine(t, "me@laptop")
 
@@ -142,7 +140,7 @@ func TestAddKey_RejectsWhatIsNotOneKey(t *testing.T) {
 	}
 }
 
-func TestSetEnabled_RunsTheHelperThroughSudo(t *testing.T) {
+func TestSetEnabled_CallsSystemdOverDBus(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
 		host := &fakeHost{}
 		if err := SetEnabled(context.Background(), SetEnabledParams{System: host.system(t), Enabled: enabled}); err != nil {
@@ -152,73 +150,28 @@ func TestSetEnabled_RunsTheHelperThroughSudo(t *testing.T) {
 		if enabled {
 			want = "enable"
 		}
-		if len(host.calls) != 1 || host.calls[0].name != "sudo" || !slices.Equal(host.calls[0].args, []string{"-n", SSHHelperPath, want}) {
-			t.Errorf("enabled=%v calls = %+v", enabled, host.calls)
+		if !slices.Equal(host.calls, []string{want}) {
+			t.Errorf("enabled=%v calls = %+v, want [%s]", enabled, host.calls, want)
 		}
 	}
 }
 
-func TestSetPassword_GoesOnStdinOnly(t *testing.T) {
-	host := &fakeHost{}
-	const password = "correct horse battery"
-	if err := SetPassword(context.Background(), SetPasswordParams{System: host.system(t), Password: password}); err != nil {
-		t.Fatal(err)
-	}
-	if len(host.calls) != 1 {
-		t.Fatalf("calls = %+v", host.calls)
-	}
-	call := host.calls[0]
-	if !slices.Equal(call.args, []string{"-n", SSHHelperPath, "set-password"}) || call.stdin != password+"\n" {
-		t.Errorf("call = %+v", call)
-	}
-	for _, arg := range call.args {
-		if strings.Contains(arg, password) {
-			t.Error("password appeared on the command line")
-		}
-	}
-
-	if err := ClearPassword(context.Background(), ClearPasswordParams{System: host.system(t)}); err != nil {
-		t.Fatal(err)
-	}
-	if got := host.calls[1].args; !slices.Equal(got, []string{"-n", SSHHelperPath, "clear-password"}) {
-		t.Errorf("clear args = %v", got)
-	}
-}
-
-func TestSetPassword_Validation(t *testing.T) {
-	host := &fakeHost{}
-	sys := host.system(t)
-	for password, want := range map[string]error{
-		"short":                          ErrPasswordTooShort,
-		"twelve chars\nline two":         ErrInvalidPassword,
-		strings.Repeat("x", 2000):        ErrInvalidPassword,
-		"tab\tinside twelve characters!": ErrInvalidPassword,
-	} {
-		if err := SetPassword(context.Background(), SetPasswordParams{System: sys, Password: password}); !errors.Is(err, want) {
-			t.Errorf("%q: err = %v, want %v", password, err, want)
-		}
-	}
-	if len(host.calls) != 0 {
-		t.Errorf("rejected passwords reached the helper: %+v", host.calls)
-	}
-}
-
-func TestHelperFailureCarriesItsOutput(t *testing.T) {
-	host := &fakeHost{err: errors.New("exit status 1")}
+func TestDBusFailurePropagates(t *testing.T) {
+	host := &fakeHost{err: errors.New("polkit denied")}
 	err := SetEnabled(context.Background(), SetEnabledParams{System: host.system(t), Enabled: true})
-	if err == nil || !strings.Contains(err.Error(), "helper said no") {
-		t.Errorf("err = %v, want the helper's output in it", err)
+	if err == nil || !strings.Contains(err.Error(), "polkit denied") {
+		t.Errorf("err = %v, want the D-Bus error", err)
 	}
 }
 
 func TestUnavailable_RefusesEveryChange(t *testing.T) {
-	host := &fakeHost{reason: ReasonHelperMissing}
+	host := &fakeHost{reason: ReasonNotService}
 	sys := host.system(t)
 	ctx := context.Background()
 	line, fingerprint := newKeyLine(t, "")
 
 	status, err := GetStatus(ctx, GetStatusParams{System: sys})
-	if err != nil || status.Available || status.Reason != ReasonHelperMissing {
+	if err != nil || status.Available || status.Reason != ReasonNotService {
 		t.Errorf("status = %+v, %v", status, err)
 	}
 	errs := []error{}
@@ -228,16 +181,12 @@ func TestUnavailable_RefusesEveryChange(t *testing.T) {
 	errs = append(errs, e)
 	e = RemoveKey(RemoveKeyParams{System: sys, Fingerprint: fingerprint})
 	errs = append(errs, e)
-	e = SetPassword(ctx, SetPasswordParams{System: sys, Password: "long enough password"})
-	errs = append(errs, e)
-	e = ClearPassword(ctx, ClearPasswordParams{System: sys})
-	errs = append(errs, e)
 	for i, err := range errs {
 		if !errors.Is(err, ErrSSHUnavailable) {
 			t.Errorf("change %d: err = %v, want ErrSSHUnavailable", i, err)
 		}
 	}
 	if len(host.calls) != 0 {
-		t.Errorf("an unavailable host ran commands: %+v", host.calls)
+		t.Errorf("an unavailable host ran calls: %+v", host.calls)
 	}
 }

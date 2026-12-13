@@ -90,7 +90,6 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		{http.MethodPost, "/api/v0/storage/devices/snapshot-backup"},
 		{http.MethodPost, "/api/v0/storage/devices/snapshot-backup/verify"},
 		{http.MethodDelete, "/api/v0/devices/1"},
-		{http.MethodPost, "/api/v0/version/update"},
 		// No body, so the admin stops at a 400 and the setting is untouched.
 		{http.MethodPut, "/api/v0/settings/access-requests"},
 		{http.MethodPut, "/api/v0/settings/theme-color"},
@@ -121,9 +120,6 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		{http.MethodPut, "/api/v0/ssh/enabled"},
 		{http.MethodPost, "/api/v0/ssh/keys"},
 		{http.MethodDelete, "/api/v0/ssh/keys"},
-		{http.MethodPut, "/api/v0/ssh/password"},
-		// SSH access is unavailable in this graph, so the admin gets a 409.
-		{http.MethodDelete, "/api/v0/ssh/password"},
 		{http.MethodGet, "/api/v0/hostname"},
 		// No body, so the admin stops at a 400 and nothing is renamed.
 		{http.MethodPut, "/api/v0/hostname"},
@@ -151,7 +147,6 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	open := []struct{ method, path string }{
 		{http.MethodGet, "/api/v0/settings/me"},
 		{http.MethodGet, "/api/v0/version"},
-		{http.MethodGet, "/api/v0/version/available"},
 		{http.MethodGet, "/api/v0/devices"},
 		{http.MethodGet, "/api/v0/storage/devices/status"},
 		// Anyone who can share needs to know who they can share with.

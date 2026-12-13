@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/ssh_access_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -34,22 +32,13 @@ void main() {
     expect(requests.single.url.queryParameters['fingerprint'], 'SHA256:a/b+c');
   });
 
-  test('sends the password in the body', () async {
-    answer(200, {});
-    await SshAccessService.setPassword('long enough password');
-    expect(requests.single.method, 'PUT');
-    expect(jsonDecode(requests.single.body), {
-      'password': 'long enough password',
-    });
-  });
-
   test("a 409 carries the Quark's sentence; a 500 does not", () async {
     answer(409, {'error': 'that key is already allowed'});
     await expectLater(
       SshAccessService.addKey('ssh-ed25519 AAAA'),
       throwsA(isA<MessageException>()),
     );
-    answer(500, {'error': 'ssh-access enable: exit status 1: ufw: not found'});
+    answer(500, {'error': 'systemd1 StartUnit sshd.service: access denied'});
     await expectLater(
       SshAccessService.setEnabled(true),
       throwsA(isA<ApiException>()),

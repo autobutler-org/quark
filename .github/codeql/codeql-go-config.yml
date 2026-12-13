@@ -1,10 +1,9 @@
 name: "Quark CodeQL config — Go"
 
 query-filters:
-  # go/request-forgery: fetchURL in pkg/util/updateutil/updateutil.go contacts only
-  # an explicit allowlist of hosts (github.com, objects.githubusercontent.com, Azure
-  # blob). Scheme enforced to https; request host replaced with the allowlist
-  # constant before the HTTP call is made. Alert #8 confirmed and dismissed.
+  # go/request-forgery: outbound HTTP fetches (e.g. RSS feeds and provisioning)
+  # validate scheme and target hosts before issuing requests. Alert #8 confirmed
+  # and dismissed.
   - exclude:
       id: go/request-forgery
 

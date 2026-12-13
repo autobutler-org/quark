@@ -6,7 +6,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
-	"github.com/autobutler-org/quark/pkg/util/updateutil"
 	"github.com/gin-gonic/gin"
 	"net/http"
 )
@@ -155,27 +154,6 @@ func (r *router) removeGroupMember(c *gin.Context) *serverutil.Response {
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
 
-func (r *router) getRepairStatus(_ *gin.Context) *serverutil.Response {
-	result, err := GetStatus(GetStatusParams{System: r.deps.RepairSystem})
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
-	return serverutil.Ok().WithData(repairStatusResponse{
-		Available: result.Available,
-		Reason:    string(result.Reason),
-	})
-}
-
-func (r *router) repairInstallation(_ *gin.Context) *serverutil.Response {
-	if err := Repair(RepairParams{System: r.deps.RepairSystem}); err != nil {
-		if errors.Is(err, ErrUnavailable) || errors.Is(err, updateutil.ErrUpdateInProgress) {
-			return serverutil.Conflict(err)
-		}
-		return serverutil.InternalServerError(err)
-	}
-	return serverutil.Ok()
-}
-
 func (r *router) getRestartStatus(_ *gin.Context) *serverutil.Response {
 	result := GetRestartStatus()
 	return serverutil.Ok().WithData(restartStatusResponse{
@@ -186,7 +164,7 @@ func (r *router) getRestartStatus(_ *gin.Context) *serverutil.Response {
 
 func (r *router) restartQuark(_ *gin.Context) *serverutil.Response {
 	if err := Restart(); err != nil {
-		if errors.Is(err, ErrUnsupervised) || errors.Is(err, updateutil.ErrUpdateInProgress) {
+		if errors.Is(err, ErrUnsupervised) || errors.Is(err, ErrRestartInProgress) {
 			return serverutil.Conflict(err)
 		}
 		return serverutil.InternalServerError(err)

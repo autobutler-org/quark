@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,26 +22,28 @@ import (
 
 type sshHarness struct {
 	engine *gin.Engine
-	// calls records every command the handlers ran, stdin included.
-	calls *[][]string
+	// calls records every systemd D-Bus operation the handlers ran.
+	calls *[]string
 }
 
 func newSSHHarness(t *testing.T, reason syspkg.Reason) sshHarness {
 	t.Helper()
-	calls := &[][]string{}
+	calls := &[]string{}
+	active := false
 	system := syspkg.SSHSystem{
 		Unavailable: func() syspkg.Reason { return reason },
-		Run: func(_ context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
-			in := ""
-			if stdin != nil {
-				b, err := io.ReadAll(stdin)
-				if err != nil {
-					t.Fatal(err)
-				}
-				in = string(b)
+		IsActive: func(_ context.Context) (bool, error) {
+			*calls = append(*calls, "IsActive")
+			return active, nil
+		},
+		SetUnitEnabled: func(_ context.Context, enabled bool) error {
+			if enabled {
+				*calls = append(*calls, "enable")
+			} else {
+				*calls = append(*calls, "disable")
 			}
-			*calls = append(*calls, append(append([]string{name}, args...), "stdin="+in))
-			return nil, nil
+			active = enabled
+			return nil
 		},
 		AuthorizedKeysPath: filepath.Join(t.TempDir(), ".ssh", "authorized_keys"),
 	}
@@ -99,13 +100,12 @@ func jsonBody(t *testing.T, v any) string {
 }
 
 // TestSSH_Endpoints drives every route against a host that can manage SSH:
-// on and off run the helper through sudo, keys round-trip through the file,
-// and the password reaches the helper on stdin only.
+// on and off call systemd over D-Bus and keys round-trip through the file.
 func TestSSH_Endpoints(t *testing.T) {
 	h := newSSHHarness(t, syspkg.ReasonNone)
 
-	if got := h.status(t); !got.Available || got.Keys == nil || len(got.Keys) != 0 {
-		t.Errorf("fresh status = %+v, want available with an empty key list", got)
+	if got := h.status(t); !got.Available || got.Enabled || got.Keys == nil || len(got.Keys) != 0 {
+		t.Errorf("fresh status = %+v, want available, disabled, with an empty key list", got)
 	}
 
 	for body, action := range map[string]string{`{"enabled":true}`: "enable", `{"enabled":false}`: "disable"} {
@@ -113,9 +113,8 @@ func TestSSH_Endpoints(t *testing.T) {
 		if w := h.do(http.MethodPut, "/api/v0/ssh/enabled", body); w.Code != http.StatusOK {
 			t.Fatalf("PUT enabled %s = %d: %s", body, w.Code, w.Body.String())
 		}
-		want := []string{"sudo", "-n", syspkg.SSHHelperPath, action, "stdin="}
-		if len(*h.calls) != 1 || !slices.Equal((*h.calls)[0], want) {
-			t.Errorf("PUT enabled %s ran %v, want %v", body, *h.calls, want)
+		if !slices.Equal(*h.calls, []string{action}) {
+			t.Errorf("PUT enabled %s ran %v, want [%s]", body, *h.calls, action)
 		}
 	}
 	if w := h.do(http.MethodPut, "/api/v0/ssh/enabled", `{}`); w.Code != http.StatusBadRequest {
@@ -154,42 +153,21 @@ func TestSSH_Endpoints(t *testing.T) {
 	if w := h.do(http.MethodDelete, "/api/v0/ssh/keys", ""); w.Code != http.StatusBadRequest {
 		t.Errorf("DELETE without a fingerprint = %d, want 400", w.Code)
 	}
-
-	*h.calls = nil
-	const password = "a long enough password"
-	if w := h.do(http.MethodPut, "/api/v0/ssh/password", jsonBody(t, map[string]string{"password": password})); w.Code != http.StatusOK {
-		t.Fatalf("PUT password = %d: %s", w.Code, w.Body.String())
-	}
-	if w := h.do(http.MethodPut, "/api/v0/ssh/password", `{"password":"short"}`); w.Code != http.StatusBadRequest {
-		t.Errorf("PUT a short password = %d, want 400", w.Code)
-	}
-	if w := h.do(http.MethodDelete, "/api/v0/ssh/password", ""); w.Code != http.StatusOK {
-		t.Fatalf("DELETE password = %d: %s", w.Code, w.Body.String())
-	}
-	want := [][]string{
-		{"sudo", "-n", syspkg.SSHHelperPath, "set-password", "stdin=" + password + "\n"},
-		{"sudo", "-n", syspkg.SSHHelperPath, "clear-password", "stdin="},
-	}
-	if !slices.EqualFunc(*h.calls, want, slices.Equal) {
-		t.Errorf("password calls = %q, want %q", *h.calls, want)
-	}
 }
 
 // TestSSH_Unavailable reports why and refuses every change with 409, running
 // nothing.
 func TestSSH_Unavailable(t *testing.T) {
-	h := newSSHHarness(t, syspkg.ReasonHelperMissing)
+	h := newSSHHarness(t, syspkg.ReasonNotService)
 
-	if got := h.status(t); got.Available || got.Reason != string(syspkg.ReasonHelperMissing) {
-		t.Errorf("status = %+v, want unavailable with reason helper_missing", got)
+	if got := h.status(t); got.Available || got.Reason != string(syspkg.ReasonNotService) {
+		t.Errorf("status = %+v, want unavailable with reason not_service", got)
 	}
 	line, fingerprint := publicKeyLine(t)
 	for _, r := range []struct{ method, path, body string }{
 		{http.MethodPut, "/api/v0/ssh/enabled", `{"enabled":true}`},
 		{http.MethodPost, "/api/v0/ssh/keys", jsonBody(t, map[string]string{"key": line})},
 		{http.MethodDelete, "/api/v0/ssh/keys?fingerprint=" + url.QueryEscape(fingerprint), ""},
-		{http.MethodPut, "/api/v0/ssh/password", `{"password":"a long enough password"}`},
-		{http.MethodDelete, "/api/v0/ssh/password", ""},
 	} {
 		if w := h.do(r.method, r.path, r.body); w.Code != http.StatusConflict {
 			t.Errorf("%s %s = %d, want 409", r.method, r.path, w.Code)

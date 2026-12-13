@@ -81,7 +81,7 @@ func goLayer(rel string) string {
 		return "server"
 	case strings.HasPrefix(rel, "internal/db"):
 		return "database"
-	case rel == "internal/apiutil" || rel == "internal/install" || rel == "internal/testkit":
+	case rel == "internal/apiutil" || rel == "internal/testkit":
 		return "support"
 	case strings.HasPrefix(rel, "internal/"):
 		return "domain"

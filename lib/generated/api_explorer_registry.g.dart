@@ -859,77 +859,11 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
-    path: '/api/v0/admin/repair',
-    inSwagger: true,
-    tags: ['admin'],
-    summary: 'Get whether the installation can be repaired',
-    description: 'Whether restarting Quark would reapply its system setup, and why not when it would not: unsupported_os, not_service, or unit_outdated (the installed unit predates the setup step; a one-time `sudo quark install` fixes that). Admin-only.',
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_RepairStatusResponse.json"],"format":"uri","readOnly":true,"type":"string"},"available":{"type":"boolean"},"reason":{"type":"string"}},"required":["available","reason"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '401',
-        description: 'Unauthorized',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '403',
-        description: 'Forbidden',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['RepairService.getStatus'],
-  ),
-  ApiEndpoint(
-    method: 'POST',
-    path: '/api/v0/admin/repair',
-    inSwagger: true,
-    tags: ['admin'],
-    summary: 'Repair the installation',
-    description: 'Restarts Quark so the service reapplies its system setup as root before it starts again. The response goes out first; the process exits about two seconds later and is unavailable for a few seconds. Admin-only.',
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-      ),
-      ApiResponse(
-        status: '401',
-        description: 'Unauthorized',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '403',
-        description: 'Forbidden',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '409',
-        description: 'Conflict',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['RepairService.repair'],
-  ),
-  ApiEndpoint(
-    method: 'GET',
     path: '/api/v0/admin/restart',
     inSwagger: true,
     tags: ['admin'],
     summary: 'Get whether Quark can restart itself',
-    description: 'Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not the installed service and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again). Admin-only.',
+    description: 'Whether restarting Quark would bring it back, and why not when it would not: not_supervised (it is not running under systemd and QUARK_RESTART_SUPERVISED is not set, so nothing would start it again). Admin-only.',
     responses: [
       ApiResponse(
         status: '200',
@@ -6854,7 +6788,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['hostname'],
     summary: 'Get the device hostname',
-    description: 'The device\'s hostname, the name it answers to on the local network when that differs (another device already had the name, so Avahi took the next free one), and whether this Quark can be renamed. A Quark that is not the installed Linux service reports available false with a reason. Admin-only.',
+    description: 'The device\'s hostname, the name it answers to on the local network when that differs (another device already had the name, so Avahi took the next free one), and whether this Quark can be renamed. A Quark that is not running as a Linux systemd service reports available false with a reason. Admin-only.',
     responses: [
       ApiResponse(
         status: '200',
@@ -6885,7 +6819,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['hostname'],
     summary: 'Rename the device',
-    description: 'Sets the device\'s hostname with no reboot, and publishes hostname_changed. The device then answers to the new name under .local, advertises itself as "Quark on" that name, and serves a regenerated TLS certificate that covers the new name, so an app that saved the old address has to move to the new one. hostname is one RFC 1123 label: 1 to 63 lowercase letters, digits or hyphens, with at least one letter and no hyphen at either end. advertisedHostname in the answer differs from hostname when another device already had the name; that can take a second to show, so read GET /hostname afterwards. Admin-only.',
+    description: 'Sets the device\'s hostname via systemd-hostnamed with no reboot, and publishes hostname_changed. The device then answers to the new name under .local and serves a regenerated TLS certificate that covers the new name, so an app that saved the old address has to move to the new one. hostname is one RFC 1123 label: 1 to 63 lowercase letters, digits or hyphens, with at least one letter and no hyphen at either end. advertisedHostname in the answer differs from hostname when another device already had the name; that can take a second to show, so read GET /hostname afterwards. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -10948,7 +10882,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['ssh'],
     summary: 'Turn SSH access on or off',
-    description: 'Starts sshd and opens port 22, or stops sshd and closes the port. The choice survives a reboot. Admin-only.',
+    description: 'Enables and starts sshd.service, or stops and disables it, over systemd D-Bus. The choice survives a reboot. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -11096,91 +11030,6 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['SshAccessService.removeKey'],
-  ),
-  ApiEndpoint(
-    method: 'PUT',
-    path: '/api/v0/ssh/password',
-    inSwagger: true,
-    tags: ['ssh'],
-    summary: 'Set the SSH login password',
-    description: 'Sets the password for the quark login account. Quark does not store it. At least 12 characters, no control characters. Admin-only.',
-    parameters: [
-      ApiParameter(
-        name: 'body',
-        location: ApiParameterLocation.body,
-        required: true,
-        type: 'object',
-        description: 'The new password',
-      ),
-    ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_SetSSHPasswordBody.json"],"format":"uri","readOnly":true,"type":"string"},"password":{"type":"string"}},"required":["password"],"type":"object"}',
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-      ),
-      ApiResponse(
-        status: '400',
-        description: 'Bad Request',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '401',
-        description: 'Unauthorized',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '403',
-        description: 'Forbidden',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '409',
-        description: 'Conflict',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['SshAccessService.setPassword'],
-  ),
-  ApiEndpoint(
-    method: 'DELETE',
-    path: '/api/v0/ssh/password',
-    inSwagger: true,
-    tags: ['ssh'],
-    summary: 'Clear the SSH login password',
-    description: 'Removes the quark login account\'s password, so only allowed keys can sign in. Admin-only.',
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-      ),
-      ApiResponse(
-        status: '401',
-        description: 'Unauthorized',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '403',
-        description: 'Forbidden',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '409',
-        description: 'Conflict',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['SshAccessService.clearPassword'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -12868,76 +12717,6 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['FilesService.getInstalledVersion'],
-  ),
-  ApiEndpoint(
-    method: 'GET',
-    path: '/api/v0/version/available',
-    inSwagger: true,
-    tags: ['version'],
-    summary: 'List available versions',
-    description: 'Lists all available versions for update',
-    parameters: [
-      ApiParameter(
-        name: 'all',
-        location: ApiParameterLocation.query,
-        type: 'boolean',
-        description: 'Include all versions, including old and development versions',
-      ),
-    ],
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"url":{"type":"string"},"version":{"type":"string"}},"required":["version","url"],"type":"object"},"type":["array","null"]}',
-      ),
-      ApiResponse(
-        status: 'default',
-        description: 'Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['FilesService.listAvailableVersions'],
-  ),
-  ApiEndpoint(
-    method: 'POST',
-    path: '/api/v0/version/update',
-    inSwagger: true,
-    tags: ['version'],
-    summary: 'Perform update',
-    description: 'Installs the version and restarts Quark. A second request while that restart is pending is rejected and does not download again.',
-    parameters: [
-      ApiParameter(
-        name: 'body',
-        location: ApiParameterLocation.body,
-        required: true,
-        type: 'object',
-        description: 'Update Request',
-      ),
-    ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateParams.json"],"format":"uri","readOnly":true,"type":"string"},"force":{"type":"boolean"},"source":{"additionalProperties":false,"properties":{"account":{"type":"string"},"kind":{"type":"string"},"path":{"type":"string"}},"required":["kind","account","path"],"type":"object"},"version":{"type":"string"}},"required":["version"],"type":"object"}',
-    responses: [
-      ApiResponse(
-        status: '200',
-        description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/system_UpdateRequest.json"],"format":"uri","readOnly":true,"type":"string"},"version":{"type":"string"}},"required":["version"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '400',
-        description: 'Bad Request',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '409',
-        description: 'Conflict',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-      ApiResponse(
-        status: '500',
-        description: 'Internal Server Error',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
-      ),
-    ],
-    callers: ['FilesService.updateToVersion'],
   ),
   ApiEndpoint(
     method: 'GET',

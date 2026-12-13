@@ -14,21 +14,19 @@ void main() {
     final controller = SshAccessController(
       getStatus: () async => const SshAccessStatus(
         available: false,
-        reason: 'helper_missing',
+        reason: 'not_service',
         enabled: false,
         keys: [],
       ),
     );
     await controller.load();
-    expect(
-      controller.unavailableReason,
-      Errors.sshUnavailable('helper_missing'),
-    );
-    expect(controller.unavailableReason, contains('sudo quark install'));
+    expect(controller.unavailableReason, Errors.sshUnavailable('not_service'));
+    expect(controller.unavailableReason, contains('systemd service'));
+    expect(controller.unavailableReason, isNot(contains('sudo quark install')));
     expect(controller.error, isNull);
   });
 
-  test('a change reloads the status; a password change does not', () async {
+  test('a change reloads the status', () async {
     final calls = <String>[];
     var enabled = false;
     final controller = SshAccessController(
@@ -46,16 +44,12 @@ void main() {
       },
       addKey: (key) async => calls.add('add $key'),
       removeKey: (fingerprint) async => calls.add('remove $fingerprint'),
-      setPassword: (password) async => calls.add('set $password'),
-      clearPassword: () async => calls.add('clear'),
     );
 
     expect(await controller.setEnabled(true), isTrue);
     expect(controller.status?.enabled, isTrue);
     expect(await controller.addKey('ssh-ed25519 AAAA'), isTrue);
     expect(await controller.removeKey('SHA256:abc'), isTrue);
-    expect(await controller.setPassword('long enough password'), isTrue);
-    expect(await controller.clearPassword(), isTrue);
     expect(calls, [
       'enabled true',
       'status',
@@ -63,8 +57,6 @@ void main() {
       'status',
       'remove SHA256:abc',
       'status',
-      'set long enough password',
-      'clear',
     ]);
     expect(controller.isWorking, isFalse);
   });
@@ -73,8 +65,7 @@ void main() {
     final controller = SshAccessController(
       addKey: (_) async =>
           throw const MessageException('that key is already allowed'),
-      setEnabled: (_) async =>
-          throw const ApiException(500, 'ssh-access enable'),
+      setEnabled: (_) async => throw const ApiException(500, 'dbus error'),
     );
     expect(await controller.addKey('ssh-ed25519 AAAA'), isFalse);
     expect(controller.error, 'That key is already allowed.');
@@ -83,6 +74,6 @@ void main() {
       controller.error,
       Errors.message(const ApiException(500), 'turn on SSH access'),
     );
-    expect(controller.error, isNot(contains('ssh-access')));
+    expect(controller.error, isNot(contains('dbus error')));
   });
 }

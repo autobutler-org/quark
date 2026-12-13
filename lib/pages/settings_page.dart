@@ -140,38 +140,14 @@ String shortGitSha(String commit) => (commit.isEmpty || commit == 'NOCOMMIT')
     ? ''
     : commit.substring(0, commit.length.clamp(0, 7));
 
-/// How often Settings asks for the installed version while a restart is in
-/// progress. A test passes a shorter one.
-const _updateRestartPoll = Duration(seconds: 1);
-
-/// How long Settings waits for the restarted Quark to report the version it
-/// just installed. Long enough for a container to exit and come back (#3218).
-const _updateRestartTimeout = Duration(seconds: 90);
-
-/// Whether [reported] is the release [requested], ignoring one leading "v".
-/// The available-version list and the installed semver don't always agree on
-/// that prefix.
-bool _sameQuarkRelease(String? reported, String requested) {
-  if (reported == null || reported.isEmpty || reported == 'NOSEMVER') {
-    return false;
-  }
-  String number(String value) {
-    final trimmed = value.trim();
-    return trimmed.startsWith('v') ? trimmed.substring(1) : trimmed;
-  }
-
-  return number(reported) == number(requested);
-}
-
 /// The Settings page, in tabs that each have their own URL (#2350): General
 /// (backend hosts, theme, auto-refresh, demo mode, a link to the drives),
 /// Account (sign out, then deleting the account and resetting the Quark),
 /// Network (remote access, connected devices, SSH), Updates (the Quark's
-/// version, updates, repair) and About (the app's version, help and terms,
+/// version and maintenance) and About (the app's version, help and terms,
 /// the software bill of materials), and Features (a switch per beta feature
-/// flag, #2542). SSH access, updating, repair, reset and
-/// the Features tab are admin-only, and Features shows only while the Quark
-/// has betas.
+/// flag, #2542). SSH access, maintenance and the Features tab are admin-only,
+/// and Features shows only while the Quark has betas.
 ///
 /// The router passes the [tab] to show and [onTabSelected] to move to
 /// another. The page loads every tab's data up front, so one unreachable
@@ -182,10 +158,6 @@ class SettingsPage extends StatefulWidget {
     this.onTabSelected,
     this.featureFlags,
     this.getInstalledVersion,
-    this.listAvailableVersions,
-    this.updateToVersion,
-    this.restartPollInterval = _updateRestartPoll,
-    this.restartTimeout = _updateRestartTimeout,
     super.key,
   });
 
@@ -196,20 +168,6 @@ class SettingsPage extends StatefulWidget {
   /// Reads the installed version. Null calls [FilesService.getInstalledVersion].
   /// A test passes a fake.
   final Future<Map<String, dynamic>> Function()? getInstalledVersion;
-
-  /// Lists versions the Quark can update to. Null calls
-  /// [FilesService.listAvailableVersions]. A test passes a fake.
-  final Future<List<Map<String, dynamic>>> Function()? listAvailableVersions;
-
-  /// Installs [version]. Null calls [FilesService.updateToVersion]. A test
-  /// passes a fake.
-  final Future<void> Function(String version)? updateToVersion;
-
-  /// How often to ask for the installed version while the Quark restarts.
-  final Duration restartPollInterval;
-
-  /// How long to wait for the restarted Quark to report the requested version.
-  final Duration restartTimeout;
 
   /// The tab to show.
   final SettingsTab tab;
@@ -229,12 +187,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// Where [_installedVersion]'s release notes live, or null for a dev build.
   String? _installedReleaseUrl;
-  List<String> _availableVersions = [];
-  String? _selectedUpdateVersion;
   bool _isLoadingVersionInfo = false;
-  bool _isUpdatingVersion = false;
-  bool _isRestarting = false;
-  String? _updateError;
   String? _versionLoadError;
 
   bool _highContrast = false;
@@ -475,8 +428,6 @@ class _SettingsPageState extends State<SettingsPage> {
       setState(() {
         _installedVersion = null;
         _installedReleaseUrl = null;
-        _availableVersions = const [];
-        _selectedUpdateVersion = null;
         _versionLoadError = null;
         _isLoadingVersionInfo = false;
       });
@@ -490,7 +441,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
     try {
       final installed = await _fetchInstalledVersion();
-      final versions = await _fetchAvailableVersions();
       if (!mounted) return;
 
       // A missing field is not a dev build — it is a Quark that answered with
@@ -503,19 +453,10 @@ class _SettingsPageState extends State<SettingsPage> {
               version: semver == 'NOSEMVER' ? '' : semver,
               sha: shortGitSha((installed['gitCommit'] as String?) ?? ''),
             );
-      final availableVersions = versions
-          .map((m) => (m['version'] as String?) ?? '')
-          .where((v) => v.isNotEmpty)
-          .toList(growable: false);
-      final selectedVersion = availableVersions.contains(_selectedUpdateVersion)
-          ? _selectedUpdateVersion
-          : (availableVersions.isNotEmpty ? availableVersions.first : null);
 
       setState(() {
         _installedVersion = installedVersion;
         _installedReleaseUrl = releaseNotesUrl(semver ?? '');
-        _availableVersions = availableVersions;
-        _selectedUpdateVersion = selectedVersion;
         _isLoadingVersionInfo = false;
       });
       _noteReachability(null);
@@ -539,85 +480,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final fetch = widget.getInstalledVersion;
     if (fetch != null) return fetch();
     return FilesService.getInstalledVersion();
-  }
-
-  Future<List<Map<String, dynamic>>> _fetchAvailableVersions() {
-    final fetch = widget.listAvailableVersions;
-    if (fetch != null) return fetch();
-    return FilesService.listAvailableVersions();
-  }
-
-  Future<void> _requestUpdate(String version) {
-    final update = widget.updateToVersion;
-    if (update != null) return update(version);
-    return FilesService.updateToVersion(version);
-  }
-
-  String? _semverOf(Map<String, dynamic> installed) =>
-      (installed['semver'] as String?) ?? (installed['version'] as String?);
-
-  /// Polls until the Quark reports [requested], including while the restart
-  /// takes the server down. The POST returns while the old process is still
-  /// serving (#3218), so the first answer is not the result.
-  Future<bool> _waitForRestartedVersion(String requested) async {
-    final intervalMs = widget.restartPollInterval.inMilliseconds;
-    final timeoutMs = widget.restartTimeout.inMilliseconds;
-    final attempts = intervalMs <= 0
-        ? 1
-        : (timeoutMs ~/ intervalMs).clamp(1, 1 << 30);
-    for (var i = 0; i < attempts; i++) {
-      await Future<void>.delayed(widget.restartPollInterval);
-      if (!mounted) return false;
-      try {
-        final installed = await _fetchInstalledVersion();
-        if (_sameQuarkRelease(_semverOf(installed), requested)) return true;
-      } catch (_) {
-        // The restart takes the server down. Keep waiting for it to come back.
-      }
-    }
-    return false;
-  }
-
-  Future<void> _performUpdate() async {
-    final version = _selectedUpdateVersion;
-    if (version == null || _isUpdatingVersion || _isRestarting) return;
-
-    setState(() {
-      _isUpdatingVersion = true;
-      _updateError = null;
-    });
-
-    try {
-      await _requestUpdate(version);
-    } catch (e) {
-      debugPrint('[settings_page.dart] Error: $e');
-      if (!mounted) return;
-      setState(() => _isUpdatingVersion = false);
-      showMessage(context, Errors.update(e));
-      return;
-    }
-    if (!mounted) return;
-
-    setState(() {
-      _isUpdatingVersion = false;
-      _isRestarting = true;
-    });
-
-    final arrived = await _waitForRestartedVersion(version);
-    if (!mounted) return;
-    if (!arrived) {
-      setState(() {
-        _isRestarting = false;
-        _updateError = Errors.updateDidNotFinish;
-      });
-      return;
-    }
-
-    setState(() {
-      _isRestarting = false;
-      _updateError = null;
-    });
-    await _loadVersionInfo();
   }
 
   @override
@@ -810,16 +672,8 @@ class _SettingsPageState extends State<SettingsPage> {
               disconnected: _disconnected,
               installedVersion: _installedVersion,
               installedReleaseUrl: _installedReleaseUrl,
-              availableVersions: _availableVersions,
-              selectedVersion: _selectedUpdateVersion,
               isLoadingVersion: _isLoadingVersionInfo,
-              isUpdating: _isUpdatingVersion,
-              isRestarting: _isRestarting,
               versionError: _versionLoadError,
-              updateError: _updateError,
-              onSelectVersion: (v) =>
-                  setState(() => _selectedUpdateVersion = v),
-              onUpdate: _performUpdate,
               onOpenReleaseNotes: _openReleaseNotes,
             ),
           ),
