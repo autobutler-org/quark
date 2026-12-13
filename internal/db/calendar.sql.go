@@ -30,20 +30,20 @@ INSERT INTO
     )
 VALUES
     (
-        ?1,
-        ?2,
-        ?3,
-        ?4,
-        ?5,
-        ?6,
-        ?7,
-        ?8,
-        ?9,
-        ?10,
-        ?11,
-        ?12,
-        ?13,
-        ?14
+        $1,
+        $2,
+        $3,
+        $4,
+        $5,
+        $6,
+        $7,
+        $8,
+        $9,
+        $10,
+        $11,
+        $12,
+        $13,
+        $14
     )
 RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts
 `
@@ -108,7 +108,7 @@ func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEve
 const deleteCalendarEvent = `-- name: DeleteCalendarEvent :execrows
 DELETE FROM calendar_events
 WHERE
-    id = ?1
+    id = $1
 `
 
 func (q *Queries) DeleteCalendarEvent(ctx context.Context, id int64) (int64, error) {
@@ -127,7 +127,7 @@ FROM
     calendar_events
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
-    calendar_events.id = ?1
+    calendar_events.id = $1
 LIMIT
     1
 `
@@ -195,7 +195,7 @@ FROM
     calendar_events
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
-    calendar_events.calendar_id = ?1
+    calendar_events.calendar_id = $1
 ORDER BY
     calendar_events.starts_at,
     calendar_events.id
@@ -257,15 +257,15 @@ FROM
     calendar_events
     LEFT JOIN users ON users.id = calendar_events.created_by
 WHERE
-    calendar_events.calendar_id = ?1
-    AND calendar_events.starts_at < ?2
+    calendar_events.calendar_id = $1
+    AND calendar_events.starts_at < $2
     AND (
         calendar_events.repeat != 'none'
-        OR calendar_events.ends_at > ?3
+        OR calendar_events.ends_at > $3
     )
     AND (
         calendar_events.repeat_until IS NULL
-        OR calendar_events.repeat_until >= CAST(?4 AS TEXT)
+        OR calendar_events.repeat_until >= CAST($4 AS TEXT)
     )
 ORDER BY
     calendar_events.starts_at,
@@ -338,21 +338,21 @@ func (q *Queries) ListCalendarEventsInRange(ctx context.Context, arg ListCalenda
 const updateCalendarEvent = `-- name: UpdateCalendarEvent :one
 UPDATE calendar_events
 SET
-    title = ?1,
-    notes = ?2,
-    location = ?3,
-    starts_at = ?4,
-    ends_at = ?5,
-    all_day = ?6,
-    time_zone = ?7,
-    repeat = ?8,
-    reminder_minutes = ?9,
-    color_index = ?10,
-    repeat_until = ?11,
-    excluded_starts = ?12,
+    title = $1,
+    notes = $2,
+    location = $3,
+    starts_at = $4,
+    ends_at = $5,
+    all_day = $6,
+    time_zone = $7,
+    repeat = $8,
+    reminder_minutes = $9,
+    color_index = $10,
+    repeat_until = $11,
+    excluded_starts = $12,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?13
+    id = $13
 RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts
 `
 

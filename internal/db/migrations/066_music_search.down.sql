@@ -1,5 +1,2 @@
--- Nothing to do on SQLite. Music search here is music_tracks_fts, which
--- 036_music_library created. This migration is PostgreSQL's 066, which adds
--- the music_search text search configuration and GIN index over music_tracks
--- (#4606); the number is taken on both engines so a number means the same
--- change on both.
+DROP INDEX IF EXISTS idx_music_tracks_search_vector;
+DROP TEXT SEARCH CONFIGURATION IF EXISTS music_search;

@@ -2,34 +2,16 @@ package server
 
 import (
 	"context"
-	"database/sql"
-	"path/filepath"
 	"testing"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/db/dbtest"
 )
-
-func openResetWatchInstance(t *testing.T, path string) *db.DatabaseSqlc {
-	t.Helper()
-	sqlDB, err := sql.Open("sqlite", db.DSN(path))
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	t.Cleanup(func() { sqlDB.Close() })
-	return &db.DatabaseSqlc{Db: sqlDB, Queries: db.New(sqlDB)}
-}
 
 func twoResetWatchInstances(t *testing.T) (resetting, watching *db.DatabaseSqlc) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "quark.db")
-	resetting = openResetWatchInstance(t, path)
-	if err := db.ResetDatabase(resetting); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	return resetting, openResetWatchInstance(t, path)
+	return dbtest.NewDBPair(t)
 }
 
 func startResetWatch(t *testing.T, database *db.DatabaseSqlc) <-chan struct{} {

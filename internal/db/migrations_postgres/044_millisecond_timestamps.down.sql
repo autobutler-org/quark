@@ -1,1 +1,0 @@
-DROP FUNCTION strftime (TEXT, TEXT);

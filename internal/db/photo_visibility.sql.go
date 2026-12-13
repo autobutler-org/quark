@@ -12,10 +12,10 @@ import (
 const deletePhotoVisibilityUnder = `-- name: DeletePhotoVisibilityUnder :exec
 DELETE FROM photo_visibility
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -39,7 +39,7 @@ SELECT
 FROM
     photo_visibility
 WHERE
-    user_id = ?1
+    user_id = $1
 `
 
 type ListPhotoVisibilityRow struct {
@@ -76,7 +76,7 @@ const markPhotoVisibility = `-- name: MarkPhotoVisibility :exec
 INSERT INTO
     photo_visibility (user_id, device_serial, rel_path, state)
 VALUES
-    (?1, ?2, ?3, ?4)
+    ($1, $2, $3, $4)
 ON CONFLICT (user_id, device_serial, rel_path, state) DO NOTHING
 `
 
@@ -102,13 +102,13 @@ func (q *Queries) MarkPhotoVisibility(ctx context.Context, arg MarkPhotoVisibili
 const movePhotoVisibility = `-- name: MovePhotoVisibility :exec
 UPDATE photo_visibility
 SET
-    device_serial = ?1,
-    rel_path = ?2 || substr(photo_visibility.rel_path, length(CAST(?3 AS TEXT)) + 1)
+    device_serial = $1,
+    rel_path = $2 || substr(photo_visibility.rel_path, length(CAST($3 AS TEXT)) + 1)
 WHERE
-    photo_visibility.device_serial = ?4
+    photo_visibility.device_serial = $4
     AND (
-        photo_visibility.rel_path = ?3
-        OR substr(photo_visibility.rel_path, 1, length(?3) + 1) = ?3 || '/'
+        photo_visibility.rel_path = $3
+        OR substr(photo_visibility.rel_path, 1, length($3) + 1) = $3 || '/'
     )
     AND (
         SELECT
@@ -118,8 +118,8 @@ WHERE
         WHERE
             held.user_id = photo_visibility.user_id
             AND held.state = photo_visibility.state
-            AND held.device_serial = ?1
-            AND held.rel_path = ?2 || substr(photo_visibility.rel_path, length(CAST(?3 AS TEXT)) + 1)
+            AND held.device_serial = $1
+            AND held.rel_path = $2 || substr(photo_visibility.rel_path, length(CAST($3 AS TEXT)) + 1)
     ) = 0
 `
 
@@ -147,10 +147,10 @@ func (q *Queries) MovePhotoVisibility(ctx context.Context, arg MovePhotoVisibili
 const unmarkPhotoVisibility = `-- name: UnmarkPhotoVisibility :exec
 DELETE FROM photo_visibility
 WHERE
-    user_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
-    AND state = ?4
+    user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
+    AND state = $4
 `
 
 type UnmarkPhotoVisibilityParams struct {

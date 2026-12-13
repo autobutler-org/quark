@@ -173,7 +173,7 @@ func TestBranchReadMarkerRefusals(t *testing.T) {
 	}
 	markers := func() (n int) {
 		t.Helper()
-		if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM chat_branch_read_markers WHERE user_id = ?`, f.users["dave"]).Scan(&n); err != nil {
+		if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM chat_branch_read_markers WHERE user_id = $1`, f.users["dave"]).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

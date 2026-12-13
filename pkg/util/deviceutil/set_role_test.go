@@ -9,7 +9,6 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	_ "modernc.org/sqlite"
 )
 
 func newTestDBWithRoles(t *testing.T) db.Querier {

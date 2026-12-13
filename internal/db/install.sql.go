@@ -38,7 +38,7 @@ func (q *Queries) LockInstall(ctx context.Context) error {
 }
 
 const rotateInstallID = `-- name: RotateInstallID :exec
-UPDATE install SET install_id = ?1 WHERE id = 1
+UPDATE install SET install_id = $1 WHERE id = 1
 `
 
 // For a reset that leaves the database standing (files or devices only): the

@@ -27,7 +27,7 @@ func (q *Queries) CountConnectedDevices(ctx context.Context) (int64, error) {
 const deleteConnectedDevice = `-- name: DeleteConnectedDevice :exec
 DELETE FROM connected_devices
 WHERE
-    id = ?1
+    id = $1
 `
 
 func (q *Queries) DeleteConnectedDevice(ctx context.Context, id int64) error {
@@ -41,7 +41,7 @@ SELECT
 FROM
     connected_devices
 WHERE
-    id = ?1
+    id = $1
 LIMIT
     1
 `
@@ -102,7 +102,7 @@ func (q *Queries) ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, 
 const pruneConnectedDevices = `-- name: PruneConnectedDevices :execrows
 DELETE FROM connected_devices
 WHERE
-    connected_devices.last_seen_at < ?1
+    connected_devices.last_seen_at < $1
     OR connected_devices.id NOT IN (
         SELECT
             newest.id
@@ -112,7 +112,7 @@ WHERE
             newest.last_seen_at DESC,
             newest.id DESC
         LIMIT
-            CAST(?2 AS BIGINT)
+            CAST($2 AS BIGINT)
     )
 `
 
@@ -135,7 +135,7 @@ const upsertConnectedDevice = `-- name: UpsertConnectedDevice :one
 INSERT INTO
     connected_devices (ip_address, user_agent, first_seen_at, last_seen_at, request_count)
 VALUES
-    (?1, ?2, strftime('%Y-%m-%d %H:%M:%f', 'now'), strftime('%Y-%m-%d %H:%M:%f', 'now'), 1)
+    ($1, $2, strftime('%Y-%m-%d %H:%M:%f', 'now'), strftime('%Y-%m-%d %H:%M:%f', 'now'), 1)
 ON CONFLICT (ip_address, user_agent) DO UPDATE SET
     last_seen_at = strftime('%Y-%m-%d %H:%M:%f', 'now'),
     request_count = connected_devices.request_count + 1

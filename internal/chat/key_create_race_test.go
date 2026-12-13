@@ -2,6 +2,7 @@ package chat_test
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -11,12 +12,12 @@ import (
 
 // TestCreateKeyVersion_ConcurrentLoserIsVersionConflict has two members create
 // version 1 of a keyless channel at the same moment: one wins and the other
-// gets ErrVersionConflict, never a SQLITE_BUSY (#3188).
+// gets ErrVersionConflict (#3188).
 func TestCreateKeyVersion_ConcurrentLoserIsVersionConflict(t *testing.T) {
+	f := newFixtureOn(t, dbtest.NewDB(t))
+	f.publishKeys(t, "bob", "carol")
 	for round := range keyCreateRounds() {
-		f := newFixtureOn(t, dbtest.NewDB(t))
-		f.publishKeys(t, "bob", "carol")
-		channel := f.create(t, "bob", "design")
+		channel := f.create(t, "bob", fmt.Sprintf("design-%d", round))
 		if err := f.set(t, "bob", channel.ID, f.users["carol"], 0, chat.PresetMember); err != nil {
 			t.Fatal(err)
 		}

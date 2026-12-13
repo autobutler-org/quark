@@ -12,7 +12,7 @@ import (
 
 const addPhotoBackupUpload = `-- name: AddPhotoBackupUpload :execrows
 INSERT INTO photo_backup_uploads (backup_device_id, device_serial, rel_path)
-VALUES (?1, ?2, ?3)
+VALUES ($1, $2, $3)
 ON CONFLICT (backup_device_id, device_serial, rel_path) DO NOTHING
 `
 
@@ -33,7 +33,7 @@ func (q *Queries) AddPhotoBackupUpload(ctx context.Context, arg AddPhotoBackupUp
 const countPhotoBackupUploads = `-- name: CountPhotoBackupUploads :one
 SELECT COUNT(*)
 FROM photo_backup_uploads
-WHERE backup_device_id = ?1
+WHERE backup_device_id = $1
 `
 
 func (q *Queries) CountPhotoBackupUploads(ctx context.Context, backupDeviceID int64) (int64, error) {
@@ -45,7 +45,7 @@ func (q *Queries) CountPhotoBackupUploads(ctx context.Context, backupDeviceID in
 
 const deletePhotoBackupDevice = `-- name: DeletePhotoBackupDevice :execrows
 DELETE FROM photo_backup_devices
-WHERE user_id = ?1 AND client_id = ?2
+WHERE user_id = $1 AND client_id = $2
 `
 
 type DeletePhotoBackupDeviceParams struct {
@@ -64,10 +64,10 @@ func (q *Queries) DeletePhotoBackupDevice(ctx context.Context, arg DeletePhotoBa
 const deletePhotoBackupUploadsUnder = `-- name: DeletePhotoBackupUploadsUnder :exec
 DELETE FROM photo_backup_uploads
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -86,7 +86,7 @@ func (q *Queries) DeletePhotoBackupUploadsUnder(ctx context.Context, arg DeleteP
 const listPhotoBackupDevices = `-- name: ListPhotoBackupDevices :many
 SELECT id, user_id, client_id, platform, library_count, library_newest_at, library_checked_at, last_upload_at, created_at
 FROM photo_backup_devices
-WHERE user_id = ?1
+WHERE user_id = $1
 ORDER BY id
 `
 
@@ -126,13 +126,13 @@ func (q *Queries) ListPhotoBackupDevices(ctx context.Context, userID int64) ([]P
 const movePhotoBackupUploads = `-- name: MovePhotoBackupUploads :exec
 UPDATE photo_backup_uploads
 SET
-    device_serial = ?1,
-    rel_path = ?2 || substr(photo_backup_uploads.rel_path, length(CAST(?3 AS TEXT)) + 1)
+    device_serial = $1,
+    rel_path = $2 || substr(photo_backup_uploads.rel_path, length(CAST($3 AS TEXT)) + 1)
 WHERE
-    photo_backup_uploads.device_serial = ?4
+    photo_backup_uploads.device_serial = $4
     AND (
-        photo_backup_uploads.rel_path = ?3
-        OR substr(photo_backup_uploads.rel_path, 1, length(?3) + 1) = ?3 || '/'
+        photo_backup_uploads.rel_path = $3
+        OR substr(photo_backup_uploads.rel_path, 1, length($3) + 1) = $3 || '/'
     )
     AND (
         SELECT
@@ -141,8 +141,8 @@ WHERE
             photo_backup_uploads AS held
         WHERE
             held.backup_device_id = photo_backup_uploads.backup_device_id
-            AND held.device_serial = ?1
-            AND held.rel_path = ?2 || substr(photo_backup_uploads.rel_path, length(CAST(?3 AS TEXT)) + 1)
+            AND held.device_serial = $1
+            AND held.rel_path = $2 || substr(photo_backup_uploads.rel_path, length(CAST($3 AS TEXT)) + 1)
     ) = 0
 `
 
@@ -174,7 +174,7 @@ JOIN photo_hashes
     ON photo_hashes.device_serial = photo_backup_uploads.device_serial
     AND photo_hashes.rel_path = photo_backup_uploads.rel_path
 WHERE
-    photo_backup_uploads.backup_device_id = ?1
+    photo_backup_uploads.backup_device_id = $1
     AND photo_hashes.taken_at IS NOT NULL
 ORDER BY photo_hashes.taken_at DESC
 LIMIT 1
@@ -192,7 +192,7 @@ func (q *Queries) NewestPhotoBackupTakenAt(ctx context.Context, backupDeviceID i
 
 const registerPhotoBackupDevice = `-- name: RegisterPhotoBackupDevice :one
 INSERT INTO photo_backup_devices (user_id, client_id, platform)
-VALUES (?1, ?2, ?3)
+VALUES ($1, $2, $3)
 ON CONFLICT (user_id, client_id) DO UPDATE SET platform = excluded.platform
 RETURNING id, user_id, client_id, platform, library_count, library_newest_at, library_checked_at, last_upload_at, created_at
 `
@@ -224,8 +224,8 @@ func (q *Queries) RegisterPhotoBackupDevice(ctx context.Context, arg RegisterPho
 
 const setPhotoBackupLastUpload = `-- name: SetPhotoBackupLastUpload :exec
 UPDATE photo_backup_devices
-SET last_upload_at = ?1
-WHERE id = ?2
+SET last_upload_at = $1
+WHERE id = $2
 `
 
 type SetPhotoBackupLastUploadParams struct {
@@ -241,10 +241,10 @@ func (q *Queries) SetPhotoBackupLastUpload(ctx context.Context, arg SetPhotoBack
 const setPhotoBackupLibrary = `-- name: SetPhotoBackupLibrary :exec
 UPDATE photo_backup_devices
 SET
-    library_count = ?1,
-    library_newest_at = ?2,
-    library_checked_at = ?3
-WHERE id = ?4
+    library_count = $1,
+    library_newest_at = $2,
+    library_checked_at = $3
+WHERE id = $4
 `
 
 type SetPhotoBackupLibraryParams struct {

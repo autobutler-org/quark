@@ -10,7 +10,7 @@ import (
 )
 
 const countUserChatReactions = `-- name: CountUserChatReactions :one
-SELECT COUNT(*) FROM chat_reactions WHERE message_id = ?1 AND user_id = ?2
+SELECT COUNT(*) FROM chat_reactions WHERE message_id = $1 AND user_id = $2
 `
 
 type CountUserChatReactionsParams struct {
@@ -29,9 +29,9 @@ func (q *Queries) CountUserChatReactions(ctx context.Context, arg CountUserChatR
 const createChatReaction = `-- name: CreateChatReaction :one
 
 INSERT INTO chat_reactions (message_id, user_id, key_version, ciphertext)
-SELECT id, ?1, ?2, ?3
+SELECT id, $1, $2, $3
 FROM chat_messages
-WHERE chat_messages.id = ?4 AND deleted_at IS NULL
+WHERE chat_messages.id = $4 AND deleted_at IS NULL
 RETURNING id, message_id, user_id, key_version, ciphertext, created_at
 `
 
@@ -65,7 +65,7 @@ func (q *Queries) CreateChatReaction(ctx context.Context, arg CreateChatReaction
 }
 
 const deleteChatReaction = `-- name: DeleteChatReaction :exec
-DELETE FROM chat_reactions WHERE id = ?1
+DELETE FROM chat_reactions WHERE id = $1
 `
 
 func (q *Queries) DeleteChatReaction(ctx context.Context, id int64) error {
@@ -74,7 +74,7 @@ func (q *Queries) DeleteChatReaction(ctx context.Context, id int64) error {
 }
 
 const getChatReaction = `-- name: GetChatReaction :one
-SELECT id, message_id, user_id, key_version, ciphertext, created_at FROM chat_reactions WHERE id = ?1
+SELECT id, message_id, user_id, key_version, ciphertext, created_at FROM chat_reactions WHERE id = $1
 `
 
 func (q *Queries) GetChatReaction(ctx context.Context, id int64) (ChatReaction, error) {
@@ -95,9 +95,9 @@ const listChatReactionsBetween = `-- name: ListChatReactionsBetween :many
 SELECT chat_reactions.id, chat_reactions.message_id, chat_reactions.user_id, chat_reactions.key_version, chat_reactions.ciphertext, chat_reactions.created_at
 FROM chat_reactions
 JOIN chat_messages ON chat_messages.id = chat_reactions.message_id
-WHERE chat_messages.channel_id = ?1
-  AND chat_reactions.message_id >= ?2
-  AND chat_reactions.message_id <= ?3
+WHERE chat_messages.channel_id = $1
+  AND chat_reactions.message_id >= $2
+  AND chat_reactions.message_id <= $3
 ORDER BY chat_reactions.id
 `
 

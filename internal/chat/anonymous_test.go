@@ -199,7 +199,7 @@ func TestAnonymousAliasesFoldCaseAndShunUsernames(t *testing.T) {
 		t.Error("adding a member with every default alias a username succeeded")
 	}
 	var made int
-	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM chat_channel_pseudonyms WHERE user_id = ?`, f.users["admin"]).Scan(&made); err != nil || made != 0 {
+	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM chat_channel_pseudonyms WHERE user_id = $1`, f.users["admin"]).Scan(&made); err != nil || made != 0 {
 		t.Errorf("admin got %d pseudonyms, %v; want none", made, err)
 	}
 }

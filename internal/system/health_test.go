@@ -118,7 +118,7 @@ func TestGetHealth_HostnamePresent(t *testing.T) {
 // /health says when the database stops answering, and says nothing about it
 // while it answers.
 func TestGetHealth_ReportsTheDatabase(t *testing.T) {
-	const alert = "The SQLite database is not answering"
+	const alert = "The PostgreSQL database is not answering"
 	for _, tc := range []struct {
 		name   string
 		closed bool

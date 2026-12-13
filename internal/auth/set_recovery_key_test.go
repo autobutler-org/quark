@@ -124,18 +124,14 @@ func TestSetRecoveryKey_Rotation(t *testing.T) {
 
 	// A chat key write that fails inside the transaction leaves the recovery
 	// credential as it was.
-	if _, err := database.Db.Exec(`CREATE TRIGGER refuse_chat_keys BEFORE INSERT ON user_chat_keys BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
-		t.Fatal(err)
-	}
+	dropTrigger := dbtest.RefuseWrite(t, database.Db, "refuse_chat_keys", "INSERT", "user_chat_keys", "", "refused")
 	if w := putRecoveryKey(t, database, bob, map[string]any{"password": key, "recoveryKey": recoveryKey, "chatKeys": chatKeysOf(3)}); w.Code != http.StatusInternalServerError {
 		t.Errorf("failing chat keys write = %d %s, want 500", w.Code, w.Body)
 	}
 	if row := userByName(t, queries, "bob"); row.RecoveryKeyHash != "" {
 		t.Error("a failed chat keys write stored a recovery key")
 	}
-	if _, err := database.Db.Exec(`DROP TRIGGER refuse_chat_keys`); err != nil {
-		t.Fatal(err)
-	}
+	dropTrigger()
 
 	if w := putRecoveryKey(t, database, bob, map[string]any{"password": key, "recoveryKey": recoveryKey, "recoveryPhraseWords": authutil.RecoveryPhraseWords, "chatKeys": chatKeysOf(3)}); w.Code != http.StatusNoContent {
 		t.Fatalf("rotation = %d %s, want 204", w.Code, w.Body)

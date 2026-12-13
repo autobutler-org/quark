@@ -16,7 +16,7 @@ INSERT INTO vault_items (
     nonce,
     format_version
 ) VALUES (
-    ?1, ?2, ?3, ?4
+    $1, $2, $3, $4
 )
 RETURNING
     id, user_id, ciphertext, nonce, format_version, created_at, updated_at
@@ -58,7 +58,7 @@ INSERT INTO vault_keys (
     salt_rp,
     kdf_params
 ) VALUES (
-    ?1, ?2, ?3, ?4, ?5, ?6
+    $1, $2, $3, $4, $5, $6
 )
 RETURNING
     user_id, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at
@@ -102,8 +102,8 @@ func (q *Queries) CreateVaultKey(ctx context.Context, arg CreateVaultKeyParams) 
 const deleteVaultItem = `-- name: DeleteVaultItem :execrows
 DELETE FROM vault_items
 WHERE
-    id = ?1
-    AND user_id = ?2
+    id = $1
+    AND user_id = $2
 `
 
 type DeleteVaultItemParams struct {
@@ -124,7 +124,7 @@ func (q *Queries) DeleteVaultItem(ctx context.Context, arg DeleteVaultItemParams
 const deleteVaultItems = `-- name: DeleteVaultItems :exec
 DELETE FROM vault_items
 WHERE
-    user_id = ?1
+    user_id = $1
 `
 
 // DeleteVaultItems removes every item of an account.
@@ -136,7 +136,7 @@ func (q *Queries) DeleteVaultItems(ctx context.Context, userID int64) error {
 const deleteVaultKey = `-- name: DeleteVaultKey :exec
 DELETE FROM vault_keys
 WHERE
-    user_id = ?1
+    user_id = $1
 `
 
 // DeleteVaultKey removes an account's vault key, which leaves its items
@@ -152,8 +152,8 @@ SELECT
 FROM
     vault_items
 WHERE
-    id = ?1
-    AND user_id = ?2
+    id = $1
+    AND user_id = $2
 `
 
 type GetVaultItemParams struct {
@@ -185,7 +185,7 @@ SELECT
 FROM
     vault_keys
 WHERE
-    user_id = ?1
+    user_id = $1
 `
 
 // The per-account vault (#3458). Every query below takes the account's
@@ -214,7 +214,7 @@ SELECT
 FROM
     vault_items
 WHERE
-    user_id = ?1
+    user_id = $1
 ORDER BY
     id
 `
@@ -254,13 +254,13 @@ func (q *Queries) ListVaultItems(ctx context.Context, userID int64) ([]VaultItem
 const updateVaultItem = `-- name: UpdateVaultItem :one
 UPDATE vault_items
 SET
-    ciphertext = ?1,
-    nonce = ?2,
-    format_version = ?3,
+    ciphertext = $1,
+    nonce = $2,
+    format_version = $3,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?4
-    AND user_id = ?5
+    id = $4
+    AND user_id = $5
 RETURNING
     id, user_id, ciphertext, nonce, format_version, created_at, updated_at
 `
@@ -299,14 +299,14 @@ func (q *Queries) UpdateVaultItem(ctx context.Context, arg UpdateVaultItemParams
 const updateVaultKey = `-- name: UpdateVaultKey :execrows
 UPDATE vault_keys
 SET
-    wrapped_by_password = ?1,
-    salt_pw = ?2,
-    wrapped_by_phrase = ?3,
-    salt_rp = ?4,
-    kdf_params = ?5,
+    wrapped_by_password = $1,
+    salt_pw = $2,
+    wrapped_by_phrase = $3,
+    salt_rp = $4,
+    kdf_params = $5,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    user_id = ?6
+    user_id = $6
 `
 
 type UpdateVaultKeyParams struct {

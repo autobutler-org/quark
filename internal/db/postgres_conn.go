@@ -24,10 +24,10 @@ type PostgresConnInfo struct {
 }
 
 // PostgresConnectionInfo extracts the connection parameters and active schema
-// of sqlDB. It returns an error when sqlDB is not connected to PostgreSQL.
+// of sqlDB.
 func PostgresConnectionInfo(ctx context.Context, sqlDB *sql.DB) (PostgresConnInfo, error) {
-	if sqlDB == nil || BackendOf(sqlDB) != Postgres {
-		return PostgresConnInfo{}, errors.New("connection info is only available for a PostgreSQL database")
+	if sqlDB == nil {
+		return PostgresConnInfo{}, errors.New("connection info requires an open PostgreSQL database")
 	}
 	conn, err := sqlDB.Conn(ctx)
 	if err != nil {
@@ -63,7 +63,7 @@ func PostgresConnectionInfo(ctx context.Context, sqlDB *sql.DB) (PostgresConnInf
 // AdvancePostgresIdentities moves each identity sequence on the named tables
 // past its current maximum id, for use after a data-only restore.
 func AdvancePostgresIdentities(ctx context.Context, sqlDB *sql.DB, tables []string) error {
-	if sqlDB == nil || BackendOf(sqlDB) != Postgres {
+	if sqlDB == nil {
 		return nil
 	}
 	tx, err := sqlDB.BeginTx(ctx, nil)

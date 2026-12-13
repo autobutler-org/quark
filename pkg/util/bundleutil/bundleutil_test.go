@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
-	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,15 +14,14 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/bundleutil"
 )
 
-var sqlite = db.Config{Backend: db.SQLite}
-
-// sourceInstall returns the data directory of a SQLite install with one
-// account and a file in each bundled directory, plus two that are not bundled.
-func sourceInstall(t *testing.T) string {
+// sourceInstall returns the data directory and PostgreSQL config of an install
+// with one account and a file in each bundled directory, plus directories that
+// are not bundled.
+func sourceInstall(t *testing.T) (string, db.Config) {
 	t.Helper()
-	database := dbtest.NewDB(t)
-	var path string
-	if err := database.Db.QueryRow(`SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
+	pgURL := dbtest.PostgresURL(t)
+	database, err := db.ConnectToPostgres(pgURL)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.Db.Exec(`INSERT INTO users (id, username, password_hash, recovery_phrase_hash) VALUES (7, 'ada', 'p', 'r')`); err != nil {
@@ -32,7 +30,7 @@ func sourceInstall(t *testing.T) string {
 	if err := database.Db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	dataDir := filepath.Dir(path)
+	dataDir := t.TempDir()
 	for name, content := range map[string]string{
 		"files/docs/notes.txt":   "hello",
 		"files/empty.bin":        "",
@@ -47,7 +45,7 @@ func sourceInstall(t *testing.T) string {
 	if err := os.Symlink("docs/notes.txt", filepath.Join(dataDir, "files", "link.txt")); err != nil {
 		t.Fatal(err)
 	}
-	return dataDir
+	return dataDir, db.Config{PostgresURL: pgURL}
 }
 
 func write(t *testing.T, path, content string) {
@@ -62,18 +60,21 @@ func write(t *testing.T, path, content string) {
 
 func TestExportThenImport(t *testing.T) {
 	ctx := context.Background()
+	srcDir, srcCfg := sourceInstall(t)
 	var bundle bytes.Buffer
-	exported, err := bundleutil.Export(ctx, bundleutil.ExportParams{DataDir: sourceInstall(t), Database: sqlite, Out: &bundle})
+	exported, err := bundleutil.Export(ctx, bundleutil.ExportParams{DataDir: srcDir, Database: srcCfg, Out: &bundle})
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
-	// quark.db and the four regular files under files, trash and avatars.
+	// postgres.dump and the four regular files under files, trash and avatars.
 	if exported.Files != 5 {
 		t.Errorf("Export wrote %d files, want 5", exported.Files)
 	}
 
+	targetURL := dbtest.PostgresURL(t)
+	targetCfg := db.Config{PostgresURL: targetURL}
 	target := filepath.Join(t.TempDir(), "data")
-	params := bundleutil.ImportParams{DataDir: target, Database: sqlite, Bundle: bytes.NewReader(bundle.Bytes())}
+	params := bundleutil.ImportParams{DataDir: target, Database: targetCfg, Bundle: bytes.NewReader(bundle.Bytes())}
 	imported, err := bundleutil.Import(ctx, params)
 	if err != nil {
 		t.Fatalf("Import: %v", err)
@@ -98,13 +99,13 @@ func TestExportThenImport(t *testing.T) {
 			t.Errorf("%s was carried over: %v", name, err)
 		}
 	}
-	targetDB, err := sql.Open("sqlite", db.DSN(filepath.Join(target, "quark.db")))
+	targetDB, err := db.ConnectToPostgres(targetURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer targetDB.Close()
+	defer targetDB.Db.Close()
 	var username string
-	if err := targetDB.QueryRow(`SELECT username FROM users WHERE id = 7`).Scan(&username); err != nil || username != "ada" {
+	if err := targetDB.Db.QueryRow(`SELECT username FROM users WHERE id = 7`).Scan(&username); err != nil || username != "ada" {
 		t.Errorf("account 7 = %q, %v; want ada", username, err)
 	}
 
@@ -122,7 +123,7 @@ func TestExportThenImport(t *testing.T) {
 func TestImportRefusesAnEntryOutsideTheBundledDirectories(t *testing.T) {
 	var bundle bytes.Buffer
 	tw := tar.NewWriter(&bundle)
-	for _, name := range []string{"quark.db", "../escaped.txt"} {
+	for _, name := range []string{"postgres.dump", "../escaped.txt"} {
 		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +133,7 @@ func TestImportRefusesAnEntryOutsideTheBundledDirectories(t *testing.T) {
 	}
 	parent := t.TempDir()
 	_, err := bundleutil.Import(context.Background(), bundleutil.ImportParams{
-		DataDir: filepath.Join(parent, "data"), Database: sqlite, Bundle: &bundle,
+		DataDir: filepath.Join(parent, "data"), Database: db.Config{PostgresURL: dbtest.PostgresURL(t)}, Bundle: &bundle,
 	})
 	if err == nil || !strings.Contains(err.Error(), "not a Quark bundle") {
 		t.Fatalf("Import = %v, want a refusal", err)

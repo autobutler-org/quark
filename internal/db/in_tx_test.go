@@ -145,7 +145,7 @@ func TestInTx_ReadThenWriteSurvivesAnotherWriter(t *testing.T) {
 			return err
 		}
 		go func() {
-			_, err := database.Db.ExecContext(ctx, `INSERT INTO playback_state (user_id, device_serial, rel_path, position_ms, duration_ms, watched) VALUES (1, '', 'other', 1000, 5000, 0)`)
+			_, err := database.Db.ExecContext(ctx, `INSERT INTO playback_state (user_id, device_serial, rel_path, position_ms, duration_ms, watched) VALUES (1, '', 'other', 1000, 5000, FALSE)`)
 			otherDone <- err
 		}()
 		// Let the other writer take its place behind this transaction.

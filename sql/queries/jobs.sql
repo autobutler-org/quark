@@ -28,12 +28,9 @@ WHERE
 ORDER BY
     id;
 
--- Claims a pending job for an instance (#2966). The status guard makes a job
--- canceled or claimed by another instance since it was picked match no row,
--- and so does the lane count, which is what holds a lane's limit across
--- instances. The count is exact on SQLite, which has one writer at a time.
--- PostgreSQL at READ COMMITTED lets two claims count before either commits,
--- so that backend has to serialize claims per lane when it lands.
+-- Claims a pending job for an instance (#2966). Uses PostgreSQL's
+-- FOR UPDATE SKIP LOCKED so concurrent instances do not block on or double-claim
+-- the same pending row, and enforces the lane's running limit.
 -- name: ClaimJob :one
 UPDATE jobs
 SET
@@ -43,18 +40,26 @@ SET
     owner = sqlc.arg(owner),
     heartbeat_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    jobs.id = sqlc.arg(id)
-    AND jobs.status = 'pending'
-    AND (
+    jobs.id = (
         SELECT
-            COUNT(*)
+            candidate.id
         FROM
-            jobs AS busy
+            jobs AS candidate
         WHERE
-            busy.status = 'running'
-            AND busy.kind = jobs.kind
-            AND busy.lane = jobs.lane
-    ) < CAST(sqlc.arg(lane_limit) AS BIGINT)
+            candidate.id = sqlc.arg(id)
+            AND candidate.status = 'pending'
+            AND (
+                SELECT
+                    COUNT(*)
+                FROM
+                    jobs AS busy
+                WHERE
+                    busy.status = 'running'
+                    AND busy.kind = candidate.kind
+                    AND busy.lane = candidate.lane
+            ) < CAST(sqlc.arg(lane_limit) AS BIGINT)
+        FOR UPDATE SKIP LOCKED
+    )
 RETURNING *;
 
 -- The owner guard keeps an instance whose job was reclaimed from writing to a
@@ -244,3 +249,29 @@ SET
 WHERE
     id = sqlc.arg(id)
     AND status = 'running';
+
+-- ListJobs lists every job of the given kinds, newest first.
+-- Kinds travels as a JSON array in TEXT (db.MarshalStringList) rather than
+-- TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
+-- name: ListJobs :many
+SELECT
+    *
+FROM
+    jobs
+WHERE
+    kind IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(kinds) AS TEXT) AS JSONB)))
+ORDER BY
+    id DESC;
+
+-- ListUserJobs lists one account's jobs of the given kinds, newest first, so a
+-- non-admin's listing never loads another account's jobs (#2756).
+-- name: ListUserJobs :many
+SELECT
+    *
+FROM
+    jobs
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND kind IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(kinds) AS TEXT) AS JSONB)))
+ORDER BY
+    id DESC;

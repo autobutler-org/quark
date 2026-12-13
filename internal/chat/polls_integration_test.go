@@ -276,7 +276,7 @@ func TestChatPolls_AnonymousHidesUserIDs(t *testing.T) {
 	var named, untagged int
 	if err := h.database.Db.QueryRow(`
 		SELECT COUNT(*) FILTER (WHERE user_id IS NOT NULL), COUNT(*) FILTER (WHERE voter_tag IS NULL)
-		FROM chat_poll_answers WHERE message_id = ?`, poll.ID).Scan(&named, &untagged); err != nil {
+		FROM chat_poll_answers WHERE message_id = $1`, poll.ID).Scan(&named, &untagged); err != nil {
 		t.Fatal(err)
 	}
 	if named != 0 || untagged != 0 {
@@ -444,7 +444,7 @@ func answerFills(answers []chat.PollAnswer) string {
 // pollAnswerRowIDs is the stored row ids of a poll's answers.
 func pollAnswerRowIDs(t *testing.T, h harness, messageID int64) []int64 {
 	t.Helper()
-	rows, err := h.database.Db.Query(`SELECT id FROM chat_poll_answers WHERE message_id = ?`, messageID)
+	rows, err := h.database.Db.Query(`SELECT id FROM chat_poll_answers WHERE message_id = $1`, messageID)
 	if err != nil {
 		t.Fatal(err)
 	}

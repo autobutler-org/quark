@@ -135,7 +135,7 @@ func TestPostMessageConcurrentReplay(t *testing.T) {
 		t.Errorf("created %d, stored ids %v; want one message", created, stored)
 	}
 	var rows int
-	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM chat_messages WHERE channel_id = ?`, room).Scan(&rows); err != nil {
+	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM chat_messages WHERE channel_id = $1`, room).Scan(&rows); err != nil {
 		t.Fatal(err)
 	}
 	if rows != 1 {
@@ -176,7 +176,7 @@ func TestPostMessagePollClosesAt(t *testing.T) {
 		}
 	}
 	var rows int
-	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM chat_messages WHERE channel_id = ?`, room).Scan(&rows); err != nil {
+	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM chat_messages WHERE channel_id = $1`, room).Scan(&rows); err != nil {
 		t.Fatal(err)
 	}
 	if rows != 3 {

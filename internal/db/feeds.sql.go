@@ -19,7 +19,7 @@ INSERT INTO feeds (
     icon,
     folder
 ) VALUES (
-    ?1, ?2, ?3, ?4, ?5, ?6, ?7
+    $1, $2, $3, $4, $5, $6, $7
 )
 RETURNING
     id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at
@@ -71,8 +71,8 @@ func (q *Queries) CreateFeed(ctx context.Context, arg CreateFeedParams) (Feed, e
 const deleteFeed = `-- name: DeleteFeed :execrows
 DELETE FROM feeds
 WHERE
-    id = ?1
-    AND user_id = ?2
+    id = $1
+    AND user_id = $2
 `
 
 type DeleteFeedParams struct {
@@ -96,8 +96,8 @@ SELECT
 FROM
     feeds
 WHERE
-    id = ?1
-    AND user_id = ?2
+    id = $1
+    AND user_id = $2
 `
 
 type GetFeedParams struct {
@@ -137,7 +137,7 @@ SELECT
 FROM
     feeds
 WHERE
-    user_id = ?1
+    user_id = $1
 ORDER BY
     LOWER(folder),
     LOWER(CASE WHEN name = '' THEN title ELSE name END),
@@ -190,12 +190,12 @@ func (q *Queries) ListFeeds(ctx context.Context, userID int64) ([]Feed, error) {
 const updateFeed = `-- name: UpdateFeed :one
 UPDATE feeds
 SET
-    name = ?1,
-    folder = ?2,
+    name = $1,
+    folder = $2,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?3
-    AND user_id = ?4
+    id = $3
+    AND user_id = $4
 RETURNING
     id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at
 `

@@ -24,21 +24,23 @@ linters:
           files:
             - "$all"
             - "!$test"
-            - "!**/internal/db/**"
+            - "!**/internal/db/move_postgres.go"
+            - "!**/internal/db/auto_migrate_postgres.go"
             - "!**/cmd/quark/movetopostgres/**"
           deny:
             - pkg: database/sql/driver
-              desc: "database driver access belongs in internal/db"
+              desc: "database driver access is restricted to the isolated SQLite migrator"
             - pkg: modernc.org/sqlite
-              desc: "SQLite driver access belongs in internal/db"
+              desc: "SQLite driver access is restricted to the isolated SQLite migrator"
             - pkg: github.com/mattn/go-sqlite3
-              desc: "SQLite driver access belongs in internal/db"
+              desc: "SQLite driver access is restricted to the isolated SQLite migrator"
 
         no-direct-os-exec:
           files:
             - "**/internal/**"
             - "**/pkg/**"
             - "!$test"
+            - "!**/internal/db/bundle.go"
             - "!**/internal/photos/decode.go"
             - "!**/pkg/backup/postgres_backup.go"
             - "!**/pkg/backup/restic.go"

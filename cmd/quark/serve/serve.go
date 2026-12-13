@@ -51,21 +51,19 @@ func Cmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("failed to read database configuration: %w", err)
 			}
-			if dbCfg.Backend == db.Postgres {
-				ctx := cmd.Context()
-				if ctx == nil {
-					ctx = context.Background()
-				}
-				migration, err := db.AutoMigrateSQLiteToPostgres(ctx, db.AutoMigrateParams{
-					DataDir:     storageutil.GetDataDir(),
-					PostgresURL: dbCfg.PostgresURL,
-				})
-				if err != nil {
-					return fmt.Errorf("failed to migrate SQLite database to PostgreSQL: %w", err)
-				}
-				if migration.Action != db.AutoMigrateNoOp {
-					fmt.Println(migration.Summary())
-				}
+			ctx := cmd.Context()
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			migration, err := db.AutoMigrateSQLiteToPostgres(ctx, db.AutoMigrateParams{
+				DataDir:     storageutil.GetDataDir(),
+				PostgresURL: dbCfg.PostgresURL,
+			})
+			if err != nil {
+				return fmt.Errorf("failed to migrate SQLite database to PostgreSQL: %w", err)
+			}
+			if migration.Action != db.AutoMigrateNoOp {
+				fmt.Println(migration.Summary())
 			}
 			deps, err := server.DefaultDeps()
 			if err != nil {

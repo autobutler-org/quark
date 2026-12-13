@@ -2,21 +2,10 @@ package db
 
 import (
 	"context"
-	"database/sql"
-	"path/filepath"
 	"testing"
 )
 
-func TestPostgresConnectionInfoRefusesSQLite(t *testing.T) {
-	sqlDB, err := sql.Open("sqlite", DSN(filepath.Join(t.TempDir(), "quark.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sqlDB.Close()
-
-	if _, err := PostgresConnectionInfo(context.Background(), sqlDB); err == nil {
-		t.Fatal("PostgresConnectionInfo on SQLite = nil, want an error")
-	}
+func TestPostgresConnectionInfoRefusesNil(t *testing.T) {
 	if _, err := PostgresConnectionInfo(context.Background(), nil); err == nil {
 		t.Fatal("PostgresConnectionInfo(nil) = nil, want an error")
 	}
@@ -36,8 +25,8 @@ func TestMarshalStringList(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := marshalStringList(tc.values); got != tc.want {
-				t.Errorf("marshalStringList(%q) = %s, want %s", tc.values, got, tc.want)
+			if got := MarshalStringList(tc.values); got != tc.want {
+				t.Errorf("MarshalStringList(%q) = %s, want %s", tc.values, got, tc.want)
 			}
 		})
 	}

@@ -2,7 +2,6 @@ package jobutil
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +49,7 @@ func (f *fakeHandler) run(ctx context.Context, params json.RawMessage, report fu
 }
 
 type harness struct {
+	pgURL    string
 	database *db.DatabaseSqlc
 	queue    *Queue
 	fake     *fakeHandler
@@ -58,7 +58,15 @@ type harness struct {
 
 func newHarness(t *testing.T, progress ...float64) harness {
 	t.Helper()
-	return newInstance(t, dbtest.NewDB(t), progress...)
+	pgURL := dbtest.PostgresURL(t)
+	database, err := db.ConnectToPostgres(pgURL)
+	if err != nil {
+		t.Fatalf("connect to PostgreSQL: %v", err)
+	}
+	t.Cleanup(func() { database.Db.Close() })
+	h := newInstance(t, database, progress...)
+	h.pgURL = pgURL
+	return h
 }
 
 // newInstance is one Quark process over database: a queue with an event bus
@@ -88,22 +96,18 @@ func newInstance(t *testing.T, database *db.DatabaseSqlc, progress ...float64) h
 	return harness{database: database, queue: queue, fake: fake, events: events}
 }
 
-// peer is a second instance on the same database file through a handle of
-// its own, which is as far apart as two instances get until the two-process
-// harness (#2971) lands.
+// peer is a second instance on the same PostgreSQL schema through a pool of
+// its own.
 func (h harness) peer(t *testing.T) harness {
 	t.Helper()
-	var seq int
-	var name, file string
-	if err := h.database.Db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &file); err != nil {
-		t.Fatalf("find the database file: %v", err)
-	}
-	sqlDB, err := sql.Open("sqlite", db.DSN(file))
+	database, err := db.ConnectToPostgres(h.pgURL)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("connect peer to PostgreSQL: %v", err)
 	}
-	t.Cleanup(func() { sqlDB.Close() })
-	return newInstance(t, &db.DatabaseSqlc{Db: sqlDB, Queries: db.New(sqlDB)})
+	t.Cleanup(func() { database.Db.Close() })
+	p := newInstance(t, database)
+	p.pgURL = h.pgURL
+	return p
 }
 
 // orphan leaves what an instance that died mid-job leaves behind: a row
@@ -129,7 +133,7 @@ func (h harness) stopBeating(t *testing.T, id, attempts int64) {
 	// Raw SQL because no query ages a heartbeat or sets attempts: the code
 	// under test only ever beats now and counts up.
 	if _, err := h.database.Db.Exec(
-		"UPDATE jobs SET heartbeat_at = datetime('now', '-1 hour'), attempts = ? WHERE id = ?", attempts, id,
+		"UPDATE jobs SET heartbeat_at = CURRENT_TIMESTAMP - INTERVAL '1 hour', attempts = $1 WHERE id = $2", attempts, id,
 	); err != nil {
 		t.Fatal(err)
 	}

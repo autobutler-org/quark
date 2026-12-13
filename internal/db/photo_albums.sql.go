@@ -15,7 +15,7 @@ const addAlbumExclusion = `-- name: AddAlbumExclusion :exec
 INSERT INTO
     photo_album_exclusions (album_id, device_serial, rel_path)
 VALUES
-    (?1, ?2, ?3)
+    ($1, $2, $3)
 ON CONFLICT (album_id, device_serial, rel_path) DO NOTHING
 `
 
@@ -34,7 +34,7 @@ const addPhotoToAlbum = `-- name: AddPhotoToAlbum :one
 INSERT INTO
     photo_album_items (album_id, device_serial, rel_path)
 VALUES
-    (?1, ?2, ?3)
+    ($1, $2, $3)
 ON CONFLICT (album_id, device_serial, rel_path) DO UPDATE
 SET
     added_at = photo_album_items.added_at -- no-op; keeps RETURNING from returning nothing
@@ -66,9 +66,9 @@ const autoAddPhotoToAlbum = `-- name: AutoAddPhotoToAlbum :execrows
 INSERT INTO
     photo_album_items (album_id, device_serial, rel_path, auto_added)
 SELECT
-    CAST(?1 AS BIGINT),
-    CAST(?2 AS TEXT),
-    CAST(?3 AS TEXT),
+    CAST($1 AS BIGINT),
+    CAST($2 AS TEXT),
+    CAST($3 AS TEXT),
     TRUE
 WHERE
     (
@@ -77,9 +77,9 @@ WHERE
         FROM
             photo_album_exclusions e
         WHERE
-            e.album_id = ?1
-            AND e.device_serial = ?2
-            AND e.rel_path = ?3
+            e.album_id = $1
+            AND e.device_serial = $2
+            AND e.rel_path = $3
     ) = 0
 ON CONFLICT (album_id, device_serial, rel_path) DO NOTHING
 `
@@ -110,8 +110,8 @@ SET
     smart_type = NULL,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?1
-    AND user_id = CAST(?2 AS BIGINT)
+    id = $1
+    AND user_id = CAST($2 AS BIGINT)
     AND rules IS NOT NULL
 RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
@@ -146,7 +146,7 @@ const copyAlbumItem = `-- name: CopyAlbumItem :exec
 INSERT INTO
     photo_album_items (album_id, device_serial, rel_path, added_at)
 VALUES
-    (?1, ?2, ?3, ?4)
+    ($1, $2, $3, $4)
 ON CONFLICT (album_id, device_serial, rel_path) DO NOTHING
 `
 
@@ -176,7 +176,7 @@ SELECT
 FROM
     photo_album_items
 WHERE
-    album_id = ?1
+    album_id = $1
 `
 
 func (q *Queries) CountAlbumItems(ctx context.Context, albumID int64) (int64, error) {
@@ -191,9 +191,9 @@ INSERT INTO
     photo_albums (name, parent_id, user_id)
 VALUES
     (
-        ?1,
-        ?2,
-        CAST(?3 AS BIGINT)
+        $1,
+        $2,
+        CAST($3 AS BIGINT)
     )
 RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
@@ -228,11 +228,11 @@ INSERT INTO
     photo_albums (name, parent_id, user_id, smart_type, rules)
 VALUES
     (
-        ?1,
-        ?2,
-        CAST(?3 AS BIGINT),
-        ?4,
-        ?5
+        $1,
+        $2,
+        CAST($3 AS BIGINT),
+        $4,
+        $5
     )
 RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
@@ -277,8 +277,8 @@ func (q *Queries) CreateCollection(ctx context.Context, arg CreateCollectionPara
 const deleteAlbum = `-- name: DeleteAlbum :exec
 DELETE FROM photo_albums
 WHERE
-    id = ?1
-    AND user_id = CAST(?2 AS BIGINT)
+    id = $1
+    AND user_id = CAST($2 AS BIGINT)
 `
 
 type DeleteAlbumParams struct {
@@ -294,7 +294,7 @@ func (q *Queries) DeleteAlbum(ctx context.Context, arg DeleteAlbumParams) error 
 const deleteAlbumExclusions = `-- name: DeleteAlbumExclusions :exec
 DELETE FROM photo_album_exclusions
 WHERE
-    album_id = ?1
+    album_id = $1
 `
 
 func (q *Queries) DeleteAlbumExclusions(ctx context.Context, albumID int64) error {
@@ -305,10 +305,10 @@ func (q *Queries) DeleteAlbumExclusions(ctx context.Context, albumID int64) erro
 const deleteAlbumExclusionsUnder = `-- name: DeleteAlbumExclusionsUnder :exec
 DELETE FROM photo_album_exclusions
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -328,10 +328,10 @@ func (q *Queries) DeleteAlbumExclusionsUnder(ctx context.Context, arg DeleteAlbu
 const deletePhotoFromAllAlbums = `-- name: DeletePhotoFromAllAlbums :exec
 DELETE FROM photo_album_items
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -354,8 +354,8 @@ SELECT
 FROM
     photo_albums
 WHERE
-    id = ?1
-    AND user_id = CAST(?2 AS BIGINT)
+    id = $1
+    AND user_id = CAST($2 AS BIGINT)
 LIMIT
     1
 `
@@ -393,8 +393,8 @@ SELECT
 FROM
     photo_albums
 WHERE
-    user_id = CAST(?1 AS BIGINT)
-    AND smart_type = ?2
+    user_id = CAST($1 AS BIGINT)
+    AND smart_type = $2
 LIMIT
     1
 `
@@ -430,7 +430,7 @@ SELECT
 FROM
     photo_album_items
 WHERE
-    album_id = ?1
+    album_id = $1
 ORDER BY
     CASE
         WHEN id = (
@@ -473,9 +473,9 @@ SELECT
 FROM
     photo_album_items
 WHERE
-    album_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
+    album_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
 LIMIT
     1
 `
@@ -508,7 +508,7 @@ SELECT
 FROM
     photo_album_exclusions
 WHERE
-    album_id = ?1
+    album_id = $1
 ORDER BY
     created_at DESC,
     id DESC
@@ -549,7 +549,7 @@ SELECT
 FROM
     photo_album_items
 WHERE
-    album_id = ?1
+    album_id = $1
 ORDER BY
     added_at DESC
 `
@@ -594,8 +594,8 @@ FROM
     photo_album_items pai
     JOIN photo_albums pa ON pa.id = pai.album_id
 WHERE
-    pai.device_serial = ?1
-    AND pai.rel_path = ?2
+    pai.device_serial = $1
+    AND pai.rel_path = $2
 ORDER BY
     pai.id
 `
@@ -643,7 +643,7 @@ SELECT
 FROM
     photo_albums
 WHERE
-    user_id = CAST(?1 AS BIGINT)
+    user_id = CAST($1 AS BIGINT)
 ORDER BY
     parent_id NULLS FIRST,
     name
@@ -691,9 +691,9 @@ FROM
     photo_albums pa
     JOIN photo_album_items pai ON pa.id = pai.album_id
 WHERE
-    pa.user_id = CAST(?1 AS BIGINT)
-    AND pai.device_serial = ?2
-    AND pai.rel_path = ?3
+    pa.user_id = CAST($1 AS BIGINT)
+    AND pai.device_serial = $2
+    AND pai.rel_path = $3
 ORDER BY
     pa.name
 `
@@ -795,7 +795,7 @@ SELECT
 FROM
     photo_albums
 WHERE
-    parent_id = ?1
+    parent_id = $1
 ORDER BY
     name
 `
@@ -841,7 +841,7 @@ SELECT
 FROM
     photo_albums
 WHERE
-    user_id = CAST(?1 AS BIGINT)
+    user_id = CAST($1 AS BIGINT)
     AND parent_id IS NULL
 ORDER BY
     name
@@ -885,11 +885,11 @@ func (q *Queries) ListRootAlbums(ctx context.Context, userID int64) ([]PhotoAlbu
 const moveAlbum = `-- name: MoveAlbum :one
 UPDATE photo_albums
 SET
-    parent_id = ?1,
+    parent_id = $1,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?2
-    AND user_id = CAST(?3 AS BIGINT)
+    id = $2
+    AND user_id = CAST($3 AS BIGINT)
 RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
@@ -921,13 +921,13 @@ func (q *Queries) MoveAlbum(ctx context.Context, arg MoveAlbumParams) (PhotoAlbu
 const moveAlbumExclusions = `-- name: MoveAlbumExclusions :exec
 UPDATE photo_album_exclusions
 SET
-    device_serial = ?1,
-    rel_path = ?2 || substr(photo_album_exclusions.rel_path, length(CAST(?3 AS TEXT)) + 1)
+    device_serial = $1,
+    rel_path = $2 || substr(photo_album_exclusions.rel_path, length(CAST($3 AS TEXT)) + 1)
 WHERE
-    photo_album_exclusions.device_serial = ?4
+    photo_album_exclusions.device_serial = $4
     AND (
-        photo_album_exclusions.rel_path = ?3
-        OR substr(photo_album_exclusions.rel_path, 1, length(?3) + 1) = ?3 || '/'
+        photo_album_exclusions.rel_path = $3
+        OR substr(photo_album_exclusions.rel_path, 1, length($3) + 1) = $3 || '/'
     )
     AND (
         SELECT
@@ -936,8 +936,8 @@ WHERE
             photo_album_exclusions AS held
         WHERE
             held.album_id = photo_album_exclusions.album_id
-            AND held.device_serial = ?1
-            AND held.rel_path = ?2 || substr(photo_album_exclusions.rel_path, length(CAST(?3 AS TEXT)) + 1)
+            AND held.device_serial = $1
+            AND held.rel_path = $2 || substr(photo_album_exclusions.rel_path, length(CAST($3 AS TEXT)) + 1)
     ) = 0
 `
 
@@ -964,13 +964,13 @@ func (q *Queries) MoveAlbumExclusions(ctx context.Context, arg MoveAlbumExclusio
 const moveAlbumItems = `-- name: MoveAlbumItems :exec
 UPDATE photo_album_items
 SET
-    device_serial = ?1,
-    rel_path = ?2 || substr(photo_album_items.rel_path, length(CAST(?3 AS TEXT)) + 1)
+    device_serial = $1,
+    rel_path = $2 || substr(photo_album_items.rel_path, length(CAST($3 AS TEXT)) + 1)
 WHERE
-    photo_album_items.device_serial = ?4
+    photo_album_items.device_serial = $4
     AND (
-        photo_album_items.rel_path = ?3
-        OR substr(photo_album_items.rel_path, 1, length(?3) + 1) = ?3 || '/'
+        photo_album_items.rel_path = $3
+        OR substr(photo_album_items.rel_path, 1, length($3) + 1) = $3 || '/'
     )
     AND (
         SELECT
@@ -979,8 +979,8 @@ WHERE
             photo_album_items AS held
         WHERE
             held.album_id = photo_album_items.album_id
-            AND held.device_serial = ?1
-            AND held.rel_path = ?2 || substr(photo_album_items.rel_path, length(CAST(?3 AS TEXT)) + 1)
+            AND held.device_serial = $1
+            AND held.rel_path = $2 || substr(photo_album_items.rel_path, length(CAST($3 AS TEXT)) + 1)
     ) = 0
 `
 
@@ -1010,9 +1010,9 @@ func (q *Queries) MoveAlbumItems(ctx context.Context, arg MoveAlbumItemsParams) 
 const removeAlbumExclusion = `-- name: RemoveAlbumExclusion :exec
 DELETE FROM photo_album_exclusions
 WHERE
-    album_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
+    album_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
 `
 
 type RemoveAlbumExclusionParams struct {
@@ -1029,9 +1029,9 @@ func (q *Queries) RemoveAlbumExclusion(ctx context.Context, arg RemoveAlbumExclu
 const removePhotoFromAlbum = `-- name: RemovePhotoFromAlbum :exec
 DELETE FROM photo_album_items
 WHERE
-    album_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
+    album_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
 `
 
 type RemovePhotoFromAlbumParams struct {
@@ -1048,11 +1048,11 @@ func (q *Queries) RemovePhotoFromAlbum(ctx context.Context, arg RemovePhotoFromA
 const renameAlbum = `-- name: RenameAlbum :one
 UPDATE photo_albums
 SET
-    name = ?1,
+    name = $1,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?2
-    AND user_id = CAST(?3 AS BIGINT)
+    id = $2
+    AND user_id = CAST($3 AS BIGINT)
 RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
@@ -1084,12 +1084,12 @@ func (q *Queries) RenameAlbum(ctx context.Context, arg RenameAlbumParams) (Photo
 const setAlbumAutoAdd = `-- name: SetAlbumAutoAdd :one
 UPDATE photo_albums
 SET
-    auto_add = ?1,
-    auto_add_paused = ?2,
+    auto_add = $1,
+    auto_add_paused = $2,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?3
-    AND user_id = CAST(?4 AS BIGINT)
+    id = $3
+    AND user_id = CAST($4 AS BIGINT)
     AND rules IS NULL
     AND smart_type IS NULL
 RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
@@ -1132,11 +1132,11 @@ func (q *Queries) SetAlbumAutoAdd(ctx context.Context, arg SetAlbumAutoAddParams
 const setAlbumCover = `-- name: SetAlbumCover :one
 UPDATE photo_albums
 SET
-    cover_item_id = ?1,
+    cover_item_id = $1,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?2
-    AND user_id = CAST(?3 AS BIGINT)
+    id = $2
+    AND user_id = CAST($3 AS BIGINT)
 RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
@@ -1169,10 +1169,10 @@ func (q *Queries) SetAlbumCover(ctx context.Context, arg SetAlbumCoverParams) (P
 const setAlbumItemPosition = `-- name: SetAlbumItemPosition :exec
 UPDATE photo_album_items
 SET
-    sort_position = ?1
+    sort_position = $1
 WHERE
-    id = ?2
-    AND album_id = ?3
+    id = $2
+    AND album_id = $3
 `
 
 type SetAlbumItemPositionParams struct {
@@ -1190,11 +1190,11 @@ func (q *Queries) SetAlbumItemPosition(ctx context.Context, arg SetAlbumItemPosi
 const setAlbumRules = `-- name: SetAlbumRules :one
 UPDATE photo_albums
 SET
-    rules = ?1,
+    rules = $1,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
-    id = ?2
-    AND user_id = CAST(?3 AS BIGINT)
+    id = $2
+    AND user_id = CAST($3 AS BIGINT)
     AND rules IS NOT NULL
 RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `

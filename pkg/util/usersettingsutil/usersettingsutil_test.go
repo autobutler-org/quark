@@ -319,20 +319,8 @@ func TestImport_NoDirectoryIsNothingToDo(t *testing.T) {
 // on a database are loaded through another, as two server instances on one
 // database would, and that the later save wins on both.
 func TestSave_TwoInstancesShareSettings(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "quark.db")
-	open := func() *sql.DB {
-		sqlDB, err := sql.Open("sqlite", db.DSN(path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { sqlDB.Close() })
-		return sqlDB
-	}
-	firstDB, secondDB := open(), open()
-	first, second := db.New(firstDB), db.New(secondDB)
-	if err := db.ResetDatabase(&db.DatabaseSqlc{Db: firstDB, Queries: first}); err != nil {
-		t.Fatal(err)
-	}
+	firstDB, secondDB := dbtest.NewDBPair(t)
+	first, second := firstDB.Queries, secondDB.Queries
 	id := addUser(t, first, "first")
 
 	save(t, first, id, usersettingsutil.Settings{ThemeColor: "teal"})

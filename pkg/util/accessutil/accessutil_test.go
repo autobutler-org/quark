@@ -271,16 +271,15 @@ func TestLevelIsTheUnionOverAncestors(t *testing.T) {
 
 func TestLevelComesFromGroupsAndEveryone(t *testing.T) {
 	f := newFixture(t)
-	res, err := f.database.Db.Exec(`INSERT INTO groups (name) VALUES ('family')`)
-	if err != nil {
+	var familyID int64
+	if err := f.database.Db.QueryRow(`INSERT INTO groups (name) VALUES ('family') RETURNING id`).Scan(&familyID); err != nil {
 		t.Fatal(err)
 	}
-	familyID, _ := res.LastInsertId()
-	if _, err := f.database.Db.Exec(`INSERT INTO group_members (group_id, user_id) VALUES (?, ?)`, familyID, f.userID); err != nil {
+	if _, err := f.database.Db.Exec(`INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)`, familyID, f.userID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.database.Db.Exec(
-		`INSERT INTO path_access (rel_path, group_id, level) VALUES ('family', ?, 'write'),
+		`INSERT INTO path_access (rel_path, group_id, level) VALUES ('family', $1, 'write'),
 		 ('public', (SELECT id FROM groups WHERE name = 'everyone'), 'read')`, familyID); err != nil {
 		t.Fatal(err)
 	}

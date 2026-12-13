@@ -12,8 +12,8 @@ import (
 const deletePhotoCaption = `-- name: DeletePhotoCaption :exec
 DELETE FROM photo_captions
 WHERE
-    device_serial = ?1
-    AND rel_path = ?2
+    device_serial = $1
+    AND rel_path = $2
 `
 
 type DeletePhotoCaptionParams struct {
@@ -29,10 +29,10 @@ func (q *Queries) DeletePhotoCaption(ctx context.Context, arg DeletePhotoCaption
 const deletePhotoCaptionsUnder = `-- name: DeletePhotoCaptionsUnder :exec
 DELETE FROM photo_captions
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -54,8 +54,8 @@ SELECT
 FROM
     photo_captions
 WHERE
-    device_serial = ?1
-    AND rel_path = ?2
+    device_serial = $1
+    AND rel_path = $2
 `
 
 type GetPhotoCaptionParams struct {
@@ -136,13 +136,13 @@ func (q *Queries) ListPhotoCaptionTexts(ctx context.Context) ([]ListPhotoCaption
 const movePhotoCaptions = `-- name: MovePhotoCaptions :exec
 UPDATE photo_captions
 SET
-    device_serial = ?1,
-    rel_path = ?2 || substr(photo_captions.rel_path, length(CAST(?3 AS TEXT)) + 1)
+    device_serial = $1,
+    rel_path = $2 || substr(photo_captions.rel_path, length(CAST($3 AS TEXT)) + 1)
 WHERE
-    photo_captions.device_serial = ?4
+    photo_captions.device_serial = $4
     AND (
-        photo_captions.rel_path = ?3
-        OR substr(photo_captions.rel_path, 1, length(?3) + 1) = ?3 || '/'
+        photo_captions.rel_path = $3
+        OR substr(photo_captions.rel_path, 1, length($3) + 1) = $3 || '/'
     )
 `
 
@@ -170,7 +170,7 @@ const upsertPhotoCaption = `-- name: UpsertPhotoCaption :exec
 INSERT INTO
     photo_captions (device_serial, rel_path, caption, updated_at)
 VALUES
-    (?1, ?2, ?3, strftime('%Y-%m-%d %H:%M:%f', 'now'))
+    ($1, $2, $3, strftime('%Y-%m-%d %H:%M:%f', 'now'))
 ON CONFLICT (device_serial, rel_path) DO UPDATE SET
     caption = excluded.caption,
     updated_at = excluded.updated_at

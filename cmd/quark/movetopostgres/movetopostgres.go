@@ -31,10 +31,8 @@ the copy runs would not be moved.
 
 The SQLite file is opened read-only and never changed, and legacy SQLite schemas are migrated dynamically
 by column intersection. A failed, mismatched, or interrupted run leaves nothing in PostgreSQL, and running
-it again is safe. On first boot with QUARK_DB_BACKEND=postgres, quark serve also performs this migration
-automatically and archives quark.db once verified.
-
-To go from PostgreSQL back to SQLite, start a new install from a bundle: see quark bundle --help.`,
+it again is safe. On boot, quark serve also performs this migration automatically when quark.db is present
+and archives quark.db once verified.`,
 		Example: `  sudo systemctl stop quark
   sudo -u quark quark move-to-postgres --database-url 'postgres://quark:secret@db.example:5432/quark'`,
 		Args:         cobra.NoArgs,
@@ -58,15 +56,13 @@ To go from PostgreSQL back to SQLite, start a new install from a bundle: see qua
 			}
 			printSummary(os.Stdout, result)
 			fmt.Printf(`
-Next, point the service at PostgreSQL. Run sudo systemctl edit quark, add
+Next, ensure the service has its PostgreSQL URL configured. Run sudo systemctl edit quark, add
 
   [Service]
-  Environment="%s=%s"
   Environment="%s=<the URL you passed>"
 
-and start it with sudo systemctl start quark. To abandon the move, start it without those lines: it runs on
-SQLite as before.
-`, db.BackendEnv, db.Postgres, db.DatabaseURLEnv)
+and start it with sudo systemctl start quark.
+`, db.DatabaseURLEnv)
 			return nil
 		},
 	}

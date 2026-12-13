@@ -165,10 +165,10 @@ func TestDeleteGroupCascades(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []int64{family.ID, kept.ID} {
-		if _, err := database.Db.Exec(`INSERT INTO group_members (group_id, user_id) VALUES (?, ?)`, id, user.ID); err != nil {
+		if _, err := database.Db.Exec(`INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)`, id, user.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := database.Db.Exec(`INSERT INTO path_access (rel_path, group_id, level) VALUES ('shared', ?, 'read')`, id); err != nil {
+		if _, err := database.Db.Exec(`INSERT INTO path_access (rel_path, group_id, level) VALUES ('shared', $1, 'read')`, id); err != nil {
 			t.Fatal(err)
 		}
 	}

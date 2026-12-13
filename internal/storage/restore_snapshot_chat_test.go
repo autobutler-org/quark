@@ -28,20 +28,20 @@ func chatQuark(t *testing.T) *db.DatabaseSqlc {
 		SELECT 1, 'plans', 'the trip', id FROM users WHERE username = 'alice'`)
 	for _, user := range []string{"alice", "bob"} {
 		exec(t, database, `INSERT INTO chat_channel_members (channel_id, user_id, permissions)
-			SELECT c.id, u.id, 127 FROM chat_channels AS c, users AS u WHERE c.name = 'plans' AND u.username = ?`, user)
+			SELECT c.id, u.id, 127 FROM chat_channels AS c, users AS u WHERE c.name = 'plans' AND u.username = $1`, user)
 		exec(t, database, `INSERT INTO user_chat_keys (user_id, box_public_key, sign_public_key, wrapped_by_password, salt_pw, kdf_params)
-			SELECT id, ?, ?, ?, ?, '{}' FROM users WHERE username = ?`,
+			SELECT id, $1, $2, $3, $4, '{}' FROM users WHERE username = $5`,
 			[]byte(user+"-box"), []byte(user+"-sign"), []byte(user+"-wrapped"), []byte(user+"-salt"), user)
 	}
 	exec(t, database, `INSERT INTO chat_channel_keys (channel_id, version, created_by)
 		SELECT c.id, 1, u.id FROM chat_channels AS c, users AS u WHERE c.name = 'plans' AND u.username = 'alice'`)
 	for _, user := range []string{"alice", "bob"} {
 		exec(t, database, `INSERT INTO chat_key_grants (channel_id, version, user_id, sealed_key, granted_by, granter_sign_key, signature)
-			SELECT c.id, 1, u.id, ?, g.id, 'alice-sign', ? FROM chat_channels AS c, users AS u, users AS g
-			WHERE c.name = 'plans' AND u.username = ? AND g.username = 'alice'`,
+			SELECT c.id, 1, u.id, $1, g.id, 'alice-sign', $2 FROM chat_channels AS c, users AS u, users AS g
+			WHERE c.name = 'plans' AND u.username = $3 AND g.username = 'alice'`,
 			[]byte("sealed-for-"+user), []byte("sig-for-"+user), user)
 		exec(t, database, `INSERT INTO chat_messages (channel_id, author_id, key_version, ciphertext, nonce)
-			SELECT c.id, u.id, 1, ?, ? FROM chat_channels AS c, users AS u WHERE c.name = 'plans' AND u.username = ?`,
+			SELECT c.id, u.id, 1, $1, $2 FROM chat_channels AS c, users AS u WHERE c.name = 'plans' AND u.username = $3`,
 			[]byte("ciphertext-from-"+user), []byte("nonce-"+user), user)
 	}
 	return database
@@ -231,7 +231,7 @@ func TestRestoreSnapshotChat_Refusals(t *testing.T) {
 		{name: "drive without the snapshot-backup role", dir: driveDir, body: body(backupSerial, dbtest.AuthKey(adminPassword)),
 			want: http.StatusBadRequest, wantBody: "snapshot-backup role",
 			setup: func(t *testing.T, live *db.DatabaseSqlc) {
-				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = ?`, backupSerial)
+				exec(t, live, `UPDATE device_roles SET role = 'unassigned' WHERE device_serial = $1`, backupSerial)
 			}},
 		{name: "wrong password", dir: driveDir, body: body(backupSerial, dbtest.AuthKey("not-the-password")),
 			want: http.StatusForbidden},

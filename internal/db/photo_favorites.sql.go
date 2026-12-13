@@ -14,7 +14,7 @@ const addFavorite = `-- name: AddFavorite :exec
 INSERT INTO
     photo_favorites (user_id, device_serial, rel_path)
 VALUES
-    (?1, ?2, ?3)
+    ($1, $2, $3)
 ON CONFLICT (user_id, device_serial, rel_path) DO NOTHING
 `
 
@@ -33,7 +33,7 @@ const copyFavorite = `-- name: CopyFavorite :exec
 INSERT INTO
     photo_favorites (user_id, device_serial, rel_path, created_at)
 VALUES
-    (?1, ?2, ?3, ?4)
+    ($1, $2, $3, $4)
 ON CONFLICT (user_id, device_serial, rel_path) DO NOTHING
 `
 
@@ -61,7 +61,7 @@ const createFavoritesAlbum = `-- name: CreateFavoritesAlbum :one
 INSERT INTO
     photo_albums (name, smart_type, user_id)
 VALUES
-    ('Favorites', 'favorites', CAST(?1 AS BIGINT))
+    ('Favorites', 'favorites', CAST($1 AS BIGINT))
 RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
@@ -89,10 +89,10 @@ func (q *Queries) CreateFavoritesAlbum(ctx context.Context, userID int64) (Photo
 const deleteFavoritesUnder = `-- name: DeleteFavoritesUnder :exec
 DELETE FROM photo_favorites
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -114,7 +114,7 @@ SELECT
 FROM
     photo_albums
 WHERE
-    user_id = CAST(?1 AS BIGINT)
+    user_id = CAST($1 AS BIGINT)
     AND smart_type = 'favorites'
 LIMIT
     1
@@ -145,9 +145,9 @@ SELECT
 FROM
     photo_favorites
 WHERE
-    user_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
+    user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
 `
 
 type IsFavoriteParams struct {
@@ -169,7 +169,7 @@ SELECT
 FROM
     photo_favorites
 WHERE
-    user_id = ?1
+    user_id = $1
 ORDER BY
     created_at DESC
 `
@@ -209,8 +209,8 @@ SELECT
 FROM
     photo_favorites
 WHERE
-    device_serial = ?1
-    AND rel_path = ?2
+    device_serial = $1
+    AND rel_path = $2
 ORDER BY
     id
 `
@@ -254,13 +254,13 @@ func (q *Queries) ListFavoritesAt(ctx context.Context, arg ListFavoritesAtParams
 const moveFavorites = `-- name: MoveFavorites :exec
 UPDATE photo_favorites
 SET
-    device_serial = ?1,
-    rel_path = ?2 || substr(photo_favorites.rel_path, length(CAST(?3 AS TEXT)) + 1)
+    device_serial = $1,
+    rel_path = $2 || substr(photo_favorites.rel_path, length(CAST($3 AS TEXT)) + 1)
 WHERE
-    photo_favorites.device_serial = ?4
+    photo_favorites.device_serial = $4
     AND (
-        photo_favorites.rel_path = ?3
-        OR substr(photo_favorites.rel_path, 1, length(?3) + 1) = ?3 || '/'
+        photo_favorites.rel_path = $3
+        OR substr(photo_favorites.rel_path, 1, length($3) + 1) = $3 || '/'
     )
     AND (
         SELECT
@@ -269,8 +269,8 @@ WHERE
             photo_favorites AS held
         WHERE
             held.user_id = photo_favorites.user_id
-            AND held.device_serial = ?1
-            AND held.rel_path = ?2 || substr(photo_favorites.rel_path, length(CAST(?3 AS TEXT)) + 1)
+            AND held.device_serial = $1
+            AND held.rel_path = $2 || substr(photo_favorites.rel_path, length(CAST($3 AS TEXT)) + 1)
     ) = 0
 `
 
@@ -300,9 +300,9 @@ func (q *Queries) MoveFavorites(ctx context.Context, arg MoveFavoritesParams) er
 const removeFavorite = `-- name: RemoveFavorite :exec
 DELETE FROM photo_favorites
 WHERE
-    user_id = ?1
-    AND device_serial = ?2
-    AND rel_path = ?3
+    user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
 `
 
 type RemoveFavoriteParams struct {

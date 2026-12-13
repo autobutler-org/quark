@@ -236,15 +236,12 @@ type FeedEntry struct {
 }
 
 type FileContent struct {
-	ID        int64
-	Serial    string
-	RelPath   string
-	Extracted string
-	UpdatedAt time.Time
-}
-
-type FileContentFt struct {
-	Extracted string
+	ID           int64
+	Serial       string
+	RelPath      string
+	Extracted    string
+	UpdatedAt    time.Time
+	SearchVector interface{}
 }
 
 type FileIndex struct {
@@ -257,10 +254,6 @@ type FileIndex struct {
 	Size       int64
 	ModTime    int64
 	IndexedAt  int64
-}
-
-type FileIndexFt struct {
-	SearchName string
 }
 
 type Group struct {
@@ -324,14 +317,6 @@ type MusicTrack struct {
 	DurationExact  int64
 	CoverSource    string
 	CoverKey       string
-}
-
-type MusicTracksFt struct {
-	Title       string
-	Artist      string
-	AlbumArtist string
-	Album       string
-	Genre       string
 }
 
 type PathAccess struct {

@@ -24,33 +24,18 @@ ifneq (,$(wildcard ./.env))
     export
 endif
 
-# DB_BACKEND picks the database for every target that starts or tests the server:
-# sqlite (the default, and exactly what ran before this variable existed) or postgres,
-# the compose.yaml instance `make serve/postgres` starts. The server reads the choice
-# from QUARK_DB_BACKEND and QUARK_DATABASE_URL. They are exported for the recipes that
-# run it directly, and DB_ENV repeats them for the ones that go through sudo, which
-# scrubs the environment. See docs/architecture/postgres-dev.md.
-DB_BACKEND ?= sqlite
-ifeq ($(filter sqlite postgres,$(DB_BACKEND)),)
-$(error DB_BACKEND=$(DB_BACKEND) is not a database backend. Use DB_BACKEND=sqlite or DB_BACKEND=postgres)
-endif
-# The host port compose.yaml publishes PostgreSQL on. Exported so compose.yaml, the URL
-# below and check/db all read this one value. The image is POSTGRES_IMAGE, which has no
-# default here: compose.yaml holds it, where Renovate can see the pin.
+# PostgreSQL is Quark's sole runtime database (#4609). The host port compose.yaml
+# publishes PostgreSQL on is exported so compose.yaml, the URL below, and check/db
+# all read this one value. The image is POSTGRES_IMAGE, pinned in compose.yaml.
 export POSTGRES_PORT ?= 5432
 POSTGRES_URL = postgres://quark:quark@$(1):$(2)/quark?sslmode=disable
-DB_ENV :=
-DOCKER_DB_ARGS :=
-ifeq ($(DB_BACKEND),postgres)
-export QUARK_DB_BACKEND := postgres
-export QUARK_DATABASE_URL := $(call POSTGRES_URL,127.0.0.1,$(POSTGRES_PORT))
-DB_ENV := QUARK_DB_BACKEND=$(QUARK_DB_BACKEND) QUARK_DATABASE_URL='$(QUARK_DATABASE_URL)'
+export QUARK_DATABASE_URL ?= $(call POSTGRES_URL,127.0.0.1,$(POSTGRES_PORT))
+DB_ENV := QUARK_DATABASE_URL='$(QUARK_DATABASE_URL)'
 # serve/docker: a container cannot reach the host's loopback, where compose.yaml publishes
 # PostgreSQL, so it joins the compose network and uses the service name instead. The port
 # is the container's own 5432 there: POSTGRES_PORT only moves the one published on the host.
-DOCKER_DB_ARGS := --network quark_default -e QUARK_DB_BACKEND=postgres \
+DOCKER_DB_ARGS := --network quark_default \
 	-e QUARK_DATABASE_URL='$(call POSTGRES_URL,postgres,5432)'
-endif
 
 # Keep git's per-invocation environment out of recipes. When make runs from a git
 # hook (see `make setup/hooks`), git exports GIT_DIR and friends pointing at this
@@ -969,18 +954,15 @@ check/docker/compose: check/docker ## Check that Docker Compose v2 is installed
 		exit 1
 	fi
 
-# Every target that starts or tests the server depends on this, so DB_BACKEND=postgres with no
-# database behind it stops here with the fix rather than further in with a connection error.
+# Every target that starts or tests the server depends on this, so running without
+# PostgreSQL stops here with the fix rather than further in with a connection error.
 # It asks the port, not Docker, so a PostgreSQL started some other way on $(POSTGRES_PORT) counts.
 .PHONY: check/db
-check/db: ## Check that the DB_BACKEND database is reachable (sqlite needs nothing)
-	if [ "$(DB_BACKEND)" != postgres ]; then
-		exit 0
-	fi
+check/db: ## Check that PostgreSQL is reachable on 127.0.0.1:$(POSTGRES_PORT)
 	if (exec 3<>/dev/tcp/127.0.0.1/$(POSTGRES_PORT)) 2>/dev/null; then
 		exit 0
 	fi
-	echo "Error: DB_BACKEND=postgres, and no PostgreSQL is listening on 127.0.0.1:$(POSTGRES_PORT)."
+	echo "Error: no PostgreSQL is listening on 127.0.0.1:$(POSTGRES_PORT)."
 	if docker info >/dev/null 2>&1; then
 		echo "  Fix: make serve/postgres"
 	else
@@ -1056,12 +1038,8 @@ generate: generate/backend generate/frontend ## Generate files
 generate/backend: generate/backend/sqlc ## Generate backend files
 
 .PHONY: generate/backend/sqlc
-generate/backend/sqlc: ## Generate sqlc files for both engines, and the PostgreSQL adapter
+generate/backend/sqlc: ## Generate sqlc files for PostgreSQL
 	sqlc generate
-	# internal/db/querier_postgres.go, written from the Querier interface sqlc just generated.
-	# GOOS and GOARCH are cleared so the generator is built for this machine: a cross-compiling
-	# build/backend exports the target's, and `go run` would build a binary it cannot execute.
-	GOOS= GOARCH= $(GO) run ./internal/db/genpgadapter
 
 # Not part of generate/backend: it downloads its source, and the committed
 # table only changes when the script's pinned commit does.
@@ -1178,7 +1156,7 @@ unmount-drive: ## Detach the highest-numbered MyDrive volume currently mounted
 	hdiutil detach "/Volumes/$$highest_name"
 
 .PHONY: serve/backend
-serve/backend: check/db generate/backend ## Serve backend over plain HTTP on :8080 (insecure; DB_BACKEND=sqlite|postgres)
+serve/backend: check/db generate/backend ## Serve backend over plain HTTP on :8080 (insecure)
 	$(SUDO) env $(DB_ENV) QUARK_INSECURE=true $(GO) run $(GO_LDFLAGS) $(ENTRYPOINT) serve
 
 .PHONY: serve/backend/secure
@@ -1244,7 +1222,7 @@ serve/docker: check/docker check/db ## Serve the container image on :$(DOCKER_PO
 serve/postgres: check/docker/compose ## Start the development PostgreSQL in the background (stop: clean/postgres, reset: clean/postgres/data)
 	docker compose up --detach --wait postgres
 	echo "PostgreSQL is at $(call POSTGRES_URL,127.0.0.1,$(POSTGRES_PORT))"
-	echo "  Use it:  make serve/backend DB_BACKEND=postgres"
+	echo "  Use it:  make serve/backend"
 
 .PHONY: serve/frontend
 serve/frontend: serve/frontend/web ## Serve frontend
@@ -1441,7 +1419,7 @@ test/stress/capacity/instances: build/backend check/docker/compose ## Run test/s
 		fi
 		mkdir -p "$$STRESS_ROOT/q$$i/$(PERF_DATA_DIR)"
 		ln -s "$$STRESS_ROOT/files" "$$STRESS_ROOT/q$$i/$(PERF_DATA_DIR)/files"
-		HOME="$$STRESS_ROOT/q$$i" PORT=$$port QUARK_INSECURE=true GIN_MODE=release QUARK_DB_BACKEND=postgres \
+		HOME="$$STRESS_ROOT/q$$i" PORT=$$port QUARK_INSECURE=true GIN_MODE=release \
 			QUARK_DATABASE_URL="postgres://quark:quark@127.0.0.1:$(POSTGRES_PORT)/$$STRESS_DB?sslmode=disable" \
 			./build/quark serve > "$$WORK_DIR/server-$$i.log" 2>&1 &
 		PIDS+=($$!)
@@ -1473,7 +1451,7 @@ test/multiinstance: build/backend ## Run instances sharing one PostgreSQL and on
 		echo "  Fix: make serve/postgres" >&2
 		exit 1
 	fi
-	QUARK_DB_BACKEND=postgres QUARK_DATABASE_URL='$(call POSTGRES_URL,127.0.0.1,$(POSTGRES_PORT))' \
+	QUARK_DATABASE_URL='$(call POSTGRES_URL,127.0.0.1,$(POSTGRES_PORT))' \
 		QUARK_BINARY="$(CURDIR)/build/quark" \
 		$(GO) test -tags multiinstance -count=1 -timeout 20m -v ./test/multiinstance/
 
@@ -1580,7 +1558,7 @@ test/chaos: ## Run API stress/chaos suite against a running backend (QUARK_BASE_
 	$(GO) test -tags chaos -count=1 -timeout 10m -v ./test/chaos/
 
 .PHONY: test/chaos/local
-test/chaos/local: build/backend ## Run the API stress suite against a temporary local backend (what CI runs)
+test/chaos/local: check/db build/backend ## Run the API stress suite against a temporary local backend (what CI runs)
 	WORK_DIR=test-results/chaos
 	rm -rf "$$WORK_DIR"
 	mkdir -p "$$WORK_DIR"
@@ -1712,10 +1690,9 @@ upgrade/go: generate/backend ## Upgrade dependencies (go)
 	$(MAKE) tidy/go
 
 # Air's rebuild uses the make running this recipe, not the `make` in .air.toml, which on
-# macOS is 3.81. $(MAKE_COMMAND), not $(MAKE): a line naming $(MAKE) runs even under
-# `make -n`, which check-db-backend-test.bash relies on to print these recipes.
+# macOS is 3.81.
 .PHONY: watch/backend
-watch/backend: check/db build/backend ## Watch backend for changes, plain HTTP on :8080 (insecure; DB_BACKEND=sqlite|postgres)
+watch/backend: check/db build/backend ## Watch backend for changes, plain HTTP on :8080 (insecure)
 	$(SUDO) env $(DB_ENV) QUARK_INSECURE=true $(AIR) -build.cmd "$(MAKE_COMMAND) build/backend"
 
 .PHONY: watch/backend/secure
@@ -1799,7 +1776,7 @@ check/lint/flutter: generate/frontend/icons generate/frontend/sbom ## Lint Flutt
 	flutter analyze
 
 .PHONY: check/lint/go
-check/lint/go: internal/server/public/stub.txt test/db-backend ## Check Go code
+check/lint/go: internal/server/public/stub.txt ## Check Go code
 	if ! command -v golangci-lint >/dev/null 2>&1; then
 		echo "golangci-lint is not installed. Run 'make setup/gotools' first."
 		exit 1
@@ -1811,33 +1788,13 @@ check/lint/go: internal/server/public/stub.txt test/db-backend ## Check Go code
 	golangci-lint run $$(go list -f '{{.Dir}}' ./... | grep -v '^$(CURDIR)/build/')
 	( cd $(TAILNET_FLUTTER_MOD) && golangci-lint run $$(go list -f '{{.Dir}}' ./...) )
 
-.PHONY: test/db-backend
-test/db-backend: ## Prove the DB_BACKEND switch rejects a bad value and reaches the server recipes
-	./scripts/check-db-backend-test.bash "$(MAKE)"
-
-# What is checked on a real PostgreSQL. POSTGRES_TEST_PACKAGES are the packages holding a test
-# that dbtest.PostgresURL selects: one that skips by name on the default backend. A new one
-# goes on this list, or CI's test-postgres job never runs it. Running every backend test once
-# per backend is #2960.
-#   internal/db/...     every generated statement prepared with the schema applied, the two
-#                       schemas compared, the queries run through db.Querier, and connecting,
-#                       migrating, refusing and resetting
-#   internal/server     Quark started on an empty database and driven over HTTP, against the
-#                       same journey on SQLite
-#   pkg/util/sqlutil    a unique violation recognized from each engine's driver
-#   pkg/util/searchutil, pkg/backup
-#                       what is SQLite-only refused by name, and the rest working
-#   pkg/util/authutil, internal/chat
-#                       the last-admin and last-channel-owner guards under two requests at once
-# It names the backend itself, so it needs no DB_BACKEND; the same tests also run under
-# `make test/unit/backend DB_BACKEND=postgres`. With no database reachable the tests fail and
-# say to run `make serve/postgres`. -count=1 because the database is not an input go's test
-# cache can see.
+# Targeted PostgreSQL database/server test subset (used by test-postgres CI and quick local runs).
+# -count=1 because the database is not an input go's test cache can see.
 POSTGRES_TEST_PACKAGES := ./internal/db/... ./internal/server ./pkg/util/sqlutil ./pkg/util/searchutil ./pkg/backup \
 	./pkg/util/authutil ./internal/chat ./internal/music ./internal/photos ./internal/vault
 .PHONY: test/db/postgres
-test/db/postgres: internal/server/public/stub.txt ## Check the database layer and a first run of the server on PostgreSQL (start it with make serve/postgres)
-	QUARK_DB_BACKEND=postgres QUARK_DATABASE_URL='$(call POSTGRES_URL,127.0.0.1)' \
+test/db/postgres: check/db internal/server/public/stub.txt ## Check the database layer and a first run of the server on PostgreSQL (start it with make serve/postgres)
+	QUARK_DATABASE_URL='$(call POSTGRES_URL,127.0.0.1,$(POSTGRES_PORT))' \
 		$(GO) test -count=1 $(POSTGRES_TEST_PACKAGES)
 
 MIGRATION_BASE_REF ?= origin/main
@@ -1893,8 +1850,7 @@ check/vuln/backend: ## Check Go module for known CVEs (govulncheck)
 	( cd $(TAILNET_FLUTTER_MOD) && govulncheck ./... )
 
 .PHONY: check/lint/sqlc
-check/lint/sqlc: ## Check the queries compile for both sqlc engines
-	# sqlc.yaml has a block per engine and vet compiles each, so one run covers SQLite and PostgreSQL.
+check/lint/sqlc: ## Check the queries compile for PostgreSQL
 	sqlc vet
 
 .PHONY: fix

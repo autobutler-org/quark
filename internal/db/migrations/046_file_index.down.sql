@@ -1,5 +1,2 @@
-DROP TRIGGER IF EXISTS file_index_au;
-DROP TRIGGER IF EXISTS file_index_ad;
-DROP TRIGGER IF EXISTS file_index_ai;
-DROP TABLE IF EXISTS file_index_fts;
+DROP FUNCTION IF EXISTS instr (TEXT, TEXT);
 DROP TABLE IF EXISTS file_index;

@@ -386,10 +386,7 @@ func TestRepairGroupFolders(t *testing.T) {
 // creation fails after its folder is made.
 func refuseGroupGrants(t *testing.T, database *db.DatabaseSqlc) {
 	t.Helper()
-	if _, err := database.Db.Exec(`CREATE TRIGGER refuse_group_grant BEFORE INSERT ON path_access
-		WHEN NEW.group_id IS NOT NULL BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
-		t.Fatal(err)
-	}
+	dbtest.RefuseWrite(t, database.Db, "refuse_group_grant", "INSERT", "path_access", "NEW.group_id IS NOT NULL", "disk full")
 }
 
 func TestCreateGroupFailedGrantRemovesItsFolder(t *testing.T) {

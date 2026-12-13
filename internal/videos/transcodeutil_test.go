@@ -219,7 +219,7 @@ func TestRunFailsWhenTheCreatorLosesAccess(t *testing.T) {
 		{
 			name: "the creator is deleted mid-run",
 			during: func(t *testing.T, h harness, bob int64) {
-				if _, err := h.database.Db.Exec(`DELETE FROM users WHERE id = ?`, bob); err != nil {
+				if _, err := h.database.Db.Exec(`DELETE FROM users WHERE id = $1`, bob); err != nil {
 					t.Fatal(err)
 				}
 			},

@@ -351,10 +351,7 @@ func TestSetup_FoundingAdminGetsAHome(t *testing.T) {
 // path that lands an account fails after the home is made.
 func refuseUserGrants(t *testing.T, database *db.DatabaseSqlc) {
 	t.Helper()
-	if _, err := database.Db.Exec(`CREATE TRIGGER refuse_user_grant BEFORE INSERT ON path_access
-		WHEN NEW.user_id IS NOT NULL BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
-		t.Fatal(err)
-	}
+	dbtest.RefuseWrite(t, database.Db, "refuse_user_grant", "INSERT", "path_access", "NEW.user_id IS NOT NULL", "disk full")
 }
 
 func assertNoHome(t *testing.T, filesDir, username string) {

@@ -11,8 +11,8 @@ import (
 
 const deleteIndexedDescendants = `-- name: DeleteIndexedDescendants :exec
 DELETE FROM file_index
-WHERE serial = ?1
-  AND (dir = ?2 OR (dir >= ?3 AND dir < ?4))
+WHERE serial = $1
+  AND (dir = $2 OR (dir >= $3 AND dir < $4))
 `
 
 type DeleteIndexedDescendantsParams struct {
@@ -36,10 +36,10 @@ func (q *Queries) DeleteIndexedDescendants(ctx context.Context, arg DeleteIndexe
 
 const deleteIndexedPath = `-- name: DeleteIndexedPath :execrows
 DELETE FROM file_index
-WHERE serial = ?1
-  AND ((dir = ?2 AND name = ?3)
-       OR dir = ?4
-       OR (dir >= ?5 AND dir < ?6))
+WHERE serial = $1
+  AND ((dir = $2 AND name = $3)
+       OR dir = $4
+       OR (dir >= $5 AND dir < $6))
 `
 
 type DeleteIndexedPathParams struct {
@@ -69,7 +69,7 @@ func (q *Queries) DeleteIndexedPath(ctx context.Context, arg DeleteIndexedPathPa
 }
 
 const deleteIndexedSerial = `-- name: DeleteIndexedSerial :exec
-DELETE FROM file_index WHERE serial = ?1
+DELETE FROM file_index WHERE serial = $1
 `
 
 func (q *Queries) DeleteIndexedSerial(ctx context.Context, serial string) error {
@@ -78,7 +78,7 @@ func (q *Queries) DeleteIndexedSerial(ctx context.Context, serial string) error 
 }
 
 const deleteStaleIndexedSerial = `-- name: DeleteStaleIndexedSerial :exec
-DELETE FROM file_index WHERE serial = ?1 AND indexed_at < ?2
+DELETE FROM file_index WHERE serial = $1 AND indexed_at < $2
 `
 
 type DeleteStaleIndexedSerialParams struct {
@@ -94,7 +94,7 @@ func (q *Queries) DeleteStaleIndexedSerial(ctx context.Context, arg DeleteStaleI
 
 const listIndexedChildFolders = `-- name: ListIndexedChildFolders :many
 SELECT name FROM file_index
-WHERE serial = ?1 AND dir = ?2 AND is_dir = TRUE
+WHERE serial = $1 AND dir = $2 AND is_dir = TRUE
 `
 
 type ListIndexedChildFoldersParams struct {
@@ -127,13 +127,13 @@ func (q *Queries) ListIndexedChildFolders(ctx context.Context, arg ListIndexedCh
 
 const listIndexedFilesPage = `-- name: ListIndexedFilesPage :many
 SELECT dir, name, size, mod_time FROM file_index
-WHERE serial = ?1
+WHERE serial = $1
   AND is_dir = FALSE
-  AND instr(search_name, ?2) > 0
-  AND dir >= ?3
-  AND (dir > ?3 OR name > ?4)
+  AND instr(search_name, $2) > 0
+  AND dir >= $3
+  AND (dir > $3 OR name > $4)
 ORDER BY dir, name
-LIMIT CAST(?5 AS BIGINT)
+LIMIT CAST($5 AS BIGINT)
 `
 
 type ListIndexedFilesPageParams struct {
@@ -222,7 +222,7 @@ func (q *Queries) ListIndexedSerials(ctx context.Context) ([]string, error) {
 
 const listStaleIndexedChildren = `-- name: ListStaleIndexedChildren :many
 SELECT name FROM file_index
-WHERE serial = ?1 AND dir = ?2 AND indexed_at < ?3
+WHERE serial = $1 AND dir = $2 AND indexed_at < $3
 `
 
 type ListStaleIndexedChildrenParams struct {
@@ -257,9 +257,9 @@ func (q *Queries) ListStaleIndexedChildren(ctx context.Context, arg ListStaleInd
 
 const moveIndexedDescendants = `-- name: MoveIndexedDescendants :execrows
 UPDATE file_index
-SET dir = ?1 || SUBSTR(dir, LENGTH(CAST(?2 AS TEXT)) + 1)
-WHERE serial = ?3
-  AND (dir = ?2 OR (dir >= ?4 AND dir < ?5))
+SET dir = $1 || SUBSTR(dir, LENGTH(CAST($2 AS TEXT)) + 1)
+WHERE serial = $3
+  AND (dir = $2 OR (dir >= $4 AND dir < $5))
 `
 
 type MoveIndexedDescendantsParams struct {
@@ -289,8 +289,8 @@ func (q *Queries) MoveIndexedDescendants(ctx context.Context, arg MoveIndexedDes
 
 const renameIndexedEntry = `-- name: RenameIndexedEntry :execrows
 UPDATE file_index
-SET dir = ?1, name = ?2, search_name = ?3
-WHERE serial = ?4 AND dir = ?5 AND name = ?6
+SET dir = $1, name = $2, search_name = $3
+WHERE serial = $4 AND dir = $5 AND name = $6
 `
 
 type RenameIndexedEntryParams struct {
@@ -320,10 +320,10 @@ func (q *Queries) RenameIndexedEntry(ctx context.Context, arg RenameIndexedEntry
 const sumIndexedFolder = `-- name: SumIndexedFolder :one
 SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) AS total, COUNT(*) AS entries
 FROM file_index
-WHERE serial = ?1
-  AND ((dir = ?2 AND name = ?3 AND is_dir = TRUE)
-       OR dir = ?4
-       OR (dir >= ?5 AND dir < ?6))
+WHERE serial = $1
+  AND ((dir = $2 AND name = $3 AND is_dir = TRUE)
+       OR dir = $4
+       OR (dir >= $5 AND dir < $6))
 `
 
 type SumIndexedFolderParams struct {
@@ -358,7 +358,7 @@ func (q *Queries) SumIndexedFolder(ctx context.Context, arg SumIndexedFolderPara
 
 const sumIndexedSerial = `-- name: SumIndexedSerial :one
 SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) AS total, COUNT(*) AS entries
-FROM file_index WHERE serial = ?1
+FROM file_index WHERE serial = $1
 `
 
 type SumIndexedSerialRow struct {
@@ -377,8 +377,8 @@ const upsertIndexedEntry = `-- name: UpsertIndexedEntry :exec
 
 INSERT INTO file_index (serial, dir, name, search_name, is_dir, size, mod_time, indexed_at)
 VALUES (
-    ?1, ?2, ?3, ?4,
-    ?5, ?6, ?7, ?8
+    $1, $2, $3, $4,
+    $5, $6, $7, $8
 )
 ON CONFLICT (serial, dir, name) DO UPDATE SET
     is_dir     = excluded.is_dir,

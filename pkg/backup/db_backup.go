@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,17 +17,11 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/files"
-	"github.com/autobutler-org/quark/internal/vault"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
-	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
 const (
-	// backupSQLiteFilename is the canonical full SQLite database dump created
-	// with VACUUM INTO and stored inside a restic snapshot.
-	backupSQLiteFilename = "quark_backup.db"
-
 	// bindingSuffix follows a database dump filename to name the file holding
 	// its hex HMAC-SHA256 binding under [bindingKey].
 	bindingSuffix = ".mac"
@@ -36,9 +29,6 @@ const (
 	// bindingKeyInfo domain-separates the backup binding key from every other
 	// use of the install's auth salt secret.
 	bindingKeyInfo = "quark snapshot backup binding v1"
-
-	// maxRestoredCiphertextBytes bounds a restored vault item's ciphertext.
-	maxRestoredCiphertextBytes = vault.MaxItemRequestBytes
 )
 
 // Restore errors returned to HTTP handlers.
@@ -106,59 +96,34 @@ var (
 	}
 )
 
-// ExportDatabaseDump writes a canonical full database dump into targetDir
-// (VACUUM INTO quark_backup.db on SQLite, or custom-format pg_dump
-// postgres_backup.dump on PostgreSQL) and returns the dump filename.
+// ExportDatabaseDump writes a canonical full custom-format pg_dump
+// (postgres_backup.dump) into targetDir and returns its filename.
 func ExportDatabaseDump(ctx context.Context, liveDB *sql.DB, targetDir string) (string, error) {
 	return exportDatabaseDump(ctx, liveDB, targetDir, nil)
 }
 
 func exportDatabaseDump(ctx context.Context, liveDB *sql.DB, targetDir string, key []byte) (string, error) {
-	if db.BackendOf(liveDB) == db.Postgres {
-		if _, err := exportPostgresDump(ctx, liveDB, targetDir, backupPostgresFilename, nil, key); err != nil {
-			return "", fmt.Errorf("export %s: %w", backupPostgresFilename, err)
-		}
-		return backupPostgresFilename, nil
+	if _, err := exportPostgresDump(ctx, liveDB, targetDir, backupPostgresFilename, nil, key); err != nil {
+		return "", fmt.Errorf("export %s: %w", backupPostgresFilename, err)
 	}
-	dumpPath := filepath.Join(targetDir, backupSQLiteFilename)
-	if err := db.DumpSQLite(ctx, liveDB, dumpPath); err != nil {
-		return "", fmt.Errorf("export %s: %w", backupSQLiteFilename, err)
-	}
-	if err := writeFileBinding(key, backupSQLiteFilename, dumpPath, targetDir); err != nil {
-		return "", err
-	}
-	return backupSQLiteFilename, nil
+	return backupPostgresFilename, nil
 }
 
-// ImportChat restores chat tables from a canonical database dump in backupDir
-// into liveDB.
+// ImportChat restores chat tables from postgres_backup.dump in backupDir into
+// liveDB.
 func ImportChat(ctx context.Context, liveDB *sql.DB, backupDir string) (ChatImportResult, error) {
-	if db.BackendOf(liveDB) == db.Postgres {
-		counts, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
-			tables:      chatTables,
-			occupiedSQL: `SELECT EXISTS (SELECT 1 FROM chat_messages) OR EXISTS (SELECT 1 FROM chat_channels WHERE is_default = 0)`,
-			errOccupied: ErrChatNotEmpty,
-			clearSQL:    `DELETE FROM chat_servers`,
-		})
-		if err != nil {
-			return ChatImportResult{}, err
-		}
-		return ChatImportResult{
-			Channels: int(counts["chat_channels"]),
-			Messages: int(counts["chat_messages"]),
-		}, nil
-	}
-	res, err := db.RestoreChatFromSQLiteDump(ctx, liveDB, db.RestoreSQLiteChatParams{
-		DumpPath:    filepath.Join(backupDir, backupSQLiteFilename),
-		ErrNotEmpty: ErrChatNotEmpty,
+	counts, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
+		tables:      chatTables,
+		occupiedSQL: `SELECT EXISTS (SELECT 1 FROM chat_messages) OR EXISTS (SELECT 1 FROM chat_channels WHERE is_default = 0)`,
+		errOccupied: ErrChatNotEmpty,
+		clearSQL:    `DELETE FROM chat_servers`,
 	})
 	if err != nil {
 		return ChatImportResult{}, err
 	}
 	return ChatImportResult{
-		Channels:       res.Channels,
-		Messages:       res.Messages,
-		UnmatchedUsers: res.UnmatchedUsers,
+		Channels: int(counts["chat_channels"]),
+		Messages: int(counts["chat_messages"]),
 	}, nil
 }
 
@@ -178,63 +143,26 @@ func RestoreChat(params RestoreChatParams) (ChatImportResult, error) {
 	return result, nil
 }
 
-// ImportVault restores vault_keys and vault_items from a canonical database
-// dump in backupDir into liveDB.
+// ImportVault restores vault_keys and vault_items from postgres_backup.dump in
+// backupDir into liveDB.
 func ImportVault(ctx context.Context, liveDB *sql.DB, backupDir string) (VaultImportResult, error) {
-	if db.BackendOf(liveDB) == db.Postgres {
-		counts, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
-			tables:      vaultTables,
-			occupiedSQL: `SELECT EXISTS (SELECT 1 FROM vault_items)`,
-			errOccupied: ErrVaultNotEmpty,
-		})
-		if err != nil {
-			return VaultImportResult{}, err
-		}
-		names, ids, err := listRestoredPostgresVaultAccounts(ctx, liveDB)
-		if err != nil {
-			return VaultImportResult{}, err
-		}
-		return VaultImportResult{
-			Accounts:         int(counts["vault_keys"]),
-			Items:            int(counts["vault_items"]),
-			RestoredAccounts: names,
-			RestoredUserIDs:  ids,
-		}, nil
-	}
-	res, err := db.RestoreVaultFromSQLiteDump(ctx, liveDB, db.RestoreSQLiteVaultParams{
-		DumpPath:           filepath.Join(backupDir, backupSQLiteFilename),
-		MaxCiphertextBytes: maxRestoredCiphertextBytes,
-		ValidateKey: func(r db.SQLiteVaultKeyRow) error {
-			return vault.ValidateKey(vault.Key{
-				WrappedByPassword: r.WrappedByPassword,
-				SaltPw:            r.SaltPw,
-				WrappedByPhrase:   r.WrappedByPhrase,
-				SaltRp:            r.SaltRp,
-				KdfParams:         json.RawMessage(r.KdfParams),
-			})
-		},
-		ValidateItem: func(r db.SQLiteVaultItemRow) error {
-			return vault.ValidateItem(vault.ItemFields{
-				Ciphertext:    r.Ciphertext,
-				Nonce:         r.Nonce,
-				FormatVersion: r.FormatVersion,
-			})
-		},
-		ErrNotEmpty:       ErrVaultNotEmpty,
-		ErrAccountMissing: ErrVaultAccountMissing,
-		ErrKeyExists:      ErrVaultKeyExists,
-		ErrInvalid:        ErrVaultBackupInvalid,
+	counts, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
+		tables:      vaultTables,
+		occupiedSQL: `SELECT EXISTS (SELECT 1 FROM vault_items)`,
+		errOccupied: ErrVaultNotEmpty,
 	})
 	if err != nil {
 		return VaultImportResult{}, err
 	}
+	names, ids, err := listRestoredPostgresVaultAccounts(ctx, liveDB)
+	if err != nil {
+		return VaultImportResult{}, err
+	}
 	return VaultImportResult{
-		Accounts:               res.Accounts,
-		Items:                  res.Items,
-		UnmatchedUsers:         res.UnmatchedUsers,
-		BackupPasswordAccounts: res.BackupPasswordAccounts,
-		RestoredAccounts:       res.RestoredAccounts,
-		RestoredUserIDs:        res.RestoredUserIDs,
+		Accounts:         int(counts["vault_keys"]),
+		Items:            int(counts["vault_items"]),
+		RestoredAccounts: names,
+		RestoredUserIDs:  ids,
 	}, nil
 }
 
@@ -255,54 +183,31 @@ func RestoreVault(params RestoreVaultParams) (VaultImportResult, error) {
 }
 
 // ImportLibrary restores albums, favorites, visibility marks, tags, and user
-// settings from a canonical database dump in backupDir into liveDB.
+// settings from postgres_backup.dump in backupDir into liveDB.
 func ImportLibrary(ctx context.Context, liveDB *sql.DB, backupDir string) (LibraryImportResult, error) {
-	return importLibraryWithDrives(ctx, liveDB, backupDir, nil, nil)
-}
-
-func importLibraryWithDrives(ctx context.Context, liveDB *sql.DB, backupDir string, movedSerials map[string]string, attachedSerials []string) (LibraryImportResult, error) {
-	if db.BackendOf(liveDB) == db.Postgres {
-		counts, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
-			tables: libraryTables,
-			occupiedSQL: `SELECT EXISTS (SELECT 1 FROM photo_albums WHERE smart_type IS NULL OR rules IS NOT NULL)
-				OR EXISTS (SELECT 1 FROM photo_favorites)
-				OR EXISTS (SELECT 1 FROM photo_visibility)
-				OR EXISTS (SELECT 1 FROM photo_tags)
-				OR EXISTS (SELECT 1 FROM photo_captions)`,
-			errOccupied: ErrLibraryNotEmpty,
-			clearSQL:    `DELETE FROM photo_albums`,
-		})
-		if err != nil {
-			return LibraryImportResult{}, err
-		}
-		var albums int
-		if err := liveDB.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM photo_albums WHERE smart_type IS NULL OR rules IS NOT NULL`).Scan(&albums); err != nil {
-			return LibraryImportResult{}, fmt.Errorf("count restored albums: %w", err)
-		}
-		return LibraryImportResult{
-			Albums:     albums,
-			AlbumItems: int(counts["photo_album_items"]),
-			Favorites:  int(counts["photo_favorites"]),
-			Settings:   int(counts["user_settings"]),
-		}, nil
-	}
-	res, err := db.RestoreLibraryFromSQLiteDump(ctx, liveDB, db.RestoreSQLiteLibraryParams{
-		DumpPath:        filepath.Join(backupDir, backupSQLiteFilename),
-		MovedSerials:    movedSerials,
-		AttachedSerials: attachedSerials,
-		ErrNotEmpty:     ErrLibraryNotEmpty,
+	counts, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
+		tables: libraryTables,
+		occupiedSQL: `SELECT EXISTS (SELECT 1 FROM photo_albums WHERE smart_type IS NULL OR rules IS NOT NULL)
+			OR EXISTS (SELECT 1 FROM photo_favorites)
+			OR EXISTS (SELECT 1 FROM photo_visibility)
+			OR EXISTS (SELECT 1 FROM photo_tags)
+			OR EXISTS (SELECT 1 FROM photo_captions)`,
+		errOccupied: ErrLibraryNotEmpty,
+		clearSQL:    `DELETE FROM photo_albums`,
 	})
 	if err != nil {
 		return LibraryImportResult{}, err
 	}
+	var albums int
+	if err := liveDB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM photo_albums WHERE smart_type IS NULL OR rules IS NOT NULL`).Scan(&albums); err != nil {
+		return LibraryImportResult{}, fmt.Errorf("count restored albums: %w", err)
+	}
 	return LibraryImportResult{
-		Albums:               res.Albums,
-		AlbumItems:           res.AlbumItems,
-		Favorites:            res.Favorites,
-		Settings:             res.Settings,
-		UnattachedDriveItems: res.UnattachedDriveItems,
-		UnmatchedUsers:       res.UnmatchedUsers,
+		Albums:     albums,
+		AlbumItems: int(counts["photo_album_items"]),
+		Favorites:  int(counts["photo_favorites"]),
+		Settings:   int(counts["user_settings"]),
 	}, nil
 }
 
@@ -315,50 +220,12 @@ func RestoreLibrary(params RestoreLibraryParams) (LibraryImportResult, error) {
 	}
 	defer cleanup()
 
-	names := driveNames(params.Storage)
-	attached := map[string]string{}
-	var attachedSerials []string
-	for serial := range vfs.FilesNamespaces(params.Registry) {
-		attached[serial] = names[serial]
-		attachedSerials = append(attachedSerials, serial)
-	}
-	moved := movedSerials(run.Drives, attached)
-
-	result, err := importLibraryWithDrives(params.Ctx, params.LiveDB, dir, moved, attachedSerials)
+	result, err := ImportLibrary(params.Ctx, params.LiveDB, dir)
 	if err != nil {
 		return LibraryImportResult{}, err
 	}
 	result.Run = run.Folder
 	return result, nil
-}
-
-// movedSerials maps the serial of each drive a run was taken from to the
-// serial that drive is attached under now, when its name matches uniquely.
-func movedSerials(drives []ManifestDrive, attached map[string]string) map[string]string {
-	known := make(map[string]bool, len(drives))
-	away := make(map[string]int)
-	for _, d := range drives {
-		known[d.Serial] = true
-		if _, here := attached[d.Serial]; !here {
-			away[d.Name]++
-		}
-	}
-	moved := map[string]string{}
-	for _, d := range drives {
-		if _, here := attached[d.Serial]; here || d.Name == "" || away[d.Name] != 1 {
-			continue
-		}
-		var candidates []string
-		for serial, name := range attached {
-			if serial != "" && name == d.Name && !known[serial] {
-				candidates = append(candidates, serial)
-			}
-		}
-		if len(candidates) == 1 {
-			moved[d.Serial] = candidates[0]
-		}
-	}
-	return moved
 }
 
 // extractBoundDBFromDrive validates the backup drive role, resolves the target

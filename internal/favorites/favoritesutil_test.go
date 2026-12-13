@@ -6,8 +6,6 @@ import (
 	"errors"
 	"testing"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/favorites"

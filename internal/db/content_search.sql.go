@@ -10,7 +10,7 @@ import (
 )
 
 const deleteFileContent = `-- name: DeleteFileContent :exec
-DELETE FROM file_content WHERE serial = ?1 AND rel_path = ?2
+DELETE FROM file_content WHERE serial = $1 AND rel_path = $2
 `
 
 type DeleteFileContentParams struct {
@@ -24,7 +24,7 @@ func (q *Queries) DeleteFileContent(ctx context.Context, arg DeleteFileContentPa
 }
 
 const deleteFileContentBySerial = `-- name: DeleteFileContentBySerial :exec
-DELETE FROM file_content WHERE serial = ?1
+DELETE FROM file_content WHERE serial = $1
 `
 
 func (q *Queries) DeleteFileContentBySerial(ctx context.Context, serial string) error {
@@ -34,7 +34,7 @@ func (q *Queries) DeleteFileContentBySerial(ctx context.Context, serial string) 
 
 const upsertFileContent = `-- name: UpsertFileContent :exec
 INSERT INTO file_content (serial, rel_path, extracted, updated_at)
-VALUES (?1, ?2, ?3, strftime('%Y-%m-%d %H:%M:%f', 'now'))
+VALUES ($1, $2, $3, strftime('%Y-%m-%d %H:%M:%f', 'now'))
 ON CONFLICT(serial, rel_path) DO UPDATE SET
     extracted  = excluded.extracted,
     updated_at = excluded.updated_at

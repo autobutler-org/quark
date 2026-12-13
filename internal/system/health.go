@@ -97,7 +97,7 @@ func (r *healthRouter) Routes() []*serverutil.Route {
 				Method:      http.MethodGet,
 				Path:        "/health",
 				Summary:     "Get system health status",
-				Description: "Returns current hardware health: CPU, memory, disk usage and temperature. Sets healthy=false with alert messages when any metric exceeds its critical threshold, or when the database (SQLite or PostgreSQL) does not answer a ping within 2 seconds.",
+				Description: "Returns current hardware health: CPU, memory, disk usage and temperature. Sets healthy=false with alert messages when any metric exceeds its critical threshold, or when the PostgreSQL database does not answer a ping within 2 seconds.",
 				Tags:        []string{"health"},
 			},
 			r.getHealth,
@@ -187,23 +187,19 @@ func (c *Collector) CurrentHealth() HealthStatus {
 // One that has not answered a ping by now is down or unreachable.
 const databasePingTimeout = 2 * time.Second
 
-// CheckDatabase pings sqlDB, the server's database on either backend, and
-// when it does not answer within databasePingTimeout clears status.Healthy
-// and adds an alert naming the engine. It is read on every call, not cached
-// with the host sample: a database that has gone away should show at once.
+// CheckDatabase pings sqlDB and, when it does not answer within
+// databasePingTimeout, clears status.Healthy and adds an alert. It is read on
+// every call, not cached with the host sample: a database that has gone away
+// should show at once.
 func CheckDatabase(ctx context.Context, sqlDB *sql.DB, status *HealthStatus) {
 	ctx, cancel := context.WithTimeout(ctx, databasePingTimeout)
 	defer cancel()
 	if err := sqlDB.PingContext(ctx); err != nil {
-		name := backendNames[db.BackendOf(sqlDB)]
-		slog.Warn("health: the database is not answering", "backend", name, "error", err)
+		slog.Warn("health: the database is not answering", "backend", "PostgreSQL", "error", err)
 		status.Healthy = false
-		status.Alerts = append(status.Alerts, fmt.Sprintf("The %s database is not answering", name))
+		status.Alerts = append(status.Alerts, "The PostgreSQL database is not answering")
 	}
 }
-
-// backendNames is how a health alert names each database engine.
-var backendNames = map[db.Backend]string{db.SQLite: "SQLite", db.Postgres: "PostgreSQL"}
 
 // applyCPUThreshold implements the sustained-load rule: CPU must stay at or
 // above CPUCriticalPercent for longer than CPUSustainedDuration before it

@@ -24,7 +24,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
-	_ "modernc.org/sqlite"
 )
 
 const (
@@ -52,23 +51,8 @@ func newDeleteAccountEngineWithDeps(t *testing.T) (*gin.Engine, *sql.DB, string,
 	// branch of GetDataDirForDevice derives from os.UserHomeDir.
 	t.Setenv("HOME", t.TempDir())
 
-	sqlDB, err := sql.Open("sqlite", db.DSN(filepath.Join(t.TempDir(), "quark.db")))
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() { sqlDB.Close() })
-
-	database := &db.DatabaseSqlc{Db: sqlDB}
-	// On an empty file the drop half is a no-op, so this is just "run every
-	// migration" — the same schema production boots with.
-	if err := db.ResetDatabase(database); err != nil {
-		t.Fatalf("build schema: %v", err)
-	}
-	conn, err := sqlDB.Conn(context.Background())
-	if err != nil {
-		t.Fatalf("get connection: %v", err)
-	}
-	database.Queries = db.New(conn)
+	database := dbtest.NewDB(t)
+	sqlDB := database.Db
 
 	if _, err := authutil.Setup(context.Background(), authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
 		Username: deleteAccountUser,
@@ -641,7 +625,7 @@ func seedAvatar(t *testing.T, userID int64) string {
 func TestDeleteAccount_RemovesProfilePicture(t *testing.T) {
 	engine, sqlDB, _ := newDeleteAccountEngine(t)
 	var id int64
-	if err := sqlDB.QueryRow(`SELECT id FROM users WHERE username = ?`, deleteAccountUser).Scan(&id); err != nil {
+	if err := sqlDB.QueryRow(`SELECT id FROM users WHERE username = $1`, deleteAccountUser).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	own, other := seedAvatar(t, id), seedAvatar(t, id+100)
@@ -704,7 +688,13 @@ func seedUserSettings(t *testing.T, sqlDB *sql.DB) (own, other int64) {
 func userSettingsRows(t *testing.T, sqlDB *sql.DB, userID int64) int {
 	t.Helper()
 	var n int
-	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM user_settings WHERE ? IN (0, user_id)`, userID).Scan(&n); err != nil {
+	var err error
+	if userID == 0 {
+		err = sqlDB.QueryRow(`SELECT COUNT(*) FROM user_settings`).Scan(&n)
+	} else {
+		err = sqlDB.QueryRow(`SELECT COUNT(*) FROM user_settings WHERE user_id = $1`, userID).Scan(&n)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	return n

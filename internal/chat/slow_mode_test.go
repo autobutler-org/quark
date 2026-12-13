@@ -3,7 +3,6 @@ package chat_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -21,8 +20,8 @@ func (f fixture) setSlowMode(as string, channelID, seconds int64) (chat.UpdateCh
 func (f fixture) backdate(t *testing.T, messageID int64, seconds int) {
 	t.Helper()
 	if _, err := f.database.Db.Exec(
-		`UPDATE chat_messages SET created_at = strftime('%Y-%m-%d %H:%M:%f', 'now', ?) WHERE id = ?`,
-		fmt.Sprintf("-%d seconds", seconds), messageID,
+		`UPDATE chat_messages SET created_at = CURRENT_TIMESTAMP - ($1 * INTERVAL '1 second') WHERE id = $2`,
+		seconds, messageID,
 	); err != nil {
 		t.Fatal(err)
 	}

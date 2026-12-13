@@ -30,7 +30,7 @@ func TestAttachmentSweepRemovesExpiredUnboundFiles(t *testing.T) {
 		}
 	}
 	put(stale, "old")
-	if _, err := f.database.Db.ExecContext(ctx, `UPDATE chat_attachments SET created_at = ? WHERE id = ?`, time.Now().Add(-25*time.Hour), stale); err != nil {
+	if _, err := f.database.Db.ExecContext(ctx, `UPDATE chat_attachments SET created_at = $1 WHERE id = $2`, time.Now().Add(-25*time.Hour), stale); err != nil {
 		t.Fatal(err)
 	}
 	put(fresh, "new")

@@ -22,7 +22,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
-	_ "modernc.org/sqlite"
 )
 
 func newMiddlewareTestDB(t *testing.T) (*sql.DB, db.Querier) {
@@ -105,7 +104,7 @@ func TestTrackDevice_CoalescesWritesPerDevice(t *testing.T) {
 
 	for ua, want := range map[string]int{"coalesce-a": 1, "coalesce-b": 1} {
 		var writes int
-		if err := sqlDB.QueryRow(`SELECT request_count FROM connected_devices WHERE user_agent = ?`, ua).Scan(&writes); err != nil {
+		if err := sqlDB.QueryRow(`SELECT request_count FROM connected_devices WHERE user_agent = $1`, ua).Scan(&writes); err != nil {
 			t.Fatalf("%s: %v", ua, err)
 		}
 		if writes != want {

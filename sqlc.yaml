@@ -1,27 +1,14 @@
 version: "2"
-# One query set, two engines (sql/queries/AGENTS.md). Each block compiles the
-# shared directory plus its own engine directory, and both keep the same emit
-# options: internal/db/querier_postgres.go converts between the two
-# packages' structs, which only compiles while they are identical.
+# PostgreSQL-only sqlc configuration. Queries live in sql/queries/ and compile
+# against the embedded PostgreSQL migrations in internal/db/migrations/.
 sql:
-  - engine: "sqlite"
+  - engine: "postgresql"
     queries:
       - "sql/queries"
-      - "sql/queries/sqlite"
     schema: "internal/db/migrations"
     gen:
       go:
         package: "db"
         out: "internal/db"
-        emit_interface: true
-  - engine: "postgresql"
-    queries:
-      - "sql/queries"
-      - "sql/queries/postgres"
-    schema: "internal/db/migrations_postgres"
-    gen:
-      go:
-        package: "pgdb"
-        out: "internal/db/pgdb"
         sql_package: "database/sql"
         emit_interface: true

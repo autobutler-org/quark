@@ -20,7 +20,7 @@ func (q *Queries) ClearDefaultStorageRole(ctx context.Context) error {
 }
 
 const deleteDeviceRole = `-- name: DeleteDeviceRole :exec
-DELETE FROM device_roles WHERE device_serial = ?1
+DELETE FROM device_roles WHERE device_serial = $1
 `
 
 func (q *Queries) DeleteDeviceRole(ctx context.Context, deviceSerial string) error {
@@ -61,7 +61,7 @@ func (q *Queries) GetAllDeviceRoles(ctx context.Context) ([]GetAllDeviceRolesRow
 }
 
 const getDeviceRole = `-- name: GetDeviceRole :one
-SELECT role FROM device_roles WHERE device_serial = ?1 LIMIT 1
+SELECT role FROM device_roles WHERE device_serial = $1 LIMIT 1
 `
 
 func (q *Queries) GetDeviceRole(ctx context.Context, deviceSerial string) (string, error) {
@@ -73,7 +73,7 @@ func (q *Queries) GetDeviceRole(ctx context.Context, deviceSerial string) (strin
 
 const upsertDeviceRole = `-- name: UpsertDeviceRole :exec
 INSERT INTO device_roles (device_serial, role, updated_at)
-VALUES (?1, ?2, strftime('%Y-%m-%d %H:%M:%f', 'now'))
+VALUES ($1, $2, strftime('%Y-%m-%d %H:%M:%f', 'now'))
 ON CONFLICT(device_serial) DO UPDATE SET
     role = excluded.role,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')

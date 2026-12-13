@@ -86,15 +86,11 @@ func TestChangePassword(t *testing.T) {
 
 	// A chat key write that fails inside the transaction rolls the new auth
 	// key back with it.
-	if _, err := database.Db.Exec(`CREATE TRIGGER refuse_chat_keys BEFORE INSERT ON user_chat_keys BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
-		t.Fatal(err)
-	}
+	dropTrigger := dbtest.RefuseWrite(t, database.Db, "refuse_chat_keys", "INSERT", "user_chat_keys", "", "refused")
 	if w := putAs(t, database, bob, path, map[string]any{"password": oldKey, "newAuthKey": newKey, "chatKeys": chatKeysOf(3)}); w.Code != http.StatusInternalServerError {
 		t.Errorf("failing chat keys write = %d %s, want 500", w.Code, w.Body)
 	}
-	if _, err := database.Db.Exec(`DROP TRIGGER refuse_chat_keys`); err != nil {
-		t.Fatal(err)
-	}
+	dropTrigger()
 	unchanged("a failed chat keys write")
 	if code := login(oldKey); code != http.StatusOK {
 		t.Errorf("login with the old password after a failed change = %d, want 200", code)

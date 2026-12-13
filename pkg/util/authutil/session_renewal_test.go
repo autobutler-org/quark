@@ -67,7 +67,7 @@ func readSession(t *testing.T, sqlDB *sql.DB, rawToken string) sessionRow {
 	t.Helper()
 	var row sessionRow
 	err := sqlDB.QueryRow(
-		`SELECT created_at, expires_at, last_used_at FROM sessions WHERE token = ?`,
+		`SELECT created_at, expires_at, last_used_at FROM sessions WHERE token = $1`,
 		digest(rawToken),
 	).Scan(&row.createdAt, &row.expiresAt, &row.lastUsedAt)
 	if err != nil {
@@ -81,7 +81,7 @@ func readSession(t *testing.T, sqlDB *sql.DB, rawToken string) sessionRow {
 func backdate(t *testing.T, sqlDB *sql.DB, rawToken string, createdAt, expiresAt, lastUsedAt time.Time) {
 	t.Helper()
 	res, err := sqlDB.Exec(
-		`UPDATE sessions SET created_at = ?, expires_at = ?, last_used_at = ? WHERE token = ?`,
+		`UPDATE sessions SET created_at = $1, expires_at = $2, last_used_at = $3 WHERE token = $4`,
 		createdAt, expiresAt, lastUsedAt, digest(rawToken),
 	)
 	if err != nil {

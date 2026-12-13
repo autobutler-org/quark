@@ -14,9 +14,9 @@ const countMusicTracks = `-- name: CountMusicTracks :one
 SELECT CAST(COUNT(*) AS BIGINT)
 FROM music_tracks
 WHERE
-    (CAST(?1 AS BIGINT) = 0 OR album_key = CAST(?2 AS TEXT))
-    AND (CAST(?3 AS BIGINT) = 0 OR LOWER(album_artist) = LOWER(CAST(?4 AS TEXT)))
-    AND (CAST(?5 AS BIGINT) = 0 OR LOWER(genre) = LOWER(CAST(?6 AS TEXT)))
+    (CAST($1 AS BIGINT) = 0 OR album_key = CAST($2 AS TEXT))
+    AND (CAST($3 AS BIGINT) = 0 OR LOWER(album_artist) = LOWER(CAST($4 AS TEXT)))
+    AND (CAST($5 AS BIGINT) = 0 OR LOWER(genre) = LOWER(CAST($6 AS TEXT)))
 `
 
 type CountMusicTracksParams struct {
@@ -43,7 +43,7 @@ func (q *Queries) CountMusicTracks(ctx context.Context, arg CountMusicTracksPara
 }
 
 const deleteMusicTrack = `-- name: DeleteMusicTrack :exec
-DELETE FROM music_tracks WHERE serial = ?1 AND rel_path = ?2
+DELETE FROM music_tracks WHERE serial = $1 AND rel_path = $2
 `
 
 type DeleteMusicTrackParams struct {
@@ -60,7 +60,7 @@ func (q *Queries) DeleteMusicTrack(ctx context.Context, arg DeleteMusicTrackPara
 
 const deleteMusicTracksBySerial = `-- name: DeleteMusicTracksBySerial :exec
 DELETE FROM music_tracks
-WHERE serial = ?1
+WHERE serial = $1
 `
 
 // DeleteMusicTracksBySerial drops a device's tracks when the drive goes away.
@@ -73,10 +73,10 @@ func (q *Queries) DeleteMusicTracksBySerial(ctx context.Context, serial string) 
 const deleteMusicTracksUnder = `-- name: DeleteMusicTracksUnder :exec
 DELETE FROM music_tracks
 WHERE
-    serial = ?1
+    serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -95,7 +95,7 @@ func (q *Queries) DeleteMusicTracksUnder(ctx context.Context, arg DeleteMusicTra
 const getMusicTrack = `-- name: GetMusicTrack :one
 SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key
 FROM music_tracks
-WHERE serial = ?1 AND rel_path = ?2
+WHERE serial = $1 AND rel_path = $2
 `
 
 type GetMusicTrackParams struct {
@@ -136,7 +136,7 @@ func (q *Queries) GetMusicTrack(ctx context.Context, arg GetMusicTrackParams) (M
 const getMusicTrackScanState = `-- name: GetMusicTrackScanState :one
 SELECT size, mtime, scanner_version
 FROM music_tracks
-WHERE serial = ?1 AND rel_path = ?2
+WHERE serial = $1 AND rel_path = $2
 `
 
 type GetMusicTrackScanStateParams struct {
@@ -183,8 +183,8 @@ SELECT
         WHERE
             t.album_key = grouped.album_key
             AND (
-                CAST(?1 AS BIGINT) = 0
-                OR LOWER(t.album_artist) = LOWER(CAST(?2 AS TEXT))
+                CAST($1 AS BIGINT) = 0
+                OR LOWER(t.album_artist) = LOWER(CAST($2 AS TEXT))
             )
         ORDER BY CASE WHEN t.cover_source != '' THEN 0 ELSE 1 END, t.rel_path, t.serial
         LIMIT 1
@@ -195,8 +195,8 @@ SELECT
         WHERE
             t.album_key = grouped.album_key
             AND (
-                CAST(?1 AS BIGINT) = 0
-                OR LOWER(t.album_artist) = LOWER(CAST(?2 AS TEXT))
+                CAST($1 AS BIGINT) = 0
+                OR LOWER(t.album_artist) = LOWER(CAST($2 AS TEXT))
             )
         ORDER BY CASE WHEN t.cover_source != '' THEN 0 ELSE 1 END, t.rel_path, t.serial
         LIMIT 1
@@ -209,8 +209,8 @@ FROM (
         CAST(COALESCE(SUM(duration_ms), 0) AS BIGINT) AS duration_ms
     FROM music_tracks
     WHERE
-        CAST(?1 AS BIGINT) = 0
-        OR LOWER(album_artist) = LOWER(CAST(?2 AS TEXT))
+        CAST($1 AS BIGINT) = 0
+        OR LOWER(album_artist) = LOWER(CAST($2 AS TEXT))
     GROUP BY album_key
 ) AS grouped
 JOIN music_tracks AS first_row ON first_row.id = grouped.first_id
@@ -396,7 +396,7 @@ func (q *Queries) ListMusicGenres(ctx context.Context) ([]ListMusicGenresRow, er
 const listMusicTrackScanStates = `-- name: ListMusicTrackScanStates :many
 SELECT rel_path, size, mtime, scanner_version
 FROM music_tracks
-WHERE serial = ?1
+WHERE serial = $1
 ORDER BY rel_path
 `
 
@@ -439,8 +439,8 @@ const listMusicTracks = `-- name: ListMusicTracks :many
 SELECT
     music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key,
     CAST(
-        COALESCE(CASE WHEN CAST(?1 AS BIGINT) = 0 THEN
-            CASE CAST(?2 AS TEXT)
+        COALESCE(CASE WHEN CAST($1 AS BIGINT) = 0 THEN
+            CASE CAST($2 AS TEXT)
                 WHEN 'title' THEN LOWER(music_tracks.title)
                 WHEN 'artist' THEN LOWER(music_tracks.artist)
                 WHEN 'album' THEN LOWER(music_tracks.album)
@@ -448,8 +448,8 @@ SELECT
         END, '') AS TEXT
     ) AS sort_text_asc,
     CAST(
-        COALESCE(CASE WHEN CAST(?1 AS BIGINT) = 1 THEN
-            CASE CAST(?2 AS TEXT)
+        COALESCE(CASE WHEN CAST($1 AS BIGINT) = 1 THEN
+            CASE CAST($2 AS TEXT)
                 WHEN 'title' THEN LOWER(music_tracks.title)
                 WHEN 'artist' THEN LOWER(music_tracks.artist)
                 WHEN 'album' THEN LOWER(music_tracks.album)
@@ -457,8 +457,8 @@ SELECT
         END, '') AS TEXT
     ) AS sort_text_desc,
     CAST(
-        (CASE WHEN CAST(?1 AS BIGINT) = 1 THEN -1 ELSE 1 END) *
-        (CASE CAST(?2 AS TEXT)
+        (CASE WHEN CAST($1 AS BIGINT) = 1 THEN -1 ELSE 1 END) *
+        (CASE CAST($2 AS TEXT)
             WHEN 'year' THEN COALESCE(music_tracks.year, 0)
             WHEN 'added' THEN music_tracks.id
             ELSE 0
@@ -466,9 +466,9 @@ SELECT
     ) AS sort_num
 FROM music_tracks
 WHERE
-    (CAST(?3 AS BIGINT) = 0 OR music_tracks.album_key = CAST(?4 AS TEXT))
-    AND (CAST(?5 AS BIGINT) = 0 OR LOWER(music_tracks.album_artist) = LOWER(CAST(?6 AS TEXT)))
-    AND (CAST(?7 AS BIGINT) = 0 OR LOWER(music_tracks.genre) = LOWER(CAST(?8 AS TEXT)))
+    (CAST($3 AS BIGINT) = 0 OR music_tracks.album_key = CAST($4 AS TEXT))
+    AND (CAST($5 AS BIGINT) = 0 OR LOWER(music_tracks.album_artist) = LOWER(CAST($6 AS TEXT)))
+    AND (CAST($7 AS BIGINT) = 0 OR LOWER(music_tracks.genre) = LOWER(CAST($8 AS TEXT)))
 ORDER BY
     sort_text_asc ASC,
     sort_text_desc DESC,
@@ -479,7 +479,7 @@ ORDER BY
     COALESCE(music_tracks.track_no, 0),
     LOWER(music_tracks.title),
     music_tracks.id
-LIMIT CAST(?10 AS BIGINT) OFFSET CAST(?9 AS BIGINT)
+LIMIT CAST($10 AS BIGINT) OFFSET CAST($9 AS BIGINT)
 `
 
 type ListMusicTracksParams struct {
@@ -570,9 +570,9 @@ func (q *Queries) ListMusicTracks(ctx context.Context, arg ListMusicTracksParams
 const listMusicTracksAfter = `-- name: ListMusicTracksAfter :many
 SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key
 FROM music_tracks
-WHERE id > CAST(?1 AS BIGINT)
+WHERE id > CAST($1 AS BIGINT)
 ORDER BY id
-LIMIT CAST(?2 AS BIGINT)
+LIMIT CAST($2 AS BIGINT)
 `
 
 type ListMusicTracksAfterParams struct {
@@ -629,10 +629,10 @@ const listMusicTracksUnder = `-- name: ListMusicTracksUnder :many
 SELECT id, rel_path, album_artist, album
 FROM music_tracks
 WHERE
-    serial = ?1
+    serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 ORDER BY rel_path
 `
@@ -682,12 +682,12 @@ func (q *Queries) ListMusicTracksUnder(ctx context.Context, arg ListMusicTracksU
 const moveMusicTracks = `-- name: MoveMusicTracks :exec
 UPDATE music_tracks
 SET
-    rel_path = CAST(?1 AS TEXT) || substr(music_tracks.rel_path, length(CAST(?2 AS TEXT)) + 1)
+    rel_path = CAST($1 AS TEXT) || substr(music_tracks.rel_path, length(CAST($2 AS TEXT)) + 1)
 WHERE
-    music_tracks.serial = ?3
+    music_tracks.serial = $3
     AND (
-        music_tracks.rel_path = CAST(?2 AS TEXT)
-        OR substr(music_tracks.rel_path, 1, length(?2) + 1) = ?2 || '/'
+        music_tracks.rel_path = CAST($2 AS TEXT)
+        OR substr(music_tracks.rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -708,7 +708,7 @@ func (q *Queries) MoveMusicTracks(ctx context.Context, arg MoveMusicTracksParams
 }
 
 const setMusicTrackAlbumKey = `-- name: SetMusicTrackAlbumKey :exec
-UPDATE music_tracks SET album_key = ?1 WHERE id = ?2
+UPDATE music_tracks SET album_key = $1 WHERE id = $2
 `
 
 type SetMusicTrackAlbumKeyParams struct {
@@ -729,10 +729,10 @@ INSERT INTO music_tracks (
     track_no, disc_no, year, duration_ms, duration_exact,
     cover_source, cover_key
 ) VALUES (
-    ?1, ?2, ?3, ?4, ?5,
-    ?6, ?7, ?8, ?9, ?10, ?11,
-    ?12, ?13, ?14, ?15, ?16,
-    ?17, ?18
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10, $11,
+    $12, $13, $14, $15, $16,
+    $17, $18
 )
 ON CONFLICT (serial, rel_path) DO UPDATE SET
     size            = excluded.size,

@@ -44,7 +44,7 @@ func TestAnonymousPollInDirectMessage(t *testing.T) {
 		t.Errorf("carol's second answer = %v, want ErrAlreadyAnswered", err)
 	}
 	var named int
-	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM chat_poll_answers WHERE message_id = ? AND user_id IS NOT NULL`,
+	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM chat_poll_answers WHERE message_id = $1 AND user_id IS NOT NULL`,
 		posted.Message.ID).Scan(&named); err != nil || named != 0 {
 		t.Errorf("%d answers name an account (%v), want 0", named, err)
 	}

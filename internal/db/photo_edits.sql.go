@@ -13,8 +13,8 @@ import (
 const deleteEmptyPhotoEdit = `-- name: DeleteEmptyPhotoEdit :exec
 DELETE FROM photo_edits
 WHERE
-    device_serial = ?1
-    AND rel_path = ?2
+    device_serial = $1
+    AND rel_path = $2
     AND location_state IS NULL
     AND taken_at IS NULL
 `
@@ -34,10 +34,10 @@ func (q *Queries) DeleteEmptyPhotoEdit(ctx context.Context, arg DeleteEmptyPhoto
 const deletePhotoEditsUnder = `-- name: DeletePhotoEditsUnder :exec
 DELETE FROM photo_edits
 WHERE
-    device_serial = ?1
+    device_serial = $1
     AND (
-        rel_path = ?2
-        OR substr(rel_path, 1, length(?2) + 1) = ?2 || '/'
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
     )
 `
 
@@ -60,8 +60,8 @@ SELECT
 FROM
     photo_edits
 WHERE
-    device_serial = ?1
-    AND rel_path = ?2
+    device_serial = $1
+    AND rel_path = $2
     AND taken_at IS NOT NULL
 LIMIT
     1
@@ -95,8 +95,8 @@ SELECT
 FROM
     photo_edits
 WHERE
-    device_serial = ?1
-    AND rel_path = ?2
+    device_serial = $1
+    AND rel_path = $2
     AND location_state IS NOT NULL
 LIMIT
     1
@@ -225,13 +225,13 @@ func (q *Queries) ListPhotoLocationEdits(ctx context.Context) ([]ListPhotoLocati
 const movePhotoEdits = `-- name: MovePhotoEdits :exec
 UPDATE photo_edits
 SET
-    device_serial = ?1,
-    rel_path = ?2 || substr(photo_edits.rel_path, length(CAST(?3 AS TEXT)) + 1)
+    device_serial = $1,
+    rel_path = $2 || substr(photo_edits.rel_path, length(CAST($3 AS TEXT)) + 1)
 WHERE
-    photo_edits.device_serial = ?4
+    photo_edits.device_serial = $4
     AND (
-        photo_edits.rel_path = ?3
-        OR substr(photo_edits.rel_path, 1, length(?3) + 1) = ?3 || '/'
+        photo_edits.rel_path = $3
+        OR substr(photo_edits.rel_path, 1, length($3) + 1) = $3 || '/'
     )
 `
 
@@ -261,10 +261,10 @@ SET
     taken_at = NULL,
     taken_offset_minutes = NULL,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now'),
-    updated_by = ?1
+    updated_by = $1
 WHERE
-    device_serial = ?2
-    AND rel_path = ?3
+    device_serial = $2
+    AND rel_path = $3
 `
 
 type RevertPhotoDateEditParams struct {
@@ -288,10 +288,10 @@ SET
     latitude = NULL,
     longitude = NULL,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now'),
-    updated_by = ?1
+    updated_by = $1
 WHERE
-    device_serial = ?2
-    AND rel_path = ?3
+    device_serial = $2
+    AND rel_path = $3
 `
 
 type RevertPhotoLocationEditParams struct {
@@ -312,7 +312,7 @@ const setPhotoDateEdit = `-- name: SetPhotoDateEdit :exec
 INSERT INTO
     photo_edits (device_serial, rel_path, taken_at, taken_offset_minutes, updated_at, updated_by)
 VALUES
-    (?1, ?2, ?3, ?4, strftime('%Y-%m-%d %H:%M:%f', 'now'), ?5)
+    ($1, $2, $3, $4, strftime('%Y-%m-%d %H:%M:%f', 'now'), $5)
 ON CONFLICT (device_serial, rel_path) DO UPDATE SET
     taken_at = excluded.taken_at,
     taken_offset_minutes = excluded.taken_offset_minutes,
@@ -345,7 +345,7 @@ const setPhotoLocationEdit = `-- name: SetPhotoLocationEdit :exec
 INSERT INTO
     photo_edits (device_serial, rel_path, location_state, latitude, longitude, updated_at, updated_by)
 VALUES
-    (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%d %H:%M:%f', 'now'), ?6)
+    ($1, $2, $3, $4, $5, strftime('%Y-%m-%d %H:%M:%f', 'now'), $6)
 ON CONFLICT (device_serial, rel_path) DO UPDATE SET
     location_state = excluded.location_state,
     latitude = excluded.latitude,

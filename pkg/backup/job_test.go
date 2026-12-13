@@ -240,7 +240,7 @@ func TestSnapshotBackupStatus_ADeadOwnersBackupIsRunAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Raw SQL because no query ages a heartbeat: the queue only ever beats now.
-	if _, err := f.database.Db.Exec("UPDATE jobs SET heartbeat_at = datetime('now', '-1 hour') WHERE id = ?", id); err != nil {
+	if _, err := f.database.Db.Exec("UPDATE jobs SET heartbeat_at = CURRENT_TIMESTAMP - INTERVAL '1 hour' WHERE id = $1", id); err != nil {
 		t.Fatal(err)
 	}
 
@@ -359,18 +359,17 @@ func TestSnapshotBackupJob_ExportsTheVaultWithNoPassword(t *testing.T) {
 
 	target := localFS(t, f.target)
 	run := onlyRun(t, target)
-	if run.DBFile != backupSQLiteFilename {
-		t.Fatalf("run.DBFile = %q, want %q", run.DBFile, backupSQLiteFilename)
+	if run.DBFile != backupPostgresFilename {
+		t.Fatalf("run.DBFile = %q, want %q", run.DBFile, backupPostgresFilename)
 	}
 
-	live := dbtest.NewDB(t)
-	addTestUsers(t, live.Db, "alice", "bob")
-	shareSaltSecret(t, database.Queries, live.Queries)
-	setRole(t, live, targetSerial, "snapshot-backup")
+	if _, err := database.Db.Exec(`DELETE FROM vault_items; DELETE FROM vault_keys;`); err != nil {
+		t.Fatal(err)
+	}
 	restored, err := RestoreVault(RestoreVaultParams{
 		Ctx:          ctx,
-		LiveDB:       live.Db,
-		Queries:      live.Queries,
+		LiveDB:       database.Db,
+		Queries:      database.Queries,
 		Registry:     f.registry,
 		DeviceSerial: targetSerial,
 	})
