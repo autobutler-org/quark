@@ -45,6 +45,7 @@ tmp_dir = "tmp"
     "packages",
     "scripts",
     "sql",
+    "tools",
     "android",
     "ios",
     "lib",

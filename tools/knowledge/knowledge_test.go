@@ -22,6 +22,7 @@ func TestGoLayer(t *testing.T) {
 		"pkg/vfs/local":              "vfs",
 		"pkg/util/storageutil":       "service",
 		"cmd/quark":                  "entrypoint",
+		"tools/knowledge":            "support",
 		"docs/swagger":               "support",
 	}
 	for rel, want := range cases {

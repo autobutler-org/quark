@@ -29,6 +29,7 @@ packages/                     independent Dart/Flutter packages (see Packages Di
 test/                         Flutter tests; Go tests sit beside the code they cover
 docs/                         contributor documentation
 scripts/                      CI and layout-check scripts
+tools/                        offline developer tools (knowledge graph explorer)
 ci/                           Errand job images (ci-backend, ci-frontend, ci-full) and the factory worker
 datalinks/                    symlinks to system directories, an in-repo view of app data
 ```

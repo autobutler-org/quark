@@ -91,7 +91,7 @@ than trusting `docs/swagger/` to be complete.
 
 ### Browsing it
 
-`make serve/knowledge` puts the same tree in front of a person rather than an agent. `cmd/knowledge` reads it
+`make serve/knowledge` puts the same tree in front of a person rather than an agent. `tools/knowledge` reads it
 once — `go list -json ./...` for Go packages and their imports, the swagger spec for routes, the migrations and
 `sql/queries/` for tables and queries, `lib/` and each `packages/*/lib/` for Dart files and their imports, and
 `docs/user-journeys/` for the journeys — and `docs/architecture/explorer.html` renders the result: search,
