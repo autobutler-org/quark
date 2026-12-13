@@ -1,5 +1,5 @@
 // Package movetopostgres is the quark move-to-postgres subcommand, which copies an install's SQLite database
-// into an empty PostgreSQL one through db.MoveToPostgres (#2962).
+// into an empty PostgreSQL one through db.MoveToPostgres (#2962, #4608).
 package movetopostgres
 
 import (
@@ -23,15 +23,16 @@ func Cmd() *cobra.Command {
 		Use:   "move-to-postgres",
 		Short: "Copy this install's SQLite database into an empty PostgreSQL database",
 		Long: `move-to-postgres copies every table of the SQLite database into an empty PostgreSQL database, in one
-transaction, and checks that every table holds as many rows as it did in SQLite.
+transaction, and verifies both row counts and deterministic SHA-256 table checksums before committing.
 
 Stop the service first (sudo systemctl stop quark) and run this as the user it runs as
 (sudo -u quark quark move-to-postgres ...), so the default --sqlite is its database. Rows written while
 the copy runs would not be moved.
 
-The SQLite file is opened read-only and never changed. A failed or interrupted run leaves nothing in
-PostgreSQL, and running it again is safe. Until the service is told to use PostgreSQL it starts on SQLite
-as before, so abandoning the move is a matter of not switching.
+The SQLite file is opened read-only and never changed, and legacy SQLite schemas are migrated dynamically
+by column intersection. A failed, mismatched, or interrupted run leaves nothing in PostgreSQL, and running
+it again is safe. On first boot with QUARK_DB_BACKEND=postgres, quark serve also performs this migration
+automatically and archives quark.db once verified.
 
 To go from PostgreSQL back to SQLite, start a new install from a bundle: see quark bundle --help.`,
 		Example: `  sudo systemctl stop quark
@@ -47,7 +48,11 @@ To go from PostgreSQL back to SQLite, start a new install from a bundle: see qua
 				return errors.New("no PostgreSQL database to move to: pass --database-url postgres://user:password@host:5432/quark, or set " + db.DatabaseURLEnv)
 			}
 			fmt.Printf("Moving %s to PostgreSQL. This keeps the SQLite file as it is.\n", sqlitePath)
-			result, err := db.MoveToPostgres(cmd.Context(), db.MoveToPostgresParams{SQLitePath: sqlitePath, PostgresURL: databaseURL})
+			result, err := db.MoveToPostgres(cmd.Context(), db.MoveToPostgresParams{
+				SQLitePath:    sqlitePath,
+				PostgresURL:   databaseURL,
+				RecordReceipt: true,
+			})
 			if err != nil {
 				return fmt.Errorf("%w\nThe install still runs on SQLite, unchanged", err)
 			}
@@ -73,23 +78,45 @@ SQLite as before.
 	return cmd
 }
 
-// printSummary prints each table's row count and what the counts prove: the
-// copied tables match SQLite, and the rebuilt ones were left empty on purpose,
-// their SQLite counts never read.
+// printSummary prints each table's row count, verified SHA-256 checksum prefix,
+// and what the verification proves: copied tables match SQLite in both row
+// count and canonical checksum, rebuilt tables were left empty on purpose, and
+// tables absent from a legacy SQLite schema kept PostgreSQL defaults.
 func printSummary(w io.Writer, result db.MoveToPostgresResult) {
 	var total int64
+	var copied int
 	var rebuilt []string
+	var skipped []string
 	for _, table := range result.Tables {
-		_, _ = fmt.Fprintf(w, "  %-28s %8d\n", table.Table, table.Rows)
-		total += table.Rows
-		if table.Rebuilt {
+		switch {
+		case table.Rebuilt:
+			_, _ = fmt.Fprintf(w, "  %-28s %8d  [rebuilt on startup]\n", table.Table, table.Rows)
 			rebuilt = append(rebuilt, table.Table)
+		case table.Skipped:
+			_, _ = fmt.Fprintf(w, "  %-28s %8d  [not in legacy SQLite]\n", table.Table, table.Rows)
+			skipped = append(skipped, table.Table)
+		default:
+			sum := table.Checksum
+			if len(sum) > 12 {
+				sum = sum[:12]
+			}
+			if sum != "" {
+				_, _ = fmt.Fprintf(w, "  %-28s %8d  sha256:%s\n", table.Table, table.Rows, sum)
+			} else {
+				_, _ = fmt.Fprintf(w, "  %-28s %8d\n", table.Table, table.Rows)
+			}
+			total += table.Rows
+			copied++
 		}
 	}
-	_, _ = fmt.Fprintf(w, "Moved %d rows in %d tables in %s; every copied table matches its row count in SQLite.\n",
-		total, len(result.Tables)-len(rebuilt), result.Elapsed.Round(time.Millisecond))
+	_, _ = fmt.Fprintf(w, "Moved %d rows in %d tables in %s; every copied table matches its row count and SHA-256 checksum in SQLite.\n",
+		total, copied, result.Elapsed.Round(time.Millisecond))
 	if len(rebuilt) > 0 {
 		_, _ = fmt.Fprintf(w, "%s was left empty, not copied: the server rebuilds it from the files when it starts.\n",
 			strings.Join(rebuilt, ", "))
+	}
+	if len(skipped) > 0 {
+		_, _ = fmt.Fprintf(w, "%s did not exist in the legacy SQLite database and used PostgreSQL defaults.\n",
+			strings.Join(skipped, ", "))
 	}
 }

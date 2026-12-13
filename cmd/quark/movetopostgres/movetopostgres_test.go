@@ -9,20 +9,26 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 )
 
-func TestPrintSummary_SaysFileContentWasLeftEmptyRatherThanMatched(t *testing.T) {
+func TestPrintSummary_ReportsChecksumsRebuiltAndLegacySkippedTables(t *testing.T) {
 	var out bytes.Buffer
 	printSummary(&out, db.MoveToPostgresResult{
 		Tables: []db.MovedTable{
-			{Table: "users", Rows: 2},
+			{Table: "users", Rows: 2, Checksum: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
 			{Table: "file_content", Rows: 0, Rebuilt: true},
-			{Table: "sessions", Rows: 3},
+			{Table: "music_tracks", Rows: 0, Skipped: true},
+			{Table: "sessions", Rows: 3, Checksum: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"},
 		},
 		Elapsed: 1500 * time.Millisecond,
 	})
 	got := out.String()
 	for _, want := range []string{
-		"Moved 5 rows in 2 tables in 1.5s; every copied table matches its row count in SQLite.",
+		"sha256:0123456789ab",
+		"sha256:fedcba987654",
+		"[rebuilt on startup]",
+		"[not in legacy SQLite]",
+		"Moved 5 rows in 2 tables in 1.5s; every copied table matches its row count and SHA-256 checksum in SQLite.",
 		"file_content was left empty, not copied: the server rebuilds it from the files when it starts.",
+		"music_tracks did not exist in the legacy SQLite database and used PostgreSQL defaults.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("summary is missing %q:\n%s", want, got)
