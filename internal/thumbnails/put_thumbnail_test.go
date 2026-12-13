@@ -213,7 +213,7 @@ func TestPutThumbnail_Rejections(t *testing.T) {
 	}{
 		"not a jpeg":      {"/api/v0/thumbnails/clip.mov", map[string][]byte{"thumbnail": []byte("nope")}, http.StatusBadRequest},
 		"too large":       {"/api/v0/thumbnails/clip.mov", map[string][]byte{"thumbnail": jpegOf(t, 3000, 2000)}, http.StatusBadRequest},
-		"no thumbnail":    {"/api/v0/thumbnails/clip.mov", map[string][]byte{"preview": jpegOf(t, 4, 4)}, http.StatusBadRequest},
+		"no thumbnail":    {"/api/v0/thumbnails/clip.mov", map[string][]byte{"poster": jpegOf(t, 4, 4)}, http.StatusBadRequest},
 		"not media":       {"/api/v0/thumbnails/notes.txt", valid, http.StatusBadRequest},
 		"missing file":    {"/api/v0/thumbnails/gone.mov", valid, http.StatusNotFound},
 		"escapes the dir": {"/api/v0/thumbnails/../clip.mov", valid, http.StatusNotFound},
@@ -242,5 +242,90 @@ func TestPutThumbnail_NeedsWriteAccess(t *testing.T) {
 	h.grant(t, "shared", accessutil.Write)
 	if w := h.put(t, "/api/v0/thumbnails/shared/clip.mov", parts); w.Code != http.StatusNoContent {
 		t.Errorf("writable: got %d, want 204: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestThumbnail_ClientPreviewThenPreview is the loop for a screen-sized
+// rendition (#4470): a HEIC's or a video's preview answers 404 with
+// clientRender, the client PUTs a preview, and size=preview then serves it
+// exactly as sent, uncropped and never upscaled, while the grid tiers still
+// come from the thumbnail.
+func TestThumbnail_ClientPreviewThenPreview(t *testing.T) {
+	for rel, size := range map[string][2]int{
+		"photos/photo.heic": {1536, 2048},
+		"photos/small.heif": {640, 480},
+		"clips/clip.mov":    {2048, 1152},
+	} {
+		h := newThumbnailHarness(t)
+		writeUndecodable(t, h.filesDir, rel)
+
+		if !clientRender(t, h.do("/api/v0/thumbnails/"+rel+"?size=preview")) {
+			t.Fatalf("%s: want clientRender on the preview 404", rel)
+		}
+
+		w := h.put(t, "/api/v0/thumbnails/"+rel, map[string][]byte{
+			"thumbnail": jpegOf(t, 400, 300),
+			"preview":   jpegOf(t, size[0], size[1]),
+		})
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("PUT %s = %d: %s", rel, w.Code, w.Body.String())
+		}
+
+		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel+"?size=preview"), size[0], size[1])
+		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel), 400, 400)
+	}
+}
+
+// TestThumbnail_ClientPreviewAlone: a preview may come without a thumbnail,
+// and one older than its file is stale: the file was replaced after it.
+func TestThumbnail_ClientPreviewAlone(t *testing.T) {
+	h := newThumbnailHarness(t)
+	writeUndecodable(t, h.filesDir, "photo.heic")
+	if w := h.put(t, "/api/v0/thumbnails/photo.heic", map[string][]byte{"preview": jpegOf(t, 800, 600)}); w.Code != http.StatusNoContent {
+		t.Fatalf("PUT = %d: %s", w.Code, w.Body.String())
+	}
+	expectJPEG(t, h.do("/api/v0/thumbnails/photo.heic?size=preview"), 800, 600)
+	if !clientRender(t, h.do("/api/v0/thumbnails/photo.heic?size=sm")) {
+		t.Error("a preview alone is not a thumbnail: want clientRender for size=sm")
+	}
+
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(h.filesDir, "photo.heic"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if !clientRender(t, h.do("/api/v0/thumbnails/photo.heic?size=preview")) {
+		t.Error("a preview older than its file was served")
+	}
+}
+
+func TestPutThumbnail_PreviewRejections(t *testing.T) {
+	h := newThumbnailHarness(t)
+	writeUndecodable(t, h.filesDir, "photo.heic")
+	writeUndecodable(t, h.filesDir, "photo.jpg")
+	writeUndecodable(t, h.filesDir, "models/part.stl")
+	var pngPreview bytes.Buffer
+	if err := png.Encode(&pngPreview, image.NewRGBA(image.Rect(0, 0, 800, 600))); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tc := range map[string]struct {
+		path    string
+		preview []byte
+	}{
+		"not a jpeg":           {"/api/v0/thumbnails/photo.heic", []byte("nope")},
+		"a png":                {"/api/v0/thumbnails/photo.heic", pngPreview.Bytes()},
+		"over 2048":            {"/api/v0/thumbnails/photo.heic", jpegOf(t, 2049, 16)},
+		"a photo it decodes":   {"/api/v0/thumbnails/photo.jpg", jpegOf(t, 800, 600)},
+		"a model has no image": {"/api/v0/thumbnails/models/part.stl", jpegOf(t, 800, 600)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := h.put(t, tc.path, map[string][]byte{"preview": tc.preview})
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("got %d, want 400: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+	if !clientRender(t, h.do("/api/v0/thumbnails/photo.heic?size=preview")) {
+		t.Error("a refused preview was stored")
 	}
 }

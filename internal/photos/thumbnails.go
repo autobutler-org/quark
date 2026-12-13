@@ -225,6 +225,11 @@ func cacheEncoding(ext string, height uint) (encodePNG bool, quality int) {
 // served tiers are resized from, not a tier itself.
 const sizeClient Size = "client"
 
+// sizeClientPreview keys the screen-sized rendition a client uploaded for a
+// file the device cannot decode (#4470). It is served as the file's
+// [SizePreview] as it is, never resized.
+const sizeClientPreview Size = "client-preview"
+
 // maxClientThumbnailEdge is the longest side an uploaded thumbnail may have:
 // generous against the 400 clients send, tight enough to refuse a full-size
 // photo passed off as a thumbnail.
@@ -261,6 +266,14 @@ func TakesClientThumbnail(name string) bool {
 	return fileType == storageutil.FileTypeImage || fileType == storageutil.FileTypeVideo || IsModel(name)
 }
 
+// TakesClientPreview reports whether a client may attach a screen-sized
+// rendition to a file (#4470): a HEIC or a video, whose preview the device
+// cannot make itself. A photo it can decode has its preview made from the
+// file, and a 3D model has no preview.
+func TakesClientPreview(name string) bool {
+	return NeedsClientRender(name) && !IsModel(name)
+}
+
 // ClientRenderReason says why the device could not render a video's
 // thumbnail, given the error [Generate] returned, so a client that cannot
 // render it either can tell the user (#3559): [ClientRenderUnsupported] for a
@@ -279,16 +292,123 @@ func ClientRenderReason(err error) string {
 	return ""
 }
 
-// clientThumbnailPath is where the thumbnail a client uploaded for a file is
-// cached. The path is spelled the way the photo tables key it, so the upload
-// and every request find the same entry whatever slashes they carry.
-func clientThumbnailPath(serial, relPath string) (string, error) {
+// clientImagePath is where the picture a client uploaded for a file is
+// cached, size naming which one: [sizeClient] or [sizeClientPreview]. The
+// path is spelled the way the photo tables key it, so the upload and every
+// request find the same entry whatever slashes they carry.
+func clientImagePath(serial, relPath string, size Size) (string, error) {
 	dir, err := CacheDir()
 	if err != nil {
 		return "", err
 	}
 	canonical := strings.TrimPrefix(path.Clean("/"+filepath.ToSlash(relPath)), "/")
-	return filepath.Join(dir, CacheKey(serial, canonical, 0, sizeClient)), nil
+	return filepath.Join(dir, CacheKey(serial, canonical, 0, size)), nil
+}
+
+// clientImageLimits bound a picture a client uploads.
+type clientImageLimits struct {
+	// what names the picture in an error: "thumbnail" or "preview".
+	what string
+	// maxBytes and maxEdge bound its size on disk and its longer side.
+	maxBytes int64
+	maxEdge  int
+	// allowPNG takes a PNG as well as a JPEG.
+	allowPNG bool
+}
+
+// storeClientImage streams reader into a temporary file beside target,
+// checks it against limits, hands its path to check when that is not nil,
+// and commits it to target, replacing any picture stored before. Nothing is
+// held in memory but the image header.
+func storeClientImage(target string, reader io.Reader, limits clientImageLimits, check func(tmpPath string) error) error {
+	tmp, err := os.CreateTemp(filepath.Dir(target), filepath.Base(target)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("create %s temp file: %w", limits.what, err)
+	}
+	tmpPath := tmp.Name()
+	committed := false
+	defer func() {
+		tmp.Close()
+		if !committed {
+			os.Remove(tmpPath)
+		}
+	}()
+
+	n, err := io.Copy(tmp, io.LimitReader(reader, limits.maxBytes+1))
+	if err != nil {
+		return fmt.Errorf("write %s: %w", limits.what, err)
+	}
+	if n > limits.maxBytes {
+		return fmt.Errorf("%w: %s larger than %d bytes", ErrInvalidThumbnail, limits.what, limits.maxBytes)
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("rewind %s: %w", limits.what, err)
+	}
+	cfg, format, err := image.DecodeConfig(tmp)
+	if err != nil || (format != "jpeg" && (format != "png" || !limits.allowPNG)) {
+		if limits.allowPNG {
+			return fmt.Errorf("%w: %s is not a JPEG or PNG", ErrInvalidThumbnail, limits.what)
+		}
+		return fmt.Errorf("%w: %s is not a JPEG", ErrInvalidThumbnail, limits.what)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > limits.maxEdge || cfg.Height > limits.maxEdge {
+		return fmt.Errorf("%w: %s %dx%d is over %d on a side",
+			ErrInvalidThumbnail, limits.what, cfg.Width, cfg.Height, limits.maxEdge)
+	}
+	if check != nil {
+		if err := check(tmpPath); err != nil {
+			return err
+		}
+	}
+
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close %s: %w", limits.what, err)
+	}
+	if err := os.Rename(tmpPath, target); err != nil {
+		return fmt.Errorf("commit %s: %w", limits.what, err)
+	}
+	committed = true
+	return nil
+}
+
+// StoreClientPreview validates a screen-sized rendition a client made of a
+// HEIC or a video (#4470), a JPEG whose long edge is at most
+// [PreviewLongEdge], and caches it as the file's preview, replacing any
+// earlier one. It is streamed to disk, never held in memory.
+func StoreClientPreview(params StoreClientPreviewParams) (string, error) {
+	if !TakesClientPreview(params.RelPath) {
+		return "", ErrNoClientPreview
+	}
+	target, err := clientImagePath(params.Serial, params.RelPath, sizeClientPreview)
+	if err != nil {
+		return "", err
+	}
+	limits := clientImageLimits{what: "preview", maxBytes: MaxClientPreviewBytes, maxEdge: PreviewLongEdge}
+	if err := storeClientImage(target, params.Reader, limits, nil); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+// FromClientPreview finds the rendition a client uploaded for a file to be
+// served as its preview. Found is false when there is none, or when the file
+// is newer than it and it shows content the file no longer has.
+func FromClientPreview(params FromClientPreviewParams) (FromClientThumbnailResult, error) {
+	source, err := clientImagePath(params.Serial, params.RelPath, sizeClientPreview)
+	if err != nil {
+		return FromClientThumbnailResult{}, err
+	}
+	info, err := os.Stat(source)
+	if errors.Is(err, os.ErrNotExist) {
+		return FromClientThumbnailResult{}, nil
+	}
+	if err != nil {
+		return FromClientThumbnailResult{}, fmt.Errorf("stat client preview: %w", err)
+	}
+	if info.ModTime().Before(params.SourceModTime) {
+		return FromClientThumbnailResult{}, nil
+	}
+	return FromClientThumbnailResult{Found: true, CachedPath: source, CachedModTime: info.ModTime()}, nil
 }
 
 // StoreClientThumbnail validates a thumbnail a client rendered, a JPEG or a
@@ -541,68 +661,35 @@ func StoreClientThumbnail(params StoreClientThumbnailParams) (
 	// StoreClientThumbnailResult reports the stored thumbnail.
 
 	string, error) {
-	target, err := clientThumbnailPath(params.Serial, params.RelPath)
+	target, err := clientImagePath(params.Serial, params.RelPath, sizeClient)
 	if err != nil {
 		return "", err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), filepath.Base(target)+".*.tmp")
-	if err != nil {
-		return "", fmt.Errorf("create thumbnail temp file: %w", err)
-	}
-	tmpPath := tmp.Name()
-	committed := false
-	defer func() {
-		tmp.Close()
-		if !committed {
-			os.Remove(tmpPath)
-		}
-	}()
-
-	n, err := io.Copy(tmp, io.LimitReader(params.Reader, MaxClientThumbnailBytes+1))
-	if err != nil {
-		return "", fmt.Errorf("write thumbnail: %w", err)
-	}
-	if n > MaxClientThumbnailBytes {
-		return "", fmt.Errorf("%w: larger than %d bytes", ErrInvalidThumbnail, MaxClientThumbnailBytes)
-	}
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		return "", fmt.Errorf("rewind thumbnail: %w", err)
-	}
-	cfg, format, err := image.DecodeConfig(tmp)
-	if err != nil || (format != "jpeg" && format != "png") {
-		return "", fmt.Errorf("%w: not a JPEG or PNG", ErrInvalidThumbnail)
-	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxClientThumbnailEdge || cfg.Height > maxClientThumbnailEdge {
-		return "", fmt.Errorf("%w: %dx%d is over %d on a side",
-			ErrInvalidThumbnail, cfg.Width, cfg.Height, maxClientThumbnailEdge)
-	}
-
+	limits := clientImageLimits{what: "thumbnail", maxBytes: MaxClientThumbnailBytes, maxEdge: maxClientThumbnailEdge, allowPNG: true}
+	var hash func(string) error
 	if !params.SkipHash && params.Queries != nil {
-
-		dhash, err := DHashFile(tmpPath)
-		if err != nil {
-			return "", fmt.Errorf("%w: %w", ErrInvalidThumbnail, err)
+		hash = func(tmpPath string) error {
+			// Hashed whole, not cropped to a tier, the way the device hashes
+			// a photo it decodes itself.
+			dhash, err := DHashFile(tmpPath)
+			if err != nil {
+				return fmt.Errorf("%w: %w", ErrInvalidThumbnail, err)
+			}
+			_, err = StorePhotoHashes(StorePhotoHashesParams{
+				Ctx: context.Background(), Queries: params.Queries,
+				Serial: params.Serial, RelPath: params.RelPath, DHash: dhash, Source: params.Source,
+			})
+			return err
 		}
-		if _, err := StorePhotoHashes(StorePhotoHashesParams{
-			Ctx: context.Background(), Queries: params.Queries,
-			Serial: params.Serial, RelPath: params.RelPath, DHash: dhash, Source: params.Source,
-		}); err != nil {
-			return "", err
-		}
 	}
-
-	if err := tmp.Close(); err != nil {
-		return "", fmt.Errorf("close thumbnail: %w", err)
+	if err := storeClientImage(target, params.Reader, limits, hash); err != nil {
+		return "", err
 	}
-	if err := os.Rename(tmpPath, target); err != nil {
-		return "", fmt.Errorf("commit thumbnail: %w", err)
-	}
-	committed = true
 	return target, nil
 }
 
 func FromClientThumbnail(params FromClientThumbnailParams) (FromClientThumbnailResult, error) {
-	source, err := clientThumbnailPath(params.Serial, params.RelPath)
+	source, err := clientImagePath(params.Serial, params.RelPath, sizeClient)
 	if err != nil {
 		return FromClientThumbnailResult{}, err
 	}
@@ -668,28 +755,45 @@ func StoreClientThumbnails(params StoreClientThumbnailsParams) error {
 	}
 	defer source.Close()
 
+	// Either part may come alone, and at least one must; each is streamed
+	// to disk as it is read (#4470).
+	stored := false
 	for {
 		part, err := params.Reader.NextPart()
 		if errors.Is(err, io.EOF) {
-			return ErrNoThumbnail
+			if !stored {
+				return ErrNoThumbnail
+			}
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidThumbnail, err)
 		}
-		if part.FormName() != "thumbnail" {
+		switch part.FormName() {
+		case "thumbnail":
+			_, err = StoreClientThumbnail(StoreClientThumbnailParams{
+				Queries:  params.Queries,
+				Serial:   params.Serial,
+				RelPath:  params.RelPath,
+				Source:   source,
+				Reader:   part,
+				SkipHash: documentMedia || storageutil.DetermineFileTypeFromPath(params.RelPath) != storageutil.FileTypeImage,
+			})
+		case "preview":
+			_, err = StoreClientPreview(StoreClientPreviewParams{
+				Serial:  params.Serial,
+				RelPath: params.RelPath,
+				Reader:  part,
+			})
+		default:
 			part.Close()
 			continue
 		}
-		_, err = StoreClientThumbnail(StoreClientThumbnailParams{
-			Queries:  params.Queries,
-			Serial:   params.Serial,
-			RelPath:  params.RelPath,
-			Source:   source,
-			Reader:   part,
-			SkipHash: documentMedia || storageutil.DetermineFileTypeFromPath(params.RelPath) != storageutil.FileTypeImage,
-		})
 		part.Close()
-		return err
+		if err != nil {
+			return err
+		}
+		stored = true
 	}
 }
 
@@ -997,11 +1101,23 @@ var ErrNotMedia = errors.New("only photos, videos and 3D models have thumbnails"
 
 var ErrNoCover = errors.New("track has no cover art")
 
-var ErrNoThumbnail = errors.New(`send the thumbnail as a "thumbnail" part`)
+// ErrNoThumbnail reports a thumbnail upload with neither a "thumbnail" nor a
+// "preview" part in it.
+var ErrNoThumbnail = errors.New(`send the thumbnail as a "thumbnail" part or the preview as a "preview" part`)
+
+// ErrNoClientPreview reports a preview a client sent for a file whose
+// preview the device makes itself, or which has none: only a HEIC or a video
+// takes one.
+var ErrNoClientPreview = errors.New("only a HEIC or a video takes a client preview")
 
 var ErrSourceNotFound = errors.New("file not found")
 
 const MaxClientThumbnailBytes int64 = 2 << 20
+
+// MaxClientPreviewBytes is the largest preview a client may upload. A JPEG
+// with a 2048px long edge is a few hundred KB; this leaves room for a busy
+// one at a high quality.
+const MaxClientPreviewBytes int64 = 8 << 20
 
 var ErrUnsupportedSource = errors.New("unsupported thumbnail source")
 
@@ -1126,6 +1242,27 @@ type StoreClientThumbnailParams struct {
 	SkipHash bool
 }
 
+// StoreClientPreviewParams is a screen-sized rendition a client made of a
+// HEIC or a video: a JPEG, long edge at most [PreviewLongEdge], the file's
+// orientation applied and the user's rotation not, as the preview tier is.
+type StoreClientPreviewParams struct {
+	// Serial and RelPath name the file, as a request spells them.
+	Serial  string
+	RelPath string
+	// Reader is the JPEG, read to EOF or one byte past the size limit.
+	Reader io.Reader
+}
+
+// FromClientPreviewParams asks for the preview a client uploaded for a file.
+type FromClientPreviewParams struct {
+	// Serial and RelPath identify the file.
+	Serial  string
+	RelPath string
+	// SourceModTime is the file's modification time. A preview older than
+	// the file is stale and ignored.
+	SourceModTime time.Time
+}
+
 // FromClientThumbnailParams asks for a size tier of a file, resized from the
 // thumbnail a client uploaded for it.
 type FromClientThumbnailParams struct {
@@ -1150,8 +1287,8 @@ type FromClientThumbnailResult struct {
 	CachedModTime time.Time
 }
 
-// StoreClientThumbnailsParams attaches the "thumbnail" part of a multipart
-// body to an existing file. Other parts are skipped.
+// StoreClientThumbnailsParams attaches the "thumbnail" and "preview" parts
+// of a multipart body to an existing file. Other parts are skipped.
 type StoreClientThumbnailsParams struct {
 	Queries db.Querier
 	// Registry holds one namespace per device; the file is found in Serial's.

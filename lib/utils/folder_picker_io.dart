@@ -82,6 +82,7 @@ Future<List<PendingUpload>> pickFolderUploadsPlatform() async {
         },
         openChunkSource: () => FileUploadChunkSource.open(entity.path),
         renderThumbnail: () => renderThumbnailFromPath(name, entity.path),
+        renderPreview: () => renderPreviewFromPath(name, entity.path),
       ),
     );
   }
@@ -171,6 +172,7 @@ List<PendingUpload> _pendingUploadsFromPicker(List<PlatformFile> result) {
         openChunkSource: () => FileUploadChunkSource.open(path),
         // Rendered with the platform decoders when the file goes (#2379).
         renderThumbnail: () => renderThumbnailFromPath(name, path),
+        renderPreview: () => renderPreviewFromPath(name, path),
       ),
     );
   }

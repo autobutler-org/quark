@@ -292,11 +292,11 @@ void main() {
   ) async {
     var puts = 0;
     final backfill = ThumbnailBackfill(
-      probe: (path, {serial}) async =>
+      probe: (path, {serial, size = 'sm'}) async =>
           const ThumbnailProbe(served: false, clientRender: true, modTime: '1'),
       downloadOriginal: (path, {serial}) async => Uint8List.fromList([1]),
       renderFromBytes: (name, bytes) async => Uint8List.fromList([2]),
-      putThumbnail: ({required path, serial, required thumbnail}) async {
+      putThumbnail: ({required path, serial, thumbnail, preview}) async {
         puts++;
         throw Exception('scripted PUT failure');
       },

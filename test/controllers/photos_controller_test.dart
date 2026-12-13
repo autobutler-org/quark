@@ -3796,6 +3796,27 @@ void main() {
         expect(parts, ['files:a.heic', 'thumbnail:a.heic', 'files:b.png']);
       });
 
+      test('a picked HEIC carries its preview after its thumbnail', () async {
+        final parts = <String>[];
+        final controller = PhotosController(
+          isWeb: true,
+          uploadFiles: recorder(parts),
+          renderFromBytes: (name, bytes) async => thumbnail,
+          renderPreviewBytes: (name, bytes) async =>
+              name == 'a.heic' ? thumbnail : null,
+        );
+
+        await controller.uploadPhotos([_picked('a.heic'), _picked('b.png')]);
+
+        expect(parts, [
+          'files:a.heic',
+          'thumbnail:a.heic',
+          'preview:a.heic',
+          'files:b.png',
+          'thumbnail:b.png',
+        ]);
+      });
+
       test('a photo picked by path on a phone carries its thumbnail', () async {
         final parts = <String>[];
         final rendered = <String>[];

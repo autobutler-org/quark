@@ -71,6 +71,7 @@ class MobileThumbnailCodecs {
 /// Renders the thumbnail of the file [name] (a JPEG, long edge 400, rotation
 /// applied) from its [path], or from its [bytes] when there is no path
 /// (#2379). A video needs a path; from bytes alone it renders nothing.
+/// [longEdge] renders a screen-sized preview instead (#4470).
 ///
 /// Returns null rather than throwing, and gives up after [timeout]: the file
 /// uploads either way.
@@ -80,6 +81,7 @@ Future<Uint8List?> renderMobileThumbnail({
   Uint8List? bytes,
   MobileThumbnailCodecs? codecs,
   Duration timeout = ClientThumbnailConfig.renderTimeout,
+  int longEdge = ClientThumbnailConfig.longEdge,
 }) async {
   if (!wantsClientThumbnail(name) || (path == null && bytes == null)) {
     return null;
@@ -89,9 +91,9 @@ Future<Uint8List?> renderMobileThumbnail({
     final Future<Uint8List?> render;
     if (fileKindForName(name) == FileKind.video) {
       if (path == null) return null;
-      render = _renderVideo(use, path);
+      render = _renderVideo(use, path, longEdge);
     } else {
-      render = _renderImage(use, path: path, bytes: bytes);
+      render = _renderImage(use, longEdge, path: path, bytes: bytes);
     }
     return await render.timeout(timeout);
   } catch (e) {
@@ -100,18 +102,21 @@ Future<Uint8List?> renderMobileThumbnail({
   }
 }
 
-/// Renders the thumbnail of the video [name] streamed from [url] (#2381).
-/// The platform reads only what the frame needs, through range requests.
+/// Renders the thumbnail of the video [name] streamed from [url] (#2381),
+/// or with [longEdge] its preview (#4470). The platform reads only what the
+/// frame needs, through range requests.
 Future<Uint8List?> renderMobileVideoThumbnailFromUrl({
   required String name,
   required Uri url,
   MobileThumbnailCodecs? codecs,
+  int longEdge = ClientThumbnailConfig.longEdge,
 }) async {
   if (fileKindForName(name) != FileKind.video) return null;
   try {
     return await _renderVideo(
       codecs ?? MobileThumbnailCodecs.platform,
       url.toString(),
+      longEdge,
     ).timeout(ClientThumbnailConfig.renderTimeout);
   } catch (e) {
     debugPrint('[mobile_thumbnail_renderer.dart] No thumbnail for $name: $e');
@@ -122,6 +127,7 @@ Future<Uint8List?> renderMobileVideoThumbnailFromUrl({
 Future<Uint8List?> _renderVideo(
   MobileThumbnailCodecs codecs,
   String path,
+  int longEdge,
 ) async {
   final duration = await codecs.videoDuration(path);
   // Without a length, two seconds in is the Quark's rule for anything long
@@ -129,19 +135,15 @@ Future<Uint8List?> _renderVideo(
   final at = duration == null
       ? ClientThumbnailConfig.videoFrameAt
       : videoFrameTime(duration);
-  return codecs.videoFrame(
-    path,
-    longEdge: ClientThumbnailConfig.longEdge,
-    at: at,
-  );
+  return codecs.videoFrame(path, longEdge: longEdge, at: at);
 }
 
 Future<Uint8List?> _renderImage(
-  MobileThumbnailCodecs codecs, {
+  MobileThumbnailCodecs codecs,
+  int longEdge, {
   String? path,
   Uint8List? bytes,
 }) async {
-  const longEdge = ClientThumbnailConfig.longEdge;
   final source = path != null
       ? await codecs.sourceSizeOfFile(path)
       : await codecs.sizeOfBytes(bytes!);

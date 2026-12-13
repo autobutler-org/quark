@@ -10,6 +10,11 @@ abstract final class ClientThumbnailConfig {
   /// all three from this, so it is the largest of them.
   static const int longEdge = 400;
 
+  /// Long edge of the screen-sized preview a client renders of a HEIC or a
+  /// video (#4470), the Quark's own preview tier. A smaller file is never
+  /// enlarged to it.
+  static const int previewLongEdge = 2048;
+
   /// JPEG quality, as the 0–1 the browser's encoder takes.
   static const double jpegQuality = 0.85;
 
@@ -52,6 +57,16 @@ bool isRenderedModel(String name) =>
 bool wantsClientThumbnail(String name) {
   final kind = fileKindForName(name);
   return kind == FileKind.image || kind == FileKind.video;
+}
+
+/// Whether the client renders a screen-sized preview for [name] (#4470): a
+/// HEIC or a video, whose preview the Quark cannot make itself. Every other
+/// photo's preview the Quark makes from the file.
+bool wantsClientPreview(String name) {
+  final ext = fileExtension(name);
+  return ext == '.heic' ||
+      ext == '.heif' ||
+      fileKindForName(name) == FileKind.video;
 }
 
 /// Whether [name] is a file only a client can make a thumbnail for: a video,

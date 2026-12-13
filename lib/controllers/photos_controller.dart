@@ -264,6 +264,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         renderDroppedFileThumbnail,
     Future<Uint8List?> Function(String name, String path) renderFromPath =
         renderThumbnailFromPath,
+    Future<Uint8List?> Function(String name, Uint8List bytes)
+        renderPreviewBytes =
+        renderPreviewFromBytes,
+    Future<Uint8List?> Function(String name, String path) renderPreviewPath =
+        renderPreviewFromPath,
     Future<SavedDownload?> Function(
           String filePath, {
           String? serial,
@@ -350,6 +355,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _renderFromBytes = renderFromBytes,
        _renderDroppedFile = renderDroppedFile,
        _renderFromPath = renderFromPath,
+       _renderPreviewBytes = renderPreviewBytes,
+       _renderPreviewPath = renderPreviewPath,
        _saveFile = saveFile,
        _saveSelectionZip = saveSelectionZip,
        _copyPhoto = copyPhoto,
@@ -574,6 +581,12 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   _renderFromBytes;
   final Future<Uint8List?> Function(DropItemFile file) _renderDroppedFile;
   final Future<Uint8List?> Function(String name, String path) _renderFromPath;
+
+  /// Renders a HEIC's or video's screen-sized preview at upload (#4470).
+  final Future<Uint8List?> Function(String name, Uint8List bytes)
+  _renderPreviewBytes;
+  final Future<Uint8List?> Function(String name, String path)
+  _renderPreviewPath;
   final Future<SavedDownload?> Function(
     String filePath, {
     String? serial,
@@ -3595,6 +3608,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
             final path = file.path;
             final http.MultipartFile part;
             final Uint8List? thumbnail;
+            final Uint8List? preview;
             if (!_isWeb && path != null && path.isNotEmpty) {
               part = await http.MultipartFile.fromPath(
                 'files',
@@ -3603,6 +3617,9 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
               );
               thumbnail = await _renderQuietly(
                 () => _renderFromPath(file.name, path),
+              );
+              preview = await _renderQuietly(
+                () => _renderPreviewPath(file.name, path),
               );
             } else {
               final bytes = await file.readAsBytes();
@@ -3614,12 +3631,16 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
               thumbnail = await _renderQuietly(
                 () => _renderFromBytes(file.name, bytes),
               );
+              preview = await _renderQuietly(
+                () => _renderPreviewBytes(file.name, bytes),
+              );
             }
-            // The thumbnail follows its file: the Quark pairs them by name
-            // (#2379).
+            // The thumbnail and preview follow their file: the Quark pairs
+            // them by name (#2379, #4470).
             return [
               part,
               if (thumbnail != null) thumbnailPart(file.name, thumbnail),
+              if (preview != null) previewPart(file.name, preview),
             ];
           };
       final paths = await sendUploadBatch(

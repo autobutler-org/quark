@@ -240,10 +240,10 @@ type WriteMultipartResult struct {
 	Written []UploadedFile
 }
 
-// Sidecars attaches the thumbnail parts of a multipart upload to the files
-// they belong to (#2379). A client sends each one right after its file, as a
-// part named "thumbnail" whose filename is the file's own. Pass its Attach as
-// the writer's Sidecar.
+// Sidecars attaches the thumbnail and preview parts of a multipart upload to
+// the files they belong to (#2379, #4470). A client sends each one right
+// after its file, as a part named "thumbnail" or "preview" whose filename is
+// the file's own. Pass its Attach as the writer's Sidecar.
 type Sidecars struct {
 	// Database stores a photo's hashes for duplicate detection. Nil skips
 	// them.
@@ -1397,13 +1397,16 @@ func orBackground(ctx context.Context) context.Context {
 	return ctx
 }
 
-// Attach stores a "thumbnail" part for the most recent file written under the
-// name it carries. A part that is not a thumbnail, names no file written
-// before it, belongs to a file that is not a photo or video, or does not hold
-// a valid JPEG is skipped: the file it came with has landed, and it only goes
-// without a client-rendered thumbnail, the same as from an older client.
+// Attach stores a "thumbnail" or "preview" part for the most recent file
+// written under the name it carries. A part that is neither, names no file
+// written before it, belongs to a file that does not take it (a thumbnail
+// only for a photo, video or 3D model, a preview only for a HEIC or video),
+// or does not hold a valid picture is skipped: the file it came with has
+// landed, and it only goes without a client-rendered one, the same as from
+// an older client.
 func (s Sidecars) Attach(part *multipart.Part, written []UploadedFile) {
-	if part.FormName() != "thumbnail" {
+	kind := part.FormName()
+	if kind != "thumbnail" && kind != "preview" {
 		return
 	}
 	name := filepath.Base(part.FileName())
@@ -1411,12 +1414,25 @@ func (s Sidecars) Attach(part *multipart.Part, written []UploadedFile) {
 		if written[i].SourceName != name {
 			continue
 		}
-		if err := s.store(part, written[i].Path); err != nil {
-			slog.Warn("upload: skipped a thumbnail", "file", written[i].Path, "err", err)
+		store := s.store
+		if kind == "preview" {
+			store = s.storePreview
+		}
+		if err := store(part, written[i].Path); err != nil {
+			slog.Warn("upload: skipped a "+kind, "file", written[i].Path, "err", err)
 		}
 		return
 	}
-	slog.Warn("upload: skipped a thumbnail for a file not uploaded before it", "name", name)
+	slog.Warn("upload: skipped a "+kind+" for a file not uploaded before it", "name", name)
+}
+
+func (s Sidecars) storePreview(part *multipart.Part, relPath string) error {
+	_, err := photos.StoreClientPreview(photos.StoreClientPreviewParams{
+		Serial:  s.Serial,
+		RelPath: relPath,
+		Reader:  part,
+	})
+	return err
 }
 
 func (s Sidecars) store(part *multipart.Part, relPath string) error {

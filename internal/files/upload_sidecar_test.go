@@ -78,6 +78,23 @@ func (e sidecarEnv) hasThumbnail(t *testing.T, rel string) bool {
 	return result.Found
 }
 
+// hasPreview reports whether the file at rel has a client preview to serve
+// as its preview tier (#4470).
+func (e sidecarEnv) hasPreview(t *testing.T, rel string) bool {
+	t.Helper()
+	info, err := os.Stat(filepath.Join(e.filesDir, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatalf("%s did not land: %v", rel, err)
+	}
+	result, err := photos.FromClientPreview(photos.FromClientPreviewParams{
+		Serial: e.target.serial, RelPath: rel, SourceModTime: info.ModTime(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result.Found
+}
+
 // sidecarEnvs are an upload to the internal drive and one to a USB drive.
 // Each device's files are a namespace of its own, and a thumbnail has to find
 // its file on either (#2643).
@@ -131,6 +148,44 @@ func TestUploadWithThumbnails(t *testing.T) {
 	}
 }
 
+// TestUploadWithPreviews: a client sends a HEIC's or a video's screen-sized
+// rendition right after it, as a part named preview, beside or instead of
+// its thumbnail (#4470). A photo the device decodes takes none.
+func TestUploadWithPreviews(t *testing.T) {
+	for name, build := range sidecarEnvs(t) {
+		t.Run(name, func(t *testing.T) {
+			env := build()
+			code := uploadParts(t, env.engine, env.target.on("/api/v0/files/upload/album"),
+				uploadPart{"files", "clip.mov", []byte("video")},
+				uploadPart{"thumbnail", "clip.mov", sidecarJPEG(t, 400, 225)},
+				uploadPart{"preview", "clip.mov", sidecarJPEG(t, 2048, 1152)},
+				uploadPart{"files", "photo.heic", []byte("heic")},
+				uploadPart{"preview", "photo.heic", sidecarJPEG(t, 1536, 2048)},
+				uploadPart{"files", "big.heic", []byte("heic")},
+				uploadPart{"preview", "big.heic", sidecarJPEG(t, 2049, 16)},
+				uploadPart{"files", "plain.jpg", sidecarJPEG(t, 8, 8)},
+				uploadPart{"preview", "plain.jpg", sidecarJPEG(t, 8, 8)},
+			)
+			if code != http.StatusOK {
+				t.Fatalf("upload = %d", code)
+			}
+			for rel, want := range map[string][2]bool{
+				"album/clip.mov":   {true, true},
+				"album/photo.heic": {false, true},
+				"album/big.heic":   {false, false},
+				"album/plain.jpg":  {false, false},
+			} {
+				if got := env.hasThumbnail(t, rel); got != want[0] {
+					t.Errorf("%s thumbnail stored = %v, want %v", rel, got, want[0])
+				}
+				if got := env.hasPreview(t, rel); got != want[1] {
+					t.Errorf("%s preview stored = %v, want %v", rel, got, want[1])
+				}
+			}
+		})
+	}
+}
+
 // TestUploadThumbnailFollowsKeepBothRename: the thumbnail names the file as
 // the client sent it, and lands on wherever keepBoth put it.
 func TestUploadThumbnailFollowsKeepBothRename(t *testing.T) {
@@ -156,8 +211,8 @@ func TestUploadThumbnailFollowsKeepBothRename(t *testing.T) {
 }
 
 // TestUploadIgnoresUnpairedOrBadThumbnails: an older client sends none, a
-// confused one sends them for a file not in the upload or not a JPEG, or a
-// preview this server does not take; the files land either way.
+// confused one sends them for a file not in the upload or not a JPEG, or
+// sends only a preview, which is not a thumbnail; the files land either way.
 func TestUploadIgnoresUnpairedOrBadThumbnails(t *testing.T) {
 	for name, build := range sidecarEnvs(t) {
 		t.Run(name, func(t *testing.T) {

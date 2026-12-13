@@ -5,6 +5,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:quark/services/desktop_thumbnail_renderer.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/mobile_thumbnail_renderer.dart';
+import 'package:quark/utils/client_thumbnail_config.dart';
 
 /// Only iOS and Android carry the photo and video plugins.
 bool get _hasRenderer => Platform.isIOS || Platform.isAndroid;
@@ -21,6 +22,56 @@ Future<Uint8List?> renderThumbnailFromBytesPlatform(
 ) async {
   if (!_hasRenderer) return null;
   return renderMobileThumbnail(name: name, bytes: bytes);
+}
+
+/// The preview of a HEIC or video in memory (#4470), on iOS and Android
+/// only. A video needs a path.
+Future<Uint8List?> renderPreviewFromBytesPlatform(
+  String name,
+  Uint8List bytes,
+) async {
+  if (!_hasRenderer || !wantsClientPreview(name)) return null;
+  return renderMobileThumbnail(
+    name: name,
+    bytes: bytes,
+    longEdge: ClientThumbnailConfig.previewLongEdge,
+  );
+}
+
+/// The preview of the HEIC or video on disk at [path], on iOS and Android.
+/// The desktop video renderer is left out: libmpv's scaling would enlarge a
+/// small video to the preview's size.
+Future<Uint8List?> renderPreviewFromPathPlatform(
+  String name,
+  String path,
+) async {
+  if (!_hasRenderer || !wantsClientPreview(name)) return null;
+  return renderMobileThumbnail(
+    name: name,
+    path: path,
+    longEdge: ClientThumbnailConfig.previewLongEdge,
+  );
+}
+
+/// The preview of a video streamed from [url], through the loopback proxy
+/// as for its thumbnail, on iOS and Android.
+Future<Uint8List?> renderVideoPreviewFromUrlPlatform(
+  String name,
+  Uri url,
+) async {
+  if (!_hasRenderer) return null;
+  Future<Uint8List?> render(Uri from) => renderMobileVideoThumbnailFromUrl(
+    name: name,
+    url: from,
+    longEdge: ClientThumbnailConfig.previewLongEdge,
+  );
+  if (!mediaNeedsLocalProxy(url)) return render(url);
+  final proxy = await LocalMediaProxy.start(url);
+  try {
+    return await render(proxy.localUrl);
+  } finally {
+    await proxy.close();
+  }
 }
 
 /// A full-size JPEG of an image in memory, on iOS and Android only.

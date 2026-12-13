@@ -270,3 +270,68 @@ func TestClientRenderReason(t *testing.T) {
 		}
 	}
 }
+
+// TestClientPreviewIsServedAsSent: a stored client preview is found as it
+// was uploaded (#4470), and ignored once its file is newer than it.
+func TestClientPreviewIsServedAsSent(t *testing.T) {
+	_, modTime := writeSource(t, "photo.heic")
+	stored, err := StoreClientPreview(StoreClientPreviewParams{
+		RelPath: "/photo.heic", Reader: bytes.NewReader(clientJPEG(t, 1536, 2048)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := FromClientPreview(FromClientPreviewParams{RelPath: "photo.heic", SourceModTime: modTime})
+	if err != nil || !result.Found || result.CachedPath != stored {
+		t.Fatalf("want the stored preview found under either spelling, got %+v, %v", result, err)
+	}
+	thumb, err := FromClientThumbnail(FromClientThumbnailParams{
+		Queries: dbtest.NewDB(t).Queries, RelPath: "photo.heic", FilePath: "/photo.heic",
+		SourceModTime: modTime, Size: SizeSm,
+	})
+	if err != nil || thumb.Found {
+		t.Fatalf("a preview is not a thumbnail, got %+v, %v", thumb, err)
+	}
+	stale, err := FromClientPreview(FromClientPreviewParams{RelPath: "photo.heic", SourceModTime: modTime.Add(time.Hour)})
+	if err != nil || stale.Found {
+		t.Fatalf("want a stale preview ignored, got %+v, %v", stale, err)
+	}
+}
+
+func TestStoreClientPreviewRejectsWhatIsNotAPreview(t *testing.T) {
+	writeSource(t, "clip.mov")
+	var pngBody bytes.Buffer
+	if err := png.Encode(&pngBody, image.NewRGBA(image.Rect(0, 0, 10, 10))); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string][]byte{
+		"garbage":    []byte("nope"),
+		"a png":      pngBody.Bytes(),
+		"too wide":   clientJPEG(t, PreviewLongEdge+1, 10),
+		"too many B": append(clientJPEG(t, 10, 10), make([]byte, MaxClientPreviewBytes)...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := StoreClientPreview(StoreClientPreviewParams{RelPath: "clip.mov", Reader: bytes.NewReader(body)})
+			if !errors.Is(err, ErrInvalidThumbnail) {
+				t.Fatalf("want ErrInvalidThumbnail, got %v", err)
+			}
+		})
+	}
+	for _, rel := range []string{"photo.jpg", "part.stl", "notes.txt"} {
+		_, err := StoreClientPreview(StoreClientPreviewParams{RelPath: rel, Reader: bytes.NewReader(clientJPEG(t, 10, 10))})
+		if !errors.Is(err, ErrNoClientPreview) {
+			t.Errorf("%s: want ErrNoClientPreview, got %v", rel, err)
+		}
+	}
+}
+
+func TestTakesClientPreview(t *testing.T) {
+	for name, want := range map[string]bool{
+		"clip.mp4": true, "IMG.HEIC": true, "a.heif": true,
+		"part.stl": false, "a.jpg": false, "scan.dng": false, "notes.txt": false,
+	} {
+		if got := TakesClientPreview(name); got != want {
+			t.Errorf("TakesClientPreview(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

@@ -79,6 +79,35 @@ void main() {
       expect(_label(thumbnail), 'file300');
     });
 
+    test('a HEIC preview lands its long edge on 2048 (#4470)', () async {
+      final fake = _FakeCodecs()
+        ..sourceSize = (width: 3024, height: 4032)
+        ..sizes['file1536'] = (width: 1536, height: 2048);
+
+      final preview = await renderMobileThumbnail(
+        name: 'IMG_1.HEIC',
+        path: '/p/IMG_1.HEIC',
+        codecs: fake.build(),
+        longEdge: 2048,
+      );
+
+      expect(fake.calls, ['file /p/IMG_1.HEIC 1536']);
+      expect(_label(preview), 'file1536');
+    });
+
+    test('a HEIC smaller than a preview is not enlarged to one', () async {
+      final fake = _FakeCodecs()..sourceSize = (width: 1280, height: 960);
+
+      await renderMobileThumbnail(
+        name: 'small.heic',
+        path: '/p/small.heic',
+        codecs: fake.build(),
+        longEdge: 2048,
+      );
+
+      expect(fake.calls, ['file /p/small.heic 960']);
+    });
+
     test('a photo smaller than the target is never enlarged', () async {
       final fake = _FakeCodecs()..sourceSize = (width: 320, height: 240);
 

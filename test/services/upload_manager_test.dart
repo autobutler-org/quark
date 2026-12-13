@@ -1427,6 +1427,7 @@ void main() {
       String name, {
       int? size,
       required Future<Uint8List?> Function() render,
+      Future<Uint8List?> Function()? renderPreview,
     }) {
       return PendingUpload(
         relativeDir: '',
@@ -1437,6 +1438,7 @@ void main() {
             ? null
             : () async => _FakeChunkSource(size),
         renderThumbnail: render,
+        renderPreview: renderPreview,
       );
     }
 
@@ -1465,6 +1467,46 @@ void main() {
 
       expect(sent, [
         ['files:clip.mov', 'thumbnail:clip.mov'],
+      ]);
+    });
+
+    test('a whole upload carries the preview after its thumbnail', () async {
+      final sent = <List<String>>[];
+      final manager = UploadManager.forTesting(
+        sender:
+            ({
+              required currentPath,
+              required selectedFiles,
+              serial,
+              conflict,
+            }) async {
+              sent.add([
+                for (final f in selectedFiles) '${f.field}:${f.filename}',
+              ]);
+            },
+      );
+
+      final done = manager.results.first;
+      manager.enqueue(
+        uploads: [
+          rendered(
+            'a.heic',
+            render: () async => thumbnail,
+            renderPreview: () async => thumbnail,
+          ),
+          rendered(
+            'b.heic',
+            render: () async => null,
+            renderPreview: () async => thumbnail,
+          ),
+        ],
+        uploadPath: '',
+      );
+      await done;
+
+      expect(sent, [
+        ['files:a.heic', 'thumbnail:a.heic', 'preview:a.heic'],
+        ['files:b.heic', 'preview:b.heic'],
       ]);
     });
 
@@ -1585,21 +1627,28 @@ void main() {
         chunkSizeBytes: 8,
         chunkedThresholdBytes: 8,
         chunkRetryBackoff: Duration.zero,
-        thumbnailSender: ({required path, serial, required thumbnail}) async {
-          attached.add('$serial:$path:${thumbnail.length}');
+        thumbnailSender: ({required path, serial, thumbnail, preview}) async {
+          attached.add('$serial:$path:${thumbnail?.length}:${preview?.length}');
         },
       );
 
       final done = manager.results.first;
       manager.enqueue(
-        uploads: [rendered('big.mov', size: 20, render: () async => thumbnail)],
+        uploads: [
+          rendered(
+            'big.mov',
+            size: 20,
+            render: () async => thumbnail,
+            renderPreview: () async => Uint8List(5),
+          ),
+        ],
         uploadPath: '/clips',
         serial: 'usb',
       );
       final result = await done;
 
       expect(result.failed, 0);
-      expect(attached, ['usb:clips/big.mov:2']);
+      expect(attached, ['usb:clips/big.mov:2:5']);
     });
 
     test('a chunked file still counts as sent when attaching fails', () async {
@@ -1609,7 +1658,7 @@ void main() {
         chunkSizeBytes: 8,
         chunkedThresholdBytes: 8,
         chunkRetryBackoff: Duration.zero,
-        thumbnailSender: ({required path, serial, required thumbnail}) async =>
+        thumbnailSender: ({required path, serial, thumbnail, preview}) async =>
             throw const ApiException(500, 'upload the thumbnail'),
       );
 
