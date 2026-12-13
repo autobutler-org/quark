@@ -17,6 +17,7 @@ void main() {
     VoidCallback? onAdjust,
     VoidCallback? onFixGeometry,
     VoidCallback? onRetouch,
+    VoidCallback? onMarkup,
     VoidCallback? onExport,
     bool archived = false,
     bool isPrivate = false,
@@ -42,6 +43,7 @@ void main() {
     onAdjust: onAdjust,
     onFixGeometry: onFixGeometry,
     onRetouch: onRetouch,
+    onMarkup: onMarkup,
     onExport: onExport,
     archived: archived,
     isPrivate: isPrivate,
@@ -239,6 +241,23 @@ void main() {
     expect(
       menu(events: events).entries.where(
         (e) => e.key == const ValueKey('image_viewer_more_retouch'),
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a photo on the Quark offers Markup (#4196)', () {
+    final events = <String>[];
+    final entry = entryOf(
+      menu(events: events, onMarkup: () => events.add('markup')),
+      'markup',
+    );
+    expect(entry.label, 'Markup');
+    entry.onSelected!();
+    expect(events, ['markup']);
+    expect(
+      menu(events: events).entries.where(
+        (e) => e.key == const ValueKey('image_viewer_more_markup'),
       ),
       isEmpty,
     );

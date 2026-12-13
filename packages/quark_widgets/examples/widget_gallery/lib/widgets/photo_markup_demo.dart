@@ -1,0 +1,134 @@
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+/// The markup editor's canvas and controls together, over a drawn landscape,
+/// so drawing with each tool shows the mark the way the Quark saves it and
+/// the eraser takes a whole mark back off.
+class PhotoMarkupDemo extends StatefulWidget {
+  /// Creates the demo. [log] hears every change.
+  const PhotoMarkupDemo({required this.log, super.key});
+
+  /// The gallery's event log.
+  final void Function(String) log;
+
+  @override
+  State<PhotoMarkupDemo> createState() => _PhotoMarkupDemoState();
+}
+
+class _PhotoMarkupDemoState extends State<PhotoMarkupDemo> {
+  static const _w = 480, _h = 320;
+  late final ui.Image _photo = _draw();
+  var _marks = <PhotoMarkupMark>[
+    const PhotoMarkupMark(
+      tool: PhotoMarkupTool.arrow,
+      points: [Offset(0.2, 0.25), Offset(0.45, 0.55)],
+      color: Color(0xFFE53935),
+    ),
+  ];
+  var _undone = <PhotoMarkupMark>[];
+  var _tool = PhotoMarkupTool.pen;
+  var _color = PhotoMarkupMark.palette.first;
+  var _width = PhotoMarkupMark.defaultWidth;
+
+  static ui.Image _draw() {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder)
+      ..drawRect(
+        Rect.fromLTWH(0, 0, _w.toDouble(), _h.toDouble()),
+        Paint()..color = const Color(0xFF9DB7C9),
+      )
+      ..drawRect(
+        const Rect.fromLTWH(0, 200, 480, 120),
+        Paint()..color = const Color(0xFF5C8A4A),
+      )
+      ..drawCircle(
+        const Offset(250, 190),
+        40,
+        Paint()..color = const Color(0xFF8B5A2B),
+      );
+    return recorder.endRecording().toImageSync(_w, _h);
+  }
+
+  @override
+  void dispose() {
+    _photo.dispose();
+    super.dispose();
+  }
+
+  void _setMarks(List<PhotoMarkupMark> marks, {bool keepRedo = false}) {
+    setState(() {
+      _marks = marks;
+      if (!keepRedo) _undone = [];
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 640,
+      child: Column(
+        children: [
+          Expanded(
+            child: PhotoMarkupCanvas(
+              image: _photo,
+              marks: _marks,
+              tool: _tool,
+              color: _color,
+              width: _width,
+              onMarkDrawn: (points) {
+                widget.log('PhotoMarkupCanvas.onMarkDrawn ${points.length}');
+                _setMarks([
+                  ..._marks,
+                  PhotoMarkupMark(
+                    tool: _tool,
+                    points: points,
+                    color: _color,
+                    width: _width,
+                  ),
+                ]);
+              },
+              onMarkErased: (i) {
+                widget.log('PhotoMarkupCanvas.onMarkErased $i');
+                _setMarks([..._marks]..removeAt(i));
+              },
+            ),
+          ),
+          PhotoMarkupControls(
+            tool: _tool,
+            color: _color,
+            width: _width,
+            onToolChanged: (t) {
+              widget.log('PhotoMarkupControls.onToolChanged $t');
+              setState(() => _tool = t);
+            },
+            onColorChanged: (c) {
+              widget.log('PhotoMarkupControls.onColorChanged $c');
+              setState(() => _color = c);
+            },
+            onWidthChanged: (w) => setState(() => _width = w),
+            onUndo: _marks.isEmpty
+                ? null
+                : () {
+                    widget.log('PhotoMarkupControls.onUndo');
+                    _undone = [..._undone, _marks.last];
+                    _setMarks(
+                      _marks.sublist(0, _marks.length - 1),
+                      keepRedo: true,
+                    );
+                  },
+            onRedo: _undone.isEmpty
+                ? null
+                : () {
+                    widget.log('PhotoMarkupControls.onRedo');
+                    final mark = _undone.last;
+                    _undone = _undone.sublist(0, _undone.length - 1);
+                    _setMarks([..._marks, mark], keepRedo: true);
+                  },
+          ),
+        ],
+      ),
+    );
+  }
+}
