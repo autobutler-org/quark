@@ -149,6 +149,10 @@ jobs:
           go-version-file: go.mod
       - name: Install PostgreSQL 19 client tools
         run: |
+          # The hosted image enables Microsoft's apt feed, but this job installs only
+          # Ubuntu and PostgreSQL packages. Its 403 failed this step once (#4652), so
+          # drop it, whatever file the image keeps it in, before the first update.
+          grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
           curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
