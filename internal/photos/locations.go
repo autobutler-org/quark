@@ -37,6 +37,9 @@ type exifFacts struct {
 	// caption is the description the file carries, empty without one
 	// (#4176).
 	caption string
+	// width and height are the photo's upright size in pixels, its EXIF
+	// orientation applied, zero when its headers give none (#4540).
+	width, height int
 }
 
 // headerState says which of a hashed photo's header facts were already read,

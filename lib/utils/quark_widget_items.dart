@@ -72,6 +72,17 @@ extension CollectionRulesToValue on CollectionRules {
     fileTypes: fileTypes,
     namePatterns: namePatterns,
     tagIds: [for (final id in tags) '$id'],
+    dimensions: switch (dimensions) {
+      null => const CollectionDimensions(),
+      final d => CollectionDimensions(
+        minWidth: d.minWidth,
+        maxWidth: d.maxWidth,
+        minHeight: d.minHeight,
+        maxHeight: d.maxHeight,
+        aspect: d.aspect,
+        aspectTolerance: d.aspectTolerance,
+      ),
+    },
   );
 }
 
@@ -95,6 +106,16 @@ extension CollectionValueToRules on CollectionRulesValue {
     fileTypes: fileTypes,
     namePatterns: namePatterns,
     tags: [for (final id in tagIds) ?int.tryParse(id)],
+    dimensions: dimensions.isEmpty
+        ? null
+        : CollectionDimensionsRule(
+            minWidth: dimensions.minWidth,
+            maxWidth: dimensions.maxWidth,
+            minHeight: dimensions.minHeight,
+            maxHeight: dimensions.maxHeight,
+            aspect: dimensions.aspect,
+            aspectTolerance: dimensions.aspectTolerance,
+          ),
   );
 }
 

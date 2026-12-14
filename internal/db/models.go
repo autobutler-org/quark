@@ -423,6 +423,8 @@ type PhotoHash struct {
 	TakenPinned      bool
 	MediaKinds       sql.NullInt64
 	EmbeddedCaption  sql.NullString
+	Width            sql.NullInt64
+	Height           sql.NullInt64
 }
 
 type PhotoKeyFrame struct {

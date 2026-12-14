@@ -701,6 +701,9 @@ type Querier interface {
 	// ListPhotoMediaKinds returns the kinds of every photo and video whose file
 	// has been read for them, for the Media types views to filter and count by.
 	ListPhotoMediaKinds(ctx context.Context) ([]ListPhotoMediaKindsRow, error)
+	// ListPhotoSizes returns the upright width and height of every photo and
+	// video whose size is known, for the dimensions rule of a collection (#4540).
+	ListPhotoSizes(ctx context.Context) ([]ListPhotoSizesRow, error)
 	// ListPhotoTagItems is every photo one account has tagged, with the tag each
 	// row belongs to: the source of a tag filter and of the per-tag counts. The
 	// caller checks access to each path and folds the rows into sets, so no order
@@ -975,7 +978,8 @@ type Querier interface {
 	// position, or 'removed' with NULL and NULL.
 	SetPhotoLocationEdit(ctx context.Context, arg SetPhotoLocationEditParams) error
 	// SetPhotoMediaKinds records the kinds of media a photo whose row is already
-	// stored is, a photoutil.MediaKind bit set (#4178).
+	// stored is, a photoutil.MediaKind bit set (#4178), and its upright width and
+	// height (#4540), all read from its headers in one pass.
 	SetPhotoMediaKinds(ctx context.Context, arg SetPhotoMediaKindsParams) error
 	// SetPhotoMotionVideo records the size of the video embedded in a photo whose
 	// hashes are already stored, 0 for a photo holding none (#3502).
@@ -1072,6 +1076,7 @@ type Querier interface {
 	// video (#3502). So is projection: NULL says it was not read for one (#4505),
 	// and media_kinds: NULL says the file was not read for its kinds (#4178),
 	// and embedded_caption: NULL says the file's caption was not read (#4176).
+	// width and height are kept the same way, written in the same read (#4540).
 	// A pinned capture date (#4446) outlasts every reread of the EXIF.
 	UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error
 	// UpsertPhotoKeyFrame records an account's choice for a photo, replacing the

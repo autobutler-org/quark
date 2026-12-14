@@ -1006,6 +1006,8 @@ func recordTakenAt(params ListPhotosParams, photo DuplicatePhoto, stored bool) (
 			TakenAt: facts.takenAt, Latitude: facts.latitude, Longitude: facts.longitude,
 			TakenChecked: true, Projection: sql.NullString{String: facts.projection, Valid: true},
 			MediaKinds: sql.NullInt64{Int64: int64(facts.kinds), Valid: true},
+			Width:      sql.NullInt64{Int64: int64(facts.width), Valid: true},
+			Height:     sql.NullInt64{Int64: int64(facts.height), Valid: true},
 		})
 	}
 	if err != nil {
@@ -1934,8 +1936,10 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 		complete[key] = row.Dhash.Valid && row.HasContentHash
 		dated[key] = row.TakenChecked
 		motionChecked[key] = row.MotionChecked
-		projected[key] = row.ProjectionChecked && row.KindsChecked
-		kindsRead[key] = row.KindsChecked
+		// A row read for its kinds before sizes were stored (#4540) is
+		// read again once for its size.
+		projected[key] = row.ProjectionChecked && row.KindsChecked && row.SizeChecked
+		kindsRead[key] = row.KindsChecked && row.SizeChecked
 		captioned[key] = row.CaptionChecked
 		knownDHash[key] = row.Dhash.String
 	}
@@ -2090,8 +2094,8 @@ func backfillPhoto(params BackfillHashesParams, photo DuplicatePhoto, dhash stri
 }
 
 // backfillHeaders reads what one already-hashed photo's headers hold, under
-// the IO semaphore: its capture date and GPS position, its projection and
-// media kinds, and its caption, each unless state says it was read before,
+// the IO semaphore: its capture date and GPS position, its projection, media
+// kinds and size, and its caption, each unless state says it was read before,
 // and the size of a video embedded in it. Only the EXIF header and the file's
 // trailer are read, not the whole file.
 func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, state headerState) error {
@@ -2128,6 +2132,8 @@ func backfillHeaders(params BackfillHashesParams, photo DuplicatePhoto, state he
 			}
 			if err := params.Queries.SetPhotoMediaKinds(params.Ctx, db.SetPhotoMediaKindsParams{
 				MediaKinds:   sql.NullInt64{Int64: int64(facts.kinds), Valid: true},
+				Width:        sql.NullInt64{Int64: int64(facts.width), Valid: true},
+				Height:       sql.NullInt64{Int64: int64(facts.height), Valid: true},
 				DeviceSerial: photo.DeviceSerial, RelPath: photo.RelPath,
 			}); err != nil {
 				return err
@@ -2170,8 +2176,8 @@ func backfillVideos(params BackfillHashesParams, todo []DuplicatePhoto, result *
 	return nil
 }
 
-// backfillVideo reads one video's frame rate from its container header and
-// stores its media kinds, on a row of its own with no hashes. The row's
+// backfillVideo reads one video's frame rate and size from its container
+// header and stores its media kinds and upright size, on a row of its own with no hashes. The row's
 // capture date is left unread: a video sorts by its date added.
 func backfillVideo(params BackfillHashesParams, video DuplicatePhoto) error {
 	release, err := acquireBackfillSlot(params)
@@ -2184,6 +2190,7 @@ func backfillVideo(params BackfillHashesParams, video DuplicatePhoto) error {
 		return err
 	}
 	facts := MediaFacts{RelPath: video.RelPath, MimeType: vfs.MimeTypeForName(video.RelPath)}
+	var width, height int
 	src, err := videos.OpenSource(params.Ctx, videos.OpenSourceParams{FS: fsys, Path: video.RelPath})
 	if err != nil {
 		return err
@@ -2191,10 +2198,17 @@ func backfillVideo(params BackfillHashesParams, video DuplicatePhoto) error {
 	defer src.Close()
 	if info, probeErr := videos.ProbeSource(params.Ctx, src); probeErr == nil {
 		facts.FrameRate = info.Framerate
+		width, height = info.Width, info.Height
+		// A quarter turn plays a portrait video upright (#4540).
+		if info.Rotation == 90 || info.Rotation == 270 {
+			width, height = height, width
+		}
 	}
 	return params.Queries.UpsertPhotoHash(params.Ctx, db.UpsertPhotoHashParams{
 		DeviceSerial: video.DeviceSerial, RelPath: video.RelPath,
 		MediaKinds: sql.NullInt64{Int64: int64(MediaKinds(facts)), Valid: true},
+		Width:      sql.NullInt64{Int64: int64(width), Valid: true},
+		Height:     sql.NullInt64{Int64: int64(height), Valid: true},
 	})
 }
 

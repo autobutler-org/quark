@@ -45,6 +45,197 @@ class CollectionFolder {
   int get hashCode => Object.hash(serial, path, label, driveName);
 }
 
+/// One bound of a [CollectionDimensions], in pixels of the photo as it
+/// shows, turned upright.
+enum CollectionSide {
+  /// The narrowest a photo can be.
+  minWidth,
+
+  /// The widest a photo can be.
+  maxWidth,
+
+  /// The shortest a photo can be.
+  minHeight,
+
+  /// The tallest a photo can be.
+  maxHeight,
+}
+
+/// A shape `CollectionRulesForm` offers as a chip: an [aspect], width over
+/// height, give or take [tolerance] of it.
+@immutable
+class CollectionShape {
+  /// Creates the shape [label], keyed by [slug].
+  const CollectionShape({
+    required this.slug,
+    required this.label,
+    required this.aspect,
+    required this.tolerance,
+  });
+
+  /// The id in the chip's key: `collection_dimensions_shape_<slug>`.
+  final String slug;
+
+  /// What the chip reads.
+  final String label;
+
+  /// Width over height: 1 is square, under 1 taller than wide.
+  final double aspect;
+
+  /// How far a photo's shape may be from [aspect], as a fraction of it.
+  final double tolerance;
+
+  /// The shapes the form offers. The phone screens run from 9:16 to 9:21,
+  /// so they catch screenshots however a phone names or files them.
+  static const presets = [
+    CollectionShape(
+      slug: 'phone_tall',
+      label: 'Tall phone screen',
+      aspect: 0.49,
+      tolerance: 0.15,
+    ),
+    CollectionShape(
+      slug: 'phone_wide',
+      label: 'Wide phone screen',
+      aspect: 2.04,
+      tolerance: 0.15,
+    ),
+    CollectionShape(
+      slug: 'square',
+      label: 'Square',
+      aspect: 1,
+      tolerance: 0.05,
+    ),
+    CollectionShape(
+      slug: 'portrait',
+      label: 'Portrait 3:4',
+      aspect: 0.75,
+      tolerance: 0.1,
+    ),
+    CollectionShape(
+      slug: 'landscape',
+      label: 'Landscape 4:3',
+      aspect: 4 / 3,
+      tolerance: 0.1,
+    ),
+  ];
+
+  /// The preset [aspect] and [tolerance] make, or null for a shape the form
+  /// does not offer.
+  static CollectionShape? presetFor(double? aspect, double tolerance) {
+    if (aspect == null) return null;
+    for (final shape in presets) {
+      if ((shape.aspect - aspect).abs() < 1e-9 &&
+          (shape.tolerance - tolerance).abs() < 1e-9) {
+        return shape;
+      }
+    }
+    return null;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CollectionShape &&
+      other.slug == slug &&
+      other.label == label &&
+      other.aspect == aspect &&
+      other.tolerance == tolerance;
+
+  @override
+  int get hashCode => Object.hash(slug, label, aspect, tolerance);
+}
+
+/// A collection's size and shape rule: bounds on a photo's width and height
+/// in pixels, and a shape. Every part is optional; with none set there is
+/// no rule. A photo whose size Quark has not read yet does not match.
+@immutable
+class CollectionDimensions {
+  /// Creates the rule.
+  const CollectionDimensions({
+    this.minWidth,
+    this.maxWidth,
+    this.minHeight,
+    this.maxHeight,
+    this.aspect,
+    this.aspectTolerance = 0,
+  });
+
+  /// The narrowest a photo can be, or null for no bound.
+  final int? minWidth;
+
+  /// The widest a photo can be, or null for no bound.
+  final int? maxWidth;
+
+  /// The shortest a photo can be, or null for no bound.
+  final int? minHeight;
+
+  /// The tallest a photo can be, or null for no bound.
+  final int? maxHeight;
+
+  /// The shape, width over height, or null for any shape.
+  final double? aspect;
+
+  /// How far a photo's shape may be from [aspect], as a fraction of it.
+  final double aspectTolerance;
+
+  /// Whether no part is set.
+  bool get isEmpty =>
+      CollectionSide.values.every((side) => this[side] == null) &&
+      aspect == null;
+
+  /// The bound on [side], or null for none.
+  int? operator [](CollectionSide side) => switch (side) {
+    CollectionSide.minWidth => minWidth,
+    CollectionSide.maxWidth => maxWidth,
+    CollectionSide.minHeight => minHeight,
+    CollectionSide.maxHeight => maxHeight,
+  };
+
+  /// A copy bounding [side] at [pixels], or leaving it open for null.
+  CollectionDimensions withSide(CollectionSide side, int? pixels) {
+    int? pick(CollectionSide s) => s == side ? pixels : this[s];
+    return CollectionDimensions(
+      minWidth: pick(CollectionSide.minWidth),
+      maxWidth: pick(CollectionSide.maxWidth),
+      minHeight: pick(CollectionSide.minHeight),
+      maxHeight: pick(CollectionSide.maxHeight),
+      aspect: aspect,
+      aspectTolerance: aspectTolerance,
+    );
+  }
+
+  /// A copy with [shape]'s aspect and tolerance, or any shape for null.
+  CollectionDimensions withShape(CollectionShape? shape) =>
+      CollectionDimensions(
+        minWidth: minWidth,
+        maxWidth: maxWidth,
+        minHeight: minHeight,
+        maxHeight: maxHeight,
+        aspect: shape?.aspect,
+        aspectTolerance: shape?.tolerance ?? 0,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is CollectionDimensions &&
+      other.minWidth == minWidth &&
+      other.maxWidth == maxWidth &&
+      other.minHeight == minHeight &&
+      other.maxHeight == maxHeight &&
+      other.aspect == aspect &&
+      other.aspectTolerance == aspectTolerance;
+
+  @override
+  int get hashCode => Object.hash(
+    minWidth,
+    maxWidth,
+    minHeight,
+    maxHeight,
+    aspect,
+    aspectTolerance,
+  );
+}
+
 /// The rules of a rule-based collection, as `CollectionRulesForm` edits them:
 /// every rule is optional, and [matchAny] says whether a photo has to pass
 /// every rule set or only one.
@@ -64,6 +255,7 @@ class CollectionRulesValue {
     this.fileTypes = const [],
     this.namePatterns = const [],
     this.tagIds = const [],
+    this.dimensions = const CollectionDimensions(),
   });
 
   /// Whether one rule is enough; otherwise every rule has to match.
@@ -98,6 +290,9 @@ class CollectionRulesValue {
   /// any one of them.
   final List<String> tagIds;
 
+  /// The size and shape a photo has to have; empty for no such rule.
+  final CollectionDimensions dimensions;
+
   /// Whether no rule is set, which a collection cannot be saved with.
   bool get isEmpty =>
       from == null &&
@@ -107,7 +302,8 @@ class CollectionRulesValue {
       !favoritesOnly &&
       fileTypes.isEmpty &&
       namePatterns.isEmpty &&
-      tagIds.isEmpty;
+      tagIds.isEmpty &&
+      dimensions.isEmpty;
 
   /// A copy with the fields given changed. [from] and [to] are changed by
   /// [withFrom] and [withTo], since null is a value for them.
@@ -120,6 +316,7 @@ class CollectionRulesValue {
     List<String>? fileTypes,
     List<String>? namePatterns,
     List<String>? tagIds,
+    CollectionDimensions? dimensions,
   }) => CollectionRulesValue(
     matchAny: matchAny ?? this.matchAny,
     dateField: dateField ?? this.dateField,
@@ -131,6 +328,7 @@ class CollectionRulesValue {
     fileTypes: fileTypes ?? this.fileTypes,
     namePatterns: namePatterns ?? this.namePatterns,
     tagIds: tagIds ?? this.tagIds,
+    dimensions: dimensions ?? this.dimensions,
   );
 
   /// A copy starting its range on [day], or open at the start for null.
@@ -151,6 +349,7 @@ class CollectionRulesValue {
         fileTypes: fileTypes,
         namePatterns: namePatterns,
         tagIds: tagIds,
+        dimensions: dimensions,
       );
 
   @override
@@ -165,7 +364,8 @@ class CollectionRulesValue {
       other.favoritesOnly == favoritesOnly &&
       listEquals(other.fileTypes, fileTypes) &&
       listEquals(other.namePatterns, namePatterns) &&
-      listEquals(other.tagIds, tagIds);
+      listEquals(other.tagIds, tagIds) &&
+      other.dimensions == dimensions;
 
   @override
   int get hashCode => Object.hash(
@@ -179,5 +379,6 @@ class CollectionRulesValue {
     Object.hashAll(fileTypes),
     Object.hashAll(namePatterns),
     Object.hashAll(tagIds),
+    dimensions,
   );
 }

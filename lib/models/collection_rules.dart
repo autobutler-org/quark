@@ -1,8 +1,8 @@
 import 'package:quark/models/photo_folders.dart';
 
 /// The rules of a rule-based collection (#3570), as `/api/v0/albums` sends
-/// and takes them: plain rules over a file's name, type, place, dates and
-/// the account's own tags,
+/// and takes them: plain rules over a file's name, type, place, dates, size
+/// and the account's own tags,
 /// combined so a photo passes every rule set, or any one when [matchAny].
 class CollectionRules {
   /// Creates the rules.
@@ -15,6 +15,7 @@ class CollectionRules {
     this.fileTypes = const [],
     this.namePatterns = const [],
     this.tags = const [],
+    this.dimensions,
   });
 
   /// Reads the rules as the Quark sends them.
@@ -26,6 +27,7 @@ class CollectionRules {
     ];
     final dates = json['dates'];
     final tags = json['tags'];
+    final dimensions = json['dimensions'];
     final folders = json['folders'];
     return CollectionRules(
       matchAny: json['match'] == 'any',
@@ -46,6 +48,9 @@ class CollectionRules {
           for (final id in tags)
             if (id is num) id.toInt(),
       ],
+      dimensions: dimensions is Map<String, dynamic>
+          ? CollectionDimensionsRule.fromJson(dimensions)
+          : null,
     );
   }
 
@@ -74,6 +79,10 @@ class CollectionRules {
   /// matches. A renamed tag keeps its id, and a deleted one matches nothing.
   final List<int> tags;
 
+  /// The size and shape a photo has to have (#4540), or null for no such
+  /// rule.
+  final CollectionDimensionsRule? dimensions;
+
   /// These rules keeping only the tag ids among [ids], for when a tag they
   /// asked for has been deleted. Unchanged when every one is still there.
   CollectionRules keepingTags(Iterable<int> ids) {
@@ -91,6 +100,7 @@ class CollectionRules {
         for (final id in tags)
           if (kept.contains(id)) id,
       ],
+      dimensions: dimensions,
     );
   }
 
@@ -104,6 +114,71 @@ class CollectionRules {
     if (fileTypes.isNotEmpty) 'fileTypes': fileTypes,
     if (namePatterns.isNotEmpty) 'namePatterns': namePatterns,
     if (tags.isNotEmpty) 'tags': tags,
+    if (dimensions case final dimensions?) 'dimensions': dimensions.toJson(),
+  };
+}
+
+/// A collection's size and shape rule (#4540): bounds on a photo's upright
+/// width and height in pixels, and a shape, width over height, give or take
+/// [aspectTolerance] of it. Every part is optional. A photo whose size the
+/// Quark has not read yet does not match.
+class CollectionDimensionsRule {
+  /// Creates the rule.
+  const CollectionDimensionsRule({
+    this.minWidth,
+    this.maxWidth,
+    this.minHeight,
+    this.maxHeight,
+    this.aspect,
+    this.aspectTolerance = 0,
+  });
+
+  /// Reads the rule as the Quark sends it, where 0 or a missing field is
+  /// no bound.
+  factory CollectionDimensionsRule.fromJson(Map<String, dynamic> json) {
+    int? pixels(String key) => switch (json[key]) {
+      final num n when n > 0 => n.toInt(),
+      _ => null,
+    };
+    final aspect = json['aspect'];
+    final tolerance = json['aspectTolerance'];
+    return CollectionDimensionsRule(
+      minWidth: pixels('minWidth'),
+      maxWidth: pixels('maxWidth'),
+      minHeight: pixels('minHeight'),
+      maxHeight: pixels('maxHeight'),
+      aspect: aspect is num && aspect > 0 ? aspect.toDouble() : null,
+      aspectTolerance: tolerance is num ? tolerance.toDouble() : 0,
+    );
+  }
+
+  /// The narrowest a photo can be, or null for no bound.
+  final int? minWidth;
+
+  /// The widest a photo can be, or null for no bound.
+  final int? maxWidth;
+
+  /// The shortest a photo can be, or null for no bound.
+  final int? minHeight;
+
+  /// The tallest a photo can be, or null for no bound.
+  final int? maxHeight;
+
+  /// Width over height, or null for any shape.
+  final double? aspect;
+
+  /// How far a photo's shape may be from [aspect], as a fraction of it.
+  final double aspectTolerance;
+
+  /// The rule as the Quark takes it.
+  Map<String, dynamic> toJson() => {
+    'minWidth': ?minWidth,
+    'maxWidth': ?maxWidth,
+    'minHeight': ?minHeight,
+    'maxHeight': ?maxHeight,
+    'aspect': ?aspect,
+    if (aspect != null && aspectTolerance > 0)
+      'aspectTolerance': aspectTolerance,
   };
 }
 

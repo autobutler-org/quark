@@ -1705,7 +1705,9 @@ and some photos deleted from Photos or Files.
    and choose **Put back**. Then add `png` under **File types** and save.
 4. Choose **New collection** again, name it `Summer 2024`, set the **From** and **To** dates to cover the summer,
    and choose **Create**. Then try **Create** on another with no rule set. Then choose **New collection**, name
-   it `Garden`, turn on one of your tags under **Tags**, and choose **Create**.
+   it `Garden`, turn on one of your tags under **Tags**, and choose **Create**. Then choose **New collection**,
+   name it `Phone screens`, choose **Tall phone screen** under **Size and shape**, type `640` in **Min width**, and
+   choose **Create**.
 5. Upload a new screenshot named `Screenshot_new.png` into `Pictures/Screenshots`, then open **Screenshots** again.
 6. Open the **Screenshots** menu and choose **Convert to album**, then **Convert**.
 
@@ -1720,7 +1722,10 @@ and some photos deleted from Photos or Files.
 - In step 4 the dated collection holds the photos taken in that range, or added then when **Date added** is
   chosen. A collection without a rule is refused with "Add at least one rule, so the collection knows which photos
   to show." **Garden** holds the photos carrying that tag, and still does after the tag is renamed; another
-  account's tag of the same name on a photo does not count.
+  account's tag of the same name on a photo does not count. **Phone screens** holds the photos at least 640 pixels
+  wide and shaped like a portrait phone screen, from 9:16 to 9:21, whatever they are named or wherever they are
+  filed. A photo Quark has not indexed yet is left out until its headers have been read, as for the media type views
+  (JN-PH-073).
 - In step 5 the new screenshot is already in the collection: a collection follows its rules every time it opens.
 - After step 6 **Screenshots** is an ordinary album holding the photos it showed. A screenshot added later is not
   added to it, and photos can now be added and removed by hand.
@@ -1730,7 +1735,10 @@ and some photos deleted from Photos or Files.
 - A collection only shows photos the account can already open, and leaves archived and private photos out. Another
   account sees none of it.
 - The rules read only what Quark already knows about a file: its name, type, folder, drive, dates, whether it
-  is a favorite, and which of your own tags (JN-PH-067) it carries. A photo carrying any one of the tags chosen
+  is a favorite, which of your own tags (JN-PH-067) it carries, and its width and height as the photo shows,
+  read from its headers when Quark indexes it. The size and shape rule bounds the width and height in pixels and
+  can ask for a shape: a tall or wide phone screen, square, portrait 3:4 or landscape 4:3. The **Screenshots**
+  preset does not use it, so a preset collection reads only names and folders. A photo carrying any one of the tags chosen
   matches the tag rule. Nothing reads what the picture shows. **Documents** gathers files named `Scan_…`, `Scan …` or
   `CamScanner…` and folders named `Documents`, `Scans` or `Receipts`.
 - A collection takes no photos by hand and no sub-albums, and Export leaves it out; convert it to do either.

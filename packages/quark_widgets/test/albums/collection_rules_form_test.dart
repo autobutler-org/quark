@@ -63,6 +63,12 @@ void main() {
             fileTypes: const ['png'],
             namePatterns: const ['Screenshot*'],
             tagIds: const ['1'],
+            dimensions: const CollectionDimensions(
+              minWidth: 1080,
+              maxHeight: 2532,
+              aspect: 0.49,
+              aspectTolerance: 0.15,
+            ),
           ),
           tags: [
             const PhotoTagItem(id: '1', name: 'Garden'),
@@ -83,6 +89,97 @@ void main() {
     expect(
       find.byKey(const ValueKey('collection_date_to_clear')),
       findsNothing,
+    );
+    for (final side in ['min_width', 'max_width', 'min_height', 'max_height']) {
+      expect(
+        find.byKey(ValueKey('collection_dimensions_$side')),
+        findsOneWidget,
+      );
+    }
+    expect(find.text('1080'), findsOneWidget);
+    expect(find.text('2532'), findsOneWidget);
+    final tall = find.byKey(
+      const ValueKey('collection_dimensions_shape_phone_tall'),
+    );
+    expect(tester.widget<ChoiceChip>(tall).selected, isTrue);
+  });
+
+  testWidgets('size bounds and shape chips hand back the size rule', (
+    tester,
+  ) async {
+    final changes = <CollectionRulesValue>[];
+    await pumpAt(
+      tester,
+      _Host(initial: const CollectionRulesValue(), changes: changes),
+    );
+    final minWidth = find.byKey(
+      const ValueKey('collection_dimensions_min_width'),
+    );
+    await tester.ensureVisible(minWidth);
+    await tester.enterText(minWidth, '1080');
+    await tester.pump();
+    expect(changes.last.dimensions, const CollectionDimensions(minWidth: 1080));
+    expect(changes.last.isEmpty, isFalse);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('collection_dimensions_max_height')),
+      '24x00',
+    );
+    await tester.pump();
+    expect(changes.last.dimensions.maxHeight, 2400);
+
+    final tall = find.byKey(
+      const ValueKey('collection_dimensions_shape_phone_tall'),
+    );
+    await tester.ensureVisible(tall);
+    await tester.tap(tall);
+    await tester.pump();
+    expect(changes.last.dimensions.aspect, 0.49);
+    expect(changes.last.dimensions.aspectTolerance, 0.15);
+    expect(changes.last.dimensions.minWidth, 1080);
+
+    await tester.tap(
+      find.byKey(const ValueKey('collection_dimensions_shape_any')),
+    );
+    await tester.pump();
+    expect(changes.last.dimensions.aspect, isNull);
+    expect(changes.last.dimensions.aspectTolerance, 0);
+
+    await tester.enterText(minWidth, '');
+    await tester.enterText(
+      find.byKey(const ValueKey('collection_dimensions_max_height')),
+      '',
+    );
+    await tester.pump();
+    expect(changes.last.dimensions.isEmpty, isTrue);
+    expect(changes.last.isEmpty, isTrue);
+  });
+
+  testWidgets('a shape the form does not offer shows as a custom one', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: CollectionRulesForm(
+          value: const CollectionRulesValue(
+            dimensions: CollectionDimensions(aspect: 0.6, aspectTolerance: 0.2),
+          ),
+          onChanged: (_) {},
+        ),
+      ),
+    );
+    final custom = find.byKey(
+      const ValueKey('collection_dimensions_shape_custom'),
+    );
+    expect(tester.widget<ChoiceChip>(custom).selected, isTrue);
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('collection_dimensions_shape_any')),
+          )
+          .selected,
+      isFalse,
     );
   });
 
@@ -285,6 +382,12 @@ void main() {
     expect(const CollectionRulesValue().isEmpty, isTrue);
     expect(CollectionRulesValue(from: DateTime(2024)).isEmpty, isFalse);
     expect(const CollectionRulesValue(tagIds: ['1']).isEmpty, isFalse);
+    expect(
+      const CollectionRulesValue(
+        dimensions: CollectionDimensions(aspect: 1),
+      ).isEmpty,
+      isFalse,
+    );
     expect(
       CollectionRulesValue(from: DateTime(2024)).withFrom(null),
       const CollectionRulesValue(),

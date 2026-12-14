@@ -57,6 +57,20 @@ const (
 	MaxRuleValueBytes = 256
 )
 
+// Bounds on a DimensionsRule: a side up to MaxRuleDimension pixels, an
+// aspect between 1:MaxRuleAspect and MaxRuleAspect:1, and a tolerance up to
+// MaxAspectTolerance of the aspect.
+const (
+	MaxRuleDimension   = 1000000
+	MaxRuleAspect      = 100.0
+	MaxAspectTolerance = 0.5
+)
+
+// aspectSlack widens every aspect rule by this fraction of its aspect, so a
+// rule of exactly 9:19.5 still keeps a 1170 × 2532 screenshot (0.4621, not
+// 0.4615): phones round their screens to whole pixels.
+const aspectSlack = 0.005
+
 var (
 	// ErrInvalidRules reports rules Validate refuses.
 	ErrInvalidRules error = serverutil.NewHttpError(http.StatusBadRequest, "invalid collection rules")
@@ -95,6 +109,30 @@ type Rules struct {
 	// (#4541), by tag id, so a renamed tag stays in the rule and a deleted one
 	// matches nothing. Saving the rules drops an id that is not the account's.
 	Tags []int64 `json:"tags,omitempty"`
+	// Dimensions keeps the photos of a size and shape (#4540).
+	Dimensions *DimensionsRule `json:"dimensions,omitempty"`
+}
+
+// DimensionsRule keeps the photos of a size and shape (#4540), read from the
+// upright width and height the library index stores from each file's
+// headers (photo_hashes). Every field is optional and zero leaves it open,
+// but a rule sets at least one. A photo whose size is not known yet, because
+// the index has not read it or its headers give none, does not match.
+type DimensionsRule struct {
+	// MinWidth and MaxWidth bound the upright width in pixels, each end
+	// inclusive.
+	MinWidth int `json:"minWidth,omitempty"`
+	MaxWidth int `json:"maxWidth,omitempty"`
+	// MinHeight and MaxHeight bound the upright height in pixels, each end
+	// inclusive.
+	MinHeight int `json:"minHeight,omitempty"`
+	MaxHeight int `json:"maxHeight,omitempty"`
+	// Aspect is the shape, upright width over height: 1 is square, under 1
+	// taller than wide (a phone screenshot is about 0.46). Zero is any shape.
+	Aspect float64 `json:"aspect,omitempty"`
+	// AspectTolerance is how far a photo's shape may be from Aspect, as a
+	// fraction of it: 0.1 keeps shapes within 10%. It needs an Aspect.
+	AspectTolerance float64 `json:"aspectTolerance,omitempty"`
 }
 
 // DateRule is a range of days, each end inclusive and optional. Days are UTC.
@@ -131,6 +169,9 @@ func (r *Rules) Normalize() {
 	})
 	r.NamePatterns = cleanValues(r.NamePatterns, strings.TrimSpace)
 	r.Tags = slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(r.Tags))), func(id int64) bool { return id <= 0 })
+	if r.Dimensions != nil && *r.Dimensions == (DimensionsRule{}) {
+		r.Dimensions = nil
+	}
 }
 
 // Validate refuses rules a collection cannot hold, wrapping ErrInvalidRules
@@ -140,11 +181,16 @@ func (r Rules) Validate() error {
 		return fmt.Errorf("%w: unknown match %q", ErrInvalidRules, r.Match)
 	}
 	if r.Dates == nil && len(r.Folders) == 0 && len(r.FolderNames) == 0 && !r.Favorites &&
-		len(r.FileTypes) == 0 && len(r.NamePatterns) == 0 && len(r.Tags) == 0 {
+		len(r.FileTypes) == 0 && len(r.NamePatterns) == 0 && len(r.Tags) == 0 && r.Dimensions == nil {
 		return fmt.Errorf("%w: a collection needs at least one rule", ErrInvalidRules)
 	}
 	if r.Dates != nil {
 		if err := r.Dates.validate(); err != nil {
+			return err
+		}
+	}
+	if r.Dimensions != nil {
+		if err := r.Dimensions.validate(); err != nil {
 			return err
 		}
 	}
@@ -250,6 +296,8 @@ type Photo struct {
 	Favorite bool
 	// Tags are the ids of the account's own tags on it.
 	Tags []int64
+	// Width and Height are its upright size in pixels, zero when not known.
+	Width, Height int
 }
 
 // Matcher answers whether a photo belongs to a collection. Build one with
@@ -577,6 +625,55 @@ func Convert(params ConvertParams) (ConvertResult, error) {
 	return ConvertResult{Album: album, Pinned: len(members.Photos)}, nil
 }
 
+// validate refuses a size or shape no photo can have, wrapping
+// ErrInvalidRules with the reason.
+func (d DimensionsRule) validate() error {
+	for _, side := range []struct {
+		name  string
+		value int
+	}{
+		{"minimum width", d.MinWidth}, {"maximum width", d.MaxWidth},
+		{"minimum height", d.MinHeight}, {"maximum height", d.MaxHeight},
+	} {
+		if side.value < 0 || side.value > MaxRuleDimension {
+			return fmt.Errorf("%w: %s %d is not between 0 and %d pixels", ErrInvalidRules, side.name, side.value, MaxRuleDimension)
+		}
+	}
+	if d.MaxWidth != 0 && d.MinWidth > d.MaxWidth {
+		return fmt.Errorf("%w: minimum width is above the maximum", ErrInvalidRules)
+	}
+	if d.MaxHeight != 0 && d.MinHeight > d.MaxHeight {
+		return fmt.Errorf("%w: minimum height is above the maximum", ErrInvalidRules)
+	}
+	if d.Aspect != 0 && !(d.Aspect >= 1/MaxRuleAspect && d.Aspect <= MaxRuleAspect) {
+		return fmt.Errorf("%w: aspect %g is not between 1:%g and %g:1", ErrInvalidRules, d.Aspect, MaxRuleAspect, MaxRuleAspect)
+	}
+	if !(d.AspectTolerance >= 0 && d.AspectTolerance <= MaxAspectTolerance) {
+		return fmt.Errorf("%w: aspect tolerance %g is not between 0 and %g", ErrInvalidRules, d.AspectTolerance, MaxAspectTolerance)
+	}
+	if d.AspectTolerance != 0 && d.Aspect == 0 {
+		return fmt.Errorf("%w: an aspect tolerance needs an aspect", ErrInvalidRules)
+	}
+	return nil
+}
+
+// matches reports whether a photo of upright width × height is in the
+// rule's bounds and, when it has one, near its shape. An unknown size,
+// either side zero, never matches.
+func (d DimensionsRule) matches(width, height int) bool {
+	if width <= 0 || height <= 0 {
+		return false
+	}
+	within := func(v, low, high int) bool { return v >= low && (high == 0 || v <= high) }
+	if !within(width, d.MinWidth, d.MaxWidth) || !within(height, d.MinHeight, d.MaxHeight) {
+		return false
+	}
+	if d.Aspect == 0 {
+		return true
+	}
+	return math.Abs(float64(width)/float64(height)-d.Aspect) <= d.Aspect*(d.AspectTolerance+aspectSlack)
+}
+
 // validate refuses a date range Quark cannot read.
 func (d DateRule) validate() error {
 	if d.Field != DateTaken && d.Field != DateAdded {
@@ -713,11 +810,15 @@ func conditions(rules Rules) []func(Photo) bool {
 			return slices.ContainsFunc(p.Tags, func(id int64) bool { return slices.Contains(rules.Tags, id) })
 		})
 	}
+	if rules.Dimensions != nil {
+		dimensions := *rules.Dimensions
+		out = append(out, func(p Photo) bool { return dimensions.matches(p.Width, p.Height) })
+	}
 	return out
 }
 
 // keeper loads what the rules need about the caller's photos (favorites,
-// capture dates, the owner's own tags) and the collection's exclusions, and answers the predicate
+// capture dates, the owner's own tags, sizes) and the collection's exclusions, and answers the predicate
 // photoutil.ListPhotos keeps a photo by.
 func keeper(params ListParams, rules Rules) (func(photos.PhotoSummary) bool, error) {
 	excluded := map[photos.DuplicatePhoto]bool{}
@@ -759,6 +860,18 @@ func keeper(params ListParams, rules Rules) (func(photos.PhotoSummary) bool, err
 		}
 		taken = dates
 	}
+	type size struct{ width, height int }
+	sizes := map[photos.DuplicatePhoto]size{}
+	if rules.Dimensions != nil {
+		rows, err := params.Queries.ListPhotoSizes(params.Ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list photo sizes: %w", err)
+		}
+		for _, row := range rows {
+			key := photos.DuplicatePhoto{DeviceSerial: row.DeviceSerial, RelPath: accessutil.Canonical(row.RelPath)}
+			sizes[key] = size{int(row.Width), int(row.Height)}
+		}
+	}
 	matcher := NewMatcher(rules)
 	return func(p photos.PhotoSummary) bool {
 		key := photos.DuplicatePhoto{DeviceSerial: p.Serial, RelPath: accessutil.Canonical(p.RelPath)}
@@ -769,6 +882,8 @@ func keeper(params ListParams, rules Rules) (func(photos.PhotoSummary) bool, err
 			Taken:    taken[key],
 			Favorite: favorites[key],
 			Tags:     tags[key],
+			Width:    sizes[key].width,
+			Height:   sizes[key].height,
 		})
 	}, nil
 }

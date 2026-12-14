@@ -195,7 +195,8 @@ SELECT
     CAST(motion_video_bytes IS NOT NULL AS BOOLEAN) AS motion_checked,
     CAST(projection IS NOT NULL AS BOOLEAN) AS projection_checked,
     CAST(media_kinds IS NOT NULL AS BOOLEAN) AS kinds_checked,
-    CAST(embedded_caption IS NOT NULL AS BOOLEAN) AS caption_checked
+    CAST(embedded_caption IS NOT NULL AS BOOLEAN) AS caption_checked,
+    CAST(width IS NOT NULL AND height IS NOT NULL AS BOOLEAN) AS size_checked
 FROM photo_hashes
 `
 
@@ -209,6 +210,7 @@ type ListPhotoHashStatesRow struct {
 	ProjectionChecked bool
 	KindsChecked      bool
 	CaptionChecked    bool
+	SizeChecked       bool
 }
 
 // ListPhotoHashStates reports what is stored for every photo, for the
@@ -232,6 +234,7 @@ func (q *Queries) ListPhotoHashStates(ctx context.Context) ([]ListPhotoHashState
 			&i.ProjectionChecked,
 			&i.KindsChecked,
 			&i.CaptionChecked,
+			&i.SizeChecked,
 		); err != nil {
 			return nil, err
 		}
@@ -315,6 +318,49 @@ func (q *Queries) ListPhotoMediaKinds(ctx context.Context) ([]ListPhotoMediaKind
 	for rows.Next() {
 		var i ListPhotoMediaKindsRow
 		if err := rows.Scan(&i.DeviceSerial, &i.RelPath, &i.MediaKinds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPhotoSizes = `-- name: ListPhotoSizes :many
+SELECT device_serial, rel_path, CAST(width AS BIGINT) AS width, CAST(height AS BIGINT) AS height
+FROM photo_hashes
+WHERE width > 0 AND height > 0
+`
+
+type ListPhotoSizesRow struct {
+	DeviceSerial string
+	RelPath      string
+	Width        int64
+	Height       int64
+}
+
+// ListPhotoSizes returns the upright width and height of every photo and
+// video whose size is known, for the dimensions rule of a collection (#4540).
+func (q *Queries) ListPhotoSizes(ctx context.Context) ([]ListPhotoSizesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPhotoSizes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPhotoSizesRow
+	for rows.Next() {
+		var i ListPhotoSizesRow
+		if err := rows.Scan(
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.Width,
+			&i.Height,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -485,20 +531,29 @@ func (q *Queries) SetPhotoEmbeddedCaption(ctx context.Context, arg SetPhotoEmbed
 
 const setPhotoMediaKinds = `-- name: SetPhotoMediaKinds :exec
 UPDATE photo_hashes
-SET media_kinds = $1
-WHERE device_serial = $2 AND rel_path = $3
+SET media_kinds = $1, width = $2, height = $3
+WHERE device_serial = $4 AND rel_path = $5
 `
 
 type SetPhotoMediaKindsParams struct {
 	MediaKinds   sql.NullInt64
+	Width        sql.NullInt64
+	Height       sql.NullInt64
 	DeviceSerial string
 	RelPath      string
 }
 
 // SetPhotoMediaKinds records the kinds of media a photo whose row is already
-// stored is, a photoutil.MediaKind bit set (#4178).
+// stored is, a photoutil.MediaKind bit set (#4178), and its upright width and
+// height (#4540), all read from its headers in one pass.
 func (q *Queries) SetPhotoMediaKinds(ctx context.Context, arg SetPhotoMediaKindsParams) error {
-	_, err := q.db.ExecContext(ctx, setPhotoMediaKinds, arg.MediaKinds, arg.DeviceSerial, arg.RelPath)
+	_, err := q.db.ExecContext(ctx, setPhotoMediaKinds,
+		arg.MediaKinds,
+		arg.Width,
+		arg.Height,
+		arg.DeviceSerial,
+		arg.RelPath,
+	)
 	return err
 }
 
@@ -569,8 +624,8 @@ func (q *Queries) SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams
 }
 
 const upsertPhotoHash = `-- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds, embedded_caption)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds, embedded_caption, width, height)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = excluded.dhash,
@@ -583,6 +638,8 @@ DO UPDATE SET
     projection    = COALESCE(excluded.projection, photo_hashes.projection),
     media_kinds   = COALESCE(excluded.media_kinds, photo_hashes.media_kinds),
     embedded_caption = COALESCE(excluded.embedded_caption, photo_hashes.embedded_caption),
+    width         = COALESCE(excluded.width, photo_hashes.width),
+    height        = COALESCE(excluded.height, photo_hashes.height),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now')
 `
 
@@ -599,6 +656,8 @@ type UpsertPhotoHashParams struct {
 	Projection       sql.NullString
 	MediaKinds       sql.NullInt64
 	EmbeddedCaption  sql.NullString
+	Width            sql.NullInt64
+	Height           sql.NullInt64
 }
 
 // UpsertPhotoHash stores a photo's hashes, and its capture date and GPS
@@ -608,6 +667,7 @@ type UpsertPhotoHashParams struct {
 // video (#3502). So is projection: NULL says it was not read for one (#4505),
 // and media_kinds: NULL says the file was not read for its kinds (#4178),
 // and embedded_caption: NULL says the file's caption was not read (#4176).
+// width and height are kept the same way, written in the same read (#4540).
 // A pinned capture date (#4446) outlasts every reread of the EXIF.
 func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPhotoHash,
@@ -623,6 +683,8 @@ func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams
 		arg.Projection,
 		arg.MediaKinds,
 		arg.EmbeddedCaption,
+		arg.Width,
+		arg.Height,
 	)
 	return err
 }
