@@ -730,7 +730,7 @@ photo frame or a tablet, on the same network as the Quark.
 - The square on the screen works once and for five minutes; the screen puts up a new one when it runs out. A photo
   of the square does not sign in any other screen.
 - A screen shows one person's photos. When someone else signs it in from their phone, you are signed out of it, unless
-  an admin has let several people use one photo frame (JN-PH-081).
+  an admin has let several people use one photo frame (JN-PH-082).
 - After step 3 the screen goes fullscreen where the browser allows it and shows the album's photos in a random
   order, a new one about every fifteen seconds, fading from one to the next. A photo is shown whole, never cropped.
 - The next time `/frame` opens, it starts the album you last picked without asking. The sign-in lasts as long as an
@@ -743,7 +743,7 @@ photo frame or a tablet, on the same network as the Quark.
 - If the Quark cannot be reached, the screen keeps the picture it has, says so at the bottom, and tries again every
   thirty seconds. If the sign-in has ended, the screen goes back to the sign-in form.
 - The menu has **Albums**, **Full screen**, **Sign out** and **Close**, and closes itself after ten seconds. On a
-  shared frame it also has **Someone else** (JN-PH-081).
+  shared frame it also has **Someone else** (JN-PH-082).
 
 **Notes:**
 
@@ -2936,14 +2936,14 @@ the one photo selected on the Photos page.
 
 ---
 
-### JN-PH-081: Share one photo frame between several people
+### JN-PH-082: Share one photo frame between several people
 
 **Preconditions:** Two accounts, each with an album that has photos, and each with a phone signed in to Quark. A
 screen showing `/frame` (JN-PH-026). An admin account.
 
 **Steps:**
 
-1. As an admin, go to `/system/people` and turn on **Let several people use one photo frame**.
+1. As an admin, go to `/admin/people` and turn on **Let several people use one photo frame**.
 2. Sign the screen in from the first person's phone (JN-PH-026, step 2) and pick an album.
 3. On the screen, tap the picture, then **Someone else**, then **Add someone**, and sign it in from the second
    person's phone.
