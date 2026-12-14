@@ -432,6 +432,9 @@ class _ChatPageState extends State<ChatPage>
     }
   }
 
+  /// Copies the code of a code block in a message (#4408), and only that.
+  Future<void> _copyCode(String code) => copyToClipboard(context, code);
+
   /// Asks where to forward message [id] (#4638) and sends the copy there,
   /// saying where it went.
   Future<void> _forwardMessage(String id) async {
@@ -1033,6 +1036,7 @@ class _ChatPageState extends State<ChatPage>
                                 onExportPoll: _exportPoll,
                                 onEncryptionHelp: _explainEncryption,
                                 onOpenLink: _openLink,
+                                onCopyCode: _copyCode,
                                 onOpenAttachment: (_, item) =>
                                     unawaited(_openAttachment(item)),
                                 onPlayAttachment: (_, item) =>
@@ -1238,6 +1242,7 @@ class _ChatPageState extends State<ChatPage>
                           onReact: _react,
                           onSubmitEdit: _submitEdit,
                           onOpenLink: _openLink,
+                          onCopyCode: _copyCode,
                           avatarBuilder: _messageAvatar,
                           composerEpoch: _composerEpoch,
                         ),

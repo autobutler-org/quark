@@ -66,6 +66,45 @@ const ChatPollItem galleryPoll = ChatPollItem(
   allowChange: true,
 );
 
+/// Messages written in Markdown (#4408), newest first: emphasis, a mention,
+/// a code block, a quote, a list, a link, and what stays as typed.
+final List<ChatMessageItem> galleryChatFormattedMessages = [
+  ChatMessageItem(
+    id: 'f4',
+    authorId: 'bob',
+    authorName: 'Bob',
+    sentAt: DateTime(2026, 9, 24, 10, 6),
+    body:
+        '# Not a heading\n![not an image](https://example.com/pixel.png)\n'
+        r'\*not italic\*',
+  ),
+  ChatMessageItem(
+    id: 'f3',
+    authorId: 'eve',
+    authorName: 'Eve',
+    sentAt: DateTime(2026, 9, 24, 10, 4),
+    body:
+        '> Trail closes at dusk\n\nSo bring:\n- a **headlamp**\n- water\n\n'
+        'Map: [park site](https://example.com/trails)',
+  ),
+  ChatMessageItem(
+    id: 'f2',
+    authorId: 'ada',
+    authorName: 'Ada Lovelace',
+    sentAt: DateTime(2026, 9, 24, 10, 2),
+    body:
+        'The Wi-Fi, @bob:\n```\nssid: cabin-guest\npass: correct horse battery '
+        'staple and a much longer line that scrolls\n```',
+  ),
+  ChatMessageItem(
+    id: 'f1',
+    authorId: 'bob',
+    authorName: 'Bob',
+    sentAt: DateTime(2026, 9, 24, 10),
+    body: '**Lunch** at _noon_? ~~11~~ Run `make check` first.',
+  ),
+];
+
 /// The fake messages the chat entries share, newest first: two days, a poll,
 /// a run from one author, a system line, an unverified one, a message waiting
 /// for its key, a deleted one, one with reactions, one with a side

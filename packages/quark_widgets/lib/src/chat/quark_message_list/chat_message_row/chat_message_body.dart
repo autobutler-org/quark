@@ -1,39 +1,70 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/copy_button.dart';
+import '../../../markdown/quark_markdown_view/markdown_block.dart';
+import '../../../markdown/quark_markdown_view/markdown_code_block.dart';
+import '../../../markdown/quark_markdown_view/markdown_inline_spans.dart';
 import '../../../theme/quark_tokens.dart';
 import '../../chat_links.dart';
+import '../../chat_markdown.dart';
 import '../../chat_mentions.dart';
 
-/// The text of a chat message, with the web addresses in it drawn as links.
+/// The text of a chat message, formatted by the rules of [ChatMarkdown]
+/// (#4408): bold, italic, strikethrough, code, fenced code blocks, quotes,
+/// lists and `[label](address)` links. Headings, tables, raw HTML and images
+/// are drawn as the text that was typed, and nothing in a message makes this
+/// fetch anything. A line break is a line break.
+///
+/// A code block keeps its spacing in a monospace panel that scrolls sideways,
+/// so a long line never widens the message. With [onCopyCode] set it has a
+/// copy button, which hands [onCopyCode] the block's code and nothing else;
+/// the caller puts it on the clipboard.
 ///
 /// With [onOpenLink] set, each `http://`, `https://` or `www.` address in
-/// [text] takes the theme's primary color and an underline, and a tap fires
-/// [onOpenLink] with its [Uri]; the caller opens it. The text itself is drawn
-/// exactly as written, as plain spans, so a long address still wraps and
-/// nothing in a message is interpreted. With [onOpenLink] null the text is
-/// plain: no link is styled that a tap could not open.
+/// running text, and each written link whose address [ChatMarkdown] allows,
+/// takes the theme's primary color and an underline, and a tap fires
+/// [onOpenLink] with its [Uri]; the caller opens it. Links are text spans, so
+/// a long address still wraps. With [onOpenLink] null nothing is a link: a
+/// written link shows its label, and no link is styled that a tap could not
+/// open.
 ///
 /// Each `@name` in [text] that names one of [mentionNames] is drawn as a
 /// mention (see [ChatMentions]), and more heavily when it reaches
-/// [selfName], the reader: names them, or is `@everyone`. A mention is not tappable, and one inside a web address stays
-/// part of the link.
+/// [selfName], the reader: names them, or is `@everyone`. A mention is not
+/// tappable. Neither mentions nor addresses are found inside code, and one
+/// inside a link stays part of the link.
 ///
-/// A part of `ChatMessageRow`, tested through `QuarkMessageList`. Spans carry
-/// no keys, so a test or a script reaches a link by its text inside the key
-/// the row puts on this widget.
+/// A part of `ChatMessageRow`, tested through `QuarkMessageList` and its own
+/// test. Spans carry no keys, so a test or a script reaches a link by its
+/// text inside the key the row puts on this widget.
+///
+/// Key prefixes: `chat_code_copy_<n>` on the copy button of the `<n>`th code
+/// block, counting from 0 (a block with the same code as an earlier one
+/// shares that one's number).
+///
+/// ```dart
+/// ChatMessageBody(
+///   text: 'Run **this**:\n```\nmake check\n```',
+///   onOpenLink: launch,
+///   onCopyCode: copy,
+/// );
+/// ```
 class ChatMessageBody extends StatefulWidget {
   /// Creates the body [text] of a message.
   const ChatMessageBody({
     required this.text,
     this.style,
     this.onOpenLink,
+    this.onCopyCode,
     this.mentionNames = const [],
     this.selfName,
     super.key,
   });
 
-  /// The message text, drawn as written.
+  /// The message text, its Markdown source as typed.
   final String text;
 
   /// The style of the text that is not a link, and the base of a link's.
@@ -42,6 +73,10 @@ class ChatMessageBody extends StatefulWidget {
   /// Called with a link's address when it is tapped. Null draws [text] with
   /// no links.
   final ValueChanged<Uri>? onOpenLink;
+
+  /// Called with a code block's code when its copy button is pressed. Null
+  /// leaves the button out.
+  final Future<void> Function(String code)? onCopyCode;
 
   /// The names an `@mention` in [text] can resolve to. Empty draws none.
   final List<String> mentionNames;
@@ -59,22 +94,24 @@ class ChatMessageBody extends StatefulWidget {
 }
 
 class _ChatMessageBodyState extends State<ChatMessageBody> {
-  List<ChatMessageLink> _links = const [];
+  List<md.Node> _blocks = const [];
+  List<String> _codes = const [];
   List<TapGestureRecognizer> _recognizers = const [];
 
   @override
   void initState() {
     super.initState();
-    _findLinks();
+    _parse();
   }
 
   @override
   void didUpdateWidget(ChatMessageBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.text != widget.text ||
-        (oldWidget.onOpenLink == null) != (widget.onOpenLink == null)) {
+        (oldWidget.onOpenLink == null) != (widget.onOpenLink == null) ||
+        !listEquals(oldWidget.mentionNames, widget.mentionNames)) {
       _disposeRecognizers();
-      _findLinks();
+      _parse();
     }
   }
 
@@ -84,15 +121,33 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
     super.dispose();
   }
 
-  void _findLinks() {
-    _links = widget.onOpenLink == null
-        ? const []
-        : ChatMessageBody.linksIn(widget.text);
+  void _parse() {
+    _blocks = ChatMarkdown.parse(
+      widget.text,
+      findLinks: widget.onOpenLink != null,
+      mentionNames: widget.mentionNames,
+    );
+    final links = <int, Uri>{};
+    final codes = <String>[];
+    void walk(md.Node node) {
+      if (node is! md.Element) return;
+      if (node.tag == ChatMarkdown.linkTag) {
+        links[int.parse(node.attributes[ChatMarkdown.linkIndexAttribute]!)] =
+            Uri.parse(node.attributes[ChatMarkdown.hrefAttribute]!);
+      } else if (node.tag == 'pre') {
+        codes.add(markdownCodeText(node));
+      }
+      node.children?.forEach(walk);
+    }
+
+    _blocks.forEach(walk);
+    _codes = codes;
     // Each recognizer reads the callback when tapped, so a parent that hands
     // down a new closure every build does not cost a recognizer mid-tap.
     _recognizers = [
-      for (final link in _links)
-        TapGestureRecognizer()..onTap = () => widget.onOpenLink?.call(link.uri),
+      for (var index = 0; index < links.length; index++)
+        TapGestureRecognizer()
+          ..onTap = () => widget.onOpenLink?.call(links[index]!),
     ];
   }
 
@@ -102,64 +157,133 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
     }
   }
 
+  /// [span] and every span under it firing [recognizer] when tapped: a tap
+  /// lands on the innermost span, so each one has to carry it.
+  static InlineSpan _tappable(
+    InlineSpan span,
+    TapGestureRecognizer recognizer,
+  ) => span is TextSpan
+      ? TextSpan(
+          text: span.text,
+          style: span.style,
+          semanticsLabel: span.semanticsLabel,
+          mouseCursor: SystemMouseCursors.click,
+          recognizer: recognizer,
+          children: [
+            for (final child in span.children ?? const <InlineSpan>[])
+              _tappable(child, recognizer),
+          ],
+        )
+      : span;
+
   @override
   Widget build(BuildContext context) {
-    final text = widget.text;
-    final mentions = [
-      for (final mention in ChatMentions.mentionsIn(text, widget.mentionNames))
-        if (!_links.any((l) => mention.start < l.end && l.start < mention.end))
-          mention,
-    ];
-    if (_links.isEmpty && mentions.isEmpty) {
-      return Text(text, style: widget.style);
-    }
-
     final tokens = QuarkTokens.of(context);
-    final primary = tokens.primary;
+    final style = DefaultTextStyle.of(context).style.merge(widget.style);
     final selfName = widget.selfName;
+    final primary = tokens.primary;
     final linkStyle = TextStyle(
       color: primary,
       decoration: TextDecoration.underline,
       decorationColor: primary,
     );
-    final marks = <({int start, int end, InlineSpan span})>[
-      for (final (index, link) in _links.indexed)
-        (
-          start: link.start,
-          end: link.end,
-          span: TextSpan(
-            text: text.substring(link.start, link.end),
-            style: linkStyle,
-            mouseCursor: SystemMouseCursors.click,
-            recognizer: _recognizers[index],
-          ),
-        ),
-      for (final mention in mentions)
-        (
-          start: mention.start,
-          end: mention.end,
-          span: TextSpan(
-            text: text.substring(mention.start, mention.end),
-            style: ChatMentions.styleOf(
+
+    List<InlineSpan>? spans(
+      md.Element element,
+      TextStyle style,
+      List<InlineSpan> Function(TextStyle style) children,
+    ) => switch (element.tag) {
+      ChatMarkdown.mentionTag => [
+        TextSpan(
+          text: element.textContent,
+          style: style.merge(
+            ChatMentions.styleOf(
               tokens,
               isSelf:
                   selfName != null &&
-                  ChatMentions.reaches(mention.name, selfName),
+                  ChatMentions.reaches(
+                    element.attributes[ChatMarkdown.nameAttribute]!,
+                    selfName,
+                  ),
             ),
           ),
         ),
-    ]..sort((a, b) => a.start.compareTo(b.start));
-    final spans = <InlineSpan>[];
-    var at = 0;
-    for (final mark in marks) {
-      if (mark.start > at) {
-        spans.add(TextSpan(text: text.substring(at, mark.start)));
-      }
-      spans.add(mark.span);
-      at = mark.end;
-    }
-    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+      ],
+      ChatMarkdown.linkTag => [
+        for (final span in children(style.merge(linkStyle)))
+          _tappable(
+            span,
+            _recognizers[int.parse(
+              element.attributes[ChatMarkdown.linkIndexAttribute]!,
+            )],
+          ),
+      ],
+      _ => null,
+    };
 
-    return Text.rich(TextSpan(style: widget.style, children: spans));
+    final blocks = _blocks;
+    if (blocks.isEmpty) return Text(widget.text, style: widget.style);
+    final only = blocks.singleOrNull;
+    if (only is md.Element && only.tag == 'p') {
+      final children = only.children ?? const <md.Node>[];
+      // Nothing formatted: plain text, as cheap as it was before Markdown.
+      if (children.every(
+        (node) => node is md.Text || (node is md.Element && node.tag == 'br'),
+      )) {
+        return Text(
+          children.map((node) => node is md.Text ? node.text : '\n').join(),
+          style: widget.style,
+        );
+      }
+      return Text.rich(
+        TextSpan(
+          style: widget.style,
+          children: markdownInlineSpans(
+            children,
+            style: style,
+            quark: tokens,
+            spanBuilder: spans,
+          ),
+        ),
+      );
+    }
+
+    final onCopyCode = widget.onCopyCode;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: tokens.spacingSm,
+      children: [
+        for (final block in blocks)
+          MarkdownBlock(
+            node: block,
+            style: style,
+            spanBuilder: spans,
+            codeBlockBuilder: onCopyCode == null
+                ? null
+                : (context, language, code, fallback) => Stack(
+                    fit: StackFit.passthrough,
+                    children: [
+                      // As tall as the button, so a one-line block holds it.
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: kMinInteractiveDimension,
+                        ),
+                        child: fallback,
+                      ),
+                      PositionedDirectional(
+                        top: 0,
+                        end: 0,
+                        child: KeyedSubtree(
+                          key: ValueKey(
+                            'chat_code_copy_${_codes.indexOf(code)}',
+                          ),
+                          child: CopyButton(text: code, onCopy: onCopyCode),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+      ],
+    );
   }
 }

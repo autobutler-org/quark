@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../theme/quark_tokens.dart';
+import 'chat_markdown.dart';
 
 /// A strip above a message composer saying what the next send does to an
 /// existing message, such as editing it (#2426), with a button to stop.
 ///
 /// [title] says what is happening ("Editing message") and [text], when set,
-/// is one line of the message it is about, cut short with an ellipsis. The
+/// is one line of the message it is about, without its Markdown (see
+/// [ChatMarkdown.oneLine]), cut short with an ellipsis. The
 /// close button fires [onCancel]; what stopping means is the caller's, and
 /// so is Escape. Nothing animates.
 ///
@@ -82,7 +84,7 @@ class QuarkComposerContextBar extends StatelessWidget {
                 ),
                 if (text != null && text.isNotEmpty)
                   Text(
-                    text,
+                    ChatMarkdown.oneLine(text),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: tokens.mutedForeground),

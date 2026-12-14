@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:quark_icons/quark_icons.dart';
 
@@ -68,6 +69,12 @@ import 'quark_mention_suggestions.dart';
 /// off and Enter keeps the draft, and a line under the field counts down to
 /// [slowModeUntil] each second, from [slowModeText]. Once it passes, sending
 /// works again without the caller doing anything.
+///
+/// The text is sent as typed, Markdown and all; the message list formats it
+/// (#4408). On a hardware keyboard Ctrl+B (Cmd+B on Apple platforms) wraps
+/// the selection in `**` for bold and Ctrl+I (Cmd+I) in `*` for italic,
+/// keeping the same text selected; with nothing selected the caret lands
+/// between the two markers. There is no toolbar.
 ///
 /// With [onLinkChanged], the composer reports the first web address in the
 /// field, found by [ChatLinks.firstIn], each time it changes, and null once
@@ -450,6 +457,29 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
     action();
   }
 
+  /// Wraps the selection in [marker] on both sides, keeping it selected, or
+  /// puts the caret between two of them when nothing is selected. Does
+  /// nothing while an input method is composing.
+  void _wrapSelection(String marker) {
+    final value = _text.value;
+    if (value.composing.isValid) return;
+    final text = value.text;
+    final selection = value.selection;
+    final start = selection.isValid ? selection.start : text.length;
+    final end = selection.isValid ? selection.end : text.length;
+    _text.value = TextEditingValue(
+      text: text.replaceRange(
+        start,
+        end,
+        '$marker${text.substring(start, end)}$marker',
+      ),
+      selection: TextSelection(
+        baseOffset: start + marker.length,
+        extentOffset: end + marker.length,
+      ),
+    );
+  }
+
   void _send() {
     final message = _text.text.trim();
     if (message.isEmpty) {
@@ -466,6 +496,11 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    // Apple's text fields use Ctrl+B to move the caret back a letter.
+    final apple = switch (defaultTargetPlatform) {
+      TargetPlatform.macOS || TargetPlatform.iOS => true,
+      _ => false,
+    };
     final permissions = widget.permissions;
     final reason = permissions == null
         ? null
@@ -662,6 +697,18 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                               () => _dismissedAt = suggestions.start,
                             ),
                           },
+                          SingleActivator(
+                            LogicalKeyboardKey.keyB,
+                            control: !apple,
+                            meta: apple,
+                          ): () =>
+                              _wrapSelection('**'),
+                          SingleActivator(
+                            LogicalKeyboardKey.keyI,
+                            control: !apple,
+                            meta: apple,
+                          ): () =>
+                              _wrapSelection('*'),
                           const SingleActivator(
                             LogicalKeyboardKey.enter,
                             shift: true,

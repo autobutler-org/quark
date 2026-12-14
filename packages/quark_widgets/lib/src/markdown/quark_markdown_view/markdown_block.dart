@@ -4,6 +4,7 @@ import 'package:markdown/markdown.dart' as md;
 import '../../theme/quark_tokens.dart';
 import '../quark_markdown_document.dart';
 import '../quark_markdown_view.dart';
+import 'markdown_inline_spans.dart';
 import 'markdown_alert.dart';
 import 'markdown_code_block.dart';
 import 'markdown_flow.dart';
@@ -31,6 +32,7 @@ class MarkdownBlock extends StatelessWidget {
     required this.style,
     this.onLinkTap,
     this.imageBuilder,
+    this.spanBuilder,
     this.codeBlockBuilder,
     super.key,
   });
@@ -48,6 +50,10 @@ class MarkdownBlock extends StatelessWidget {
   /// Builds each image from its raw `src` and `alt`; null shows a
   /// placeholder.
   final QuarkMarkdownImageBuilder? imageBuilder;
+
+  /// Draws the inline elements it knows, ahead of the built-in rules; null
+  /// leaves every element to them.
+  final MarkdownSpanBuilder? spanBuilder;
 
   /// Builds each code block, given the view's own as the fallback; null
   /// shows every block as highlighted text.
@@ -79,6 +85,7 @@ class MarkdownBlock extends StatelessWidget {
         style: style,
         onLinkTap: onLinkTap,
         imageBuilder: imageBuilder,
+        spanBuilder: spanBuilder,
         codeBlockBuilder: codeBlockBuilder,
       );
     }
@@ -95,6 +102,7 @@ class MarkdownBlock extends StatelessWidget {
             ),
             onLinkTap: onLinkTap,
             imageBuilder: imageBuilder,
+            spanBuilder: spanBuilder,
           ),
         ),
       );
@@ -115,6 +123,7 @@ class MarkdownBlock extends StatelessWidget {
         style: style,
         onLinkTap: onLinkTap,
         imageBuilder: imageBuilder,
+        spanBuilder: spanBuilder,
       ),
       'blockquote' => DecoratedBox(
         decoration: BoxDecoration(
@@ -127,6 +136,7 @@ class MarkdownBlock extends StatelessWidget {
             style: style.copyWith(color: quark.secondaryForeground),
             onLinkTap: onLinkTap,
             imageBuilder: imageBuilder,
+            spanBuilder: spanBuilder,
             codeBlockBuilder: codeBlockBuilder,
           ),
         ),
@@ -136,6 +146,7 @@ class MarkdownBlock extends StatelessWidget {
         style: style,
         onLinkTap: onLinkTap,
         imageBuilder: imageBuilder,
+        spanBuilder: spanBuilder,
         codeBlockBuilder: codeBlockBuilder,
       ),
       'hr' => Divider(color: quark.border, height: quark.spacingLg),
@@ -144,12 +155,14 @@ class MarkdownBlock extends StatelessWidget {
         style: style,
         onLinkTap: onLinkTap,
         imageBuilder: imageBuilder,
+        spanBuilder: spanBuilder,
       ),
       _ => MarkdownFlow(
         nodes: children,
         style: style,
         onLinkTap: onLinkTap,
         imageBuilder: imageBuilder,
+        spanBuilder: spanBuilder,
         codeBlockBuilder: codeBlockBuilder,
       ),
     };

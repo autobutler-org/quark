@@ -73,7 +73,8 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// With [onOpenLink] set, the web addresses in a text message are links (see
 /// `ChatMessageBody`), except in a message whose sender is unverified: an
 /// address from someone who may not be who they claim is not put one tap
-/// away.
+/// away. With [onCopyCode] set, a code block in a text message has a copy
+/// button that hands it the block's code.
 ///
 /// Each `@name` in a text message that names one of [mentionNames] is drawn
 /// as a mention (see `ChatMessageBody`). A message that mentions [selfName],
@@ -123,6 +124,7 @@ class ChatMessageRow extends StatefulWidget {
     this.onReact,
     this.pickMoreEmoji,
     this.onOpenLink,
+    this.onCopyCode,
     this.onAnswerPoll,
     this.onClosePoll,
     this.onExportPoll,
@@ -193,6 +195,10 @@ class ChatMessageRow extends StatefulWidget {
   /// Called with a web address in the message's text when it is tapped. Null
   /// draws the text with no links, as an unverified message always is.
   final ValueChanged<Uri>? onOpenLink;
+
+  /// Called with a code block's code when its copy button is pressed. Null
+  /// leaves code blocks without one.
+  final Future<void> Function(String code)? onCopyCode;
 
   /// Answers a poll message. Null draws its card's inputs disabled.
   final ValueChanged<ChatPollAnswer>? onAnswerPoll;
@@ -505,6 +511,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
           color: message.isUnverified ? tokens.warning : tokens.foreground,
         ),
         onOpenLink: reacts && !message.isUnverified ? onOpenLink : null,
+        onCopyCode: reacts ? widget.onCopyCode : null,
         mentionNames: mentionNames,
         selfName: selfName,
       ),

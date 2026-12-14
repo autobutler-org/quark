@@ -5064,6 +5064,7 @@ final List<GalleryEntry> registry = [
         onDelete: (id) => log('QuarkMessageList.onDelete($id)'),
         onReact: (id, emoji) => log('QuarkMessageList.onReact($id, $emoji)'),
         onOpenLink: (uri) => log('QuarkMessageList.onOpenLink($uri)'),
+        onCopyCode: (code) async => log('QuarkMessageList.onCopyCode($code)'),
         onAnswerPoll: (id, answer) =>
             log('QuarkMessageList.onAnswerPoll($id, ${answer.choices})'),
         onClosePoll: (id) => log('QuarkMessageList.onClosePoll($id)'),
@@ -5105,6 +5106,19 @@ final List<GalleryEntry> registry = [
                 data: MediaQuery.of(context).copyWith(disableAnimations: true),
                 child: full(),
               ),
+            ),
+          ),
+          // Markdown, formatted (#4408), at a phone's width.
+          SizedBox(
+            width: 360,
+            height: 520,
+            child: QuarkMessageList(
+              messages: galleryChatFormattedMessages,
+              mentionNames: const ['ada', 'bob', 'eve'],
+              currentUserName: 'bob',
+              onOpenLink: (uri) => log('QuarkMessageList.onOpenLink($uri)'),
+              onCopyCode: (code) async =>
+                  log('QuarkMessageList.onCopyCode($code)'),
             ),
           ),
           SizedBox(

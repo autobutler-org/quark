@@ -23,13 +23,28 @@ const List<String> markdownMonoFallback = [
   'Courier New',
 ];
 
+/// Builds the spans of an inline [element] drawn in [style], or returns null
+/// to leave it to `markdownInlineSpans`. [children] turns the element's
+/// children into spans in a style of the caller's choosing, by the same
+/// rules, this builder included.
+///
+/// It is how a caller with its own elements in the tree draws them: chat
+/// puts its links and mentions there.
+typedef MarkdownSpanBuilder =
+    List<InlineSpan>? Function(
+      md.Element element,
+      TextStyle style,
+      List<InlineSpan> Function(TextStyle style) children,
+    );
+
 /// Turns the inline [nodes] of a paragraph into spans drawn in [style].
 ///
 /// Text is literal: raw inline HTML arrives from the parser as text and stays
 /// text. A soft line break in the source becomes a space, a hard one a new
 /// line. Links, images and task glyphs are widgets inside the text, keyed
 /// `markdown_link_<n>`, `markdown_image_<n>` and `markdown_task_<n>`. An
-/// element with an unknown tag contributes its children.
+/// element with an unknown tag contributes its children. [spanBuilder], when
+/// set, is asked first about every element.
 ///
 /// Every span carries its whole style, since a link's text is a widget of its
 /// own and inherits nothing from the paragraph around it.
@@ -39,6 +54,7 @@ List<InlineSpan> markdownInlineSpans(
   required QuarkTokens quark,
   ValueChanged<String>? onLinkTap,
   QuarkMarkdownImageBuilder? imageBuilder,
+  MarkdownSpanBuilder? spanBuilder,
 }) {
   List<InlineSpan> children(md.Element element, TextStyle childStyle) =>
       markdownInlineSpans(
@@ -47,6 +63,7 @@ List<InlineSpan> markdownInlineSpans(
         quark: quark,
         onLinkTap: onLinkTap,
         imageBuilder: imageBuilder,
+        spanBuilder: spanBuilder,
       );
 
   final spans = <InlineSpan>[];
@@ -55,6 +72,15 @@ List<InlineSpan> markdownInlineSpans(
       spans.add(
         TextSpan(text: node.textContent.replaceAll('\n', ' '), style: style),
       );
+      continue;
+    }
+    final built = spanBuilder?.call(
+      node,
+      style,
+      (childStyle) => children(node, childStyle),
+    );
+    if (built != null) {
+      spans.addAll(built);
       continue;
     }
     final index = node.attributes[markdownIndexAttribute];

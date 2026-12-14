@@ -965,4 +965,56 @@ void main() {
     );
     expect(links, [Uri.parse('https://example.com/x')]);
   });
+
+  // #4408: Ctrl+B and Ctrl+I (Cmd on Apple platforms) wrap the selection.
+  for (final (platform, modifier) in const [
+    (TargetPlatform.linux, LogicalKeyboardKey.controlLeft),
+    (TargetPlatform.windows, LogicalKeyboardKey.controlLeft),
+    (TargetPlatform.macOS, LogicalKeyboardKey.metaLeft),
+  ]) {
+    testWidgets('bold and italic shortcuts wrap the selection on '
+        '${platform.name}', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final sent = <String>[];
+      await pumpAt(tester, QuarkMessageComposer(onSend: sent.add));
+      await tester.enterText(find.byKey(field), 'lunch at noon');
+      final controller = tester
+          .widget<TextField>(find.byKey(field))
+          .controller!;
+
+      Future<void> chord(LogicalKeyboardKey key) async {
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(key);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pump();
+      }
+
+      controller.selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 5,
+      );
+      await chord(LogicalKeyboardKey.keyB);
+      expect(controller.text, '**lunch** at noon');
+      expect(
+        controller.selection,
+        const TextSelection(baseOffset: 2, extentOffset: 7),
+      );
+
+      controller.selection = const TextSelection(
+        baseOffset: 13,
+        extentOffset: 17,
+      );
+      await chord(LogicalKeyboardKey.keyI);
+      expect(controller.text, '**lunch** at *noon*');
+
+      // Nothing selected: the caret lands between the markers.
+      controller.selection = const TextSelection.collapsed(offset: 19);
+      await chord(LogicalKeyboardKey.keyB);
+      expect(controller.text, '**lunch** at *noon*****');
+      expect(controller.selection, const TextSelection.collapsed(offset: 21));
+      expect(sent, isEmpty);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 }

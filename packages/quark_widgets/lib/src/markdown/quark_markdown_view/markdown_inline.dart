@@ -21,6 +21,7 @@ class MarkdownInline extends StatelessWidget {
     this.textAlign,
     this.onLinkTap,
     this.imageBuilder,
+    this.spanBuilder,
     super.key,
   });
 
@@ -41,6 +42,10 @@ class MarkdownInline extends StatelessWidget {
   /// placeholder.
   final QuarkMarkdownImageBuilder? imageBuilder;
 
+  /// Draws the inline elements it knows, ahead of the built-in rules; null
+  /// leaves every element to them.
+  final MarkdownSpanBuilder? spanBuilder;
+
   @override
   Widget build(BuildContext context) => Text.rich(
     TextSpan(
@@ -50,6 +55,7 @@ class MarkdownInline extends StatelessWidget {
         quark: QuarkTokens.of(context),
         onLinkTap: onLinkTap,
         imageBuilder: imageBuilder,
+        spanBuilder: spanBuilder,
       ),
     ),
     style: style,
