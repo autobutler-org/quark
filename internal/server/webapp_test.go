@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -173,5 +174,260 @@ func TestServeWebAppWithoutBuild(t *testing.T) {
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status %d, want 404", rec.Code)
+	}
+}
+
+var testAssetBaseMetaRe = regexp.MustCompile(`<meta name="quark-asset-base" content="/_v/([0-9a-f]+)/" />`)
+
+func makeVersionedWebFS(mainJS string) fstest.MapFS {
+	index := `<!doctype html>
+<html>
+  <head>
+    <base href="/" />
+    <meta name="quark-asset-base" content="" />
+    <link rel="apple-touch-icon" href="icons/Icon-192.png" />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <link rel="manifest" href="manifest.json" />
+    <script src="sodium.js" async></script>
+  </head>
+  <body>
+    <img src="icons/Icon-192.png" width="72" height="72" alt="" />
+    <script src="flutter_bootstrap.js" async></script>
+  </body>
+</html>`
+	return fstest.MapFS{
+		"index.html":                        {Data: []byte(index)},
+		"main.dart.js":                      {Data: []byte(mainJS)},
+		"main.dart.js_1.part.js":            {Data: []byte("deferred part")},
+		"sodium.js":                         {Data: []byte("sodium runtime")},
+		"flutter_bootstrap.js":              {Data: []byte("bootstrap")},
+		"flutter_service_worker.js":         {Data: []byte("service worker")},
+		"manifest.json":                     {Data: []byte(`{"name":"Quark"}`)},
+		"version.json":                      {Data: []byte(`{"version":"1.0.0"}`)},
+		"favicon.png":                       {Data: []byte("\x89PNG favicon")},
+		"icons/Icon-192.png":                {Data: []byte("\x89PNG icon")},
+		"canvaskit/chromium/canvaskit.wasm": {Data: []byte("not really wasm")},
+		"fonts/roboto/v32/roboto.woff2":     {Data: []byte("not really woff2")},
+		"assets/fonts/MaterialIcons.otf":    {Data: []byte("not really otf")},
+	}
+}
+
+func extractAssetBaseHash(t *testing.T, html string) string {
+	t.Helper()
+	m := testAssetBaseMetaRe.FindStringSubmatch(html)
+	if len(m) != 2 {
+		t.Fatalf("missing quark-asset-base meta tag in %q", html)
+	}
+	return m[1]
+}
+
+// TestServeWebAppVersionedAssets verifies #4218: entry points stay unversioned
+// with no-cache while static build assets are rewritten to /_v/<hash>/... and
+// served with long-lived immutable caching without breaking /frame unversioned
+// paths.
+func TestServeWebAppVersionedAssets(t *testing.T) {
+	mainJS := strings.Repeat("console.log('quark');\n", 100)
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.NoRoute(serveWebApp(makeVersionedWebFS(mainJS)))
+
+	doGet := func(reqPath string, headers map[string]string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, reqPath, nil)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+
+	var hash string
+	for _, route := range []string{"/", "/photos/albums"} {
+		rec := doGet(route, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", route, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Errorf("GET %s Cache-Control = %q, want no-cache", route, got)
+		}
+		etag := rec.Header().Get("ETag")
+		if etag == "" {
+			t.Fatalf("GET %s missing ETag", route)
+		}
+		body := rec.Body.String()
+		gotHash := extractAssetBaseHash(t, body)
+		if hash == "" {
+			hash = gotHash
+		} else if gotHash != hash {
+			t.Errorf("GET %s hash %q != %q", route, gotHash, hash)
+		}
+		prefix := "/_v/" + hash + "/"
+		for _, want := range []string{
+			`href="/"`,
+			`href="manifest.json"`,
+			`src="flutter_bootstrap.js"`,
+			`href="` + prefix + `icons/Icon-192.png"`,
+			`href="` + prefix + `favicon.png"`,
+			`src="` + prefix + `sodium.js"`,
+			`src="` + prefix + `icons/Icon-192.png"`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("GET %s missing %s in body:\n%s", route, want, body)
+			}
+		}
+		again := doGet(route, map[string]string{"If-None-Match": etag})
+		if again.Code != http.StatusNotModified {
+			t.Errorf("GET %s revalidation = %d, want 304", route, again.Code)
+		}
+	}
+
+	prefix := "/_v/" + hash + "/"
+
+	// Entry points stay no-cache at root and 404 under /_v/<hash>/.
+	for _, entry := range []string{
+		"index.html",
+		"flutter_bootstrap.js",
+		"flutter_service_worker.js",
+		"manifest.json",
+		"version.json",
+	} {
+		rec := doGet("/"+entry, nil)
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET /%s = %d, want 200", entry, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Errorf("GET /%s Cache-Control = %q, want no-cache", entry, got)
+		}
+		if again := doGet("/"+entry, map[string]string{"If-None-Match": rec.Header().Get("ETag")}); again.Code != http.StatusNotModified {
+			t.Errorf("GET /%s revalidation = %d, want 304", entry, again.Code)
+		}
+		if blocked := doGet(prefix+entry, nil); blocked.Code != http.StatusNotFound {
+			t.Errorf("GET %s%s = %d, want 404", prefix, entry, blocked.Code)
+		}
+	}
+
+	// Versioned assets carry immutable cache headers, content types, and compression.
+	assetTypes := map[string]struct {
+		wantType   string
+		compresses bool
+	}{
+		"main.dart.js":                      {"text/javascript", true},
+		"main.dart.js_1.part.js":            {"text/javascript", true},
+		"sodium.js":                         {"text/javascript", true},
+		"canvaskit/chromium/canvaskit.wasm": {"application/wasm", true},
+		"fonts/roboto/v32/roboto.woff2":     {"font/woff2", false},
+		"assets/fonts/MaterialIcons.otf":    {"font/otf", false},
+		"icons/Icon-192.png":                {"image/png", false},
+		"favicon.png":                       {"image/png", false},
+	}
+	for rel, spec := range assetTypes {
+		rec := doGet(prefix+rel, map[string]string{"Accept-Encoding": "br, gzip"})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s%s = %d", prefix, rel, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != immutableCacheControl {
+			t.Errorf("GET %s%s Cache-Control = %q, want %q", prefix, rel, got, immutableCacheControl)
+		}
+		if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, spec.wantType) {
+			t.Errorf("GET %s%s Content-Type = %q, want prefix %q", prefix, rel, got, spec.wantType)
+		}
+		gotEnc := rec.Header().Get("Content-Encoding")
+		if spec.compresses && gotEnc != "br" {
+			t.Errorf("GET %s%s Content-Encoding = %q, want br", prefix, rel, gotEnc)
+		}
+		if !spec.compresses && gotEnc != "" {
+			t.Errorf("GET %s%s Content-Encoding = %q, want empty", prefix, rel, gotEnc)
+		}
+	}
+
+	// Range requests serve identity bytes with immutable headers.
+	rangeRec := doGet(prefix+"main.dart.js", map[string]string{"Accept-Encoding": "gzip", "Range": "bytes=0-6"})
+	if rangeRec.Code != http.StatusPartialContent || rangeRec.Body.String() != "console" {
+		t.Fatalf("range GET = %d, body %q", rangeRec.Code, rangeRec.Body.String())
+	}
+	if got := rangeRec.Header().Get("Cache-Control"); got != immutableCacheControl {
+		t.Errorf("range Cache-Control = %q, want %q", got, immutableCacheControl)
+	}
+
+	// Missing files under /_v/ and bare /_v return 404 instead of index.html.
+	for _, missing := range []string{
+		"/_v",
+		"/_v/",
+		prefix,
+		prefix + "fonts/notosanssc/v40/absent.woff2",
+	} {
+		if rec := doGet(missing, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", missing, rec.Code)
+		}
+	}
+
+	// Unversioned paths remain available with no-cache for callers such as /frame.
+	for _, unversioned := range []string{"/sodium.js", "/icons/Icon-192.png"} {
+		rec := doGet(unversioned, nil)
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", unversioned, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Errorf("GET %s Cache-Control = %q, want no-cache", unversioned, got)
+		}
+	}
+}
+
+// TestServeWebAppUpgradeFetchesNewBuild verifies that changing an asset bundle
+// invalidates the index.html ETag, shifts the /_v/<hash>/ prefix, and rejects
+// stale hashes with 404.
+func TestServeWebAppUpgradeFetchesNewBuild(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	newEngine := func(mainJS string) *gin.Engine {
+		e := gin.New()
+		e.NoRoute(serveWebApp(makeVersionedWebFS(mainJS)))
+		return e
+	}
+
+	v1 := newEngine(strings.Repeat("console.log('v1');\n", 100))
+	v2Body := strings.Repeat("console.log('v2');\n", 100)
+	v2 := newEngine(v2Body)
+
+	reqV1 := httptest.NewRequest(http.MethodGet, "/", nil)
+	recV1 := httptest.NewRecorder()
+	v1.ServeHTTP(recV1, reqV1)
+	if recV1.Code != http.StatusOK {
+		t.Fatalf("v1 GET / = %d", recV1.Code)
+	}
+	etag1 := recV1.Header().Get("ETag")
+	hash1 := extractAssetBaseHash(t, recV1.Body.String())
+
+	reqV2 := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqV2.Header.Set("If-None-Match", etag1)
+	recV2 := httptest.NewRecorder()
+	v2.ServeHTTP(recV2, reqV2)
+	if recV2.Code != http.StatusOK {
+		t.Fatalf("v2 GET / with v1 ETag = %d, want 200", recV2.Code)
+	}
+	etag2 := recV2.Header().Get("ETag")
+	if etag2 == "" || etag2 == etag1 {
+		t.Fatalf("v2 ETag = %q, want different from v1 %q", etag2, etag1)
+	}
+	hash2 := extractAssetBaseHash(t, recV2.Body.String())
+	if hash2 == hash1 {
+		t.Fatalf("v2 hash %q == v1 hash %q", hash2, hash1)
+	}
+
+	newJSReq := httptest.NewRequest(http.MethodGet, "/_v/"+hash2+"/main.dart.js", nil)
+	newJSRec := httptest.NewRecorder()
+	v2.ServeHTTP(newJSRec, newJSReq)
+	if newJSRec.Code != http.StatusOK || newJSRec.Body.String() != v2Body {
+		t.Fatalf("v2 new main.dart.js = %d, len=%d", newJSRec.Code, newJSRec.Body.Len())
+	}
+	if got := newJSRec.Header().Get("Cache-Control"); got != immutableCacheControl {
+		t.Errorf("v2 new main.dart.js Cache-Control = %q, want %q", got, immutableCacheControl)
+	}
+
+	staleReq := httptest.NewRequest(http.MethodGet, "/_v/"+hash1+"/main.dart.js", nil)
+	staleRec := httptest.NewRecorder()
+	v2.ServeHTTP(staleRec, staleReq)
+	if staleRec.Code != http.StatusNotFound {
+		t.Errorf("stale hash GET = %d, want 404", staleRec.Code)
 	}
 }
