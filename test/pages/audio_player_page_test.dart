@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/models/music_lyrics.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/pages/audio_player_page.dart';
@@ -171,6 +172,7 @@ void main() {
     late int cleared;
     late List<MusicTrack> changes;
     late StreamController<FileEvent> events;
+    late List<(String, String?)> lyricsAsked;
 
     Uri media(String relPath, {String? serial}) => Uri.http(
       'quark.test',
@@ -189,6 +191,14 @@ void main() {
       mediaUrl: media,
       onTrackChanged: changes.add,
       events: events.stream,
+      fetchLyrics: ({required relPath, serial}) async {
+        lyricsAsked.add((relPath, serial));
+        return MusicLyrics(
+          source: 'lrc',
+          synced: true,
+          lines: [(time: Duration.zero, text: 'Lyrics of $relPath')],
+        );
+      },
       nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
         serial: serial,
         relPath: relPath,
@@ -213,9 +223,44 @@ void main() {
       cleared = 0;
       changes = [];
       events = StreamController<FileEvent>.broadcast();
+      lyricsAsked = [];
     });
 
     tearDown(() => events.close());
+
+    // #4767: Lyrics shows the track's lyrics, and they move on with it.
+    testWidgets('Lyrics shows the track\'s lyrics and follows the queue', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      await pumpPage(tester, player());
+      expect(lyricsAsked, isEmpty);
+      expect(
+        find.byKey(const ValueKey('audio_player_lyrics_view')),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('audio_player_lyrics')));
+      await pumpPage(tester, player());
+
+      expect(lyricsAsked, [('Music/one.mp3', null)]);
+      expect(find.text('Lyrics of Music/one.mp3'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('music_queue_next')));
+      await pumpPage(tester, player());
+
+      expect(lyricsAsked.last, ('Music/two.mp3', 'USB1'));
+      expect(find.text('Lyrics of Music/two.mp3'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('audio_player_lyrics')));
+      await pumpPage(tester, player());
+      expect(
+        find.byKey(const ValueKey('audio_player_lyrics_view')),
+        findsNothing,
+      );
+
+      await tester.pumpWidget(const SizedBox());
+    });
 
     // A photo frame's play/pause and next (#4730), as the Quark sends them.
     FileEvent command(String action, MusicTrack track) => FileEvent(

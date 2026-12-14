@@ -258,3 +258,30 @@ and `music_queue_clear`.
 **Notes:** #3284. `POST /api/v0/music/plays` records plays per account; `GET /api/v0/music/history?sort=recent|most`
 lists readable played tracks. The strips are keyed `music_recent_section` (`music_recent_<id>`) and
 `music_most_section` (`music_most_<id>`).
+
+---
+
+### JN-MU-013: Read a song's lyrics
+
+**Preconditions:** JN-MU-010's first step passes. The song playing has a `.lrc` file with the same name beside it
+(`Song.mp3` and `Song.lrc`), or lyrics in its tags.
+
+**Steps:**
+
+1. Tap **Lyrics** in the player's bar.
+2. Let the song play, then tap a line further down.
+3. Tap **Next**, then tap **Lyrics** again.
+
+**Expected result:**
+
+- The lyrics show under the player's controls. Timed lyrics (an `.lrc` file, or timed lyrics in the tags) light
+  the line being sung and keep it in the middle as the song plays; tapping a line jumps the song there. Lyrics
+  without times are plain text to scroll.
+- A song without lyrics says so, and says how to add them.
+- On **Next** the lyrics move on to the next song. **Lyrics** again hides them.
+- With reduced motion on, the lyrics jump to the current line instead of scrolling to it.
+
+**Notes:** #4767. The Quark reads lyrics only from its own files, in this order: the `.lrc` beside the song, then
+its tags (ID3 synced or unsynced lyrics, a Vorbis `LYRICS` comment, an MP4 lyrics atom), then a `.txt` beside it. Nothing is
+looked up online. A sidecar above 256 KiB is passed over. The button is keyed `audio_player_lyrics`, the panel
+`audio_player_lyrics_view`, its lines `music_lyrics_line_<index>`.

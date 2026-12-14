@@ -8059,6 +8059,52 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/music/lyrics',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Get a track\'s lyrics',
+    description: 'Returns the lyrics of an audio file, read from the Quark alone and never looked up online: a .lrc file beside it with the same name, then its own tags (ID3 synced or unsynced lyrics frames, a Vorbis LYRICS comment, an MP4 lyrics atom), then a .txt file beside it. Timed LRC lines and synced lyrics frames come back synced, each with the millisecond it starts at. A sidecar above 256 KiB is passed over. lyrics is null when the file has none. Needs read access on the file, and on a sidecar for it to be read.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The audio file\'s path within the device\'s files namespace',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The device holding the file; the internal drive when absent',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"lyrics":{"additionalProperties":false,"properties":{"lines":{"items":{"additionalProperties":false,"properties":{"text":{"type":"string"},"timeMs":{"format":"int64","type":"integer"}},"required":["timeMs","text"],"type":"object"},"type":["array","null"]},"source":{"enum":["lrc","embedded","txt"],"type":"string"},"synced":{"type":"boolean"}},"required":["source","synced","lines"],"type":"object"}},"required":["lyrics"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.lyrics'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/music/now-playing',
     inSwagger: true,
     tags: ['music'],

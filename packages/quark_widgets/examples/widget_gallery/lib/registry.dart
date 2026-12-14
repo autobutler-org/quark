@@ -4883,6 +4883,38 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'MusicLyricsView',
+    group: 'Music',
+    build: (context, log) => MusicLyricsView(
+      synced: true,
+      position: const Duration(seconds: 9),
+      lines: const [
+        MusicLyricLine(
+          time: Duration(seconds: 0),
+          text: 'Morning on the harbor',
+        ),
+        MusicLyricLine(
+          time: Duration(seconds: 4),
+          text: 'Gulls above the tide',
+        ),
+        MusicLyricLine(
+          time: Duration(seconds: 8),
+          text: 'Coffee on the windowsill',
+        ),
+        MusicLyricLine(
+          time: Duration(seconds: 12),
+          text: 'Gulls above the tide',
+        ),
+        MusicLyricLine(time: Duration(seconds: 16), text: ''),
+        MusicLyricLine(
+          time: Duration(seconds: 20),
+          text: 'Lanterns down the quay',
+        ),
+      ],
+      onSeek: (time) => log('MusicLyricsView.onSeek(${time.inSeconds}s)'),
+    ),
+  ),
+  GalleryEntry(
     name: 'MusicQueueControls',
     group: 'Music',
     build: (context, log) => MusicQueueControls(
