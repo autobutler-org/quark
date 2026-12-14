@@ -1888,7 +1888,84 @@ void main() {
       expect(none.controller.canSearch, isFalse);
       none.controller.dispose();
     });
+
+    test('search matches edited text and drops the old text (#3483)', () async {
+      final chat = await openGeneral();
+      final c = chat.controller
+        ..toggleSearch()
+        ..search('lunch');
+      expect(c.messageItems.map((i) => i.id), ['5', '1']);
+
+      chat.opened[1]!.setEntries([
+        for (final e in chat.opened[1]!.fakeEntries)
+          if (e is ChatTimelineMessage && e.message.id == 1)
+            ChatTimelineMessage(
+              message: ChatMessage(
+                id: 1,
+                channelId: 1,
+                authorId: 7,
+                keyVersion: 1,
+                ciphertext: null,
+                createdAt: e.message.createdAt,
+                editedAt: DateTime.utc(2026, 9, 25, 11),
+              ),
+              state: ChatMessageState.ready,
+              text: 'Dinner at seven',
+            )
+          else
+            e,
+      ]);
+
+      expect(c.messageItems.map((i) => i.id), ['5']);
+      c.search('dinner');
+      expect(c.messageItems.map((i) => i.id), ['1']);
+      c.dispose();
+    });
   });
+
+  test(
+    'typing indicator clears when switching channels or locking chat (#3483)',
+    () async {
+      final chat = FakeChat(
+        members: [
+          ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+          const ChatMember(
+            userId: 8,
+            name: 'bob',
+            permissions: {ChatPermission.readMessages},
+          ),
+        ],
+      );
+      final c = chat.controller..select('general');
+      await c.refresh();
+
+      chat.opened[1]!.fakeTyping = {8};
+      chat.opened[1]!.notifyListeners();
+      expect(c.typingNames, ['bob']);
+
+      c.select('2');
+      await pumpEventQueue();
+      expect(c.typingNames, isEmpty);
+
+      c.select('1');
+      await pumpEventQueue();
+      expect(c.typingNames, isEmpty);
+
+      chat.opened[1]!.fakeTyping = {8};
+      chat.opened[1]!.notifyListeners();
+      expect(c.typingNames, ['bob']);
+
+      chat.unlocked = false;
+      chat.keys.notifyListeners();
+      expect(c.typingNames, isEmpty);
+
+      chat.unlocked = true;
+      chat.keys.notifyListeners();
+      c.select(null);
+      expect(c.typingNames, isEmpty);
+      c.dispose();
+    },
+  );
 
   // #2623: a mention resolves against the accounts that read the channel.
   test('mentions resolve to the readers, alone or through a group', () async {

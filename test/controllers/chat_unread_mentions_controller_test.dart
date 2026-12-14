@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_message.dart';
+import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -15,6 +17,7 @@ void main() {
   const read = {ChatPermission.readMessages};
   late ChatUnreadController unread;
   late ChangeNotifier keys;
+  late StreamController<FileEvent> events;
   late Map<int, List<ChatMessage>> messages;
   late Map<int, List<ChatMessage>> replies;
   late Set<int> keyless;
@@ -76,10 +79,13 @@ void main() {
     },
     openMessage: (m) => keyless.contains(m.keyVersion)
         ? null
-        : utf8.decode(m.ciphertext ?? const []),
+        : ChatUnreadMentionsController.textOfPlaintext(
+            m.ciphertext ?? Uint8List(0),
+          ),
     isUnlocked: () => unlocked,
     keyChanges: keys,
     selfIdIn: (_) => 7,
+    events: events.stream,
   );
 
   void setUnread(Map<int, int> counts) => unread.setChannels([
@@ -99,6 +105,7 @@ void main() {
       events: const Stream<FileEvent>.empty(),
     );
     keys = ChangeNotifier();
+    events = StreamController<FileEvent>.broadcast();
     messages = {};
     replies = {};
     keyless = {};
@@ -107,7 +114,8 @@ void main() {
     failWith = null;
   });
 
-  tearDown(() {
+  tearDown(() async {
+    await events.close();
     unread.dispose();
     keys.dispose();
   });
@@ -286,6 +294,89 @@ void main() {
     // Read everywhere: it all goes.
     unread.setChannels([const ChatChannel(id: 1, name: 'c1')]);
     expect(mentions.mentionsInBranch(other.id), 0);
+    mentions.dispose();
+  });
+
+  test('an edited unread message updates the mention count (#3483)', () async {
+    messages[1] = [message('hello everyone')];
+    final mentions = build();
+    setUnread({1: 1});
+    await pumpEventQueue();
+    expect(mentions.countOf(1), 0);
+
+    messages[1] = [message('hello @ada')];
+    events.add(
+      const FileEvent(
+        kind: 'chat_message_edited',
+        path: '',
+        data: {'channelId': 1},
+      ),
+    );
+    await pumpEventQueue();
+    expect(mentions.countOf(1), 1);
+
+    messages[1] = [message('hello all')];
+    events.add(
+      const FileEvent(
+        kind: 'chat_message_edited',
+        path: '',
+        data: {'channelId': 1},
+      ),
+    );
+    await pumpEventQueue();
+    expect(mentions.countOf(1), 0);
+    mentions.dispose();
+  });
+
+  test('a quote-reply counts as a mention only when its text mentions the '
+      'account, not from envelope metadata (#3483)', () async {
+    final quoteWithoutMention = ChatMessage(
+      id: nextId++,
+      channelId: 1,
+      authorId: 8,
+      keyVersion: 1,
+      ciphertext: encodeAttachmentMessage('sounds good', const [], replyTo: 1),
+      createdAt: DateTime.utc(2026, 10, 11),
+    );
+    final attachmentWithMentionFilename = ChatMessage(
+      id: nextId++,
+      channelId: 1,
+      authorId: 8,
+      keyVersion: 1,
+      ciphertext: encodeAttachmentMessage('plain caption', [
+        AttachmentDescriptor(
+          id: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+          key: Uint8List(32),
+          nonce: Uint8List(16),
+          name: '@ada-photo.png',
+          mime: 'image/png',
+          size: 4,
+        ),
+      ]),
+      createdAt: DateTime.utc(2026, 10, 11),
+    );
+    final quoteWithMention = ChatMessage(
+      id: nextId++,
+      channelId: 1,
+      authorId: 8,
+      keyVersion: 1,
+      ciphertext: encodeAttachmentMessage(
+        'sounds good @ada',
+        const [],
+        replyTo: 1,
+      ),
+      createdAt: DateTime.utc(2026, 10, 11),
+    );
+    messages[1] = [
+      quoteWithoutMention,
+      attachmentWithMentionFilename,
+      quoteWithMention,
+    ];
+    final mentions = build();
+    setUnread({1: 3});
+    await pumpEventQueue();
+
+    expect(mentions.countOf(1), 1);
     mentions.dispose();
   });
 }

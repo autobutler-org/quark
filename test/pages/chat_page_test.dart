@@ -859,6 +859,89 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets(
+      'a reply to a deleted edited message shows the deleted placeholder '
+      'without crashing (#3483) ($label)',
+      (tester) async {
+        final fake = FakeChat();
+        final editedAt = DateTime.utc(2026, 9, 25, 10, 5);
+        final deletedAt = DateTime.utc(2026, 9, 25, 10, 6);
+        fake.entries[1] = [
+          ChatTimelineMessage(
+            message: ChatMessage(
+              id: 11,
+              channelId: 1,
+              authorId: 8,
+              keyVersion: 1,
+              ciphertext: null,
+              createdAt: DateTime.utc(2026, 9, 25, 10),
+              editedAt: editedAt,
+              deletedAt: deletedAt,
+            ),
+            state: ChatMessageState.deleted,
+          ),
+          ChatTimelineMessage(
+            message: ChatMessage(
+              id: 12,
+              channelId: 1,
+              authorId: 7,
+              keyVersion: 1,
+              ciphertext: null,
+              createdAt: DateTime.utc(2026, 9, 25, 10, 7),
+            ),
+            state: ChatMessageState.ready,
+            text: 'still here',
+            replyTo: 11,
+          ),
+        ];
+        await pumpChat(tester, size, chat: fake);
+
+        expect(find.text('This message was deleted'), findsOneWidget);
+        expect(find.text('still here'), findsOneWidget);
+        expect(find.text('Original message unavailable'), findsOneWidget);
+        await tester.tap(find.text('Original message unavailable'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'a member picks any emoji from the full picker (#3452, #3483) ($label)',
+      (tester) async {
+        final fake = FakeChat();
+        fake.entries[1] = [
+          ChatTimelineMessage(
+            message: ChatMessage(
+              id: 12,
+              channelId: 1,
+              authorId: 8,
+              keyVersion: 1,
+              ciphertext: null,
+              createdAt: DateTime.utc(2026, 9, 25, 10),
+            ),
+            state: ChatMessageState.ready,
+            text: 'celebrate?',
+          ),
+        ];
+        await pumpChat(tester, size, chat: fake);
+
+        await tester.tap(find.byKey(const ValueKey('message_react_12')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('message_react_12_more')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('message_emoji_search_12')),
+          'avocado',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('message_react_12_🥑')));
+        await tester.pumpAndSettle();
+
+        expect(fake.opened[1]!.reacted, ['12 🥑']);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('an address in a message is a link ($label)', (tester) async {
       final fake = FakeChat();
       fake.entries[1] = [

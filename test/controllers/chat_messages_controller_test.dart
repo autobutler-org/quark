@@ -106,6 +106,7 @@ class _FakeQuark {
     int userId = 2,
     bool selfFromKeys = false,
     int? rootId,
+    bool Function()? isLocked,
     SaveChatAttachmentFn? saveAttachmentFile,
     UploadChatAttachmentFn? uploadAttachmentFile,
     Future<Uint8List?> Function(String name, Uint8List bytes)?
@@ -114,7 +115,7 @@ class _FakeQuark {
     channelId: _channel,
     rootId: rootId,
     keys: keys,
-    crypto: () => crypto,
+    crypto: () => (isLocked?.call() ?? false) ? null : crypto,
     fetchMessages: (channelId, {before, after, limit}) async {
       final n = limit ?? 50;
       final inChannel = messages.where(
@@ -953,6 +954,60 @@ void main() {
       alice.dispose();
       reader.dispose();
     });
+
+    test('editing a message after key rotation encrypts under the new key and '
+        'decrypts for readers (#3483)', () async {
+      final key1 = crypto.newChannelKey();
+      final key2 = crypto.newChannelKey();
+      final aliceKeys = _FakeKeys()..grant(1, key1);
+      final bobKeys = _FakeKeys()
+        ..grant(1, crypto.channelKeyFromBytes(key1.extractBytes()));
+      final alice = quark.client(aliceKeys, crypto);
+      final bob = quark.client(bobKeys, crypto, userId: 3);
+      await alice.open();
+      await bob.open();
+      await alice.send('v1 text');
+      await alice.send('still v1');
+      await pumpEventQueue();
+      final firstId = quark.messages.first.id;
+      final oldCiphertext = quark.messages.first.ciphertext!;
+
+      aliceKeys
+        ..current = 2
+        ..grant(2, key2);
+      bobKeys
+        ..current = 2
+        ..grant(2, crypto.channelKeyFromBytes(key2.extractBytes()));
+      await alice.edit(firstId, 'v2 edited text');
+      await pumpEventQueue();
+
+      expect(quark.messages.first.keyVersion, 2);
+      expect(quark.messages.first.ciphertext, isNot(oldCiphertext));
+      expect(texts(alice), ['v2 edited text', 'still v1']);
+      expect(texts(bob), ['v2 edited text', 'still v1']);
+      final editedEntry = bob.entries.whereType<ChatTimelineMessage>().first;
+      expect(editedEntry.message.editedAt, isNotNull);
+      expect(
+        ChatController.itemFor(editedEntry, (_) => 'Ada', me: 3).isEdited,
+        isTrue,
+      );
+
+      final daveKeys = _FakeKeys()
+        ..current = 2
+        ..grant(2, crypto.channelKeyFromBytes(key2.extractBytes()));
+      final dave = quark.client(daveKeys, crypto, userId: 4);
+      await dave.open();
+      final daveEntries = dave.entries
+          .whereType<ChatTimelineMessage>()
+          .toList();
+      expect(daveEntries[0].state, ChatMessageState.ready);
+      expect(daveEntries[0].text, 'v2 edited text');
+      expect(daveEntries[1].state, ChatMessageState.waiting);
+      expect(daveEntries[1].text, isNull);
+      alice.dispose();
+      bob.dispose();
+      dave.dispose();
+    });
   });
 
   group('link previews (#4637)', () {
@@ -1102,6 +1157,42 @@ void main() {
       alice.dispose();
       await tester.pump(ChatConfig.typingTimeout);
     });
+
+    testWidgets(
+      'typing clears on lock and ignores events while locked (#3483)',
+      (tester) async {
+        final key = crypto.newChannelKey();
+        var locked = false;
+        final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+        final bobKeys = _FakeKeys()
+          ..grant(1, crypto.channelKeyFromBytes(key.extractBytes()));
+        final bob = quark.client(
+          bobKeys,
+          crypto,
+          userId: 3,
+          isLocked: () => locked,
+        );
+        unawaited(alice.open());
+        unawaited(bob.open());
+        await tester.pump();
+
+        alice.notifyTyping();
+        await tester.pump();
+        expect(bob.typingUserIds, {2});
+
+        locked = true;
+        bobKeys.forgetAll();
+        expect(bob.typingUserIds, isEmpty);
+
+        await tester.pump(ChatConfig.typingInterval);
+        alice.notifyTyping();
+        await tester.pump();
+        expect(bob.typingUserIds, isEmpty);
+
+        alice.dispose();
+        bob.dispose();
+      },
+    );
   });
 
   group('quote-reply (#2426)', () {
@@ -1178,6 +1269,79 @@ void main() {
         ChatController.quoteFor(5, null, (_) => 'x'),
         const ChatQuoteItem(messageId: '5'),
       );
+    });
+
+    test(
+      'deleting an edited original degrades the reply quote without dropping '
+      'the reply (#3483)',
+      () async {
+        final key = crypto.newChannelKey();
+        final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+        final bob = quark.client(
+          _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+          crypto,
+          userId: 3,
+        );
+        await alice.open();
+        await bob.open();
+        await alice.send('original text');
+        await pumpEventQueue();
+        final original = quark.messages.single.id;
+        await alice.edit(original, 'edited original text');
+        await pumpEventQueue();
+        await bob.send('still readable reply', replyTo: original);
+        await pumpEventQueue();
+        final replyId = quark.messages.last.id;
+
+        await alice.delete(original);
+        await pumpEventQueue();
+
+        final byId = {
+          for (final e in alice.entries.whereType<ChatTimelineMessage>())
+            e.message.id: e,
+        };
+        expect(byId[replyId]!.text, 'still readable reply');
+        expect(
+          ChatController.itemFor(
+            byId[replyId]!,
+            (id) => id == 2 ? 'alice' : 'bob',
+            quoted: (id) => byId[id],
+          ).quote,
+          ChatQuoteItem(messageId: '$original', authorName: 'alice'),
+        );
+        alice.dispose();
+        bob.dispose();
+      },
+    );
+
+    test('a quote naming a message from another channel stays unavailable and '
+        'leaks nothing (#3483)', () async {
+      final key = crypto.newChannelKey();
+      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      await alice.open();
+      final otherChannelMsg = quark.post(
+        _channel + 1,
+        1,
+        Uint8List.fromList(const [1, 2, 3]),
+      );
+
+      await alice.send('cross channel', replyTo: otherChannelMsg.id);
+      await pumpEventQueue();
+
+      final byId = {
+        for (final e in alice.entries.whereType<ChatTimelineMessage>())
+          e.message.id: e,
+      };
+      final reply = byId[quark.messages.last.id]!;
+      expect(
+        ChatController.itemFor(
+          reply,
+          (_) => 'alice',
+          quoted: (id) => byId[id],
+        ).quote,
+        ChatQuoteItem(messageId: '${otherChannelMsg.id}'),
+      );
+      alice.dispose();
     });
   });
 
@@ -1334,6 +1498,131 @@ void main() {
       final last = reader.entries.whereType<ChatTimelineMessage>().last;
       expect(last.reactions.single.emoji, isNull);
       expect(ChatController.reactionItems(last.reactions, 2), isEmpty);
+    });
+
+    test('reactions before key rotation stay hidden for a member with only the '
+        'new key, while new-key reactions open (#3483)', () async {
+      final key1 = crypto.newChannelKey();
+      final key2 = crypto.newChannelKey();
+      final aliceKeys = _FakeKeys()..grant(1, key1);
+      final bobKeys = _FakeKeys()
+        ..grant(1, crypto.channelKeyFromBytes(key1.extractBytes()));
+      final alice = quark.client(aliceKeys, crypto);
+      final bob = quark.client(bobKeys, crypto, userId: 3);
+      await alice.open();
+      await bob.open();
+      await alice.send('lunch?');
+      await pumpEventQueue();
+      final messageId = quark.messages.single.id;
+      await alice.toggleReaction(messageId, '👍');
+      await bob.toggleReaction(messageId, '👍');
+      await pumpEventQueue();
+
+      aliceKeys
+        ..current = 2
+        ..grant(2, key2);
+      bobKeys
+        ..current = 2
+        ..grant(2, crypto.channelKeyFromBytes(key2.extractBytes()));
+      await bob.toggleReaction(messageId, '👍');
+      await alice.toggleReaction(messageId, '🔥');
+      await pumpEventQueue();
+
+      final daveKeys = _FakeKeys()
+        ..current = 2
+        ..grant(2, crypto.channelKeyFromBytes(key2.extractBytes()));
+      final dave = quark.client(daveKeys, crypto, userId: 4);
+      await dave.open();
+      expect(reactionsOf(dave, 4), const [
+        ChatReactionItem(emoji: '🔥', count: 1),
+      ]);
+      alice.dispose();
+      bob.dispose();
+      dave.dispose();
+    });
+
+    test(
+      'a reaction ciphertext replayed on another channel does not open (#3483)',
+      () async {
+        final key = crypto.newChannelKey();
+        final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+        await alice.open();
+        await alice.send('one');
+        final messageId = quark.messages.single.id;
+        final forOtherChannel = crypto.encrypt(
+          ChatCrypto.padReaction('👍'),
+          key,
+          additionalData: crypto.reactionAad(
+            channelId: _channel + 1,
+            keyVersion: 1,
+            messageId: messageId,
+            userId: 2,
+          ),
+        );
+        quark.reactions[messageId] = [
+          ChatReaction(
+            id: 99,
+            messageId: messageId,
+            userId: 2,
+            keyVersion: 1,
+            ciphertext: forOtherChannel,
+            createdAt: _epoch,
+          ),
+        ];
+
+        final reader = quark.client(
+          _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+          crypto,
+        );
+        await reader.open();
+        final entry = reader.entries.whereType<ChatTimelineMessage>().single;
+        expect(entry.reactions.single.emoji, isNull);
+        expect(ChatController.reactionItems(entry.reactions, 2), isEmpty);
+        alice.dispose();
+        reader.dispose();
+      },
+    );
+
+    test('any-emoji reactions including multi-codepoint emoji round-trip and '
+        'toggle (#3452, #3483)', () async {
+      final key = crypto.newChannelKey();
+      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final bob = quark.client(
+        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+        crypto,
+        userId: 3,
+      );
+      await alice.open();
+      await bob.open();
+      await alice.send('celebrate');
+      await pumpEventQueue();
+      final messageId = quark.messages.single.id;
+
+      await alice.toggleReaction(messageId, '🥑');
+      await bob.toggleReaction(messageId, '🥑');
+      await alice.toggleReaction(messageId, '👩‍💻');
+      await pumpEventQueue();
+
+      final stored = quark.reactions[messageId]!;
+      expect(stored.map((r) => r.ciphertext.length).toSet(), {24 + 64 + 16});
+      for (final r in stored) {
+        final raw = utf8.decode(r.ciphertext, allowMalformed: true);
+        expect(raw, isNot(contains('🥑')));
+        expect(raw, isNot(contains('👩‍💻')));
+      }
+      expect(reactionsOf(bob, 3), const [
+        ChatReactionItem(emoji: '🥑', count: 2, reactedByMe: true),
+        ChatReactionItem(emoji: '👩‍💻', count: 1),
+      ]);
+
+      await bob.toggleReaction(messageId, '🥑');
+      await pumpEventQueue();
+      expect(reactionsOf(alice, 2), const [
+        ChatReactionItem(emoji: '🥑', count: 1, reactedByMe: true),
+        ChatReactionItem(emoji: '👩‍💻', count: 1, reactedByMe: true),
+      ]);
+      alice.dispose();
+      bob.dispose();
     });
   });
 

@@ -1562,7 +1562,9 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
         notifyListeners();
       case 'chat_typing':
         final userId = (data['userId'] as num?)?.toInt();
-        if (userId == null || userId == _currentUserId()) return;
+        if (_crypto() == null || userId == null || userId == _currentUserId()) {
+          return;
+        }
         _setTyping(userId);
       case 'chat_message_edited':
         final message = data['message'];

@@ -1,6 +1,7 @@
 package chat_test
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"strconv"
@@ -180,5 +181,41 @@ func TestChatReplies_BranchReadMarker(t *testing.T) {
 	}
 	if heard != 1 {
 		t.Errorf("heard %d chat_read_marker_changed, want 1", heard)
+	}
+}
+
+// TestChatReplies_DeleteEditedRootKeepsRepliesReadable checks that deleting an
+// edited root message turns the root into a deleted tombstone while preserving
+// its side conversation replies and allowing follow-up replies (#3483).
+func TestChatReplies_DeleteEditedRootKeepsRepliesReadable(t *testing.T) {
+	h := newHarness(t)
+	_, room := roomWithKey(t, h)
+	messages := room + "/messages"
+	var root, reply1, reply2 chat.Message
+	h.expect(t, http.StatusCreated, http.MethodPost, messages, "bob", messageBody('r', 64, 1), &root)
+	h.expect(t, http.StatusOK, http.MethodPut, "/chat/messages/"+strconv.FormatInt(root.ID, 10), "bob", messageBody('e', 64, 1), &root)
+	h.expect(t, http.StatusCreated, http.MethodPost, messages, "bob", replyBody('a', root.ID, ""), &reply1)
+	h.expect(t, http.StatusOK, http.MethodDelete, "/chat/messages/"+strconv.FormatInt(root.ID, 10), "bob", "", nil)
+
+	var page chat.ListMessagesResult
+	h.expect(t, http.StatusOK, http.MethodGet, messages, "bob", "", &page)
+	if len(page.Messages) != 1 || page.Messages[0].ID != root.ID ||
+		page.Messages[0].DeletedAt == nil || page.Messages[0].Ciphertext != nil ||
+		page.Messages[0].Branch == nil || page.Messages[0].Branch.ReplyCount != 1 {
+		t.Fatalf("root tombstone = %+v", page.Messages)
+	}
+
+	replies := "/chat/messages/" + strconv.FormatInt(root.ID, 10) + "/replies"
+	var replyPage chat.ListMessagesResult
+	h.expect(t, http.StatusOK, http.MethodGet, replies, "bob", "", &replyPage)
+	if got := ids(replyPage); len(got) != 1 || got[0] != reply1.ID ||
+		!bytes.Equal(replyPage.Messages[0].Ciphertext, bytes.Repeat([]byte{'a'}, 64)) {
+		t.Fatalf("replies after root delete = %+v", replyPage.Messages)
+	}
+
+	h.expect(t, http.StatusCreated, http.MethodPost, messages, "bob", replyBody('b', root.ID, ""), &reply2)
+	h.expect(t, http.StatusOK, http.MethodGet, replies, "bob", "", &replyPage)
+	if got := ids(replyPage); len(got) != 2 || got[0] != reply1.ID || got[1] != reply2.ID {
+		t.Errorf("replies after follow-up = %v, want [%d %d]", got, reply1.ID, reply2.ID)
 	}
 }
