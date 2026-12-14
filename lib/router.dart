@@ -50,6 +50,8 @@ import 'package:quark/pages/admin_page.dart';
 import 'package:quark/pages/terms_page.dart';
 import 'package:quark/pages/trash_page.dart';
 import 'package:quark/pages/vault_page.dart';
+import 'package:quark/pages/videos_page.dart';
+import 'package:quark/pages/videos_show_page.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/utils/code_viewer_files.dart';
@@ -136,6 +138,22 @@ class AppRoutes {
   /// One tab of the Music page, e.g. musicTab(MusicTab.albums) →
   /// '/music/albums'.
   static String musicTab(MusicTab tab) => '$music/${tab.slug}';
+
+  /// The Videos theater (#4709): the films and shows in the folders named
+  /// Movies and TV. Its tabs have their own URLs, see [videosTab]; this bare
+  /// path redirects to the first one.
+  static const videos = '/videos';
+
+  /// One tab of the Videos page, e.g. videosTab(VideosTab.tv) → '/videos/tv'.
+  static String videosTab(VideosTab tab) => '$videos/${tab.slug}';
+
+  /// One show's seasons and episodes, by its folder and drive, e.g.
+  /// videosShow('TV/Harbor') → '/videos/show?path=TV%2FHarbor'. A drill-down
+  /// from the TV tab.
+  static String videosShow(String relPath, {String serial = ''}) => Uri(
+    path: '$videos/show',
+    queryParameters: {'path': relPath, if (serial.isNotEmpty) 'serial': serial},
+  ).toString();
 
   /// One album's page, by its key, e.g. '/music/albums/3f2a…'. A drill-down
   /// reached with `context.go`, so it deep-links.
@@ -582,6 +600,17 @@ enum MusicTab implements RouteTab {
   final String slug;
 }
 
+/// The Videos page's tabs (#4709): Movies, then TV.
+enum VideosTab implements RouteTab {
+  movies('movies'),
+  tv('tv');
+
+  const VideosTab(this.slug);
+
+  @override
+  final String slug;
+}
+
 /// The Quark admin page's tabs (#2351, #4213). Health is the overview, so it
 /// comes first. People, Network and Maintenance came over from the Users page
 /// and Settings (#4152), which now keeps only this device and this account.
@@ -911,6 +940,20 @@ final router = GoRouter(
       path: '${AppRoutes.music}/artists/:name',
       builder: (context, state) =>
           MusicArtistPage(name: state.pathParameters['name']!),
+    ),
+    // Before the tabs, whose `/videos/:tab` would take "show" for a tab.
+    GoRoute(
+      path: '${AppRoutes.videos}/show',
+      builder: (context, state) => VideosShowPage(
+        relPath: state.uri.queryParameters['path'] ?? '',
+        serial: state.uri.queryParameters['serial'] ?? '',
+      ),
+    ),
+    ...tabbedRoutes(
+      path: AppRoutes.videos,
+      tabs: VideosTab.values,
+      builder: (tab, onTabSelected) =>
+          VideosPage(tab: tab, onTabSelected: onTabSelected),
     ),
     ...tabbedRoutes(
       path: AppRoutes.music,

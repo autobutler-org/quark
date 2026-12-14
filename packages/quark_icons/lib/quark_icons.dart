@@ -530,6 +530,9 @@ class QuarkIcons {
   /// The Videos view. Outlined.
   static const IconData videocam_outlined = Icons.videocam_outlined;
 
+  /// The Videos theater (#4709), and a film with no poster. Outlined.
+  static const IconData movie_outlined = Icons.movie_outlined;
+
   /// The Live Photos view. Outlined.
   static const IconData motion_photos_on_outlined =
       Icons.motion_photos_on_outlined;

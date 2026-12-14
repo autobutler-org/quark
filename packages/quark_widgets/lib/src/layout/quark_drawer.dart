@@ -23,6 +23,9 @@ enum QuarkDrawerSection {
   /// The music library.
   music(QuarkIcons.music_note, 'Music'),
 
+  /// The theater: films and shows from the Movies and TV folders (#4709).
+  videos(QuarkIcons.movie_outlined, 'Videos'),
+
   /// The household calendar.
   calendar(QuarkIcons.calendar_month_outlined, 'Calendar'),
 

@@ -3,13 +3,14 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/in_progress_video.dart';
 import 'package:quark/models/playback_position.dart';
+import 'package:quark/models/theater.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// The video resume API: `/api/v0/playback`. Every call but [listInProgress]
-/// addresses one file by its files-relative path and its device's serial,
-/// where a null or empty serial is the internal drive. The state is kept per
+/// and [theater] addresses one file by its files-relative path and its
+/// device's serial, where a null or empty serial is the internal drive. The state is kept per
 /// signed-in user.
 ///
 /// A refusal throws [ApiException]; the status code is what [Errors] reads.
@@ -101,6 +102,21 @@ class PlaybackPositionService with AuthenticatedService {
         .whereType<Map<String, dynamic>>()
         .map(InProgressVideo.fromJson)
         .toList(growable: false);
+  }
+
+  /// The films and shows in every folder named Movies or TV that the
+  /// signed-in user can read, grouped by their names, with the user's state
+  /// on each video (#4709).
+  ///
+  /// api: GET /api/v0/playback/theater
+  static Future<Theater> theater() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(path: '$_path/theater'),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load the theater');
+    }
+    return Theater.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
   static PlaybackPosition _parse(http.Response response, String context) {

@@ -1173,6 +1173,7 @@ final List<GalleryEntry> registry = [
             ],
             moreApps: const [
               QuarkDrawerSection.music,
+              QuarkDrawerSection.videos,
               QuarkDrawerSection.docs,
               QuarkDrawerSection.sheets,
               QuarkDrawerSection.slides,
@@ -6940,6 +6941,131 @@ final List<GalleryEntry> registry = [
         ),
       ],
       onOpen: (item) => log('ContinueWatchingRow.onOpen(${item.id})'),
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'TheaterPosterTile',
+    group: 'Video',
+    build: (context, log) => Wrap(
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        for (final item in const [
+          TheaterTileItem(
+            id: 'heist',
+            title: 'Heist',
+            subtitle: '2019',
+            watched: true,
+          ),
+          TheaterTileItem(
+            id: 'arrival',
+            title: 'Arrival',
+            subtitle: '2016',
+            progress: 29 / 116,
+          ),
+          TheaterTileItem(
+            id: 'long',
+            title: 'A film whose title is far too long for one poster',
+          ),
+        ])
+          SizedBox(
+            width: 160,
+            child: TheaterPosterTile(
+              item: item,
+              onTap: () => log('TheaterPosterTile.onTap(${item.id})'),
+            ),
+          ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'TheaterGrid',
+    group: 'Video',
+    build: (context, log) => SizedBox(
+      height: 520,
+      child: TheaterGrid(
+        header: ContinueWatchingRow(
+          items: const [
+            ContinueWatchingItem(
+              id: 'Movies/Arrival (2016).mp4',
+              title: 'Arrival (2016).mp4',
+              subtitle: 'Movies',
+              position: Duration(minutes: 29),
+              duration: Duration(minutes: 116),
+            ),
+          ],
+          onOpen: (item) => log('ContinueWatchingRow.onOpen(${item.id})'),
+        ),
+        items: const [
+          TheaterTileItem(
+            id: 'arrival',
+            title: 'Arrival',
+            subtitle: '2016',
+            progress: 29 / 116,
+          ),
+          TheaterTileItem(
+            id: 'heist',
+            title: 'Heist',
+            subtitle: '2019',
+            watched: true,
+          ),
+          TheaterTileItem(id: 'matrix', title: 'The Matrix', subtitle: '1999'),
+          TheaterTileItem(id: 'harbor', title: 'Harbor', subtitle: '2 seasons'),
+        ],
+        emptyHeadline: 'No films yet',
+        emptySubtext: 'Put videos in a folder named Movies.',
+        onOpen: (item) => log('TheaterGrid.onOpen(${item.id})'),
+      ),
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'TheaterSeasonList',
+    group: 'Video',
+    build: (context, log) => SizedBox(
+      height: 480,
+      child: TheaterSeasonList(
+        seasons: const [
+          TheaterSeasonItem(
+            number: 1,
+            episodes: [
+              TheaterEpisodeItem(
+                id: 's1e1',
+                name: 'Harbor S01E01.mkv',
+                number: 1,
+                title: 'Pilot',
+                watched: true,
+              ),
+              TheaterEpisodeItem(
+                id: 's1e2',
+                name: 'Harbor S01E02.mkv',
+                number: 2,
+                title: 'Low Tide',
+                progress: 20 / 41,
+              ),
+              TheaterEpisodeItem(
+                id: 's1e3',
+                name: 'Harbor S01E03.mkv',
+                number: 3,
+              ),
+            ],
+          ),
+          TheaterSeasonItem(
+            number: 0,
+            episodes: [
+              TheaterEpisodeItem(
+                id: 's0e1',
+                name: 'Harbor S00E01.mkv',
+                number: 1,
+                title: 'Behind the Harbor',
+              ),
+            ],
+          ),
+        ],
+        onOpen: (episode) => log('TheaterSeasonList.onOpen(${episode.id})'),
+      ),
     ),
   ),
 

@@ -77,6 +77,7 @@ void main() {
       QuarkDrawerSection.files,
       QuarkDrawerSection.photos,
       QuarkDrawerSection.music,
+      QuarkDrawerSection.videos,
       QuarkDrawerSection.calendar,
       QuarkDrawerSection.slides,
       QuarkDrawerSection.docs,

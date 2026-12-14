@@ -36,6 +36,7 @@ Journey IDs are stable — don't renumber when adding new ones.
 | [slides.md](slides.md)                   | Presentation editor (.qslide files)                   |
 | [books.md](books.md)                     | Books page (every PDF and EPUB, opened in the viewer)  |
 | [music.md](music.md)                     | Music page (songs, albums, artists, genres, search)    |
+| [videos.md](videos.md)                   | Videos page (Movies and TV folders, posters, watched)  |
 | [vault.md](vault.md)                     | Each account's password vault (setup, entries, import/export) |
 | [health.md](health.md)                   | Quark admin page, Health tab: live metrics                  |
 | [storage-devices.md](storage-devices.md) | Quark admin page, Storage tab: drive management             |

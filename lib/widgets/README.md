@@ -480,6 +480,14 @@ lib/widgets/
                                 asks for the login password before the vault
                                 is deleted (#3615); app-side for the app's
                                 ConfirmPasswordField
+  videos/
+    theater_artwork.dart        a tile's poster, else the video's frame
+                                through BackfillingThumbnail (#4709)
+    videos_body.dart            Movies and TV TheaterGrids under the
+                                ContinueWatchingRow, reading
+                                TheaterController and Errors
+    videos_show_body.dart       a show's TheaterSeasonList, reading
+                                TheaterController and Errors
   video_viewer/
     convert_video.dart          runs TranscodeDialogHost, queues the job and
                                 shows its snack bar; the viewer and Files share it
