@@ -1,0 +1,89 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Saves the music play queue on this device (#4764), so it is still there
+/// when the app starts again. Only one queue is ever saved: the one of the
+/// account the app is signed in as, which `PlayQueueController` tags with a
+/// hash of that sign-in and drops the moment the sign-in changes.
+///
+/// It is two JSON objects in shared preferences. The state (the track
+/// playing, the tracks queued by hand, shuffle and repeat) changes with every
+/// track; the context (the album or list played from, and its order) only
+/// when a new one starts or shuffle turns, so moving on a track never
+/// rewrites a whole library's worth of songs. Writes happen one after
+/// another, in the order they were asked for, so an older state never lands
+/// on top of a newer one. Saving is best effort: a queue that cannot be
+/// saved still plays, and one that cannot be read is none, and is deleted.
+abstract final class PlayQueueStore {
+  /// The shared-preferences key of the queue's state.
+  static const stateKey = 'play_queue_state';
+
+  /// The shared-preferences key of the queue's context.
+  static const contextKey = 'play_queue_context';
+
+  /// The last write asked for; each new one waits on it.
+  static Future<void> _writes = Future.value();
+
+  /// Runs [write] after every write asked for before it.
+  static Future<void> _inOrder(
+    String what,
+    Future<void> Function(SharedPreferences prefs) write,
+  ) => _writes = _writes.then((_) async {
+    try {
+      await write(await SharedPreferences.getInstance());
+    } on Object catch (e) {
+      debugPrint('[play_queue_store.dart] $what failed: $e');
+    }
+  });
+
+  /// The saved state and context, each null when there is none. A saved
+  /// queue that cannot be read is deleted, and reads as none.
+  static Future<({Map<String, dynamic>? state, Map<String, dynamic>? context})>
+  load() async {
+    await _writes;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return (
+        state: _decode(prefs.getString(stateKey)),
+        context: _decode(prefs.getString(contextKey)),
+      );
+    } on Object catch (e) {
+      debugPrint('[play_queue_store.dart] load failed: $e');
+      await clear();
+      return (state: null, context: null);
+    }
+  }
+
+  /// Saves [state], and [context] too when it is given.
+  static Future<void> save(
+    Map<String, Object?> state, {
+    Map<String, Object?>? context,
+  }) {
+    // Encoded now, while the queue is as it was when this was asked for.
+    final encodedState = jsonEncode(state);
+    final encodedContext = context == null ? null : jsonEncode(context);
+    return _inOrder('save', (prefs) async {
+      if (encodedContext != null) {
+        await prefs.setString(contextKey, encodedContext);
+      }
+      await prefs.setString(stateKey, encodedState);
+    });
+  }
+
+  /// Forgets the saved queue.
+  static Future<void> clear() => _inOrder('clear', (prefs) async {
+    await prefs.remove(stateKey);
+    await prefs.remove(contextKey);
+  });
+
+  static Map<String, dynamic>? _decode(String? raw) {
+    if (raw == null) return null;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('saved play queue is not an object');
+    }
+    return decoded;
+  }
+}

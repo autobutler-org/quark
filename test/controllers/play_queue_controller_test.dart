@@ -3,7 +3,9 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/services/play_queue_store.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// #2983: the play queue's order, shuffle, repeat, the tracks queued by
 /// hand, and that it belongs to one sign-in.
@@ -178,5 +180,133 @@ void main() {
     queue.clearQueue();
 
     expect(changes, 6);
+  });
+
+  // #4764: the queue is saved on this device for the account it belongs to,
+  // and for nobody else.
+  group('saved on this device', () {
+    late PlayQueueController saved;
+
+    PlayQueueController reopen() => PlayQueueController(
+      owner: () => owner,
+      random: Random(1),
+      persist: true,
+    );
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      saved = reopen();
+    });
+
+    Future<Map<String, Object>> stored() async {
+      await pumpEventQueue();
+      final prefs = await SharedPreferences.getInstance();
+      return {
+        for (final key in [PlayQueueStore.stateKey, PlayQueueStore.contextKey])
+          key: ?prefs.getString(key),
+      };
+    }
+
+    test('comes back after a restart, where it was', () async {
+      saved.playFrom(tracks, b);
+      saved.next();
+      saved.addToQueue(a);
+      saved.cycleRepeat();
+      await stored();
+
+      final restarted = reopen();
+      await restarted.restore();
+
+      expect(restarted.current?.title, 'c');
+      expect(titles(restarted.queued), ['a']);
+      expect(restarted.repeat, MusicRepeatMode.all);
+      expect(titles(restarted.upcoming()), ['d', 'a', 'b']);
+      expect(restarted.next()?.title, 'a');
+      expect(restarted.next()?.title, 'd');
+    });
+
+    test('a shuffled queue comes back in the same order', () async {
+      saved.playFrom(tracks, a);
+      saved.toggleShuffle();
+      final order = titles(saved.upcoming());
+      await stored();
+
+      final restarted = reopen();
+      await restarted.restore();
+
+      expect(restarted.shuffle, isTrue);
+      expect(titles(restarted.upcoming()), order);
+    });
+
+    test('keeps a hash of the sign-in, never the session token', () async {
+      saved.playFrom(tracks, a);
+
+      final values = (await stored()).values.join();
+      expect(values, isNot(contains('ann-token')));
+      expect(values, contains('Music/a.mp3'));
+    });
+
+    test('another sign-in does not get it, and it is deleted', () async {
+      saved.playFrom(tracks, a);
+      await stored();
+
+      owner = 'quark.test\nbob-token';
+      final bob = reopen();
+      await bob.restore();
+
+      expect(bob.current, isNull);
+      expect(await stored(), isEmpty);
+    });
+
+    test('signing out while the app runs deletes it at once', () async {
+      saved.playFrom(tracks, a);
+      await stored();
+      var changes = 0;
+      saved.addListener(() => changes++);
+
+      owner = 'quark.test\nnull';
+      saved.checkSignIn();
+
+      expect(changes, 1);
+      expect(saved.current, isNull);
+      expect(await stored(), isEmpty);
+    });
+
+    test('clearing it saves an empty queue', () async {
+      saved.playFrom(tracks, a);
+      saved.addToQueue(b);
+      saved.clear();
+      await stored();
+
+      final restarted = reopen();
+      await restarted.restore();
+
+      expect(restarted.current, isNull);
+      expect(restarted.queued, isEmpty);
+    });
+
+    test('an unreadable saved queue is none', () async {
+      SharedPreferences.setMockInitialValues({
+        PlayQueueStore.stateKey: '{not json',
+        PlayQueueStore.contextKey: '[]',
+      });
+
+      final restarted = reopen();
+      await restarted.restore();
+
+      expect(restarted.current, isNull);
+      expect(await stored(), isEmpty);
+    });
+
+    test('does not replace a queue started before it was read', () async {
+      saved.playFrom(tracks, a);
+      await stored();
+
+      final restarted = reopen();
+      restarted.playOne(d);
+      await restarted.restore();
+
+      expect(restarted.current, d);
+    });
   });
 }

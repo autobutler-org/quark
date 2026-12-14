@@ -4927,6 +4927,38 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'MusicMiniPlayer',
+    group: 'Music',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MusicMiniPlayer(
+          title: 'So What',
+          subtitle: 'Miles Davis',
+          isPlaying: true,
+          progress: 0.4,
+          onPlayPause: () => log('MusicMiniPlayer.onPlayPause'),
+          onNext: () => log('MusicMiniPlayer.onNext'),
+          onOpen: () => log('MusicMiniPlayer.onOpen'),
+          onClose: () => log('MusicMiniPlayer.onClose'),
+        ),
+        const SizedBox(height: 16),
+        // Loading under reduced motion: the loader pulses rather than spins.
+        MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: MusicMiniPlayer(
+            title: 'Freddie Freeloader',
+            subtitle: 'Miles Davis',
+            isPlaying: false,
+            isLoading: true,
+            onPlayPause: () => log('MusicMiniPlayer.onPlayPause'),
+            onOpen: () => log('MusicMiniPlayer.onOpen'),
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'MusicQueueList',
     group: 'Music',
     build: (context, log) => MusicQueueList(

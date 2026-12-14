@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/pages/audio_player_page.dart';
@@ -128,8 +129,13 @@ void main() {
   String at(GoRouter r) => r.routerDelegate.currentConfiguration.uri.toString();
 
   /// Unmounts the viewer so a player's or loader's timers end with the test.
-  Future<void> unmount(WidgetTester tester) =>
-      tester.pumpWidget(const SizedBox());
+  /// Takes the page down, and stops the app's music player, which an audio
+  /// file started and which outlives the page (#4764).
+  Future<void> unmount(WidgetTester tester) async {
+    await MusicPlayerController.instance.stop();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  }
 
   testWidgets('a pdf opens the pdf viewer at its own URL', (tester) async {
     final r = await openFromFolder(tester, 'papers', 'papers/my report.pdf');
