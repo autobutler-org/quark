@@ -14,8 +14,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [ChatController.startEdit] put one there.
 ///
 /// Replies that haven't sent wait above the composer with their own retry
-/// and discard, as the channel's do. Copy, delete, react, links, edits and
-/// closing are the page's, through the callbacks, so their confirmations
+/// and discard, as the channel's do. Copy, forward, delete, react, links,
+/// edits and closing are the page's, through the callbacks, so their confirmations
 /// and errors read the same as in the channel. [composerEpoch] remounts the
 /// composer, as the page does after a failed edit.
 ///
@@ -29,6 +29,7 @@ class ChatBranchPane extends StatelessWidget {
     required this.chat,
     required this.onClose,
     required this.onCopy,
+    required this.onForward,
     required this.onDelete,
     required this.onReact,
     required this.onSubmitEdit,
@@ -46,6 +47,9 @@ class ChatBranchPane extends StatelessWidget {
 
   /// Copies a reply's text, by id.
   final ValueChanged<String> onCopy;
+
+  /// Forwards a copy of a reply elsewhere (#4638), by id.
+  final ValueChanged<String> onForward;
 
   /// Deletes a reply, by id, after whatever confirmation the page asks.
   final ValueChanged<String> onDelete;
@@ -96,6 +100,7 @@ class ChatBranchPane extends StatelessWidget {
         mentionEveryoneAuthorIds: c.mentionEveryoneAuthorIds,
         currentUserName: c.currentUserName,
         onCopy: onCopy,
+        onForward: onForward,
         onEdit: c.startEdit,
         onDelete: onDelete,
         onReact: onReact,

@@ -55,6 +55,7 @@ class ChatMessageItem {
     this.quote,
     this.branch,
     this.linkPreview,
+    this.isForwarded = false,
   });
 
   /// The message's id on the Quark, and what keys and callbacks carry.
@@ -115,6 +116,11 @@ class ChatMessageItem {
   /// null when the sender sent none.
   final ChatLinkPreviewItem? linkPreview;
 
+  /// Whether a [ChatMessageKind.text] message is a copy its author forwarded
+  /// from elsewhere (#4638), which draws "Forwarded" above its body. Who
+  /// wrote the original, and where, are not carried.
+  final bool isForwarded;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -133,7 +139,8 @@ class ChatMessageItem {
           other.isEdited == isEdited &&
           other.quote == quote &&
           other.branch == branch &&
-          other.linkPreview == linkPreview;
+          other.linkPreview == linkPreview &&
+          other.isForwarded == isForwarded;
 
   @override
   int get hashCode => Object.hash(
@@ -152,5 +159,6 @@ class ChatMessageItem {
     quote,
     branch,
     linkPreview,
+    isForwarded,
   );
 }

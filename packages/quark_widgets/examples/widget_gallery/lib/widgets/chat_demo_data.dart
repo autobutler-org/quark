@@ -68,9 +68,17 @@ const ChatPollItem galleryPoll = ChatPollItem(
 
 /// The fake messages the chat entries share, newest first: two days, a poll,
 /// a run from one author, a system line, an unverified one, a message waiting
-/// for its key, a deleted one, one with reactions, and one with a side
-/// conversation.
+/// for its key, a deleted one, one with reactions, one with a side
+/// conversation, and a forwarded copy.
 final List<ChatMessageItem> galleryChatMessages = [
+  ChatMessageItem(
+    id: 'm11',
+    authorId: 'eve',
+    authorName: 'Eve',
+    sentAt: DateTime(2026, 9, 24, 9, 55),
+    body: 'Trail closes at dusk this weekend.',
+    isForwarded: true,
+  ),
   ChatMessageItem(
     id: 'm10',
     authorId: 'ada',

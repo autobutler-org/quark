@@ -76,42 +76,54 @@ Future<void> showQuarkMenu(
             key: entry.key,
             value: index,
             enabled: entry.onSelected != null,
-            child: Row(
-              children: [
-                if (entry.busy)
-                  const SizedBox(
-                    width: quarkMenuIconSize,
-                    height: quarkMenuIconSize,
-                    child: Center(child: QuarkLoader(size: quarkMenuIconSize)),
-                  )
-                else if (entry.icon != null)
-                  SizedBox(
-                    width: quarkMenuIconSize,
-                    height: quarkMenuIconSize,
-                    child: Icon(
-                      entry.icon,
-                      size: quarkMenuIconSize,
-                      color: entry.destructive ? tokens.error : null,
+            child: quarkMenuEntryTooltip(
+              entry,
+              Row(
+                children: [
+                  if (entry.busy)
+                    const SizedBox(
+                      width: quarkMenuIconSize,
+                      height: quarkMenuIconSize,
+                      child: Center(
+                        child: QuarkLoader(size: quarkMenuIconSize),
+                      ),
+                    )
+                  else if (entry.icon != null)
+                    SizedBox(
+                      width: quarkMenuIconSize,
+                      height: quarkMenuIconSize,
+                      child: Icon(
+                        entry.icon,
+                        size: quarkMenuIconSize,
+                        color: entry.destructive ? tokens.error : null,
+                      ),
+                    ),
+                  if (entry.busy || entry.icon != null)
+                    const SizedBox(width: quarkMenuIconGap),
+                  Flexible(
+                    child: Text(
+                      entry.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: entry.destructive
+                          ? TextStyle(color: tokens.error)
+                          : null,
                     ),
                   ),
-                if (entry.busy || entry.icon != null)
-                  const SizedBox(width: quarkMenuIconGap),
-                Flexible(
-                  child: Text(
-                    entry.label,
-                    overflow: TextOverflow.ellipsis,
-                    style: entry.destructive
-                        ? TextStyle(color: tokens.error)
-                        : null,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
     ],
   );
   if (picked == null) return;
   entries[picked].onSelected?.call();
+}
+
+/// [child], a row drawing [entry], under the entry's tooltip when it has
+/// one, so every menu shows it alike.
+Widget quarkMenuEntryTooltip(QuarkMenuEntry entry, Widget child) {
+  final tooltip = entry.tooltip;
+  return tooltip == null ? child : Tooltip(message: tooltip, child: child);
 }
 
 /// Where a menu opened from the widget at [context] should start: the bottom

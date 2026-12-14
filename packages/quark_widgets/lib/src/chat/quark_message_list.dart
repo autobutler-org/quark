@@ -67,6 +67,12 @@ import 'quark_message_list/chat_system_line.dart';
 /// caller's. A side conversation is one level deep, so a list with
 /// [isBranch] set, one showing a side conversation's replies, draws neither.
 ///
+/// "Forward" fires [onForward] on a text message that opened (#4638); where
+/// the copy goes is the caller's to ask, and which channels it may go to is
+/// the caller's to decide, so [permissions] here does not gate it. A
+/// forwarded copy, [ChatMessageItem.isForwarded], says "Forwarded" above its
+/// body.
+///
 /// A reply quotes its [ChatMessageItem.quote] above its body (#2426). A tap
 /// on the quote scrolls to the quoted message, without animating, and tints
 /// it for [highlightDuration]. One older than what is loaded is asked for
@@ -137,10 +143,10 @@ import 'quark_message_list/chat_system_line.dart';
 /// the highlight of one that mentions the user, `message_body_<id>` on a
 /// text message's body (a link is reached by its text inside it),
 /// `message_menu_<id>` on its menu button, `message_copy_<id>`,
-/// `message_reply_<id>`, `message_start_branch_<id>`,
+/// `message_reply_<id>`, `message_forward_<id>`, `message_start_branch_<id>`,
 /// `message_menu_react_<id>`, `message_edit_<id>` and
-/// `message_delete_<id>` on the menu's entries, `message_edited_<id>` on the
-/// "(edited)" marker, `message_quote_<id>` on a reply's quote,
+/// `message_delete_<id>` on the menu's entries, `message_forwarded_<id>` on
+/// a forwarded copy's mark, `message_edited_<id>` on the "(edited)" marker, `message_quote_<id>` on a reply's quote,
 /// `message_branch_<id>` on a side conversation's chip,
 /// `message_menu_open_<id>` on a row's tint
 /// (on a touch platform there is no `message_menu_react_<id>`; the bar takes
@@ -201,6 +207,7 @@ class QuarkMessageList extends StatefulWidget {
     this.mentionEveryoneAuthorIds = const {},
     this.onCopy,
     this.onReply,
+    this.onForward,
     this.onOpenBranch,
     this.isBranch = false,
     this.onEdit,
@@ -294,6 +301,11 @@ class QuarkMessageList extends StatefulWidget {
   /// the caller's. Null, or [permissions] without
   /// [ChatPermission.sendMessages], leaves "Reply" out of every menu.
   final ValueChanged<String>? onReply;
+
+  /// Called with a text message's id to forward a copy of it (#4638); the
+  /// picking and the sending are the caller's. Null leaves "Forward" out of
+  /// every menu.
+  final ValueChanged<String>? onForward;
 
   /// Called with a message's id to open the side conversation branched from
   /// it (#3561), from its chip or from "Start side conversation". Null, or
@@ -713,6 +725,12 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                             message.isUnverified
                         ? null
                         : () => onReply(message.id),
+                    onForward:
+                        widget.onForward == null ||
+                            message.kind != ChatMessageKind.text ||
+                            message.isUnverified
+                        ? null
+                        : () => widget.onForward!(message.id),
                     onStartBranch:
                         onOpenBranch == null ||
                             !sends ||

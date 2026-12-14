@@ -304,6 +304,26 @@ that knows nothing of replies still shows the text. Each reader quotes the origi
 so nothing of it is copied into the reply, and a quote of a message that was deleted, is waiting for its key, or
 isn't in this channel reads as unavailable. The Quark can't tell a reply from any other message.
 
+### Forwarding
+
+Forwarding a message (#4638) posts a copy of it in another channel or direct message, from the account that
+forwards it. The device does it all: it has the plaintext, so it encrypts the copy under the destination's key
+and posts it as an ordinary message. There is no endpoint, table or event for it, and the Quark can't tell a
+forward from any other message.
+
+The copy says it was forwarded with `"forwarded":true` inside its ciphertext, the shape of an attachment message,
+so an app that knows nothing of forwards shows the text and files alone. It carries no id, author or channel of
+the original. The destination's members may not be in the source, and naming either would tell them a private
+channel exists and who is in it, or tie an alias in an anonymous channel to a place.
+
+An attachment's ciphertext is bound only to its own key, but the Quark serves it only to readers of the channel
+it was uploaded to. So each file is decrypted on the device and sealed again under a fresh key and id, chunk by
+chunk as it downloads, and uploaded to the destination as it goes. A member of the destination who can't read the
+source opens it, no whole file is held in memory, and the Quark never sees the same ciphertext twice.
+
+Forwarding needs `send_messages` on the destination, and `attach_files` for a message with files. The
+destination's slow mode applies. The copy is its own message: editing or deleting the original leaves it alone.
+
 ### Side conversations
 
 A side conversation (#4345) is a set of replies to one channel message, its root. Unlike a quote-reply, a branch

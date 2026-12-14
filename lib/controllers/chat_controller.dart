@@ -862,8 +862,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// When slow mode next lets this account post in the open channel (#4434),
   /// replies included, or null when it may post now: slow mode is off, the
   /// account is exempt, or its wait is over.
-  DateTime? get slowModeUntil {
-    final channel = _selected;
+  DateTime? get slowModeUntil => _slowModeUntil(_selected);
+
+  /// When slow mode next lets this account post in [channel], as
+  /// [slowModeUntil] is for the open one.
+  DateTime? _slowModeUntil(ChatChannel? channel) {
     if (channel == null || !channel.slowModeApplies) return null;
     final posted = _postedAt[channel.id];
     final ours = posted?.add(Duration(seconds: channel.slowModeSeconds));
@@ -1354,6 +1357,107 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     } catch (e) {
       return e;
     }
+  }
+
+  /// Where message [messageId], from [messageItems] or [branchItems], can be
+  /// forwarded (#4638): every channel and direct message this account may
+  /// post in, and, when the message carries files, attach them in. Channels
+  /// first, then direct messages. Empty for a message that can't be
+  /// forwarded: a poll, a deleted one, one waiting for its key, and one
+  /// that didn't open.
+  List<ChatChannelItem> forwardDestinations(String messageId) {
+    final held = _toForward(messageId);
+    if (held == null) return const [];
+    final needs = {
+      ChatPermission.sendMessages,
+      if (held.$2.attachments.isNotEmpty) ChatPermission.attachFiles,
+    };
+    final open = [
+      for (final c in _channels)
+        if (c.permissions.containsAll(needs)) c,
+    ];
+    return [
+      for (final c in open)
+        if (!c.isDirect)
+          ChatChannelItem(id: '${c.id}', name: c.name, isPrivate: c.isPrivate),
+      for (final c in open)
+        if (c.isDirect)
+          ChatChannelItem(
+            id: '${c.id}',
+            name: directNameOf(c),
+            isPrivate: true,
+            isDirect: true,
+          ),
+    ];
+  }
+
+  /// The [forwardDestinations] slow mode holds closed now (#4434), each with
+  /// the sentence saying until when.
+  Map<String, String> get forwardWaits => {
+    for (final c in _channels)
+      if (_slowModeUntil(c) case final until?)
+        '${c.id}':
+            'Slow mode: you can post here again at '
+            '${_clock(until.toLocal())}.',
+  };
+
+  /// [at] as `HH:mm`.
+  static String _clock(DateTime at) =>
+      '${at.hour.toString().padLeft(2, '0')}:'
+      '${at.minute.toString().padLeft(2, '0')}';
+
+  /// Forwards a copy of message [messageId] to channel [channelId], one of
+  /// [forwardDestinations] (#4638): a new message from this account there,
+  /// marked forwarded, with the text, link preview and files, and nothing
+  /// of who wrote the original or where. The device does it all: the text
+  /// is encrypted under the destination's key and each file sealed again
+  /// for it ([ChatMessagesController.forward]). Null on success, otherwise
+  /// the failure, for `Errors.message`.
+  Future<Object?> forward(String messageId, String channelId) async {
+    final held = _toForward(messageId);
+    final destination = _channels
+        .where((c) => '${c.id}' == channelId)
+        .firstOrNull;
+    if (held == null || destination == null) {
+      return StateError('nothing to forward');
+    }
+    final (from, entry) = held;
+    final open = _messages;
+    final to = open != null && open.channelId == destination.id
+        ? open
+        : _messagesFor(destination.id);
+    try {
+      await to.forward(
+        text: entry.text ?? '',
+        files: entry.attachments,
+        preview: entry.linkPreview,
+        plaintextOf: (file) => from.openAttachmentPlaintext(file.id),
+      );
+      _postedAt[destination.id] = _now();
+      return null;
+    } catch (e) {
+      return e;
+    } finally {
+      if (!identical(to, open)) to.dispose();
+    }
+  }
+
+  /// Message [messageId] in the open channel or side conversation, with the
+  /// timeline that holds it, when it is one that can be forwarded: a text
+  /// message that opened.
+  (ChatMessagesController, ChatTimelineMessage)? _toForward(String messageId) {
+    for (final timeline in [?_messages, ?_branch]) {
+      for (final entry in timeline.entries) {
+        if (entry is ChatTimelineMessage &&
+            '${entry.message.id}' == messageId &&
+            entry.state == ChatMessageState.ready &&
+            entry.question == null &&
+            entry.message.poll == null) {
+          return (timeline, entry);
+        }
+      }
+    }
+    return null;
   }
 
   /// Thumbnail bytes for [attachmentId] on the open channel, or null.
@@ -1904,6 +2008,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         },
         isUnverified: state == ChatMessageState.unreadable,
         isEdited: message.editedAt != null,
+        isForwarded: state == ChatMessageState.ready && entry.forwarded,
         quote: replyTo == null || state != ChatMessageState.ready
             ? null
             : quoteFor(replyTo, quoted?.call(replyTo), nameOf),

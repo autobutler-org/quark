@@ -47,6 +47,7 @@ export 'src/chat/quark_composer_context_bar.dart';
 export 'src/chat/quark_delete_channel_dialog.dart';
 export 'src/chat/quark_encryption_help_dialog.dart';
 export 'src/chat/quark_encryption_notice.dart';
+export 'src/chat/quark_forward_dialog.dart';
 export 'src/chat/quark_link_preview_card.dart';
 export 'src/chat/quark_member_list.dart';
 export 'src/chat/quark_mention_suggestions.dart';

@@ -2757,4 +2757,146 @@ void main() {
       chat.controller.dispose();
     });
   });
+
+  // #4638: forwarding sends a copy of a message to any channel or direct
+  // message this account may write in.
+  group('forwarding (#4638)', () {
+    final now = DateTime(2026, 9, 25, 12);
+    final photo = ChatOpenAttachment(
+      id: 'a' * 64,
+      name: 'cabin.png',
+      mime: 'image/png',
+      size: 4,
+      key: Uint8List(32),
+      nonce: Uint8List(16),
+    );
+
+    FakeChat chatWith() => FakeChat(
+      channels: [
+        const ChatChannel(
+          id: 1,
+          name: 'general',
+          isDefault: true,
+          permissions: memberSet,
+        ),
+        ChatChannel(
+          id: 2,
+          name: 'random',
+          isPrivate: true,
+          permissions: ownerSet,
+        ),
+        const ChatChannel(
+          id: 3,
+          name: 'news',
+          permissions: {ChatPermission.readMessages},
+        ),
+        const ChatChannel(
+          id: 4,
+          name: 'notes',
+          permissions: {
+            ChatPermission.readMessages,
+            ChatPermission.sendMessages,
+          },
+        ),
+        ChatChannel(
+          id: 5,
+          name: 'slow',
+          permissions: memberSet,
+          slowModeSeconds: 300,
+          nextPostAt: now.add(const Duration(minutes: 5)),
+        ),
+        const ChatChannel(
+          id: 6,
+          name: '',
+          kind: ChatChannel.directKind,
+          isPrivate: true,
+          permissions: memberSet,
+          members: [
+            ChatMemberUser(id: 7, username: 'ada'),
+            ChatMemberUser(id: 8, username: 'bob'),
+          ],
+        ),
+      ],
+    );
+
+    Future<FakeChat> opened() async {
+      final chat = chatWith();
+      chat.controller.select('general');
+      await chat.controller.refresh();
+      chat.opened[1]!.fakeEntries = [
+        ChatTimelineMessage(
+          message: message(1),
+          state: ChatMessageState.ready,
+          text: 'plain',
+          forwarded: true,
+        ),
+        ChatTimelineMessage(
+          message: message(2),
+          state: ChatMessageState.ready,
+          text: 'look',
+          attachments: [photo],
+        ),
+        ChatTimelineMessage(
+          message: message(3),
+          state: ChatMessageState.waiting,
+        ),
+        ChatTimelineMessage(
+          message: message(4),
+          state: ChatMessageState.deleted,
+        ),
+        ChatTimelineMessage(
+          message: message(5),
+          state: ChatMessageState.unreadable,
+        ),
+      ];
+      return chat;
+    }
+
+    test(
+      'lists every place it may write in, and attach in for files',
+      () async {
+        final chat = await opened();
+        List<String> names(String id) => [
+          for (final d in chat.controller.forwardDestinations(id))
+            d.isDirect ? 'dm ${d.name}' : d.name,
+        ];
+
+        expect(names('1'), ['general', 'random', 'notes', 'slow', 'dm bob']);
+        expect(names('2'), ['general', 'random', 'slow', 'dm bob']);
+        for (final id in ['3', '4', '5']) {
+          expect(names(id), isEmpty, reason: id);
+        }
+        expect(chat.controller.forwardWaits.keys, ['5']);
+        expect(chat.controller.forwardWaits['5'], contains('12:05'));
+        expect(chat.controller.messageItems.last.isForwarded, isTrue);
+        chat.controller.dispose();
+      },
+    );
+
+    test('a copy goes to the channel picked, from this device', () async {
+      final chat = await opened();
+
+      expect(await chat.controller.forward('2', '6'), isNull);
+      final dm = chat.opened[6]!;
+      expect(dm.forwarded, ['look cabin.png']);
+      expect(dm.disposed, isTrue, reason: 'a timeline only to post in');
+
+      expect(await chat.controller.forward('1', '1'), isNull);
+      expect(chat.opened[1]!.forwarded, ['plain']);
+      expect(chat.opened[1]!.disposed, isFalse);
+      chat.controller.dispose();
+    });
+
+    test('a failure comes back for the dialog to say', () async {
+      final chat = await opened();
+      chat.opened[1]!.onForward = () async =>
+          throw const MessageException('Slow mode is on.');
+
+      final error = await chat.controller.forward('1', '1');
+
+      expect(Errors.message(error, 'forward the message'), 'Slow mode is on.');
+      expect(await chat.controller.forward('3', '1'), isA<StateError>());
+      chat.controller.dispose();
+    });
+  });
 }

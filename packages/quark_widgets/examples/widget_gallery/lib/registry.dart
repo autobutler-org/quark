@@ -4796,6 +4796,39 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkForwardDialog',
+    group: 'Chat',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        QuarkForwardDialog(
+          destinations: const [
+            ChatChannelItem(id: '1', name: 'general'),
+            ChatChannelItem(id: '2', name: 'family', isPrivate: true),
+            ChatChannelItem(id: '3', name: 'announcements'),
+            ChatChannelItem(id: '4', name: 'bob', isDirect: true),
+          ],
+          unavailable: const {'3': 'Slow mode: you can post again at 10:05.'},
+          onSelected: (item) =>
+              log('QuarkForwardDialog.onSelected(${item.name})'),
+          onCancel: () => log('QuarkForwardDialog.onCancel'),
+        ),
+        QuarkForwardDialog(
+          destinations: const [
+            ChatChannelItem(id: '1', name: 'general'),
+            ChatChannelItem(id: '4', name: 'bob', isDirect: true),
+          ],
+          sendingId: '4',
+          error: "Couldn't forward the message.",
+          onSelected: (item) =>
+              log('QuarkForwardDialog.onSelected(${item.name})'),
+          onCancel: () => log('QuarkForwardDialog.onCancel'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkDeleteChannelDialog',
     group: 'Chat',
     build: (context, log) => QuarkDeleteChannelDialog(
@@ -4849,6 +4882,7 @@ final List<GalleryEntry> registry = [
         mentionEveryoneAuthorIds: const {'bob'},
         currentUserName: galleryChatUserId,
         onCopy: (id) => log('QuarkMessageList.onCopy($id)'),
+        onForward: (id) => log('QuarkMessageList.onForward($id)'),
         onOpenBranch: (id) => log('QuarkMessageList.onOpenBranch($id)'),
         onDelete: (id) => log('QuarkMessageList.onDelete($id)'),
         onReact: (id, emoji) => log('QuarkMessageList.onReact($id, $emoji)'),

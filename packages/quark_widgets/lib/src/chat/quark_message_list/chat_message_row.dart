@@ -42,14 +42,17 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// one.
 ///
 /// A text message's actions are "Copy text" with [onCopy], "Reply" with
-/// [onReply], "Start side conversation" with [onStartBranch] ("Open side
-/// conversation" once it has one), "Add reaction" with [onReact], "Edit"
-/// with [onEdit], and "Delete" with [onDelete]. A null callback leaves its
+/// [onReply], "Forward" with [onForward], "Start side conversation" with
+/// [onStartBranch] ("Open side conversation" once it has one), "Add
+/// reaction" with [onReact], "Edit" with [onEdit], and "Delete" with
+/// [onDelete]. A null callback leaves its
 /// action out, and with all of them null there are none. A message with a
 /// side conversation ([ChatMessageItem.branch]) draws a `ChatBranchChip`
 /// under its body, whose tap fires [onOpenBranch]. An edited message says "(edited)" under
 /// its body. A reply draws the message it quotes above its body as a
-/// `ChatMessageQuote`, and a tap on that fires [onOpenQuote]. [highlighted]
+/// `ChatMessageQuote`, and a tap on that fires [onOpenQuote]. A forwarded
+/// copy ([ChatMessageItem.isForwarded]) says "Forwarded" above its body and
+/// nothing of where it came from. [highlighted]
 /// tints the row the way an open menu does, for a message just gone to. They come in one of
 /// two presentations, which [touchMenu] picks:
 ///
@@ -88,10 +91,11 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// null when no menu is open), `message_mention_<id>` on the highlight of a message that
 /// mentions the reader, `message_body_<id>` on a text message's body,
 /// `message_menu_<id>` on the menu button, `message_copy_<id>`,
-/// `message_reply_<id>`, `message_start_branch_<id>`,
+/// `message_reply_<id>`, `message_forward_<id>`, `message_start_branch_<id>`,
 /// `message_menu_react_<id>`, `message_edit_<id>` and
 /// `message_delete_<id>` on the menu's entries, those of `ChatMessageQuote`
-/// and `ChatBranchChip`, `message_edited_<id>` on the "(edited)" marker
+/// and `ChatBranchChip`, `message_forwarded_<id>` on the "Forwarded" mark,
+/// `message_edited_<id>` on the "(edited)" marker
 /// (the touch menu has no `message_menu_react_<id>`: its bar replaces it),
 /// `message_menu_react_<id>_<emoji>` on each emoji "Add reaction" or the
 /// touch menu's bar offers, `message_menu_react_<id>_more` on their "More
@@ -109,6 +113,7 @@ class ChatMessageRow extends StatefulWidget {
     this.avatarSize = 32,
     this.onCopy,
     this.onReply,
+    this.onForward,
     this.onOpenQuote,
     this.onStartBranch,
     this.onOpenBranch,
@@ -148,6 +153,10 @@ class ChatMessageRow extends StatefulWidget {
 
   /// Starts a reply quoting the message. Null leaves "Reply" out of the menu.
   final VoidCallback? onReply;
+
+  /// Sends a copy of the message somewhere else (#4638); picking where is
+  /// the caller's. Null leaves "Forward" out of the menu.
+  final VoidCallback? onForward;
 
   /// Goes to the message this one quotes. Null leaves the quote inert.
   final VoidCallback? onOpenQuote;
@@ -241,6 +250,7 @@ class ChatMessageRow extends StatefulWidget {
   }) {
     final onCopy = this.onCopy;
     final onReply = this.onReply;
+    final onForward = this.onForward;
     final onStartBranch = this.onStartBranch;
     final onEdit = this.onEdit;
     final onDelete = this.onDelete;
@@ -261,6 +271,14 @@ class ChatMessageRow extends StatefulWidget {
           label: 'Reply',
           icon: QuarkIcons.reply,
           onSelected: onReply,
+        ),
+      if (onForward != null)
+        QuarkMenuEntry(
+          key: ValueKey('message_forward_${message.id}'),
+          label: 'Forward',
+          tooltip: 'Send a copy to another channel or person',
+          icon: QuarkIcons.forward,
+          onSelected: onForward,
         ),
       if (onStartBranch != null)
         QuarkMenuEntry(
@@ -430,6 +448,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         reacts &&
         (onCopy != null ||
             onReply != null ||
+            widget.onForward != null ||
             onStartBranch != null ||
             onReact != null ||
             onEdit != null ||
@@ -572,6 +591,30 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
+                                    if (reacts && message.isForwarded)
+                                      Row(
+                                        key: ValueKey(
+                                          'message_forwarded_${message.id}',
+                                        ),
+                                        children: [
+                                          Icon(
+                                            QuarkIcons.forward,
+                                            size: 14,
+                                            color: tokens.mutedForeground,
+                                          ),
+                                          SizedBox(width: tokens.spacingXs),
+                                          Flexible(
+                                            child: Text(
+                                              'Forwarded',
+                                              style: TextStyle(
+                                                color: tokens.mutedForeground,
+                                                fontSize: 12,
+                                                fontStyle: FontStyle.italic,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     if (reacts && message.quote != null)
                                       ChatMessageQuote(
                                         replyId: message.id,

@@ -767,6 +767,10 @@ class QuarkIcons {
   /// Quote a message in a reply. Rounded, like send.
   static const IconData reply = Icons.reply_rounded;
 
+  /// Send a copy of a message to another channel (#4638), and the
+  /// "Forwarded" mark on that copy. Rounded, like reply.
+  static const IconData forward = Icons.shortcut_rounded;
+
   /// Start or open a side conversation on a message (#3561). Outlined.
   static const IconData side_conversation = Icons.mode_comment_outlined;
 

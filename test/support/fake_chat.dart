@@ -142,6 +142,23 @@ class FakeChatMessages extends ChatMessagesController {
     await onSend?.call(text);
   }
 
+  /// Every copy [forward] posted here: its text and the names of its files.
+  final List<String> forwarded = [];
+
+  /// Runs on every [forward]; throw from it to fail the forward.
+  Future<void> Function()? onForward;
+
+  @override
+  Future<void> forward({
+    required String text,
+    List<ChatOpenAttachment> files = const [],
+    ChatLinkPreview? preview,
+    required Stream<List<int>> Function(ChatOpenAttachment file) plaintextOf,
+  }) async {
+    forwarded.add([text, for (final f in files) f.name].join(' '));
+    await onForward?.call();
+  }
+
   @override
   Future<void> edit(int messageId, String text) async =>
       edited.add('$messageId $text');

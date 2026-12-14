@@ -432,6 +432,46 @@ class _ChatPageState extends State<ChatPage>
     }
   }
 
+  /// Asks where to forward message [id] (#4638) and sends the copy there,
+  /// saying where it went.
+  Future<void> _forwardMessage(String id) async {
+    // Not disposed, for the same reason as in _createChannel.
+    final sending = ValueNotifier<String?>(null);
+    final error = ValueNotifier<String?>(null);
+    final destinations = _controller.forwardDestinations(id);
+    final waits = _controller.forwardWaits;
+    final sent = await showDialog<ChatChannelItem>(
+      context: context,
+      builder: (dialogContext) => ListenableBuilder(
+        listenable: Listenable.merge([sending, error]),
+        builder: (dialogContext, _) => QuarkForwardDialog(
+          destinations: destinations,
+          unavailable: waits,
+          sendingId: sending.value,
+          error: error.value,
+          onSelected: (item) async {
+            sending.value = item.id;
+            error.value = null;
+            final failed = await _controller.forward(id, item.id);
+            sending.value = null;
+            if (!dialogContext.mounted) return;
+            if (failed != null) {
+              error.value = Errors.message(failed, 'forward the message');
+              return;
+            }
+            Navigator.of(dialogContext).pop(item);
+          },
+          onCancel: () => Navigator.of(dialogContext).pop(),
+        ),
+      ),
+    );
+    if (sent == null || !mounted) return;
+    showMessage(
+      context,
+      'Forwarded to ${sent.isDirect ? sent.name : '#${sent.name}'}',
+    );
+  }
+
   /// Saves the message being edited as [text]. A failure keeps the editing
   /// open with [text] back in the composer.
   Future<void> _submitEdit(String text) async {
@@ -983,6 +1023,7 @@ class _ChatPageState extends State<ChatPage>
                                 currentUserName: c.currentUserName,
                                 onCopy: _copyMessage,
                                 onReply: c.startReply,
+                                onForward: _forwardMessage,
                                 onOpenBranch: _openBranch,
                                 onEdit: c.startEdit,
                                 onDelete: _deleteMessage,
@@ -1192,6 +1233,7 @@ class _ChatPageState extends State<ChatPage>
                           chat: c,
                           onClose: _closeBranch,
                           onCopy: _copyMessage,
+                          onForward: _forwardMessage,
                           onDelete: _deleteMessage,
                           onReact: _react,
                           onSubmitEdit: _submitEdit,
