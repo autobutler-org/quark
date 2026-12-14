@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,19 +50,125 @@ var webContentTypes = map[string]string{
 // under them.
 var buildDirs = []string{"assets/", "canvaskit/", "fonts/"}
 
+const (
+	versionedWebPrefix    = "_v/"
+	immutableCacheControl = "public, max-age=31536000, immutable"
+)
+
+// webEntryPoints are served only at their unversioned root paths with
+// Cache-Control: no-cache so upgrades take effect on the next load (#4218).
+var webEntryPoints = map[string]bool{
+	"index.html":                true,
+	"flutter_bootstrap.js":      true,
+	"flutter_service_worker.js": true,
+	"manifest.json":             true,
+	"version.json":              true,
+}
+
+var (
+	indexAssetAttrRe = regexp.MustCompile(`(src|href)="([^"]+)"`)
+	assetBaseMetaRe  = regexp.MustCompile(`<meta\s+name="quark-asset-base"\s+content=""\s*/?>`)
+)
+
+func weakETagFromSum(sum []byte) string {
+	return `W/"` + hex.EncodeToString(sum[:16]) + `"`
+}
+
+func weakETag(data []byte) string {
+	sum := sha256.Sum256(data)
+	return weakETagFromSum(sum[:])
+}
+
+func hashWebFile(w io.Writer, fsys fs.FS, filePath string) error {
+	f, err := fsys.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := io.WriteString(w, filePath+"\x00"); err != nil {
+		return err
+	}
+	if _, err := io.Copy(w, f); err != nil {
+		return err
+	}
+	_, err = io.WriteString(w, "\x00")
+	return err
+}
+
+func computeWebBuildHash(fsys fs.FS) string {
+	h := sha256.New()
+	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		return hashWebFile(h, fsys, p)
+	})
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+func rewriteIndexHTML(raw []byte, fsys fs.FS, prefix string) []byte {
+	s := assetBaseMetaRe.ReplaceAllStringFunc(string(raw), func(string) string {
+		return `<meta name="quark-asset-base" content="` + prefix + `" />`
+	})
+	s = indexAssetAttrRe.ReplaceAllStringFunc(s, func(match string) string {
+		sub := indexAssetAttrRe.FindStringSubmatch(match)
+		if len(sub) != 3 {
+			return match
+		}
+		attr, val := sub[1], sub[2]
+		if val == "" ||
+			strings.HasPrefix(val, "/") ||
+			strings.HasPrefix(val, "#") ||
+			strings.HasPrefix(val, "$") ||
+			strings.HasPrefix(val, "http://") ||
+			strings.HasPrefix(val, "https://") ||
+			strings.HasPrefix(val, "data:") {
+			return match
+		}
+		clean := strings.TrimPrefix(path.Clean("/"+val), "/")
+		if clean == "" || webEntryPoints[clean] {
+			return match
+		}
+		if info, err := fs.Stat(fsys, clean); err != nil || info.IsDir() {
+			return match
+		}
+		return attr + `="` + prefix + clean + `"`
+	})
+	return []byte(s)
+}
+
 // serveWebApp serves the web build in fsys: a file when the path names one,
-// 404 for a missing file under buildDirs, and index.html for every other path
-// so Flutter's router can read the URL.
+// 404 for a missing file under buildDirs or stale/invalid /_v/<hash>/ paths,
+// and index.html for every other path so Flutter's router can read the URL.
 //
-// Every response carries a content-hash ETag and Cache-Control: no-cache. No
-// file in a Flutter build has a hashed name (main.dart.js is main.dart.js in
-// every release), so a long max-age would keep an old app running after an
-// upgrade; instead the browser revalidates and gets a 304 with no body. The
-// ETag is weak because the same file goes out as identity, gzip or brotli.
+// Assets fetched under /_v/<build hash>/... are served with long-lived
+// immutable caching (Cache-Control: public, max-age=31536000, immutable).
+// Entry points (index.html, flutter_bootstrap.js, manifest.json, version.json,
+// flutter_service_worker.js) and unversioned paths carry weak content-hash
+// ETags and Cache-Control: no-cache so upgrades are picked up on the next load
+// without revalidating every asset (#4218).
 //
 // Compressible files are compressed as they stream, by Accept-Encoding, so
 // nothing is held in memory; a Range request gets the identity bytes.
 func serveWebApp(fsys fs.FS) gin.HandlerFunc {
+	var (
+		buildOnce     sync.Once
+		buildHash     string
+		versionPrefix string
+		indexBody     []byte
+		indexETag     string
+	)
+	initBuild := func() {
+		buildOnce.Do(func() {
+			buildHash = computeWebBuildHash(fsys)
+			versionPrefix = "/" + versionedWebPrefix + buildHash + "/"
+			if raw, err := fs.ReadFile(fsys, "index.html"); err == nil {
+				indexBody = rewriteIndexHTML(raw, fsys, versionPrefix)
+				indexETag = weakETag(indexBody)
+			}
+		})
+	}
+
 	var etags sync.Map // file name → ETag
 	etagOf := func(name string) (string, error) {
 		if tag, ok := etags.Load(name); ok {
@@ -75,37 +183,88 @@ func serveWebApp(fsys fs.FS) gin.HandlerFunc {
 		if _, err := io.Copy(h, f); err != nil {
 			return "", err
 		}
-		tag := `W/"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
+		tag := weakETagFromSum(h.Sum(nil))
 		etags.Store(name, tag)
 		return tag, nil
 	}
 
 	return func(c *gin.Context) {
-		name := strings.TrimPrefix(path.Clean("/"+c.Request.URL.Path), "/")
-		if info, err := fs.Stat(fsys, name); err != nil || info.IsDir() {
-			for _, dir := range buildDirs {
-				if strings.HasPrefix(name, dir) {
-					c.String(http.StatusNotFound, "404 page not found")
-					return
-				}
+		reqPath := strings.TrimPrefix(path.Clean("/"+c.Request.URL.Path), "/")
+		var (
+			name      string
+			immutable bool
+		)
+		if rest, ok := strings.CutPrefix(reqPath, versionedWebPrefix); ok {
+			initBuild()
+			hash, rel, hasRel := strings.Cut(rest, "/")
+			if !hasRel || hash == "" || hash != buildHash || rel == "" || webEntryPoints[rel] {
+				c.String(http.StatusNotFound, "404 page not found")
+				return
 			}
-			name = "index.html"
+			if info, err := fs.Stat(fsys, rel); err != nil || info.IsDir() {
+				c.String(http.StatusNotFound, "404 page not found")
+				return
+			}
+			name = rel
+			immutable = true
+		} else {
+			if reqPath == "_v" {
+				c.String(http.StatusNotFound, "404 page not found")
+				return
+			}
+			name = reqPath
+			if info, err := fs.Stat(fsys, name); err != nil || info.IsDir() {
+				for _, dir := range buildDirs {
+					if strings.HasPrefix(name, dir) {
+						c.String(http.StatusNotFound, "404 page not found")
+						return
+					}
+				}
+				name = "index.html"
+			}
 		}
-		etag, err := etagOf(name)
-		if err != nil {
-			// No built frontend (dev mode): there is no index.html to fall back to.
-			c.String(http.StatusNotFound, "404 page not found")
-			return
+
+		var (
+			etag   string
+			reader io.ReadSeeker
+		)
+		if name == "index.html" {
+			initBuild()
+			if indexBody == nil {
+				// No built frontend (dev mode): there is no index.html to fall back to.
+				c.String(http.StatusNotFound, "404 page not found")
+				return
+			}
+			etag = indexETag
+			reader = bytes.NewReader(indexBody)
+		} else {
+			var err error
+			etag, err = etagOf(name)
+			if err != nil {
+				c.String(http.StatusNotFound, "404 page not found")
+				return
+			}
+			f, err := fsys.Open(name)
+			if err != nil {
+				c.String(http.StatusNotFound, "404 page not found")
+				return
+			}
+			defer f.Close()
+			rs, ok := f.(io.ReadSeeker)
+			if !ok {
+				c.String(http.StatusInternalServerError, "500 internal server error")
+				return
+			}
+			reader = rs
 		}
-		f, err := fsys.Open(name)
-		if err != nil {
-			c.String(http.StatusNotFound, "404 page not found")
-			return
+
+		cacheControl := "no-cache"
+		if immutable {
+			cacheControl = immutableCacheControl
 		}
-		defer f.Close()
 
 		w, r := c.Writer, c.Request
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Cache-Control", cacheControl)
 		w.Header().Set("ETag", etag)
 		ext := path.Ext(name)
 		contentType, ok := webContentTypes[ext]
@@ -123,7 +282,7 @@ func serveWebApp(fsys fs.FS) gin.HandlerFunc {
 		}
 		if encoding == "" {
 			// ServeContent answers If-None-Match itself, and Range.
-			http.ServeContent(w, r, name, time.Time{}, f.(io.ReadSeeker))
+			http.ServeContent(w, r, name, time.Time{}, reader)
 			return
 		}
 		if inm := r.Header.Get("If-None-Match"); inm == "*" || strings.Contains(inm, strings.TrimPrefix(etag, "W/")) {
@@ -143,7 +302,7 @@ func serveWebApp(fsys fs.FS) gin.HandlerFunc {
 		if r.Method == http.MethodHead {
 			return
 		}
-		_, _ = io.Copy(cw, f)
+		_, _ = io.Copy(cw, reader)
 	}
 }
 

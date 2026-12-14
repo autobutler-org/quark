@@ -35,7 +35,7 @@ done < <(grep -rhoaE "https?://[A-Za-z0-9.-]*(gstatic|googleapis)\.com[^\"' )\\]
 
 grep -q '"useLocalCanvasKit":true' "$dir/flutter_bootstrap.js" ||
 	fail "CanvasKit loads from www.gstatic.com: build with --no-web-resources-cdn"
-grep -q 'fontFallbackBaseUrl: "fonts/"' "$dir/flutter_bootstrap.js" ||
+grep -qE 'fontFallbackBaseUrl:[[:space:]]*(assetBase[[:space:]]*\+[[:space:]]*)?"fonts/"' "$dir/flutter_bootstrap.js" ||
 	fail "fonts load from fonts.gstatic.com: web/flutter_bootstrap.js must set fontFallbackBaseUrl"
 [[ -f "$dir/canvaskit/canvaskit.wasm" ]] || fail "canvaskit/canvaskit.wasm is missing from the build"
 
