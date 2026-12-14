@@ -267,22 +267,24 @@ void main() {
       );
     }
 
-    Future<http.Request> recover() async {
+    Future<({http.Request request, LoginResult result})> recover() async {
       final client = _RecordingClient();
       authHttpClientFactory = () => AuthSaltClient(client);
-      await AuthService.recover(
+      final result = await AuthService.recover(
         username: 'grace',
         recoveryPhrase: phrase,
         newPassword: 'brand-new-password',
       );
-      return client.requests.single;
+      return (request: client.requests.single, result: result);
     }
 
     test('opened with the phrase goes in the same request, under the new '
         'password and the same phrase', () async {
       storedVault = wrapped(withPhrase: true);
 
-      final request = await recover();
+      final (:request, :result) = await recover();
+
+      expect(result.vaultNotRecovered, isFalse);
 
       expect(vaultFetches, [await testRecoveryKey(phrase)]);
       final sent = WrappedVaultKey.fromJson(
@@ -332,7 +334,7 @@ void main() {
       page.lock();
       storedVault = server.key;
 
-      final request = await recover();
+      final (:request, result: _) = await recover();
 
       server.key = WrappedVaultKey.fromJson(
         (jsonDecode(request.body) as Map)['vaultKey'] as Map<String, dynamic>,
@@ -351,24 +353,26 @@ void main() {
       () async {
         storedVault = wrapped(withPhrase: false);
 
-        final request = await recover();
+        final (:request, :result) = await recover();
 
         expect(
           (jsonDecode(request.body) as Map).containsKey('vaultKey'),
           isFalse,
         );
+        expect(result.vaultNotRecovered, isTrue);
         expect(AppSettings.instance.sessionToken, 'new-token');
       },
     );
 
     test('an account with no vault sends none', () async {
-      final request = await recover();
+      final (:request, :result) = await recover();
 
       expect(vaultFetches, hasLength(1));
       expect(
         (jsonDecode(request.body) as Map).containsKey('vaultKey'),
         isFalse,
       );
+      expect(result.vaultNotRecovered, isFalse);
     });
 
     test('the fetch goes to its own route with the same credential', () async {

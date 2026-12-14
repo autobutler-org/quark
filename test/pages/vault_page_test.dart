@@ -576,4 +576,83 @@ void main() {
     expect(find.text('Export'), findsOneWidget);
     vault.lock();
   });
+
+  group('recovery phrase backup prompt and locked warning (#3530)', () {
+    for (final size in const [narrowViewport, wideViewport]) {
+      testWidgets('banner shows only when phrase wrap is missing at $size', (
+        tester,
+      ) async {
+        setViewport(tester, size);
+        await seed();
+        final vault = await pump(tester);
+        // Locked notice mentions missing phrase backup when byPhrase is null.
+        expect(
+          find.byKey(const ValueKey('vault_locked_no_phrase_notice')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('No recovery phrase backup'),
+          findsOneWidget,
+        );
+
+        await submitPassword(tester, _password);
+        expect(
+          find.byKey(const ValueKey('recovery_phrase_wrap_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('add_recovery_phrase_banner_button')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('add_recovery_phrase_banner_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('add_recovery_phrase_password_field')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('add_recovery_phrase_field')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('add_recovery_phrase_cancel')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('add_recovery_phrase_field')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+        vault.lock();
+      });
+    }
+
+    testWidgets('hides banner and locked note when vault has phrase wrap', (
+      tester,
+    ) async {
+      setViewport(tester, narrowViewport);
+      final setup = server.controller(crypto);
+      await setup.load();
+      await setup.setUp(_password, phrase: 'apple-bread-cloud');
+      setup.dispose();
+
+      final vault = await pump(tester);
+      expect(
+        find.byKey(const ValueKey('vault_locked_no_phrase_notice')),
+        findsNothing,
+      );
+      expect(find.textContaining('No recovery phrase backup'), findsNothing);
+
+      await submitPassword(tester, _password);
+      expect(
+        find.byKey(const ValueKey('recovery_phrase_wrap_banner')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+      vault.lock();
+    });
+  });
 }

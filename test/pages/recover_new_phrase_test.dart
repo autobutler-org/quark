@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
+import 'package:quark/models/vault_key.dart';
 import 'package:quark/pages/recover_page.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/services/app_settings.dart';
@@ -88,6 +89,7 @@ void main() {
       await settings.removeHost(settings.hosts.length - 1);
     }
     chatKeysForRecovery = ChatKeysController.instance.keysForRecovery;
+    recoveryVaultKeyFetch = AuthService.fetchRecoveryVaultKey;
     authHttpClientFactory = () => sharedHttpClient;
   });
 
@@ -128,6 +130,62 @@ void main() {
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(finished, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('shows vault lost notice when recovery leaves an unwrapped '
+        'vault behind at $size (#3530)', (tester) async {
+      setViewport(tester, size);
+      var finished = 0;
+      authHttpClientFactory = () => AuthSaltClient(
+        MockClient((request) async {
+          bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return http.Response(jsonEncode({'token': 'new-token'}), 200);
+        }),
+        legacyRecovery: false,
+      );
+      recoveryVaultKeyFetch =
+          ({required username, recoveryPhrase, recoveryKey}) async =>
+              WrappedVaultKey(
+                byPassword: WrappedSecret(
+                  wrapped: Uint8List(72),
+                  salt: Uint8List(16),
+                ),
+                byPhrase: null,
+                kdfParams: KdfParams.standard.split,
+              );
+
+      await tester.pumpWidget(
+        MaterialApp(home: RecoverPage(onRecoverSuccess: () => finished++)),
+      );
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'grace');
+      await tester.enterText(fields.at(1), 'apple-bread-cloud-delta');
+      await tester.enterText(fields.at(2), 'brand-new-password');
+      await tester.enterText(fields.at(3), 'brand-new-password');
+      await tester.ensureVisible(find.text('Reset password'));
+      await tester.tap(find.text('Reset password'));
+      await pumpWhileDeriving(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('recover_vault_lost_notice')),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<BackToSignIn>(find.byType(BackToSignIn)).enabled,
+        isFalse,
+      );
+      expect(finished, 0);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('recover_vault_lost_continue')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('recover_vault_lost_continue')),
+      );
       await tester.pumpAndSettle();
       expect(finished, 1);
       expect(tester.takeException(), isNull);

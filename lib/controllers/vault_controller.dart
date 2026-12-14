@@ -69,7 +69,12 @@ class VaultController extends ChangeNotifier {
   VaultController({
     Future<AccountCrypto> Function()? loadCrypto,
     Future<WrappedVaultKey?> Function()? fetchKey,
-    Future<void> Function(WrappedVaultKey key, String authKey)? putKey,
+    Future<void> Function(
+      WrappedVaultKey key,
+      String authKey, {
+      String? recoveryKey,
+    })?
+    putKey,
     Future<void> Function(String authKey)? deleteVault,
     Future<void> Function(WrappedVaultKey key, String authKey)? replaceVaultKey,
     Future<List<VaultCiphertext>> Function()? listItems,
@@ -103,7 +108,12 @@ class VaultController extends ChangeNotifier {
 
   final Future<AccountCrypto> Function() _loadCrypto;
   final Future<WrappedVaultKey?> Function() _fetchKey;
-  final Future<void> Function(WrappedVaultKey key, String authKey) _putKey;
+  final Future<void> Function(
+    WrappedVaultKey key,
+    String authKey, {
+    String? recoveryKey,
+  })
+  _putKey;
   final Future<void> Function(String authKey) _deleteVault;
 
   /// `PUT /auth/password` with the sign-in auth key as both passwords and a
@@ -157,6 +167,14 @@ class VaultController extends ChangeNotifier {
 
   /// Why the last [setUp] or [unlock] failed, for `Errors.message`.
   Object? get formError => _formError;
+
+  /// Whether the stored vault key has no recovery-phrase wrap (#3530).
+  bool get missingPhraseWrap => _stored != null && _stored!.byPhrase == null;
+
+  /// Whether the vault is open and missing a recovery-phrase wrap (#3530),
+  /// so the page should offer to add one before a recovery leaves it behind.
+  bool get needsRecoveryPhraseWrap =>
+      status == VaultStatus.unlocked && missingPhraseWrap;
 
   /// Whether this vault was restored onto new hardware. False when there is
   /// no stored key, or when its password wrap's salt matches the account's
@@ -306,9 +324,9 @@ class VaultController extends ChangeNotifier {
   ///
   /// A non-empty [phrase], the account's recovery phrase, adds a phrase wrap
   /// under its `vaultWrapKey` ([AccountCrypto.deriveRecoveryKeys] normalizes
-  /// it), so a recovery carries the vault over. Nothing checks the phrase: a
-  /// mistyped one makes a wrap that simply never opens. Without one the key
-  /// has no phrase wrap until the account's next phrase rotation adds it.
+  /// it) and sends its recovery key so the Quark confirms it before anything
+  /// is written (#3530). Without one the key has no phrase wrap until the user
+  /// adds it or rotates the phrase.
   Future<void> setUp(String password, {String phrase = ''}) =>
       _runForm(() async {
         final crypto = await _cryptoLoaded();
@@ -323,6 +341,7 @@ class VaultController extends ChangeNotifier {
           final phraseKeys = withPhrase
               ? crypto.deriveRecoveryKeys(phrase, salt, kdfParams)
               : null;
+          final recoveryKey = phraseKeys?.authKey;
           final WrappedVaultKey wrapped;
           try {
             wrapped = WrappedVaultKey(
@@ -336,7 +355,7 @@ class VaultController extends ChangeNotifier {
             keys.dispose();
             phraseKeys?.dispose();
           }
-          await _putKey(wrapped, keys.authKey);
+          await _putKey(wrapped, keys.authKey, recoveryKey: recoveryKey);
           _stored = wrapped;
         } on ApiException catch (e) {
           key.dispose();

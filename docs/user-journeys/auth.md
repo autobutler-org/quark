@@ -128,9 +128,11 @@ Covers first-boot setup, login, logout, and password recovery.
   **Continue**; Back stays on the phrase until then. The old phrase stops working.
 - Once an account has a phrase the app made, recovering it sends only a key derived from the phrase, unless the
   Quark answers that the account has none, as a reset Quark does; then the phrase goes out that once, as above.
-- The account's vault survives the recovery only if its key has a phrase wrap: the phrase was typed at vault setup
-  (JN-VT-001), or the account was given a new phrase after setup. Otherwise the vault stays under the old password
-  and can only be started over (JN-VT-021).
+- The account's vault and chat identity survive the recovery when their keys carry a phrase wrap: the phrase was
+  present at setup, added later via the **Add recovery phrase** prompt in Chat or Vault (which verifies the
+  current recovery key with `PUT /api/v0/auth/recovery-key` without rotating the phrase), or replaced alongside a
+  new phrase. If a vault has no working phrase wrap at recovery time, the reset completes, the recovery page warns
+  that the vault stayed behind, and **Start over** (JN-VT-021) creates a fresh vault.
 
 ---
 

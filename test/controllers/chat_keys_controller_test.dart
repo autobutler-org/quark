@@ -676,6 +676,81 @@ void main() {
     await pumpEventQueue();
 
     expect(keys.isUnlocked, isFalse);
+    expect(keys.needsRecoveryPhraseWrap, isFalse);
     expect(keystore, isEmpty);
+  });
+
+  group('missing recovery phrase wrap (#3530)', () {
+    test('needsRecoveryPhraseWrap reflects stored byPhrase and updates via '
+        'markPhraseWrapped and refreshPhraseWrapStatus', () async {
+      final first = controller();
+      await first.signedIn(password: 'pw', authSalt: _salt);
+      expect(first.needsRecoveryPhraseWrap, isTrue);
+
+      first.markPhraseWrapped();
+      expect(first.needsRecoveryPhraseWrap, isFalse);
+
+      // Cached restore starts false while unknown, then refreshes from Quark.
+      final restored = controller();
+      await restored.start();
+      await pumpEventQueue();
+      expect(restored.isUnlocked, isTrue);
+      expect(restored.needsRecoveryPhraseWrap, isTrue);
+
+      // With a phrase wrap stored, both signedIn and restore keep it false.
+      quark.stored = null;
+      final phrase = phraseKeys('apple bread cloud');
+      await controller().signedIn(
+        password: 'pw-two',
+        phraseWrapKey: phrase.wrapKey,
+        authSalt: _salt,
+      );
+      expect(quark.stored!.byPhrase, isNotNull);
+      final signed = controller();
+      await signed.signedIn(password: 'pw-two', authSalt: _salt);
+      expect(signed.needsRecoveryPhraseWrap, isFalse);
+    });
+
+    test('keysForRecoveryPhraseWrap re-wraps existing identity under both '
+        'password and phrase without replacing keys', () async {
+      await controller().signedIn(password: 'pw', authSalt: _salt);
+      final originalBox = quark.stored!.publicKeys.boxPublicKey;
+
+      await expectLater(
+        controller().keysForRecoveryPhraseWrap(
+          currentPassword: 'wrong-password',
+          phraseWrapKey: phraseKeys('apple bread cloud').wrapKey,
+          authSalt: _salt,
+        ),
+        throwsA(
+          isA<MessageException>().having(
+            (e) => e.message,
+            'message',
+            Errors.wrongCurrentPassword,
+          ),
+        ),
+      );
+
+      final phrase = phraseKeys('apple bread cloud');
+      final wrapped = (await controller().keysForRecoveryPhraseWrap(
+        currentPassword: 'pw',
+        phraseWrapKey: phrase.wrapKey,
+        authSalt: _salt,
+      ))!;
+      expect(wrapped.publicKeys.boxPublicKey, originalBox);
+      expect(wrapped.byPhrase, isNotNull);
+      expect(wrapped.kdfParams.alg, KdfParams.phraseSplitAlgorithm);
+
+      // Recovery using the added wrap opens the exact original identity.
+      quark.recover(wrapped);
+      final recovered = await controller().keysForRecovery(
+        username: 'grace',
+        recoveryPhrase: 'apple bread cloud',
+        recoveryKeys: phrase,
+        newPassword: 'new-pw',
+        authSalt: _salt,
+      );
+      expect(recovered.publicKeys.boxPublicKey, originalBox);
+    });
   });
 }

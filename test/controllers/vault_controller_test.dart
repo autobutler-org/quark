@@ -136,21 +136,24 @@ void main() {
       addTearDown(two.dispose);
       expect(two.extractBytes(), one.extractBytes());
       final sent = server.sent.single;
-      expect(jsonDecode(sent).keys, {
+      final sentJson = jsonDecode(sent) as Map<String, dynamic>;
+      expect(sentJson.keys, {
         'wrappedByPassword',
         'saltPw',
         'wrappedByPhrase',
         'saltRp',
         'kdfParams',
         'password',
+        'recoveryKey',
       });
+      expect(sentJson['recoveryKey'], byPhrase.authKey);
       for (final secret in [
         _password,
         phrase,
         'apple-bread',
         base64Encode(one.extractBytes()),
         base64Encode(byPhrase.vaultWrapKey.extractBytes()),
-        byPhrase.authKey,
+        base64Encode(byPhrase.wrapKey.extractBytes()),
       ]) {
         expect(sent, isNot(contains(secret)));
       }
@@ -295,7 +298,7 @@ void main() {
       final c = VaultController(
         loadCrypto: () async => crypto,
         fetchKey: server.fetchKey,
-        putKey: (_, _) => Future.error(const ApiException(429)),
+        putKey: (_, _, {recoveryKey}) => Future.error(const ApiException(429)),
         authSalt: () async => fakeVaultSalt,
         events: events.stream,
         kdfParams: cheapKdf,
@@ -321,6 +324,51 @@ void main() {
 
       expect(c.formError, isNull);
       expect(c.status, VaultStatus.locked);
+    });
+
+    test('verifies recovery phrase before storing a vault key and reports '
+        'phrase-wrap status (#3530)', () async {
+      final phraseKeys = crypto.deriveRecoveryKeys(
+        'apple-bread-cloud',
+        fakeVaultSalt,
+        cheapKdf,
+      );
+      addTearDown(phraseKeys.dispose);
+      server.expectedRecoveryKey = phraseKeys.authKey;
+
+      final c = controller();
+      await c.load();
+      await c.setUp(_password, phrase: 'wrong-phrase');
+
+      expect(c.status, VaultStatus.noVault);
+      expect(
+        c.formError,
+        isA<MessageException>().having(
+          (e) => e.message,
+          'message',
+          Errors.wrongRecoveryPhrase,
+        ),
+      );
+      expect(server.key, isNull);
+
+      await c.setUp(_password, phrase: 'Apple-Bread-Cloud');
+      expect(c.formError, isNull);
+      expect(c.status, VaultStatus.unlocked);
+      expect(c.missingPhraseWrap, isFalse);
+      expect(c.needsRecoveryPhraseWrap, isFalse);
+      final body = jsonDecode(server.sent.last) as Map<String, dynamic>;
+      expect(body['recoveryKey'], phraseKeys.authKey);
+
+      // Without a phrase, the vault unlocks with needsRecoveryPhraseWrap true.
+      server = FakeVault();
+      final bare = controller();
+      await bare.load();
+      await bare.setUp(_password);
+      expect(bare.missingPhraseWrap, isTrue);
+      expect(bare.needsRecoveryPhraseWrap, isTrue);
+      bare.lock();
+      expect(bare.missingPhraseWrap, isTrue);
+      expect(bare.needsRecoveryPhraseWrap, isFalse);
     });
   });
 

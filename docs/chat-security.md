@@ -97,9 +97,10 @@ stores a weaker one.
 | When                          | What the app does                                                                     |
 | ----------------------------- | ------------------------------------------------------------------------------------- |
 | Setup                         | Generates the phrase and sends only its `recoveryKey`, then generates the identity, wraps it under the password and the phrase it shows, and uploads it |
-| Sign-in, no keys yet          | An account from before chat: generates and uploads, wrapped under the password only    |
+| Sign-in, no keys yet          | An account from before chat: generates and uploads, wrapped under the password only; Chat then prompts **Add recovery phrase** until a phrase wrap is added |
 | Sign-in                       | Downloads the wraps and opens the password one with the password from the form. A first-scheme password wrap is re-wrapped under `wrapKey` |
 | Sign-in, no recovery key      | The Quark answers `legacyRecovery: true`, as for an admin-created account's first sign-in: the app opens or makes the identity, generates a phrase, wraps the identity under it, and sends `recoveryKey` and the new row to `PUT /api/v0/auth/recovery-key`. Only after its 204 does it show the phrase |
+| Add missing phrase wrap       | Prompts for the password and existing recovery phrase from Chat or Vault; derives `recoveryKey` and re-wrapped `chatKeys` / `vaultKey`, sends `currentRecoveryKey` to `PUT /api/v0/auth/recovery-key`, which verifies the stored key hash before writing anything and leaves the recovery key unchanged |
 | Recovery                      | Sends `recoveryKey`, never the phrase, to fetch the wraps and to reset the password; opens the phrase wrap with the phrase's `wrapKey`, or an older one with Argon2id of the phrase, and sends both re-wrapped |
 | Recovery, Quark-made phrase   | The Quark answers `legacyRecovery: true`, so the app has to send the phrase, once. Generates a new one, sends its key as `newRecoveryKey` with the reset, wraps the identity under it, and shows it after the reset |
 | Restart on a phone or desktop | Reads the unwrapped seeds back from the platform keystore (`flutter_secure_storage`)  |
@@ -107,12 +108,15 @@ stores a weaker one.
 | Sign-out                      | Forgets the identity and deletes the cached seeds                                    |
 | Account deleted               | The Quark deletes the row                                                            |
 
-Keys made at a later sign-in have no phrase wrap, because the app has no phrase to wrap under. That covers accounts
-someone requested (#1908) from an app that generates the phrase: it is shown at the request, before there is a
-session to upload keys with, and nothing keeps it until the first sign-in. If such an account is recovered, nothing
-can open its old identity, so recovery makes a new one and its earlier messages stay sealed. Accounts from setup
-get their keys while the phrase is on screen. An account with no recovery key, an admin-created one or one whose
-phrase the Quark made before #2430, is given a phrase at its next sign-in, and that adds the phrase wrap it was
+Keys made at a later sign-in start without a phrase wrap, because the app has no phrase to wrap under until the
+user confirms it. That covers accounts someone requested (#1908) from an app that generates the phrase (shown at
+request time, before there is a session to upload keys with). When such an identity (or vault key) unlocks without a
+phrase wrap, Chat and Vault surface an **Add recovery phrase** banner; submitting the password and existing recovery
+phrase confirms `currentRecoveryKey` via `PUT /api/v0/auth/recovery-key` and stores both wraps atomically without
+rotating the phrase. If recovery runs before that backup is added, chat creates a fresh identity (leaving earlier
+history sealed) and the recovery screen warns that any unwrapped vault could not be carried forward. Accounts from
+setup get their chat keys while the phrase is on screen. An account with no recovery key, an admin-created one or one
+whose phrase the Quark made before #2430, is given a phrase at its next sign-in, and that adds the phrase wrap it was
 missing.
 
 ### Routes
@@ -125,8 +129,9 @@ missing.
   password.
 - `POST /api/v0/auth/recover` takes an optional `chatKeys` with the re-wrapped row and stores it in the password
   reset's transaction.
-- `PUT /api/v0/auth/recovery-key`: with a session and the `authKey` re-confirmed, stores a new `recoveryKey`, clears
-  the Quark-made phrase, and stores the re-wrapped row in one transaction.
+- `PUT /api/v0/auth/recovery-key`: with a session and the `authKey` re-confirmed, either stores a new `recoveryKey`
+  (clearing any Quark-made phrase), or confirms `currentRecoveryKey` against the account's stored hash without
+  rotating it (#3530), storing the re-wrapped `chatKeys` and/or `vaultKey` in one transaction.
 - `PUT /api/v0/auth/password`: with a session and the current `authKey` re-confirmed, stores the new password's
   `authKey` and the row re-wrapped under it in one transaction.
 
@@ -1019,10 +1024,12 @@ ciphertext, the nonce and `formatVersion`, and nothing else about an item.
   `vaultKey` beside `chatKeys`, stored in the same transaction. The phrase wrap is kept across a password change.
   Setup sends the login password's auth key beside the wraps, and the Quark re-confirms it before storing the key,
   so the password wrap is always under the login password that these flows re-wrap from. Setup takes the recovery
-  phrase as an optional field and, when it is filled in, stores the phrase wrap with the
-  first `PUT /api/v0/vault/key`. Nothing checks that phrase against the Quark, so a mistyped one is stored and
-  never opens the vault. A vault set up without the phrase has no phrase wrap until the account is given a new
-  phrase (`PUT /api/v0/auth/recovery-key`); until then a recovery cannot open it.
+  phrase as an optional field and, when it is filled in, sends its derived `recoveryKey` beside the phrase wrap with
+  `PUT /api/v0/vault/key`; the Quark verifies that key against the account's stored hash before writing anything,
+  refusing a mistyped phrase before any vault key is stored (#3530). A vault set up without the phrase has no phrase
+  wrap until the user adds one from the Vault/Chat **Add recovery phrase** prompt (`PUT /api/v0/auth/recovery-key`
+  with `currentRecoveryKey`) or rotates the recovery phrase; until then a recovery cannot open it, and the recovery
+  and locked-vault screens warn the user accordingly.
 - **No admin recovery.** Nobody holds a copy of the vault key. An account that loses both its password and its
   phrase wrap loses the vault, and `DELETE /api/v0/vault` lets it start a new one. That delete re-confirms the
   login password's auth key, which the user always knows (after a recovery it is the new one), so a signed-in

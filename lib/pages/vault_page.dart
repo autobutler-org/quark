@@ -20,6 +20,8 @@ import 'package:quark/utils/vault_import_summary.dart';
 import 'package:quark/utils/web_download_stub.dart'
     if (dart.library.html) 'package:quark/utils/web_download_web.dart'
     as web_download;
+import 'package:quark/widgets/recovery_phrase_wrap_banner.dart';
+import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/vault/vault_bar_bottom.dart';
 import 'package:quark/widgets/vault/vault_create_sheet.dart';
@@ -123,6 +125,14 @@ class _VaultPageState extends State<VaultPage>
     onNewFolder: _newFolder,
     onImport: _importing ? null : _import,
   );
+
+  /// Asks for password and recovery phrase to add the phrase backup (#3530).
+  Future<void> _addRecoveryPhrase() async {
+    final added = await AddRecoveryPhraseWrapDialog.show(context);
+    if (!added || !mounted) return;
+    await _vault.load();
+    if (mounted) showMessage(context, 'Recovery phrase backup added');
+  }
 
   /// Deletes the vault once the login password re-confirms it (#3615).
   Future<void> _startOver() async {
@@ -288,6 +298,26 @@ class _VaultPageState extends State<VaultPage>
                   onPressed: _showCreateSheet,
                 )
               : null,
+          bottomBar: switch (status) {
+            VaultStatus.locked when !restored && _vault.missingPhraseWrap =>
+              Material(
+                key: const ValueKey('vault_locked_no_phrase_notice'),
+                color: QuarkTokens.of(context).warning.withValues(alpha: 0.15),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: QuarkTokens.of(context).spacingMd,
+                    vertical: QuarkTokens.of(context).spacingSm,
+                  ),
+                  child: const Text(
+                    'No recovery phrase backup — if you recently recovered '
+                    'your account, use Start over.',
+                  ),
+                ),
+              ),
+            VaultStatus.unlocked when _vault.needsRecoveryPhraseWrap =>
+              RecoveryPhraseWrapBanner(onAdd: _addRecoveryPhrase),
+            _ => null,
+          },
           body: switch (status) {
             VaultStatus.loading => const Center(child: QuarkLoader()),
             VaultStatus.error when isQuarkUnreachableError(error!) =>
@@ -312,8 +342,8 @@ class _VaultPageState extends State<VaultPage>
               submitLabel: 'Set up vault',
               phraseHelp:
                   'Your account recovery phrase lets a recovery keep this '
-                  'vault if you forget your password. A mistyped phrase is '
-                  "not checked: it simply won't open the vault.",
+                  'vault if you forget your password. Quark checks that it '
+                  'matches your account before setting up the vault.',
               isBusy: _vault.isBusy,
               error: formError == null
                   ? null
@@ -332,7 +362,8 @@ class _VaultPageState extends State<VaultPage>
                         're-wrapped under the password you sign in with now, '
                         'and that password opens it from then on.'
                   : 'Enter the password you sign in to Quark with. Your vault '
-                        'opens on this device; the Quark never sees what is in it.',
+                        'opens on this device; the Quark never sees what is in '
+                        'it.',
               submitLabel: 'Unlock',
               secondPasswordLabel: restored
                   ? 'Password you sign in with'
