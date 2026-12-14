@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
+import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
@@ -425,6 +426,17 @@ class FakeChat {
         isUnlocked: () => unlocked,
         keyChanges: keys,
         selfIdIn: (_) => 7,
+      ),
+      previews: ChatChannelPreviewsController(
+        fetchMessages: (channelId, {before, limit}) async => [
+          for (final m in unreadMessages[channelId] ?? const <ChatMessage>[])
+            if (before == null || m.id < before) m,
+        ],
+        ensureKeys: (_) async => false,
+        openMessage: (message) => message.ciphertext,
+        isUnlocked: () => unlocked,
+        keyChanges: keys,
+        events: events.stream,
       ),
     );
   }

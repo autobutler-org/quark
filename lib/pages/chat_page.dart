@@ -552,7 +552,11 @@ class _ChatPageState extends State<ChatPage>
             id: item.id,
             name: item.name,
             isPrivate: item.isPrivate,
+            isDirect: item.isDirect,
+            isOnline: item.isOnline,
             permissions: item.permissions,
+            preview: item.preview,
+            lastActivity: item.lastActivity,
           )
         else
           item,

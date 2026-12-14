@@ -9,6 +9,7 @@ import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
+import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
@@ -268,6 +269,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     DateTime Function()? now,
     ChatUnreadController? unread,
     ChatUnreadMentionsController? unreadMentions,
+    ChatChannelPreviewsController? previews,
     String Function()? deviceKey,
     Future<String?> Function(Uint8List bytes, String fileName) saveBytes =
         FilesService.saveBytesToFile,
@@ -336,10 +338,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
            canFetchLinkPreviews ?? link_preview.canFetchLinkPreviews {
     _unreadMentions =
         unreadMentions ?? ChatUnreadMentionsController(unread: _unread);
+    _previews = previews ?? ChatChannelPreviewsController();
     _wasUnlocked = _isUnlocked();
     _keyChanges.addListener(_onKeysChanged);
     _unread.addListener(notifyListeners);
     _unreadMentions.addListener(notifyListeners);
+    _previews.addListener(notifyListeners);
     _events = (events ?? EventsService.instance.events).listen(_onEvent);
   }
 
@@ -493,6 +497,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   _uploadBytes;
 
   late final ChatUnreadMentionsController _unreadMentions;
+
+  /// Each channel's newest message, opened on this device, for the channel
+  /// list (#4675).
+  late final ChatChannelPreviewsController _previews;
   late final StreamSubscription<FileEvent> _events;
 
   String? _requested = defaultChannelSlug;
@@ -964,7 +972,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   }
 
   /// The named channels this account is in, for `QuarkChannelList`, each
-  /// with what it may do there.
+  /// with what it may do there and its newest message (#4675).
   List<ChatChannelItem> get channelItems => [
     for (final c in _channels)
       if (c.isMember && !c.isDirect)
@@ -975,11 +983,13 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           permissions: c.permissions,
           unreadCount: _unreadOf(c.id),
           mentionCount: _unreadMentions.countOf(c.id),
+          preview: _previews.previewOf(c.id),
+          lastActivity: _previews.lastActivityOf(c.id)?.toLocal(),
         ),
   ];
 
   /// The direct messages this account is in, for `QuarkChannelList`, each
-  /// named for the other people in it.
+  /// named for the other people in it, with its newest message (#4675).
   List<ChatChannelItem> get directMessageItems => [
     for (final c in _channels)
       if (c.isDirect)
@@ -990,6 +1000,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           isDirect: true,
           unreadCount: _unreadOf(c.id),
           mentionCount: _unreadMentions.countOf(c.id),
+          preview: _previews.previewOf(c.id),
+          lastActivity: _previews.lastActivityOf(c.id)?.toLocal(),
           isOnline: c.members.any(
             (m) => m.id != _currentUserId() && isOnline(m.id),
           ),
@@ -2218,6 +2230,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _keyChanges.removeListener(_onKeysChanged);
     _unread.removeListener(notifyListeners);
     _unreadMentions.dispose();
+    _previews.dispose();
     _closeMessages();
     _resetLinkPreview();
     super.dispose();
@@ -2280,6 +2293,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       _channels = channels;
       _rememberChannels(channels);
       _unread.setChannels(channels);
+      _previews.setChannels(channels);
       _channelsLoaded = true;
       _channelsError = null;
       _applySelection();

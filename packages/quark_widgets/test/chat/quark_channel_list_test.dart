@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:quark_widgets/src/chat/quark_channel_list/chat_channel_tile.dart';
 
 import '../support/pump.dart';
 
@@ -476,5 +477,101 @@ void main() {
     );
     expectNoClippedText(tester);
     expect(tester.takeException(), isNull);
+  });
+
+  // #4675: the newest message's text under the name and its time at the end,
+  // on the phone list and the wide pane alike.
+  testBothViewports('shows the newest message and when, or neither', (
+    tester,
+    size,
+  ) async {
+    final at = DateTime.now().subtract(const Duration(minutes: 5));
+    await pumpAt(
+      tester,
+      QuarkChannelList(
+        serverName: 'Home',
+        channels: [
+          ChatChannelItem(
+            id: 'family',
+            name: 'family',
+            isPrivate: true,
+            unreadCount: 2,
+            mentionCount: 1,
+            permissions: const {ChatPermission.readMessages},
+            preview: 'Dinner at six? ${'Bring the pie. ' * 30}',
+            lastActivity: at,
+          ),
+          const ChatChannelItem(
+            id: 'quiet',
+            name: 'quiet',
+            permissions: {ChatPermission.readMessages},
+          ),
+        ],
+      ),
+      size: size,
+    );
+
+    final tile = find.byKey(const ValueKey('channel_tile_family'));
+    final preview = find.byKey(const ValueKey('channel_preview_family'));
+    final time = find.byKey(const ValueKey('channel_time_family'));
+    expect(preview, findsOneWidget);
+    expect(
+      find.text(ChatChannelTile.activityLabel(at, DateTime.now())),
+      findsOneWidget,
+    );
+    // The preview takes the permissions line's place; the quiet channel
+    // keeps its own.
+    expect(
+      find.descendant(of: tile, matching: find.text('Custom')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('channel_preview_quiet')), findsNothing);
+    expect(find.byKey(const ValueKey('channel_time_quiet')), findsNothing);
+    // The preview sits under the name, the time at the end above the pills,
+    // all inside the row.
+    final name = find.descendant(of: tile, matching: find.text('family'));
+    expect(
+      tester.getRect(preview).top,
+      greaterThanOrEqualTo(tester.getRect(name).bottom),
+    );
+    expect(
+      tester.getRect(time).bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const ValueKey('channel_unread_family'))).top,
+      ),
+    );
+    expect(
+      tester.getRect(time).right,
+      lessThanOrEqualTo(tester.getRect(tile).right),
+    );
+    expect(
+      tester.getRect(preview).right,
+      lessThanOrEqualTo(tester.getRect(time).left),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  test('words the time by how long ago it was', () {
+    final now = DateTime(2026, 12, 14, 9, 30);
+    expect(
+      ChatChannelTile.activityLabel(DateTime(2026, 12, 14, 8, 5), now),
+      '08:05',
+    );
+    expect(
+      ChatChannelTile.activityLabel(DateTime(2026, 12, 13, 23, 59), now),
+      'Yesterday',
+    );
+    expect(
+      ChatChannelTile.activityLabel(DateTime(2026, 12, 9, 12), now),
+      'Wed',
+    );
+    expect(
+      ChatChannelTile.activityLabel(DateTime(2026, 12, 3, 12), now),
+      'Dec 3',
+    );
+    expect(
+      ChatChannelTile.activityLabel(DateTime(2025, 12, 20, 12), now),
+      'Dec 20, 2025',
+    );
   });
 }
