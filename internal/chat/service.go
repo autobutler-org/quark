@@ -311,6 +311,14 @@ type Channel struct {
 	// RetentionDays is how many days a message stays before the Quark deletes
 	// it for everyone, or 0 when messages are kept forever (#4361).
 	RetentionDays int64 `json:"retentionDays"`
+	// LastMessageID is the newest message the caller can read there, not a
+	// side conversation's reply and not deleted, for the channel list's
+	// preview (#4675). The Quark sends only the id and LastMessageAt: the
+	// caller's device fetches the message and opens it. Absent with no such
+	// message and without read_messages.
+	LastMessageID int64 `json:"lastMessageId,omitempty"`
+	// LastMessageAt is when LastMessageID was posted; absent with it.
+	LastMessageAt *time.Time `json:"lastMessageAt,omitempty"`
 }
 
 // Member is one row on a channel: an account or a group.
@@ -4620,8 +4628,9 @@ func publishReadMarker(bus *eventbus.Bus, moved, userID int64, result MarkReadRe
 	}})
 }
 
-// attachReadState sets UnreadCount, the branch counts (#4349) and
-// LastReadMessageID on each channel the account reads.
+// attachReadState sets UnreadCount, the branch counts (#4349),
+// LastReadMessageID and the newest message (#4675) on each channel the
+// account reads.
 // ponytail: one marker query per readable channel. Fold the markers into
 // CountChatUnreadForUser if a long channel list ever makes this slow.
 func attachReadState(ctx context.Context, queries db.Querier, userID int64, channels []Channel) error {
@@ -4637,6 +4646,14 @@ func attachReadState(ctx context.Context, queries db.Querier, userID int64, chan
 	for _, row := range rows {
 		branches[row.ChannelID] = row
 	}
+	lastRows, err := queries.ListChatLastMessagesForUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	last := make(map[int64]db.ListChatLastMessagesForUserRow, len(lastRows))
+	for _, row := range lastRows {
+		last[row.ChannelID] = row
+	}
 	for i := range channels {
 		if !channels[i].Permissions.Has(PermReadMessages) {
 			continue
@@ -4649,6 +4666,9 @@ func attachReadState(ctx context.Context, queries db.Querier, userID int64, chan
 			return err
 		}
 		channels[i].LastReadMessageID = marker
+		if newest, ok := last[channels[i].ID]; ok {
+			channels[i].LastMessageID, channels[i].LastMessageAt = newest.ID, &newest.CreatedAt
+		}
 	}
 	return nil
 }

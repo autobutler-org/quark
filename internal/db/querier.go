@@ -562,6 +562,16 @@ type Querier interface {
 	ListChatKeyGrantRecipients(ctx context.Context, channelID int64) ([]ListChatKeyGrantRecipientsRow, error)
 	// ListChatKeyGrantsForUser is one account's grants on a channel, every version.
 	ListChatKeyGrantsForUser(ctx context.Context, arg ListChatKeyGrantsForUserParams) ([]ChatKeyGrant, error)
+	// ListChatLastMessagesForUser gives, per channel, the newest message an
+	// account can read there (#4675): not deleted, not a side conversation's
+	// reply, and in a channel that hides its history from new members, sealed
+	// from the account's first key version on, as CountChatUnreadForUser counts
+	// them. Only the id and time: the text stays encrypted, and the account's
+	// device fetches and opens it. A channel with none has no row. Like the
+	// count, it covers every channel; chatutil keeps the rows of channels the
+	// account reads. Each channel walks idx_chat_messages_channel backward from
+	// its newest message, so the cost is the channel count, not the history.
+	ListChatLastMessagesForUser(ctx context.Context, userID int64) ([]ListChatLastMessagesForUserRow, error)
 	// ListChatMessagesAfter pages a channel forward from an id, oldest first.
 	// What it leaves out is ListChatMessagesBefore's.
 	ListChatMessagesAfter(ctx context.Context, arg ListChatMessagesAfterParams) ([]ChatMessage, error)

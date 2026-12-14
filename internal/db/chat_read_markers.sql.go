@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 const countChatBranchUnreadForUser = `-- name: CountChatBranchUnreadForUser :many
@@ -177,6 +178,83 @@ func (q *Queries) GetChatReadMarker(ctx context.Context, arg GetChatReadMarkerPa
 	var last_read_message_id int64
 	err := row.Scan(&last_read_message_id)
 	return last_read_message_id, err
+}
+
+const listChatLastMessagesForUser = `-- name: ListChatLastMessagesForUser :many
+SELECT
+    chat_messages.channel_id,
+    chat_messages.id,
+    chat_messages.created_at
+FROM
+    chat_channels
+    LEFT JOIN chat_channel_joins ON chat_channel_joins.channel_id = chat_channels.id
+    AND chat_channel_joins.user_id = $1
+    JOIN chat_messages ON chat_messages.id = (
+        SELECT
+            newest.id
+        FROM
+            chat_messages AS newest
+        WHERE
+            newest.channel_id = chat_channels.id
+            AND newest.deleted_at IS NULL
+            AND newest.root_id IS NULL
+            AND (
+                chat_channels.hide_history = 0
+                OR newest.key_version >= COALESCE(
+                    chat_channel_joins.first_version,
+                    (
+                        SELECT
+                            MAX(chat_channel_keys.version) + 1
+                        FROM
+                            chat_channel_keys
+                        WHERE
+                            chat_channel_keys.channel_id = chat_channels.id
+                    )
+                )
+            )
+        ORDER BY
+            newest.id DESC
+        LIMIT
+            1
+    )
+`
+
+type ListChatLastMessagesForUserRow struct {
+	ChannelID int64
+	ID        int64
+	CreatedAt time.Time
+}
+
+// ListChatLastMessagesForUser gives, per channel, the newest message an
+// account can read there (#4675): not deleted, not a side conversation's
+// reply, and in a channel that hides its history from new members, sealed
+// from the account's first key version on, as CountChatUnreadForUser counts
+// them. Only the id and time: the text stays encrypted, and the account's
+// device fetches and opens it. A channel with none has no row. Like the
+// count, it covers every channel; chatutil keeps the rows of channels the
+// account reads. Each channel walks idx_chat_messages_channel backward from
+// its newest message, so the cost is the channel count, not the history.
+func (q *Queries) ListChatLastMessagesForUser(ctx context.Context, userID int64) ([]ListChatLastMessagesForUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChatLastMessagesForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChatLastMessagesForUserRow
+	for rows.Next() {
+		var i ListChatLastMessagesForUserRow
+		if err := rows.Scan(&i.ChannelID, &i.ID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setChatBranchReadMarker = `-- name: SetChatBranchReadMarker :execrows

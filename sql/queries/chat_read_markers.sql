@@ -55,6 +55,53 @@ WHERE
 GROUP BY
     chat_messages.channel_id;
 
+-- ListChatLastMessagesForUser gives, per channel, the newest message an
+-- account can read there (#4675): not deleted, not a side conversation's
+-- reply, and in a channel that hides its history from new members, sealed
+-- from the account's first key version on, as CountChatUnreadForUser counts
+-- them. Only the id and time: the text stays encrypted, and the account's
+-- device fetches and opens it. A channel with none has no row. Like the
+-- count, it covers every channel; chatutil keeps the rows of channels the
+-- account reads. Each channel walks idx_chat_messages_channel backward from
+-- its newest message, so the cost is the channel count, not the history.
+-- name: ListChatLastMessagesForUser :many
+SELECT
+    chat_messages.channel_id,
+    chat_messages.id,
+    chat_messages.created_at
+FROM
+    chat_channels
+    LEFT JOIN chat_channel_joins ON chat_channel_joins.channel_id = chat_channels.id
+    AND chat_channel_joins.user_id = sqlc.arg(user_id)
+    JOIN chat_messages ON chat_messages.id = (
+        SELECT
+            newest.id
+        FROM
+            chat_messages AS newest
+        WHERE
+            newest.channel_id = chat_channels.id
+            AND newest.deleted_at IS NULL
+            AND newest.root_id IS NULL
+            AND (
+                chat_channels.hide_history = 0
+                OR newest.key_version >= COALESCE(
+                    chat_channel_joins.first_version,
+                    (
+                        SELECT
+                            MAX(chat_channel_keys.version) + 1
+                        FROM
+                            chat_channel_keys
+                        WHERE
+                            chat_channel_keys.channel_id = chat_channels.id
+                    )
+                )
+            )
+        ORDER BY
+            newest.id DESC
+        LIMIT
+            1
+    );
+
 -- SetChatBranchReadMarker moves an account's marker in a side conversation
 -- (#4349), named by its root, forward, never backward, as SetChatReadMarker
 -- does for a channel.
