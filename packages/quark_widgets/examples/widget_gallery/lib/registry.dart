@@ -6570,6 +6570,7 @@ final List<GalleryEntry> registry = [
               ),
               onRevoke: (principal) =>
                   log('ShareSheet.onRevoke(${principal.keySuffix})'),
+              onSendCopy: (origin) => log('ShareSheet.onSendCopy'),
             ),
           ),
         ),
