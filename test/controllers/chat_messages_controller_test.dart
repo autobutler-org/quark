@@ -92,6 +92,12 @@ class _FakeQuark {
   /// Ciphertext uploaded for an attachment id, so a later download can open it.
   final Map<String, List<int>> attachmentBodies = {};
 
+  /// One-shot error thrown on the next [putAttachment] call.
+  Object? failNextUpload;
+
+  /// When true, the next [getAttachment] returns a truncated ciphertext stream.
+  bool truncateNextDownload = false;
+
   /// How many times a client said it was typing.
   var typings = 0;
 
@@ -229,6 +235,11 @@ class _FakeQuark {
     fetchPollAnswers: (messageId) async => visibleAnswers(messageId, userId),
     closePoll: (messageId) async => close(messageId),
     putAttachment: (channelId, id, body) async {
+      final uploadError = failNextUpload;
+      if (uploadError != null) {
+        failNextUpload = null;
+        throw uploadError;
+      }
       uploadedAttachmentIds.add(id);
       final bytes = body is List<int> ? List<int>.from(body) : const <int>[];
       attachmentBodies[id] = bytes;
@@ -236,7 +247,14 @@ class _FakeQuark {
     },
     getAttachment: (channelId, id, {sink}) async {
       attachmentDownloads++;
-      return Stream<List<int>>.value(attachmentBodies[id] ?? const <int>[]);
+      final stored = attachmentBodies[id] ?? const <int>[];
+      if (truncateNextDownload) {
+        truncateNextDownload = false;
+        return Stream<List<int>>.value(
+          stored.sublist(0, stored.length > 8 ? 8 : 0),
+        );
+      }
+      return Stream<List<int>>.value(stored);
     },
     currentUserId: selfFromKeys ? null : () => userId,
     fetchEvents: (channelId, {after = 0}) async =>
@@ -2485,6 +2503,220 @@ void main() {
         )!.forwarded,
         isFalse,
       );
+    });
+  });
+
+  group('attachments acceptance (#3480)', () {
+    Future<List<int>> collect(Stream<List<int>> stream) async => [
+      await for (final part in stream) ...part,
+    ];
+
+    test('multi-chunk PNG with unicode filename and zero-byte file stream E2EE '
+        'and decrypt byte-identically', () async {
+      final key = crypto.newChannelKey();
+      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final bob = quark.client(
+        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+        crypto,
+        userId: 3,
+      );
+      await alice.open();
+      await bob.open();
+
+      final image = Uint8List.fromList(
+        List<int>.generate(
+          2 * ChatCrypto.attachmentChunkBytes + 17,
+          (i) => i % 251,
+        ),
+      );
+      await alice.sendAttachment(
+        name: '日本語-📷.png',
+        mime: 'image/png',
+        bytes: image,
+        caption: 'trip photo',
+      );
+      await alice.sendAttachment(
+        name: 'empty.txt',
+        mime: 'text/plain',
+        bytes: Uint8List(0),
+      );
+      await pumpEventQueue();
+
+      final imageEntry = alice.entries.whereType<ChatTimelineMessage>().first;
+      final emptyEntry = alice.entries.whereType<ChatTimelineMessage>().last;
+      final imageId = imageEntry.attachments.single.id;
+      final emptyId = emptyEntry.attachments.single.id;
+
+      final storedImage = quark.attachmentBodies[imageId]!;
+      expect(storedImage.length, image.length + 3 * 16);
+      expect(storedImage, isNot(image));
+      expect(
+        utf8.decode(quark.messages.first.ciphertext!, allowMalformed: true),
+        isNot(contains('trip photo')),
+      );
+      expect(quark.attachmentBodies[emptyId], isEmpty);
+
+      final bobEntries = bob.entries.whereType<ChatTimelineMessage>().toList();
+      expect(bobEntries[0].attachments.single.name, '日本語-📷.png');
+      expect(await bob.readImageAttachment(imageId), image);
+      expect(await collect(bob.openAttachmentPlaintext(imageId)), image);
+      expect(await collect(bob.openAttachmentPlaintext(emptyId)), isEmpty);
+      alice.dispose();
+      bob.dispose();
+    });
+
+    test('corrupt bytes with a .png extension do not crash thumbnail creation '
+        'and round-trip cleanly', () async {
+      final key = crypto.newChannelKey();
+      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final bob = quark.client(
+        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+        crypto,
+        userId: 3,
+      );
+      await alice.open();
+      await bob.open();
+
+      final corrupt = Uint8List.fromList([0xde, 0xad, 0xbe, 0xef]);
+      await alice.sendAttachment(
+        name: 'broken.png',
+        mime: 'image/png',
+        bytes: corrupt,
+      );
+      await pumpEventQueue();
+
+      final entry = alice.entries.whereType<ChatTimelineMessage>().single;
+      final id = entry.attachments.single.id;
+      expect(alice.thumbnailFor(id), isNull);
+      expect(await bob.readImageAttachment(id), corrupt);
+      alice.dispose();
+      bob.dispose();
+    });
+
+    test('mid-upload failure posts no message and retry succeeds; '
+        'mid-download failure does not poison retry', () async {
+      final key = crypto.newChannelKey();
+      final alice = quark.client(_FakeKeys()..grant(1, key), crypto);
+      final bob = quark.client(
+        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+        crypto,
+        userId: 3,
+      );
+      await alice.open();
+      await bob.open();
+
+      final payload = Uint8List.fromList(List<int>.generate(128, (i) => i));
+      quark.failNextUpload = Exception('connection dropped');
+      await expectLater(
+        alice.sendAttachment(
+          name: 'retry.png',
+          mime: 'image/png',
+          bytes: payload,
+        ),
+        throwsException,
+      );
+      expect(quark.messages, isEmpty);
+
+      await alice.sendAttachment(
+        name: 'retry.png',
+        mime: 'image/png',
+        bytes: payload,
+      );
+      await pumpEventQueue();
+      expect(quark.messages, hasLength(1));
+      final id = alice.entries
+          .whereType<ChatTimelineMessage>()
+          .single
+          .attachments
+          .single
+          .id;
+
+      quark.truncateNextDownload = true;
+      await expectLater(bob.readImageAttachment(id), throwsA(anything));
+      expect(await bob.readImageAttachment(id), payload);
+      alice.dispose();
+      bob.dispose();
+    });
+
+    test('attachment under a missing key waits then opens when granted, and '
+        'cross-channel attachment ciphertext fails to open', () async {
+      final key1 = crypto.newChannelKey();
+      final key2 = crypto.newChannelKey();
+      final aliceKeys = _FakeKeys()
+        ..grant(1, key1)
+        ..current = 2
+        ..grant(2, key2);
+      final bobKeys = _FakeKeys()
+        ..grant(1, crypto.channelKeyFromBytes(key1.extractBytes()));
+      final alice = quark.client(aliceKeys, crypto);
+      final bob = quark.client(bobKeys, crypto, userId: 3);
+      await alice.open();
+
+      final payload = Uint8List.fromList([7, 8, 9, 10]);
+      await alice.sendAttachment(
+        name: 'secret.png',
+        mime: 'image/png',
+        bytes: payload,
+      );
+      final id = alice.entries
+          .whereType<ChatTimelineMessage>()
+          .single
+          .attachments
+          .single
+          .id;
+
+      await bob.open();
+      final waiting = bob.entries.whereType<ChatTimelineMessage>().single;
+      expect(waiting.state, ChatMessageState.waiting);
+      expect(waiting.attachments, isEmpty);
+      expect(bob.thumbnailFor(id), isNull);
+
+      bobKeys
+        ..current = 2
+        ..grant(2, crypto.channelKeyFromBytes(key2.extractBytes()));
+      final opened = bob.entries.whereType<ChatTimelineMessage>().single;
+      expect(opened.state, ChatMessageState.ready);
+      expect(opened.attachments.single.name, 'secret.png');
+      expect(await collect(bob.openAttachmentPlaintext(id)), payload);
+
+      // An attachment message sealed for another channel fails to open here.
+      final wrongChannel = await prepareAttachmentMessage(
+        crypto: crypto,
+        channelId: _channel + 1,
+        keyVersion: 1,
+        channelKey: key1,
+        text: 'wrong channel',
+        files: [
+          AttachmentPlaintext(
+            name: 'elsewhere.png',
+            mime: 'image/png',
+            bytes: payload,
+          ),
+        ],
+      );
+      quark.messages.add(
+        ChatMessage(
+          id: 999,
+          channelId: _channel,
+          authorId: 2,
+          keyVersion: 1,
+          ciphertext: wrongChannel.ciphertext,
+          createdAt: _epoch,
+        ),
+      );
+      final reader = quark.client(
+        _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key1.extractBytes())),
+        crypto,
+      );
+      await reader.open();
+      final bad = reader.entries.whereType<ChatTimelineMessage>().firstWhere(
+        (e) => e.message.id == 999,
+      );
+      expect(bad.state, ChatMessageState.unreadable);
+      expect(bad.attachments, isEmpty);
+      alice.dispose();
+      bob.dispose();
+      reader.dispose();
     });
   });
 }

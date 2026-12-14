@@ -1921,6 +1921,37 @@ void main() {
       expect(c.messageItems.map((i) => i.id), ['1']);
       c.dispose();
     });
+
+    test('search matches attachment captions and does not match attachment '
+        'filenames (#3480)', () async {
+      final chat = await openGeneral();
+      final c = chat.controller;
+      chat.opened[1]!.setEntries([
+        ChatTimelineMessage(
+          message: message(1),
+          state: ChatMessageState.ready,
+          text: 'cabin photo',
+          attachments: [
+            ChatOpenAttachment(
+              id: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+              name: 'secret-filename.pdf',
+              mime: 'application/pdf',
+              size: 12,
+              key: Uint8List(32),
+              nonce: Uint8List(16),
+            ),
+          ],
+        ),
+      ]);
+      c.toggleSearch();
+
+      c.search('cabin');
+      expect(c.messageItems.map((i) => i.id), ['1']);
+      c.search('secret-filename');
+      expect(c.searchMatchCount, 0);
+      expect(c.messageItems, isEmpty);
+      c.dispose();
+    });
   });
 
   test(
