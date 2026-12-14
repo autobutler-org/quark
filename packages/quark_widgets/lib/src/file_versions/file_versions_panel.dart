@@ -1,26 +1,30 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
 
 import '../core/quark_loader.dart';
+import '../layout/quark_bar_chip.dart';
 import '../layout/refresh_icon_button.dart';
 import '../models/file_version_item.dart';
 import '../theme/quark_tokens.dart';
 import 'file_versions_panel/file_version_tile.dart';
 
-/// The saved versions of one file, newest first, each with a Preview and a
-/// Restore action.
+/// The saved versions of one file, newest first, each with Preview, Compare
+/// and Restore actions and, on a named version, Delete. A "Name current
+/// version" chip above the list saves what the file holds now under a name.
 ///
 /// It never loads: the caller hands it [versions], [isLoading] and [error],
 /// and decides what a tap does. With nothing to show yet, [isLoading] draws a
 /// loader; once there are rows they stay on screen through a refresh. [error]
 /// and [notice] are sentences the caller wrote, shown above the list. While
 /// [busyId] names a version, that row shows a loader and every other row's
-/// buttons are dimmed, so two restores cannot overlap. The panel does not
-/// scroll; show it in a `QuarkSheet`, which does.
+/// buttons, and the chip, are dimmed, so two restores cannot overlap. The
+/// panel does not scroll; show it in a `QuarkSheet`, which does.
 ///
-/// Key prefixes: `file_versions_panel` on the panel, `file_version_tile_<id>`
-/// on each row, `file_version_preview_<id>` and `file_version_restore_<id>`
-/// on a row's buttons. The refresh button keeps `RefreshIconButton`'s
-/// `refresh_button`.
+/// Key prefixes: `file_versions_panel` on the panel,
+/// `file_versions_save_named` on the chip, `file_version_tile_<id>` on each
+/// row, `file_version_preview_<id>`, `file_version_compare_<id>`,
+/// `file_version_restore_<id>` and `file_version_delete_<id>` on a row's
+/// buttons. The refresh button keeps `RefreshIconButton`'s `refresh_button`.
 ///
 /// ```dart
 /// FileVersionsPanel(
@@ -29,7 +33,10 @@ import 'file_versions_panel/file_version_tile.dart';
 ///   error: loadError,
 ///   busyId: controller.busyId,
 ///   onPreview: (id) => preview(id),
+///   onCompare: (id) => compare(id),
 ///   onRestore: (id) => confirmAndRestore(id),
+///   onDelete: (id) => confirmAndDelete(id),
+///   onSaveNamed: promptAndSave,
 ///   onRefresh: manualRefresh,
 ///   isRefreshing: isRefreshing,
 /// )
@@ -43,7 +50,10 @@ class FileVersionsPanel extends StatelessWidget {
     this.notice,
     this.busyId,
     this.onPreview,
+    this.onCompare,
     this.onRestore,
+    this.onDelete,
+    this.onSaveNamed,
     this.onRefresh,
     this.isRefreshing = false,
     super.key,
@@ -72,6 +82,18 @@ class FileVersionsPanel extends StatelessWidget {
   /// does not ask first; the caller does. Null dims every Restore button.
   final ValueChanged<String>? onRestore;
 
+  /// Called with a version's id when its Compare button is tapped. Null dims
+  /// every Compare button.
+  final ValueChanged<String>? onCompare;
+
+  /// Called with a named version's id when its Delete button is tapped. The
+  /// panel does not ask first; the caller does. Null dims every Delete button.
+  final ValueChanged<String>? onDelete;
+
+  /// Called when the "Name current version" chip is tapped. The caller asks
+  /// for the name. Null leaves the chip out.
+  final VoidCallback? onSaveNamed;
+
   /// Called when the refresh button is tapped. Null leaves the button out.
   final VoidCallback? onRefresh;
 
@@ -85,7 +107,10 @@ class FileVersionsPanel extends StatelessWidget {
     final error = this.error;
     final notice = this.notice;
     final onPreview = this.onPreview;
+    final onCompare = this.onCompare;
     final onRestore = this.onRestore;
+    final onDelete = this.onDelete;
+    final onSaveNamed = this.onSaveNamed;
     final onRefresh = this.onRefresh;
     final idle = busyId == null;
     final muted = theme.textTheme.bodyMedium?.copyWith(
@@ -112,6 +137,21 @@ class FileVersionsPanel extends StatelessWidget {
               ),
           ],
         ),
+        if (onSaveNamed != null)
+          Padding(
+            padding: EdgeInsets.only(top: tokens.spacingSm),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: QuarkBarChip(
+                key: const ValueKey('file_versions_save_named'),
+                icon: QuarkIcons.new_label_outlined,
+                label: 'Name current version',
+                tooltip: 'Save what the file holds now under a name',
+                keepLabel: true,
+                onPressed: idle ? onSaveNamed : null,
+              ),
+            ),
+          ),
         if (error != null)
           Padding(
             padding: EdgeInsets.only(top: tokens.spacingSm),
@@ -137,8 +177,14 @@ class FileVersionsPanel extends StatelessWidget {
               onPreview: idle && onPreview != null
                   ? () => onPreview(version.id)
                   : null,
+              onCompare: idle && onCompare != null
+                  ? () => onCompare(version.id)
+                  : null,
               onRestore: idle && onRestore != null
                   ? () => onRestore(version.id)
+                  : null,
+              onDelete: idle && onDelete != null
+                  ? () => onDelete(version.id)
                   : null,
             )
         else if (isLoading)

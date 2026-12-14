@@ -59,10 +59,38 @@ class FileVersionsService with AuthenticatedService {
     );
   }
 
+  /// Saves what the file at [path] holds now as a named version called
+  /// [label]. When the newest version already holds the same content the
+  /// Quark copies nothing and gives that version the name instead, so either
+  /// way the returned version carries [label].
+  ///
+  /// api: POST /api/v0/versions
+  static Future<FileVersion> createNamed(String path, String label) async {
+    final response = await instance.authenticatedPost(
+      _uri('', null),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'path': path, 'kind': 'named', 'label': label}),
+    );
+    _check(response, 'save a named file version');
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return FileVersion.fromJson(
+      body['version'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  /// Deletes the named version [id] of the file at [path]. The Quark refuses
+  /// an automatic version; retention removes those.
+  ///
+  /// api: DELETE /api/v0/versions/{id}
+  static Future<void> delete(String path, String id) async {
+    final response = await instance.authenticatedDelete(_uri('/$id', path));
+    _check(response, 'delete a file version');
+  }
+
   /// api: none
-  static Uri _uri(String suffix, String path) => apiBaseUri.replace(
+  static Uri _uri(String suffix, String? path) => apiBaseUri.replace(
     path: '/api/v0/versions$suffix',
-    queryParameters: {'path': path},
+    queryParameters: path == null ? null : {'path': path},
   );
 
   static void _check(http.Response response, String context) =>

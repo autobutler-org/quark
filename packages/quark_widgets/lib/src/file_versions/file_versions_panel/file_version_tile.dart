@@ -7,24 +7,30 @@ import '../../theme/quark_tokens.dart';
 import '../format_version_time.dart';
 
 /// One row of a `FileVersionsPanel`: when the version was saved, what it is
-/// called, its size and who saved it, with a Preview and a Restore button.
+/// called, its size and who saved it, with Preview, Compare and Restore
+/// buttons, and a Delete button on a named version.
 ///
 /// Each button's tooltip, which is also its accessible name, names the
 /// version — "Restore Draft 3, 7:09 AM" — so a screen reader can tell the
 /// rows apart.
 ///
-/// A null [onPreview] or [onRestore] dims its button. While [isBusy] the two
-/// buttons give way to a loader, so a restore in flight reads as one.
+/// A null [onPreview], [onCompare] or [onRestore] dims its button. Delete is
+/// shown only on a named version, since automatic ones are removed by
+/// retention, and a null [onDelete] dims it. While [isBusy] the buttons give
+/// way to a loader, so a restore in flight reads as one.
 ///
 /// Key prefixes: `file_version_tile_<id>` on the row,
-/// `file_version_preview_<id>` and `file_version_restore_<id>` on its buttons.
+/// `file_version_preview_<id>`, `file_version_compare_<id>`,
+/// `file_version_restore_<id>` and `file_version_delete_<id>` on its buttons.
 class FileVersionTile extends StatelessWidget {
   /// Creates the row for [version].
   const FileVersionTile({
     required this.version,
     this.isBusy = false,
     this.onPreview,
+    this.onCompare,
     this.onRestore,
+    this.onDelete,
     super.key,
   });
 
@@ -37,8 +43,14 @@ class FileVersionTile extends StatelessWidget {
   /// Called when Preview is tapped. Null dims the button.
   final VoidCallback? onPreview;
 
+  /// Called when Compare is tapped. Null dims the button.
+  final VoidCallback? onCompare;
+
   /// Called when Restore is tapped. Null dims the button.
   final VoidCallback? onRestore;
+
+  /// Called when Delete is tapped on a named version. Null dims the button.
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -103,11 +115,24 @@ class FileVersionTile extends StatelessWidget {
               onPressed: onPreview,
             ),
             IconButton(
+              key: ValueKey('file_version_compare_${version.id}'),
+              tooltip: 'Compare $name with now',
+              icon: const Icon(QuarkIcons.compare),
+              onPressed: onCompare,
+            ),
+            IconButton(
               key: ValueKey('file_version_restore_${version.id}'),
               tooltip: 'Restore $name',
               icon: const Icon(QuarkIcons.restore),
               onPressed: onRestore,
             ),
+            if (version.isNamed)
+              IconButton(
+                key: ValueKey('file_version_delete_${version.id}'),
+                tooltip: 'Delete $name',
+                icon: const Icon(QuarkIcons.delete_outline),
+                onPressed: onDelete,
+              ),
           ],
         ],
       ),

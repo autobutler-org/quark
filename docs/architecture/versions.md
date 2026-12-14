@@ -2,8 +2,8 @@
 
 Version history (#1173) keeps earlier copies of a file so a user can look back at one and put it back. It is
 generic: any file on the internal device can carry versions. The slide, sheet and doc editors are the first to
-use it, and they get automatic snapshots on save. `pkg/util/fileversionutil` holds the logic, and
-`internal/server/api/v0/versions/` serves it at `/api/v0/versions`.
+use it, and they get automatic snapshots on save. `internal/versions` holds the logic and serves it at
+`/api/v0/versions`.
 
 ## What is stored, and where
 
@@ -40,7 +40,7 @@ Documents/
 - **Dedupe.** A file whose SHA-256 matches the newest snapshot's is not copied again. The call reports the
   existing snapshot with `created: false`.
 - **Auto snapshots are rate-limited** to one per file every `AutoSnapshotInterval` (10 minutes, a constant in
-  `fileversionutil`). The clock is the newest auto snapshot's `createdAt` in the index, so the limit survives a
+  `versions`). The clock is the newest auto snapshot's `createdAt` in the index, so the limit survives a
   restart and needs no memory state.
 - **Named snapshots** carry a label and skip the rate limit. Only named snapshots can be deleted by hand.
 - **The save hook.** When something replaces a `.qslide`, `.qsheet` or `.qdoc` on the internal device, the old
@@ -78,7 +78,7 @@ unreferenced `.snap`, never an index entry with no file, and the next prune remo
 3. Publish `upload` for the file on the event bus, so open clients, the content index and the file-name index see
    the change.
 
-Snapshot, restore, delete and prune for one file run under one lock. The `fileversionutil.Store` on
+Snapshot, restore, delete and prune for one file run under one lock. The `versions.Store` on
 `deputil.Dependencies` holds a fixed set of striped mutexes, so concurrent saves cannot interleave index
 writes.
 
@@ -123,6 +123,15 @@ caller cannot see answers `404`, one they can see but not change answers `403`. 
 | `GET`    | `/api/v0/versions/:id/content?path=` | read |
 | `POST`   | `/api/v0/versions/:id/restore?path=` | write |
 | `DELETE` | `/api/v0/versions/:id?path=`       | write (named versions only) |
+
+## In the app
+
+Files opens the history from a file's menu (`lib/widgets/file_versions/file_versions_sheet.dart`, journeys
+JN-FB-046 and JN-FB-052). Previews and comparisons hold bytes, never a path, so nothing they show can write to
+the file. A comparison downloads the version and the live file, up to 5 MB each, and diffs text on the device
+(`lib/utils/line_diff.dart`): a longest common subsequence after the shared first and last lines, bounded so a
+large rewrite shows as removed then added rather than costing the device memory. Images and SVG are shown side
+by side instead.
 
 ## Why not the database
 

@@ -2353,7 +2353,10 @@ final List<GalleryEntry> registry = [
               busyId: 'v2',
               notice: 'Restored the version from Oct 9, 2026, 8:00 AM.',
               onPreview: (id) => log('FileVersionsPanel.onPreview($id)'),
+              onCompare: (id) => log('FileVersionsPanel.onCompare($id)'),
               onRestore: (id) => log('FileVersionsPanel.onRestore($id)'),
+              onDelete: (id) => log('FileVersionsPanel.onDelete($id)'),
+              onSaveNamed: () => log('FileVersionsPanel.onSaveNamed'),
               onRefresh: () => log('FileVersionsPanel.onRefresh'),
             ),
           ),
@@ -2371,6 +2374,68 @@ final List<GalleryEntry> registry = [
           ),
         ),
       ],
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'TextDiffView',
+    group: 'File versions',
+    build: (context, log) => const SizedBox(
+      height: 360,
+      child: TextDiffView(
+        beforeLabel: 'Oct 9, 2026, 8:00 AM',
+        afterLabel: 'Now',
+        lines: [
+          TextDiffLine(
+            kind: TextDiffKind.unchanged,
+            text: '# Trip notes',
+            oldNumber: 1,
+            newNumber: 1,
+          ),
+          TextDiffLine(
+            kind: TextDiffKind.removed,
+            text: 'Leave Friday morning.',
+            oldNumber: 2,
+          ),
+          TextDiffLine(
+            kind: TextDiffKind.added,
+            text: 'Leave Thursday night.',
+            newNumber: 2,
+          ),
+          TextDiffLine(
+            kind: TextDiffKind.unchanged,
+            text: 'Pack the tent.',
+            oldNumber: 3,
+            newNumber: 3,
+          ),
+          TextDiffLine.gap(24),
+          TextDiffLine(
+            kind: TextDiffKind.added,
+            text: 'Bring the spare charger.',
+            newNumber: 28,
+          ),
+        ],
+      ),
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'SideBySideCompare',
+    group: 'File versions',
+    build: (context, log) => SizedBox(
+      height: 360,
+      child: SideBySideCompare(
+        beforeLabel: 'Oct 9, 2026, 8:00 AM',
+        afterLabel: 'Now',
+        before: ColoredBox(
+          color: QuarkTokens.of(context).border,
+          child: const Center(child: Text('The saved version')),
+        ),
+        after: ColoredBox(
+          color: QuarkTokens.of(context).card,
+          child: const Center(child: Text('The file now')),
+        ),
+      ),
     ),
   ),
 

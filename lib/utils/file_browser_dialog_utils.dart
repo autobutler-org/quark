@@ -577,6 +577,20 @@ Future<String?> _promptForName(
   );
 }
 
+/// Prompts for the name of a named file version (#2992), up to [maxLength]
+/// characters. Returns the trimmed name, or null when canceled.
+Future<String?> promptForVersionName(
+  BuildContext context, {
+  required int maxLength,
+}) => _promptForName(
+  context,
+  title: 'Name this version',
+  label: 'Version name',
+  confirmLabel: 'Save',
+  validator: (name) =>
+      name.runes.length > maxLength ? Errors.nameTooLong : null,
+);
+
 /// Prompts for the name of a new file (a doc, a sheet, …).
 ///
 /// A `/` is rejected rather than treated as a directory. The upload endpoint

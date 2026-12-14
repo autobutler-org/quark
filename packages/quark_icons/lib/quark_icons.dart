@@ -484,6 +484,12 @@ class QuarkIcons {
   static const IconData verified_outlined = Icons.verified_outlined;
   static const IconData label_outline = Icons.label_outline;
 
+  /// Name a version of a file, keeping it out of automatic cleanup. Outlined.
+  static const IconData new_label_outlined = Icons.new_label_outlined;
+
+  /// Compare a saved version of a file with what it holds now. Outlined.
+  static const IconData compare = Icons.difference_outlined;
+
   /// A folder. Outlined.
   static const IconData folder = Icons.folder_outlined;
   static const IconData folder_copy_outlined = Icons.folder_copy_outlined;
