@@ -11,6 +11,16 @@ const double kDefaultRowHeight = 40.0;
 const double kMinColumnWidth = 24.0;
 const double kMinRowHeight = 24.0;
 
+/// The shortest a row draws in a phone layout, whatever height it was saved
+/// with, so its text fits and a finger can hit it.
+const double kPhoneMinRowHeight = 40.0;
+
+/// The cell and formula bar text size in a phone layout.
+const double kPhoneFontSize = 15.0;
+
+/// The formula bar's height in a phone layout.
+const double kPhoneFormulaBarHeight = 48.0;
+
 /// How thick a header's resize handle is at rest, for a mouse.
 const double kResizeHandleSize = 8.0;
 

@@ -16,6 +16,10 @@ import 'sheet_tab_strip/sheet_tab.dart';
 /// is disabled on the first tab, Move right on the last, and Delete while
 /// only one tab remains.
 ///
+/// Narrower than [compactBreakpoint], on a phone, the tabs are chips as wide
+/// as their names with the add button after them, and no tab has a menu
+/// button: tapping a chip selects it and long-pressing it opens its menu.
+///
 /// The strip never asks for a name or a confirmation itself: every callback
 /// hands the parent the tab's index, and the parent shows its own
 /// `QuarkNameDialog` or `ConfirmDeleteDialog` and updates [tabNames] and
@@ -85,6 +89,9 @@ class SheetTabStrip extends StatefulWidget {
   /// called while only one tab remains.
   final ValueChanged<int> onDelete;
 
+  /// Below this width the tabs are a phone's chips.
+  static const double compactBreakpoint = 600;
+
   @override
   State<SheetTabStrip> createState() => _SheetTabStripState();
 }
@@ -122,6 +129,14 @@ class _SheetTabStripState extends State<SheetTabStrip> {
     final names = widget.tabNames;
     final last = names.length - 1;
 
+    final add = IconButton(
+      key: const ValueKey('sheet_tab_add'),
+      tooltip: 'Add sheet',
+      icon: const Icon(QuarkIcons.add),
+      color: tokens.secondaryForeground,
+      onPressed: widget.onAdd,
+    );
+
     return Container(
       // A tab's touch target is the strip's height under its hairline, so
       // that is the 48dp minimum (#2605).
@@ -130,45 +145,48 @@ class _SheetTabStripState extends State<SheetTabStrip> {
         color: tokens.sidebar,
         border: Border(top: BorderSide(color: tokens.border)),
       ),
-      child: Row(
-        children: [
-          IconButton(
-            key: const ValueKey('sheet_tab_add'),
-            tooltip: 'Add sheet',
-            icon: const Icon(QuarkIcons.add),
-            color: tokens.secondaryForeground,
-            onPressed: widget.onAdd,
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < names.length; i++)
-                    KeyedSubtree(
-                      key: i == widget.selectedIndex ? _selectedKey : null,
-                      child: SheetTab(
-                        index: i,
-                        name: names[i],
-                        isSelected: i == widget.selectedIndex,
-                        onSelect: () => widget.onSelect(i),
-                        onRename: () => widget.onRename(i),
-                        onDuplicate: () => widget.onDuplicate(i),
-                        onMoveLeft: i > 0 ? () => widget.onMoveLeft(i) : null,
-                        onMoveRight: i < last
-                            ? () => widget.onMoveRight(i)
-                            : null,
-                        onDelete: names.length > 1
-                            ? () => widget.onDelete(i)
-                            : null,
-                      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact =
+              constraints.maxWidth < SheetTabStrip.compactBreakpoint;
+          final tabs = SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: compact
+                ? EdgeInsets.symmetric(horizontal: tokens.spacingSm)
+                : null,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: compact ? tokens.spacingSm : 0,
+              children: [
+                for (var i = 0; i < names.length; i++)
+                  KeyedSubtree(
+                    key: i == widget.selectedIndex ? _selectedKey : null,
+                    child: SheetTab(
+                      index: i,
+                      name: names[i],
+                      isSelected: i == widget.selectedIndex,
+                      compact: compact,
+                      onSelect: () => widget.onSelect(i),
+                      onRename: () => widget.onRename(i),
+                      onDuplicate: () => widget.onDuplicate(i),
+                      onMoveLeft: i > 0 ? () => widget.onMoveLeft(i) : null,
+                      onMoveRight: i < last
+                          ? () => widget.onMoveRight(i)
+                          : null,
+                      onDelete: names.length > 1
+                          ? () => widget.onDelete(i)
+                          : null,
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
-          ),
-        ],
+          );
+          return Row(
+            children: compact
+                ? [Expanded(child: tabs), add]
+                : [add, Expanded(child: tabs)],
+          );
+        },
       ),
     );
   }

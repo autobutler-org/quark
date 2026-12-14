@@ -22,8 +22,6 @@ import '../support/tap_target_guidelines.dart' show setViewport;
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const exportButton = ValueKey('data_sheet_export_xlsx');
-
   /// Every request the editor made, as `METHOD path`, in order.
   late List<String> requests;
 
@@ -103,21 +101,32 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// Taps the export button, scrolled into view on a phone, and lets the
+    // A phone exports from the bar's More menu (#4229).
+    final phone = size.width < 600;
+    final exportButton = ValueKey(
+      phone ? 'spreadsheet_editor_export_xlsx' : 'data_sheet_export_xlsx',
+    );
+
+    /// Taps the export button, from the More menu on a phone, and lets the
     /// export run to [until]. The download streams to a temp file, which takes
     /// real I/O, so the tap happens outside the fake clock.
     Future<T?> runExport<T>(
       WidgetTester tester,
       Future<T> Function() until,
     ) async {
-      await tester.ensureVisible(find.byKey(exportButton));
+      if (phone) {
+        await tester.tap(find.byKey(const ValueKey('spreadsheet_editor_more')));
+      } else {
+        await tester.ensureVisible(find.byKey(exportButton));
+      }
       await tester.pumpAndSettle();
       final result = await tester.runAsync(() async {
         // The save before an export uploads through a client of its own.
-        await http.runWithClient(
-          () => tester.tap(find.byKey(exportButton)),
-          () => client,
-        );
+        await http.runWithClient(() async {
+          await tester.tap(find.byKey(exportButton));
+          // A menu entry acts after the next frame.
+          if (phone) await tester.pump();
+        }, () => client);
         return until().timeout(const Duration(seconds: 5));
       });
       await tester.pumpAndSettle();

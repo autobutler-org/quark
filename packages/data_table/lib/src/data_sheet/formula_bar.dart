@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart' hide DataCell;
 import 'package:flutter/services.dart';
 
 import '../../data_table.dart';
-import 'cell/heading/heading_cells.dart' show kResizeHandleSize;
+import 'cell/heading/heading_cells.dart'
+    show kPhoneFontSize, kPhoneFormulaBarHeight, kResizeHandleSize;
 import 'cell/heading/util.dart';
 import 'data_sheet_controller.dart';
 import 'formula/formula_autocomplete.dart';
@@ -33,10 +34,25 @@ import 'formula/formula_text_editing_controller.dart';
 /// - Typing in the bar pushes text back into that shared controller so the
 ///   active cell editor stays in sync.
 /// - Pressing Enter (or losing focus) commits the value.
+///
+/// With [phoneLayout] the bar is at least 48 tall and its address and text
+/// are 15 px, for a phone where the bar, not the cell, is the editor.
 class DataSheetFormulaBar extends StatefulWidget {
   final DataSheetController controller;
 
-  const DataSheetFormulaBar({super.key, required this.controller});
+  /// The text field's focus node, so the host can move editing into the bar.
+  /// Null makes the bar its own.
+  final FocusNode? focusNode;
+
+  /// Whether the bar is laid out for a phone.
+  final bool phoneLayout;
+
+  const DataSheetFormulaBar({
+    super.key,
+    required this.controller,
+    this.focusNode,
+    this.phoneLayout = false,
+  });
 
   @override
   State<DataSheetFormulaBar> createState() => _DataSheetFormulaBarState();
@@ -44,10 +60,13 @@ class DataSheetFormulaBar extends StatefulWidget {
 
 class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
   final FormulaTextEditingController _barCtrl = FormulaTextEditingController();
-  final FocusNode _focusNode = FocusNode();
+  FocusNode? _ownFocusNode;
 
-  static const double _minHeight = 32.0;
-  double _height = 32.0;
+  FocusNode get _focusNode =>
+      widget.focusNode ?? (_ownFocusNode ??= FocusNode());
+
+  double get _minHeight => widget.phoneLayout ? kPhoneFormulaBarHeight : 32.0;
+  late double _height = _minHeight;
   bool _handleHovered = false;
 
   /// Raw cell value captured when the bar gains focus — used to restore on Escape.
@@ -98,7 +117,7 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
     );
     _focusNode.removeListener(_onFocusChanged);
     _barCtrl.dispose();
-    _focusNode.dispose();
+    _ownFocusNode?.dispose();
     super.dispose();
   }
 
@@ -231,8 +250,7 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
     // Overhead: 4px horizontal padding each side + 1px border = 10px per side.
     const horizontalOverhead = 20.0;
     const verticalOverhead = 12.0; // top+bottom padding inside the bar
-    final textStyle =
-        Theme.of(context).textTheme.bodyMedium ?? const TextStyle(fontSize: 14);
+    final textStyle = _fieldStyle(context) ?? const TextStyle(fontSize: 14);
     final tp =
         TextPainter(
           text: TextSpan(text: text, style: textStyle),
@@ -278,6 +296,15 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
     _controller.selection.goTo(r, c);
   }
 
+  /// The text field's style: the theme's body text, at [kPhoneFontSize] on
+  /// a phone.
+  TextStyle? _fieldStyle(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    return widget.phoneLayout
+        ? style?.copyWith(fontSize: kPhoneFontSize)
+        : style;
+  }
+
   /// The name box text: the selected range (`B2:D9`, or `B2` for one cell),
   /// or the cell being edited.
   String _cellLabel() {
@@ -303,6 +330,7 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
         final error = hasSelection
             ? _controller.errorAt(sel.contextRow, sel.contextCol)
             : null;
+        final phoneFontSize = widget.phoneLayout ? kPhoneFontSize : null;
 
         final bar = Stack(
           children: [
@@ -337,6 +365,7 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
                                     ?.copyWith(
                                       fontFamily: 'monospace',
                                       fontWeight: FontWeight.w600,
+                                      fontSize: phoneFontSize,
                                     ),
                               ),
                             ),
@@ -381,15 +410,16 @@ class _DataSheetFormulaBarState extends State<DataSheetFormulaBar> {
                                 enabled: hasSelection,
                                 maxLines: null,
                                 textInputAction: TextInputAction.done,
-                                decoration: const InputDecoration(
+                                decoration: InputDecoration(
                                   border: InputBorder.none,
                                   isDense: true,
+                                  // Centers one line in a phone's taller bar.
                                   contentPadding: EdgeInsets.symmetric(
                                     horizontal: 4,
-                                    vertical: 6,
+                                    vertical: widget.phoneLayout ? 13 : 6,
                                   ),
                                 ),
-                                style: Theme.of(context).textTheme.bodyMedium,
+                                style: _fieldStyle(context),
                               ),
                             ),
                           ),

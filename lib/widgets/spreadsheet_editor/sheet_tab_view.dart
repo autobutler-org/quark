@@ -9,6 +9,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// above the grid they drive. The formatting colors come from the theme's
 /// [QuarkTokens].
 ///
+/// On a phone (narrower than [QuarkAppBar.compactBreakpoint]) the grid is
+/// laid out for touch, with a 48 px formula bar on top that is where cells
+/// are edited, and the two toolbars become one row under the grid, shown
+/// only while a cell is selected (#4229).
+///
 /// Both share the system clipboard, so cells copy to and paste from Google
 /// Sheets and Excel. Where the browser blocks the clipboard (plain HTTP) they
 /// fall back to an in-app one.
@@ -39,34 +44,56 @@ class SheetTabView extends StatelessWidget {
           )
         : DataSheetClipboard.memory;
     final tokens = QuarkTokens.of(context);
+    final phone = QuarkAppBar.isCompact(context);
+    final bars = [
+      DataSheetControlBar(
+        controller: controller,
+        clipboard: clipboard,
+        onExportXlsx: onExportXlsx,
+      ),
+      DataSheetFormatBar(
+        controller: controller,
+        textColors: sheetTextSwatches(tokens),
+        fillColors: sheetFillSwatches(tokens),
+      ),
+    ];
+    final grid = Expanded(
+      child: DataSheet(
+        controller: controller,
+        table: table,
+        clipboard: clipboard,
+        phoneLayout: phone,
+      ),
+    );
+    // Each toolbar scrolls sideways; the scroller adds the wheel mapping and
+    // edge chevrons every other toolbar has (#2770). Its unbounded width also
+    // keeps the formatting toolbar a row on a phone rather than folding it
+    // into a menu.
+    if (!phone) {
+      return Column(
+        children: [
+          for (final bar in bars)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: QuarkToolbarScroller(child: bar),
+            ),
+          grid,
+        ],
+      );
+    }
     return Column(
       children: [
-        // Each bar scrolls sideways on its own; the scroller adds the wheel
-        // mapping and edge chevrons every other toolbar has (#2770). Its
-        // unbounded width also keeps the formatting toolbar a row on a phone
-        // rather than folding it into a menu.
-        for (final bar in [
-          DataSheetControlBar(
-            controller: controller,
-            clipboard: clipboard,
-            onExportXlsx: onExportXlsx,
-          ),
-          DataSheetFormatBar(
-            controller: controller,
-            textColors: sheetTextSwatches(tokens),
-            fillColors: sheetFillSwatches(tokens),
-          ),
-        ])
-          Align(
-            alignment: Alignment.centerLeft,
-            child: QuarkToolbarScroller(child: bar),
-          ),
-        Expanded(
-          child: DataSheet(
-            controller: controller,
-            table: table,
-            clipboard: clipboard,
-          ),
+        grid,
+        ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => controller.selection.contextRow < 0
+              ? const SizedBox.shrink()
+              : QuarkToolbarScroller(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: bars.reversed.toList(),
+                  ),
+                ),
         ),
       ],
     );

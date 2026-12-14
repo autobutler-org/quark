@@ -147,10 +147,10 @@ void main() {
       await tester.pump();
       await tester.tap(cell);
       await tester.pumpAndSettle();
-      final editor = find.descendant(
-        of: cell,
-        matching: find.byType(TextField),
-      );
+      // A phone edits in the formula bar rather than the cell (#4229).
+      final editor = size.width < 600
+          ? find.byKey(const ValueKey('data_sheet_formula_field'))
+          : find.descendant(of: cell, matching: find.byType(TextField));
 
       await tester.enterText(editor, '=CONC');
       await tester.pumpAndSettle();
@@ -178,7 +178,10 @@ void main() {
   testWidgets('a mouse gets a chevron that scrolls the control bar', (
     tester,
   ) async {
-    await pumpTab(tester, const Size(360, 640));
+    final controller = await pumpTab(tester, const Size(360, 640));
+    // A phone shows the toolbar only while a cell is selected (#4229).
+    controller.selection.setHighlighted(0, 0);
+    await tester.pump();
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(1, 300));
     addTearDown(mouse.removePointer);
@@ -186,7 +189,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('toolbar_scroll_left')), findsNothing);
     final before = tester.getTopLeft(find.byType(DataSheetControlBar)).dx;
-    // Each bar has its own scroller; the control bar's is the first.
+    // A phone has the one scroller for both toolbars.
     await tester.tap(find.byKey(const ValueKey('toolbar_scroll_right')).first);
     await tester.pumpAndSettle();
 

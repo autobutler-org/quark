@@ -20,7 +20,8 @@ import 'cell/heading/heading_cells.dart'
         kGutterWidth,
         kHeaderHeight,
         kMaxFrozenFraction,
-        kMinFilterButtonColumnWidth;
+        kMinFilterButtonColumnWidth,
+        kPhoneMinRowHeight;
 import 'cell/heading/util.dart';
 import 'cell_range.dart';
 import 'data_sheet_clipboard.dart';
@@ -73,6 +74,12 @@ import 'view/linked_scroll_controllers.dart';
 /// another click or drag straight after replaces it. Each reference's text
 /// and the outline of its cells share a color.
 ///
+/// With [phoneLayout] the grid is laid out for a phone: rows draw at least
+/// [kPhoneMinRowHeight] tall whatever height they were saved with, cell text
+/// is 15 px on one line and a number with no alignment of its own sits on the
+/// right. While the formula bar is shown it is where editing happens: opening
+/// a cell for editing focuses the bar, and the cell shows what is typed there.
+///
 /// Keys: cells are `r<row>c<col>`, column headers `col_header_<col>`, their
 /// filter buttons `col_filter_<col>`, row
 /// numbers `row_num_<row>`, error chips `r<row>c<col>_error`, function
@@ -121,6 +128,10 @@ class DataSheet extends StatelessWidget {
   /// by the system clipboard to paste to and from other apps.
   final DataSheetClipboard? clipboard;
 
+  /// Whether to lay the grid and formula bar out for a phone. Defaults to
+  /// `false`.
+  final bool phoneLayout;
+
   const DataSheet({
     super.key,
     required this.table,
@@ -132,6 +143,7 @@ class DataSheet extends StatelessWidget {
     this.showHeadings = true,
     this.showFormulaBar = true,
     this.clipboard,
+    this.phoneLayout = false,
   });
 
   DataSheet.unnamed({super.key})
@@ -143,7 +155,8 @@ class DataSheet extends StatelessWidget {
       controlScheme = null,
       showHeadings = true,
       showFormulaBar = true,
-      clipboard = null;
+      clipboard = null,
+      phoneLayout = false;
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +170,7 @@ class DataSheet extends StatelessWidget {
       showHeadings: showHeadings,
       showFormulaBar: showFormulaBar,
       clipboard: clipboard,
+      phoneLayout: phoneLayout,
     );
   }
 }
@@ -171,6 +185,7 @@ class _DataSheetView extends StatefulWidget {
   final bool showHeadings;
   final bool showFormulaBar;
   final DataSheetClipboard? clipboard;
+  final bool phoneLayout;
 
   const _DataSheetView({
     required this.table,
@@ -182,6 +197,7 @@ class _DataSheetView extends StatefulWidget {
     this.showHeadings = true,
     this.showFormulaBar = true,
     this.clipboard,
+    this.phoneLayout = false,
   });
 
   @override
@@ -190,6 +206,9 @@ class _DataSheetView extends StatefulWidget {
 
 class _DataSheetViewState extends State<_DataSheetView> {
   late final FocusNode keyboardFocus;
+
+  /// The formula bar's field, which a phone layout edits in.
+  final FocusNode _formulaFocus = FocusNode();
   late final DataSheetController controller;
   late final bool _ownsController;
 
@@ -239,6 +258,7 @@ class _DataSheetViewState extends State<_DataSheetView> {
   @override
   void dispose() {
     keyboardFocus.dispose();
+    _formulaFocus.dispose();
     _horizontalScroll.dispose();
     _verticalScroll.dispose();
     controller.removeListener(_onControllerChanged);
@@ -259,6 +279,9 @@ class _DataSheetViewState extends State<_DataSheetView> {
   void _onEditingTextChanged() {
     if (_editingFormula != _wasEditingFormula && mounted) setState(() {});
   }
+
+  /// Whether cells are edited in the formula bar rather than in place.
+  bool get _editInBar => widget.phoneLayout && widget.showFormulaBar;
 
   /// Whether the cell being edited holds a formula, so clicks and drags on
   /// the grid pick references into it.
@@ -553,7 +576,11 @@ class _DataSheetViewState extends State<_DataSheetView> {
           return Column(
             children: [
               if (widget.showFormulaBar)
-                DataSheetFormulaBar(controller: controller),
+                DataSheetFormulaBar(
+                  controller: controller,
+                  focusNode: _formulaFocus,
+                  phoneLayout: widget.phoneLayout,
+                ),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) =>
@@ -739,9 +766,12 @@ class _DataSheetViewState extends State<_DataSheetView> {
       ? controller.columnWidths[c]
       : kDefaultColumnWidth;
 
-  double _rowHeight(int r) => r < controller.rowHeights.length
-      ? controller.rowHeights[r]
-      : kDefaultRowHeight;
+  double _rowHeight(int r) {
+    final height = r < controller.rowHeights.length
+        ? controller.rowHeights[r]
+        : kDefaultRowHeight;
+    return widget.phoneLayout ? math.max(height, kPhoneMinRowHeight) : height;
+  }
 
   double get _gutterWidth => widget.showHeadings ? kGutterWidth : 0.0;
 
@@ -906,7 +936,17 @@ class _DataSheetViewState extends State<_DataSheetView> {
           final format = controller.formatAt(r, c);
           final error = isActiveCell ? null : controller.errorAt(r, c);
 
-          final cellChild = isActiveCell
+          final cellChild = isActiveCell && _editInBar
+              // The bar is the editor; the cell shows what is typed there.
+              ? ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: controller.activeCellEditingController,
+                  builder: (context, value, _) => FormattedCellText(
+                    text: value.text,
+                    format: format,
+                    phoneLayout: true,
+                  ),
+                )
+              : isActiveCell
               ? EditableCell(
                   key: ValueKey('r${r}c$c'),
                   controller: controller.activeCellEditingController,
@@ -940,6 +980,8 @@ class _DataSheetViewState extends State<_DataSheetView> {
               : FormattedCellText(
                   text: controller.formattedValueAt(r, c),
                   format: format,
+                  isNumber: widget.phoneLayout && _isNumberAt(r, c),
+                  phoneLayout: widget.phoneLayout,
                 );
 
           final cell = Cell(
@@ -1033,7 +1075,13 @@ class _DataSheetViewState extends State<_DataSheetView> {
     controller.activeCellEditingController.text = _priorCellValue;
     keyboardFocus.unfocus();
     controller.selection.setActive(row, col);
+    if (_editInBar) _formulaFocus.requestFocus();
   }
+
+  /// Whether the value cell ([r], [c]) shows is a finite number.
+  bool _isNumberAt(int r, int c) =>
+      double.tryParse(controller.displayValueAt(r, c).trim())?.isFinite ??
+      false;
 
   DataSheetClipboard get _clipboard =>
       widget.clipboard ?? DataSheetClipboard.memory;

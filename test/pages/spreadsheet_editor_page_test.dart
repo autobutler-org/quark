@@ -142,9 +142,12 @@ void main() {
       final controller = sheetController(tester);
       expect(controller.frozenRows, 1);
       expect(controller.frozenColumns, 1);
+      // A phone draws a row no shorter than 40 (#4229); the saved height
+      // is kept.
+      expect(controller.rowHeights.first, 30);
       expect(
         tester.getSize(find.byKey(const ValueKey('r0c0'))),
-        const Size(150, 30),
+        Size(150, size.width < 600 ? 40 : 30),
       );
       expect(find.byKey(const ValueKey('frozen_rows_divider')), findsOneWidget);
       expect(

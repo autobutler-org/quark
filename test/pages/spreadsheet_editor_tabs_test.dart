@@ -188,7 +188,8 @@ void main() {
 
     expect(find.text('Rename spreadsheet'), findsNothing);
     expect(location(router), AppRoutes.sheetFile('reports/budget.qsheet'));
-    expect(find.text('budget.qsheet'), findsOneWidget);
+    // The title is the name without its extension (#4229).
+    expect(find.text('budget'), findsOneWidget);
   });
 
   testWidgets('renaming the title follows the new name', (tester) async {
@@ -207,8 +208,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(location(router), AppRoutes.sheetFile('reports/forecast.qsheet'));
-    expect(find.text('forecast.qsheet'), findsOneWidget);
-    expect(find.text('budget.qsheet'), findsNothing);
+    expect(find.text('forecast'), findsOneWidget);
+    expect(find.text('budget'), findsNothing);
   });
 
   testWidgets('renaming keeps the page the sheet was opened from (#2403)', (
