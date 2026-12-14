@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:data_table/data_sheet.dart';
-import 'package:data_table/data_table.dart';
-import 'package:material_ui/material_ui.dart' hide DataTable, DataRow, DataCell;
+import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/models/file_node.dart';
+import 'package:quark/models/qsheet_tab.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_save_scheduler.dart';
@@ -16,7 +15,6 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/rename_doc_sheet.dart';
-import 'package:quark/utils/sheet_config.dart';
 import 'package:quark/utils/sheet_tab_names.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
 import 'package:quark/widgets/spreadsheet_editor/sheet_tab_view.dart';
@@ -24,26 +22,6 @@ import 'package:quark/widgets/spreadsheet_editor/spreadsheet_more_menu.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/services/app_settings.dart';
-
-class _SheetTab {
-  String name;
-  final DataTable table;
-  final DataSheetController controller;
-
-  _SheetTab({
-    required this.name,
-    required this.table,
-    required this.controller,
-  });
-
-  void dispose() => controller.dispose();
-
-  Map<String, dynamic> toJson() => {
-    'name': name,
-    'data': table.toJson(),
-    ...controller.layoutToJson(),
-  };
-}
 
 /// The editor for one spreadsheet: a tab per sheet, which can be added, renamed or deleted, all saved back to the
 /// Quark. Once the sheet has loaded, the title renames the file itself, and the control bar exports every tab as one
@@ -76,7 +54,7 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
   /// "your Quark is unreachable" or "the request failed" (#1637).
   Object? _error;
 
-  List<_SheetTab> _tabs = [];
+  List<QsheetTab> _tabs = [];
   int _selected = 0;
 
   static const _autoSaveDelay = Duration(seconds: 2);
@@ -146,7 +124,7 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
       );
       if (!mounted) return;
 
-      final tabs = _parseTabs(bytes);
+      final tabs = QsheetTab.decodeAll(bytes);
 
       for (final tab in tabs) {
         tab.controller.addListener(_onSheetChanged);
@@ -167,46 +145,10 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
     }
   }
 
-  List<_SheetTab> _parseTabs(List<int>? bytes) {
-    if (bytes == null || bytes.isEmpty) return [_makeEmptyTab('Sheet 1')];
-
-    final jsonData =
-        jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>? ?? {};
-    final tabsJson = jsonData['tabs'] as List<dynamic>? ?? [];
-    if (tabsJson.isEmpty) return [_makeEmptyTab('Sheet 1')];
-
-    return tabsJson
-        .map((t) => _tabFromJson(t as Map<String, dynamic>))
-        .toList();
-  }
-
-  _SheetTab _tabFromJson(Map<String, dynamic> tabMap) {
-    final name = (tabMap['name'] as String?) ?? 'Sheet';
-    final dataMap = tabMap['data'] as Map<String, dynamic>? ?? {};
-    final table = DataTable.fromJson(dataMap);
-    // An empty sheet opens as a blank grid, not a single cell (#2779).
-    if (table.rows.isEmpty) {
-      table.rows.addAll(
-        List.generate(
-          SheetConfig.startingRows,
-          (_) => DataRow(
-            List.generate(SheetConfig.startingColumns, (_) => DataCell('')),
-          ),
-        ),
-      );
-    }
-    // Sizes and freeze sit beside the data; older sheets without them load
-    // with the defaults.
-    final controller = DataSheetController.fromLayoutJson(table, tabMap);
-    return _SheetTab(name: name, table: table, controller: controller);
-  }
-
-  _SheetTab _makeEmptyTab(String name) => _tabFromJson({'name': name});
-
   List<String> get _tabNames => [for (final tab in _tabs) tab.name];
 
   /// Puts [tab] at [index], selects it, and saves through the autosave.
-  void _insertTab(int index, _SheetTab tab) {
+  void _insertTab(int index, QsheetTab tab) {
     tab.controller.addListener(_onSheetChanged);
     setState(() {
       _tabs.insert(index, tab);
@@ -216,14 +158,14 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
   }
 
   void _addTab() =>
-      _insertTab(_tabs.length, _makeEmptyTab(nextSheetName(_tabNames)));
+      _insertTab(_tabs.length, QsheetTab.empty(nextSheetName(_tabNames)));
 
   /// A deep copy, made by round-tripping the tab through its saved form.
   void _duplicateTab(int index) {
     final json =
         jsonDecode(jsonEncode(_tabs[index].toJson())) as Map<String, dynamic>;
     json['name'] = copySheetName(_tabs[index].name, _tabNames);
-    _insertTab(index + 1, _tabFromJson(json));
+    _insertTab(index + 1, QsheetTab.fromJson(json));
   }
 
   void _moveTab(int from, int to) {

@@ -137,8 +137,10 @@ Files opens the history from a file's menu (`lib/widgets/file_versions/file_vers
 JN-FB-046 and JN-FB-052). Previews and comparisons hold bytes, never a path, so nothing they show can write to
 the file. A comparison downloads the version and the live file, up to 5 MB each, and diffs text on the device
 (`lib/utils/line_diff.dart`): a longest common subsequence after the shared first and last lines, bounded so a
-large rewrite shows as removed then added rather than costing the device memory. Images and SVG are shown side
-by side instead.
+large rewrite shows as removed then added rather than costing the device memory. A Quark doc, sheet or slides
+is diffed as its text (`lib/utils/quark_document_text.dart`). Images, SVG and PDFs are shown side by side
+instead. Previews reuse the editors' renderers in read-only form (`lib/widgets/file_versions/`): the document
+page, the spreadsheet grid and the slide canvas, and pdfrx reading the bytes (`PdfViewerPage.bytes`).
 
 ## Why not the database
 

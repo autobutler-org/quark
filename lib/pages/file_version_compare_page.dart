@@ -1,15 +1,14 @@
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:quark/widgets/file_versions/version_compare_image.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// A saved version of a file compared with what the file holds now (#2992):
-/// a line diff for text, code and CSV, or the two images side by side.
+/// a line diff for text, code, CSV and Quark documents, or the two side by
+/// side for images and PDFs (#4715).
 ///
 /// It is a drill-down pushed from the version history sheet and is read-only:
-/// it holds bytes, not a path, so nothing here can write to the file.
+/// it holds the two sides' content, not a path, so nothing here can write to
+/// the file.
 class FileVersionComparePage extends StatelessWidget {
   /// Compares two texts through their [lines] diff.
   const FileVersionComparePage.text({
@@ -18,16 +17,14 @@ class FileVersionComparePage extends StatelessWidget {
     required List<TextDiffLine> this.lines,
     super.key,
   }) : before = null,
-       after = null,
-       isSvg = false;
+       after = null;
 
-  /// Compares two images, [before] the version and [after] the file now.
-  const FileVersionComparePage.images({
+  /// Shows [before], the version, next to [after], the file now.
+  const FileVersionComparePage.sideBySide({
     required this.name,
     required this.versionLabel,
-    required Uint8List this.before,
-    required Uint8List this.after,
-    this.isSvg = false,
+    required Widget this.before,
+    required Widget this.after,
     super.key,
   }) : lines = null;
 
@@ -40,17 +37,14 @@ class FileVersionComparePage extends StatelessWidget {
   /// What the saved version is called: its name or when it was saved.
   final String versionLabel;
 
-  /// The line diff, for a text comparison; null for images.
+  /// The line diff, for a text comparison; null side by side.
   final List<TextDiffLine>? lines;
 
-  /// The version's bytes, for an image comparison; null for text.
-  final Uint8List? before;
+  /// The version drawn, side by side; null for text.
+  final Widget? before;
 
-  /// The live file's bytes, for an image comparison; null for text.
-  final Uint8List? after;
-
-  /// Whether the images are SVG markup.
-  final bool isSvg;
+  /// The live file drawn, side by side; null for text.
+  final Widget? after;
 
   @override
   Widget build(BuildContext context) {
@@ -67,8 +61,8 @@ class FileVersionComparePage extends StatelessWidget {
             : SideBySideCompare(
                 beforeLabel: versionLabel,
                 afterLabel: nowLabel,
-                before: VersionCompareImage(bytes: before!, isSvg: isSvg),
-                after: VersionCompareImage(bytes: after!, isSvg: isSvg),
+                before: before!,
+                after: after!,
               ),
       ),
     );

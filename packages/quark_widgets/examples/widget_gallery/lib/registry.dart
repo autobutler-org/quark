@@ -6891,6 +6891,14 @@ final List<GalleryEntry> registry = [
           onMoveRight: (index) => log('SheetTabStrip.onMoveRight($index)'),
           onDelete: (index) => log('SheetTabStrip.onDelete($index)'),
         ),
+        const SizedBox(height: 16),
+        // Read-only, as a saved version's preview shows it: no add button
+        // and no menus; a tap only selects.
+        SheetTabStrip.readOnly(
+          tabNames: const ['Sheet 1', 'Budget', 'Notes'],
+          selectedIndex: 1,
+          onSelect: (index) => log('SheetTabStrip.onSelect($index)'),
+        ),
       ],
     ),
   ),

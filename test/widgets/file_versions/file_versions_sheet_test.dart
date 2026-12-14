@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
+
+import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,10 +10,17 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/file_version.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/pages/file_version_compare_page.dart';
+import 'package:quark/pages/file_version_preview_page.dart';
+import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/file_browser/archive_text_preview.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
 import 'package:quark/widgets/file_versions/file_versions_sheet.dart';
+import 'package:quark/widgets/file_versions/version_qdoc_view.dart';
+import 'package:quark/widgets/file_versions/version_qsheet_view.dart';
+import 'package:quark/widgets/file_versions/version_qslide_view.dart';
+import 'package:quark/widgets/pdf_viewer/pdf_bytes_view.dart';
+import 'package:quark_slides/quark_slides.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The version history sheet (#2992): it loads on open, asks before a
@@ -267,6 +277,124 @@ void main() {
     expect(find.byType(ArchiveTextPreview), findsNothing);
   });
 
+  Uint8List utf8Bytes(String text) => Uint8List.fromList(utf8.encode(text));
+  Uint8List qdoc(String text) => utf8Bytes(
+    jsonEncode({
+      'ops': [
+        {'insert': '$text\n'},
+      ],
+    }),
+  );
+
+  // #4715: the Quark's own documents preview as their editors draw them.
+  testWidgets('previews a .qdoc on a read-only page', (tester) async {
+    await pumpSheet(
+      tester,
+      name: 'plan.qdoc',
+      loadContent: (_, _) async => qdoc('Old plan'),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FileVersionPreviewPage), findsOneWidget);
+    expect(find.byType(VersionQdocView), findsOneWidget);
+    final editor = tester.widget<QuillEditor>(find.byType(QuillEditor));
+    expect(editor.controller.readOnly, isTrue);
+    expect(editor.controller.document.toPlainText(), 'Old plan\n');
+  });
+
+  testWidgets('previews a .qsheet with its tabs and no way to add one', (
+    tester,
+  ) async {
+    await pumpSheet(
+      tester,
+      name: 'budget.qsheet',
+      loadContent: (_, _) async => utf8Bytes(
+        jsonEncode({
+          'tabs': [
+            {
+              'name': 'Budget',
+              'data': {
+                'rows': [
+                  ['Rent', '900'],
+                ],
+              },
+            },
+            {'name': 'Notes'},
+          ],
+        }),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VersionQsheetView), findsOneWidget);
+    expect(find.text('Rent'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sheet_tab_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sheet_tab_add')), findsNothing);
+  });
+
+  testWidgets('previews a .qslide as its slides', (tester) async {
+    await pumpSheet(
+      tester,
+      name: 'talk.qslide',
+      loadContent: (_, _) async => utf8Bytes(
+        QslideCodec.encode(
+          Presentation(
+            title: 'Talk',
+            slides: [
+              Slide(id: 's1'),
+              Slide(id: 's2'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VersionQslideView), findsOneWidget);
+    expect(find.byKey(const ValueKey('version_slide_0')), findsOneWidget);
+    expect(find.text('Slide 1'), findsOneWidget);
+  });
+
+  testWidgets('a .qslide that does not parse reads as a sentence', (
+    tester,
+  ) async {
+    await pumpSheet(
+      tester,
+      name: 'talk.qslide',
+      loadContent: (_, _) async => utf8Bytes('not a deck'),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VersionQslideView), findsNothing);
+    expect(
+      find.text(Errors.message(const FormatException(), 'load that version')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('previews a PDF from its bytes, with nothing to download', (
+    tester,
+  ) async {
+    await pumpSheet(tester, name: 'report.pdf');
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(PdfViewerPage), findsOneWidget);
+    expect(find.byType(PdfBytesView), findsOneWidget);
+    expect(find.byKey(const ValueKey('pdf_viewer_download')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   final named = FileVersion(
     id: 'v4',
     createdAt: DateTime(2026, 10, 10, 9, 30),
@@ -390,6 +518,34 @@ void main() {
 
     expect(find.byType(SideBySideCompare), findsOneWidget);
     expect(find.text(FileVersionComparePage.nowLabel), findsOneWidget);
+  });
+
+  testWidgets('compares the text of a .qdoc as a line diff', (tester) async {
+    await pumpSheet(
+      tester,
+      name: 'plan.qdoc',
+      loadContent: (_, _) async => qdoc('Old plan'),
+      loadCurrent: (_) async => qdoc('New plan'),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_compare_v1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TextDiffView), findsOneWidget);
+    expect(find.text('− Old plan'), findsOneWidget);
+    expect(find.text('+ New plan'), findsOneWidget);
+  });
+
+  testWidgets('compares two PDFs side by side', (tester) async {
+    await pumpSheet(tester, name: 'report.pdf');
+
+    await tester.tap(find.byKey(const ValueKey('file_version_compare_v1')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(SideBySideCompare), findsOneWidget);
+    expect(find.byType(PdfBytesView), findsNWidgets(2));
+    await tester.pumpWidget(const SizedBox());
   });
 
   for (final (label, name, size, versionSize, sentence) in [

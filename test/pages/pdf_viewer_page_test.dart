@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -201,5 +202,26 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       });
     }
+  });
+
+  // #4715: a saved version is bytes in memory with no path behind it.
+  testWidgets('shows bytes it was handed, with nothing to download', (
+    tester,
+  ) async {
+    final bytes = Uint8List.fromList('%PDF-1.4'.codeUnits);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PdfViewerPage.bytes(bytes: bytes, name: 'report.pdf'),
+      ),
+    );
+
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pdf_viewer_download')), findsNothing);
+    expect(find.byKey(const ValueKey('pdf_viewer_open_with')), findsNothing);
+    final ref =
+        tester.widget<PdfViewer>(find.byType(PdfViewer)).documentRef
+            as PdfDocumentRefData;
+    expect(ref.data, same(bytes));
+    await tester.pumpWidget(const SizedBox());
   });
 }

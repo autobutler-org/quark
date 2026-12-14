@@ -2,10 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:quark/services/files_service.dart';
-import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/widgets/pdf_viewer/browser_pdf_view.dart';
+import 'package:quark/widgets/pdf_viewer/pdf_bytes_view.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -25,10 +25,17 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// it fetches the whole file: pdfrx's range mode there starts with a `HEAD`
 /// request, which the download endpoint does not answer.
 ///
+/// [PdfViewerPage.bytes] shows a PDF already in memory, such as a saved
+/// version of a file (#4715): pdfrx draws it on every platform, and with no
+/// path behind it the bar offers neither Download nor "Open with…".
+///
 /// Key prefixes: `pdf_viewer_download`, `pdf_viewer_open_with`.
 class PdfViewerPage extends StatefulWidget {
-  /// The file's path on the Quark.
+  /// The file's path on the Quark; empty for a [PdfViewerPage.bytes].
   final String filePath;
+
+  /// The PDF itself, for a [PdfViewerPage.bytes]; null reads [filePath].
+  final Uint8List? bytes;
 
   /// The device the file is on; null lets the Quark pick.
   final String? serial;
@@ -46,7 +53,16 @@ class PdfViewerPage extends StatefulWidget {
     required this.name,
     this.serial,
     this.onClose,
-  });
+  }) : bytes = null;
+
+  /// Shows the PDF [bytes], read-only, titled [name].
+  const PdfViewerPage.bytes({
+    super.key,
+    required Uint8List this.bytes,
+    required this.name,
+    this.onClose,
+  }) : filePath = '',
+       serial = null;
 
   @override
   State<PdfViewerPage> createState() => _PdfViewerPageState();
@@ -60,19 +76,7 @@ class _PdfViewerPageState extends State<PdfViewerPage> {
 
   /// Built once: pdfrx compares its builders by identity, so fresh closures
   /// on every rebuild would read as changed parameters.
-  late final PdfViewerParams _params = PdfViewerParams(
-    // pdfrx's default moves a fifth of what the wheel asked for, which reads
-    // as a stuck page next to any other scrolling surface.
-    scrollByMouseWheel: 1,
-    viewerOverlayBuilder: (_, _, _) => [
-      PdfViewerScrollThumb(controller: _controller),
-    ],
-    loadingBannerBuilder: (_, _, _) => const Center(child: QuarkLoader()),
-    errorBannerBuilder: (_, error, _, _) => EmptyStateWidget(
-      icon: QuarkIcons.broken_image,
-      headline: Errors.message(error, 'open the file'),
-    ),
-  );
+  late final PdfViewerParams _params = pdfViewerParams(_controller);
 
   Future<void> _download() async {
     setState(() => _downloading = true);
@@ -98,18 +102,20 @@ class _PdfViewerPageState extends State<PdfViewerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final bytes = widget.bytes;
     return FileViewerChrome(
       name: widget.name,
       onClose: widget.onClose,
       actions: [
-        QuarkBarIconButton(
-          key: const ValueKey('pdf_viewer_download'),
-          icon: QuarkIcons.download_outlined,
-          tooltip: 'Download',
-          isBusy: _downloading,
-          onPressed: _download,
-        ),
-        if (!kIsWeb)
+        if (bytes == null)
+          QuarkBarIconButton(
+            key: const ValueKey('pdf_viewer_download'),
+            icon: QuarkIcons.download_outlined,
+            tooltip: 'Download',
+            isBusy: _downloading,
+            onPressed: _download,
+          ),
+        if (bytes == null && !kIsWeb)
           QuarkBarIconButton(
             key: const ValueKey('pdf_viewer_open_with'),
             icon: QuarkIcons.open_in_new,
@@ -118,7 +124,9 @@ class _PdfViewerPageState extends State<PdfViewerPage> {
             onPressed: _openWith,
           ),
       ],
-      body: browserHasPdfViewer
+      body: bytes != null
+          ? PdfBytesView(bytes: bytes, name: widget.name)
+          : browserHasPdfViewer
           ? BrowserPdfView(
               url: FilesService.constructMediaUrl(
                 widget.filePath,

@@ -378,4 +378,41 @@ void main() {
     expectNoClippedText(tester);
     await expectTapTargetGuidelines(tester);
   });
+
+  group('read-only', () {
+    SheetTabStrip readOnly({int selectedIndex = 0}) => SheetTabStrip.readOnly(
+      tabNames: three,
+      selectedIndex: selectedIndex,
+      onSelect: (i) => events.add('select $i'),
+    );
+
+    testBothViewports('shows the tabs with no add button or menu buttons', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(tester, readOnly(), size: size);
+
+      expect(find.byKey(const ValueKey('sheet_tab_add')), findsNothing);
+      for (var i = 0; i < three.length; i++) {
+        expect(tab(i), findsOneWidget);
+        expect(find.byKey(ValueKey('sheet_tab_menu_button_$i')), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('a tap or a long press only selects', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(tester, readOnly(selectedIndex: 1), size: size);
+
+      await tester.tap(tab(2));
+      await tester.tap(tab(1));
+      await tester.longPress(tab(0));
+      await tester.pumpAndSettle();
+
+      expect(events, ['select 2', 'select 1', 'select 0']);
+      expect(entry('rename'), findsNothing);
+    });
+  });
 }

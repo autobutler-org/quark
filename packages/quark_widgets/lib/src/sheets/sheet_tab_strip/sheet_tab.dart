@@ -14,6 +14,9 @@ import '../../theme/quark_tokens.dart';
 /// cut short with an ellipsis before the button. A menu entry whose callback is null is
 /// shown disabled.
 ///
+/// A tab without [hasMenu] has no menu button and no menu: a tap selects it
+/// and a long press does nothing.
+///
 /// A [compact] tab, on a phone, is a chip as wide as its name, with no menu
 /// button: tapping it selects it and long-pressing it opens the menu.
 ///
@@ -36,6 +39,7 @@ class SheetTab extends StatelessWidget {
     required this.onMoveRight,
     required this.onDelete,
     this.compact = false,
+    this.hasMenu = true,
     super.key,
   });
 
@@ -69,6 +73,9 @@ class SheetTab extends StatelessWidget {
 
   /// Whether to draw the tab as a phone's chip.
   final bool compact;
+
+  /// Whether the tab offers its menu; false on a read-only strip.
+  final bool hasMenu;
 
   Future<void> _openMenu(BuildContext context) async {
     final tokens = QuarkTokens.of(context);
@@ -130,12 +137,12 @@ class SheetTab extends StatelessWidget {
       return Semantics(
         button: true,
         selected: isSelected,
-        onLongPressHint: 'Sheet options',
+        onLongPressHint: hasMenu ? 'Sheet options' : null,
         child: InkWell(
           key: ValueKey('sheet_tab_$index'),
           customBorder: shape,
           onTap: onSelect,
-          onLongPress: () => _openMenu(context),
+          onLongPress: hasMenu ? () => _openMenu(context) : null,
           child: Center(
             // Grows past 32 with large text, up to the strip's height.
             child: Container(
@@ -159,8 +166,8 @@ class SheetTab extends StatelessWidget {
       selected: isSelected,
       child: InkWell(
         key: ValueKey('sheet_tab_$index'),
-        onTap: isSelected ? () => _openMenu(context) : onSelect,
-        onLongPress: () => _openMenu(context),
+        onTap: hasMenu && isSelected ? () => _openMenu(context) : onSelect,
+        onLongPress: hasMenu ? () => _openMenu(context) : null,
         child: Container(
           width: 160,
           padding: EdgeInsets.only(
@@ -182,21 +189,22 @@ class SheetTab extends StatelessWidget {
           child: Row(
             children: [
               Expanded(child: label),
-              IconButton(
-                key: ValueKey('sheet_tab_menu_button_$index'),
-                tooltip: 'Sheet options',
-                icon: const Icon(QuarkIcons.more_vert),
-                iconSize: 16,
-                color: tokens.secondaryForeground,
-                padding: EdgeInsets.zero,
-                // A 24px glyph box inside the 48dp touch target Material pads
-                // it to (#2605).
-                constraints: const BoxConstraints.tightFor(
-                  width: 24,
-                  height: 24,
+              if (hasMenu)
+                IconButton(
+                  key: ValueKey('sheet_tab_menu_button_$index'),
+                  tooltip: 'Sheet options',
+                  icon: const Icon(QuarkIcons.more_vert),
+                  iconSize: 16,
+                  color: tokens.secondaryForeground,
+                  padding: EdgeInsets.zero,
+                  // A 24px glyph box inside the 48dp touch target Material pads
+                  // it to (#2605).
+                  constraints: const BoxConstraints.tightFor(
+                    width: 24,
+                    height: 24,
+                  ),
+                  onPressed: () => _openMenu(context),
                 ),
-                onPressed: () => _openMenu(context),
-              ),
             ],
           ),
         ),
