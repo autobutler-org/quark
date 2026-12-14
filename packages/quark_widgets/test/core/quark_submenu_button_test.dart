@@ -52,6 +52,56 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testBothViewports('a submenu inside a submenu opens on a tap (#4230)', (
+    tester,
+    size,
+  ) async {
+    var picked = false;
+    await pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.topRight,
+        child: MenuAnchor(
+          menuChildren: [
+            QuarkSubmenuButton(
+              key: const ValueKey('insert'),
+              menuChildren: [
+                MenuItemButton(onPressed: () {}, child: const Text('Text')),
+                QuarkSubmenuButton(
+                  key: const ValueKey('shape'),
+                  menuChildren: [
+                    MenuItemButton(
+                      key: const ValueKey('star'),
+                      onPressed: () => picked = true,
+                      child: const Text('Star'),
+                    ),
+                  ],
+                  child: const Text('Shape'),
+                ),
+              ],
+              child: const Text('Insert'),
+            ),
+          ],
+          builder: (context, menu, _) => TextButton(
+            key: const ValueKey('more'),
+            onPressed: menu.open,
+            child: const Text('More'),
+          ),
+        ),
+      ),
+      size: size,
+    );
+    for (final row in ['more', 'insert', 'shape']) {
+      await tester.tap(key(row));
+      await tester.pumpAndSettle();
+    }
+    expect(key('star'), findsOneWidget);
+    await tester.tap(key('star'));
+    await tester.pumpAndSettle();
+    expect(picked, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a checked submenu row stays on a narrow screen', (tester) async {
     await pumpAt(
       tester,

@@ -15,6 +15,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The field is [fieldHeight] tall and scrolls within it, so the caller can
 /// keep it from crowding the canvas off a short screen.
 ///
+/// Without its [header] — a phone, which opens the notes from the bar's
+/// More menu in a sheet (#4230) — it is the field alone, always showing.
+///
 /// Key prefixes: `slide_notes_toggle` on the header and `slide_notes_field`
 /// on the text field.
 ///
@@ -35,8 +38,13 @@ class SlideNotesPanel extends StatefulWidget {
     required this.onChanged,
     this.fieldHeight = maxFieldHeight,
     this.readOnly = false,
+    this.header = true,
     super.key,
   });
+
+  /// Whether the header that opens and closes the field shows; without it
+  /// the field always does.
+  final bool header;
 
   /// The notes, plain text.
   final String notes;
@@ -85,49 +93,53 @@ class _SlideNotesPanelState extends State<SlideNotesPanel> {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    final SlideNotesPanel(:open, :onToggle, :onChanged, :fieldHeight) = widget;
+    final SlideNotesPanel(:onToggle, :onChanged, :fieldHeight, :header) =
+        widget;
+    final open = widget.open || !header;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Divider(height: 1, color: tokens.border),
-        Semantics(
-          button: true,
-          expanded: open,
-          label: 'Speaker notes',
-          onTap: onToggle,
-          excludeSemantics: true,
-          child: InkWell(
-            key: const ValueKey('slide_notes_toggle'),
+        if (header) ...[
+          Divider(height: 1, color: tokens.border),
+          Semantics(
+            button: true,
+            expanded: open,
+            label: 'Speaker notes',
             onTap: onToggle,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minHeight: SlideNotesPanel.headerHeight,
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
-                child: Row(
-                  spacing: tokens.spacingSm,
-                  children: [
-                    Icon(QuarkIcons.notes_rounded, color: tokens.foreground),
-                    Expanded(
-                      child: Text(
-                        'Speaker notes',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
+            excludeSemantics: true,
+            child: InkWell(
+              key: const ValueKey('slide_notes_toggle'),
+              onTap: onToggle,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: SlideNotesPanel.headerHeight,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
+                  child: Row(
+                    spacing: tokens.spacingSm,
+                    children: [
+                      Icon(QuarkIcons.notes_rounded, color: tokens.foreground),
+                      Expanded(
+                        child: Text(
+                          'Speaker notes',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
                       ),
-                    ),
-                    Icon(
-                      open ? QuarkIcons.expand_more : QuarkIcons.expand_less,
-                      color: tokens.mutedForeground,
-                    ),
-                  ],
+                      Icon(
+                        open ? QuarkIcons.expand_more : QuarkIcons.expand_less,
+                        color: tokens.mutedForeground,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+        ],
         if (open)
           SizedBox(
             height: fieldHeight,

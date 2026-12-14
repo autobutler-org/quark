@@ -202,7 +202,7 @@ class SlideCanvas extends StatefulWidget {
     this.imageBuilder,
     this.style,
     this.elementLabel = defaultSlideElementLabel,
-    this.padding = const EdgeInsets.all(24),
+    this.padding = editablePadding,
     this.focusNode,
     this.autofocus = false,
     this.textEditing,
@@ -257,6 +257,10 @@ class SlideCanvas extends StatefulWidget {
        tableEditing = null,
        interaction = SlideCanvasInteraction.viewOnly,
        chartEditing = null;
+
+  /// The editable canvas's [padding] unless one is given: room around the
+  /// slide for the handles on its edge.
+  static const EdgeInsets editablePadding = EdgeInsets.all(24);
 
   /// The smallest zoom, half the fitted size.
   static const minZoom = 0.5;

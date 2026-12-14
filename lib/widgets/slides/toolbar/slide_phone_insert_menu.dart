@@ -12,6 +12,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// (#1163) that adds a slide on the one picked after the selected slide. Choosing a drawing tool arms the canvas;
 /// the next tap on the slide places the element.
 ///
+/// [asSubmenu] draws it as a row of another menu instead of a chip, for the
+/// phone bar's More menu (#4230).
+///
 /// Key prefixes: `slide_insert_menu` on the chip, `slide_insert_table` on
 /// "Table", `slide_insert_chart` on "Chart", `slide_insert_shape` and
 /// `slide_insert_image` and `slide_insert_slide` on the submenus; items keep the keys the wide row
@@ -22,8 +25,12 @@ class SlidePhoneInsertMenu extends StatelessWidget {
     required this.actions,
     required this.onOpenTable,
     required this.onOpenChart,
+    this.asSubmenu = false,
     super.key,
   });
+
+  /// Whether it is a row of another menu rather than a bar chip.
+  final bool asSubmenu;
 
   /// Opens the chart picker in a sheet.
   final VoidCallback onOpenChart;
@@ -35,13 +42,8 @@ class SlidePhoneInsertMenu extends StatelessWidget {
   final SlideToolbarActions actions;
 
   @override
-  Widget build(BuildContext context) => QuarkBarMenuButton(
-    buttonKey: const ValueKey('slide_insert_menu'),
-    icon: QuarkIcons.insert_menu,
-    label: 'Insert',
-    tooltip: 'Insert text, shapes, lines, tables, charts and pictures',
-    keepLabel: true,
-    menuChildren: [
+  Widget build(BuildContext context) {
+    final children = [
       SlideChoiceMenuItem(choice: actions.select),
       SlideChoiceMenuItem(choice: actions.text),
       QuarkSubmenuButton(
@@ -99,6 +101,22 @@ class SlidePhoneInsertMenu extends StatelessWidget {
         ],
         child: const Text('New slide'),
       ),
-    ],
-  );
+    ];
+    const key = ValueKey('slide_insert_menu');
+    return asSubmenu
+        ? QuarkSubmenuButton(
+            key: key,
+            leadingIcon: const Icon(QuarkIcons.insert_menu),
+            menuChildren: children,
+            child: const Text('Insert'),
+          )
+        : QuarkBarMenuButton(
+            buttonKey: key,
+            icon: QuarkIcons.insert_menu,
+            label: 'Insert',
+            tooltip: 'Insert text, shapes, lines, tables, charts and pictures',
+            keepLabel: true,
+            menuChildren: children,
+          );
+  }
 }

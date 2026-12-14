@@ -7,6 +7,10 @@ inserting pictures, tables and charts, its speaker notes, and presenting (#1152,
 Slides is always listed in the drawer and at `/slides`. It is not behind a switch. Stored presentations stay
 (#2869).
 
+On a phone, narrower than 600 pixels, the editor's bar holds only **Present** and **More** (JN-SL-041): the **Insert**
+and **Format** menus this file names on a phone are submenus of **More**. Between 600 pixels and a wide window they are
+chips in the bar's second row.
+
 ---
 
 ### JN-SL-001: Browse presentations
@@ -78,7 +82,9 @@ Slides is always listed in the drawer and at `/slides`. It is not behind a switc
 - The slide panel lists every slide as a numbered thumbnail; the first is selected, outlined, and open on the canvas in
   the middle.
 - The bar's second row reads "Slide 1 of N".
-- On a phone the panel is a strip across the top; on a wide window it runs down the left.
+- On a phone the panel is a strip of small thumbnails under the slide, and "Slide 1 of N" is under the title
+  (JN-SL-041); on a window up to 900 pixels wide it is a strip across the top; on a wide window it runs down the
+  left.
 - The bar's back arrow, or a system back, returns to the page it was opened from: the Slides list at `/slides`
   (#2896), or the folder when it was opened in Files (#2403). A link lands in the Slides list.
 
@@ -145,8 +151,8 @@ on the canvas (JN-SL-011).
 
 **Steps:**
 
-1. Tap **Undo** in the top bar, or press Ctrl+Z (Cmd+Z on a Mac).
-2. Tap **Redo**, or press Ctrl+Shift+Z (Cmd+Shift+Z), or Ctrl+Y.
+1. Tap **Undo** in the top bar (in the bottom toolbar on a phone), or press Ctrl+Z (Cmd+Z on a Mac).
+2. Tap **Redo** (**More** › **Redo** on a phone), or press Ctrl+Shift+Z (Cmd+Shift+Z), or Ctrl+Y.
 
 **Expected result:**
 
@@ -168,8 +174,9 @@ on the canvas (JN-SL-011).
 
 **Expected result:**
 
-- The save chip reads **Save** while changes wait, **Saving…** while they are sent, then **Saved**.
-- Tapping **Save** saves at once.
+- The save chip reads **Save** while changes wait, **Saving…** while they are sent, then **Saved**. On a phone the
+  line under the title reads "Edited", "Saving…", then "Saved" after the slide position.
+- Tapping **Save** (**More** › **Save** on a phone) saves at once.
 - Leaving the editor before the pause is over still saves the change.
 - Reopening the presentation shows the saved slides.
 
@@ -186,8 +193,9 @@ on the canvas (JN-SL-011).
 **Expected result:**
 
 - A snack bar reads "Couldn't save the presentation." (or the Quark's own reason).
-- The save chip reads **Retry save**; the changes stay on screen.
-- Tapping **Retry save** once the Quark is back saves them.
+- The save chip reads **Retry save**; the changes stay on screen. On a phone the line under the title ends "Not
+  saved".
+- Tapping **Retry save** (**More** › **Retry save** on a phone) once the Quark is back saves them.
 
 ---
 
@@ -271,7 +279,7 @@ same drive as the presentation (`photos/cover.jpg`).
 
 **Steps:**
 
-1. Tap **Speaker notes** under the canvas.
+1. Tap **Speaker notes** under the canvas (on a phone, **More** › **Speaker notes**, which opens the field in a sheet).
 2. Type into the field, and pause.
 3. Show another slide, then come back; tap **Undo**.
 
@@ -282,7 +290,7 @@ same drive as the presentation (`photos/cover.jpg`).
 - The save chip reads **Save** while typing, and the notes are autosaved after the pause (JN-SL-009).
 - Each slide keeps its own notes; showing another slide shows its notes in the field.
 - **Undo** takes back a burst of typing as one step.
-- On a phone the field shrinks rather than push the canvas off the screen.
+- On a narrow window the field shrinks rather than push the canvas off the screen.
 
 ---
 
@@ -373,8 +381,8 @@ same drive as the presentation (`photos/cover.jpg`).
 **Steps:**
 
 1. On a wide window, tap **Insert text box**, the **Insert shape** menu (rectangle, rounded rectangle, ellipse, triangle,
-   diamond, right arrow, star), **Insert line** or **Insert arrow** in the toolbar under the bar. On a phone, open
-   **Insert** in the bar's second row and choose the same.
+   diamond, right arrow, star), **Insert line** or **Insert arrow** in the toolbar under the bar. On a phone, tap
+   **Text** or **Shape** in the bottom toolbar, or open **More** › **Insert** and choose the same.
 2. Tap or drag on the slide.
 
 **Expected result:**
@@ -396,7 +404,7 @@ same drive as the presentation (`photos/cover.jpg`).
    (a rounded rectangle) and **Opacity**.
 3. With anything selected, use **Arrange** (bring to front, forward, backward, to back) and **Delete**; aligning,
    grouping and the clipboard are JN-SL-026 and JN-SL-027.
-4. On a phone, open **Format** in the bar's second row and use the same controls from its submenus.
+4. On a phone, open **More** › **Format** and use the same controls from its submenus.
 
 **Expected result:**
 
@@ -457,7 +465,8 @@ same drive as the presentation (`photos/cover.jpg`).
 
 **Steps:**
 
-1. Tap **Export as PowerPoint (.pptx)**, the download button in the editor's bar.
+1. Tap **Export as PowerPoint (.pptx)**, the download button in the editor's bar (**More** › **Download** on a
+   phone).
 2. Choose where to save it in the save dialog; in a browser it downloads.
 
 **Expected result:**
@@ -697,7 +706,7 @@ same drive as the presentation (`photos/cover.jpg`).
 **Steps:**
 
 1. On `/slides`, open a presentation row's menu and choose **Share**, or in the editor tap **Share** in the bar (on a
-   phone, **Format** › **Share**).
+   phone, **More** › **Share**).
 2. Pick a person or group and a level: **Can view**, **Can edit** or **Owner**.
 3. As a person with **Can view**, open the presentation from your Slides list and make an edit.
 
@@ -706,8 +715,8 @@ same drive as the presentation (`photos/cover.jpg`).
 - The share sheet is the one Files uses, titled with the presentation's name.
 - The person sees the presentation in their Slides list. With **Can edit** they edit as the owner does.
 - With **Can view** the editor opens, and the first save the Quark refuses turns it view only, with no error message:
-  the bar shows a lock and **View only** (on a phone the lock, and "View only" after the slide position) in place of the
-  save chip, and nothing is saved again.
+  the bar shows a lock and **View only** (on a phone, "View only" after the slide position under the title) in place
+  of the save chip, and nothing is saved again.
 - In view-only mode the toolbar's tools and formatting, undo and redo, the properties fields, the slide panel's add,
   duplicate, delete and reorder, the speaker notes field and editing on the canvas are off, and Insert, Theme and Slide
   layout are gone from a phone's menus.
@@ -867,5 +876,36 @@ same drive as the presentation (`photos/cover.jpg`).
 
 - A double-click on an edge resets that pane's default width. Arrow keys resize from the keyboard.
 - The slide list's hidden state is kept per device; the properties panel opens again on every visit.
-- On a phone the slide list is a strip across the top and nothing changes. Between 860 and 900 pixels the toolbar
-  shows but the slides are still a strip, so there is no **Hide slides** there.
+- Below 900 pixels the slide list is a strip, across the top or, on a phone, under the slide, and nothing changes.
+  Between 860 and 900 pixels the toolbar shows but the slides are still a strip, so there is no **Hide slides**
+  there.
+
+---
+
+### JN-SL-041: Edit a presentation on a phone
+
+**Preconditions:** JN-SL-004, on a phone or a window narrower than 600 pixels.
+
+**Steps:**
+
+1. Look at the editor.
+2. Tap **Text** in the bottom toolbar and tap the slide; then open **Shape** and pick a star.
+3. Tap the dashed **+** tile at the end of the thumbnail strip.
+4. Long-press a thumbnail and choose **Move later**, **Duplicate** or **Delete**.
+5. Tap **Layout** in the bottom toolbar, then **Undo**.
+6. Open **More**.
+
+**Expected result:**
+
+- The bar holds the back arrow, the presentation's name over "Slide 1 of N · Saved", **Present** and **More**, and
+  nothing else (#4230).
+- The slide fills the screen's width less 8 pixels on each side, at its aspect ratio, right under the bar.
+- Under it, a strip of small thumbnails, about 96 by 54, the selected one outlined, ends in a dashed **+** tile.
+- Along the bottom, **Text**, **Image**, **Shape**, **Layout** and **Undo**, each at least a 44 pixel target.
+- Step 2 places a text box, then arms the star. Step 3 adds a slide after the selected one and selects it.
+- Step 4 opens the slide's menu, the same as a right-click on a wide window; a thumbnail has no **⋮** of its own.
+- Step 5 opens the slide layout picker in a sheet; **Undo** takes back the last change.
+- **More** holds **Redo**, the save state (**Saved**, or **Retry save**), **Speaker notes**, **Insert** and **Format**
+  as submenus, **Share** and **Download**.
+- A view-only presentation (JN-SL-034) turns the bottom toolbar and the **+** tile off, and **More** has no **Redo**,
+  save row or **Insert**.

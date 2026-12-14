@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
@@ -66,9 +68,16 @@ class _QuarkSubmenuButtonState extends State<QuarkSubmenuButton> {
   /// Opens the submenu unless it is open: `MenuController.open` on an open
   /// menu closes it to reopen it, and the close animation wins. The row
   /// takes focus, so Escape and the arrow keys work from there.
+  ///
+  /// It opens once that focus has moved. The row that loses focus closes
+  /// its own menu's submenus, and for a submenu nested in another — Insert,
+  /// then Shape — that row is the parent's, so opening first had the
+  /// parent shut this submenu as soon as it showed (#4230).
   void _open() {
     _focus.requestFocus();
-    if (!_menu.isOpen) _menu.open();
+    scheduleMicrotask(() {
+      if (mounted && !_menu.isOpen) _menu.open();
+    });
   }
 
   @override

@@ -47,8 +47,13 @@ class SlideEditorCanvas extends StatelessWidget {
   const SlideEditorCanvas({
     required this.controller,
     required this.imageBuilder,
+    this.padding = SlideCanvas.editablePadding,
     super.key,
   });
+
+  /// The space around the slide at the fitted zoom, where a handle on its
+  /// edge still shows.
+  final EdgeInsets padding;
 
   /// The open presentation.
   final SlideEditorController controller;
@@ -92,6 +97,7 @@ class SlideEditorCanvas extends StatelessWidget {
       chartEditing: controller.charts,
       clipboard: controller.clipboard,
       autofocus: true,
+      padding: padding,
       highlights: find?.highlights ?? const [],
       currentHighlight: find?.current,
       interaction: controller.isReadOnly

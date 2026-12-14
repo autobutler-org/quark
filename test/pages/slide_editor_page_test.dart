@@ -97,15 +97,59 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Opens the phone's Insert or Format menu, [menuKey]: below the compact
+  /// bar's breakpoint it is a submenu of the bar's More menu (#4230).
+  Future<void> openPhoneMenu(WidgetTester tester, String menuKey) async {
+    final more = find.byKey(const ValueKey('slide_editor_more'));
+    if (more.evaluate().isNotEmpty) {
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(ValueKey(menuKey)));
+  }
+
   Finder thumb(String id) => find.byKey(ValueKey('slide_thumb_$id'));
+
+  /// Opens slide [slideId]'s menu from its button, or on a phone's strip,
+  /// which has none, with a long press (#4230).
+  Future<void> openSlideMenu(WidgetTester tester, String slideId) async {
+    final button = find.byKey(ValueKey('slide_menu_$slideId'));
+    button.evaluate().isEmpty
+        ? await tester.longPress(thumb(slideId))
+        : await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+
+  /// Undoes from the bar, or from a phone's bottom toolbar (#4230).
+  Future<void> tapUndo(WidgetTester tester) async {
+    final bar = find.byKey(const ValueKey('slide_editor_undo'));
+    await tester.tap(
+      bar.evaluate().isEmpty
+          ? find.byKey(const ValueKey('bottom_toolbar_slide_undo'))
+          : bar,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Redoes from the bar, or from a phone's More menu (#4230).
+  Future<void> tapRedo(WidgetTester tester) async {
+    final bar = find.byKey(const ValueKey('slide_editor_redo'));
+    if (bar.evaluate().isEmpty) {
+      await tester.tap(find.byKey(const ValueKey('slide_editor_more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('slide_more_redo')));
+    } else {
+      await tester.tap(bar);
+    }
+    await tester.pumpAndSettle();
+  }
 
   Future<void> openMenuAndTap(
     WidgetTester tester,
     String slideId,
     String row,
   ) async {
-    await tester.tap(find.byKey(ValueKey('slide_menu_$slideId')));
-    await tester.pumpAndSettle();
+    await openSlideMenu(tester, slideId);
     await tester.tap(find.byKey(ValueKey('${row}_$slideId')));
     await tester.pumpAndSettle();
   }
@@ -141,7 +185,12 @@ void main() {
         find.ancestor(of: thumbCanvas, matching: find.byType(RepaintBoundary)),
         findsWidgets,
       );
-      expect(find.bySemanticsLabel('Slide 1 of 2'), findsOneWidget);
+      expect(
+        name == 'narrow'
+            ? find.text('Slide 1 of 2 · Saved')
+            : find.bySemanticsLabel('Slide 1 of 2'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
       await tap.expectTapTargetGuidelines(tester);
     });
@@ -164,11 +213,9 @@ void main() {
       await openMenuAndTap(tester, copy, 'slide_delete');
       expect([for (final s in c.slides) s.id], ['s1', 'n0', 's2']);
 
-      await tester.tap(find.byKey(const ValueKey('slide_editor_undo')));
-      await tester.pumpAndSettle();
+      await tapUndo(tester);
       expect([for (final s in c.slides) s.id], ['s1', copy, 'n0', 's2']);
-      await tester.tap(find.byKey(const ValueKey('slide_editor_redo')));
-      await tester.pumpAndSettle();
+      await tapRedo(tester);
       expect([for (final s in c.slides) s.id], ['s1', 'n0', 's2']);
       expect(tester.takeException(), isNull);
       await letAutosaveRun(tester);
@@ -534,21 +581,227 @@ void main() {
     final c = await pumpEditor(tester);
     expect(find.byKey(const ValueKey('slide_zoom_in')), findsNothing);
     expect(find.byKey(const ValueKey('app_bar_bottom_menu')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('slide_format_menu')));
+    await openPhoneMenu(tester, 'slide_format_menu');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('slide_zoom_menu')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('slide_menu_zoom_in')));
     await tester.pumpAndSettle();
     expect(c.zoom, 1.25);
-    expect(find.text('Slide 1 of 2'), findsOneWidget);
+    expect(find.text('Slide 1 of 2 · Saved'), findsOneWidget);
+  });
+
+  group('phone layout (#4230)', () {
+    Finder key(String k) => find.byKey(ValueKey(k));
+
+    testWidgets('the slide fills the width, and the bar holds two actions', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      final c = await pumpEditor(tester);
+
+      // The text box spans 1700 of the slide's width, so the slide is as
+      // wide as the screen less 8 on each side.
+      final box = tester.getRect(
+        find.descendant(
+          of: key('slide_editor_stage'),
+          matching: key('slide_element_t1'),
+        ),
+      );
+      final slideWidth = box.width * c.presentation!.size.width / 1700;
+      expect(slideWidth, greaterThanOrEqualTo(340));
+      expect(slideWidth, closeTo(tap.narrowViewport.width - 16, 0.5));
+      // Right under the one-row bar: no second row on a phone.
+      expect(tester.getRect(key('editor_layout_stage')).top, kToolbarHeight);
+
+      // Back is the navigator's; Present and More are the bar's only two.
+      expect(
+        tester
+            .widget<QuarkEditorScaffold>(find.byType(QuarkEditorScaffold))
+            .compactActions,
+        hasLength(2),
+      );
+      final barActions = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byWidgetPredicate(
+          (w) => w is QuarkBarChip || w is QuarkBarMenuButton,
+        ),
+      );
+      expect(barActions, findsNWidgets(2));
+      expect(key('slide_editor_present'), findsOneWidget);
+      expect(key('slide_editor_more'), findsOneWidget);
+      for (final gone in [
+        'slide_editor_undo',
+        'slide_editor_redo',
+        'slide_editor_save',
+        'slide_editor_export_pptx',
+        'slide_insert_menu',
+        'slide_format_menu',
+        'slide_notes_toggle',
+      ]) {
+        expect(key(gone), findsNothing, reason: gone);
+      }
+      expect(find.byType(ThemeToggleButton), findsNothing);
+      expect(key('editor_bar_title'), findsOneWidget);
+      expect(find.text('Slide 1 of 2 · Saved'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
+    });
+
+    testWidgets('a strip of small thumbnails sits under the slide, with a '
+        'dashed tile that adds one', (tester) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      final c = await pumpEditor(tester);
+      final slide = tester.getRect(key('editor_layout_stage'));
+      final first = tester.getRect(thumb('s1'));
+      expect(first.width, SlidePanel.compactThumbWidth);
+      expect(first.height, closeTo(SlidePanel.compactThumbWidth * 9 / 16, 0.5));
+      expect(first.top, greaterThanOrEqualTo(slide.bottom));
+      expect(first.top - slide.bottom, lessThan(24), reason: 'right under it');
+      expect(key('slide_menu_s1'), findsNothing, reason: 'no button on it');
+
+      expect(find.byType(QuarkAddTile), findsOneWidget);
+      await tester.tap(key('slide_panel_add'));
+      await tester.pumpAndSettle();
+      expect([for (final s in c.slides) s.id], ['s1', 'n0', 's2']);
+      expect(c.selectedSlideId, 'n0');
+      expect(find.text('Slide 2 of 3 · Edited'), findsOneWidget);
+      await letAutosaveRun(tester);
+      expect(find.text('Slide 2 of 3 · Saved'), findsOneWidget);
+    });
+
+    testWidgets('a long press on a thumbnail moves and deletes the slide', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      final c = await pumpEditor(tester, slides: 3);
+      await tester.longPress(thumb('s1'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('slide_move_later_s1'));
+      await tester.pumpAndSettle();
+      expect([for (final s in c.slides) s.id], ['s2', 's1', 's3']);
+      await openMenuAndTap(tester, 's3', 'slide_delete');
+      expect([for (final s in c.slides) s.id], ['s2', 's1']);
+      expect(tester.takeException(), isNull);
+      await letAutosaveRun(tester);
+    });
+
+    testWidgets('the bottom toolbar draws text, picks a shape and a layout, '
+        'and undoes', (tester) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      final c = await pumpEditor(tester);
+      final toolbar = tester.widget<QuarkBottomToolbar>(
+        find.byType(QuarkBottomToolbar),
+      );
+      expect(
+        [for (final i in toolbar.items) i.label],
+        ['Text', 'Image', 'Shape', 'Layout', 'Undo'],
+      );
+      for (final i in toolbar.items) {
+        final size = tester.getSize(key('bottom_toolbar_${i.id}'));
+        expect(size.width, greaterThanOrEqualTo(44), reason: i.id);
+        expect(size.height, greaterThanOrEqualTo(44), reason: i.id);
+      }
+      // The toolbar runs along the bottom of the screen.
+      expect(
+        tester.getRect(key('bottom_toolbar')).bottom,
+        tap.narrowViewport.height,
+      );
+
+      await tester.tap(key('bottom_toolbar_slide_text'));
+      await tester.pumpAndSettle();
+      expect(c.tools.tool, SlideCanvasTool.text);
+
+      await tester.tap(key('bottom_toolbar_slide_shape'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('slide_tool_shape_star'));
+      await tester.pumpAndSettle();
+      expect(c.tools.tool, const SlideCanvasTool.shape(ShapeKind.star));
+
+      await tester.tap(key('bottom_toolbar_slide_image'));
+      await tester.pumpAndSettle();
+      expect(key('slide_image_device'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await tester.tap(key('bottom_toolbar_slide_layout'));
+      await tester.pumpAndSettle();
+      expect(find.text('Slide layout'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      c.addSlide();
+      await tester.pumpAndSettle();
+      expect(c.slides, hasLength(3));
+      await tester.tap(key('bottom_toolbar_slide_undo'));
+      await tester.pumpAndSettle();
+      expect(c.slides, hasLength(2));
+      expect(tester.takeException(), isNull);
+      await letAutosaveRun(tester);
+    });
+
+    testWidgets('More retries a failed save and redoes', (tester) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      saveFailure = Exception('offline');
+      final c = await pumpEditor(tester);
+      c.addSlide();
+      await tester.pump();
+      await letAutosaveRun(tester);
+      expect(find.text('Slide 2 of 3 · Not saved'), findsOneWidget);
+
+      await tester.tap(key('slide_editor_more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry save'), findsOneWidget);
+      saveFailure = null;
+      await tester.tap(key('slide_more_save'));
+      await tester.pumpAndSettle();
+      expect(saved, hasLength(1));
+      expect(find.text('Slide 2 of 3 · Saved'), findsOneWidget);
+
+      // The failure's snack bar sits over the toolbar until it times out.
+      tester
+          .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))
+          .removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tapUndo(tester);
+      expect(c.slides, hasLength(2));
+      await tapRedo(tester);
+      expect(c.slides, hasLength(3));
+      expect(tester.takeException(), isNull);
+      await letAutosaveRun(tester);
+    });
+
+    testWidgets('a mid-width window keeps the bar\'s own buttons', (
+      tester,
+    ) async {
+      tap.setViewport(tester, const Size(700, 800));
+      await pumpEditor(tester);
+      expect(key('slide_editor_more'), findsNothing);
+      expect(key('slide_editor_undo'), findsOneWidget);
+      expect(key('slide_insert_menu'), findsOneWidget);
+      expect(find.byType(QuarkBottomToolbar), findsNothing);
+      expect(key('slide_menu_s1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('speaker notes (#1166)', () {
     Finder field() => find.byKey(const ValueKey('slide_notes_field'));
 
+    /// Opens a phone's notes sheet from the bar's More menu (#4230). It taps
+    /// the row's start: at 200% text the menu runs past the screen's edge.
+    Future<void> openNotesSheet(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('slide_editor_more')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(
+        tester.getTopLeft(find.byKey(const ValueKey('slide_more_notes'))) +
+            const Offset(24, 24),
+      );
+      await tester.pumpAndSettle();
+    }
+
     for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
+      ('mid-width', const Size(700, 800)),
       ('wide', tap.wideViewport),
     ]) {
       testWidgets('typed under the canvas, undone and autosaved ($name)', (
@@ -575,8 +828,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Open with the story'), findsNothing);
 
-        await tester.tap(find.byKey(const ValueKey('slide_editor_undo')));
-        await tester.pumpAndSettle();
+        await tapUndo(tester);
         await tester.tap(thumb('s1'));
         await tester.pumpAndSettle();
         expect(c.slides.first.notes, '');
@@ -585,9 +837,31 @@ void main() {
       });
     }
 
+    testWidgets('a phone types them in a sheet from More (#4230)', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      final c = await pumpEditor(tester);
+      expect(find.byKey(const ValueKey('slide_notes_toggle')), findsNothing);
+      expect(field(), findsNothing);
+      await openNotesSheet(tester);
+      expect(field(), findsOneWidget);
+      expect(find.byKey(const ValueKey('slide_notes_toggle')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
+
+      await tester.enterText(field(), 'Open with the story');
+      await tester.pump(SlideEditorController.notesDelay);
+      expect(c.slides.first.notes, 'Open with the story');
+      await letAutosaveRun(tester);
+      expect(saved.last.slides.first.notes, 'Open with the story');
+    });
+
     testLargeText('the open notes panel fits', (tester, size) async {
       final c = await pumpEditor(tester);
-      c.toggleNotes();
+      size == tap.narrowViewport
+          ? await openNotesSheet(tester)
+          : c.toggleNotes();
       await tester.pumpAndSettle();
       expect(field(), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -1061,14 +1335,14 @@ void main() {
     testWidgets('a phone picks a tool from the Insert menu', (tester) async {
       tap.setViewport(tester, tap.narrowViewport);
       final c = await pumpDrawn(tester);
-      await tester.tap(key('slide_insert_menu'));
+      await openPhoneMenu(tester, 'slide_insert_menu');
       await tester.pumpAndSettle();
       await tester.tap(key('slide_insert_shape'));
       await tester.pumpAndSettle();
       await tester.tap(key('slide_tool_shape_star'));
       await tester.pumpAndSettle();
       expect(c.tools.tool, const SlideCanvasTool.shape(ShapeKind.star));
-      await tester.tap(key('slide_insert_menu'));
+      await openPhoneMenu(tester, 'slide_insert_menu');
       await tester.pumpAndSettle();
       expect(key('slide_insert_image'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -1103,12 +1377,14 @@ void main() {
           'slide_duplicate',
         ),
       ]) {
-        await tester.tap(key(menu));
+        await openPhoneMenu(tester, menu);
         await tester.pumpAndSettle();
         await hoverAndClick(row);
         expect(key(item), findsOneWidget, reason: '$row opens on a click');
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        // The submenu, the phone menu, and More around it (#4230).
+        for (var i = 0; i < 3; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        }
         await tester.pumpAndSettle();
       }
       expect(tester.takeException(), isNull);
@@ -1123,7 +1399,7 @@ void main() {
 
       c.selectElements({'shape'});
       await tester.pump();
-      await tester.tap(key('slide_format_menu'));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key(SlideToolbarGroup.clipboard.key));
       await tester.pumpAndSettle();
@@ -1131,7 +1407,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.selectedSlide!.elements, hasLength(4));
 
-      await tester.tap(key('slide_format_menu'));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key('slide_format_properties'));
       await tester.pumpAndSettle();
@@ -1285,7 +1561,7 @@ void main() {
         tap.setViewport(tester, size);
         final c = await pumpDrawn(tester);
         if (size == tap.narrowViewport) {
-          await tester.tap(key('slide_format_menu'));
+          await openPhoneMenu(tester, 'slide_format_menu');
           await tester.pumpAndSettle();
           await tester.tap(key('slide_format_properties'));
           await tester.pumpAndSettle();
@@ -1320,7 +1596,7 @@ void main() {
       final c = await pumpDrawn(tester);
       c.selectElements({'shape', 'pic'});
       await tester.pump();
-      await tester.tap(key('slide_format_menu'));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key(SlideToolbarGroup.arrange.key));
       await tester.pumpAndSettle();
@@ -1328,7 +1604,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.singleSelected, isA<GroupElement>());
 
-      await tester.tap(key('slide_format_menu'));
+      // The autosave the grouping started finishes while the menus are
+      // open, and leaves them open (#4230).
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key(SlideToolbarGroup.clipboard.key));
       await tester.pumpAndSettle();
@@ -1371,7 +1649,7 @@ void main() {
     ) async {
       tap.setViewport(tester, tap.narrowViewport);
       await pumpEditor(tester);
-      await tester.tap(find.byKey(const ValueKey('slide_format_menu')));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('slide_format_shortcuts')));
       await tester.pumpAndSettle();
@@ -1499,7 +1777,7 @@ void main() {
     ) async {
       tap.setViewport(tester, tap.narrowViewport);
       final c = await pumpEditor(tester);
-      await tester.tap(key('slide_format_menu'));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key('slide_format_transition'));
       await tester.pumpAndSettle();
@@ -1567,8 +1845,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 
-      await tester.tap(key('slide_editor_undo'));
-      await tester.pumpAndSettle();
+      await tapUndo(tester);
       expect(c.theme, SlideThemes.all.first);
       expect(tester.takeException(), isNull);
       await letAutosaveRun(tester);
@@ -1613,7 +1890,7 @@ void main() {
       tap.setViewport(tester, tap.narrowViewport);
       final c = await pumpEditor(tester);
 
-      await tester.tap(key('slide_format_menu'));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key('slide_format_theme'));
       await tester.pumpAndSettle();
@@ -1627,7 +1904,7 @@ void main() {
       await tester.tapAt(const Offset(180, 20));
       await tester.pumpAndSettle();
 
-      await tester.tap(key('slide_format_menu'));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key('slide_format_layout'));
       await tester.pumpAndSettle();
@@ -1638,7 +1915,7 @@ void main() {
       await tester.tapAt(const Offset(180, 20));
       await tester.pumpAndSettle();
 
-      await tester.tap(key('slide_insert_menu'));
+      await openPhoneMenu(tester, 'slide_insert_menu');
       await tester.pumpAndSettle();
       await tester.tap(key('slide_insert_slide'));
       await tester.pumpAndSettle();
@@ -1735,8 +2012,7 @@ void main() {
         expect(textOf(c, 2), 'Slide text 2');
         expect(status(tester), '1 of 1');
 
-        await tester.tap(key('slide_editor_undo'));
-        await tester.pump();
+        await tapUndo(tester);
         expect(textOf(c, 1), 'Slide text 1');
         expect(textOf(c, 2), 'Slide text 2');
         expect(c.canUndo, isFalse);
@@ -1763,7 +2039,7 @@ void main() {
       tap.setViewport(tester, tap.narrowViewport);
       await pumpEditor(tester);
       expect(key('slide_find_open'), findsNothing);
-      await tester.tap(key('slide_format_menu'));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key('slide_format_find'));
       await tester.pumpAndSettle();
@@ -1779,6 +2055,16 @@ void main() {
   });
   group('sharing and view only (#1170)', () {
     Finder key(String k) => find.byKey(ValueKey(k));
+
+    /// Opens a phone's More menu (#4230).
+    Future<void> openMore(WidgetTester tester) async {
+      await tester.tap(key('slide_editor_more'));
+      await tester.pumpAndSettle();
+    }
+
+    /// The More menu row [k]'s action; null while it is disabled.
+    VoidCallback? moreRow(WidgetTester tester, String k) =>
+        tester.widget<MenuItemButton>(key(k)).onPressed;
 
     testWidgets('the wide bar has Share, and it opens the share sheet', (
       tester,
@@ -1796,9 +2082,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the phone bar leaves Share to the Format menu', (
-      tester,
-    ) async {
+    testWidgets('the phone bar leaves Share to the More menu', (tester) async {
       tap.setViewport(tester, tap.narrowViewport);
       await pumpEditor(tester);
       expect(key('slide_editor_share'), findsNothing);
@@ -1815,7 +2099,13 @@ void main() {
         tap.setViewport(tester, size);
         await pumpEditor(tester);
         expect(key('slide_editor_view_only'), findsNothing);
-        expect(key('slide_editor_save'), findsOneWidget);
+        // A phone says the save state under the title (#4230).
+        expect(
+          size == tap.wideViewport
+              ? key('slide_editor_save')
+              : find.text('Slide 1 of 2 · Saved'),
+          findsOneWidget,
+        );
       });
 
       testWidgets(
@@ -1823,21 +2113,22 @@ void main() {
         (tester) async {
           tap.setViewport(tester, size);
           await pumpEditor(tester, readOnly: true);
-          expect(key('slide_editor_view_only'), findsOneWidget);
-          // A phone's bar has only the lock; its words follow the position.
-          expect(
-            find.text(
-              size == tap.wideViewport
-                  ? 'View only'
-                  : 'Slide 1 of 2 · View only',
-            ),
-            findsOneWidget,
-          );
-          expect(find.byTooltip(SlideViewOnlyBadge.tooltip), findsOneWidget);
-          expect(
-            find.bySemanticsLabel(RegExp('^View only\\.')),
-            findsOneWidget,
-          );
+          if (size == tap.wideViewport) {
+            expect(key('slide_editor_view_only'), findsOneWidget);
+            expect(find.text('View only'), findsOneWidget);
+            expect(find.byTooltip(SlideViewOnlyBadge.tooltip), findsOneWidget);
+            expect(
+              find.bySemanticsLabel(RegExp('^View only\\.')),
+              findsOneWidget,
+            );
+          } else {
+            // A phone's words follow the position under the title (#4230).
+            expect(find.text('Slide 1 of 2 · View only'), findsOneWidget);
+            await openMore(tester);
+            expect(key('slide_more_save'), findsNothing);
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+          }
           expect(key('slide_editor_save'), findsNothing);
           expect(tester.takeException(), isNull);
           await tap.expectTapTargetGuidelines(tester);
@@ -1851,13 +2142,13 @@ void main() {
         final c = await pumpEditor(tester, readOnly: true);
         QuarkBarChip present() => tester.widget(key('slide_editor_present'));
         expect(present().onPressed, isNotNull);
-        expect(
-          tester
-              .widget<SlideExportButton>(key('slide_editor_export_pptx'))
-              .onPressed,
-          isNotNull,
-        );
         if (size == tap.wideViewport) {
+          expect(
+            tester
+                .widget<SlideExportButton>(key('slide_editor_export_pptx'))
+                .onPressed,
+            isNotNull,
+          );
           expect(
             tester
                 .widget<SlideShareButton>(key('slide_editor_share'))
@@ -1866,10 +2157,12 @@ void main() {
           );
           await tester.tap(key('slide_zoom_in'));
         } else {
-          // A phone's bar keeps Share and zoom in the Format menu.
+          // A phone's More menu keeps Export, Share and, in Format, zoom.
+          await openMore(tester);
+          expect(moreRow(tester, 'slide_more_export'), isNotNull);
+          expect(moreRow(tester, 'slide_more_share'), isNotNull);
           await tester.tap(key('slide_format_menu'));
           await tester.pumpAndSettle();
-          expect(key('slide_format_share'), findsOneWidget);
           await tester.tap(key('slide_zoom_menu'));
           await tester.pumpAndSettle();
           await tester.tap(key('slide_menu_zoom_in'));
@@ -1886,24 +2179,44 @@ void main() {
         (tester) async {
           tap.setViewport(tester, size);
           final c = await pumpEditor(tester, readOnly: true);
-          expect(
-            tester
-                .widget<QuarkBarIconButton>(key('slide_editor_undo'))
-                .onPressed,
-            isNull,
-          );
-          expect(
-            tester
-                .widget<QuarkBarIconButton>(key('slide_editor_redo'))
-                .onPressed,
-            isNull,
-          );
-          expect(
-            tester.widget<QuarkBarIconButton>(key('slide_panel_add')).onPressed,
-            isNull,
-          );
-          await tester.tap(key('slide_menu_s1'));
-          await tester.pumpAndSettle();
+          if (size == tap.wideViewport) {
+            expect(
+              tester
+                  .widget<QuarkBarIconButton>(key('slide_editor_undo'))
+                  .onPressed,
+              isNull,
+            );
+            expect(
+              tester
+                  .widget<QuarkBarIconButton>(key('slide_editor_redo'))
+                  .onPressed,
+              isNull,
+            );
+            expect(
+              tester
+                  .widget<QuarkBarIconButton>(key('slide_panel_add'))
+                  .onPressed,
+              isNull,
+            );
+          } else {
+            // A phone's bottom toolbar is all off, More has no Redo, and
+            // the strip's add tile is off (#4230).
+            final items = tester
+                .widget<QuarkBottomToolbar>(find.byType(QuarkBottomToolbar))
+                .items;
+            for (final item in items) {
+              expect(item.enabled, isFalse, reason: item.id);
+            }
+            expect(
+              tester.widget<QuarkAddTile>(key('slide_panel_add')).onPressed,
+              isNull,
+            );
+            await openMore(tester);
+            expect(key('slide_more_redo'), findsNothing);
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+          }
+          await openSlideMenu(tester, 's1');
           for (final row in ['duplicate', 'move_later', 'delete']) {
             expect(
               tester.widget<PopupMenuItem<int>>(key('slide_${row}_s1')).enabled,
@@ -1923,7 +2236,12 @@ void main() {
       ) async {
         tap.setViewport(tester, size);
         final c = await pumpEditor(tester, readOnly: true);
-        c.toggleNotes();
+        if (size == tap.wideViewport) {
+          c.toggleNotes();
+        } else {
+          await openMore(tester);
+          await tester.tap(key('slide_more_notes'));
+        }
         await tester.pumpAndSettle();
         expect(
           tester.widget<TextField>(key('slide_notes_field')).readOnly,
@@ -2022,16 +2340,17 @@ void main() {
       expect(key('slide_theme_picker'), findsNothing);
     });
 
-    testWidgets('phone read-only menus: no Insert, Format has Share and Find', (
+    testWidgets('phone read-only menus: no Insert, Share and Find stay', (
       tester,
     ) async {
       tap.setViewport(tester, tap.narrowViewport);
       await pumpEditor(tester, readOnly: true);
+      await openMore(tester);
       expect(key('slide_insert_menu'), findsNothing);
+      expect(key('slide_more_share'), findsOneWidget);
       await tester.tap(key('slide_format_menu'));
       await tester.pumpAndSettle();
       expect(key('slide_format_find'), findsOneWidget);
-      expect(key('slide_format_share'), findsOneWidget);
       expect(key('slide_format_properties'), findsOneWidget);
       expect(key('slide_zoom_menu'), findsOneWidget);
       expect(key('slide_format_theme'), findsNothing);
@@ -2042,16 +2361,15 @@ void main() {
       }
     });
 
-    testWidgets('phone Format menu shares too', (tester) async {
+    testWidgets('phone More menu shares too', (tester) async {
       resetSharedHttpClient();
       sharedHttpClientFactory = () =>
           MockClient((_) async => http.Response('{}', 500));
       addTearDown(resetSharedHttpClient);
       tap.setViewport(tester, tap.narrowViewport);
       await pumpEditor(tester);
-      await tester.tap(key('slide_format_menu'));
-      await tester.pumpAndSettle();
-      await tester.tap(key('slide_format_share'));
+      await openMore(tester);
+      await tester.tap(key('slide_more_share'));
       await tester.pumpAndSettle();
       expect(find.text('Share Deck'), findsOneWidget);
     });
@@ -2071,7 +2389,12 @@ void main() {
           await tester.pump();
           await letAutosaveRun(tester);
           expect(c.isReadOnly, isTrue);
-          expect(key('slide_editor_view_only'), findsOneWidget);
+          expect(
+            size == tap.wideViewport
+                ? key('slide_editor_view_only')
+                : find.text('Slide 2 of 3 · View only'),
+            findsOneWidget,
+          );
           expect(key('slide_editor_save'), findsNothing);
           expect(find.byType(SnackBar), findsNothing);
           expect(find.textContaining(Errors.couldNot('save')), findsNothing);
@@ -2280,7 +2603,7 @@ void main() {
         'from Format > Table', (tester) async {
       tap.setViewport(tester, tap.narrowViewport);
       final c = await pumpTables(tester);
-      await tester.tap(key('slide_insert_menu'));
+      await openPhoneMenu(tester, 'slide_insert_menu');
       await tester.pumpAndSettle();
       await tester.tap(key('slide_insert_table'));
       await tester.pumpAndSettle();
@@ -2292,7 +2615,7 @@ void main() {
       expect(key('slide_table_picker'), findsNothing);
       expect(table(c).columnCount, 3);
 
-      await tester.tap(key('slide_format_menu'));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key(SlideToolbarGroup.table.key));
       await tester.pumpAndSettle();
@@ -2302,7 +2625,7 @@ void main() {
       expect(table(c).columnCount, 4);
 
       // Draw from the sheet arms the tool.
-      await tester.tap(key('slide_insert_menu'));
+      await openPhoneMenu(tester, 'slide_insert_menu');
       await tester.pumpAndSettle();
       await tester.tap(key('slide_insert_table'));
       await tester.pumpAndSettle();
@@ -2334,7 +2657,7 @@ void main() {
           );
         } else {
           expect(key('slide_insert_menu'), findsNothing);
-          await tester.tap(key('slide_format_menu'));
+          await openPhoneMenu(tester, 'slide_format_menu');
           await tester.pumpAndSettle();
           expect(key(SlideToolbarGroup.table.key), findsNothing);
         }
@@ -2544,7 +2867,7 @@ void main() {
         'from Format > Chart', (tester) async {
       tap.setViewport(tester, tap.narrowViewport);
       final c = await pumpCharts(tester);
-      await tester.tap(key('slide_insert_menu'));
+      await openPhoneMenu(tester, 'slide_insert_menu');
       await tester.pumpAndSettle();
       await tester.tap(key('slide_insert_chart'));
       await tester.pumpAndSettle();
@@ -2557,7 +2880,7 @@ void main() {
       expect(key('slide_chart_picker'), findsNothing);
       expect(chart(c).kind, ChartKind.horizontalBar);
 
-      await tester.tap(key('slide_format_menu'));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key(SlideToolbarGroup.chart.key));
       await tester.pumpAndSettle();
@@ -2565,7 +2888,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(chart(c).options.showGridlines, isFalse);
 
-      await tester.tap(key('slide_format_menu'));
+      await openPhoneMenu(tester, 'slide_format_menu');
       await tester.pumpAndSettle();
       await tester.tap(key(SlideToolbarGroup.chart.key));
       await tester.pumpAndSettle();

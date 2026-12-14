@@ -19,6 +19,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// sheet (key `slide_format_share`), "Zoom", which the phone's bar has
 /// no room for otherwise, and "Keyboard shortcuts".
 ///
+/// [asSubmenu] draws it as a row of another menu instead of a chip, for the
+/// phone bar's More menu (#4230).
+///
 /// Key prefixes: `slide_format_menu` on the chip, [SlideToolbarGroup.key]
 /// on each group's submenu (the table's, "Table", is
 /// `slide_format_group_table`; the chart's, "Chart", is
@@ -43,8 +46,12 @@ class SlidePhoneFormatMenu extends StatelessWidget {
     required this.onFind,
     this.onShare,
     this.readOnly = false,
+    this.asSubmenu = false,
     super.key,
   });
+
+  /// Whether it is a row of another menu rather than a bar chip.
+  final bool asSubmenu;
 
   /// Opens the theme picker in a sheet.
   final VoidCallback onOpenTheme;
@@ -216,88 +223,95 @@ class SlidePhoneFormatMenu extends StatelessWidget {
       for (final group in SlideToolbarGroup.values)
         if (!readOnly && group.appliesTo(a)) group,
     ];
-    return QuarkBarMenuButton(
-      buttonKey: const ValueKey('slide_format_menu'),
-      icon: QuarkIcons.format_menu,
-      label: 'Format',
-      tooltip: 'Format the selection, its properties and the zoom',
-      keepLabel: true,
-      menuChildren: [
-        for (final group in groups)
-          QuarkSubmenuButton(
-            key: ValueKey(group.key),
-            leadingIcon: Icon(group.icon),
-            menuChildren: controls(group),
-            child: Text(group.label),
-          ),
-        MenuItemButton(
-          key: const ValueKey('slide_format_find'),
-          onPressed: onFind,
-          child: quarkMenuLabel(
-            leading: const Icon(QuarkIcons.search),
-            label: const Text('Find and replace'),
-          ),
-        ),
-        if (!readOnly) ...[
-          MenuItemButton(
-            key: const ValueKey('slide_format_theme'),
-            onPressed: onOpenTheme,
-            child: quarkMenuLabel(
-              leading: const Icon(QuarkIcons.slide_theme),
-              label: const Text('Theme'),
-            ),
-          ),
-          MenuItemButton(
-            key: const ValueKey('slide_format_layout'),
-            onPressed: onOpenLayout,
-            child: quarkMenuLabel(
-              leading: const Icon(QuarkIcons.slide_layout),
-              label: const Text('Slide layout'),
-            ),
-          ),
-          MenuItemButton(
-            key: const ValueKey('slide_format_transition'),
-            onPressed: onOpenTransition,
-            child: quarkMenuLabel(
-              leading: const Icon(QuarkIcons.slide_transition),
-              label: const Text('Transition'),
-            ),
-          ),
-        ],
-        MenuItemButton(
-          key: const ValueKey('slide_format_properties'),
-          onPressed: onOpenProperties,
-          child: quarkMenuLabel(
-            leading: const Icon(QuarkIcons.properties),
-            label: const Text('Properties'),
-          ),
-        ),
+    final children = [
+      for (final group in groups)
         QuarkSubmenuButton(
-          key: const ValueKey('slide_zoom_menu'),
-          leadingIcon: const Icon(QuarkIcons.zoom_in),
-          menuChildren: [
-            for (final c in a.zoom) SlideChoiceMenuItem(choice: c),
-          ],
-          child: const Text('Zoom'),
+          key: ValueKey(group.key),
+          leadingIcon: Icon(group.icon),
+          menuChildren: controls(group),
+          child: Text(group.label),
         ),
-        if (onShare != null)
-          MenuItemButton(
-            key: const ValueKey('slide_format_share'),
-            onPressed: onShare,
-            child: quarkMenuLabel(
-              leading: const Icon(QuarkIcons.share_outlined),
-              label: const Text(SlideShareButton.label),
-            ),
-          ),
+      MenuItemButton(
+        key: const ValueKey('slide_format_find'),
+        onPressed: onFind,
+        child: quarkMenuLabel(
+          leading: const Icon(QuarkIcons.search),
+          label: const Text('Find and replace'),
+        ),
+      ),
+      if (!readOnly) ...[
         MenuItemButton(
-          key: const ValueKey('slide_format_shortcuts'),
-          onPressed: onShowShortcuts,
+          key: const ValueKey('slide_format_theme'),
+          onPressed: onOpenTheme,
           child: quarkMenuLabel(
-            leading: const Icon(QuarkIcons.keyboard_shortcuts),
-            label: const Text('Keyboard shortcuts'),
+            leading: const Icon(QuarkIcons.slide_theme),
+            label: const Text('Theme'),
+          ),
+        ),
+        MenuItemButton(
+          key: const ValueKey('slide_format_layout'),
+          onPressed: onOpenLayout,
+          child: quarkMenuLabel(
+            leading: const Icon(QuarkIcons.slide_layout),
+            label: const Text('Slide layout'),
+          ),
+        ),
+        MenuItemButton(
+          key: const ValueKey('slide_format_transition'),
+          onPressed: onOpenTransition,
+          child: quarkMenuLabel(
+            leading: const Icon(QuarkIcons.slide_transition),
+            label: const Text('Transition'),
           ),
         ),
       ],
-    );
+      MenuItemButton(
+        key: const ValueKey('slide_format_properties'),
+        onPressed: onOpenProperties,
+        child: quarkMenuLabel(
+          leading: const Icon(QuarkIcons.properties),
+          label: const Text('Properties'),
+        ),
+      ),
+      QuarkSubmenuButton(
+        key: const ValueKey('slide_zoom_menu'),
+        leadingIcon: const Icon(QuarkIcons.zoom_in),
+        menuChildren: [for (final c in a.zoom) SlideChoiceMenuItem(choice: c)],
+        child: const Text('Zoom'),
+      ),
+      if (onShare != null)
+        MenuItemButton(
+          key: const ValueKey('slide_format_share'),
+          onPressed: onShare,
+          child: quarkMenuLabel(
+            leading: const Icon(QuarkIcons.share_outlined),
+            label: const Text(SlideShareButton.label),
+          ),
+        ),
+      MenuItemButton(
+        key: const ValueKey('slide_format_shortcuts'),
+        onPressed: onShowShortcuts,
+        child: quarkMenuLabel(
+          leading: const Icon(QuarkIcons.keyboard_shortcuts),
+          label: const Text('Keyboard shortcuts'),
+        ),
+      ),
+    ];
+    const key = ValueKey('slide_format_menu');
+    return asSubmenu
+        ? QuarkSubmenuButton(
+            key: key,
+            leadingIcon: const Icon(QuarkIcons.format_menu),
+            menuChildren: children,
+            child: const Text('Format'),
+          )
+        : QuarkBarMenuButton(
+            buttonKey: key,
+            icon: QuarkIcons.format_menu,
+            label: 'Format',
+            tooltip: 'Format the selection, its properties and the zoom',
+            keepLabel: true,
+            menuChildren: children,
+          );
   }
 }
