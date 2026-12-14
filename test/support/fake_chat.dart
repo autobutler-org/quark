@@ -39,6 +39,12 @@ class FakeChatMessages extends ChatMessagesController {
   /// Every text [send] was called with.
   final List<String> sent = [];
 
+  /// Every `name|caption` [sendAttachment] was called with.
+  final List<String> sentAttachments = [];
+
+  /// Runs on every [sendAttachment]; throw from it to fail the upload.
+  Future<void> Function()? onSendAttachment;
+
   /// The client message id of each [send], in step with [sent].
   final List<String?> sentClientIds = [];
 
@@ -141,6 +147,18 @@ class FakeChatMessages extends ChatMessagesController {
     sentReplyTo.add(replyTo);
     sentPreviews.add(preview);
     await onSend?.call(text);
+  }
+
+  @override
+  Future<void> sendAttachment({
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+    String caption = '',
+    String? clientMessageId,
+  }) async {
+    sentAttachments.add('$name|$caption');
+    await onSendAttachment?.call();
   }
 
   /// Every copy [forward] posted here: its text and the names of its files.

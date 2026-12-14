@@ -2006,6 +2006,35 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       }
     });
+
+    testWidgets(
+      'a failed or over-limit attachment shows the error, posts nothing, '
+      'and keeps the composer draft (#3480)',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        try {
+          final fake = FakeChat();
+          await pumpChat(tester, wide, chat: fake);
+          fake.opened[1]!.onSendAttachment = () async =>
+              throw const MessageException('That file is too large.');
+          picker.result = _PickedFile(
+            'oversized.png',
+            Uint8List.fromList([1, 2, 3]),
+          );
+
+          await tester.enterText(find.byKey(field), 'keep this draft');
+          await tester.tap(find.byKey(attach));
+          await tester.pumpAndSettle();
+
+          expect(find.text('That file is too large.'), findsOneWidget);
+          expect(fieldText(tester), 'keep this draft');
+          expect(fake.opened[1]!.sent, isEmpty);
+          expect(tester.takeException(), isNull);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      },
+    );
   });
 
   group('side conversations (#4348)', () {
@@ -2302,6 +2331,7 @@ void main() {
 /// A file picker whose every pick is canceled, recording the type asked for.
 class _CancelingFilePicker extends FilePickerPlatform {
   final types = <FileType>[];
+  PlatformFile? result;
 
   @override
   Future<PlatformFile?> pickFile({
@@ -2318,6 +2348,32 @@ class _CancelingFilePicker extends FilePickerPlatform {
     WebOptions webOptions = const WebOptions(),
   }) async {
     types.add(type);
-    return null;
+    return result;
   }
+}
+
+final class _PickedFile extends PlatformFile {
+  _PickedFile(this.name, this._bytes);
+
+  @override
+  final String name;
+  final Uint8List _bytes;
+
+  @override
+  Uri get uri => Uri.parse('memory:$name');
+
+  @override
+  get xFile => throw UnimplementedError();
+
+  @override
+  int? lengthSync() => _bytes.length;
+
+  @override
+  Future<int> length() async => _bytes.length;
+
+  @override
+  Future<Uint8List> readAsBytes() async => _bytes;
+
+  @override
+  Stream<Uint8List> readAsByteStream() => Stream.value(_bytes);
 }

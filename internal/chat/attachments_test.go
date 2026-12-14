@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -151,5 +152,43 @@ func TestAttachmentServeStaysBounded(t *testing.T) {
 	const limit = 32 << 20
 	if high := peak.Load(); high > before.HeapAlloc && high-before.HeapAlloc > limit {
 		t.Fatalf("serving 1 GiB grew the heap by %d bytes, over %d", high-before.HeapAlloc, limit)
+	}
+}
+
+// TestWriteAttachmentInterruptedLeavesNoFile checks that an upload interrupted
+// mid-stream leaves no partial or temporary file on disk and lets a retry write
+// the full body cleanly (#3480).
+func TestWriteAttachmentInterruptedLeavesNoFile(t *testing.T) {
+	dir := t.TempDir()
+	path, err := AttachmentPath(dir, 1, strings.Repeat("cd", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readErr := errors.New("connection reset mid-upload")
+	interrupted := io.MultiReader(
+		strings.NewReader("partial-ciphertext"),
+		iotest.ErrReader(readErr),
+	)
+	if _, err := writeAttachment(path, interrupted); !errors.Is(err, readErr) {
+		t.Fatalf("interrupted write err = %v, want %v", err, readErr)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("partial attachment left on disk: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("leftover temp files after interrupted write: %d", len(entries))
+	}
+
+	n, err := writeAttachment(path, strings.NewReader("recovered"))
+	if err != nil || n != int64(len("recovered")) {
+		t.Fatalf("retry write = (%d, %v), want (%d, nil)", n, err, len("recovered"))
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "recovered" {
+		t.Fatalf("recovered file = (%q, %v), want %q", got, err, "recovered")
 	}
 }
