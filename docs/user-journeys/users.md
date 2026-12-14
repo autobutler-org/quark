@@ -1,24 +1,27 @@
 # Users Journeys
 
-Covers the admin-only Users page (`/users`): the accounts on a Quark, and what an admin can do with each.
+Covers the admin-only **People** tab of the System page (`/system/people`): the accounts on a Quark, and what an
+admin can do with each. It was the Users page until #4152; `/users` and every path under it now open
+`/system/people`. The tab is one list: **Requests**, **People**, **Groups**, then **Recent decisions**.
 
 Every journey assumes the user is signed in as an admin unless its preconditions say otherwise.
 
 ---
 
-### JN-USR-001: Open the Users page
+### JN-USR-001: Open the People tab
 
 **Preconditions:** User is signed in as an admin.
 
 **Steps:**
 
 1. Open the navigation drawer.
-2. Tap **Users**.
+2. Tap **System**, then the **People** tab.
 
 **Expected result:**
 
-- App navigates to `/users`, open on the **Accounts** tab. The **Groups** tab is beside it (JN-USR-015).
-- The **Accounts** section lists every account on the Quark. Admins are marked **Admin**, and disabled accounts
+- App navigates to `/system/people`. **Groups** follow the people further down the same list (JN-USR-015).
+- The drawer has no **Users** row of its own (#4152).
+- The **People** section lists every account on the Quark. Admins are marked **Admin**, and disabled accounts
   **Disabled**.
 - The signed-in account is marked **You** and has no actions menu.
 
@@ -28,23 +31,24 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 ---
 
-### JN-USR-002: A non-admin has no Users page
+### JN-USR-002: A non-admin has no People tab
 
 **Preconditions:** User is signed in to an account that is not an admin.
 
 **Steps:**
 
 1. Open the navigation drawer.
-2. Type `/users` into the address bar.
+2. Type `/system/people` into the address bar, then an old link, `/users`.
 
 **Expected result:**
 
-- The drawer has no **Users** entry.
-- Opening `/users` directly lands on `/files`.
+- The drawer has no **System** entry and no **Users** entry.
+- Both addresses land on `/files`, with a note that the page is for admins.
 
 **Notes:**
 
-- The redirect asks the Quark whether the account is an admin, so an admin opening a `/users` link lands on the page.
+- The redirect asks the Quark whether the account is an admin, so an admin opening a `/system/people` or `/users`
+  link lands on the tab.
 - The Quark refuses every account request from a non-admin with 403 either way.
 
 ---
@@ -55,14 +59,14 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. Tap the actions menu on that account's row.
 3. Tap **Make admin**.
 
 **Expected result:**
 
 - The row is marked **Admin**.
-- That person's drawer gains **Users** without signing out.
+- That person's drawer gains **System**, with its **People** tab, without signing out.
 
 ---
 
@@ -72,14 +76,15 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. Tap the actions menu on the other admin's row.
 3. Tap **Remove admin**.
 
 **Expected result:**
 
 - The row is no longer marked **Admin**.
-- That person loses **Users** from their drawer without signing out, and is moved to `/files` if they were on it.
+- That person loses **System** from their drawer without signing out, and is moved to `/files` if they were on an
+  admin tab.
   Their own vault stays theirs.
 
 ---
@@ -90,7 +95,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. Find your own row.
 
 **Expected result:**
@@ -110,14 +115,14 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. Tap **Add user**.
 3. Enter `dee` as the username, and an initial password twice.
 4. Tap **Add user** in the dialog.
 
 **Expected result:**
 
-- The dialog closes and `dee` appears in **Accounts**.
+- The dialog closes and `dee` appears in **People**.
 - A folder `users/dee` exists in Files, owned by `dee`.
 - `dee` can sign in with that password, and sees their recovery phrase once (JN-AUTH-013). The app makes that
   phrase at `dee`'s first sign-in.
@@ -138,7 +143,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. Tap **Add user**, and enter `eli` with a password.
 3. Tap **Add user** in the dialog.
 
@@ -161,16 +166,16 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. In **Requests**, find the requested username.
 3. Tap **Approve**.
 
 **Expected result:**
 
-- The request leaves **Requests** and the account appears in **Accounts**.
+- The request leaves **Requests** and the account appears in **People**.
 - The requester can sign in (JN-AUTH-011).
 - A folder `users/<username>` exists in Files, owned by them, so their first upload lands somewhere.
-- **Recent decisions**, under **Accounts**, lists the username first: "Approved by <admin>" and how long ago.
+- **Recent decisions**, after **Groups**, lists the username first: "Approved by <admin>" and how long ago.
 
 **Notes:**
 
@@ -188,7 +193,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. In **Requests**, find the requested username.
 3. Tap **Deny**.
 
@@ -196,7 +201,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 - The request leaves **Requests** and no account is created.
 - The username is free again at once: a new request or an admin-created account can take it.
-- **Recent decisions**, under **Accounts**, lists the username first: "Denied by <admin>" and how long ago.
+- **Recent decisions**, after **Groups**, lists the username first: "Denied by <admin>" and how long ago.
 
 ---
 
@@ -206,7 +211,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. Turn off **Allow account requests**.
 
 **Expected result:**
@@ -223,7 +228,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. Tap the actions menu on that account's row.
 3. Tap **Disable**.
 
@@ -242,7 +247,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. Tap the actions menu on the disabled account's row.
 3. Tap **Enable**.
 
@@ -259,14 +264,14 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. Tap the actions menu on that account's row.
 3. Tap **Delete**.
 4. Read the confirmation, and tap **Delete**.
 
 **Expected result:**
 
-- The account leaves **Accounts** and can no longer sign in.
+- The account leaves **People** and can no longer sign in.
 - The folders it owned stay where they are, and the signed-in admin now owns them, including anything of theirs in
   the trash.
 - Tapping **Cancel** in step 4 changes nothing.
@@ -279,7 +284,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
+1. Navigate to `/system/people`.
 2. Find your own row.
 
 **Expected result:**
@@ -298,8 +303,8 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users`.
-2. Tap the **Groups** tab.
+1. Navigate to `/system/people`.
+2. Scroll to **Groups**, below the people.
 
 **Expected result:**
 
@@ -315,7 +320,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 ### JN-USR-016: Create a group
 
-**Preconditions:** User is on the **Groups** tab.
+**Preconditions:** User is on System › People, at **Groups**.
 
 **Steps:**
 
@@ -345,7 +350,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. On the **Groups** tab, tap the actions menu on **Family**'s row.
+1. Under **Groups**, tap the actions menu on **Family**'s row.
 2. Tap **Rename**, change the name to `Household`, and tap **Rename**.
 3. Make a folder called `Neighbors` in `groups` (JN-FB-009), then rename **Household** to `Neighbors`.
 
@@ -366,7 +371,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. On the **Groups** tab, tap the actions menu on **Family**'s row, then **Members**.
+1. Under **Groups**, tap the actions menu on **Family**'s row, then **Members**.
 2. Search for `bob` and tap his row.
 3. Tap the remove button on **bob**'s row in the members list.
 
@@ -391,7 +396,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. On the **Groups** tab, tap the actions menu on **Family**'s row, then **Delete**.
+1. Under **Groups**, tap the actions menu on **Family**'s row, then **Delete**.
 2. Read the confirmation, and tap **Delete**.
 
 **Expected result:**
@@ -464,18 +469,19 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/users/accounts` and tap **Where things live**.
+1. Navigate to `/system/people` and tap **Where things live**.
 2. Tap **Connected clients**.
-3. On `/settings/network`, open **Where things live** again and tap **Disks**.
+3. On `/system/network`, open **Where things live** again and tap **Disks**.
 
 **Expected result:**
 
 - The card lists **People**, **Who can access what**, **Connected clients**, **Disks** and **Passwords**, each with a
-  sentence on what it is and the page that manages it: Users, Files, Settings › Network, System › Storage and Vault.
+  sentence on what it is and the page that manages it: System › People, Files, System › Network, System › Storage
+  and Vault.
 - The row for the page on screen reads **You are here** and does not link; every other row does.
-- Step 2 opens `/settings/network`, and step 3 opens `/system/storage`, where the same card marks **Disks**.
+- Step 2 opens `/system/network`, and step 3 opens `/system/storage`, where the same card marks **Disks**.
 
 **Notes:**
 
-- A member sees no card: Network and Storage show it to admins only, and Users is admin-only.
-- Folder access is set from **Share…** in Files (JN-FB-027), not on the Users page.
+- A member sees no card: People, Network and Storage are admin-only.
+- Folder access is set from **Share…** in Files (JN-FB-027), not on the People tab.

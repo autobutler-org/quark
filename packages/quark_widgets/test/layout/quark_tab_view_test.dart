@@ -292,6 +292,62 @@ void main() {
     });
   });
 
+  // #4152: System has six tabs and Settings three.
+  group('six tabs', () {
+    const six = [
+      QuarkTab(label: 'Health', child: Text('health')),
+      QuarkTab(label: 'People', child: Text('people')),
+      QuarkTab(label: 'Storage', child: Text('storage')),
+      QuarkTab(label: 'Network', child: Text('network')),
+      QuarkTab(label: 'Maintenance', child: Text('maintenance')),
+      QuarkTab(label: 'Jobs', child: Text('jobs')),
+    ];
+
+    testBothViewports('open on a late tab with that tab in view', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        QuarkTabView(tabs: six, selectedIndex: 4, onTabSelected: (_) {}),
+        size: size,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('maintenance'), findsOneWidget);
+      final tab = tester.getRect(find.byKey(const ValueKey('tab_maintenance')));
+      final bar = tester.getRect(find.byType(TabBar));
+      expect(tab.left, greaterThanOrEqualTo(bar.left));
+      expect(tab.right, lessThanOrEqualTo(bar.right));
+    });
+  });
+
+  group('three tabs', () {
+    const three = [
+      QuarkTab(label: 'General', child: Text('general')),
+      QuarkTab(label: 'Account', child: Text('account')),
+      QuarkTab(label: 'About', child: Text('about')),
+    ];
+
+    testWidgets('fit side by side on a 390 dp phone', (tester) async {
+      await pumpAt(
+        tester,
+        const QuarkTabView(tabs: three),
+        size: const Size(390, 844),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<TabBar>(find.byType(TabBar)).isScrollable, isFalse);
+      final bar = tester.getRect(find.byType(TabBar));
+      for (final key in ['tab_general', 'tab_account', 'tab_about']) {
+        final tab = tester.getRect(find.byKey(ValueKey(key)));
+        expect(tab.left, greaterThanOrEqualTo(bar.left));
+        expect(tab.right, lessThanOrEqualTo(bar.right));
+      }
+    });
+  });
+
   for (final (label, brightness, tokens) in [
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),

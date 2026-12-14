@@ -1,20 +1,16 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/widgets/layout/admin_map_card.dart';
-import 'package:quark/widgets/layout/remote_access_pause_banner.dart';
 import 'package:quark/widgets/settings/hostname_section.dart';
 import 'package:quark/widgets/settings/ssh_access_section.dart';
 import 'package:quark_widgets/quark_widgets.dart';
-import 'package:tailnet_flutter/tailnet_flutter.dart';
 
-/// The Network tab of Settings (#2350): remote access, the connected
-/// devices, and, for an admin, the [AdminMapCard] (#2484), the device name
-/// (#2344) and SSH access.
+/// The content of System's Network tab (#4152), which was Settings' Network
+/// tab (#2350): the Quark's remote access, the connected devices, and, for
+/// an admin, the [AdminMapCard] (#2484), the device name (#2344) and SSH
+/// access. This device's own remote access moved to Settings › General.
 ///
-/// The page loads the data and builds [remoteAccess] and [connectedDevices];
-/// this tab lays them out and says what is missing while no Quark is set.
-/// Where this build has no on-device node, the phone's remote-access switch
-/// is left out and [desktopRemoteAccessUnavailable] is said once (#3779).
+/// The tab loads the data and builds [remoteAccess] and [connectedDevices];
+/// this lays them out and says what is missing while no Quark is set.
 class SettingsNetworkTab extends StatelessWidget {
   /// Creates the tab.
   const SettingsNetworkTab({
@@ -22,7 +18,6 @@ class SettingsNetworkTab extends StatelessWidget {
     required this.isAdmin,
     required this.remoteAccess,
     required this.connectedDevices,
-    this.thisPhone,
     this.header,
     super.key,
   });
@@ -39,11 +34,6 @@ class SettingsNetworkTab extends StatelessWidget {
 
   /// The connected devices card, shown while a Quark is set.
   final Widget connectedDevices;
-
-  /// This device's own remote access switch. Null leaves the section out.
-  /// A widget passed where [EmbeddedTunnel.runsOnDeviceNode] is false is
-  /// left out too: desktop and web do not run a node (#3779).
-  final Widget? thisPhone;
 
   /// Shown above the tab's content and scrolled with it, such as the
   /// page's disconnected banner; null shows nothing.
@@ -64,16 +54,6 @@ class SettingsNetworkTab extends StatelessWidget {
         if (hasHost) ...[
           QuarkSection(title: 'Remote access', child: remoteAccess),
           const SizedBox(height: 24),
-          if (EmbeddedTunnel.runsOnDeviceNode && thisPhone != null) ...[
-            QuarkSection(
-              title: thisDeviceRemoteAccessHeading(),
-              child: thisPhone!,
-            ),
-            const SizedBox(height: 24),
-          ] else if (!kIsWeb && !EmbeddedTunnel.isSupported) ...[
-            const Text(desktopRemoteAccessUnavailable),
-            const SizedBox(height: 24),
-          ],
         ],
         QuarkSection(
           title: 'Connected devices',
@@ -81,7 +61,7 @@ class SettingsNetworkTab extends StatelessWidget {
               ? connectedDevices
               : const Text(
                   'Not connected — add your Quark address under Backend '
-                  'hosts, on the General tab',
+                  'hosts, in Settings',
                 ),
         ),
         // Admin-only: what the device is called on the network (#2344), and

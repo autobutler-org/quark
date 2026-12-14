@@ -49,7 +49,6 @@ import 'package:quark/pages/spreadsheet_editor_page.dart';
 import 'package:quark/pages/system_page.dart';
 import 'package:quark/pages/terms_page.dart';
 import 'package:quark/pages/trash_page.dart';
-import 'package:quark/pages/users_page.dart';
 import 'package:quark/pages/vault_page.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
@@ -214,9 +213,10 @@ class AppRoutes {
   static const books = '/books';
   static const vault = '/vault';
 
-  /// The System page (#2351): the Quark's health, its drives and its jobs,
-  /// one tab each. Its tabs have their own URLs, see [systemTab]; this bare
-  /// path redirects to the first one.
+  /// The System page (#2351): everything about the whole Quark, one tab
+  /// each: its health, the people who use it (#4152), its drives, its
+  /// network, its upkeep and its jobs. Its tabs have their own URLs, see
+  /// [systemTab]; this bare path redirects to the first one.
   static const system = '/system';
 
   /// One tab of the System page, e.g. systemTab(SystemTab.jobs) →
@@ -235,8 +235,8 @@ class AppRoutes {
   /// Legacy alias for the System page's Jobs tab. See [health].
   static const jobs = '/jobs';
 
-  /// The admin-only Users page (#1662). Its tabs have their own URLs, one
-  /// per [UsersTab]; this bare path redirects to the first one.
+  /// Legacy alias. The Users page (#1662) became System's People tab
+  /// (#4152); it and every path under it redirect there.
   static const users = '/users';
 
   /// The Settings page. Its tabs have their own URLs, see [settingsTab];
@@ -574,21 +574,15 @@ enum MusicTab implements RouteTab {
   final String slug;
 }
 
-/// The Users page's tabs (#2349).
-enum UsersTab implements RouteTab {
-  accounts('accounts'),
-  groups('groups');
-
-  const UsersTab(this.slug);
-
-  @override
-  final String slug;
-}
-
 /// The System page's tabs (#2351). Health is the overview, so it comes first.
+/// People, Network and Maintenance came over from the Users page and
+/// Settings (#4152), which now keeps only this device and this account.
 enum SystemTab implements RouteTab {
   health('health'),
+  people('people'),
   storage('storage'),
+  network('network'),
+  maintenance('maintenance'),
   jobs('jobs');
 
   const SystemTab(this.slug);
@@ -597,18 +591,13 @@ enum SystemTab implements RouteTab {
   final String slug;
 }
 
-/// The Settings page's tabs (#2350). General comes first: it holds the
-/// backend hosts every "manage hosts" link in the app points at.
+/// The Settings page's tabs (#2350): this device and this account. What
+/// belongs to the whole Quark moved to System (#4152). General comes first:
+/// it holds the backend hosts every "manage hosts" link in the app points at.
 enum SettingsTab implements RouteTab {
   general('general'),
   account('account'),
-  network('network'),
-  updates('updates'),
-  about('about'),
-
-  /// Admin-only, and hidden while the Quark has no betas (#2542). Last, so
-  /// hiding it leaves every other tab's index alone.
-  features('features');
+  about('about');
 
   const SettingsTab(this.slug);
 
@@ -1029,26 +1018,10 @@ final router = GoRouter(
       builder: (tab, onTabSelected) =>
           SystemPage(tab: tab, onTabSelected: onTabSelected),
     ),
-    // Health, Devices and Jobs were pages of their own before the System
-    // page (#2351); old links land on the matching tab with the query kept.
-    for (final (legacy, tab) in [
-      (AppRoutes.health, SystemTab.health),
-      (AppRoutes.devices, SystemTab.storage),
-      (AppRoutes.jobs, SystemTab.jobs),
-    ])
-      GoRoute(
-        path: legacy,
-        redirect: (_, state) =>
-            state.uri.replace(path: AppRoutes.systemTab(tab)).toString(),
-      ),
-    ...tabbedRoutes(
-      path: AppRoutes.users,
-      tabs: UsersTab.values,
-      builder: (tab, onTabSelected) =>
-          UsersPage(tab: tab, onTabSelected: onTabSelected),
-    ),
-    // Before the Settings tabs: go_router takes the first match, and
+    // The old Settings tabs among these aliases, and the drill-downs below,
+    // go before the Settings tabs: go_router takes the first match, and
     // `/settings/:tab` would redirect these unknown slugs to General.
+    ...systemAliases,
     GoRoute(
       path: AppRoutes.accountAndData,
       builder: (context, state) => const AccountAndDataPage(),
@@ -1234,24 +1207,46 @@ String _withSerial(String base, String? serial) =>
 /// with a real server to take down.
 Future<AuthStatus> Function() authStatusProbe = AuthService.checkStatus;
 
+/// Old paths for what is now a tab of the System page, each redirecting to
+/// that tab with the query kept, so links and bookmarks still land (#2351,
+/// #4152). Health, Devices and Jobs were pages of their own; the Users page
+/// and Settings' Network, Updates and Features tabs moved in later. A tab's
+/// own gate in [adminRoutes] still applies where they land.
+final systemAliases = [
+  for (final (legacy, tab) in [
+    (AppRoutes.health, SystemTab.health),
+    (AppRoutes.devices, SystemTab.storage),
+    (AppRoutes.jobs, SystemTab.jobs),
+    (AppRoutes.users, SystemTab.people),
+    ('${AppRoutes.users}/:rest(.*)', SystemTab.people),
+    ('${AppRoutes.settings}/network', SystemTab.network),
+    ('${AppRoutes.settings}/updates', SystemTab.maintenance),
+    ('${AppRoutes.settings}/features', SystemTab.maintenance),
+  ])
+    GoRoute(
+      path: legacy,
+      redirect: (_, state) =>
+          state.uri.replace(path: AppRoutes.systemTab(tab)).toString(),
+    ),
+];
+
 /// Pages only an admin can use, with everything under them, such as a tab's
 /// URL. [authRedirect] sends anyone else to [AppRoutes.files]; the Quark
 /// refuses their requests either way.
 ///
-/// System's Health and Storage tabs describe the device and offer a member
-/// nothing to do (#4151). Its Jobs tab stays open: the jobs badge sends every
+/// Every System tab but Jobs looks after the whole Quark, so it is an
+/// admin's (#4151, #4152). Jobs stays open: the jobs badge sends every
 /// account there to watch its own uploads and jobs. The bare `/system`
-/// redirects to Health, so it is gated through that.
+/// redirects to Health, so it is gated through that. The old Users and
+/// Settings paths redirect into these tabs and are gated there.
 final adminRoutes = {
-  AppRoutes.users,
-  '${AppRoutes.settings}/features',
-  AppRoutes.systemTab(SystemTab.health),
-  AppRoutes.systemTab(SystemTab.storage),
+  for (final tab in SystemTab.values)
+    if (tab != SystemTab.jobs) AppRoutes.systemTab(tab),
 };
 
-/// Whether [location] is one of [routes] or a path under one: `/users/groups`
-/// is under `/users`, `/users-old` is not. An exact match let a page's tab URLs
-/// past the gate the page itself was behind (#2349).
+/// Whether [location] is one of [routes] or a path under one: `/system/x`
+/// is under `/system`, `/system-old` is not. An exact match let a page's tab
+/// URLs past the gate the page itself was behind (#2349).
 bool _isUnderAny(Set<String> routes, String location) =>
     routes.any((route) => location == route || location.startsWith('$route/'));
 

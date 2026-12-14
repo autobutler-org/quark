@@ -13,7 +13,8 @@ const String remoteAccessOnThisPhone = 'Remote access on this phone';
 /// The same switch once a desktop can run a node (#2877).
 const String remoteAccessOnThisComputer = 'Remote access on this computer';
 
-/// What the Network tab says where this build has no on-device node (#3779).
+/// What Settings' This device section says where this build has no
+/// on-device node (#3779, #4152).
 ///
 /// Desktop cannot run remote access yet (#2877). At home the app still
 /// talks to the Quark on the local network.
@@ -27,13 +28,6 @@ bool _isPhonePlatform(TargetPlatform? platform) {
   final target = platform ?? defaultTargetPlatform;
   return target == TargetPlatform.android || target == TargetPlatform.iOS;
 }
-
-/// The Network tab's heading for this device's own remote access (#3779).
-///
-/// "This phone" on a phone, "This computer" on desktop, so the section is
-/// already named for a desktop node (#2877).
-String thisDeviceRemoteAccessHeading([TargetPlatform? platform]) =>
-    _isPhonePlatform(platform) ? 'This phone' : 'This computer';
 
 /// The switch label for this device's own remote access.
 String remoteAccessOnThisDevice([TargetPlatform? platform]) =>

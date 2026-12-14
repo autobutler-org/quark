@@ -9,7 +9,7 @@ import 'remote_access_panel/remote_access_intro.dart';
 import 'remote_access_panel/remote_access_status_line.dart';
 import 'remote_access_panel/remote_access_support_id.dart';
 
-/// Remote access on the Settings Network tab: what it is and a way to set
+/// Remote access on System's Network tab: what it is and a way to set
 /// it up while it is off, and, once it is on, its state and the switch that
 /// turns it off for the whole household.
 ///

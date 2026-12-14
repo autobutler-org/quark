@@ -6,14 +6,15 @@ import 'package:quark/widgets/settings/restart_quark_section.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Updates tab of Settings (#2350): the Quark's installed version, and,
-/// for an admin, a **Maintenance** group: restarting Quark, scanning the music
-/// library again (#3283) and, last in a danger-tinted box, resetting it (#4151).
-/// OS and Quark updates are managed by NixOS rather than in-place self-update.
+/// The content of System's Maintenance tab (#4152), which was Settings'
+/// Updates tab (#2350): **Updates**, the Quark's installed version; then, for
+/// an admin, **Keep it running**: restarting Quark, scanning the music library
+/// again (#3283) and the offline map (#4278); the [betaFeatures] (#2542); and
+/// last, in a danger-tinted box, resetting the Quark (#4151). OS and Quark
+/// updates are managed by NixOS rather than in-place self-update.
 ///
-/// Called Updates rather than System, which names the Health, Storage and
-/// Jobs page (#2351). The page owns the values; this tab renders them and
-/// reports what the user picked.
+/// The tab owns the values; this renders them and reports what the user
+/// picked.
 class SettingsUpdatesTab extends StatelessWidget {
   /// Creates the tab.
   const SettingsUpdatesTab({
@@ -25,6 +26,7 @@ class SettingsUpdatesTab extends StatelessWidget {
     required this.isLoadingVersion,
     required this.versionError,
     required this.onOpenReleaseNotes,
+    this.betaFeatures,
     this.header,
     super.key,
   });
@@ -53,6 +55,10 @@ class SettingsUpdatesTab extends StatelessWidget {
   /// Opens release notes at the given URL.
   final ValueChanged<String> onOpenReleaseNotes;
 
+  /// The beta feature switches, under **Beta features** above the reset, for
+  /// an admin. Null leaves the section out, as while the Quark has no betas.
+  final Widget? betaFeatures;
+
   /// Shown above the tab's content and scrolled with it, such as the
   /// page's disconnected banner; null shows nothing.
   final Widget? header;
@@ -65,93 +71,106 @@ class SettingsUpdatesTab extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         if (header != null) ...[header!, const SizedBox(height: 24)],
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Names whose version this is. "Installed version" alone sat
-                // opposite the app's own line and left the reader to work out
-                // which was which (#2035).
-                const Text(
-                  'Quark version (installed)',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 6),
-                if (!hasHost)
+        QuarkSection(
+          title: 'Updates',
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Names whose version this is. "Installed version" alone sat
+                  // opposite the app's own line and left the reader to work out
+                  // which was which (#2035).
                   const Text(
-                    'Not connected — add your Quark address under Backend '
-                    'hosts, on the General tab',
-                  )
-                else if (isLoadingVersion)
-                  const QuarkLoader(size: 20)
-                else if (versionError != null)
-                  Text(
-                    disconnected ? quarkDisconnectedShort : versionError!,
-                    style: TextStyle(color: error),
-                  )
-                else
-                  Text(
-                    installedVersion ?? 'Unknown',
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    'Quark version (installed)',
+                    style: TextStyle(fontWeight: FontWeight.w600),
                   ),
-                if (installedReleaseUrl != null && !isLoadingVersion)
-                  // Padded so the focus ring and the hover tint clear the
-                  // icon and the label (#2954), then pulled back by that
-                  // padding so the icon sits flush with the version above
-                  // it. Still a 48dp target (#2605).
-                  Transform.translate(
-                    offset: Offset(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? linkInset
-                          : -linkInset,
-                      0,
-                    ),
-                    child: TextButton.icon(
-                      onPressed: () => onOpenReleaseNotes(installedReleaseUrl!),
-                      icon: const Icon(QuarkIcons.open_in_new, size: 16),
-                      label: const Text("What's in this release"),
-                      style: TextButton.styleFrom(
-                        padding: EdgeInsets.symmetric(horizontal: linkInset),
+                  const SizedBox(height: 6),
+                  if (!hasHost)
+                    const Text(
+                      'Not connected — add your Quark address under Backend '
+                      'hosts, in Settings',
+                    )
+                  else if (isLoadingVersion)
+                    const QuarkLoader(size: 20)
+                  else if (versionError != null)
+                    Text(
+                      disconnected ? quarkDisconnectedShort : versionError!,
+                      style: TextStyle(color: error),
+                    )
+                  else
+                    Text(
+                      installedVersion ?? 'Unknown',
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                  ),
-                if (hasHost) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    'OS and Quark updates are managed by NixOS.',
-                    key: const ValueKey('updates_managed_note'),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                  if (installedReleaseUrl != null && !isLoadingVersion)
+                    // Padded so the focus ring and the hover tint clear the
+                    // icon and the label (#2954), then pulled back by that
+                    // padding so the icon sits flush with the version above
+                    // it. Still a 48dp target (#2605).
+                    Transform.translate(
+                      offset: Offset(
+                        Directionality.of(context) == TextDirection.rtl
+                            ? linkInset
+                            : -linkInset,
+                        0,
+                      ),
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            onOpenReleaseNotes(installedReleaseUrl!),
+                        icon: const Icon(QuarkIcons.open_in_new, size: 16),
+                        label: const Text("What's in this release"),
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.symmetric(horizontal: linkInset),
+                        ),
+                      ),
+                    ),
+                  if (hasHost) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'OS and Quark updates are managed by NixOS.',
+                      key: const ValueKey('updates_managed_note'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
         if (hasHost && isAdmin) ...[
           const SizedBox(height: 24),
-          QuarkSection(
-            key: const ValueKey('settings_maintenance'),
-            title: 'Maintenance',
+          const QuarkSection(
+            key: ValueKey('settings_maintenance'),
+            title: 'Keep it running',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: const [
+              children: [
                 // Renders nothing unless something starts Quark again (#4019).
                 RestartQuarkSection(),
                 // Queues a scan of every drive's music (#3283).
                 RescanMusicSection(),
                 // Downloads the region's map the Locations view draws (#4278).
                 OfflineMapSection(),
-                // Wipes the household's whole device, so it lives here with
-                // the device's upkeep, not under one account (#4151).
-                ResetQuarkSection(),
               ],
             ),
           ),
+          if (betaFeatures != null) ...[
+            const SizedBox(height: 24),
+            QuarkSection(
+              key: const ValueKey('settings_beta_features'),
+              title: 'Beta features',
+              child: betaFeatures!,
+            ),
+          ],
+          // Wipes the household's whole device, so it lives here with the
+          // device's upkeep, not under one account (#4151), and comes last.
+          const SizedBox(height: 24),
+          const ResetQuarkSection(),
         ],
       ],
     );

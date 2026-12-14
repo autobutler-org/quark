@@ -1165,7 +1165,6 @@ final List<GalleryEntry> registry = [
             },
             manage: const [
               QuarkDrawerSection.system,
-              QuarkDrawerSection.users,
               QuarkDrawerSection.settings,
             ],
             onSelect: (section) => log('QuarkDrawer.onSelect(${section.name})'),

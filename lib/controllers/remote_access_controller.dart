@@ -7,7 +7,7 @@ import 'package:quark/utils/remote_access_config.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Remote access on the Settings Network tab (#2857): the Quark's status,
+/// Remote access on System › Network (#2857, #4152): the Quark's status,
 /// turning it on and off, and the stage the setup sheet is at.
 ///
 /// While remote access is on but the Quark has not joined its private

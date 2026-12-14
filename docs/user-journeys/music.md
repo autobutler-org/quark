@@ -158,13 +158,13 @@ button is keyed `music_scan`.
 
 **Steps:**
 
-1. Navigate to `/settings/updates`.
-2. Under **Maintenance**, in **Music library**, tap **Rescan music library**.
+1. Navigate to `/system/maintenance`.
+2. Under **Keep it running**, in **Music library**, tap **Rescan music library**.
 
 **Expected result:**
 
 - The card reads "Scan queued. Its progress shows in Jobs." and the jobs badge shows the scan running.
-- A member has no Maintenance group and no rescan.
+- A member can't open System › Maintenance, so has no rescan.
 
 **Notes:** `POST /api/v0/music/rescan` (admin only), which answers 202 with the queued job. The button is keyed
 `rescan_music_button`, the line under it `rescan_music_status`.

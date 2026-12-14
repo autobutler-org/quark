@@ -21,11 +21,7 @@ void main() {
     QuarkDrawerSection.chat,
     QuarkDrawerSection.vault,
   ];
-  const manage = [
-    QuarkDrawerSection.system,
-    QuarkDrawerSection.users,
-    QuarkDrawerSection.settings,
-  ];
+  const manage = [QuarkDrawerSection.system, QuarkDrawerSection.settings];
 
   /// Every app first and an admin's Manage rows: what an account with no
   /// pins sees.

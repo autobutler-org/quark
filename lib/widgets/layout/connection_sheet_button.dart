@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/device_pairing_store.dart';
 import 'package:quark/services/remote_access_service.dart';
 import 'package:quark/widgets/layout/connection_sheet.dart';
@@ -17,6 +18,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// sheet from its own context; the app root above the navigator only knows
 /// how to [onNavigate]. While remote access is paused on this phone the
 /// pill reads Paused (#2876).
+///
+/// The sheet's settings link opens the Quark's remote access, on System ›
+/// Network, for an admin, and this device's own, on Settings › General, for
+/// anyone else (#4152).
 ///
 /// Keys: `connection_indicator`, and those of [ConnectionStatusView].
 class ConnectionSheetButton extends StatelessWidget {
@@ -93,7 +98,11 @@ class ConnectionSheetButton extends StatelessWidget {
             },
       onOpenSettings: () {
         Navigator.of(sheetContext).pop();
-        onNavigate(AppRoutes.settingsTab(SettingsTab.network));
+        onNavigate(
+          AppSettings.instance.isAdmin.value
+              ? AppRoutes.systemTab(SystemTab.network)
+              : AppRoutes.settingsTab(SettingsTab.general),
+        );
       },
     );
   }

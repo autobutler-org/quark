@@ -1,16 +1,21 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/widgets/host_manager.dart';
+import 'package:quark/widgets/layout/remote_access_pause_banner.dart';
 import 'package:quark/widgets/settings/calendar_view_setting.dart';
 import 'package:quark/widgets/settings/photo_download_format_setting.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 /// The General tab of Settings (#2350): backend hosts, theme, the high
 /// contrast switch (#2601), the left-handed switch (#1812), the theme color (#2740), the view Calendar opens on
 /// (#2521), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), the auto-refresh interval and demo mode, plus a link to the
-/// drives. Beta switches live on the Features tab (#2542).
+/// drives, and last a **This device** section with [thisPhone], this
+/// device's own remote access (#4152). Beta switches live on System's
+/// Maintenance tab (#2542).
 ///
 /// First because it holds the backend hosts, which every "manage hosts" link
 /// in the app lands on. The page owns the values; this tab renders them and
@@ -46,6 +51,7 @@ class SettingsGeneralTab extends StatelessWidget {
     required this.onDemoModeChanged,
     required this.onHostsChanged,
     this.onOpenStorage,
+    this.thisPhone,
     this.header,
     super.key,
   });
@@ -149,6 +155,13 @@ class SettingsGeneralTab extends StatelessWidget {
   /// Opens the drives page. Null hides the link, as when no Quark is set.
   final VoidCallback? onOpenStorage;
 
+  /// This device's own remote access switch, under **This device** at the
+  /// bottom (#4152). Null leaves the section out, as when no Quark is set.
+  /// Where [EmbeddedTunnel.runsOnDeviceNode] is false the switch is left
+  /// out: desktop says [desktopRemoteAccessUnavailable] once instead, and
+  /// web says nothing (#3779).
+  final Widget? thisPhone;
+
   /// Shown above the tab's content and scrolled with it, such as the
   /// page's disconnected banner; null shows nothing.
   final Widget? header;
@@ -159,6 +172,11 @@ class SettingsGeneralTab extends StatelessWidget {
     final onQuarkThemeColorChanged = this.onQuarkThemeColorChanged;
     final onDefaultCalendarViewChanged = this.onDefaultCalendarViewChanged;
     final onPhotoDownloadFormatChanged = this.onPhotoDownloadFormatChanged;
+    final thisPhone = EmbeddedTunnel.runsOnDeviceNode
+        ? this.thisPhone
+        : this.thisPhone != null && !kIsWeb && !EmbeddedTunnel.isSupported
+        ? const Text(desktopRemoteAccessUnavailable)
+        : null;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -324,6 +342,14 @@ class SettingsGeneralTab extends StatelessWidget {
             subtitle: const Text('View, mount and rename drives'),
             chevron: true,
             onTap: onOpenStorage,
+          ),
+        ],
+        if (thisPhone != null) ...[
+          const SizedBox(height: 24),
+          QuarkSection(
+            key: const ValueKey('settings_this_device'),
+            title: 'This device',
+            child: thisPhone,
           ),
         ],
       ],

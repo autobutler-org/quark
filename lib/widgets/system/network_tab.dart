@@ -1,0 +1,184 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/remote_access_controller.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/connected_devices_service.dart';
+import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/utils/connection_error.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/widgets/settings/connected_devices_card.dart';
+import 'package:quark/widgets/settings/remote_access_card.dart';
+import 'package:quark/widgets/settings/remote_access_setup_sheet.dart';
+import 'package:quark/widgets/settings/settings_network_tab.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+/// The System page's Network tab (#4152), which was Settings' Network tab:
+/// the Quark's remote access for the whole household (#2857), the devices
+/// connected to it, its name on the network and SSH access, laid out by
+/// [SettingsNetworkTab].
+///
+/// It loads remote access and the connected devices and keeps what it has
+/// on screen while it refreshes. When the Quark cannot be reached it says so
+/// once, in a banner above the tab. The router only opens it for an admin.
+class NetworkTab extends StatefulWidget {
+  /// Creates the tab.
+  const NetworkTab({this.onRefreshingChanged, super.key});
+
+  /// Called with whether a refresh is in flight whenever that changes, so
+  /// the page's app bar can show it.
+  final ValueChanged<bool>? onRefreshingChanged;
+
+  @override
+  State<NetworkTab> createState() => _NetworkTabState();
+}
+
+class _NetworkTabState extends State<NetworkTab>
+    with WidgetsBindingObserver, AutoRefreshMixin {
+  final RemoteAccessController _remoteAccess = RemoteAccessController();
+
+  /// Whether this visit already offered setup for a stored flag that never
+  /// enrolled. Once is enough: dismissing the sheet must not reopen it.
+  bool _offeredRemoteAccessSetup = false;
+
+  List<ConnectedDevice> _devices = [];
+  String? _devicesError;
+
+  /// Whether the last load failed to reach the Quark at all (#1637).
+  bool _disconnected = false;
+
+  @override
+  void didChangeRefreshing() => widget.onRefreshingChanged?.call(isRefreshing);
+
+  @override
+  Future<void> refresh() async {
+    if (AppSettings.instance.activeHost == null) {
+      _remoteAccess.clear();
+      setState(() {
+        _devices = [];
+        _devicesError = null;
+        _disconnected = false;
+      });
+      return;
+    }
+    await Future.wait([_remoteAccess.load(), _loadDevices()]);
+    if (!mounted) return;
+    final failure = _remoteAccess.loadFailure;
+    setState(
+      () => _disconnected = failure != null && isQuarkUnreachableError(failure),
+    );
+    _offerRemoteAccessSetup();
+  }
+
+  Future<void> _loadDevices() async {
+    try {
+      final devices = await ConnectedDevicesService.listDevices();
+      if (!mounted) return;
+      setState(() {
+        _devices = devices;
+        _devicesError = null;
+      });
+    } catch (e) {
+      debugPrint('[network_tab.dart] Error: $e');
+      if (!mounted) return;
+      setState(() => _devicesError = Errors.message(e, 'load your devices'));
+    }
+  }
+
+  Future<void> _deleteDevice(int id) async {
+    try {
+      await ConnectedDevicesService.deleteDevice(id);
+      await _loadDevices();
+    } catch (e) {
+      debugPrint('[network_tab.dart] Error: $e');
+      if (!mounted) return;
+      showMessage(context, Errors.message(e, 'remove the device'));
+    }
+  }
+
+  /// Opens the setup sheet when the stored flag is on but enrollment never
+  /// finished. The sheet waits for Turn on. This does not enable remote
+  /// access (#3611).
+  void _offerRemoteAccessSetup() {
+    if (_offeredRemoteAccessSetup || !mounted) return;
+    final status = _remoteAccess.status;
+    if (status == null || !status.needsSetup) return;
+    if (!AppSettings.instance.isAdmin.value) return;
+    _offeredRemoteAccessSetup = true;
+    _setUpRemoteAccess();
+  }
+
+  /// Opens the remote access setup sheet.
+  void _setUpRemoteAccess() =>
+      showRemoteAccessSetupSheet(context, _remoteAccess);
+
+  /// Turns remote access on again after it failed to connect.
+  Future<void> _retryRemoteAccess() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final error = await _remoteAccess.enable();
+    if (error != null) messenger.showSnackBar(SnackBar(content: Text(error)));
+  }
+
+  /// Confirms, then turns remote access off for the whole household.
+  Future<void> _turnOffRemoteAccess() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => RemoteAccessTurnOffDialog(
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final error = await _remoteAccess.disable();
+    messenger.showSnackBar(
+      SnackBar(content: Text(error ?? 'Remote access is off')),
+    );
+  }
+
+  @override
+  void dispose() {
+    _remoteAccess.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // The router opens this tab for an admin only, but the role reaches
+    // [AppSettings.isAdmin] a moment after a cold start, so it is followed.
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppSettings.instance.isAdmin,
+      builder: (context, isAdmin, _) => SettingsNetworkTab(
+        header: _disconnected
+            ? QuarkDisconnectedBanner(onRetry: manualRefresh)
+            : null,
+        hasHost: AppSettings.instance.activeHost != null,
+        isAdmin: isAdmin,
+        remoteAccess: ListenableBuilder(
+          listenable: _remoteAccess,
+          builder: (context, _) => RemoteAccessCard(
+            status: _remoteAccess.status,
+            // A refresh keeps the last answer on screen.
+            isLoading: _remoteAccess.isLoading && _remoteAccess.status == null,
+            isWorking: _remoteAccess.isWorking,
+            error: _remoteAccess.error,
+            disconnected: _disconnected,
+            isAdmin: isAdmin,
+            onRetry: manualRefresh,
+            onSetUp: _setUpRemoteAccess,
+            onTurnOff: _turnOffRemoteAccess,
+            onTryAgain: _retryRemoteAccess,
+          ),
+        ),
+        connectedDevices: ConnectedDevicesCard(
+          devices: _devices,
+          isLoading: isInitialLoad,
+          error: _devicesError,
+          disconnected: _disconnected,
+          isAdmin: isAdmin,
+          onRefresh: manualRefresh,
+          onRemove: _deleteDevice,
+        ),
+      ),
+    );
+  }
+}

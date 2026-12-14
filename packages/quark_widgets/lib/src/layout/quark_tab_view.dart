@@ -18,8 +18,8 @@ class QuarkTab {
 }
 
 /// A row of tabs over the content of the selected one, for a page split into
-/// a few views of the same subject, like the accounts and groups on the Users
-/// page.
+/// a few views of the same subject, like the health, people and jobs on the
+/// System page.
 ///
 /// Left alone, the view keeps the selected tab itself and the first tab
 /// starts selected. A page whose tab is part of its URL controls it instead:
@@ -30,8 +30,9 @@ class QuarkTab {
 ///
 /// It fills the height it is given, so it goes where the height is bounded,
 /// such as a page scaffold's body, and each tab's content scrolls itself.
-/// When the labels do not fit the width side by side, as five tabs do not on
-/// a phone, the bar scrolls sideways instead.
+/// When the labels do not fit the width side by side, as six tabs do not on
+/// a phone, the bar scrolls sideways instead, and keeps the selected tab in
+/// view.
 ///
 /// Under reduced motion, when either `MediaQuery.disableAnimationsOf` (Android's
 /// "Remove animations", the browser's `prefers-reduced-motion`) or the
@@ -46,10 +47,10 @@ class QuarkTab {
 /// ```dart
 /// QuarkTabView(
 ///   selectedIndex: tab.index,
-///   onTabSelected: (index) => onTabSelected(UsersTab.values[index]),
+///   onTabSelected: (index) => onTabSelected(SystemTab.values[index]),
 ///   tabs: [
-///     QuarkTab(label: 'Accounts', child: ListView(children: accounts)),
-///     QuarkTab(label: 'Groups', child: ListView(children: groups)),
+///     QuarkTab(label: 'Health', child: ListView(children: health)),
+///     QuarkTab(label: 'People', child: ListView(children: people)),
 ///   ],
 /// );
 /// ```

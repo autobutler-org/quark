@@ -9,9 +9,9 @@ enum AdminMapStop { people, access, clients, disks, passwords }
 /// A collapsed "Where things live" legend for an admin (#2484): people,
 /// who can open which folders, connected clients, disks, and passwords, each
 /// with a sentence on how it relates to the others and a link to the page
-/// that manages it. The Users page, Settings' Network tab and System's
-/// Storage tab each show it with [here] set to their own stop, which reads
-/// "You are here" and does not link.
+/// that manages it. System's People, Network and Storage tabs (#4152) each
+/// show it with [here] set to their own stop, which reads "You are here" and
+/// does not link.
 ///
 /// Keys: `admin_map` on the tile, `admin_map_<stop>` on each row.
 class AdminMapCard extends StatelessWidget {
@@ -29,8 +29,8 @@ class AdminMapCard extends StatelessWidget {
       what:
           'Accounts sign in, and groups gather them so a folder can be '
           'shared with several at once.',
-      where: 'Users',
-      route: AppRoutes.users,
+      where: 'System › People',
+      route: AppRoutes.systemTab(SystemTab.people),
     ),
     (
       stop: AdminMapStop.access,
@@ -49,9 +49,9 @@ class AdminMapCard extends StatelessWidget {
       title: 'Connected clients',
       what:
           'The browsers and apps people have used to talk to this Quark. '
-          'Signing one out is under Sessions on the Account tab.',
-      where: 'Settings › Network',
-      route: AppRoutes.settingsTab(SettingsTab.network),
+          'Signing one out is under Sessions in Settings › Account.',
+      where: 'System › Network',
+      route: AppRoutes.systemTab(SystemTab.network),
     ),
     (
       stop: AdminMapStop.disks,

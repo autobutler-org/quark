@@ -7,7 +7,7 @@ import 'package:quark/utils/relative_time.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Connected devices card on the Network tab of Settings: the clients
+/// The Connected devices card on System › Network (#4152): the clients
 /// that have talked to this Quark, and, for an admin, a way to remove one.
 ///
 /// A row names its client with [deviceLabel], never by IP address or

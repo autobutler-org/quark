@@ -5,17 +5,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:quark/pages/settings_page.dart';
-import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/remote_access_config.dart';
+import 'package:quark/widgets/system/network_tab.dart';
 
-import '../support/tap_target_guidelines.dart' show setViewport;
-import '../support/unreachable_quark.dart';
-import '../support/secure_storage.dart';
+import '../../support/tap_target_guidelines.dart' show setViewport;
+import '../../support/unreachable_quark.dart';
+import '../../support/secure_storage.dart';
 
+/// System's Network tab (#4152), which took over remote access from Settings.
+///
 /// #1815: remote access being switched on and the node being on the tailnet
 /// are separate facts, and the section shows which one the Quark is in.
 /// #2857: setup is a sheet, and turning it off for everyone is confirmed.
@@ -94,16 +95,8 @@ void main() {
 
     setViewport(tester, const Size(1200, 2400));
 
-    // Settings overflows its own app bar at any viewport; ignore only that.
-    final priorOnError = FlutterError.onError;
-    addTearDown(() => FlutterError.onError = priorOnError);
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains('overflowed')) return;
-      priorOnError?.call(details);
-    };
-
     await tester.pumpWidget(
-      const MaterialApp(home: SettingsPage(tab: SettingsTab.network)),
+      const MaterialApp(home: Scaffold(body: NetworkTab())),
     );
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 200));

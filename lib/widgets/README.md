@@ -428,9 +428,13 @@ lib/widgets/
                                 image builder
   system/
     health_tab.dart             the System page's tabs: each loads and
-    storage_tab.dart            refreshes itself through its service or
-    jobs_tab.dart               JobsController, and reports whether it is
-                                refreshing to the page's app bar
+    people_tab.dart             refreshes itself through its service or
+    storage_tab.dart            controller, and reports whether it is
+    network_tab.dart            refreshing to the page's app bar. People,
+    maintenance_tab.dart        Network and Maintenance came from the Users
+    jobs_tab.dart               page and Settings (#4152)
+    beta_features_list.dart     Maintenance's beta switches, the package
+                                FeatureFlagTile over the app's FeatureFlag
   thumbnails/
     backfilling_thumbnail.dart  builds a Quark thumbnail and, when it fails,
                                 asks ThumbnailBackfill to render and upload one
@@ -438,7 +442,7 @@ lib/widgets/
     user_avatar.dart            UserAvatar, a QuarkAvatar showing an account's
                                 picture from UsersService.avatarUrl
     recent_decisions/
-      recent_decisions_list.dart  the Users page's approved and denied account
+      recent_decisions_list.dart  System › People's approved and denied account
       recent_decision_row.dart    requests, one row each; reads the app's
                                   AccountRequestDecision and formatRelative
   recovery_phrase/
@@ -538,11 +542,12 @@ the same reason, and its progress row is the package `QuarkProgressRow`.
 and reuses the export dialog's folder picker.
 
 Settings is split into tabs (#2350), one widget each under `settings/`:
-`settings_general_tab.dart` (which also carries the left-handed switch, #1812), `settings_account_tab.dart`,
-`settings_network_tab.dart`, `settings_updates_tab.dart`,
-`settings_about_tab.dart` and the admin-only `settings_features_tab.dart`
-(#2542), which lists the package `FeatureFlagTile` over the app's
-`FeatureFlag` model, with the Network tab's `remote_access_card.dart` (which
+`settings_general_tab.dart` (which also carries the left-handed switch, #1812,
+and This device, #4152), `settings_account_tab.dart` and
+`settings_about_tab.dart`. `settings_network_tab.dart` and
+`settings_updates_tab.dart` are now the content of System's Network and
+Maintenance tabs (#4152), which load their data in `system/`, with the Network
+tab's `remote_access_card.dart` (which
 maps the Quark's status onto the package `RemoteAccessPanel`),
 `remote_access_setup_sheet.dart` (the package `RemoteAccessSetupView` moved
 along by `RemoteAccessController`) and `connected_devices_card.dart`. The page still loads everything and hands each
