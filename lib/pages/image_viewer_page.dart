@@ -9,6 +9,7 @@ import 'package:quark/controllers/key_photo_controller.dart';
 import 'package:quark/controllers/live_photo_controller.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/controllers/photo_dates_controller.dart';
+import 'package:quark/controllers/photo_edit_clipboard.dart';
 import 'package:quark/controllers/photo_tags_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/models/download_strip.dart';
@@ -1293,6 +1294,16 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
+  /// Copies the adjustments the last adjust save over the photo rendered
+  /// with (#4656), for Paste edits in another photo's editor or onto a
+  /// selection.
+  void _copyEdits() {
+    final adjustments = _metadata?.editAdjustments;
+    if (adjustments == null) return;
+    PhotoEditClipboard.instance.copy(adjustments);
+    showMessage(context, PhotoEditClipboard.copiedMessage);
+  }
+
   /// Opens the light and color editor on the photo showing (#4204).
   Future<void> _adjust() => _openEditor(
     (relPath, serial) => PhotoAdjustPage(relPath: relPath, serial: serial),
@@ -1795,6 +1806,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onFixGeometry: _currentVideo == null ? _editGeometry : null,
       onRetouch: _currentVideo == null ? _editRetouch : null,
       onMarkup: _currentVideo == null ? _editMarkup : null,
+      onCopyEdits: metadata?.editAdjustments == null ? null : _copyEdits,
       onSlideshow: widget.onSlideshow == null
           ? null
           : () => widget.onSlideshow!(_currentIndex),

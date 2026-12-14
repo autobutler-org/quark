@@ -138,8 +138,8 @@ func InstructionsPath(p string) string {
 
 // EditInstructions is a saved edit kept as the instructions that drew it, so
 // an editor can reopen it and the Quark can render it again from the kept
-// original (#4644). Only markup is kept this way so far; another editor's
-// settings join as a field of their own.
+// original (#4644). Markup and light and color adjustments are kept this way
+// so far; another editor's settings join as a field of their own.
 //
 // It holds only while the photo is exactly what that save wrote: Photo is
 // the photo's size and modified time just after it, and anything else that
@@ -150,6 +150,9 @@ type EditInstructions struct {
 	Photo InstructionsPhoto `json:"photo"`
 	// Markup is the marks drawn over the kept original.
 	Markup *Markup `json:"markup,omitempty"`
+	// Adjustments are the light and color adjustments rendered from the kept
+	// original (#4656), which Copy edits copies onto other photos.
+	Adjustments *Adjustments `json:"adjustments,omitempty"`
 }
 
 // InstructionsPhoto is a photo's size and modified time.
@@ -242,6 +245,27 @@ func writeInstructions(ctx context.Context, fsys vfs.VFS, p string, kept *EditIn
 		return err
 	}
 	return fsys.Write(ctx, InstructionsPath(p), bytes.NewReader(body), vfs.WriteOptions{})
+}
+
+// SavedAdjustments are the adjustments kept as the instructions of the photo
+// at p (#4656): nil unless an adjust save kept its original and nothing has
+// written the photo since. A record that is not valid adjustments, or changes
+// nothing, is nil too: the photo itself is the edit, and the record only
+// offers it for copying.
+func SavedAdjustments(ctx context.Context, fsys vfs.VFS, p string) (*Adjustments, error) {
+	p, err := cleanPath(p)
+	if err != nil {
+		return nil, err
+	}
+	kept, err := readInstructions(ctx, fsys, p)
+	if err != nil || kept.Instructions == nil {
+		return nil, err
+	}
+	adj := kept.Instructions.Adjustments
+	if adj == nil || adj.validate() != nil || adj.IsIdentity() {
+		return nil, nil
+	}
+	return adj, nil
 }
 
 // OriginalParams asks whether a photo has a kept original.

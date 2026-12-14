@@ -18,7 +18,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// A photo on the Quark offers "Adjust light and color" through [onAdjust]
 /// (#4204), "Fix perspective and lens" through [onFixGeometry] (#4206), and
 /// "Retouch" through [onRetouch] (#4207, #4512), and "Markup" through
-/// [onMarkup] (#4196).
+/// [onMarkup] (#4196). One an adjust save went over offers "Copy edits"
+/// through [onCopyEdits] (#4656).
 ///
 /// A photo paired with a short clip also offers "Export clip…" through
 /// [onExportClip] (#3571), and "Choose key photo" through
@@ -63,6 +64,7 @@ class ImageViewerMoreMenu {
     this.onFixGeometry,
     this.onRetouch,
     this.onMarkup,
+    this.onCopyEdits,
     this.onSlideshow,
     this.onSaveToPhone,
     this.archived = false,
@@ -147,6 +149,11 @@ class ImageViewerMoreMenu {
   /// out, as for a video.
   final VoidCallback? onMarkup;
 
+  /// Copies the adjustments the last adjust save over the photo rendered
+  /// with, for Paste edits elsewhere (#4656). Null leaves the entry out, as
+  /// for a photo no adjust save went over.
+  final VoidCallback? onCopyEdits;
+
   /// Plays the list this viewer was opened from, starting at the photo on
   /// screen. Null leaves Slideshow out.
   final VoidCallback? onSlideshow;
@@ -208,6 +215,7 @@ class ImageViewerMoreMenu {
           entry('geometry', 'Fix perspective and lens', onFixGeometry),
         if (onRetouch != null) entry('retouch', 'Retouch', onRetouch),
         if (onMarkup != null) entry('markup', 'Markup', onMarkup),
+        if (onCopyEdits != null) entry('copy_edits', 'Copy edits', onCopyEdits),
         if (otherFormatDownload != null)
           entry(
             'download_other_format',

@@ -145,6 +145,12 @@ func TestPhotoPasteEdits_FiftyPhotos(t *testing.T) {
 			t.Fatalf("%s's kept original differs from the photo before the paste", rel)
 		}
 	}
+	// A pasted photo records the pasted adjustments as its own (#4656), so
+	// its edits can be copied on again.
+	if got := h.metadata(t, "shared/paste/00.jpg").EditAdjustments; got == nil || got.Blacks != 1 ||
+		got.Levels.RGB == nil || got.Levels.RGB.Gamma != 1.2 {
+		t.Fatalf("a pasted photo's editAdjustments = %+v, want the pasted edit", got)
+	}
 
 	// Each reverts on its own: one at a time, the rest stay edited.
 	for i := range count {

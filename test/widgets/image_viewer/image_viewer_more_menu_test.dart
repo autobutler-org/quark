@@ -20,6 +20,7 @@ void main() {
     VoidCallback? onFixGeometry,
     VoidCallback? onRetouch,
     VoidCallback? onMarkup,
+    VoidCallback? onCopyEdits,
     VoidCallback? onExport,
     bool archived = false,
     bool isPrivate = false,
@@ -48,6 +49,7 @@ void main() {
     onFixGeometry: onFixGeometry,
     onRetouch: onRetouch,
     onMarkup: onMarkup,
+    onCopyEdits: onCopyEdits,
     onExport: onExport,
     archived: archived,
     isPrivate: isPrivate,
@@ -294,6 +296,23 @@ void main() {
     expect(
       menu(events: events).entries.where(
         (e) => e.key == const ValueKey('image_viewer_more_markup'),
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a photo an adjust save went over offers Copy edits (#4656)', () {
+    final events = <String>[];
+    final entry = entryOf(
+      menu(events: events, onCopyEdits: () => events.add('copy_edits')),
+      'copy_edits',
+    );
+    expect(entry.label, 'Copy edits');
+    entry.onSelected!();
+    expect(events, ['copy_edits']);
+    expect(
+      menu(events: events).entries.where(
+        (e) => e.key == const ValueKey('image_viewer_more_copy_edits'),
       ),
       isEmpty,
     );
