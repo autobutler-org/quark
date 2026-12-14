@@ -24,10 +24,14 @@ void main() {
   double top(WidgetTester tester, String key) =>
       tester.getTopLeft(find.byKey(ValueKey(key))).dy;
 
-  setUp(() => settings.isAdmin.value = false);
+  setUp(() {
+    settings.isAdmin.value = false;
+    settings.clearApps();
+  });
   tearDown(() {
     settings.isAdmin.value = false;
     settings.featureFlags.value = const [];
+    settings.clearApps();
   });
 
   Widget page(String name, QuarkDrawerSection section) => Scaffold(
@@ -273,6 +277,79 @@ void main() {
       expect(settings.activeIndex, before);
       expect(scaffoldKey.currentState!.isDrawerOpen, isFalse);
       expect(find.text('files page'), findsOneWidget);
+    });
+  });
+
+  group('app grant filtering (#4114)', () {
+    testWidgets('hides disallowed apps and keeps Settings under Manage', (
+      tester,
+    ) async {
+      settings.setApps([AppId.chat]);
+      await pumpDrawer(tester);
+
+      expect(find.byKey(const ValueKey('drawer_group_apps')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
+
+      for (final hidden in [
+        QuarkDrawerSection.files,
+        QuarkDrawerSection.photos,
+        QuarkDrawerSection.music,
+        QuarkDrawerSection.videos,
+        QuarkDrawerSection.calendar,
+        QuarkDrawerSection.docs,
+        QuarkDrawerSection.sheets,
+        QuarkDrawerSection.slides,
+        QuarkDrawerSection.books,
+        QuarkDrawerSection.vault,
+      ]) {
+        expect(
+          find.byKey(ValueKey('drawer_${hidden.name}')),
+          findsNothing,
+          reason: '${hidden.name} must be hidden for chat-only',
+        );
+      }
+    });
+
+    testWidgets('empty grants hide the Apps group and keep Manage', (
+      tester,
+    ) async {
+      settings.setApps(const []);
+      settings.isAdmin.value = true;
+      await pumpDrawer(tester);
+
+      expect(find.byKey(const ValueKey('drawer_group_apps')), findsNothing);
+      for (final section in AppDrawer.apps) {
+        expect(find.byKey(ValueKey('drawer_${section.name}')), findsNothing);
+      }
+      expect(find.byKey(const ValueKey('drawer_admin')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
+    });
+
+    testWidgets('photos grant shows Photos and Videos without Files or Music', (
+      tester,
+    ) async {
+      settings.setApps([AppId.photos]);
+      await pumpDrawer(tester);
+
+      expect(find.byKey(const ValueKey('drawer_photos')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drawer_videos')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drawer_files')), findsNothing);
+      expect(find.byKey(const ValueKey('drawer_music')), findsNothing);
+    });
+
+    testWidgets('live app grant changes update the drawer without sign-out', (
+      tester,
+    ) async {
+      settings.setApps([AppId.chat]);
+      await pumpDrawer(tester);
+      expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drawer_docs')), findsNothing);
+
+      settings.setApps([AppId.docs]);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('drawer_chat')), findsNothing);
+      expect(find.byKey(const ValueKey('drawer_docs')), findsOneWidget);
     });
   });
 }

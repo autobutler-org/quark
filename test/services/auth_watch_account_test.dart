@@ -30,6 +30,7 @@ void main() {
     sharedHttpClientFactory = buildLocalTrustHttpClient;
     resetSharedHttpClient();
     AppSettings.instance.isAdmin.value = false;
+    AppSettings.instance.clearApps();
   });
 
   testWidgets('loads the account once per start, again per reconnect', (
@@ -128,5 +129,52 @@ void main() {
     expect(channels, hasLength(1), reason: 'the socket did not reconnect');
     expect(statusCalls, 2, reason: 'the failed start-up call was retried');
     expect(settings.isAdmin.value, isTrue);
+  });
+
+  testWidgets('account_changed refreshes granted apps without signing out', (
+    tester,
+  ) async {
+    mockSecureStorage();
+    SharedPreferences.setMockInitialValues({});
+    final settings = AppSettings.instance;
+    await settings.load();
+    await settings.addHost(
+      HostEntry(name: 'Quark', hostAddress: 'https://quark.local'),
+    );
+    await settings.setSessionToken('a-token');
+
+    var granted = ['chat', 'photos'];
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/v0/auth/status') {
+        return http.Response(
+          '{"setup":true,"username":"ada","apps":${granted.map((a) => '"$a"').toList()}}',
+          200,
+        );
+      }
+      return http.Response('{"setup": true}', 200);
+    });
+    authHttpClientFactory = () => client;
+    sharedHttpClientFactory = () => client;
+    resetSharedHttpClient();
+    final channels = <FakeChannel>[];
+    EventsService.connectChannel = (uri, {headers}) {
+      final channel = FakeChannel();
+      channels.add(channel);
+      return channel;
+    };
+
+    AuthService.watchAccount();
+    await tester.pump();
+    await tester.pump();
+    expect(settings.apps.value, {'chat', 'photos'});
+
+    granted = ['photos'];
+    channels.last.send('{"kind":"account_changed","path":""}');
+    await tester.pump();
+    await tester.pump();
+
+    expect(settings.apps.value, {'photos'});
+    expect(settings.sessionToken, 'a-token');
+    EventsService.instance.stop();
   });
 }

@@ -52,9 +52,13 @@ void main() {
     });
     await settings.load();
     settings.isAdmin.value = false;
+    settings.clearApps();
   });
 
-  tearDown(() => authHttpClientFactory = () => sharedHttpClient);
+  tearDown(() {
+    settings.clearApps();
+    authHttpClientFactory = () => sharedHttpClient;
+  });
 
   _RecordingClient serve(String body, {int statusCode = 200}) {
     final client = _RecordingClient(statusCode: statusCode, body: body);
@@ -130,5 +134,33 @@ void main() {
     expect(status.setupComplete, isTrue);
     expect(status.username, isNull);
     expect(status.isAdmin, isFalse);
+    expect(status.apps, isNull);
   });
+
+  test(
+    'parses apps from /auth/status and defaults omitted apps to all',
+    () async {
+      await settings.setSessionToken('token');
+      serve('{"setup":true,"username":"ada","apps":["chat","vault"]}');
+      await AuthService.refreshAccount();
+      expect(settings.apps.value, {'chat', 'vault'});
+      expect(settings.effectiveApps, {'chat', 'vault'});
+
+      // Empty grant list stays empty rather than expanding to every app.
+      serve('{"setup":true,"username":"ada","apps":[]}');
+      await AuthService.refreshAccount();
+      expect(settings.apps.value, isEmpty);
+      expect(settings.effectiveApps, isEmpty);
+
+      // An older Quark that omits apps grants every app.
+      serve('{"setup":true,"username":"ada"}');
+      await AuthService.refreshAccount();
+      expect(settings.effectiveApps, AppId.all.toSet());
+
+      // Clearing the session resets loaded apps.
+      await settings.setSessionToken(null);
+      await AuthService.refreshAccount();
+      expect(settings.apps.value, isNull);
+    },
+  );
 }

@@ -18,20 +18,17 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// row goes to its page with `context.go`; the row for the page the drawer
 /// was opened from closes the drawer instead.
 ///
-/// The apps lead, in [apps] order, and the pages for looking after the Quark
+/// The apps lead, in [apps] order (filtered to the account's granted apps
+/// from [AppSettings.apps], #4114), and the pages for looking after the Quark
 /// follow under "Manage" (#2046). Trash has no row: Files and Photos lead to
 /// it, and `/trash` still opens it (#4153). Until an account can pin apps
-/// (#4120), every account sees every app first and no "More apps" row.
+/// (#4120), every granted account sees those apps first and no "More apps" row.
 ///
 /// Admin-only pages are offered to admins only, following
-/// [AppSettings.isAdmin]. That decides what the drawer shows and nothing
-/// more: the router checks with the Quark before it opens one of those pages,
-/// and the Quark refuses their requests from anyone else.
-///
-/// Calendar, Chat, Slides and Vault are always offered; Vault since every
-/// account got its own (#3461). Chat's row carries a dot
-/// when any channel holds an unread message (#2424): the drawer reads the
-/// counts as it opens and [ChatUnreadController] keeps them current.
+/// [AppSettings.isAdmin]. App rows follow [AppSettings.apps]. Both decide what
+/// the drawer shows and nothing more: the router checks with the Quark before
+/// opening an admin-only page and redirects disallowed app routes, and the Quark
+/// refuses unauthorized requests either way.
 ///
 /// Under the header, every account reads one line about its backups (#4447):
 /// "Two copies. Last checked Tuesday." or "Only on this Quark.", from the
@@ -42,8 +39,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// The header names the active Quark (#2033) and, with more than one saved,
 /// switches between them (#2230). Switching goes through login: the router's
-/// gate forwards a Quark you are signed in to on to Files, and one you are
-/// not to its sign-in or setup page.
+/// gate forwards a Quark you are signed in to on to its landing page, and one
+/// you are not to its sign-in or setup page.
 class AppDrawer extends StatefulWidget {
   /// Creates the drawer for the page [activeSection] names.
   const AppDrawer({
@@ -78,6 +75,27 @@ class AppDrawer extends StatefulWidget {
     QuarkDrawerSection.vault,
   ];
 
+  /// Whether [section] is permitted by [grantedApps] (#4114).
+  static bool isSectionAllowed(
+    QuarkDrawerSection section,
+    Set<String> grantedApps,
+  ) => switch (section) {
+    QuarkDrawerSection.files ||
+    QuarkDrawerSection.trash ||
+    QuarkDrawerSection.music => grantedApps.contains(AppId.files),
+    QuarkDrawerSection.photos => grantedApps.contains(AppId.photos),
+    QuarkDrawerSection.videos =>
+      grantedApps.contains(AppId.files) || grantedApps.contains(AppId.photos),
+    QuarkDrawerSection.calendar => grantedApps.contains(AppId.calendar),
+    QuarkDrawerSection.docs => grantedApps.contains(AppId.docs),
+    QuarkDrawerSection.sheets => grantedApps.contains(AppId.sheets),
+    QuarkDrawerSection.slides => grantedApps.contains(AppId.slides),
+    QuarkDrawerSection.books => grantedApps.contains(AppId.books),
+    QuarkDrawerSection.chat => grantedApps.contains(AppId.chat),
+    QuarkDrawerSection.vault => grantedApps.contains(AppId.vault),
+    QuarkDrawerSection.admin || QuarkDrawerSection.settings => true,
+  };
+
   /// The route [section] opens.
   static String routeFor(QuarkDrawerSection section) => switch (section) {
     QuarkDrawerSection.files => AppRoutes.files,
@@ -110,7 +128,9 @@ class _AppDrawerState extends State<AppDrawer> {
   @override
   void initState() {
     super.initState();
-    unawaited(_unread.refresh());
+    if (AppSettings.instance.hasApp(AppId.chat)) {
+      unawaited(_unread.refresh());
+    }
     unawaited(_protection.load());
   }
 
@@ -137,12 +157,14 @@ class _AppDrawerState extends State<AppDrawer> {
     return ListenableBuilder(
       listenable: Listenable.merge([
         settings.isAdmin,
+        settings.apps,
         settings.activeHostNotifier,
         _unread,
         _protection,
       ]),
       builder: (context, _) {
         final admin = settings.isAdmin.value;
+        final grantedApps = settings.effectiveApps;
         final status = _protection.status;
         final level = _protection.level;
         return QuarkDrawer(
@@ -156,7 +178,10 @@ class _AppDrawerState extends State<AppDrawer> {
           ],
           activeHostIndex: settings.activeIndex,
           onSelectHost: selectHost,
-          apps: AppDrawer.apps,
+          apps: [
+            for (final section in AppDrawer.apps)
+              if (AppDrawer.isSectionAllowed(section, grantedApps)) section,
+          ],
           hasUnreadChat: _unread.hasUnread,
           status: status == null || level == null
               ? null

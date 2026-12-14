@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/display_sign_in_controller.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -45,7 +46,8 @@ class _DisplaySignInPageState extends State<DisplaySignInPage> {
     super.dispose();
   }
 
-  void _leave() => context.go(AppRoutes.files);
+  void _leave() =>
+      context.go(landingRouteFor(AppSettings.instance.effectiveApps));
 
   @override
   Widget build(BuildContext context) {

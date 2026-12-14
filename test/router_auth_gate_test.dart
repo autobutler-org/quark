@@ -33,11 +33,15 @@ void main() {
 
   setUp(() async {
     await clearHosts();
+    settings.clearApps();
+    resetRouterLandingState();
     authStatusProbe = AuthService.checkStatus;
   });
 
   tearDown(() async {
     await clearHosts();
+    settings.clearApps();
+    resetRouterLandingState();
     authStatusProbe = AuthService.checkStatus;
   });
 
@@ -68,6 +72,43 @@ void main() {
         GoRoute(
           path: AppRoutes.files,
           builder: (_, _) => const Scaffold(body: Text('files')),
+        ),
+        GoRoute(
+          path: AppRoutes.photos,
+          builder: (_, _) => const Scaffold(body: Text('photos')),
+        ),
+        GoRoute(
+          path: AppRoutes.calendar,
+          builder: (_, _) => const Scaffold(body: Text('calendar')),
+        ),
+        GoRoute(
+          path: AppRoutes.docs,
+          builder: (_, _) => const Scaffold(body: Text('docs')),
+        ),
+        GoRoute(
+          path: '${AppRoutes.docs}/:path(.*)',
+          builder: (_, state) =>
+              Scaffold(body: Text('doc ${state.pathParameters['path']}')),
+        ),
+        GoRoute(
+          path: AppRoutes.sheets,
+          builder: (_, _) => const Scaffold(body: Text('sheets')),
+        ),
+        GoRoute(
+          path: AppRoutes.slides,
+          builder: (_, _) => const Scaffold(body: Text('slides')),
+        ),
+        GoRoute(
+          path: AppRoutes.books,
+          builder: (_, _) => const Scaffold(body: Text('books')),
+        ),
+        GoRoute(
+          path: AppRoutes.trash,
+          builder: (_, _) => const Scaffold(body: Text('trash')),
+        ),
+        GoRoute(
+          path: AppRoutes.chat,
+          builder: (_, _) => const Scaffold(body: Text('chat')),
         ),
         GoRoute(
           path: AppRoutes.login,
@@ -653,5 +694,142 @@ void main() {
 
     expect(find.text('I Agree'), findsOneWidget);
     expect(find.text('settings'), findsNothing);
+  });
+
+  group('app grant gating and landing routes (#4114)', () {
+    setUp(() async {
+      await addUnacceptedHost();
+      await settings.acceptTerms();
+      await settings.setSessionToken('a-token');
+    });
+
+    tearDown(() async {
+      settings.clearApps();
+      settings.isAdmin.value = false;
+      await settings.setSessionToken(null);
+    });
+
+    testWidgets('chat-only sign-in lands on chat without error snackbar', (
+      tester,
+    ) async {
+      settings.setApps([AppId.chat]);
+
+      await pumpGatedRouter(tester, initialLocation: AppRoutes.login);
+
+      expect(find.text('chat'), findsOneWidget);
+      expect(find.text('files'), findsNothing);
+      expect(find.text(Errors.appNotGranted), findsNothing);
+    });
+
+    testWidgets('zero-app sign-in lands on settings without error snackbar', (
+      tester,
+    ) async {
+      settings.setApps(const []);
+
+      await pumpGatedRouter(tester, initialLocation: AppRoutes.login);
+
+      expect(find.text('settings'), findsOneWidget);
+      expect(find.text(Errors.appNotGranted), findsNothing);
+    });
+
+    testWidgets('allowed deep link wins after sign-in', (tester) async {
+      settings.setApps([AppId.chat]);
+
+      await pumpGatedRouter(
+        tester,
+        initialLocation: AppRoutes.loginFrom('/chat/7'),
+      );
+
+      expect(find.text('chat 7'), findsOneWidget);
+    });
+
+    testWidgets('disallowed deep link redirects to landing and says why', (
+      tester,
+    ) async {
+      settings.setApps([AppId.chat]);
+
+      await pumpGatedRouter(
+        tester,
+        initialLocation: AppRoutes.loginFrom('/docs/some/file.qdoc'),
+      );
+
+      expect(find.text('chat'), findsOneWidget);
+      expect(find.text(Errors.appNotGranted), findsOneWidget);
+    });
+
+    testWidgets('blocks typed URLs to disallowed apps and sub-paths', (
+      tester,
+    ) async {
+      settings.setApps([AppId.chat]);
+
+      for (final blocked in [
+        '/docs/some/file.qdoc',
+        AppRoutes.trash,
+        AppRoutes.files,
+      ]) {
+        await pumpGatedRouter(tester, initialLocation: blocked);
+        expect(find.text('chat'), findsOneWidget, reason: blocked);
+        expect(
+          find.text(Errors.appNotGranted),
+          findsOneWidget,
+          reason: blocked,
+        );
+      }
+    });
+
+    testWidgets('blocks chat sub-path when chat is not granted', (
+      tester,
+    ) async {
+      settings.setApps([AppId.photos]);
+
+      await pumpGatedRouter(tester, initialLocation: '/chat/general');
+
+      expect(find.text('photos'), findsOneWidget);
+      expect(find.text(Errors.appNotGranted), findsOneWidget);
+    });
+
+    testWidgets('admin-only refusal sends non-admin to their landing page', (
+      tester,
+    ) async {
+      settings.setApps([AppId.chat]);
+      authStatusProbe = () async =>
+          const AuthStatus(setupComplete: true, username: 'bob');
+
+      await pumpGatedRouter(
+        tester,
+        initialLocation: AppRoutes.adminTab(AdminTab.people),
+      );
+
+      expect(find.text('chat'), findsOneWidget);
+      expect(find.text(Errors.adminOnly), findsOneWidget);
+    });
+
+    testWidgets('live app revocation moves open route to new landing page', (
+      tester,
+    ) async {
+      settings.setApps([AppId.chat]);
+      await pumpGatedRouter(tester, initialLocation: '/chat/general');
+      expect(find.text('chat general'), findsOneWidget);
+
+      settings.setApps([AppId.photos]);
+      await tester.pumpAndSettle();
+
+      expect(find.text('photos'), findsOneWidget);
+      expect(find.text(Errors.appNotGranted), findsOneWidget);
+    });
+
+    testWidgets(
+      'cold launch moves from files to landing silently once loaded',
+      (tester) async {
+        await pumpGatedRouter(tester, initialLocation: AppRoutes.login);
+        expect(find.text('files'), findsOneWidget);
+
+        settings.setApps([AppId.chat]);
+        await tester.pumpAndSettle();
+
+        expect(find.text('chat'), findsOneWidget);
+        expect(find.text(Errors.appNotGranted), findsNothing);
+      },
+    );
   });
 }

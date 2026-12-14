@@ -52,6 +52,15 @@ class AuthStatus {
   /// False without a session, and from a Quark that does not say.
   final bool shortRecoveryPhrase;
 
+  /// Grantable app ids the signed-in account can open (#4114), or null when
+  /// omitted (before sign-in, or from a Quark older than #4116).
+  final Set<String>? apps;
+
+  static final Set<String> _allAppsSet = Set<String>.unmodifiable(AppId.all);
+
+  /// Effective granted apps, treating null as every grantable app.
+  Set<String> get effectiveApps => apps ?? _allAppsSet;
+
   const AuthStatus({
     required this.setupComplete,
     this.username,
@@ -60,6 +69,7 @@ class AuthStatus {
     this.avatarUpdatedAt,
     this.accessRequestsEnabled = false,
     this.shortRecoveryPhrase = false,
+    this.apps,
   });
 }
 
@@ -510,6 +520,10 @@ class AuthService {
       throw ApiException(response.statusCode, 'Failed to check auth status');
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;
+    final rawApps = body['apps'];
+    final Set<String>? apps = rawApps is List
+        ? Set<String>.unmodifiable(rawApps.whereType<String>())
+        : null;
     return AuthStatus(
       setupComplete: body['setup'] as bool? ?? false,
       username: body['username'] as String?,
@@ -518,6 +532,7 @@ class AuthService {
       avatarUpdatedAt: (body['avatarUpdatedAt'] as num?)?.toInt(),
       accessRequestsEnabled: body['accessRequestsEnabled'] as bool? ?? false,
       shortRecoveryPhrase: body['shortRecoveryPhrase'] as bool? ?? false,
+      apps: apps,
     );
   }
 
@@ -583,6 +598,7 @@ class AuthService {
     unawaited(SettingsService.refreshThemeColor());
     if (settings.sessionToken == null) {
       settings.isAdmin.value = false;
+      settings.clearApps();
       settings.userId.value = null;
       settings.avatarUpdatedAt.value = null;
       settings.shortRecoveryPhrase.value = false;
@@ -596,6 +612,7 @@ class AuthService {
     try {
       final status = await checkStatus();
       settings.isAdmin.value = status.isAdmin;
+      settings.setApps(status.effectiveApps);
       settings.userId.value = status.userId;
       settings.avatarUpdatedAt.value = status.avatarUpdatedAt;
       settings.shortRecoveryPhrase.value = status.shortRecoveryPhrase;
