@@ -106,6 +106,9 @@ class DataProtectionSummaryLine extends StatelessWidget {
       label: 'Backups: $text',
       excludeSemantics: true,
       button: onTap != null,
+      // The label replaces the tile's own semantics, its tap included, so the
+      // action is handed back here for a screen reader to press.
+      onTap: onTap,
       child: ListTile(
         key: const ValueKey('data_protection_summary_line'),
         dense: true,
