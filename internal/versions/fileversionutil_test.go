@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -233,6 +235,77 @@ func TestRestore_RefusesAnUnknownVersionAndLeavesTheFile(t *testing.T) {
 	}
 	if f.read(t, "deck.qslide") != "A" || f.exists(storageutil.VersionsDirName) {
 		t.Error("a refused restore changed the file or made a store")
+	}
+}
+
+// A save that is already streaming when a restore starts is never replaced
+// without a trace (#4716). The save runs the hook and starts writing; the
+// restore is paused between its "Before restore" snapshot and its write; the
+// save then lands. Without a lock shared by the save and the restore, the
+// restore's write replaces the saved bytes, which are neither in the file nor
+// in its history. With one, the restore waits for the save and backs it up.
+func TestRestore_ASaveThatLandsMidRestoreIsKept(t *testing.T) {
+	f := newFixture(t)
+	const p = "deck.qslide"
+	f.write(t, p, "V")
+	target := f.snapshot(t, p, KindNamed, "V")
+	f.write(t, p, "A")
+
+	// The save: the hook, then a write whose body the test feeds.
+	body, feed := io.Pipe()
+	saved := make(chan error, 1)
+	hook := f.store.BeforeSave(BeforeSaveParams{Ctx: f.ctx, FS: f.fs})
+	go func() {
+		release := hook(p)
+		err := f.fs.Write(f.ctx, p, body, vfs.WriteOptions{})
+		release()
+		saved <- err
+	}()
+	// The write has read this byte, so the hook has run and the save is
+	// streaming.
+	if _, err := feed.Write([]byte("B")); err != nil {
+		t.Fatal(err)
+	}
+
+	held, resume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	f.store.beforeRestoreWrite = func() {
+		once.Do(func() { close(held) })
+		<-resume
+	}
+	restored := make(chan error, 1)
+	go func() {
+		_, err := f.store.Restore(RestoreParams{Ctx: f.ctx, FS: f.fs, Path: p, ID: target.Version.ID})
+		restored <- err
+	}()
+	// Without the fix the restore reaches its write while the save streams.
+	// With it the restore waits on the save's lock and never gets there, so
+	// this waits only long enough to let an unlocked restore arrive.
+	select {
+	case <-held:
+	case <-time.After(250 * time.Millisecond):
+	}
+
+	if err := feed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	close(resume)
+	if err := <-restored; err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	if got := f.read(t, p); got != "V" {
+		t.Fatalf("after the restore the file holds %q, want V", got)
+	}
+	var kept []string
+	for _, v := range f.list(t, p) {
+		kept = append(kept, f.content(t, p, v.ID))
+	}
+	if !slices.Contains(kept, "B") {
+		t.Fatalf("history holds %q: the save that landed during the restore is lost", kept)
 	}
 }
 

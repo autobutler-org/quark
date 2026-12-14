@@ -98,6 +98,9 @@ type Version struct {
 type Store struct {
 	now     func() time.Time
 	sidecar *sidecarutil.Manager
+	// beforeRestoreWrite, when set, runs inside Restore between its
+	// "Before restore" snapshot and its write. Tests hold a restore there.
+	beforeRestoreWrite func()
 }
 
 // NewStoreParams builds a Store.
@@ -287,6 +290,9 @@ func (s *Store) Restore(params RestoreParams) (RestoreResult, error) {
 	if err != nil {
 		return RestoreResult{}, err
 	}
+	if s.beforeRestoreWrite != nil {
+		s.beforeRestoreWrite()
+	}
 	rc, err := params.FS.Open(params.Ctx, snapPath(dir, target.ID))
 	if err != nil {
 		return RestoreResult{}, notFound(err)
@@ -438,16 +444,32 @@ type BeforeSaveParams struct {
 // BeforeSave returns the hook an upload runs before it saves over the file at
 // a path: an auto snapshot of the old content, for the documents IsVersioned
 // names. A failure is logged and never fails the save.
-func (s *Store) BeforeSave(params BeforeSaveParams) func(p string) {
-	return func(p string) {
+//
+// The hook returns a release the save calls once its write has landed or
+// failed, and holds the file's lock until then. The snapshot and the write
+// that follows it are then one step to a restore, which takes the same lock:
+// a restore either finishes before the save snapshots, or waits for the save
+// and backs up what it wrote. Without that, a save landing between a
+// restore's snapshot and its write was replaced with no history entry
+// (#4716). The lock is held while the save streams in from the client; only
+// versioned documents take it, and they are small.
+func (s *Store) BeforeSave(params BeforeSaveParams) func(p string) (release func()) {
+	return func(p string) func() {
 		if !IsVersioned(p) {
-			return
+			return func() {}
 		}
-		if _, err := s.Snapshot(SnapshotParams{
-			Ctx: params.Ctx, FS: params.FS, Path: p, Kind: KindAuto, AuthorID: params.AuthorID,
+		clean, err := cleanPath(p)
+		if err != nil {
+			slog.Warn("versions: could not snapshot before a save", "path", p, "err", err)
+			return func() {}
+		}
+		unlock := s.sidecar.Lock(clean)
+		if _, err := s.snapshotLocked(snapshotRequest{
+			ctx: params.Ctx, fsys: params.FS, path: clean, kind: KindAuto, authorID: params.AuthorID,
 		}); err != nil {
 			slog.Warn("versions: could not snapshot before a save", "path", p, "err", err)
 		}
+		return unlock
 	}
 }
 

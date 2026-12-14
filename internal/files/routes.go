@@ -849,7 +849,7 @@ func (r *router) uploadDestination() Destination {
 // snapshot of an editor document's old content (#1173, #2992). Version history
 // lives on the internal device only, so a save to a device addressed by
 // serial gets no hook.
-func (r *router) beforeSave(c *gin.Context, serial string) func(path string) {
+func (r *router) beforeSave(c *gin.Context, serial string) BeforeOverwriteFunc {
 	if serial != "" {
 		return nil
 	}

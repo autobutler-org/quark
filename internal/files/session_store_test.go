@@ -1143,8 +1143,9 @@ func TestExpiredSessionsDoNotCountTowardTheCap(t *testing.T) {
 }
 
 // A commit that replaces a file on the internal device runs BeforeOverwrite
-// while the old content is still there (#2992). A new file, and a file on a
-// device addressed by serial, do not run it.
+// while the old content is still there (#2992), and releases it only once the
+// new content has landed (#4716). A new file, and a file on a device addressed
+// by serial, do not run it.
 func TestCommitRunsBeforeOverwriteOnlyWhenReplacing(t *testing.T) {
 	t.Parallel()
 
@@ -1178,9 +1179,13 @@ func TestCommitRunsBeforeOverwriteOnlyWhenReplacing(t *testing.T) {
 		if _, err := store.WriteChunk(files.WriteChunkParams{
 			Ctx: context.Background(), Destination: dest, SessionID: created.SessionID,
 			Range: files.ContentRange{Start: 0, End: total - 1, Total: total}, Body: bytes.NewReader(content),
-			BeforeOverwrite: func(p string) {
-				old, _ := os.ReadFile(filepath.Join(root, p))
-				seen = append(seen, p+"="+string(old))
+			BeforeOverwrite: func(p string) func() {
+				read := func() string {
+					content, _ := os.ReadFile(filepath.Join(root, p))
+					return string(content)
+				}
+				seen = append(seen, p+"="+read())
+				return func() { seen = append(seen, "released "+p+"="+read()) }
 			},
 		}); err != nil {
 			t.Fatalf("commit %s: %v", name, err)
@@ -1190,7 +1195,7 @@ func TestCommitRunsBeforeOverwriteOnlyWhenReplacing(t *testing.T) {
 	commit("", "new.qslide")
 	commit("USB1", "deck.qslide")
 
-	if want := []string{"deck.qslide=original"}; !slices.Equal(seen, want) {
+	if want := []string{"deck.qslide=original", "released deck.qslide=replacement"}; !slices.Equal(seen, want) {
 		t.Errorf("BeforeOverwrite saw %q, want %q", seen, want)
 	}
 }
