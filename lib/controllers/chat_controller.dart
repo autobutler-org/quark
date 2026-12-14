@@ -65,6 +65,11 @@ typedef UpdateChatChannelFn =
       bool? hideHistory,
     });
 
+/// Sets how many days a channel keeps its messages, 0 for forever (#4361),
+/// returning the channel and the event to sign, if the change recorded one.
+typedef SetChatRetentionFn =
+    Future<(ChatChannel, ChatChannelEvent?)> Function(int channelId, int days);
+
 /// A message sent from this client that the Quark has not stored yet.
 ///
 /// [error] is null while the send is still going out, and set when the last
@@ -248,6 +253,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     Future<bool> Function(int channelId)? ensureKeys,
     Future<void> Function(int channelId)? regenerateKeys,
     SignMemberChangeFn? signMemberChange,
+    SetChatRetentionFn setRetention = ChatChannelsService.setRetention,
+    Future<void> Function(ChatChannelEvent event)? signEvent,
     void Function(List<ChatChannel> channels)? rememberChannels,
     bool Function()? isAdmin,
     ChatMessagesController Function(int channelId)? messagesFor,
@@ -293,6 +300,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
        _signMemberChange =
            signMemberChange ??
            ChatChannelKeysController.instance.signMemberChange,
+       _setRetention = setRetention,
+       _signEvent = signEvent ?? ChatChannelKeysController.instance.signEvent,
        _rememberChannels =
            rememberChannels ??
            ChatChannelKeysController.instance.rememberChannels,
@@ -454,6 +463,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   final Future<bool> Function(int channelId) _ensureKeys;
   final Future<void> Function(int channelId) _regenerateKeys;
   final SignMemberChangeFn _signMemberChange;
+  final SetChatRetentionFn _setRetention;
+  final Future<void> Function(ChatChannelEvent event) _signEvent;
 
   /// Hands each channel list to the keys controller, which publishes this
   /// account's keys for every anonymous channel in it (#2949).
@@ -677,6 +688,15 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   bool get canManageSelected =>
       _selected != null &&
       managingPermissions.contains(ChatPermission.manageChannel);
+
+  /// Whether the open channel's auto-delete period can be changed (#4361):
+  /// by either person in a direct message, and elsewhere by whoever may
+  /// rename it.
+  bool get canSetRetention => switch (_selected) {
+    null => false,
+    final c when c.isDirect => c.isMember,
+    _ => canManageSelected,
+  };
 
   /// Whether the open channel's members can be changed: by a holder of
   /// `manage_members`, and by admins.
@@ -1854,6 +1874,29 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     return updated ?? false;
   }
 
+  /// Sets how many [days] the open channel keeps its messages before the
+  /// Quark deletes them for everyone, 0 for forever (#4361), and signs the
+  /// system line the change recorded when it says what was asked. A failure
+  /// to sign is logged and leaves the line unverified; the change itself
+  /// stands. Whether it worked; otherwise [saveError] says why.
+  Future<bool> setRetention(int days) async {
+    final channel = _selected;
+    if (channel == null) return false;
+    final saved = await _save(() async {
+      final (_, event) = await _setRetention(channel.id, days);
+      if (event != null && event.describesRetention(days)) {
+        try {
+          await _signEvent(event);
+        } catch (e) {
+          debugPrint('chat: could not sign event ${event.id}: $e');
+        }
+      }
+      await _loadChannels();
+      return true;
+    });
+    return saved ?? false;
+  }
+
   /// Deletes the open channel with its messages and keys. The default channel
   /// opens in its place. Whether it worked.
   Future<bool> deleteChannel() async {
@@ -2122,7 +2165,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   }
 
   /// The sentence a system line reads for [event]: who was given what, who
-  /// left or was removed, or who made a new channel key. A set of permissions
+  /// left or was removed, who made a new channel key, or who changed how
+  /// long messages are kept. A set of permissions
   /// reads as its preset's name, such as "ada gave bob Moderator".
   static String systemSentence(
     ChatChannelEvent event,
@@ -2154,6 +2198,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         return version <= 1
             ? '$actor set up encryption for this channel'
             : '$actor made a new key for this channel';
+      case ChatChannelEvent.retentionSet:
+        final days = (data['days'] as num?)?.toInt() ?? 0;
+        return days <= 0
+            ? '$actor turned off auto-delete, so messages are kept'
+            : '$actor set messages to delete after '
+                  '${QuarkRetentionDialog.periodLabel(days)}';
       default:
         return 'The channel changed';
     }

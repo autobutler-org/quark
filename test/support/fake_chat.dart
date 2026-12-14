@@ -327,6 +327,36 @@ class FakeChat {
       },
       signMemberChange: (event, {userId, groupId, permissions}) async =>
           calls.add('sign ${event?.id} user=$userId $permissions'),
+      setRetention: (id, days) async {
+        calls.add('retention $id $days');
+        _fail();
+        final i = this.channels.indexWhere((c) => c.id == id);
+        final old = this.channels[i];
+        this.channels[i] = ChatChannel(
+          id: id,
+          name: old.name,
+          topic: old.topic,
+          kind: old.kind,
+          members: old.members,
+          isDefault: old.isDefault,
+          isPrivate: old.isPrivate,
+          permissions: old.permissions,
+          retentionDays: days,
+        );
+        return (
+          this.channels[i],
+          retentionEvent ??
+              ChatChannelEvent(
+                id: 44,
+                channelId: id,
+                kind: ChatChannelEvent.retentionSet,
+                actorId: 7,
+                payload: '{"days":$days}',
+                createdAt: DateTime.utc(2026, 9, 25),
+              ),
+        );
+      },
+      signEvent: (event) async => calls.add('sign event ${event.id}'),
       rememberChannels: (channels) => remembered = channels,
       listMembers: (_) async {
         memberLoads++;
@@ -479,6 +509,10 @@ class FakeChat {
     payload: '{}',
     createdAt: DateTime.utc(2026, 9, 25),
   );
+
+  /// The event an auto-delete change answers with; null answers with one
+  /// that records the days asked for.
+  ChatChannelEvent? retentionEvent;
 
   /// The controller under test.
   late final ChatController controller;

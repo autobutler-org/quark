@@ -57,6 +57,8 @@ export 'src/chat/quark_message_list.dart';
 export 'src/chat/quark_poll_card.dart';
 export 'src/chat/quark_poll_editor.dart';
 export 'src/chat/quark_presence_badge.dart';
+export 'src/chat/quark_retention_dialog.dart';
+export 'src/chat/quark_retention_warning_dialog.dart';
 export 'src/chat/quark_start_conversation_dialog.dart';
 export 'src/chat/quark_typing_indicator.dart';
 export 'src/code/code_highlighter.dart';

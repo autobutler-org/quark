@@ -103,6 +103,30 @@ class ChatChannelsService with AuthenticatedService {
     return ChatChannel.fromJson(_json(response));
   }
 
+  /// Sets how many [days] channel [channelId] keeps its messages before the
+  /// Quark deletes them for everyone, 0 for forever (#4361), and returns the
+  /// channel as it now stands with the `retention_set` event to sign, null
+  /// when [days] was already the period.
+  ///
+  /// api: PUT /api/v0/chat/channels/{id}/retention
+  static Future<(ChatChannel, ChatChannelEvent?)> setRetention(
+    int channelId,
+    int days,
+  ) async {
+    final response = await instance.authenticatedPut(
+      _uri('/$channelId/retention'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'days': days}),
+    );
+    throwUnlessOk(response, 'set auto-delete in channel $channelId');
+    final json = _json(response);
+    final event = json['event'] as Map<String, dynamic>?;
+    return (
+      ChatChannel.fromJson(json['channel'] as Map<String, dynamic>),
+      event == null ? null : ChatChannelEvent.fromJson(event),
+    );
+  }
+
   /// Deletes channel [channelId] with its messages and keys.
   ///
   /// api: DELETE /api/v0/chat/channels/{id}

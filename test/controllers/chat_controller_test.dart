@@ -611,6 +611,14 @@ void main() {
       say(event(ChatChannelEvent.keyCreated, {'version': 2})),
       'ada made a new key for this channel',
     );
+    expect(
+      say(event(ChatChannelEvent.retentionSet, {'days': 30})),
+      'ada set messages to delete after 30 days',
+    );
+    expect(
+      say(event(ChatChannelEvent.retentionSet, {'days': 0})),
+      'ada turned off auto-delete, so messages are kept',
+    );
   });
 
   test('chat_channel_changed reloads the channels', () async {
@@ -820,6 +828,50 @@ void main() {
       );
       expect(chat.calls, ['update 2 random "" slow 60']);
       expect(chat.controller.selectedChannel?.slowModeSeconds, 60);
+      chat.controller.dispose();
+    });
+
+    test('setting auto-delete signs the line it recorded', () async {
+      final chat = FakeChat();
+      chat.controller.select('2');
+      await chat.controller.refresh();
+      expect(chat.controller.canSetRetention, isTrue);
+
+      expect(await chat.controller.setRetention(30), isTrue);
+      expect(chat.calls, ['retention 2 30', 'sign event 44']);
+      expect(chat.controller.selectedChannel?.retentionDays, 30);
+      chat.controller.dispose();
+    });
+
+    test(
+      'an auto-delete line that says something else is not signed',
+      () async {
+        final chat = FakeChat()
+          ..retentionEvent = ChatChannelEvent(
+            id: 45,
+            channelId: 2,
+            kind: ChatChannelEvent.retentionSet,
+            actorId: 7,
+            payload: '{"days":1}',
+            createdAt: DateTime.utc(2026, 9, 25),
+          );
+        chat.controller.select('2');
+        await chat.controller.refresh();
+
+        expect(await chat.controller.setRetention(90), isTrue);
+        expect(chat.calls, ['retention 2 90']);
+        chat.controller.dispose();
+      },
+    );
+
+    test('a refused auto-delete change keeps the error', () async {
+      final chat = FakeChat()..failWith = const ApiException(403);
+      chat.controller.select('2');
+      await chat.controller.refresh();
+
+      expect(await chat.controller.setRetention(7), isFalse);
+      expect(chat.controller.saveError, isA<ApiException>());
+      expect(chat.controller.selectedChannel?.retentionDays, 0);
       chat.controller.dispose();
     });
 
