@@ -14,7 +14,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// and a phone has no room for: "Redo", the save state ("Saved", or "Retry
 /// save" after a failure, which saves now), "Speaker notes", the "Insert"
 /// and "Format" menus as submenus ([SlidePhoneInsertMenu],
-/// [SlidePhoneFormatMenu]), "Share", and "Download", which saves the
+/// [SlidePhoneFormatMenu]), "Share", "Version history" (#4714), which opens
+/// the file's version history, and "Download", which saves the
 /// presentation as a PowerPoint file as the wide bar's export button does.
 ///
 /// A view-only presentation has no Redo, save row or Insert, and Format
@@ -24,8 +25,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// the submenus follow the selection.
 ///
 /// Key prefixes: `slide_editor_more` on the button; `slide_more_redo`,
-/// `slide_more_save`, `slide_more_notes`, `slide_more_share` and
-/// `slide_more_export` on its rows; the submenus' own.
+/// `slide_more_save`, `slide_more_notes`, `slide_more_share`,
+/// `slide_more_versions` and `slide_more_export` on its rows; the submenus'
+/// own.
 class SlideEditorMoreMenu extends StatelessWidget {
   /// The menu for [controller].
   const SlideEditorMoreMenu({
@@ -42,6 +44,7 @@ class SlideEditorMoreMenu extends StatelessWidget {
     required this.onOpenChart,
     required this.onOpenNotes,
     this.onShare,
+    this.onOpenVersions,
     super.key,
   });
 
@@ -83,6 +86,10 @@ class SlideEditorMoreMenu extends StatelessWidget {
 
   /// Opens the share sheet; null while there is nothing to share.
   final VoidCallback? onShare;
+
+  /// Opens the version history; null leaves "Version history" out, as for a
+  /// presentation on a USB drive, which keeps none.
+  final VoidCallback? onOpenVersions;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -160,6 +167,13 @@ class SlideEditorMoreMenu extends StatelessWidget {
             SlideShareButton.label,
             onShare,
           ),
+          if (onOpenVersions != null)
+            row(
+              'slide_more_versions',
+              QuarkIcons.history,
+              VersionHistoryButton.label,
+              hasPresentation ? onOpenVersions : null,
+            ),
           row(
             'slide_more_export',
             QuarkIcons.download_outlined,

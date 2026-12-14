@@ -51,6 +51,7 @@ void main() {
     DeleteFileVersionFn? deleteVersion,
     List<FileVersion>? initial,
     int size = 12,
+    VoidCallback? onRestored,
   }) async {
     final restored = <String>[];
     var listing = initial ?? [old];
@@ -62,6 +63,7 @@ void main() {
               relPath: 'Docs/$name',
               name: name,
               size: size,
+              onRestored: onRestored,
               controller: FileVersionsController(
                 path: 'Docs/$name',
                 selfUserId: 1,
@@ -182,6 +184,46 @@ void main() {
     expect(find.text(FileVersionsSheet.restored), findsOneWidget);
     expect(find.byKey(const ValueKey('file_version_tile_v2')), findsOneWidget);
     expect(find.textContaining('Before restore · '), findsOneWidget);
+  });
+
+  testWidgets('a landed restore tells the caller holding the file (#4714)', (
+    tester,
+  ) async {
+    var told = 0;
+    await pumpSheet(tester, onRestored: () => told++);
+
+    await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('file_version_restore_cancel')));
+    await tester.pumpAndSettle();
+    expect(told, 0);
+
+    await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('file_version_restore_confirm')),
+    );
+    await tester.pumpAndSettle();
+    expect(told, 1);
+  });
+
+  testWidgets('a refused restore tells the caller nothing (#4714)', (
+    tester,
+  ) async {
+    var told = 0;
+    await pumpSheet(
+      tester,
+      restoreVersion: (_, _) async => throw const ApiException(403),
+      onRestored: () => told++,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('file_version_restore_confirm')),
+    );
+    await tester.pumpAndSettle();
+    expect(told, 0);
   });
 
   testWidgets('a refused restore reads as a sentence in the sheet', (

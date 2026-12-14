@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -470,8 +471,28 @@ class SlideEditorController extends ChangeNotifier with SafeNotifier {
     return _saveError != null ? SlideSaveState.failed : SlideSaveState.dirty;
   }
 
-  /// Fetches the presentation, replacing whatever was open.
-  Future<void> load() async {
+  /// Whether the file has a version history: only the Quark's own storage
+  /// keeps one, so a deck on a USB drive has none.
+  bool get hasVersionHistory => deviceSerial.isEmpty;
+
+  /// The size in bytes of the file as last saved or loaded, as [SlidesService]
+  /// writes it; 0 before the presentation has loaded. The version history
+  /// sheet bounds a comparison by it.
+  int get savedSize {
+    final saved = _saved;
+    return saved == null ? 0 : utf8.encode(QslideCodec.encode(saved)).length;
+  }
+
+  /// Fetches the presentation, replacing whatever was open, and selects the
+  /// slide at [at] (counting from 0, clamped to the deck), or [startIndex].
+  ///
+  /// Its undo history starts empty, as after opening the file. That is what
+  /// a version restored from the history sheet (#4714) reloads through: the
+  /// editor's undo steps are edits made to the file it opened, and a version
+  /// is the file as the Quark saved it. The way back from a restore is the
+  /// "Before restore" version the Quark saved, not undo, so the two never
+  /// disagree about what the file held.
+  Future<void> load({int? at}) async {
     _isLoading = true;
     _loadError = null;
     notifyListeners();
@@ -487,7 +508,7 @@ class SlideEditorController extends ChangeNotifier with SafeNotifier {
       _showSlide(
         slides.isEmpty
             ? null
-            : slides[startIndex.clamp(0, slides.length - 1)].id,
+            : slides[(at ?? startIndex).clamp(0, slides.length - 1)].id,
       );
     } catch (e) {
       _loadError = e;

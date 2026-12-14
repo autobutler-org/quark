@@ -586,6 +586,9 @@ class QuarkIcons {
   static const IconData delete_forever_outlined = Icons.delete_forever_outlined;
   static const IconData restore = Icons.restore;
 
+  /// A file's version history: the versions the Quark saved of it.
+  static const IconData history = Icons.history;
+
   /// Restart Quark, or reset an installation. The same glyph as [reset_layout].
   static const IconData restart = Icons.restart_alt;
   static const IconData drive_folder_upload_outlined =

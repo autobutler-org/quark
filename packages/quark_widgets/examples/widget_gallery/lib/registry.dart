@@ -2387,6 +2387,23 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'VersionHistoryButton',
+    group: 'File versions',
+    build: (context, log) => Wrap(
+      spacing: 16,
+      children: [
+        VersionHistoryButton(
+          onPressed: () => log('VersionHistoryButton.onPressed'),
+        ),
+        const VersionHistoryButton(
+          key: ValueKey('version_history_button_disabled'),
+          onPressed: null,
+        ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
     name: 'VersionRetentionPanel',
     group: 'File versions',
     build: (context, log) => Wrap(

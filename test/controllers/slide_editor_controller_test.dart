@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/slide_editor_controller.dart';
@@ -78,6 +79,63 @@ void main() {
       await c.load();
       expect(c.selectedSlideId, selected, reason: 'start $start');
     }
+  });
+
+  group('version history (#4714)', () {
+    test('only the Quark\'s own storage keeps a history', () {
+      expect(controllerFor(deck(1)).hasVersionHistory, isFalse);
+      final internal = SlideEditorController(
+        filePath: 'talks/deck.qslide',
+        loadPresentation: (path, {serial}) async => deck(1),
+      );
+      addTearDown(internal.dispose);
+      expect(internal.hasVersionHistory, isTrue);
+    });
+
+    test('the saved size is the file as it was last saved', () async {
+      final c = controllerFor(deck(2));
+      expect(c.savedSize, 0);
+      await c.load();
+      final loaded = utf8.encode(QslideCodec.encode(deck(2))).length;
+      expect(c.savedSize, loaded);
+      c.addSlide();
+      // An unsaved edit is not in the file yet.
+      expect(c.savedSize, loaded);
+      await c.save();
+      expect(c.savedSize, utf8.encode(QslideCodec.encode(saved.last)).length);
+    });
+
+    test(
+      'a reload after a restore keeps the slide and starts undo afresh',
+      () async {
+        var current = deck(3);
+        final c = SlideEditorController(
+          filePath: 'talks/deck.qslide',
+          loadPresentation: (path, {serial}) async => current,
+          savePresentation: (path, p, {serial}) async {},
+        );
+        addTearDown(c.dispose);
+        await c.load();
+        c.selectSlide('s3');
+        c.addSlide();
+        await c.save();
+        expect(c.canUndo, isTrue);
+
+        // The restored version has two slides: the selection clamps to it.
+        current = deck(2);
+        await c.load(at: c.selectedIndex);
+        expect(ids(c), ['s1', 's2']);
+        expect(c.selectedSlideId, 's2');
+        expect(c.canUndo, isFalse);
+        expect(c.canRedo, isFalse);
+        expect(c.saveState, SlideSaveState.saved);
+
+        current = deck(3);
+        c.selectSlide('s1');
+        await c.load(at: c.selectedIndex);
+        expect(c.selectedSlideId, 's1');
+      },
+    );
   });
 
   test('a failed load is kept as the thrown object', () async {
