@@ -56,6 +56,10 @@ button:active { opacity: 0.85; }
 .choices { margin: 0; padding: 0; list-style: none; text-align: left; }
 .choices li { margin: 0 0 var(--space-md); }
 .choices button { display: block; width: 100%; padding: var(--space-md) var(--space-lg); border-radius: var(--radius-lg); text-align: left; }
+.choices button.chosen { border-color: var(--primary); }
+/* The tick sits top right, before the label in the flow so it floats beside it. */
+.choices button.chosen::before { content: "\2713"; float: right; color: var(--primary); }
+#chooser-play { width: 100%; }
 .choices .count { margin-top: var(--space-xs); color: var(--muted-foreground); font-size: 18px; }
 
 #status { margin: 0 auto; padding: 0 var(--space-lg) var(--space-lg); max-width: 440px; text-align: center; color: var(--secondary-foreground); font-size: 20px; }

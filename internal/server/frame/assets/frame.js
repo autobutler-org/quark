@@ -3,7 +3,7 @@
  *
  * Plain ES5 plus Promise and fetch, no framework, so it runs in a browser that is a few years old on a slow
  * chip. It signs in as the person using the screen, lists that account's albums, and loops one of them. It only
- * calls the existing /api/v0 routes.
+ * calls the existing /api/v0 routes. Several albums can play together (#4721), each photo once.
  *
  * Signing in starts with a QR code (#3435): a signed-in phone scans it and approves, and the screen gets a
  * view-only session of the phone's account that can show photos and nothing else. A username and password,
@@ -14,7 +14,7 @@
  * A clock can sit over the photos. At night the photos go dark and a dim clock is all that shows, until a tap wakes
  * the screen for a few minutes.
  *
- * Address options: /frame?album=<id>&interval=<seconds>&order=shuffle|newest|oldest&night=<from>-<to>|off
+ * Address options: /frame?album=<id>[,<id>...]&interval=<seconds>&order=shuffle|newest|oldest&night=<from>-<to>|off
  *
  * cspell:ignore onrelease
  */
@@ -42,7 +42,8 @@
   var MOVING = /\.gif$/i;
 
   var state = {
-    album: null,
+    albums: null,
+    choosing: false,
     items: [],
     index: 0,
     front: null,
@@ -100,6 +101,29 @@
     var urls = HEIC.test(item.relPath) ? [thumbnailUrl(item, 'preview'), thumbnailUrl(item, 'lg')] :
       MOVING.test(item.relPath) ? [file] : [thumbnailUrl(item, 'preview'), file];
     return token ? urls.map(function (url) { return url + '&token=' + encodeURIComponent(token); }) : urls;
+  }
+
+  // One list of several albums' photos, each photo once. Each list comes sorted by date, and so does the result.
+  function together(lists, oldest) {
+    var seen = {};
+    var out = [];
+    lists.forEach(function (list) {
+      list.forEach(function (item) {
+        var key = (item.deviceSerial || '') + '/' + item.relPath;
+        if (playable(item) && !seen[key]) {
+          seen[key] = true;
+          out.push(item);
+        }
+      });
+    });
+    if (lists.length > 1) {
+      out.sort(function (a, b) {
+        var x = a.takenAt || '';
+        var y = b.takenAt || '';
+        return x === y ? 0 : (x < y) === oldest ? -1 : 1;
+      });
+    }
+    return out;
   }
 
   function shuffled(list) {
@@ -224,15 +248,25 @@
     return (shared ? others(list, person.id) : []).concat([person]);
   }
 
-  // Each person keeps their own album.
+  // Each person keeps their own albums.
   function albumKey() {
     return 'album' + (read().who || '');
   }
 
-  function saveAlbum(album) {
+  function saveAlbums(ids) {
     var patch = {};
-    patch[albumKey()] = album;
+    patch[albumKey()] = ids;
     write(patch);
+  }
+
+  // The album ids asked for: album=1,2 in the address, else the saved list, else an older save's one {id, name}.
+  function wantedIds(text, saved) {
+    var ids = text ? text.split(',').map(function (n) { return parseInt(n, 10); }) : saved && saved.id ? [saved.id] : saved || [];
+    return ids.filter(function (id) { return id > 0; });
+  }
+
+  function names(albums) {
+    return albums.map(function (a) { return a.name; }).join(', ');
   }
 
   // Forgets the person showing and goes on with whoever is left.
@@ -416,7 +450,7 @@
   function signOut() {
     stop();
     function done() {
-      saveAlbum(null);
+      saveAlbums(null);
       signedOut('');
     }
     return api('POST', '/auth/logout').then(done, done);
@@ -453,20 +487,41 @@
     return item;
   }
 
-  function showChooser(albums) {
+  // A tap ticks an album, or clears its tick; Play shows the ticked ones, starting from the last choice.
+  function showChooser(albums, ids) {
     stop();
     var list = el('albums');
+    var go = el('chooser-play');
     list.innerHTML = '';
+    function chosen() {
+      return albums.filter(function (a) { return ids.indexOf(a.id) >= 0; });
+    }
     albums.forEach(function (album) {
-      list.appendChild(choice(album.name, album.itemCount === 1 ? '1 photo' : album.itemCount + ' photos', function () {
-        fullscreen();
-        saveAlbum({ id: album.id, name: album.name });
-        play(album);
-      }));
+      var item = choice(album.name, album.itemCount === 1 ? '1 photo' : album.itemCount + ' photos', function () {
+        var at = ids.indexOf(album.id);
+        ids = at >= 0 ? ids.slice(0, at).concat(ids.slice(at + 1)) : ids.concat([album.id]);
+        mark(this, at < 0);
+        go.disabled = !chosen().length;
+      });
+      mark(item.children[0], ids.indexOf(album.id) >= 0);
+      list.appendChild(item);
     });
+    ids = chosen().map(function (a) { return a.id; });
+    go.disabled = !ids.length;
+    go.hidden = !albums.length;
+    go.onclick = function () {
+      fullscreen();
+      saveAlbums(ids);
+      play(chosen());
+    };
     el('chooser-people').hidden = !(state.shared && current());
     showOnly('chooser');
     say(albums.length ? '' : 'There are no albums yet. Make one in Quark, then come back.');
+  }
+
+  function mark(button, on) {
+    button.className = on ? 'chosen' : '';
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 
   // Sharing turned off keeps the person showing (or the last to join) and signs out the rest.
@@ -503,17 +558,12 @@
         state.timer = root.setTimeout(begin, RETRY_MS);
         return null;
       }
-      var wanted = option('album') ? { id: parseInt(option('album'), 10) } : read()[albumKey()];
-      var match = null;
-      albums.data.forEach(function (album) {
-        if (wanted && album.id === wanted.id) {
-          match = album;
-        }
-      });
-      if (match) {
-        return play(match);
-      }
-      return showChooser(albums.data);
+      // Only albums the person showing can see are listed, so only those play.
+      var ids = wantedIds(option('album'), read()[albumKey()]);
+      var match = albums.data.filter(function (album) { return ids.indexOf(album.id) >= 0; });
+      var choosing = state.choosing;
+      state.choosing = false;
+      return match.length && !choosing ? play(match) : showChooser(albums.data, ids);
     }, function () {
       say("Can't reach Quark. Trying again soon.", true);
       state.timer = root.setTimeout(begin, RETRY_MS);
@@ -527,26 +577,31 @@
     return (seconds > 0 ? seconds : DEFAULT_INTERVAL) * 1000;
   }
 
-  function load(album) {
+  function load(albums) {
     var order = option('order') || 'shuffle';
     var query = order === 'oldest' ? '?sort=taken&order=asc' : '?sort=taken&order=desc';
-    return api('GET', '/albums/' + album.id + '/items' + query).then(function (result) {
-      if (result.status === 401) {
+    return Promise.all(albums.map(function (album) {
+      return api('GET', '/albums/' + album.id + '/items' + query);
+    })).then(function (results) {
+      if (results.some(function (r) { return r.status === 401; })) {
         signedOut('Please sign in again.');
         return false;
       }
-      if (result.status !== 200 || !result.data) {
-        throw new Error(reason(result) || "Couldn't load " + album.name + '.');
-      }
-      var photos = result.data.filter(playable);
+      var lists = results.map(function (result, i) {
+        if (result.status !== 200 || !result.data) {
+          throw new Error(reason(result) || "Couldn't load " + albums[i].name + '.');
+        }
+        return result.data;
+      });
+      var photos = together(lists, order === 'oldest');
       state.items = order === 'shuffle' ? shuffled(photos) : photos;
       return true;
     });
   }
 
-  function play(album) {
+  function play(albums) {
     stop();
-    state.album = album;
+    state.albums = albums;
     state.index = 0;
     state.failures = 0;
     state.front = null;
@@ -554,13 +609,13 @@
     el('layer-b').className = '';
     showOnly('show');
     say('');
-    return load(album).then(function (ok) {
+    return load(albums).then(function (ok) {
       if (!ok) {
         return;
       }
       if (!state.items.length) {
-        say(album.name + ' has no photos to show yet.');
-        state.timer = root.setTimeout(function () { play(album); }, RETRY_MS);
+        say(names(albums) + (albums.length > 1 ? ' have' : ' has') + ' no photos to show yet.');
+        state.timer = root.setTimeout(function () { play(albums); }, RETRY_MS);
         return;
       }
       state.waiting = true;
@@ -568,21 +623,21 @@
       state.refresh = root.setTimeout(refreshItems, REFRESH_MS);
     }, function (error) {
       say(error.message, true);
-      state.timer = root.setTimeout(function () { play(album); }, RETRY_MS);
+      state.timer = root.setTimeout(function () { play(albums); }, RETRY_MS);
     });
   }
 
   function refreshItems() {
-    var album = state.album;
-    if (!album) {
+    var albums = state.albums;
+    if (!albums) {
       return;
     }
-    load(album).then(function () {
+    load(albums).then(function () {
       state.index = 0;
     }, function () {
       /* keep what is showing; try again at the next refresh */
     }).then(function () {
-      if (state.album === album) {
+      if (state.albums === albums) {
         state.refresh = root.setTimeout(refreshItems, REFRESH_MS);
       }
     });
@@ -625,7 +680,7 @@
       state.failures += 1;
       if (state.failures >= state.items.length) {
         say("Can't load any of these photos. Trying again soon.", true);
-        state.timer = root.setTimeout(function () { play(state.album); }, RETRY_MS);
+        state.timer = root.setTimeout(function () { play(state.albums); }, RETRY_MS);
         return;
       }
       prepare();
@@ -790,7 +845,7 @@
     }
     onMenu('menu-albums', function () {
       menu(false);
-      saveAlbum(null);
+      state.choosing = true;
       begin();
     });
   }
@@ -802,7 +857,7 @@
   }
 
   var exported = { deriveAuthKey: deriveAuthKey, playable: playable, photoUrls: photoUrls, shuffled: shuffled, joined: joined,
-    nightHours: nightHours, isNight: isNight };
+    together: together, wantedIds: wantedIds, nightHours: nightHours, isNight: isNight };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = exported;
   } else {
