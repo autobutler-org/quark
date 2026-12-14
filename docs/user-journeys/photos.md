@@ -1537,8 +1537,8 @@ Quark.
   they match. Each preview decodes the whole photo on the Quark, so a large photo can take a second or two to update.
 - A photo the Quark cannot decode (a camera RAW file, or a HEIC on a Quark without a HEIC decoder) says it cannot
   be shown instead of a blank editor.
-- Levels and curves are JN-PH-071, and per-color hue, saturation and luminance JN-PH-072. Sharpening, noise
-  reduction, vignette and grain are not offered yet.
+- Levels and curves are JN-PH-071, per-color hue, saturation and luminance JN-PH-072, and sharpening, noise
+  reduction, clarity, vignette and grain JN-PH-073.
 
 ---
 
@@ -1614,6 +1614,47 @@ leaves and a gray or white wall.
 - The bands run after levels and curves. A color between two bands' centers takes a smooth blend of both, and
   near-gray colors move less; `docs/architecture/photo-edits.md` writes out the band centers and the formula.
 - A preset (JN-PH-061) saves the color bands along with the sliders, levels and curves.
+
+---
+
+### JN-PH-073: Sharpen a photo, reduce its noise, and add clarity, a vignette and grain
+
+**Preconditions:** JN-PH-052, with a JPEG photo on the Quark in a folder you can write to, taken in low light so
+it shows grainy noise in a dark area.
+
+**Steps:**
+
+1. Open the JPEG, open **More options**, and choose **Adjust light and color**.
+2. Scroll to **Detail**. Drag **Luminance noise** and **Color noise** to the right.
+3. Drag **Sharpening** to the right, then **Sharpening threshold** a little to the right.
+4. Drag **Clarity** to the right.
+5. Scroll to **Effects**. Drag **Vignette** to the left, then **Vignette midpoint** and **Vignette feather**.
+6. Drag **Grain** to the right and **Grain size** to the left.
+7. Tap **Save**, then open **More options** and choose **Revert to original**.
+
+**Expected result:**
+
+- **Detail** holds **Clarity**, **Sharpening**, **Sharpening radius**, **Sharpening threshold**, **Luminance
+  noise** and **Color noise**; **Effects** holds **Vignette**, **Vignette midpoint**, **Vignette roundness**,
+  **Vignette feather**, **Grain** and **Grain size**. Sharpening, the threshold, the two noise sliders and grain
+  run from 0 to 100; the rest from -100 to 100, all at 0.
+- Noise reduction smooths the grainy dark area while edges stay sharp, and color noise loses its colored blotches.
+  Sharpening crisps edges; the threshold leaves smooth areas alone. Clarity makes textures and middle tones punchier.
+- The vignette darkens the corners and edges; moving the midpoint moves where it starts, and the feather softens
+  or hardens its edge. Grain adds a fine, even film grain, which looks the same each time the preview redraws.
+- The preview updates a moment after each change, and Undo steps back one change at a time, such as
+  "Sharpening 40" or "Vignette -35".
+- **Save** writes the photo as the preview showed it, at full size, and **Revert to original** brings back the
+  original byte for byte.
+
+**Notes:**
+
+- Every radius and the grain's size are shares of the photo's long side, so the preview, drawn smaller, shows what
+  the save will look like at that size. Sharpening works at the scale of the photo's own pixels, so on a large
+  photo the preview shows only part of it; the saved photo, viewed full size, shows all of it.
+- Noise reduction and sharpening read around each pixel, so saving a large photo with them set takes longer than
+  with light and color alone. `docs/architecture/photo-edits.md` writes out each formula.
+- A preset (JN-PH-061) saves the detail and effects along with everything else.
 
 ---
 

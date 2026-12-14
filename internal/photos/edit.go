@@ -480,6 +480,12 @@ func encode(ctx context.Context, w io.Writer, p *LoadedPhoto, out Output) error 
 	if rows < 1 {
 		rows = DefaultBandRows
 	}
+	if p.outFormat != "png" {
+		// The JPEG encoder reads blocks of 16 rows; a band edge inside one
+		// would render the bands either side of it again for every block
+		// across.
+		rows = (rows + jpegBlockRows - 1) / jpegBlockRows * jpegBlockRows
+	}
 	rows = min(rows, sh)
 	img := &bandImage{
 		ctx:     ctx,
@@ -908,8 +914,8 @@ type Renderer interface {
 type Output struct {
 	// Width and Height are the output's upright size.
 	Width, Height int
-	// BandRows is how many rows, as stored, Render is asked for at once.
-	// Zero is DefaultBandRows. A renderer that reads around each pixel asks
+	// BandRows is how many rows, as stored, Render is asked for at once,
+	// rounded up to a multiple of 16 for a JPEG. Zero is DefaultBandRows. A renderer that reads around each pixel asks
 	// for more, so the margin it reads is shared by more rows.
 	BandRows int
 	Renderer Renderer
@@ -918,6 +924,10 @@ type Output struct {
 // DefaultBandRows is the band a renderer is asked for when its Output does
 // not say.
 const DefaultBandRows = 16
+
+// jpegBlockRows is how many rows each block image/jpeg encodes spans, with
+// its chroma halved each way; a JPEG's band is a multiple of it.
+const jpegBlockRows = 16
 
 // PrepareFunc turns a decoded photo into the edit's output. An error stops
 // the render before anything is written.

@@ -533,42 +533,51 @@ func TestSaveHeapAt50MP(t *testing.T) {
 	if err := fsys.Write(ctx, "big.jpg", pr, vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	runtime.GC()
-	var base runtime.MemStats
-	runtime.ReadMemStats(&base)
-
-	var peak atomic.Uint64
-	stop := make(chan struct{})
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		var m runtime.MemStats
-		for {
-			runtime.ReadMemStats(&m)
-			if m.HeapInuse > peak.Load() {
-				peak.Store(m.HeapInuse)
-			}
-			select {
-			case <-stop:
-				return
-			case <-time.After(20 * time.Millisecond):
-			}
-		}
-	}()
-	start := time.Now()
-	_, err := SaveAdjust(SaveAdjustParams{
-		Ctx: ctx, FS: fsys, Store: NewEditStore(), Path: "big.jpg",
-		Adjustments: Adjustments{
-			Shadows: 0.4, Highlights: -0.3, LocalContrast: 0.5, Vibrance: 0.3, Tint: 0.1,
-			Levels: Levels{RGB: &Level{Black: 0.05, White: 0.95, Gamma: 1.1}},
-			Curves: Curves{RGB: []CurvePoint{{0, 0}, {0.25, 0.2}, {0.75, 0.8}, {1, 1}}, Blue: []CurvePoint{{0, 0}, {1, 0.9}}},
-		},
-	})
-	close(stop)
-	<-done
-	if err != nil {
-		t.Fatal(err)
+	light := Adjustments{
+		Shadows: 0.4, Highlights: -0.3, LocalContrast: 0.5, Vibrance: 0.3, Tint: 0.1,
+		Levels: Levels{RGB: &Level{Black: 0.05, White: 0.95, Gamma: 1.1}},
+		Curves: Curves{RGB: []CurvePoint{{0, 0}, {0.25, 0.2}, {0.75, 0.8}, {1, 1}}, Blue: []CurvePoint{{0, 0}, {1, 0.9}}},
 	}
-	t.Logf("50 MP save: %.1fs, heap in use peaked %d MiB above the %d MiB before it",
-		time.Since(start).Seconds(), (peak.Load()-base.HeapInuse)>>20, base.HeapInuse>>20)
+	detail := light
+	detail.Clarity, detail.SharpenAmount, detail.SharpenRadius = 0.5, 0.8, 1
+	detail.NoiseLuminance, detail.NoiseColor = 0.6, 1
+	detail.VignetteAmount, detail.GrainAmount = -0.5, 0.4
+	for _, tc := range []struct {
+		name string
+		adj  Adjustments
+	}{{"light, color, levels and curves", light}, {"with every detail and effect", detail}} {
+		runtime.GC()
+		var base runtime.MemStats
+		runtime.ReadMemStats(&base)
+
+		var peak atomic.Uint64
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			var m runtime.MemStats
+			for {
+				runtime.ReadMemStats(&m)
+				if m.HeapInuse > peak.Load() {
+					peak.Store(m.HeapInuse)
+				}
+				select {
+				case <-stop:
+					return
+				case <-time.After(20 * time.Millisecond):
+				}
+			}
+		}()
+		start := time.Now()
+		_, err := SaveAdjust(SaveAdjustParams{
+			Ctx: ctx, FS: fsys, Store: NewEditStore(), Path: "big.jpg", AsCopy: true, Adjustments: tc.adj,
+		})
+		close(stop)
+		<-done
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("50 MP save, %s: %.1fs, heap in use peaked %d MiB above the %d MiB before it", tc.name,
+			time.Since(start).Seconds(), (peak.Load()-base.HeapInuse)>>20, base.HeapInuse>>20)
+	}
 }

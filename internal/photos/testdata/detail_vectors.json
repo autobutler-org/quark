@@ -1,0 +1,1549 @@
+{
+  "description": "Detail and effects (#4538) test vectors: sharpening, noise reduction, clarity, vignette and grain. Each image is the test pattern in detail_vectors.py at its size; expect is the adjusted color at each probe pixel, within tolerance per channel, on both the preview and the save. Worked out from the formulas in docs/architecture/photo-edits.md by detail_vectors.py, independently of the Go renderer.",
+  "tolerance": 1,
+  "images": {
+    "wide": {
+      "width": 4000,
+      "height": 160
+    },
+    "small": {
+      "width": 600,
+      "height": 400
+    }
+  },
+  "vectors": [
+    {
+      "name": "sharpen",
+      "image": "wide",
+      "adjustments": {
+        "sharpenAmount": 1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            48,
+            58,
+            82
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            39,
+            181,
+            212
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            20,
+            36,
+            68
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            12,
+            41,
+            56
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            28,
+            54,
+            93
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            34,
+            109,
+            133
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            0,
+            97,
+            76
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            28,
+            158,
+            206
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sharpen wide radius with threshold",
+      "image": "wide",
+      "adjustments": {
+        "sharpenAmount": 0.6,
+        "sharpenRadius": 1,
+        "sharpenThreshold": 0.5
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            50,
+            60,
+            84
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            40,
+            182,
+            213
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            30,
+            46,
+            78
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            23,
+            52,
+            67
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            34,
+            60,
+            99
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            35,
+            110,
+            134
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            13,
+            112,
+            91
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            31,
+            161,
+            209
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sharpen narrow radius",
+      "image": "wide",
+      "adjustments": {
+        "sharpenAmount": 1,
+        "sharpenRadius": -1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            50,
+            60,
+            84
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            42,
+            184,
+            215
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            38,
+            54,
+            86
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            26,
+            55,
+            70
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            48,
+            74,
+            113
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            49,
+            124,
+            148
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            28,
+            127,
+            106
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            41,
+            171,
+            219
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sharpen below a pixel",
+      "image": "small",
+      "adjustments": {
+        "sharpenAmount": 1,
+        "sharpenRadius": 1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            50,
+            60,
+            84
+          ]
+        },
+        {
+          "x": 599,
+          "y": 399,
+          "expect": [
+            196,
+            199,
+            211
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            41,
+            63,
+            81
+          ]
+        },
+        {
+          "x": 300,
+          "y": 200,
+          "expect": [
+            61,
+            110,
+            175
+          ]
+        },
+        {
+          "x": 111,
+          "y": 46,
+          "expect": [
+            185,
+            92,
+            92
+          ]
+        },
+        {
+          "x": 598,
+          "y": 1,
+          "expect": [
+            33,
+            202,
+            118
+          ]
+        }
+      ]
+    },
+    {
+      "name": "luminance noise reduction",
+      "image": "wide",
+      "adjustments": {
+        "noiseLuminance": 1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            51,
+            61,
+            85
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            40,
+            182,
+            213
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            57,
+            73,
+            105
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            53,
+            82,
+            97
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            63,
+            89,
+            128
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            47,
+            122,
+            146
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            55,
+            154,
+            133
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            49,
+            179,
+            227
+          ]
+        }
+      ]
+    },
+    {
+      "name": "light luminance noise reduction",
+      "image": "wide",
+      "adjustments": {
+        "noiseLuminance": 0.4
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            50,
+            60,
+            84
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            41,
+            183,
+            214
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            48,
+            64,
+            96
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            45,
+            74,
+            89
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            59,
+            85,
+            124
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            45,
+            120,
+            144
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            48,
+            147,
+            126
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            48,
+            178,
+            226
+          ]
+        }
+      ]
+    },
+    {
+      "name": "luminance noise reduction below a pixel",
+      "image": "small",
+      "adjustments": {
+        "noiseLuminance": 1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            50,
+            60,
+            84
+          ]
+        },
+        {
+          "x": 599,
+          "y": 399,
+          "expect": [
+            194,
+            197,
+            209
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            48,
+            70,
+            88
+          ]
+        },
+        {
+          "x": 300,
+          "y": 200,
+          "expect": [
+            61,
+            110,
+            175
+          ]
+        },
+        {
+          "x": 111,
+          "y": 46,
+          "expect": [
+            181,
+            88,
+            88
+          ]
+        },
+        {
+          "x": 598,
+          "y": 1,
+          "expect": [
+            30,
+            199,
+            115
+          ]
+        }
+      ]
+    },
+    {
+      "name": "color noise reduction",
+      "image": "wide",
+      "adjustments": {
+        "noiseColor": 1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            47,
+            61,
+            79
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            59,
+            178,
+            211
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            100,
+            51,
+            75
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            101,
+            52,
+            77
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            70,
+            78,
+            109
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            83,
+            112,
+            134
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            82,
+            130,
+            96
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            63,
+            170,
+            202
+          ]
+        }
+      ]
+    },
+    {
+      "name": "color noise reduction below a pixel",
+      "image": "small",
+      "adjustments": {
+        "noiseColor": 0.7
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            51,
+            60,
+            83
+          ]
+        },
+        {
+          "x": 599,
+          "y": 399,
+          "expect": [
+            194,
+            197,
+            211
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            61,
+            67,
+            83
+          ]
+        },
+        {
+          "x": 300,
+          "y": 200,
+          "expect": [
+            56,
+            112,
+            173
+          ]
+        },
+        {
+          "x": 111,
+          "y": 46,
+          "expect": [
+            167,
+            92,
+            90
+          ]
+        },
+        {
+          "x": 598,
+          "y": 1,
+          "expect": [
+            35,
+            197,
+            116
+          ]
+        }
+      ]
+    },
+    {
+      "name": "noise reduction then sharpening",
+      "image": "wide",
+      "adjustments": {
+        "noiseLuminance": 0.6,
+        "noiseColor": 0.5,
+        "sharpenAmount": 0.8,
+        "sharpenThreshold": 0.2
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            49,
+            61,
+            82
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            49,
+            179,
+            211
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            62,
+            46,
+            74
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            73,
+            62,
+            83
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            57,
+            74,
+            109
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            52,
+            104,
+            126
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            52,
+            126,
+            98
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            54,
+            173,
+            213
+          ]
+        }
+      ]
+    },
+    {
+      "name": "clarity up",
+      "image": "wide",
+      "adjustments": {
+        "clarity": 1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            40,
+            48,
+            68
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            37,
+            165,
+            193
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            39,
+            52,
+            78
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            33,
+            57,
+            69
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            40,
+            59,
+            88
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            40,
+            105,
+            125
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            32,
+            110,
+            94
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            38,
+            150,
+            192
+          ]
+        }
+      ]
+    },
+    {
+      "name": "clarity down",
+      "image": "wide",
+      "adjustments": {
+        "clarity": -1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            60,
+            72,
+            100
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            45,
+            201,
+            235
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            57,
+            76,
+            114
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            47,
+            81,
+            99
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            70,
+            103,
+            152
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            54,
+            139,
+            167
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            50,
+            170,
+            144
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            50,
+            198,
+            252
+          ]
+        }
+      ]
+    },
+    {
+      "name": "vignette dark",
+      "image": "wide",
+      "adjustments": {
+        "vignetteAmount": -1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            55,
+            81,
+            120
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            47,
+            122,
+            146
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            2,
+            7,
+            6
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "vignette light round hard",
+      "image": "small",
+      "adjustments": {
+        "vignetteAmount": 0.7,
+        "vignetteMidpoint": 0.5,
+        "vignetteRoundness": 1,
+        "vignetteFeather": -0.5
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            188,
+            191,
+            199
+          ]
+        },
+        {
+          "x": 599,
+          "y": 399,
+          "expect": [
+            235,
+            236,
+            240
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            110,
+            125,
+            138
+          ]
+        },
+        {
+          "x": 300,
+          "y": 200,
+          "expect": [
+            61,
+            110,
+            175
+          ]
+        },
+        {
+          "x": 111,
+          "y": 46,
+          "expect": [
+            181,
+            88,
+            88
+          ]
+        },
+        {
+          "x": 598,
+          "y": 1,
+          "expect": [
+            179,
+            236,
+            208
+          ]
+        }
+      ]
+    },
+    {
+      "name": "vignette dark square soft",
+      "image": "small",
+      "adjustments": {
+        "vignetteAmount": -0.8,
+        "vignetteMidpoint": -0.6,
+        "vignetteRoundness": -1,
+        "vignetteFeather": 1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            10,
+            12,
+            17
+          ]
+        },
+        {
+          "x": 599,
+          "y": 399,
+          "expect": [
+            40,
+            41,
+            43
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            12,
+            18,
+            23
+          ]
+        },
+        {
+          "x": 300,
+          "y": 200,
+          "expect": [
+            61,
+            110,
+            175
+          ]
+        },
+        {
+          "x": 111,
+          "y": 46,
+          "expect": [
+            71,
+            35,
+            35
+          ]
+        },
+        {
+          "x": 598,
+          "y": 1,
+          "expect": [
+            6,
+            41,
+            24
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grain",
+      "image": "wide",
+      "adjustments": {
+        "grainAmount": 1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            66,
+            76,
+            100
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            51,
+            193,
+            224
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            58,
+            74,
+            106
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            16,
+            45,
+            60
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            28,
+            54,
+            93
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            61,
+            136,
+            160
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            52,
+            151,
+            130
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            65,
+            195,
+            243
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fine grain",
+      "image": "wide",
+      "adjustments": {
+        "grainAmount": 0.5,
+        "grainSize": -1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            53,
+            63,
+            87
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            50,
+            192,
+            223
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            47,
+            63,
+            95
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            33,
+            62,
+            77
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            54,
+            80,
+            119
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            43,
+            118,
+            142
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            51,
+            150,
+            129
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            45,
+            175,
+            223
+          ]
+        }
+      ]
+    },
+    {
+      "name": "coarse grain",
+      "image": "wide",
+      "adjustments": {
+        "grainAmount": 1,
+        "grainSize": 1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            73,
+            83,
+            107
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            33,
+            175,
+            206
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            41,
+            57,
+            89
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            34,
+            63,
+            78
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            48,
+            74,
+            113
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            69,
+            144,
+            168
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            9,
+            108,
+            87
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            44,
+            174,
+            222
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grain averaged below a pixel",
+      "image": "small",
+      "adjustments": {
+        "grainAmount": 1
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            60,
+            70,
+            94
+          ]
+        },
+        {
+          "x": 599,
+          "y": 399,
+          "expect": [
+            187,
+            190,
+            202
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            45,
+            67,
+            85
+          ]
+        },
+        {
+          "x": 300,
+          "y": 200,
+          "expect": [
+            61,
+            110,
+            175
+          ]
+        },
+        {
+          "x": 111,
+          "y": 46,
+          "expect": [
+            189,
+            96,
+            96
+          ]
+        },
+        {
+          "x": 598,
+          "y": 1,
+          "expect": [
+            33,
+            202,
+            118
+          ]
+        }
+      ]
+    },
+    {
+      "name": "everything",
+      "image": "wide",
+      "adjustments": {
+        "shadows": 0.3,
+        "clarity": 0.4,
+        "noiseLuminance": 0.5,
+        "noiseColor": 0.5,
+        "sharpenAmount": 0.8,
+        "vignetteAmount": -0.5,
+        "grainAmount": 0.3
+      },
+      "probes": [
+        {
+          "x": 0,
+          "y": 0,
+          "expect": [
+            31,
+            37,
+            49
+          ]
+        },
+        {
+          "x": 3999,
+          "y": 159,
+          "expect": [
+            27,
+            92,
+            108
+          ]
+        },
+        {
+          "x": 36,
+          "y": 22,
+          "expect": [
+            31,
+            23,
+            37
+          ]
+        },
+        {
+          "x": 37,
+          "y": 23,
+          "expect": [
+            28,
+            23,
+            34
+          ]
+        },
+        {
+          "x": 1000,
+          "y": 80,
+          "expect": [
+            46,
+            63,
+            97
+          ]
+        },
+        {
+          "x": 2001,
+          "y": 47,
+          "expect": [
+            54,
+            106,
+            128
+          ]
+        },
+        {
+          "x": 2960,
+          "y": 3,
+          "expect": [
+            28,
+            65,
+            51
+          ]
+        },
+        {
+          "x": 3998,
+          "y": 158,
+          "expect": [
+            32,
+            91,
+            111
+          ]
+        }
+      ]
+    }
+  ]
+}

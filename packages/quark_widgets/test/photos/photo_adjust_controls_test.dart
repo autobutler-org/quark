@@ -43,6 +43,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testBothViewports('shows detail and effects, an amount from 0 to 100', (
+    tester,
+    size,
+  ) async {
+    PhotoAdjustments? changed;
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: PhotoAdjustControls(
+          adjustments: const PhotoAdjustments()
+              .withValue(PhotoAdjustment.sharpenAmount, 0.4)
+              .withValue(PhotoAdjustment.vignetteAmount, -0.35),
+          onChanged: (value) => changed = value,
+        ),
+      ),
+      size: size,
+    );
+
+    expect(find.byKey(const ValueKey('photo_adjust_group_detail')), findsOne);
+    expect(find.byKey(const ValueKey('photo_adjust_group_effects')), findsOne);
+    expect(find.text('40'), findsOneWidget);
+    expect(find.text('-35'), findsOneWidget);
+
+    // The left end of an amount is 0, not -1.
+    final sharpen = find.byKey(
+      const ValueKey('photo_adjust_slider_sharpenAmount'),
+    );
+    await tester.ensureVisible(sharpen);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopLeft(sharpen) + const Offset(2, 12));
+    expect(changed?[PhotoAdjustment.sharpenAmount], 0);
+    expect(changed?[PhotoAdjustment.vignetteAmount], -0.35);
+
+    // The right end of the vignette's midpoint is +1.
+    final midpoint = find.byKey(
+      const ValueKey('photo_adjust_slider_vignetteMidpoint'),
+    );
+    await tester.ensureVisible(midpoint);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopRight(midpoint) + const Offset(-2, 12));
+    expect(changed?[PhotoAdjustment.vignetteMidpoint], greaterThan(0.9));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a slider calls back with the whole set', (tester) async {
     PhotoAdjustments? changed;
     final start = const PhotoAdjustments().withValue(PhotoAdjustment.tint, 0.5);

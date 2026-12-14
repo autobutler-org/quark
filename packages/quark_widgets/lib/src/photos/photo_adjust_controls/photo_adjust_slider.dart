@@ -4,7 +4,8 @@ import '../../models/photo_adjustments.dart';
 import 'photo_value_slider.dart';
 
 /// One row of [PhotoAdjustControls]: an adjustment's label, its value from
-/// -100 to 100, and a slider from -1 to 1 centered on 0.
+/// -100 to 100, or 0 to 100 for an amount with no opposite, and a slider over
+/// the adjustment's range.
 ///
 /// Key prefix: `photo_adjust_slider_<jsonKey>`, the [PhotoAdjustment.jsonKey].
 class PhotoAdjustSlider extends StatelessWidget {
@@ -20,7 +21,7 @@ class PhotoAdjustSlider extends StatelessWidget {
   /// The adjustment the row sets.
   final PhotoAdjustment adjustment;
 
-  /// Its value, from -1 to 1.
+  /// Its value, from [PhotoAdjustment.min] to 1.
   final double value;
 
   /// Called with the new value as the slider moves.
@@ -31,14 +32,13 @@ class PhotoAdjustSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shown = (value * 100).round();
     return PhotoValueSlider(
       label: adjustment.label,
-      valueText: shown > 0 ? '+$shown' : '$shown',
+      valueText: adjustment.format(value),
       value: value,
-      min: -1,
+      min: adjustment.min,
       max: 1,
-      divisions: 200,
+      divisions: ((1 - adjustment.min) * 100).round(),
       sliderKey: ValueKey('photo_adjust_slider_${adjustment.jsonKey}'),
       onChanged: onChanged,
       onChangeEnd: onChangeEnd,

@@ -20,8 +20,8 @@ import (
 // curve that is not one.
 func (a Adjustments) validate() error {
 	for _, s := range a.sliders() {
-		if math.IsNaN(s.value) || s.value < -1 || s.value > 1 {
-			return fmt.Errorf("%w: %s must be from -1 to 1", ErrInvalidAdjustments, s.name)
+		if math.IsNaN(s.value) || s.value < s.min || s.value > 1 {
+			return fmt.Errorf("%w: %s must be from %g to 1", ErrInvalidAdjustments, s.name, s.min)
 		}
 	}
 	for _, c := range a.channels() {
@@ -35,23 +35,36 @@ func (a Adjustments) validate() error {
 	return nil
 }
 
-// sliders are the light and color sliders and every band's hue, saturation
-// and luminance, each with its JSON name.
+// sliders are the light, color, detail and effects sliders and every band's
+// hue, saturation and luminance, each with its JSON name and its least
+// value: -1, or 0 for an amount that has no opposite.
 func (a Adjustments) sliders() []namedValue {
 	s := []namedValue{
-		{"highlights", a.Highlights},
-		{"shadows", a.Shadows},
-		{"whites", a.Whites},
-		{"blacks", a.Blacks},
-		{"localContrast", a.LocalContrast},
-		{"vibrance", a.Vibrance},
-		{"tint", a.Tint},
+		{"highlights", a.Highlights, -1},
+		{"shadows", a.Shadows, -1},
+		{"whites", a.Whites, -1},
+		{"blacks", a.Blacks, -1},
+		{"localContrast", a.LocalContrast, -1},
+		{"vibrance", a.Vibrance, -1},
+		{"tint", a.Tint, -1},
+		{"clarity", a.Clarity, -1},
+		{"sharpenAmount", a.SharpenAmount, 0},
+		{"sharpenRadius", a.SharpenRadius, -1},
+		{"sharpenThreshold", a.SharpenThreshold, 0},
+		{"noiseLuminance", a.NoiseLuminance, 0},
+		{"noiseColor", a.NoiseColor, 0},
+		{"vignetteAmount", a.VignetteAmount, -1},
+		{"vignetteMidpoint", a.VignetteMidpoint, -1},
+		{"vignetteRoundness", a.VignetteRoundness, -1},
+		{"vignetteFeather", a.VignetteFeather, -1},
+		{"grainAmount", a.GrainAmount, 0},
+		{"grainSize", a.GrainSize, -1},
 	}
 	for _, b := range a.HSL.bands() {
 		s = append(s,
-			namedValue{"hsl." + b.name + ".hue", b.band.Hue},
-			namedValue{"hsl." + b.name + ".saturation", b.band.Saturation},
-			namedValue{"hsl." + b.name + ".luminance", b.band.Luminance},
+			namedValue{"hsl." + b.name + ".hue", b.band.Hue, -1},
+			namedValue{"hsl." + b.name + ".saturation", b.band.Saturation, -1},
+			namedValue{"hsl." + b.name + ".luminance", b.band.Luminance, -1},
 		)
 	}
 	return s
@@ -151,8 +164,7 @@ func previewSide(maxSide int) int {
 // prepareFull is the photo adjusted at its own size, for a save.
 func prepareFull(p *LoadedPhoto, adj Adjustments) Output {
 	w, h := p.Size()
-	a := newAdjuster(p, adj, w, h, p.At)
-	return Output{Width: w, Height: h, Renderer: a}
+	return newAdjuster(p, adj, w, h, p.At).output()
 }
 
 // preparePreview is the photo adjusted at no more than side pixels on its
@@ -171,8 +183,7 @@ func preparePreview(p *LoadedPhoto, adj Adjustments, side int) Output {
 			return boxAverage(p, x*w/pw, max((x+1)*w/pw, x*w/pw+1), y*h/ph, max((y+1)*h/ph, y*h/ph+1))
 		}
 	}
-	a := newAdjuster(p, adj, pw, ph, sample)
-	return Output{Width: pw, Height: ph, Renderer: a}
+	return newAdjuster(p, adj, pw, ph, sample).output()
 }
 
 // boxAverage is the average of the photo's upright pixels in [x0, x1) ×
@@ -193,9 +204,9 @@ func boxAverage(p *LoadedPhoto, x0, x1, y0, y1 int) color.RGBA {
 }
 
 // newAdjuster is the renderer for adj on a w × h output whose pixels sample
-// gives. The mask, when local contrast needs one, is built from the photo
-// at its full size whatever the output's, so a preview reads the mask the
-// save does.
+// gives. The masks, when local contrast or clarity needs one, are built from
+// the photo at its full size whatever the output's, so a preview reads the
+// masks the save does.
 func newAdjuster(p *LoadedPhoto, adj Adjustments, w, h int, sample func(x, y int) color.RGBA) *adjuster {
 	a := &adjuster{adj: adj, curve: toneCurve(adj), channel: channelCurves(adj), w: w, h: h, sample: sample}
 	for i, b := range adj.HSL.bands() {
@@ -203,58 +214,116 @@ func newAdjuster(p *LoadedPhoto, adj Adjustments, w, h int, sample func(x, y int
 		a.hsl = a.hsl || b.band != ColorBand{}
 	}
 	if adj.LocalContrast != 0 {
-		a.mask = buildMask(p)
+		a.mask = buildMask(p, maskLongSide, maskBlurRadius)
+	}
+	if adj.Clarity != 0 {
+		a.clarity = buildMask(p, clarityLongSide, clarityBlurRadius)
+	}
+	a.detail = newDetail(adj, max(w, h))
+	if adj.VignetteAmount != 0 {
+		a.vignette = newVignette(adj, w, h)
+	}
+	if adj.GrainAmount != 0 {
+		a.grain = newGrain(adj, w, h)
 	}
 	return a
 }
 
-// Render fills dst with the adjusted pixels.
-func (a *adjuster) Render(dst *image.RGBA) {
-	for y := dst.Rect.Min.Y; y < dst.Rect.Max.Y; y++ {
-		for x := dst.Rect.Min.X; x < dst.Rect.Max.X; x++ {
-			m := 0.0
-			if a.mask != nil {
-				m = a.mask.at(x, y, a.w, a.h)
-			}
-			dst.SetRGBA(x, y, a.pixel(a.sample(x, y), m))
-		}
+// output is the adjuster's Output: bands tall enough that the halo the
+// detail step reads around them is shared by four times as many rows.
+func (a *adjuster) output() Output {
+	out := Output{Width: a.w, Height: a.h, Renderer: a}
+	if a.detail != nil {
+		out.BandRows = min(max(DefaultBandRows, 4*a.detail.halo), maxBandRows)
 	}
+	return out
 }
 
-// pixel adjusts one premultiplied color whose surroundings' luminance is m.
-// Transparent pixels pass through; a translucent one is adjusted as its
-// color and keeps its alpha.
-func (a *adjuster) pixel(c color.RGBA, m float64) color.RGBA {
-	if c.A == 0 {
-		return c
+// Render fills dst with the adjusted pixels. With noise reduction or
+// sharpening set, it first runs the detail step over dst and a halo of
+// pixels around it, edges repeating, and adjusts what that leaves; the
+// halo is wide enough that each pixel of dst comes out as it would from
+// the whole photo at once. Rows are shared out among the CPUs.
+func (a *adjuster) Render(dst *image.RGBA) {
+	r := dst.Rect
+	if r.Empty() {
+		return
 	}
-	alpha := float64(c.A) / 255
-	r, g, b := float64(c.R)/255/alpha, float64(c.G)/255/alpha, float64(c.B)/255/alpha
-	r, g, b = a.apply(r, g, b, m)
-	return color.RGBA{R: to8(r * alpha), G: to8(g * alpha), B: to8(b * alpha), A: c.A}
+	var t *tile
+	if a.detail != nil {
+		t = a.detail.run(a, r)
+	}
+	parallelRows(r.Min.Y, r.Max.Y, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				c := a.sample(x, y)
+				if c.A == 0 {
+					dst.SetRGBA(x, y, c)
+					continue
+				}
+				alpha := float64(c.A) / 255
+				var cr, cg, cb float64
+				if t != nil {
+					cr, cg, cb = t.at(x, y)
+				} else {
+					cr, cg, cb = float64(c.R)/255/alpha, float64(c.G)/255/alpha, float64(c.B)/255/alpha
+				}
+				cr, cg, cb = a.pixel(x, y, cr, cg, cb)
+				dst.SetRGBA(x, y, color.RGBA{R: to8(cr * alpha), G: to8(cg * alpha), B: to8(cb * alpha), A: c.A})
+			}
+		}
+	})
+}
+
+// pixel adjusts the color of output pixel (x, y), its channels from 0 to 1
+// as the detail step leaves them: steps 1 to 7 with the pixel's
+// surroundings read from the masks, then the vignette and the grain, which
+// read where the pixel is in the photo.
+func (a *adjuster) pixel(x, y int, r, g, b float64) (float64, float64, float64) {
+	var m, c float64
+	if a.mask != nil {
+		m = a.mask.at(x, y, a.w, a.h)
+	}
+	if a.clarity != nil {
+		c = a.clarity.at(x, y, a.w, a.h)
+	}
+	r, g, b = a.apply(r, g, b, m, c)
+	if a.vignette != nil {
+		r, g, b = a.vignette.apply(x, y, r, g, b)
+	}
+	if a.grain != nil {
+		r, g, b = a.grain.apply(x, y, r, g, b)
+	}
+	return r, g, b
 }
 
 // apply is the adjustment of one color, its channels sRGB-encoded from 0 to
-// 1, whose surroundings' luminance is m. The steps run in this order:
+// 1, whose surroundings' luminance is m at the local contrast mask's radius
+// and c at clarity's. The steps run in this order:
 //
 //  1. Tint scales red and blue by 1 + 0.1·tint and green by 1 − 0.1·tint.
 //  2. The tone curve maps the luminance L to T(L), from blacks, shadows,
 //     highlights and whites.
-//  3. Local contrast adds 0.4·lc·(0.5 − m)·4·T(1 − T) to it.
+//  3. Local contrast adds 0.4·lc·(0.5 − m)·4·T(1 − T) to it, and clarity
+//     clarity·(L₀ − c)·4·T(1 − T), L₀ being the luminance before tint.
 //  4. The color is scaled by the new luminance over the old, which keeps
 //     its hue, and each channel is held to 0 to 1.
 //  5. Vibrance moves each channel away from the luminance by a factor of
 //     1 + vibrance·(1 − s), s being the color's max minus min channel.
 //  6. Levels, then curves, map each channel through its channel curve.
 //  7. The color bands shift the color's hue, saturation and lightness.
-func (a *adjuster) apply(r, g, b, m float64) (float64, float64, float64) {
+func (a *adjuster) apply(r, g, b, m, c float64) (float64, float64, float64) {
 	adj := a.adj
+	l0 := luma(r, g, b)
 	r, g, b = r*(1+tintShift*adj.Tint), g*(1-tintShift*adj.Tint), b*(1+tintShift*adj.Tint)
 
 	l := clamp01(luma(r, g, b))
 	t := lookup(a.curve, l)
 	if adj.LocalContrast != 0 {
 		t = clamp01(t + localShift*adj.LocalContrast*(0.5-m)*4*t*(1-t))
+	}
+	if adj.Clarity != 0 {
+		t = clamp01(t + adj.Clarity*(l0-c)*4*t*(1-t))
 	}
 	if l < 1e-6 {
 		r, g, b = t, t, t
@@ -516,12 +585,12 @@ func lookup(curve []float64, l float64) float64 {
 }
 
 // buildMask averages the photo's upright luminance onto a grid at most
-// maskLongSide cells on its long side, then blurs it with three box blurs
-// of maskBlurRadius cells, each way, edges repeating.
-func buildMask(p *LoadedPhoto) *mask {
+// longSide cells on its long side, then blurs it with three box blurs of
+// radius cells, each way, edges repeating.
+func buildMask(p *LoadedPhoto, longSide, radius int) *mask {
 	w, h := p.Size()
 	long := max(w, h)
-	cells := min(maskLongSide, long)
+	cells := min(longSide, long)
 	mw := max(1, int(math.Round(float64(w)*float64(cells)/float64(long))))
 	mh := max(1, int(math.Round(float64(h)*float64(cells)/float64(long))))
 	sum := make([]float64, mw*mh)
@@ -548,18 +617,17 @@ func buildMask(p *LoadedPhoto) *mask {
 	m := &mask{w: mw, h: mh, v: sum}
 	tmp := make([]float64, len(sum))
 	for range 3 {
-		boxBlur(m.v, tmp, mw, mh, 1, mw)
-		boxBlur(tmp, m.v, mh, mw, mw, 1)
+		boxBlur(m.v, tmp, mw, mh, 1, mw, radius)
+		boxBlur(tmp, m.v, mh, mw, mw, 1, radius)
 	}
 	return m
 }
 
 // boxBlur blurs src into dst along one axis: lines of n cells, cell k of
 // line j at j·lineStep + k·cellStep, each the mean of the cells within
-// maskBlurRadius of it, the line's end cells repeating past its ends. Each
+// r of it, the line's end cells repeating past its ends. Each
 // cell of dst is at the same index as the src cell it blurs.
-func boxBlur(src, dst []float64, n, lines, cellStep, lineStep int) {
-	r := maskBlurRadius
+func boxBlur(src, dst []float64, n, lines, cellStep, lineStep, r int) {
 	for j := range lines {
 		base := j * lineStep
 		at := func(k int) float64 { return src[base+min(max(k, 0), n-1)*cellStep] }
@@ -591,8 +659,18 @@ func (m *mask) at(x, y, w, h int) float64 {
 // luma is the Rec. 709 weighted sum of the channels.
 func luma(r, g, b float64) float64 { return lumaR*r + lumaG*g + lumaB*b }
 
-// clamp01 holds v to 0 to 1.
-func clamp01(v float64) float64 { return min(max(v, 0), 1) }
+// clamp01 holds v to 0 to 1. It branches rather than calling min and max,
+// which check for NaN and cost more where every pixel calls it; NaN stays
+// NaN either way.
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
 
 // to8 is v, from 0 to 1, as an 8-bit channel, rounded.
 func to8(v float64) uint8 { return uint8(math.Round(clamp01(v) * 255)) }
@@ -601,8 +679,12 @@ func to8(v float64) uint8 { return uint8(math.Round(clamp01(v) * 255)) }
 // not one, or a save with nothing to apply.
 var ErrInvalidAdjustments error = serverutil.NewHttpError(http.StatusBadRequest, "invalid photo adjustments")
 
-// Adjustments are the light and color sliders, each from -1 to 1, the
-// levels and curves, and the color bands. The zero value changes nothing.
+// Adjustments are the light, color, detail and effects sliders, the levels
+// and curves, and the color bands. A slider is from -1 to 1, or from 0 to 1
+// for an amount with no opposite. The zero value changes nothing. The
+// detail and effects sliders (#4538) are left out of the JSON at 0, like the
+// levels, curves and color bands, so what is written without them reads as
+// it did before them.
 type Adjustments struct {
 	// Highlights brightens (above 0) or recovers (below 0) the bright tones,
 	// most strongly at two-thirds luminance.
@@ -623,6 +705,43 @@ type Adjustments struct {
 	Vibrance float64 `json:"vibrance"`
 	// Tint shifts colors toward magenta above 0 and green below 0.
 	Tint float64 `json:"tint"`
+	// Clarity raises the contrast of middle tones against their surroundings
+	// about 1% of the photo's long side away, above 0, and softens it below
+	// (#4538).
+	Clarity float64 `json:"clarity,omitzero"`
+	// SharpenAmount, from 0 to 1, sharpens the photo's luminance with an
+	// unsharp mask (#4538).
+	SharpenAmount float64 `json:"sharpenAmount,omitzero"`
+	// SharpenRadius sets the unsharp mask's blur, from 0.5 to 2.5
+	// four-thousandths of the photo's long side, 1.5 at 0.
+	SharpenRadius float64 `json:"sharpenRadius,omitzero"`
+	// SharpenThreshold, from 0 to 1, spares detail fainter than up to 0.1 of
+	// full scale from sharpening, so smooth areas and noise stay smooth.
+	SharpenThreshold float64 `json:"sharpenThreshold,omitzero"`
+	// NoiseLuminance, from 0 to 1, smooths noise in the luminance with an
+	// edge-preserving (bilateral) filter (#4538).
+	NoiseLuminance float64 `json:"noiseLuminance,omitzero"`
+	// NoiseColor, from 0 to 1, smooths blotches of color noise by blurring
+	// the chroma.
+	NoiseColor float64 `json:"noiseColor,omitzero"`
+	// VignetteAmount darkens the photo's edges below 0 and lightens them
+	// above 0 (#4538).
+	VignetteAmount float64 `json:"vignetteAmount,omitzero"`
+	// VignetteMidpoint moves where the vignette starts outward, above 0, or
+	// inward, below 0.
+	VignetteMidpoint float64 `json:"vignetteMidpoint,omitzero"`
+	// VignetteRoundness turns the vignette from an oval that follows the
+	// frame, at 0, toward a circle above 0 and toward a rounded rectangle
+	// below 0.
+	VignetteRoundness float64 `json:"vignetteRoundness,omitzero"`
+	// VignetteFeather widens the vignette's soft edge above 0 and hardens it
+	// below 0.
+	VignetteFeather float64 `json:"vignetteFeather,omitzero"`
+	// GrainAmount, from 0 to 1, adds film grain from a fixed seed, so the
+	// same edit renders the same grain every time (#4538).
+	GrainAmount float64 `json:"grainAmount,omitzero"`
+	// GrainSize makes the grain coarser above 0 and finer below 0.
+	GrainSize float64 `json:"grainSize,omitzero"`
 	// Levels move each channel's black point, white point and gamma.
 	Levels Levels `json:"levels,omitzero"`
 	// Curves map each channel through a curve the person drew.
@@ -723,8 +842,8 @@ func (a Adjustments) IsIdentity() bool {
 	return true
 }
 
-// Validate reports whether every slider and every band's hue, saturation
-// and luminance is a number from -1 to 1, every
+// Validate reports whether every slider is a number in its range, every
+// band's hue, saturation and luminance is a number from -1 to 1, every
 // level has its black point below its white point and a gamma from MinGamma
 // to MaxGamma, and every curve has 2 to MaxCurvePoints points from 0 to 1
 // whose x strictly rises, or none.
@@ -771,7 +890,13 @@ func PreviewAdjust(params PreviewAdjustParams) (PreviewAdjustResult, error) {
 	}
 	out := preparePreview(photo, params.Adjustments, previewSide(params.MaxSide))
 	img := image.NewRGBA(image.Rect(0, 0, out.Width, out.Height))
-	out.Renderer.Render(img)
+	rows := out.BandRows
+	if rows < 1 {
+		rows = out.Height
+	}
+	for y := 0; y < out.Height; y += rows {
+		out.Renderer.Render(img.SubImage(image.Rect(0, y, out.Width, min(y+rows, out.Height))).(*image.RGBA))
+	}
 	if err := jpeg.Encode(params.Dest, img, &jpeg.Options{Quality: previewQuality}); err != nil {
 		return PreviewAdjustResult{}, err
 	}
@@ -867,6 +992,11 @@ const (
 	// the color bands shift a color at full strength; below it, toward gray,
 	// they shift it less in proportion.
 	fullChroma = 0.25
+	// clarityLongSide and clarityBlurRadius are the clarity mask's grid, in
+	// cells on its long side, and the radius of each of its three box blurs:
+	// a blur of about 0.9% of the photo's long side.
+	clarityLongSide   = 512
+	clarityBlurRadius = 4
 )
 
 // bandCenters are the hues, in degrees, the eight color bands are centered
@@ -893,18 +1023,25 @@ type adjuster struct {
 	// of them changes anything.
 	bands [8]ColorBand
 	hsl   bool
-	// mask is nil when local contrast is 0.
-	mask *mask
+	// mask is nil when local contrast is 0, and clarity nil when clarity
+	// is.
+	mask, clarity *mask
+	// detail is nil when noise reduction and sharpening are both 0, vignette
+	// nil when its amount is, and grain nil when its amount is.
+	detail   *detail
+	vignette *vignette
+	grain    *grain
 	// w and h are the output's upright size.
 	w, h int
 	// sample is the source color for output pixel (x, y), premultiplied.
 	sample func(x, y int) color.RGBA
 }
 
-// namedValue is a slider's value and its JSON name.
+// namedValue is a slider's value, its JSON name and its least value.
 type namedValue struct {
 	name  string
 	value float64
+	min   float64
 }
 
 // channelAdjustments are the level and the curve of one channel, or of the
@@ -926,3 +1063,5 @@ type namedBand struct {
 type monotoneCurve struct {
 	x, y, m []float64
 }
+
+// cspell:ignore unsharp
