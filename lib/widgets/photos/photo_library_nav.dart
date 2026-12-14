@@ -7,9 +7,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The Photos page's library navigation: the package's
 /// [PhotoLibrarySidebar] fed from a [PhotosController], with All photos, the
 /// categories, the links to the archive and the private collection
-/// ([onOpenCollection], #4487) and to Locations ([onOpenLocations], #3557),
-/// the media type views ([onShowMediaType], #4178) that hold something, the
-/// album tree, and Recently added and
+/// ([onOpenCollection], #4487), to Locations ([onOpenLocations], #3557) and
+/// to Trips ([onOpenTrips], #4187), the media type views ([onShowMediaType],
+/// #4178) that hold something, the album tree, and Recently added and
 /// Recently deleted under the system albums (#4180).
 ///
 /// A wide window shows it as the split view's pane, with the grid-size
@@ -44,6 +44,7 @@ class PhotoLibraryNav extends StatelessWidget {
     this.onPicked,
     this.onOpenCollection,
     this.onOpenLocations,
+    this.onOpenTrips,
     this.sizeControl,
     this.onShowSmartAlbum,
     this.onShowMediaType,
@@ -81,6 +82,11 @@ class PhotoLibraryNav extends StatelessWidget {
   /// the collections, so only with [onOpenCollection].
   final VoidCallback? onOpenLocations;
 
+  /// Opens the trips, after [onPicked]. Null leaves its link out, as while
+  /// the photo map is off. Shown only beside the collections, so only with
+  /// [onOpenCollection].
+  final VoidCallback? onOpenTrips;
+
   /// The grid-size control at the top, or null for none.
   final Widget? sizeControl;
 
@@ -112,6 +118,7 @@ class PhotoLibraryNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = controller;
+    final onOpenTrips = this.onOpenTrips;
     return PhotoLibrarySidebar(
       sizeControl: sizeControl,
       categories: c.showsCategories
@@ -136,6 +143,12 @@ class PhotoLibraryNav extends StatelessWidget {
                   : () {
                       onPicked?.call();
                       onOpenLocations!();
+                    },
+              onTrips: onOpenTrips == null
+                  ? null
+                  : () {
+                      onPicked?.call();
+                      onOpenTrips();
                     },
             ),
       mediaTypes: onShowMediaType == null

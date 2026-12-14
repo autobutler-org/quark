@@ -175,7 +175,7 @@ class PhotosPageState extends State<PhotosPage>
     _controller,
     _deleted,
     _tags,
-    // Locations comes and goes with the photo map setting (#4277).
+    // Locations and Trips come and go with the photo map setting (#4277).
     AppSettings.instance.photoMapEnabled,
     _lookBack,
   ]);
@@ -1245,6 +1245,7 @@ class PhotosPageState extends State<PhotosPage>
       recentlyDeletedCount: _deleted.count,
       onOpenCollection: _demo ? null : _openCollection,
       onOpenLocations: _openLocations,
+      onOpenTrips: _openTrips,
     );
   }
 
@@ -1254,6 +1255,11 @@ class PhotosPageState extends State<PhotosPage>
       _demo || !AppSettings.instance.photoMapEnabled.value
       ? null
       : () => context.go(AppRoutes.photoLocations);
+
+  /// Opens the trips (#4187), offered when Locations is: trips are worked
+  /// out from where the photos were taken.
+  VoidCallback? get _openTrips =>
+      _openLocations == null ? null : () => context.go(AppRoutes.photoTrips);
 
   /// Opens the archive or the private collection (#4487), drill-downs of
   /// their own.
@@ -2264,6 +2270,7 @@ class PhotosPageState extends State<PhotosPage>
                             recentlyDeletedCount: _deleted.count,
                             onOpenCollection: _demo ? null : _openCollection,
                             onOpenLocations: _openLocations,
+                            onOpenTrips: _openTrips,
                             sizeControl: PhotoColumnsSlider(
                               columns: c.columns,
                               minColumns: columnBounds.min,
