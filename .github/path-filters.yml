@@ -87,6 +87,7 @@ ci_image:
   - .nvmrc
   - Makefile
   - android/app/build.gradle.kts
+  - scripts/ci-image-base.bash
   - .github/path-filters.yml
   - .github/workflows/ci-image.yml
 # ci-image.yml's factory-worker image, the files it is built from, and the versions it reads.
@@ -95,5 +96,6 @@ factory_worker:
   - ci/common.sh
   - pubspec.yaml
   - Makefile
+  - scripts/ci-image-base.bash
   - .github/path-filters.yml
   - .github/workflows/ci-image.yml
