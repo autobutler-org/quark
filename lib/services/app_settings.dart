@@ -339,6 +339,14 @@ class AppSettings {
   /// name the account it is about to delete and check what the user typed
   /// before the request goes out (#1762).
   Map<String, String> _usernames = {};
+
+  /// Accounts this device has already seen use keyed auth or keyed recovery
+  /// on each Quark, keyed by [_hostKey] and then username (#2784).
+  ///
+  /// Trust on first use: survives sign-out so a compromised Quark cannot
+  /// claim `legacy` or `legacyRecovery` on a subsequent login or recovery
+  /// and harvest the raw password or phrase unprompted.
+  Map<String, Map<String, ({bool auth, bool recovery})>> _keyedAccounts = {};
   SharedPreferences? _prefs;
 
   /// Notifies listeners whenever the session token changes.
@@ -484,6 +492,9 @@ class AppSettings {
   /// Holds a JSON object of host key -> username. Absent for a session that
   /// predates it.
   static const _usernamesKey = 'usernames';
+
+  /// Holds [_keyedAccounts] as JSON.
+  static const _keyedAccountsKey = 'keyedAccounts';
 
   /// Holds [_personalSettings] as JSON.
   static const _personalSettingsKey = 'personalSettings';
@@ -634,6 +645,7 @@ class AppSettings {
     _signInGreetingHost = null;
 
     _usernames = _decodeHostMap(_prefs!.getString(_usernamesKey));
+    _keyedAccounts = _decodeKeyedAccounts(_prefs!.getString(_keyedAccountsKey));
     _themeColors = _decodeHostMap(_prefs!.getString(_themeColorsKey));
     _personalSettings = _decodePersonalSettings(
       _prefs!.getString(_personalSettingsKey),
@@ -864,6 +876,99 @@ class AppSettings {
       _personalSettingsKey,
       jsonEncode(_personalSettings),
     );
+  }
+
+  ({bool auth, bool recovery})? _keyedEntry(
+    String username, {
+    String? hostAddress,
+  }) {
+    if (username.isEmpty) return null;
+    final host = hostAddress ?? activeHost ?? apiBaseUrl;
+    return _keyedAccounts[_hostKey(host)]?[username];
+  }
+
+  /// Whether this device has already authenticated [username] on [hostAddress]
+  /// (or the active Quark) with a derived auth key (#2784).
+  bool hasKeyedAuth(String username, {String? hostAddress}) =>
+      _keyedEntry(username, hostAddress: hostAddress)?.auth ?? false;
+
+  /// Whether this device has already seen [username] on [hostAddress] (or the
+  /// active Quark) hold or rotate a derived recovery key (#2784).
+  bool hasKeyedRecovery(String username, {String? hostAddress}) =>
+      _keyedEntry(username, hostAddress: hostAddress)?.recovery ?? false;
+
+  /// Pins that [username] on [hostAddress] (or the active Quark) uses keyed
+  /// auth and/or recovery, monotonically without downgrading existing flags
+  /// (#2784).
+  Future<void> recordKeyedAccount(
+    String username, {
+    bool auth = false,
+    bool recovery = false,
+    String? hostAddress,
+  }) async {
+    if (username.isEmpty || (!auth && !recovery)) return;
+    final hostKey = _hostKey(hostAddress ?? activeHost ?? apiBaseUrl);
+    final prev = _keyedAccounts[hostKey]?[username];
+    final nextAuth = (prev?.auth ?? false) || auth;
+    final nextRecovery = (prev?.recovery ?? false) || recovery;
+    if (prev != null &&
+        prev.auth == nextAuth &&
+        prev.recovery == nextRecovery) {
+      return;
+    }
+    (_keyedAccounts[hostKey] ??= {})[username] = (
+      auth: nextAuth,
+      recovery: nextRecovery,
+    );
+    await _persistKeyedAccounts();
+  }
+
+  Future<void> _persistKeyedAccounts() async {
+    await _prefs?.setString(
+      _keyedAccountsKey,
+      jsonEncode({
+        for (final host in _keyedAccounts.entries)
+          host.key: {
+            for (final user in host.value.entries)
+              user.key: {
+                'auth': user.value.auth,
+                'recovery': user.value.recovery,
+              },
+          },
+      }),
+    );
+  }
+
+  /// Reads a stored [_keyedAccounts] map, empty when absent or unreadable.
+  Map<String, Map<String, ({bool auth, bool recovery})>> _decodeKeyedAccounts(
+    String? stored,
+  ) {
+    if (stored == null || stored.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(stored);
+      if (decoded is! Map) return {};
+      final result = <String, Map<String, ({bool auth, bool recovery})>>{};
+      for (final host in decoded.entries) {
+        final users = host.value;
+        if (users is! Map) continue;
+        final hostMap = <String, ({bool auth, bool recovery})>{};
+        for (final user in users.entries) {
+          final flags = user.value;
+          if (flags is! Map) continue;
+          hostMap['${user.key}'] = (
+            auth: flags['auth'] == true,
+            recovery: flags['recovery'] == true,
+          );
+        }
+        if (hostMap.isNotEmpty) {
+          result['${host.key}'] = hostMap;
+        }
+      }
+      return result;
+    } catch (_) {
+      debugPrint('[app_settings.dart] Unreadable keyed accounts store');
+      return {};
+    }
   }
 
   /// Reads a stored [_personalSettings], empty when there is none or it
@@ -1404,6 +1509,8 @@ class AppSettings {
     _markCookieSessions();
     final username = _usernames.remove(oldKey);
     if (username != null) _usernames[newKey] = username;
+    final keyedAccounts = _keyedAccounts.remove(oldKey);
+    if (keyedAccounts != null) _keyedAccounts[newKey] = keyedAccounts;
     final themeColor = _themeColors.remove(oldKey);
     if (themeColor != null) _themeColors[newKey] = themeColor;
     final personal = _personalSettings.remove(oldKey);
@@ -1419,6 +1526,7 @@ class AppSettings {
     if (username != null) {
       await _prefs?.setString(_usernamesKey, jsonEncode(_usernames));
     }
+    if (keyedAccounts != null) await _persistKeyedAccounts();
     if (themeColor != null) await _persistThemeColors();
     if (personal != null) await _persistPersonalSettings();
     if (acceptedTerms) await _persistAcceptedTermsHosts();
@@ -1450,6 +1558,9 @@ class AppSettings {
       }
       if (_usernames.remove(_hostKey(_hosts[idx].hostAddress)) != null) {
         await _prefs?.setString(_usernamesKey, jsonEncode(_usernames));
+      }
+      if (_keyedAccounts.remove(_hostKey(_hosts[idx].hostAddress)) != null) {
+        await _persistKeyedAccounts();
       }
       if (_ownerWelcomeHosts.remove(_hostKey(_hosts[idx].hostAddress))) {
         await _persistOwnerWelcomeHosts();

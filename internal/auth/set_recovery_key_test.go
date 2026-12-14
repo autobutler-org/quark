@@ -86,8 +86,8 @@ func TestSetRecoveryKey_Rotation(t *testing.T) {
 	if login.Code != http.StatusOK || decodeBody(t, login)["legacyRecovery"] != true {
 		t.Fatalf("first login = %d %s, want 200 and legacyRecovery true", login.Code, login.Body)
 	}
-	if _, legacy, legacyRecovery := saltFor(t, engine, "bob"); legacy || !legacyRecovery {
-		t.Errorf("salt before rotation: legacy %v legacyRecovery %v, want false, true", legacy, legacyRecovery)
+	if _, legacy, legacyRecovery := saltFor(t, engine, "bob"); legacy || legacyRecovery {
+		t.Errorf("salt before rotation: legacy %v legacyRecovery %v, want false, false (#2784)", legacy, legacyRecovery)
 	}
 
 	// A session alone cannot replace the recovery credential: a wrong or

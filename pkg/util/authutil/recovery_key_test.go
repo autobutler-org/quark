@@ -160,8 +160,12 @@ func TestSetRecoveryKey(t *testing.T) {
 	if err := set("old", authKeyOf(9), nil); !errors.Is(err, authutil.ErrNoAuthSalt) {
 		t.Errorf("without an auth key = %v, want ErrNoAuthSalt", err)
 	}
-	if !saltOf(t, queries, "ada").LegacyRecovery {
-		t.Error("an account with no recovery key should read legacyRecovery")
+	if got := saltOf(t, queries, "ada"); got.LegacyRecovery {
+		t.Errorf("GetSalt for ada before recovery key = %+v, want LegacyRecovery false (#2784)", got)
+	}
+	firstLogin, err := authutil.Login(ctx, queries, authutil.LoginParams{Username: "ada", AuthKey: authKeyOf(1)})
+	if err != nil || !firstLogin.LegacyRecovery {
+		t.Errorf("login before recovery key = %+v %v, want LegacyRecovery true", firstLogin, err)
 	}
 	if err := set("ada", "not-base64", nil); !errors.Is(err, authutil.ErrInvalidRecoveryKey) {
 		t.Errorf("malformed = %v, want ErrInvalidRecoveryKey", err)

@@ -655,14 +655,48 @@ void main() {
       },
     );
 
-    test('a later legacy claim from a Quark the account signed in to with '
-        'its key still gets the upgrade, as a reset Quark needs', () async {
+    test('refuses an unexpected legacy claim after a keyed sign-in unless '
+        'explicitly confirmed (#2784)', () async {
       await signIn();
       expect(quark.lastBody, {'username': 'grace', 'authKey': authKey});
+      expect(settings.hasKeyedAuth('grace'), isTrue);
       quark.legacy = true;
+      final sentBefore = quark.sent.length;
 
-      await signIn();
+      await expectLater(
+        signIn(),
+        throwsA(
+          isA<UnexpectedLegacyClaimException>()
+              .having((e) => e.username, 'username', 'grace')
+              .having((e) => e.kind, 'kind', LegacyClaimKind.password),
+        ),
+      );
+      expect(quark.sent, hasLength(sentBefore));
 
+      // The TOFU pin survives sign-out and reloading preferences from disk.
+      await settings.setSessionToken(null);
+      await settings.load();
+      expect(settings.hasKeyedAuth('grace'), isTrue);
+      await expectLater(
+        signIn(),
+        throwsA(isA<UnexpectedLegacyClaimException>()),
+      );
+
+      // Other usernames and other hosts do not share grace's pin on one.local.
+      await expectLater(
+        AuthService.login(username: 'other', password: _password),
+        completes,
+      );
+      await settings.setActiveIndex(1);
+      await expectLater(signIn(), completes);
+
+      await settings.setActiveIndex(0);
+      quark.legacy = true;
+      await AuthService.login(
+        username: 'grace',
+        password: _password,
+        allowLegacyDowngrade: true,
+      );
       expect(quark.lastBody, {
         'username': 'grace',
         'password': _password,
@@ -755,6 +789,193 @@ void main() {
         {'recoveryKeys': true, 'newPhraseWrapKey': false},
       ]);
       expect(quark.lastBody.toString(), isNot(contains('old-quark-phrase')));
+    });
+
+    test('refuses an unexpected legacyRecovery claim after keyed recovery '
+        'unless explicitly confirmed (#2784)', () async {
+      quark.legacyRecovery = false;
+      await recover();
+      expect(settings.hasKeyedRecovery('grace'), isTrue);
+
+      quark.legacyRecovery = true;
+      fetches.clear();
+      final sentBefore = quark.sent.length;
+
+      await expectLater(
+        recover(),
+        throwsA(
+          isA<UnexpectedLegacyClaimException>()
+              .having((e) => e.username, 'username', 'grace')
+              .having((e) => e.kind, 'kind', LegacyClaimKind.recoveryPhrase),
+        ),
+      );
+      expect(fetches, isEmpty);
+      expect(quark.sent, hasLength(sentBefore));
+
+      // The recovery pin survives sign-out and reloading preferences.
+      await settings.setSessionToken(null);
+      await settings.load();
+      expect(settings.hasKeyedRecovery('grace'), isTrue);
+      await expectLater(
+        recover(),
+        throwsA(isA<UnexpectedLegacyClaimException>()),
+      );
+
+      // Explicit confirmation allows the legacy recovery path to proceed.
+      final confirmed = await AuthService.recover(
+        username: 'grace',
+        recoveryPhrase: 'old-quark-phrase',
+        newPassword: _password,
+        allowLegacyDowngrade: true,
+      );
+      expect(confirmed.recoveryPhrase, isNotNull);
+      expect(quark.lastBody['recoveryPhrase'], 'old-quark-phrase');
+    });
+
+    for (final (name, seed) in <(String, Future<void> Function())>[
+      ('keyed login', () => signIn()),
+      (
+        'setup',
+        () => AuthService.setup(username: 'grace', password: _password),
+      ),
+      (
+        'requestAccount',
+        () =>
+            AuthService.requestAccount(username: 'grace', password: _password),
+      ),
+      (
+        'rotateRecoveryPhrase',
+        () async {
+          await settings.setSessionToken('session');
+          await settings.setUsername('grace');
+          await AuthService.rotateRecoveryPhrase(password: _password);
+        },
+      ),
+      (
+        'addRecoveryPhraseWrap',
+        () async {
+          await settings.setSessionToken('session');
+          await settings.setUsername('grace');
+          chatKeysForRecoveryPhraseWrap =
+              ({
+                required currentPassword,
+                required phraseWrapKey,
+                required authSalt,
+              }) async => WrappedChatKeys(
+                publicKeys: ChatPublicKeys(
+                  boxPublicKey: Uint8List(32),
+                  signPublicKey: Uint8List(32),
+                ),
+                byPassword: WrappedSecret(
+                  wrapped: Uint8List(104),
+                  salt: authSalt,
+                ),
+                byPhrase: WrappedSecret(
+                  wrapped: Uint8List(104),
+                  salt: authSalt,
+                ),
+                kdfParams: KdfParams.standard.split,
+              );
+          addTearDown(
+            () => chatKeysForRecoveryPhraseWrap =
+                ChatKeysController.instance.keysForRecoveryPhraseWrap,
+          );
+          await AuthService.addRecoveryPhraseWrap(
+            password: _password,
+            recoveryPhrase: 'old-quark-phrase',
+          );
+        },
+      ),
+    ]) {
+      test('pins recovery key after $name and blocks later legacyRecovery '
+          '(#2784)', () async {
+        quark.legacyRecovery = false;
+        await seed();
+        expect(settings.hasKeyedRecovery('grace'), isTrue);
+
+        quark.legacyRecovery = true;
+        fetches.clear();
+        await expectLater(
+          recover(),
+          throwsA(
+            isA<UnexpectedLegacyClaimException>().having(
+              (e) => e.kind,
+              'kind',
+              LegacyClaimKind.recoveryPhrase,
+            ),
+          ),
+        );
+        expect(fetches, isEmpty);
+      });
+    }
+  });
+
+  group('AppSettings keyed-account pins (#2784)', () {
+    test('persists across reload, monotonic flags, moveHost, removeHost, and '
+        'keeps pins across sign-out', () async {
+      await settings.recordKeyedAccount('alice', auth: true);
+      expect(settings.hasKeyedAuth('alice'), isTrue);
+      expect(settings.hasKeyedRecovery('alice'), isFalse);
+
+      // Monotonic: recording auth: false does not clear auth: true; empty
+      // username is ignored.
+      await settings.recordKeyedAccount('alice', auth: false, recovery: true);
+      await settings.recordKeyedAccount('', auth: true, recovery: true);
+      expect(settings.hasKeyedAuth('alice'), isTrue);
+      expect(settings.hasKeyedRecovery('alice'), isTrue);
+      expect(settings.hasKeyedAuth(''), isFalse);
+
+      // Sign-out preserves the pin; reload restores it.
+      await settings.setSessionToken('session');
+      await settings.setSessionToken(null);
+      await settings.load();
+      expect(settings.hasKeyedAuth('alice'), isTrue);
+      expect(settings.hasKeyedRecovery('alice'), isTrue);
+      expect(
+        settings.hasKeyedAuth('alice', hostAddress: 'http://two.local'),
+        isFalse,
+      );
+
+      // Errors.message renders an actionable copy without leaking internals.
+      expect(
+        Errors.message(
+          const UnexpectedLegacyClaimException(
+            username: 'alice',
+            kind: LegacyClaimKind.password,
+          ),
+          'sign in',
+        ),
+        Errors.unexpectedLegacyClaim(
+          const UnexpectedLegacyClaimException(
+            username: 'alice',
+            kind: LegacyClaimKind.password,
+          ),
+        ),
+      );
+
+      // moveHost re-keys the pins to the new address.
+      await settings.moveHost('http://one.local', 'http://renamed.local');
+      expect(
+        settings.hasKeyedAuth('alice', hostAddress: 'http://one.local'),
+        isFalse,
+      );
+      expect(
+        settings.hasKeyedAuth('alice', hostAddress: 'http://renamed.local'),
+        isTrue,
+      );
+      await settings.load();
+      expect(
+        settings.hasKeyedRecovery('alice', hostAddress: 'http://renamed.local'),
+        isTrue,
+      );
+
+      // removeHost deletes the removed host's pins.
+      await settings.removeHost(0);
+      await settings.load();
+      expect(
+        settings.hasKeyedAuth('alice', hostAddress: 'http://renamed.local'),
+        isFalse,
+      );
     });
   });
 

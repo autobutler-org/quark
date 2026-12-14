@@ -72,10 +72,12 @@ password and phrase hashes of a legacy account stay bcrypt until the account mov
 bcrypt before this change is verified with bcrypt once more, and that first correct key rewrites its row to SHA-256;
 a build from before the change cannot verify a rewritten row.
 
-`legacy` is `true` for an account that has no auth key yet: it never signed in with an app that sends one, and the
-app upgrades it at the next sign-in (see [Logging in](#logging-in)). `legacyRecovery` is `true` for an account with no
-recovery key, which the app gives one at sign-in or at a recovery (see [Recovery keys](#recovery-keys)). An unknown
-username reads `false` for both.
+`legacy` is `true` only when a legacy password hash is still stored with no auth key: the app upgrades it at the
+next sign-in (see [Logging in](#logging-in)). `legacyRecovery` on `GET /auth/salt` is `true` only when a legacy
+recovery phrase hash is still stored with no recovery key. Modern accounts with no recovery key yet (such as
+admin-created accounts before first sign-in) read `false` for both here so unauthenticated salt queries cannot
+fingerprint them (#2784), and receive `legacyRecovery: true` from `POST /auth/login` after authenticating
+(see [Recovery keys](#recovery-keys)). An unknown username reads `false` for both.
 
 ## First boot
 

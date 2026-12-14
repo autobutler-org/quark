@@ -392,12 +392,16 @@ type GetSaltParams struct {
 type GetSaltResult struct {
 	// Salt is the standard base64 of 16 bytes.
 	Salt string
-	// Legacy is true for an account that has no auth key yet, which the client
-	// upgrades by signing in once with the password beside the key (#2430).
+	// Legacy is true for an account from before auth keys that still holds a
+	// legacy password hash, which the client upgrades by signing in once with the
+	// password beside the key (#2430).
 	Legacy bool
-	// LegacyRecovery is true for an account that has no recovery key, whose
-	// client gives it one at sign-in, or recovers it once with the raw phrase
-	// and a new phrase's key.
+	// LegacyRecovery is true for an account from before recovery keys that still
+	// holds a legacy recovery phrase hash, which the client recovers once with
+	// the raw phrase and a new phrase's key. Modern accounts with no recovery key
+	// yet read false here so unauthenticated salt lookups cannot fingerprint
+	// them (#2784), and receive legacyRecovery from POST /auth/login after
+	// authenticating.
 	LegacyRecovery bool
 }
 
@@ -922,9 +926,11 @@ func DenyRequest(ctx context.Context, queries db.Querier, params DenyRequestPara
 // names a legacy account or none, gets the install's deterministic salt for
 // that name, so the answer does not say whether the account exists. The
 // deterministic salt is computed on every path so they take the same work.
-// Legacy and LegacyRecovery say the account has no auth key or no recovery key
-// yet, which its client moves it to (#2430); an unknown username reads false
-// for both, like an account that has moved to keys.
+// Legacy and LegacyRecovery say the account still holds a legacy password hash
+// or legacy recovery phrase hash with no corresponding key yet (#2430, #2784);
+// an unknown username and any keyed account (including one awaiting a
+// first-login recovery key) read false for both, preventing unauthenticated
+// enumeration of admin-created or mid-upgrade accounts.
 func GetSalt(ctx context.Context, queries db.Querier, params GetSaltParams) (GetSaltResult, error) {
 	salt, err := deterministicSalt(params.SaltSecret, params.Username)
 	if err != nil {
@@ -941,8 +947,8 @@ func GetSalt(ctx context.Context, queries db.Querier, params GetSaltParams) (Get
 	if user.AuthSalt != "" {
 		result.Salt = user.AuthSalt
 	}
-	result.Legacy = user.AuthKeyHash == ""
-	result.LegacyRecovery = user.RecoveryKeyHash == ""
+	result.Legacy = user.AuthKeyHash == "" && user.PasswordHash != ""
+	result.LegacyRecovery = user.RecoveryKeyHash == "" && user.RecoveryPhraseHash != ""
 	return result, nil
 }
 

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/photo_index_service.dart';
 import 'package:quark/utils/connection_error.dart';
@@ -32,6 +33,9 @@ abstract final class Errors {
   static String message(Object? error, String action) {
     if (error == null) return couldNot(action);
     if (error is UnauthorizedException) return sessionExpired;
+    if (error is UnexpectedLegacyClaimException) {
+      return unexpectedLegacyClaim(error);
+    }
     if (error is KdfParamsOutOfRange) return keyCostOutOfRange;
     if (error is MessageException) return _sentence(error.message);
     if (error is DriveNotConnected) return driveNotConnected;
@@ -1020,6 +1024,15 @@ abstract final class Errors {
   /// and the account gets one at its next sign-in through the form (#2430).
   static const String accountTooOld =
       'Sign out and sign in again, then try this again.';
+
+  /// Refusing an unconfirmed `legacy` or `legacyRecovery` claim for an account
+  /// this device already pinned as keyed (#2784).
+  static String unexpectedLegacyClaim(UnexpectedLegacyClaimException error) =>
+      error.kind == LegacyClaimKind.password
+      ? 'This Quark unexpectedly asked for your password directly. '
+            'Confirm if this Quark was reset before signing in.'
+      : 'This Quark unexpectedly asked for your recovery phrase directly. '
+            'Confirm if this Quark was reset before resetting your password.';
 
   /// Unlocking chat with a password that doesn't open the account's chat
   /// keys (#2416). Nothing is sent to the Quark to check it; the keys simply

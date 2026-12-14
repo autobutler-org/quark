@@ -180,7 +180,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /auth/salt": {
 		Summary:     "Get the salt for an auth key",
-		Description: "Returns the salt a client derives the named account's auth key with, as the standard base64 of 16 bytes. Needs no session and is rate-limited per IP. A username with no account gets a salt too, the same one every time, so the answer does not say whether the account exists. legacy is true for an account that has no auth key yet: the client signs in once with the password beside the key, and the Quark moves the account to the key and forgets the password (#2430). legacyRecovery is true for an account that has no recovery key: the client gives it one at sign-in through PUT /auth/recovery-key, or recovers it once with the raw phrase and a new phrase's key. An unknown username reads false for both, like an account that has moved to keys.",
+		Description: "Returns the salt a client derives the named account's auth key with, as the standard base64 of 16 bytes. Needs no session and is rate-limited per IP. A username with no account gets a salt too, the same one every time, so the answer does not say whether the account exists. legacy is true only when a legacy password hash is still stored with no auth key: the client signs in once with the password beside the key, and the Quark moves the account to the key and forgets the password (#2430). legacyRecovery is true only when a legacy recovery phrase hash is still stored with no recovery key: the client recovers it once with the raw phrase and a new phrase's key. Modern accounts with no recovery key yet (such as admin-created accounts) read false here so they cannot be fingerprinted (#2784), and receive legacyRecovery: true from POST /auth/login after authenticating. An unknown username reads false for both, like an account that has moved to keys.",
 		Tags:        []string{"auth"},
 		Params: []serverutil.ParamSpec{
 			{Name: "username", In: "query", Required: true, Description: "The account's username"},
@@ -315,12 +315,15 @@ type newAccountBody struct {
 type saltResponse struct {
 	// Salt is the standard base64 of 16 bytes.
 	Salt string `json:"salt"`
-	// Legacy is true for an account that has no auth key yet: the client
-	// upgrades it by signing in once with the password beside the key (#2430).
+	// Legacy is true when a legacy password hash is still stored with no auth
+	// key: the client upgrades it by signing in once with the password beside
+	// the key (#2430).
 	Legacy bool `json:"legacy"`
-	// LegacyRecovery is true for an account that has no recovery key: the
-	// client gives it one at sign-in, or recovers it once with the raw phrase
-	// and a new phrase's key.
+	// LegacyRecovery is true when a legacy recovery phrase hash is still stored
+	// with no recovery key: the client recovers it once with the raw phrase and
+	// a new phrase's key. Modern accounts with no recovery key yet read false
+	// here (#2784) and receive legacyRecovery from POST /auth/login after
+	// authenticating.
 	LegacyRecovery bool `json:"legacyRecovery"`
 }
 

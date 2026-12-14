@@ -1,9 +1,32 @@
 import 'dart:typed_data';
 
 import 'package:quark/models/account_keys.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/utils/error_text.dart';
+
+/// Which legacy claim a Quark unexpectedly made for a previously keyed
+/// account (#2784).
+enum LegacyClaimKind { password, recoveryPhrase }
+
+/// Thrown when a Quark claims an account has no auth or recovery key even
+/// though this device previously used keyed auth or recovery with it on the
+/// same host (#2784).
+class UnexpectedLegacyClaimException implements Exception {
+  const UnexpectedLegacyClaimException({
+    required this.username,
+    required this.kind,
+  });
+
+  final String username;
+  final LegacyClaimKind kind;
+
+  @override
+  String toString() => kind == LegacyClaimKind.password
+      ? 'This Quark unexpectedly asked for the raw password for $username.'
+      : 'This Quark unexpectedly asked for the raw recovery phrase for $username.';
+}
 
 /// What a request is about to do with a password, which decides what an
 /// account the Quark marks `legacy` is sent.
@@ -40,9 +63,9 @@ enum AuthSecretUse {
 ///   [Errors.accountTooOld] for [AuthSecretUse.reconfirm]; [authKey] alone
 ///   for [AuthSecretUse.newCredential].
 ///
-/// The app believes the `legacy` answer every time: it cannot tell a Quark
-/// that was reset or reinstalled from one that was tampered with, so a
-/// compromised Quark can collect the password this way (docs/chat-security.md).
+/// Unless [allowLegacyDowngrade] is set after explicit user confirmation, a
+/// `legacy` claim for an account this device has already seen use keyed auth
+/// on this Quark is refused with [UnexpectedLegacyClaimException] (#2784).
 class AuthSecret {
   const AuthSecret._({
     this.password,
@@ -73,6 +96,7 @@ class AuthSecret {
     required String username,
     required String password,
     required AuthSecretUse use,
+    bool allowLegacyDowngrade = false,
   }) async {
     final answer = await AuthService.fetchAuthSalt(username);
     final legacyRecovery = answer?.legacyRecovery;
@@ -82,6 +106,14 @@ class AuthSecret {
     final upgrade = answer.legacy && use == AuthSecretUse.signIn;
     if (answer.legacy && use == AuthSecretUse.reconfirm) {
       throw const MessageException(Errors.accountTooOld);
+    }
+    if (upgrade &&
+        !allowLegacyDowngrade &&
+        AppSettings.instance.hasKeyedAuth(username)) {
+      throw UnexpectedLegacyClaimException(
+        username: username,
+        kind: LegacyClaimKind.password,
+      );
     }
     final crypto = await ChatCrypto.load();
     final keys = crypto.deriveAuthKeys(
