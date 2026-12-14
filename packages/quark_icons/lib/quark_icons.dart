@@ -208,6 +208,9 @@ class QuarkIcons {
   /// Justify the selected paragraphs.
   static const IconData format_align_justify = Icons.format_align_justify;
 
+  /// Make the current line a heading.
+  static const IconData format_heading = Icons.title;
+
   /// A bulleted list.
   static const IconData format_list_bulleted = Icons.format_list_bulleted;
 

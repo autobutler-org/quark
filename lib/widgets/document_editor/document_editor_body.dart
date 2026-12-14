@@ -6,13 +6,16 @@ import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/document_editor/document_editor_toolbar.dart';
 import 'package:quark/widgets/document_editor/document_find_bar.dart';
+import 'package:quark/widgets/document_editor/document_format_bar.dart';
 import 'package:quark/widgets/document_editor/document_page_frame.dart';
 import 'package:quark/widgets/document_editor/document_status_bar.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Everything under the document editor's app bar: the load state, or the
-/// toolbar, find bar, page and status bar stacked over each other.
+/// page and its bars laid out by [QuarkDocumentLayout] — the toolbar, find
+/// bar, page card and status bar on a wide screen, and on a phone the page
+/// edge to edge with the format bar over the keyboard (#4228).
 class DocumentEditorBody extends StatelessWidget {
   final bool loading;
 
@@ -37,6 +40,9 @@ class DocumentEditorBody extends StatelessWidget {
   final VoidCallback onEditorTap;
   final DocumentEditorKeyHandler onEditorKey;
 
+  /// Leaves edit mode, from the phone's format bar.
+  final VoidCallback onDone;
+
   final ValueListenable<int> wordCount;
   final bool dirty;
 
@@ -55,6 +61,7 @@ class DocumentEditorBody extends StatelessWidget {
     required this.onToggleDarkPage,
     required this.onEditorTap,
     required this.onEditorKey,
+    required this.onDone,
     required this.wordCount,
     required this.dirty,
     super.key,
@@ -81,54 +88,55 @@ class DocumentEditorBody extends StatelessWidget {
       );
     }
 
-    return Column(
-      children: [
-        if (!isReadOnly)
-          DocumentEditorToolbar(
-            controller: controller,
-            onPickBackgroundColor: onPickBackgroundColor,
-          ),
-        // Find works in view mode too — the toolbar above is edit-only, the
-        // find bar is not.
-        if (showFindBar)
-          DocumentFindBar(controller: controller, onClose: onToggleFindBar),
-        Expanded(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
-              child: Column(
-                children: [
-                  Expanded(
-                    child: ValueListenableBuilder<QuarkThemeColor>(
-                      valueListenable: AppSettings.instance.themeColor,
-                      builder: (context, themeColor, _) => DocumentPageFrame(
-                        controller: controller,
-                        editorFocus: editorFocus,
-                        scrollController: scrollController,
-                        darkPage: darkPage,
-                        themeColor: themeColor,
-                        isReadOnly: isReadOnly,
-                        onTap: onEditorTap,
-                        onKeyPressed: onEditorKey,
-                      ),
-                    ),
-                  ),
-                  ValueListenableBuilder<int>(
-                    valueListenable: wordCount,
-                    builder: (context, count, _) => DocumentStatusBar(
-                      darkPage: darkPage,
-                      onToggleDarkPage: onToggleDarkPage,
-                      wordCount: count,
-                      isReadOnly: isReadOnly,
-                      dirty: dirty,
-                    ),
-                  ),
-                ],
-              ),
+    return ValueListenableBuilder<QuarkThemeColor>(
+      valueListenable: AppSettings.instance.themeColor,
+      builder: (context, themeColor, _) {
+        final pageCs = DocumentPageFrame.pageScheme(
+          darkPage: darkPage,
+          themeColor: themeColor,
+        );
+        return QuarkDocumentLayout(
+          pageColor: pageCs.surface,
+          pageBorderColor: pageCs.outline,
+          toolbar: isReadOnly
+              ? null
+              : DocumentEditorToolbar(
+                  controller: controller,
+                  onPickBackgroundColor: onPickBackgroundColor,
+                ),
+          // Find works in view mode too — the toolbars are edit-only, the
+          // find bar is not.
+          findBar: showFindBar
+              ? DocumentFindBar(
+                  controller: controller,
+                  onClose: onToggleFindBar,
+                )
+              : null,
+          statusBar: ValueListenableBuilder<int>(
+            valueListenable: wordCount,
+            builder: (context, count, _) => DocumentStatusBar(
+              darkPage: darkPage,
+              onToggleDarkPage: onToggleDarkPage,
+              wordCount: count,
+              isReadOnly: isReadOnly,
+              dirty: dirty,
             ),
           ),
-        ),
-      ],
+          formatBar: isReadOnly
+              ? null
+              : DocumentFormatBar(controller: controller, onDone: onDone),
+          page: DocumentPageFrame(
+            controller: controller,
+            editorFocus: editorFocus,
+            scrollController: scrollController,
+            darkPage: darkPage,
+            themeColor: themeColor,
+            isReadOnly: isReadOnly,
+            onTap: onEditorTap,
+            onKeyPressed: onEditorKey,
+          ),
+        );
+      },
     );
   }
 }

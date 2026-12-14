@@ -20,6 +20,7 @@ import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/rename_doc_sheet.dart';
 import 'package:quark/widgets/document_editor/document_editor_body.dart';
+import 'package:quark/widgets/document_editor/document_more_sheet.dart';
 import 'package:quark/widgets/document_editor/highlight_picker_dialog.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -510,8 +511,16 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     }
   }
 
+  /// The one-word state a phone's title shows under the name.
+  String get _statusWord {
+    if (_isReadOnly) return 'Read-only';
+    if (_saving) return 'Saving';
+    return _dirty ? 'Unsaved' : 'Saved';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final compact = QuarkAppBar.isCompact(context);
     return LeavePopScope(
       onLeave: _leave,
       dirty: _dirty,
@@ -535,15 +544,16 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
           child: Scaffold(
             appBar: ChromeAppBar(
               leading: _backButton(),
-              title: Tooltip(
-                message: 'Rename',
-                child: InkWell(
-                  key: const ValueKey('doc_rename_title'),
-                  onTap: _loading || _error != null ? null : _renameDocument,
-                  child: Text(_dirty ? '$_displayName •' : _displayName),
-                ),
+              title: QuarkBarTitle(
+                key: const ValueKey('doc_rename_title'),
+                // A phone has no status strip, so its title carries the
+                // mode and save state instead of a trailing dot (#4228).
+                title: _dirty && !compact ? '$_displayName •' : _displayName,
+                status: compact ? _statusWord : null,
+                tooltip: 'Rename',
+                onTap: _loading || _error != null ? null : _renameDocument,
               ),
-              actions: _buildAppBarActions(context),
+              actions: _buildAppBarActions(context, compact),
             ),
             body: DocumentEditorBody(
               loading: _loading,
@@ -560,6 +570,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
               onToggleDarkPage: _toggleDarkPage,
               onEditorTap: _onEditorTapped,
               onEditorKey: _handleEditorKey,
+              onDone: _exitEditMode,
               wordCount: _wordCount,
               dirty: _dirty,
             ),
@@ -569,22 +580,32 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     );
   }
 
-  List<Widget> _buildAppBarActions(BuildContext context) {
+  /// The bar's actions. A phone gets Find and More and nothing else (#4150):
+  /// tapping the text starts editing, the format bar's Done ends it, and
+  /// More holds the rest (#4228).
+  List<Widget> _buildAppBarActions(BuildContext context, bool compact) {
     final tokens = QuarkTokens.of(context);
+    // In-document find bar (#1046)
+    final find = QuarkBarIconButton(
+      key: const ValueKey('document_editor_find'),
+      icon: _showFindBar ? QuarkIcons.close : QuarkIcons.search,
+      tooltip: _showFindBar ? 'Close find bar' : 'Find in document (Ctrl+F)',
+      onPressed: _toggleFindBar,
+    );
+    final more = QuarkBarIconButton(
+      key: const ValueKey('document_editor_more'),
+      icon: QuarkIcons.more_vert,
+      tooltip: 'More options',
+      isBusy: _exporting,
+      onPressed: () => _showOverflowMenu(context, compact),
+    );
+    if (compact) return [find, more];
     return [
       Row(
         mainAxisSize: MainAxisSize.min,
-        spacing: QuarkTokens.of(context).spacingSm,
+        spacing: tokens.spacingSm,
         children: [
-          // In-document find bar (#1046)
-          QuarkBarIconButton(
-            key: const ValueKey('document_editor_find'),
-            icon: _showFindBar ? QuarkIcons.close : QuarkIcons.search,
-            tooltip: _showFindBar
-                ? 'Close find bar'
-                : 'Find in document (Ctrl+F)',
-            onPressed: _toggleFindBar,
-          ),
+          find,
           if (!_isReadOnly)
             QuarkBarIconButton(
               key: const ValueKey('document_editor_autosave'),
@@ -594,13 +615,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
               tooltip: _autoSaveEnabled ? 'Auto-save on' : 'Auto-save off',
               onPressed: () => _setAutoSaveEnabled(!_autoSaveEnabled),
             ),
-          QuarkBarIconButton(
-            key: const ValueKey('document_editor_more'),
-            icon: QuarkIcons.more_vert,
-            tooltip: 'More options',
-            isBusy: _exporting,
-            onPressed: () => _showOverflowMenu(context),
-          ),
+          more,
           if (!_isReadOnly)
             QuarkBarChip(
               key: const ValueKey('document_editor_save'),
@@ -642,32 +657,20 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     ];
   }
 
-  void _showOverflowMenu(BuildContext context) {
+  void _showOverflowMenu(BuildContext context, bool compact) {
     showQuarkSheet<void>(
       context,
-      title: 'Export or print',
-      builder: (_) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(QuarkIcons.picture_as_pdf_outlined),
-            title: const Text('Export as PDF'),
-            onTap: () {
-              Navigator.pop(context);
-              _exportPdf();
-            },
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(QuarkIcons.print_outlined),
-            title: const Text('Print'),
-            onTap: () {
-              Navigator.pop(context);
-              _printDocument();
-            },
-          ),
-        ],
+      title: compact ? 'More' : 'Export or print',
+      builder: (_) => DocumentMoreSheet(
+        showDocumentDetails: compact,
+        onSave: _isReadOnly ? null : _saveDocument,
+        autoSave: AppSettings.instance.documentAutoSave,
+        onAutoSaveChanged: _setAutoSaveEnabled,
+        darkPage: AppSettings.instance.documentDarkPage,
+        onToggleDarkPage: _toggleDarkPage,
+        wordCount: _wordCount,
+        onExportPdf: _exportPdf,
+        onPrint: _printDocument,
       ),
     );
   }

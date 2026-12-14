@@ -35,6 +35,7 @@ void main() {
               onToggleDarkPage: () {},
               onEditorTap: () {},
               onEditorKey: (_, _) => null,
+              onDone: () {},
               wordCount: wordCount,
               dirty: false,
             ),
