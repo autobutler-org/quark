@@ -1851,7 +1851,17 @@ func (s Sidecars) Attach(part *multipart.Part, written []UploadedFile) {
 		if kind == "preview" {
 			store = s.storePreview
 		}
-		if err := store(part, written[i].Path); err != nil {
+		// The picture is of the file as it landed, the version it is
+		// stored for (#3413).
+		err := errors.New("no namespace to find the file in")
+		var info vfs.FileInfo
+		if s.FS != nil {
+			info, err = s.FS.Stat(context.Background(), written[i].Path)
+		}
+		if err == nil {
+			err = store(part, written[i].Path, info)
+		}
+		if err != nil {
 			slog.Warn("upload: skipped a "+kind, "file", written[i].Path, "err", err)
 		}
 		return
@@ -1859,16 +1869,18 @@ func (s Sidecars) Attach(part *multipart.Part, written []UploadedFile) {
 	slog.Warn("upload: skipped a "+kind+" for a file not uploaded before it", "name", name)
 }
 
-func (s Sidecars) storePreview(part *multipart.Part, relPath string) error {
+func (s Sidecars) storePreview(part *multipart.Part, relPath string, info vfs.FileInfo) error {
 	_, err := photos.StoreClientPreview(photos.StoreClientPreviewParams{
-		Serial:  s.Serial,
-		RelPath: relPath,
-		Reader:  part,
+		Serial:        s.Serial,
+		RelPath:       relPath,
+		SourceModTime: info.ModTime,
+		SourceSize:    info.Size,
+		Reader:        part,
 	})
 	return err
 }
 
-func (s Sidecars) store(part *multipart.Part, relPath string) error {
+func (s Sidecars) store(part *multipart.Part, relPath string, info vfs.FileInfo) error {
 	if !photos.TakesClientThumbnail(relPath) {
 		return photos.ErrNotMedia
 	}
@@ -1886,12 +1898,14 @@ func (s Sidecars) store(part *multipart.Part, relPath string) error {
 		}
 	}
 	_, err := photos.StoreClientThumbnail(photos.StoreClientThumbnailParams{
-		Queries:  queries,
-		Serial:   s.Serial,
-		RelPath:  relPath,
-		Source:   source,
-		Reader:   part,
-		SkipHash: storageutil.DetermineFileTypeFromPath(relPath) != storageutil.FileTypeImage,
+		Queries:       queries,
+		Serial:        s.Serial,
+		RelPath:       relPath,
+		SourceModTime: info.ModTime,
+		SourceSize:    info.Size,
+		Source:        source,
+		Reader:        part,
+		SkipHash:      storageutil.DetermineFileTypeFromPath(relPath) != storageutil.FileTypeImage,
 	})
 	return err
 }

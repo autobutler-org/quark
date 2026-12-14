@@ -297,7 +297,7 @@ func (r *router) getVersionContent(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 	defer func() { _ = res.File.Close() }()
-	contentType := mime.TypeByExtension(path.Ext(p))
+	contentType := vfs.MimeTypeForName(path.Base(p))
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}

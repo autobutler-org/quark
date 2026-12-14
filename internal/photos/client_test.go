@@ -33,13 +33,19 @@ func clientJPEG(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
+// undecodable is a file the device cannot decode.
+const undecodable = "not decodable here"
+
+// sourceSize is the size of every file writeSource writes.
+const sourceSize = int64(len(undecodable))
+
 // writeSource writes a file the device cannot decode, so any thumbnail served
 // for it came from the client.
 func writeSource(t *testing.T, name string) (string, time.Time) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	source := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(source, []byte("not decodable here"), 0o600); err != nil {
+	if err := os.WriteFile(source, []byte(undecodable), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(source)
@@ -59,7 +65,7 @@ func TestFromClientThumbnailWithoutOneIsNotFound(t *testing.T) {
 	_, modTime := writeSource(t, "clip.mov")
 	result, err := FromClientThumbnail(FromClientThumbnailParams{
 		Queries: dbtest.NewDB(t).Queries, RelPath: "clip.mov", FilePath: "/clip.mov",
-		SourceModTime: modTime, Size: SizeSm,
+		SourceModTime: modTime, SourceSize: sourceSize, Size: SizeSm,
 	})
 	if err != nil || result.Found {
 		t.Fatalf("want nothing found, got %+v, %v", result, err)
@@ -71,6 +77,7 @@ func TestStoredClientThumbnailServesEveryTier(t *testing.T) {
 	database := dbtest.NewDB(t)
 	if err := store(t, StoreClientThumbnailParams{
 		Queries: database.Queries, RelPath: "/clip.mov", SkipHash: true,
+		SourceModTime: modTime, SourceSize: sourceSize,
 		Reader: bytes.NewReader(clientJPEG(t, 400, 225)),
 	}); err != nil {
 		t.Fatalf("StoreClientThumbnail: %v", err)
@@ -81,7 +88,7 @@ func TestStoredClientThumbnailServesEveryTier(t *testing.T) {
 		// written without caring which spelling it came in.
 		result, err := FromClientThumbnail(FromClientThumbnailParams{
 			Queries: database.Queries, RelPath: "clip.mov", FilePath: "/clip.mov",
-			SourceModTime: modTime, Size: size,
+			SourceModTime: modTime, SourceSize: sourceSize, Size: size,
 		})
 		if err != nil || !result.Found {
 			t.Fatalf("%s: want the stored thumbnail, got %+v, %v", size, result, err)
@@ -103,17 +110,29 @@ func TestClientThumbnailOlderThanItsFileIsStale(t *testing.T) {
 	database := dbtest.NewDB(t)
 	if err := store(t, StoreClientThumbnailParams{
 		Queries: database.Queries, RelPath: "photo.heic",
+		SourceModTime: modTime, SourceSize: sourceSize,
 		Reader: bytes.NewReader(clientJPEG(t, 300, 400)),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	// The file was rewritten after the thumbnail was: it shows the old one.
-	result, err := FromClientThumbnail(FromClientThumbnailParams{
-		Queries: database.Queries, RelPath: "photo.heic", FilePath: "/photo.heic",
-		SourceModTime: modTime.Add(time.Hour), Size: SizeSm,
-	})
-	if err != nil || result.Found {
-		t.Fatalf("want a stale thumbnail ignored, got %+v, %v", result, err)
+	// So does another file put in its place that is older than the thumbnail,
+	// as a move or a backup that keeps its date would put there (#3413).
+	for _, version := range []struct {
+		modTime time.Time
+		size    int64
+	}{
+		{modTime.Add(time.Hour), sourceSize},
+		{modTime.Add(-time.Hour), sourceSize},
+		{modTime, sourceSize + 1},
+	} {
+		result, err := FromClientThumbnail(FromClientThumbnailParams{
+			Queries: database.Queries, RelPath: "photo.heic", FilePath: "/photo.heic",
+			SourceModTime: version.modTime, SourceSize: version.size, Size: SizeSm,
+		})
+		if err != nil || result.Found {
+			t.Fatalf("%+v: want a thumbnail of other bytes ignored, got %+v, %v", version, result, err)
+		}
 	}
 }
 
@@ -136,7 +155,7 @@ func TestStoreClientThumbnailRecordsHashesForPhotos(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The SHA-256 of the file, not of the thumbnail.
-	want := sha256.Sum256([]byte("not decodable here"))
+	want := sha256.Sum256([]byte(undecodable))
 	if len(rows) != 1 || rows[0].RelPath != "photo.heic" || !rows[0].Dhash.Valid ||
 		rows[0].ContentHash.String != hex.EncodeToString(want[:]) {
 		t.Fatalf("want one row for photo.heic with both hashes, got %+v", rows)
@@ -194,13 +213,14 @@ func TestStoredModelThumbnailPNGIsServedAsJPEG(t *testing.T) {
 	}
 	if err := store(t, StoreClientThumbnailParams{
 		Queries: database.Queries, RelPath: "part.stl", SkipHash: true,
+		SourceModTime: modTime, SourceSize: sourceSize,
 		Reader: bytes.NewReader(pngBuf.Bytes()),
 	}); err != nil {
 		t.Fatalf("StoreClientThumbnail: %v", err)
 	}
 	result, err := FromClientThumbnail(FromClientThumbnailParams{
 		Queries: database.Queries, RelPath: "part.stl", FilePath: "/part.stl",
-		SourceModTime: modTime, Size: SizeSm,
+		SourceModTime: modTime, SourceSize: sourceSize, Size: SizeSm,
 	})
 	if err != nil || !result.Found {
 		t.Fatalf("want the stored thumbnail, got %+v, %v", result, err)
@@ -276,23 +296,24 @@ func TestClientRenderReason(t *testing.T) {
 func TestClientPreviewIsServedAsSent(t *testing.T) {
 	_, modTime := writeSource(t, "photo.heic")
 	stored, err := StoreClientPreview(StoreClientPreviewParams{
-		RelPath: "/photo.heic", Reader: bytes.NewReader(clientJPEG(t, 1536, 2048)),
+		RelPath: "/photo.heic", SourceModTime: modTime, SourceSize: sourceSize,
+		Reader: bytes.NewReader(clientJPEG(t, 1536, 2048)),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := FromClientPreview(FromClientPreviewParams{RelPath: "photo.heic", SourceModTime: modTime})
+	result, err := FromClientPreview(FromClientPreviewParams{RelPath: "photo.heic", SourceModTime: modTime, SourceSize: sourceSize})
 	if err != nil || !result.Found || result.CachedPath != stored {
 		t.Fatalf("want the stored preview found under either spelling, got %+v, %v", result, err)
 	}
 	thumb, err := FromClientThumbnail(FromClientThumbnailParams{
 		Queries: dbtest.NewDB(t).Queries, RelPath: "photo.heic", FilePath: "/photo.heic",
-		SourceModTime: modTime, Size: SizeSm,
+		SourceModTime: modTime, SourceSize: sourceSize, Size: SizeSm,
 	})
 	if err != nil || thumb.Found {
 		t.Fatalf("a preview is not a thumbnail, got %+v, %v", thumb, err)
 	}
-	stale, err := FromClientPreview(FromClientPreviewParams{RelPath: "photo.heic", SourceModTime: modTime.Add(time.Hour)})
+	stale, err := FromClientPreview(FromClientPreviewParams{RelPath: "photo.heic", SourceModTime: modTime.Add(time.Hour), SourceSize: sourceSize})
 	if err != nil || stale.Found {
 		t.Fatalf("want a stale preview ignored, got %+v, %v", stale, err)
 	}

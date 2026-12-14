@@ -181,9 +181,9 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	clientResp := clientThumbnailFallthrough
 	switch {
 	case takesClientPreview:
-		clientResp = getClientPreview(c, relPath, serial, srcInfo.ModTime, version)
+		clientResp = getClientPreview(c, relPath, serial, srcInfo, version)
 	case !isPreview:
-		clientResp = r.getClientThumbnail(c, relPath, filePath, serial, srcInfo.ModTime, version)
+		clientResp = r.getClientThumbnail(c, relPath, filePath, serial, srcInfo, version)
 	}
 	if clientResp != clientThumbnailFallthrough {
 		return clientResp
@@ -200,6 +200,7 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 		FilePath:   filePath,
 		Size:       size,
 		SrcModTime: srcInfo.ModTime,
+		SrcSize:    srcInfo.Size,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -296,6 +297,7 @@ func (r *router) getArchiveThumbnail(
 		FilePath:   filePath,
 		Size:       size,
 		SrcModTime: archive.ModTime,
+		SrcSize:    archive.Size,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -429,16 +431,17 @@ func (r *router) getCoverThumbnail(c *gin.Context, fsys vfs.VFS, serial, relPath
 var clientThumbnailFallthrough = &serverutil.Response{}
 
 // getClientThumbnail serves a size tier resized from the thumbnail a client
-// uploaded for the file, modified at srcModTime, or falls through when there
+// uploaded for the version of the file src is, or falls through when there
 // is none. version is the thumbnail's current version, as for
 // serveCachedThumbnail.
-func (r *router) getClientThumbnail(c *gin.Context, relPath, filePath, serial string, srcModTime time.Time, version string) *serverutil.Response {
+func (r *router) getClientThumbnail(c *gin.Context, relPath, filePath, serial string, src vfs.FileInfo, version string) *serverutil.Response {
 	result, err := photos.FromClientThumbnail(photos.FromClientThumbnailParams{
 		Queries:       r.queries(),
 		Serial:        serial,
 		RelPath:       relPath,
 		FilePath:      filePath,
-		SourceModTime: srcModTime,
+		SourceModTime: src.ModTime,
+		SourceSize:    src.Size,
 		Size:          photos.ParseSize(c.Query("size")),
 	})
 	if err != nil {
@@ -451,16 +454,17 @@ func (r *router) getClientThumbnail(c *gin.Context, relPath, filePath, serial st
 }
 
 // getClientPreview serves the screen-sized rendition a client uploaded for a
-// HEIC or a video, modified at srcModTime, as its preview (#4470), or falls
-// through when there is none. It is served as it was uploaded: a JPEG no
+// HEIC or a video, for the version of it src is, as its preview (#4470), or
+// falls through when there is none. It is served as it was uploaded: a JPEG no
 // larger than the preview tier, uncropped, with the file's orientation and
 // not the user's rotation, as a generated preview is. version is as for
 // serveCachedThumbnail.
-func getClientPreview(c *gin.Context, relPath, serial string, srcModTime time.Time, version string) *serverutil.Response {
+func getClientPreview(c *gin.Context, relPath, serial string, src vfs.FileInfo, version string) *serverutil.Response {
 	result, err := photos.FromClientPreview(photos.FromClientPreviewParams{
 		Serial:        serial,
 		RelPath:       relPath,
-		SourceModTime: srcModTime,
+		SourceModTime: src.ModTime,
+		SourceSize:    src.Size,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)

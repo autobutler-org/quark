@@ -123,8 +123,16 @@ func CacheDir() (string, error) {
 
 // CacheKey computes a SHA-256 hex digest of the given serial, file path,
 // rotation, and size so that each combination produces a distinct cache entry.
-func CacheKey(serial, filePath string, rotationQuarters int64, size Size) string {
-	h := sha256.Sum256([]byte(fmt.Sprintf("%s:%s/%s:r%d:s%s", cacheVersion, serial, filePath, rotationQuarters, size)))
+// srcModTime and srcSize name the version of the file the entry is made from,
+// so other bytes at the same path never find it, even when they are older than
+// the entry, as a file moved there or a backup that keeps the date a photo was
+// taken is (#3413). Zero names no version.
+func CacheKey(serial, filePath string, rotationQuarters int64, size Size, srcModTime time.Time, srcSize int64) string {
+	var modTime int64
+	if !srcModTime.IsZero() {
+		modTime = srcModTime.UnixNano()
+	}
+	h := sha256.Sum256([]byte(fmt.Sprintf("%s:%s/%s:r%d:s%s:m%d:b%d", cacheVersion, serial, filePath, rotationQuarters, size, modTime, srcSize)))
 	return fmt.Sprintf("%x", h)
 }
 
@@ -155,7 +163,7 @@ func Prepare(params PrepareParams) (PrepareResult, error) {
 	if err != nil {
 		return PrepareResult{}, err
 	}
-	cachedPath := filepath.Join(dir, CacheKey(params.Serial, params.FilePath, rotationQuarters, params.Size))
+	cachedPath := filepath.Join(dir, CacheKey(params.Serial, params.FilePath, rotationQuarters, params.Size, params.SrcModTime, params.SrcSize))
 	width, height := Dimensions(params.Size)
 
 	result := PrepareResult{
@@ -303,14 +311,16 @@ func ClientRenderReason(err error) string {
 // clientImagePath is where the picture a client uploaded for a file is
 // cached, size naming which one: [sizeClient] or [sizeClientPreview]. The
 // path is spelled the way the photo tables key it, so the upload and every
-// request find the same entry whatever slashes they carry.
-func clientImagePath(serial, relPath string, size Size) (string, error) {
+// request find the same entry whatever slashes they carry. srcModTime and
+// srcSize are the file's, so a picture is only ever found for the bytes it
+// was made from (#3413).
+func clientImagePath(serial, relPath string, size Size, srcModTime time.Time, srcSize int64) (string, error) {
 	dir, err := CacheDir()
 	if err != nil {
 		return "", err
 	}
 	canonical := strings.TrimPrefix(path.Clean("/"+filepath.ToSlash(relPath)), "/")
-	return filepath.Join(dir, CacheKey(serial, canonical, 0, size)), nil
+	return filepath.Join(dir, CacheKey(serial, canonical, 0, size, srcModTime, srcSize)), nil
 }
 
 // clientImageLimits bound a picture a client uploads.
@@ -387,7 +397,7 @@ func StoreClientPreview(params StoreClientPreviewParams) (string, error) {
 	if !TakesClientPreview(params.RelPath) {
 		return "", ErrNoClientPreview
 	}
-	target, err := clientImagePath(params.Serial, params.RelPath, sizeClientPreview)
+	target, err := clientImagePath(params.Serial, params.RelPath, sizeClientPreview, params.SourceModTime, params.SourceSize)
 	if err != nil {
 		return "", err
 	}
@@ -402,7 +412,7 @@ func StoreClientPreview(params StoreClientPreviewParams) (string, error) {
 // served as its preview. Found is false when there is none, or when the file
 // is newer than it and it shows content the file no longer has.
 func FromClientPreview(params FromClientPreviewParams) (FromClientThumbnailResult, error) {
-	source, err := clientImagePath(params.Serial, params.RelPath, sizeClientPreview)
+	source, err := clientImagePath(params.Serial, params.RelPath, sizeClientPreview, params.SourceModTime, params.SourceSize)
 	if err != nil {
 		return FromClientThumbnailResult{}, err
 	}
@@ -669,7 +679,7 @@ func StoreClientThumbnail(params StoreClientThumbnailParams) (
 	// StoreClientThumbnailResult reports the stored thumbnail.
 
 	string, error) {
-	target, err := clientImagePath(params.Serial, params.RelPath, sizeClient)
+	target, err := clientImagePath(params.Serial, params.RelPath, sizeClient, params.SourceModTime, params.SourceSize)
 	if err != nil {
 		return "", err
 	}
@@ -697,7 +707,7 @@ func StoreClientThumbnail(params StoreClientThumbnailParams) (
 }
 
 func FromClientThumbnail(params FromClientThumbnailParams) (FromClientThumbnailResult, error) {
-	source, err := clientImagePath(params.Serial, params.RelPath, sizeClient)
+	source, err := clientImagePath(params.Serial, params.RelPath, sizeClient, params.SourceModTime, params.SourceSize)
 	if err != nil {
 		return FromClientThumbnailResult{}, err
 	}
@@ -719,12 +729,15 @@ func FromClientThumbnail(params FromClientThumbnailParams) (FromClientThumbnailR
 		RelPath:    params.RelPath,
 		FilePath:   params.FilePath,
 		Size:       params.Size,
-		SrcModTime: info.ModTime(),
+		SrcModTime: params.SourceModTime,
+		SrcSize:    params.SourceSize,
 	})
 	if err != nil {
 		return FromClientThumbnailResult{}, err
 	}
-	if prepared.Hit {
+	// The tier is keyed by the file's version, as a generated one is, and is
+	// stale once the client sends a newer thumbnail for that version.
+	if prepared.Hit && prepared.CachedModTime.After(info.ModTime()) {
 		return FromClientThumbnailResult{Found: true, CachedPath: prepared.CachedPath, CachedModTime: prepared.CachedModTime}, nil
 	}
 
@@ -752,7 +765,8 @@ func StoreClientThumbnails(params StoreClientThumbnailsParams) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrSourceNotFound, err)
 	}
-	if info, err := fsys.Stat(ctx, params.RelPath); err != nil || info.IsDir {
+	info, err := fsys.Stat(ctx, params.RelPath)
+	if err != nil || info.IsDir {
 		return ErrSourceNotFound
 	}
 	documentMedia := IsDocumentMedia(ctx, fsys, params.RelPath)
@@ -780,18 +794,22 @@ func StoreClientThumbnails(params StoreClientThumbnailsParams) error {
 		switch part.FormName() {
 		case "thumbnail":
 			_, err = StoreClientThumbnail(StoreClientThumbnailParams{
-				Queries:  params.Queries,
-				Serial:   params.Serial,
-				RelPath:  params.RelPath,
-				Source:   source,
-				Reader:   part,
-				SkipHash: documentMedia || storageutil.DetermineFileTypeFromPath(params.RelPath) != storageutil.FileTypeImage,
+				Queries:       params.Queries,
+				Serial:        params.Serial,
+				RelPath:       params.RelPath,
+				SourceModTime: info.ModTime,
+				SourceSize:    info.Size,
+				Source:        source,
+				Reader:        part,
+				SkipHash:      documentMedia || storageutil.DetermineFileTypeFromPath(params.RelPath) != storageutil.FileTypeImage,
 			})
 		case "preview":
 			_, err = StoreClientPreview(StoreClientPreviewParams{
-				Serial:  params.Serial,
-				RelPath: params.RelPath,
-				Reader:  part,
+				Serial:        params.Serial,
+				RelPath:       params.RelPath,
+				SourceModTime: info.ModTime,
+				SourceSize:    info.Size,
+				Reader:        part,
 			})
 		default:
 			part.Close()
@@ -1142,7 +1160,10 @@ type PrepareParams struct {
 
 	Size Size
 
+	// SrcModTime and SrcSize are the version of the file the entry is made
+	// from, part of its key. An entry not newer than SrcModTime is stale.
 	SrcModTime time.Time
+	SrcSize    int64
 }
 
 type PrepareResult struct {
@@ -1242,6 +1263,10 @@ type StoreClientThumbnailParams struct {
 
 	Serial  string
 	RelPath string
+	// SourceModTime and SourceSize are the file's as the thumbnail was
+	// stored, the version it is found for.
+	SourceModTime time.Time
+	SourceSize    int64
 
 	Source io.ReadSeeker
 
@@ -1257,6 +1282,10 @@ type StoreClientPreviewParams struct {
 	// Serial and RelPath name the file, as a request spells them.
 	Serial  string
 	RelPath string
+	// SourceModTime and SourceSize are the file's as the preview was stored,
+	// the version it is found for.
+	SourceModTime time.Time
+	SourceSize    int64
 	// Reader is the JPEG, read to EOF or one byte past the size limit.
 	Reader io.Reader
 }
@@ -1266,9 +1295,10 @@ type FromClientPreviewParams struct {
 	// Serial and RelPath identify the file.
 	Serial  string
 	RelPath string
-	// SourceModTime is the file's modification time. A preview older than
-	// the file is stale and ignored.
+	// SourceModTime and SourceSize are the file's. A preview stored for
+	// another version of the file, or older than it, is ignored.
 	SourceModTime time.Time
+	SourceSize    int64
 }
 
 // FromClientThumbnailParams asks for a size tier of a file, resized from the
@@ -1281,9 +1311,10 @@ type FromClientThumbnailParams struct {
 	RelPath string
 	// FilePath is the raw request path, used for the tier's cache key.
 	FilePath string
-	// SourceModTime is the file's modification time. A thumbnail older than
-	// the file is stale and ignored.
+	// SourceModTime and SourceSize are the file's. A thumbnail stored for
+	// another version of the file, or older than it, is ignored.
 	SourceModTime time.Time
+	SourceSize    int64
 	Size          Size
 }
 
@@ -1560,14 +1591,14 @@ func (w *Warmer) warm(ctx context.Context, item WarmItem) (bool, error) {
 	filePath := "/" + item.RelPath
 	client, err := FromClientThumbnail(FromClientThumbnailParams{
 		Queries: w.params.Queries, Serial: item.Serial, RelPath: item.RelPath,
-		FilePath: filePath, SourceModTime: info.ModTime, Size: SizeLg,
+		FilePath: filePath, SourceModTime: info.ModTime, SourceSize: info.Size, Size: SizeLg,
 	})
 	if err == nil && client.Found {
 		return false, nil
 	}
 	prepared, err := Prepare(PrepareParams{
 		Queries: w.params.Queries, Serial: item.Serial, RelPath: item.RelPath,
-		FilePath: filePath, Size: SizeLg, SrcModTime: info.ModTime,
+		FilePath: filePath, Size: SizeLg, SrcModTime: info.ModTime, SrcSize: info.Size,
 	})
 	if err != nil || prepared.Hit {
 		return false, err

@@ -28,6 +28,18 @@ func TestMimeTypeForName_EveryImageExtension(t *testing.T) {
 	}
 }
 
+// TestMimeTypeForName_VideoIsVideoOnEveryHost: Photos lists a video only
+// when its MIME type starts with video/, and Debian's mime.types names .ts a
+// Qt translation file, which kept an MPEG-TS video out of the library on the
+// device (#3413). The type comes from storageutil's table, never the host's.
+func TestMimeTypeForName_VideoIsVideoOnEveryHost(t *testing.T) {
+	for ext, want := range map[string]string{".ts": "video/mp2t", ".TS": "video/mp2t", ".mkv": "video/x-matroska", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"} {
+		if got := vfs.MimeTypeForName("clip" + ext); got != want {
+			t.Errorf("MimeTypeForName(clip%s) = %q; want %q", ext, got, want)
+		}
+	}
+}
+
 // TestMimeType_SameInEveryNamespace: a local namespace asked the host's MIME
 // database, which knows no camera RAW format, while the storage service asked
 // storageutil's table, so the same file was a photo in one and not the other
