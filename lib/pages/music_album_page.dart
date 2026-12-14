@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_controller.dart';
+import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
@@ -50,13 +51,17 @@ class _MusicAlbumPageState extends State<MusicAlbumPage>
   @override
   Future<void> refresh() => _controller.refresh();
 
-  void _play(MusicTrack track) => context.go(
-    AppRoutes.viewFilePath(
-      track.relPath,
-      serial: track.serial,
-      from: AppRoutes.musicAlbum(widget.albumKey),
-    ),
-  );
+  /// Plays [track] with the rest of the page's songs queued after it.
+  void _play(MusicTrack track) {
+    PlayQueueController.instance.playFrom(_controller.tracks, track);
+    context.go(
+      AppRoutes.viewFilePath(
+        track.relPath,
+        serial: track.serial,
+        from: AppRoutes.musicAlbum(widget.albumKey),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

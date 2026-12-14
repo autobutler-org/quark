@@ -70,6 +70,33 @@ void main() {
     expect(reports.last, (90000, false));
   });
 
+  test('switching tracks reports the new one at once, without a clear', () {
+    final paths = <(String?, String)>[];
+    reporter = NowPlayingReporter(
+      serial: null,
+      relPath: 'Music/one.mp3',
+      now: () => clock,
+      report:
+          ({
+            required serial,
+            required relPath,
+            required positionMs,
+            required durationMs,
+            required paused,
+          }) async => paths.add((serial, relPath)),
+      clear: () async => clears++,
+    );
+    at(0, playing: true);
+    at(5, playing: true);
+    reporter.switchTo(serial: 'usb1', relPath: 'Music/two.mp3');
+    // Within the heartbeat, at the position the last report predicts: only
+    // the new track makes this one go out.
+    at(6, playing: true);
+
+    expect(paths, [(null, 'Music/one.mp3'), ('usb1', 'Music/two.mp3')]);
+    expect(clears, 0);
+  });
+
   test('clears once on stop, and only after a report', () async {
     await reporter.stop();
     expect(clears, 0);

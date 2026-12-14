@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
 
+import '../core/quark_menu_label.dart';
 import '../theme/quark_tokens.dart';
 import 'music_cover_art.dart';
 import 'music_track_item.dart';
@@ -10,13 +12,20 @@ import 'music_track_item.dart';
 /// [onTap]; the caller decides whether that opens a player, changes a queue,
 /// or does nothing. A null callback leaves the row inert.
 ///
-/// Key prefix: `music_track_<path>` on the row.
+/// With [onPlayNext] or [onAddToQueue] set, the row ends in a menu offering
+/// "Play next" and "Add to queue", each only when its callback is set.
+///
+/// Key prefixes: `music_track_<path>` on the row, `music_track_menu_<path>`
+/// on its menu button, and `music_track_play_next_<path>` and
+/// `music_track_add_to_queue_<path>` on the menu's rows.
 ///
 /// ```dart
 /// TrackListTile(
 ///   item: track,
 ///   coverBuilder: (context) => CachedNetworkImage(imageUrl: coverUrl),
 ///   onTap: openTrack,
+///   onPlayNext: queue.playNext,
+///   onAddToQueue: queue.addToQueue,
 /// );
 /// ```
 class TrackListTile extends StatelessWidget {
@@ -25,6 +34,8 @@ class TrackListTile extends StatelessWidget {
     required this.item,
     this.coverBuilder,
     this.onTap,
+    this.onPlayNext,
+    this.onAddToQueue,
     super.key,
   });
 
@@ -37,6 +48,14 @@ class TrackListTile extends StatelessWidget {
   /// Called with [item] when the row is tapped. Null disables tapping.
   final ValueChanged<MusicTrackItem>? onTap;
 
+  /// Called with [item] to play it straight after the track playing. Null
+  /// leaves "Play next" out of the menu.
+  final ValueChanged<MusicTrackItem>? onPlayNext;
+
+  /// Called with [item] to add it to the end of the play queue. Null leaves
+  /// "Add to queue" out of the menu.
+  final ValueChanged<MusicTrackItem>? onAddToQueue;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -46,6 +65,14 @@ class TrackListTile extends StatelessWidget {
     ].where((part) => part.isNotEmpty).join(' · ');
     final duration = item.duration;
     final onTap = this.onTap;
+    final onPlayNext = this.onPlayNext;
+    final onAddToQueue = this.onAddToQueue;
+    final durationText = duration == null
+        ? null
+        : Text(
+            _formatDuration(duration),
+            style: TextStyle(color: tokens.mutedForeground),
+          );
 
     return ListTile(
       key: ValueKey('music_track_${item.path}'),
@@ -69,11 +96,39 @@ class TrackListTile extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: tokens.mutedForeground),
             ),
-      trailing: duration == null
-          ? null
-          : Text(
-              _formatDuration(duration),
-              style: TextStyle(color: tokens.mutedForeground),
+      trailing: onPlayNext == null && onAddToQueue == null
+          ? durationText
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ?durationText,
+                PopupMenuButton<ValueChanged<MusicTrackItem>>(
+                  key: ValueKey('music_track_menu_${item.path}'),
+                  tooltip: 'More options',
+                  icon: const Icon(QuarkIcons.more_vert),
+                  onSelected: (action) => action(item),
+                  itemBuilder: (_) => [
+                    if (onPlayNext != null)
+                      PopupMenuItem(
+                        key: ValueKey('music_track_play_next_${item.path}'),
+                        value: onPlayNext,
+                        child: quarkMenuLabel(
+                          leading: const Icon(QuarkIcons.queue_play_next),
+                          label: const Text('Play next'),
+                        ),
+                      ),
+                    if (onAddToQueue != null)
+                      PopupMenuItem(
+                        key: ValueKey('music_track_add_to_queue_${item.path}'),
+                        value: onAddToQueue,
+                        child: quarkMenuLabel(
+                          leading: const Icon(QuarkIcons.playlist_add),
+                          label: const Text('Add to queue'),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ),
       onTap: onTap == null ? null : () => onTap(item),
     );

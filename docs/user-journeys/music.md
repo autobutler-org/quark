@@ -41,8 +41,8 @@ keyed `music_track_<path>`.
 - The song opens in the audio player at its `/view/<path>` URL (JN-FB-043), on the drive it is on.
 - Closing the player returns to the Music page it was opened from.
 
-**Notes:** The viewer's URL carries `?from=` the Music URL, and `?serial=` for a song on an attached drive. A queue,
-shuffle and gapless playback are #2983.
+**Notes:** The viewer's URL carries `?from=` the Music URL, and `?serial=` for a song on an attached drive. The
+songs after it in the list it was tapped in play next (JN-MU-010).
 
 ---
 
@@ -185,3 +185,54 @@ button is keyed `music_scan`.
 
 **Notes:** The Quark publishes `music_library_changed`, debounced, when the library changes; the page fetches
 again on it, and on a `resync` after its socket reconnects.
+
+---
+
+### JN-MU-010: Play through a queue
+
+**Preconditions:** JN-MU-001 passes, with at least three songs listed.
+
+**Steps:**
+
+1. On Songs, an album or an artist, tap the first song.
+2. Let it end, or tap **Next**.
+3. Tap **Previous** within three seconds of the song's start.
+4. Tap **Shuffle**, then tap **Repeat** until it reads "Repeat all", then "Repeat one".
+5. Tap the **Queue** button in the player's bar.
+
+**Expected result:**
+
+- At the end of a song, or on **Next**, the next song in the list plays in the same player, and the address bar
+  moves on to its `/view/<path>` URL, so a reload plays it. A photo frame showing Now playing follows it.
+- **Previous** goes back a song near a song's start, and to the start of the song past three seconds.
+- **Shuffle** plays the rest of the list in a random order. **Repeat all** goes back to the first song after the
+  last; **Repeat one** plays the same song again when it ends. With repeat off, the player stops after the last
+  song, and **Next** is disabled there.
+- **Queue** lists the song playing, the songs queued by hand, and what plays after them.
+
+**Notes:** #2983. The queue is kept in memory on this device, for the account signed in; signing out or into
+another account starts an empty one. An audio file opened from Files plays as a queue of one. Buttons are keyed
+`music_queue_shuffle`, `music_queue_previous`, `music_queue_next`, `music_queue_repeat` and `audio_player_queue`.
+
+---
+
+### JN-MU-011: Queue a song by hand
+
+**Preconditions:** JN-MU-010's first step passes, and a song is playing.
+
+**Steps:**
+
+1. Go back to a Music list. On a song's menu (⋮), tap **Play next**; on another's, tap **Add to queue**.
+2. Open a song from that list, then tap **Queue** in the player's bar.
+3. Tap a queued song's remove button, then **Clear queue**.
+
+**Expected result:**
+
+- Each pick says so in a snack bar.
+- The song picked with **Play next** plays straight after the song playing, then the one added to the queue, and
+  then the rest of the list. Starting another song keeps them queued.
+- Remove takes one song out of the queue, and **Clear queue** takes them all; the rest of the list still plays.
+
+**Notes:** The menu is keyed `music_track_menu_<path>`, its rows `music_track_play_next_<path>` and
+`music_track_add_to_queue_<path>`. In the queue sheet: `music_queue_queued_<index>`, `music_queue_remove_<index>`
+and `music_queue_clear`.

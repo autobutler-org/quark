@@ -8,14 +8,18 @@ import 'package:quark/services/music_service.dart';
 /// when playback starts or pauses, when the position jumps (a seek), and every
 /// [heartbeat] while it plays; the Quark moves the position on by itself in
 /// between, and drops a playing track it has not heard about for two minutes.
-/// [stop] clears it when the player closes. Reports are best effort: one that
-/// fails is logged and the next one tries again.
+/// [switchTo] moves it on to the next track in the play queue (#2983), which
+/// is reported as soon as the player says what it is doing; the report is
+/// replaced, never cleared, between tracks, so a photo frame showing it goes
+/// straight from one to the next. [stop] clears it when the player closes.
+/// Reports are best effort: one that fails is logged and the next one tries
+/// again.
 class NowPlayingReporter {
   /// Reports for the file at [relPath] on drive [serial], null for the
   /// internal one.
   NowPlayingReporter({
-    required this.serial,
-    required this.relPath,
+    required String? serial,
+    required String relPath,
     this.heartbeat = const Duration(seconds: 15),
     DateTime Function()? now,
     Future<void> Function({
@@ -27,15 +31,20 @@ class NowPlayingReporter {
     })?
     report,
     Future<void> Function()? clear,
-  }) : _now = now ?? DateTime.now,
+  }) : _serial = serial,
+       _relPath = relPath,
+       _now = now ?? DateTime.now,
        _report = report ?? MusicService.reportNowPlaying,
        _clear = clear ?? MusicService.clearNowPlaying;
 
+  String? _serial;
+  String _relPath;
+
   /// The drive holding the file, null for the internal one.
-  final String? serial;
+  String? get serial => _serial;
 
   /// The file's path on its drive.
-  final String relPath;
+  String get relPath => _relPath;
 
   /// How often a report goes out while the track plays.
   final Duration heartbeat;
@@ -88,6 +97,14 @@ class NowPlayingReporter {
     ).catchError((Object e) {
       debugPrint('[now_playing_reporter.dart] report failed: $e');
     });
+  }
+
+  /// Reports the file at [relPath] on drive [serial] from the next [update]
+  /// on, whatever the last report said.
+  void switchTo({required String? serial, required String relPath}) {
+    _serial = serial;
+    _relPath = relPath;
+    _sentAt = null;
   }
 
   /// Tells the Quark the player closed. Later [update]s are ignored.

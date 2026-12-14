@@ -67,6 +67,63 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testBothViewports('offers play next and add to queue from its menu', (
+    tester,
+    size,
+  ) async {
+    final next = <MusicTrackItem>[];
+    final queued = <MusicTrackItem>[];
+    await pumpAt(
+      tester,
+      TrackListTile(
+        item: MusicTrackItem(
+          path: track.path,
+          title: 'A title that keeps going ' * 20,
+          artist: track.artist,
+          duration: track.duration,
+        ),
+        onPlayNext: next.add,
+        onAddToQueue: queued.add,
+      ),
+      size: size,
+    );
+    expect(find.text('9:22'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final menu = find.byKey(ValueKey('music_track_menu_${track.path}'));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey('music_track_play_next_${track.path}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey('music_track_add_to_queue_${track.path}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(next.single.path, track.path);
+    expect(queued.single.path, track.path);
+  });
+
+  testWidgets('leaves out a menu row whose callback is null', (tester) async {
+    await pumpAt(tester, TrackListTile(item: track, onAddToQueue: (_) {}));
+
+    await tester.tap(find.byKey(ValueKey('music_track_menu_${track.path}')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add to queue'), findsOneWidget);
+    expect(find.text('Play next'), findsNothing);
+  });
+
+  testWidgets('has no menu without queue callbacks', (tester) async {
+    await pumpAt(tester, TrackListTile(item: track, onTap: (_) {}));
+
+    expect(find.byTooltip('More options'), findsNothing);
+  });
+
   testWidgets('uses the path in its documented key', (tester) async {
     await pumpAt(tester, TrackListTile(item: track, onTap: (_) {}));
 

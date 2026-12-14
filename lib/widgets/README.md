@@ -532,7 +532,13 @@ lib/widgets/
   music/                        the Music pages' parts (#3283): the library
                                 body, its tab lists over the package's music
                                 tiles, the genre filter, the load state, and
-                                MusicCover (ThumbnailCacheManager.image)
+                                MusicCover (ThumbnailCacheManager.image);
+                                the track list's "Play next" and "Add to
+                                queue" change PlayQueueController and show a
+                                snack bar (#2983)
+  audio_player/
+    play_queue_sheet.dart       hosts MusicQueueList in a bottom sheet over
+                                the PlayQueueController (#2983)
   file_type_search_bar.dart     the Docs, Sheets and Slides filter field, keyed
                                 by its keyPrefix; a package candidate, it only
                                 needs QuarkTokens
