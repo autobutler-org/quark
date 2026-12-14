@@ -1109,8 +1109,17 @@ void main() {
     String at(GoRouter r) =>
         r.routerDelegate.currentConfiguration.uri.toString();
 
-    /// The app's /chat redirect and gate, with a stand-in for the page.
-    Future<GoRouter> pumpGated(WidgetTester tester, String location) async {
+    /// The app's /chat redirect and gate, with a stand-in for the page, in a
+    /// wide window unless [size] says otherwise.
+    Future<GoRouter> pumpGated(
+      WidgetTester tester,
+      String location, {
+      Size size = const Size(1280, 800),
+    }) async {
+      setViewport(tester, size);
+      final chat = router.configuration.routes.whereType<GoRoute>().firstWhere(
+        (route) => route.path == AppRoutes.chat,
+      );
       final r = GoRouter(
         initialLocation: location,
         redirect: authRedirect,
@@ -1121,8 +1130,10 @@ void main() {
             builder: (_, state) =>
                 Text('settings ${state.pathParameters['tab']}'),
           ),
-          ...router.configuration.routes.whereType<GoRoute>().where(
-            (route) => route.path == AppRoutes.chat,
+          GoRoute(
+            path: AppRoutes.chat,
+            redirect: chat.redirect,
+            builder: (_, _) => const Text('chat list'),
           ),
           GoRoute(
             path: '${AppRoutes.chat}/:channelId',
@@ -1213,12 +1224,27 @@ void main() {
       expect(AppRoutes.chatChannel('12', branch: '40'), '/chat/12?branch=40');
     });
 
-    testWidgets('/chat opens general', (tester) async {
+    testWidgets('/chat opens general on a wide window', (tester) async {
       await signIn();
       final r = await pumpGated(tester, AppRoutes.chat);
 
       expect(at(r), '/chat/general');
       expect(find.text('chat general'), findsOneWidget);
+    });
+
+    // #4232: a phone opens on the channel list instead.
+    testWidgets('/chat stays the channel list on a narrow window', (
+      tester,
+    ) async {
+      await signIn();
+      final r = await pumpGated(
+        tester,
+        AppRoutes.chat,
+        size: const Size(360, 640),
+      );
+
+      expect(at(r), AppRoutes.chat);
+      expect(find.text('chat list'), findsOneWidget);
     });
 
     testWidgets('a channel link is kept when chat is on', (tester) async {

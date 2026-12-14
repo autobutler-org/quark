@@ -18,11 +18,15 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// An anonymous channel, [isAnonymous], carries a crossed-out eye whose
 /// tooltip says its members see each other only by alias (#2949).
 ///
+/// Under the name, [memberCount] says how many people are in the channel
+/// (#4232), before the topic.
+///
 /// With [onSearch] set, a search button sits before the settings (#2429),
 /// and with [onBranches] a button that lists the side conversations before
 /// that (#4351).
 ///
-/// Keys: `chat_channel_branches` on the side conversations button;
+/// Keys: `chat_channel_member_count` on the member count;
+/// `chat_channel_branches` on the side conversations button;
 /// `chat_channel_search` on the search button; `chat_channel_settings`
 /// on the settings button; `chat_channel_private` on the lock;
 /// `chat_channel_anonymous` on the anonymous mark;
@@ -37,6 +41,7 @@ class ChatChannelHeader extends StatelessWidget {
     this.isPrivate = false,
     this.isDirect = false,
     this.isAnonymous = false,
+    this.memberCount,
     this.onBranches,
     this.onSearch,
     this.onEdit,
@@ -66,6 +71,9 @@ class ChatChannelHeader extends StatelessWidget {
 
   /// Whether the channel's members see each other only by alias.
   final bool isAnonymous;
+
+  /// How many people are in the channel; null or 0 shows nothing.
+  final int? memberCount;
 
   /// What the channel is for; empty shows nothing.
   final String topic;
@@ -99,6 +107,8 @@ class ChatChannelHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    final count = memberCount ?? 0;
+    final subtitle = TextStyle(color: tokens.mutedForeground, fontSize: 12);
     final routine = [
       if (onEdit case final onEdit?)
         MenuItemButton(
@@ -198,12 +208,31 @@ class ChatChannelHeader extends StatelessWidget {
                   ],
                 ],
               ),
-              if (topic.isNotEmpty)
-                Text(
-                  topic,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: tokens.mutedForeground, fontSize: 12),
+              if (count > 0 || topic.isNotEmpty)
+                Row(
+                  children: [
+                    if (count > 0)
+                      Flexible(
+                        child: Text(
+                          count == 1 ? '1 member' : '$count members',
+                          key: const ValueKey('chat_channel_member_count'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: subtitle,
+                        ),
+                      ),
+                    if (count > 0 && topic.isNotEmpty)
+                      Text(' · ', style: subtitle),
+                    if (topic.isNotEmpty)
+                      Flexible(
+                        child: Text(
+                          topic,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: subtitle,
+                        ),
+                      ),
+                  ],
                 ),
             ],
           ),

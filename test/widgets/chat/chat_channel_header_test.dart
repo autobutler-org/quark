@@ -35,6 +35,39 @@ void main() {
   double top(WidgetTester tester, String k) => tester.getTopLeft(key(k)).dy;
 
   for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    // #4232: the open channel's header says how many people are in it.
+    testWidgets('counts the members before the topic at $size', (tester) async {
+      await pumpHeader(
+        tester,
+        size,
+        const ChatChannelHeader(
+          name: 'design',
+          topic: 'Mockups and reviews',
+          memberCount: 4,
+        ),
+      );
+
+      expect(find.text('4 members'), findsOneWidget);
+      expect(find.text('Mockups and reviews'), findsOneWidget);
+      expect(
+        tester.getTopLeft(key('chat_channel_member_count')).dx,
+        lessThan(tester.getTopLeft(find.text('Mockups and reviews')).dx),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a direct message and an empty count say nothing at $size', (
+      tester,
+    ) async {
+      await pumpHeader(
+        tester,
+        size,
+        const ChatChannelHeader(name: 'bob', isDirect: true, memberCount: 0),
+      );
+
+      expect(key('chat_channel_member_count'), findsNothing);
+    });
+
     testWidgets('a divider puts leave and delete after the rest at $size', (
       tester,
     ) async {

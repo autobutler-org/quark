@@ -484,7 +484,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   late final ChatUnreadMentionsController _unreadMentions;
   late final StreamSubscription<FileEvent> _events;
 
-  String? _requested;
+  String? _requested = defaultChannelSlug;
   List<ChatChannel> _channels = const [];
   bool _isLoadingChannels = false;
   Object? _channelsError;
@@ -504,7 +504,6 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   bool _isLoadingMembers = false;
   Object? _membersError;
   final Set<String> _expandedGroupIds = {};
-  bool _isChannelListOpen = false;
   bool _isMemberListOpen = false;
   List<ChatPendingSend> _pending = const [];
   int _nextPending = 0;
@@ -550,8 +549,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// The groups whose accounts the member list shows.
   Set<String> get expandedGroupIds => Set.unmodifiable(_expandedGroupIds);
 
-  /// Whether the channel drawer is showing in the collapsed layout.
-  bool get isChannelListOpen => _isChannelListOpen;
+  /// How many accounts are in the open channel, each counted once whether it
+  /// is named or in a group.
+  int get memberCount => {
+    for (final m in _members)
+      if (m.userId case final id?) id else ...m.users.map((u) => u.id),
+  }.length;
 
   /// Whether the member sheet is showing in the collapsed layout.
   bool get isMemberListOpen => _isMemberListOpen;
@@ -1069,9 +1072,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         : null;
   }
 
-  /// Opens channel [channelId] from the URL: an id, [defaultChannelSlug], or
-  /// null for the default channel. One that isn't listed opens nothing and
-  /// sets [isChannelMissing]. [branchId] is the side conversation the URL
+  /// Opens channel [channelId] from the URL: an id or [defaultChannelSlug].
+  /// Null, a phone's channel list (#4232), opens none. One that isn't listed
+  /// opens nothing and sets [isChannelMissing]. [branchId] is the side conversation the URL
   /// names, opened beside it (#4348); null, or one that isn't a message id,
   /// opens none.
   void select(String? channelId, {String? branchId}) {
@@ -1844,19 +1847,6 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
-  /// Flips the channel drawer of the collapsed layout.
-  void toggleChannelList() {
-    _isChannelListOpen = !_isChannelListOpen;
-    notifyListeners();
-  }
-
-  /// Closes the channel drawer, as picking a channel from it does.
-  void closeChannelList() {
-    if (!_isChannelListOpen) return;
-    _isChannelListOpen = false;
-    notifyListeners();
-  }
-
   /// Flips the member sheet of the collapsed layout.
   void toggleMemberList() {
     _isMemberListOpen = !_isMemberListOpen;
@@ -2174,9 +2164,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Points [_selected] at the channel [_requested] names, or the default
-  /// when it names none, and swaps the timeline when that is a different
-  /// channel. A name that matches no listed channel opens nothing, unless it
+  /// Points [_selected] at the channel [_requested] names, or at none when
+  /// it is null, and swaps the timeline when that is a different channel. A name that matches no listed channel opens nothing, unless it
   /// was the one open, which falls back to the default.
   void _applySelection() {
     _applyChannel();
@@ -2254,7 +2243,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         match == null &&
         _channelsLoaded &&
         (id == null || _selected?.id != id);
-    final next = _isChannelMissing
+    final next = requested == null || _isChannelMissing
         ? null
         : match ??
               _channels.where((c) => c.isDefault).firstOrNull ??

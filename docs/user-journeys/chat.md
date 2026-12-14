@@ -21,9 +21,15 @@ channels (#2949), side conversations branched from one message (#3561), slow mod
 
 **Expected result:**
 
-- The app goes to `/chat`, which lands on `general` and the address bar settles on `/chat/<general's id>`.
-- The header reads `# general`. The channel list shows the channels the account belongs to, `general` first.
-- On a wide window the channels, messages and members sit side by side; on a phone the messages fill the screen, the channel list opens as a drawer, and the members open as a sheet.
+- On a wide window the app goes to `/chat`, which lands on `general` and the address bar settles on
+  `/chat/<general's id>`. The header reads `# general`, and the channels, messages and members sit side by side,
+  `general` first in the channel list.
+- On a narrow window (#4232) `/chat` stays put and shows the channel list full screen: each channel with its `#`,
+  its name in bold and an unread count when it has unread messages. Tapping `general` opens it full screen at
+  `/chat/<general's id>`, with a back button, `# general` and its member count, and a Members button that opens
+  the members as a sheet. The back button or system back returns to the list at `/chat`.
+- On a phone, **New channel** and **Message someone** are not in the bar: the `+` button over the channel list
+  opens a sheet with both.
 
 **Notes:**
 

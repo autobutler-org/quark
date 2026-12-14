@@ -26,6 +26,7 @@ import 'package:quark/widgets/chat/chat_branch_list_sheet.dart';
 import 'package:quark/widgets/chat/chat_branch_pane.dart';
 import 'package:quark/widgets/chat/chat_channel_header.dart';
 import 'package:quark/widgets/chat/chat_channel_not_found.dart';
+import 'package:quark/widgets/chat/chat_create_sheet.dart';
 import 'package:quark/widgets/chat/chat_failed_send_bar.dart';
 import 'package:quark/widgets/chat/chat_search_bar.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
@@ -47,6 +48,13 @@ import 'package:url_launcher/url_launcher.dart';
 /// shared link lands on it. An id the account can't open says so in place of
 /// the messages and keeps its URL (#2499). Picking a channel moves with
 /// `context.go`.
+///
+/// On a narrow window (#4232), bare `/chat` is a null [channelId]: the
+/// channel list full screen, with unread counts, and a channel opens full
+/// screen over it with a back button that, like system back, goes to `/chat`
+/// again. Both URLs are one page, so the list does not reload. On a phone
+/// "New channel" and "Message someone" leave the bar for a `+` button that
+/// offers both in a sheet.
 ///
 /// The composer counts down near [ChatConfig.maxMessageLength] and won't
 /// send past it (#2503).
@@ -119,8 +127,13 @@ class ChatPage extends StatefulWidget {
     super.key,
   });
 
-  /// The channel in the URL: an id, or `general`.
-  final String channelId;
+  /// The route page key `/chat` and `/chat/:channelId` share, so the page
+  /// keeps its state from one to the other.
+  static const pageKey = ValueKey<String>('chat');
+
+  /// The channel in the URL: an id, or `general`. Null is bare `/chat`, the
+  /// channel list on a narrow window.
+  final String? channelId;
 
   /// The side conversation in the URL, by its parent's message id; null
   /// for none.
@@ -473,10 +486,7 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
-  void _openChannel(String id) {
-    _controller.closeChannelList();
-    context.go(AppRoutes.chatChannel(id));
-  }
+  void _openChannel(String id) => context.go(AppRoutes.chatChannel(id));
 
   /// Tells the shared unread counts which channel is on screen, so its badge
   /// stays at zero while this window is focused on it.
@@ -830,24 +840,41 @@ class _ChatPageState extends State<ChatPage>
         // the attachment format carries the quote too.
         final canAttach =
             channel != null && editing == null && replying == null;
+        // A phone's bar has no room for the create chips: a + button over
+        // the channel list offers them instead (#4232).
+        final phone = QuarkAppBar.isCompact(context);
         return QuarkPageScaffold(
           title: 'Chat',
           icon: QuarkIcons.forum_outlined,
+          floatingActionButton: phone && !c.isLocked && widget.channelId == null
+              ? QuarkCreateFab(
+                  key: const ValueKey('chat_create_fab'),
+                  tooltip: 'Start a conversation',
+                  visible: true,
+                  onPressed: () => ChatCreateSheet.show(
+                    context,
+                    onNewChannel: _createChannel,
+                    onMessageSomeone: _messageSomeone,
+                  ),
+                )
+              : null,
           actions: [
-            QuarkBarChip(
-              key: const ValueKey('chat_message_someone'),
-              icon: QuarkIcons.person_add_outlined,
-              label: 'Message someone',
-              tooltip: 'Message one person, or a few',
-              onPressed: c.isLocked ? null : _messageSomeone,
-            ),
-            QuarkBarChip(
-              key: const ValueKey('chat_new_channel'),
-              icon: QuarkIcons.add,
-              label: 'New channel',
-              tooltip: 'Create a channel, private or for everyone',
-              onPressed: c.isLocked ? null : _createChannel,
-            ),
+            if (!phone) ...[
+              QuarkBarChip(
+                key: const ValueKey('chat_message_someone'),
+                icon: QuarkIcons.person_add_outlined,
+                label: 'Message someone',
+                tooltip: 'Message one person, or a few',
+                onPressed: c.isLocked ? null : _messageSomeone,
+              ),
+              QuarkBarChip(
+                key: const ValueKey('chat_new_channel'),
+                icon: QuarkIcons.add,
+                label: 'New channel',
+                tooltip: 'Create a channel, private or for everyone',
+                onPressed: c.isLocked ? null : _createChannel,
+              ),
+            ],
           ],
           onRefresh: manualRefresh,
           isRefreshing: isRefreshing,
@@ -871,6 +898,7 @@ class _ChatPageState extends State<ChatPage>
                           topic: channel.topic,
                           isPrivate: channel.isPrivate,
                           isAnonymous: channel.anonymous,
+                          memberCount: channel.isDirect ? null : c.memberCount,
                           onBranches: _openBranchList,
                           onSearch: c.canSearch ? c.toggleSearch : null,
                           onEdit: c.canManageSelected ? _editChannel : null,
@@ -1175,9 +1203,9 @@ class _ChatPageState extends State<ChatPage>
                   onCloseBranch: _closeBranch,
                   branchPaneWidth: _branchPane.width,
                   onBranchPaneWidthChanged: _branchPane.setWidth,
-                  isChannelListOpen: c.isChannelListOpen,
+                  isChannelOpen: widget.channelId != null,
+                  onCloseChannel: () => context.go(AppRoutes.chat),
                   isMemberListOpen: c.isMemberListOpen,
-                  onToggleChannelList: c.toggleChannelList,
                   onToggleMemberList: c.toggleMemberList,
                   channelPaneWidth: _channelPane.width,
                   isChannelPaneCollapsed: _channelPane.isCollapsed,

@@ -36,17 +36,21 @@ void main() {
     addTearDown(ChatController.clearSessionDrafts);
     setViewport(tester, size);
     final fake = chat ?? FakeChat();
-    final r = GoRouter(
-      initialLocation: location,
-      routes: [
-        GoRoute(
-          path: '${AppRoutes.chat}/:channelId',
-          builder: (context, state) => ChatPage(
-            channelId: state.pathParameters['channelId']!,
+    // The app's two chat routes, sharing one page as lib/router.dart's do.
+    Page<void> page(BuildContext context, GoRouterState state) =>
+        MaterialPage<void>(
+          key: ChatPage.pageKey,
+          child: ChatPage(
+            channelId: state.pathParameters['channelId'],
             branchId: state.uri.queryParameters[AppRoutes.chatBranchParam],
             controller: fake.controller,
           ),
-        ),
+        );
+    final r = GoRouter(
+      initialLocation: location,
+      routes: [
+        GoRoute(path: AppRoutes.chat, pageBuilder: page),
+        GoRoute(path: '${AppRoutes.chat}/:channelId', pageBuilder: page),
       ],
     );
     addTearDown(r.dispose);
@@ -67,8 +71,9 @@ void main() {
     FakeChat chat,
     String id,
   ) async {
+    // A narrow window shows one channel at a time: back to the list first.
     if (find.byKey(ValueKey('channel_tile_$id')).evaluate().isEmpty) {
-      chat.controller.toggleChannelList();
+      await tester.tap(find.byKey(const ValueKey('chat_layout_back')));
       await tester.pumpAndSettle();
     }
     await tester.tap(find.byKey(ValueKey('channel_tile_$id')));
@@ -128,12 +133,11 @@ void main() {
           ),
       ];
       await pumpChat(tester, size, chat: chat);
+      expect(chat.marked, ['1 12']);
       if (find.byKey(const ValueKey('channel_tile_2')).evaluate().isEmpty) {
-        chat.controller.toggleChannelList();
+        await tester.tap(find.byKey(const ValueKey('chat_layout_back')));
         await tester.pumpAndSettle();
       }
-
-      expect(chat.marked, ['1 12']);
       expect(find.byKey(const ValueKey('channel_unread_1')), findsNothing);
       expect(
         find.descendant(
@@ -937,6 +941,14 @@ void main() {
   }
 
   Future<void> tapKey(WidgetTester tester, String key) async {
+    // A phone's create actions are in the + button's sheet over the channel
+    // list (#4232): back to the list, then open the sheet.
+    for (final step in ['chat_layout_back', 'chat_create_fab']) {
+      if (find.byKey(ValueKey(key)).evaluate().isNotEmpty) break;
+      if (find.byKey(ValueKey(step)).evaluate().isEmpty) continue;
+      await tester.tap(find.byKey(ValueKey(step)));
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.byKey(ValueKey(key)));
     await tester.pumpAndSettle();
   }
@@ -1036,7 +1048,8 @@ void main() {
 
       expect(find.text(Errors.chatChannelNameTaken), findsOneWidget);
       expect(find.byType(QuarkChannelDialog), findsOneWidget);
-      expect(at(r), '/chat/1');
+      // A phone left general for the list to reach the + button (#4232).
+      expect(at(r), size == narrow ? AppRoutes.chat : '/chat/1');
       expect(tester.takeException(), isNull);
     });
 
@@ -1555,21 +1568,127 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('picking a channel goes to its URL and closes the drawer', (
+  // #4232: a phone opens on the channel list, a channel opens full screen
+  // at its own URL, and back returns to the list on the same page.
+  testWidgets('narrow: /chat shows the channel list first, with unread', (
     tester,
   ) async {
-    final (r, fake) = await pumpChat(tester, narrow);
+    final chat = FakeChat(
+      channels: [
+        const ChatChannel(
+          id: 1,
+          name: 'general',
+          isDefault: true,
+          permissions: memberSet,
+        ),
+        ChatChannel(
+          id: 2,
+          name: 'random',
+          permissions: ownerSet,
+          unreadCount: 5,
+        ),
+      ],
+    );
+    final (r, _) = await pumpChat(
+      tester,
+      narrow,
+      chat: chat,
+      location: AppRoutes.chat,
+    );
 
-    await tester.tap(find.byKey(const ValueKey('chat_layout_channels_toggle')));
+    expect(at(r), AppRoutes.chat);
+    expect(chat.controller.selectedChannel, isNull);
+    expect(find.byKey(const ValueKey('channel_tile_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('message_composer_field')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('channel_unread_2')),
+        matching: find.text('5'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(const ValueKey('channel_tile_2')),
+              matching: find.text('random'),
+            ),
+          )
+          .style
+          ?.fontWeight,
+      FontWeight.w700,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'narrow: opening a channel and pressing back returns to the list',
+    (tester) async {
+      final (r, fake) = await pumpChat(
+        tester,
+        narrow,
+        location: AppRoutes.chat,
+      );
+
+      await tester.tap(find.text('random'));
+      await tester.pumpAndSettle();
+      expect(at(r), '/chat/2');
+      expect(find.text('# random'), findsOneWidget);
+      expect(find.byKey(const ValueKey('channel_tile_1')), findsNothing);
+      expect(find.byKey(const ValueKey('chat_layout_back')), findsOneWidget);
+      expect(find.text('1 member'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(at(r), AppRoutes.chat);
+      expect(find.byKey(const ValueKey('channel_tile_2')), findsOneWidget);
+      expect(fake.controller.selectedChannel, isNull);
+      expect(fake.opened[2]!.disposed, isTrue);
+
+      // The back button does the same, and the page was never built again:
+      // the channels loaded once.
+      await tester.tap(find.text('random'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat_layout_back')));
+      await tester.pumpAndSettle();
+      expect(at(r), AppRoutes.chat);
+      expect(find.byType(ChatPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('narrow: the + button offers a new channel and a message', (
+    tester,
+  ) async {
+    await pumpChat(tester, narrow, location: AppRoutes.chat);
+
+    expect(find.byKey(const ValueKey('chat_new_channel')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('chat_create_fab')));
     await tester.pumpAndSettle();
-    expect(fake.controller.isChannelListOpen, isTrue);
-    await tester.tap(find.text('random'));
+    expect(find.byKey(const ValueKey('chat_message_someone')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('chat_new_channel')));
     await tester.pumpAndSettle();
 
-    expect(at(r), '/chat/2');
-    expect(fake.controller.isChannelListOpen, isFalse);
-    expect(fake.opened[1]!.disposed, isTrue);
-    expect(find.text('# random'), findsOneWidget);
+    expect(find.text('New channel'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat_message_someone')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('narrow: an open channel has no + button', (tester) async {
+    await pumpChat(tester, narrow);
+
+    expect(find.byKey(const ValueKey('chat_create_fab')), findsNothing);
+  });
+
+  testWidgets('wide: the create chips stay in the bar, with no + button', (
+    tester,
+  ) async {
+    await pumpChat(tester, wide);
+
+    expect(find.byKey(const ValueKey('chat_new_channel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat_message_someone')), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat_create_fab')), findsNothing);
   });
 
   // #3894: Export asks for a format and a destination, says a Quark copy
