@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/job.dart';
+import 'package:quark/models/trim_result.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
@@ -77,6 +78,14 @@ class JobsController extends ChangeNotifier {
 
   /// Copy for the last failed fetch, or null.
   String? get error => _error;
+
+  /// The job with [id], or null when the list does not hold it (yet).
+  Job? jobById(int id) {
+    for (final job in _jobs) {
+      if (job.id == id) return job;
+    }
+    return null;
+  }
 
   /// How many jobs are running now.
   int get runningCount =>
@@ -184,39 +193,46 @@ class JobsController extends ChangeNotifier {
   }
 
   /// The announcement for [job] finishing, or null when it has not completed
-  /// or failed.
+  /// or failed. A completed trim says where its clip starts when that is not
+  /// where it was asked to (#3426).
   static JobAnnouncement? announcementFor(Job job) {
     final relPath = job.params['relPath'];
+    final source = relPath is String && relPath.isNotEmpty ? relPath : null;
+    final name = source?.split('/').last;
     final format = job.params['format'];
-    final isConversion =
-        job.kind == JobKinds.videoTranscode &&
-        relPath is String &&
-        relPath.isNotEmpty &&
-        format is String &&
-        format.isNotEmpty;
-    final conversion = isConversion
-        ? '${relPath.split('/').last} to ${format.toUpperCase()}'
-        : null;
+    // What the job was doing, as Errors.jobFailed words it, and the sentence
+    // for it done; null for a kind the app has no words for.
+    final (String? action, String? done) = switch (job.kind) {
+      JobKinds.videoTranscode when format is String && format.isNotEmpty =>
+        name == null
+            ? (null, null)
+            : (
+                'convert $name to ${format.toUpperCase()}',
+                'Converted $name to ${format.toUpperCase()}',
+              ),
+      JobKinds.videoTrim when name != null => (
+        'trim $name',
+        TrimResult.fromJob(job)?.savedMessage ?? 'Trimmed $name',
+      ),
+      _ => (null, null),
+    };
 
     switch (job.status) {
       case JobStatus.completed:
-        if (conversion == null) return JobAnnouncement(job.name);
+        if (done == null) return JobAnnouncement(job.name);
         final serial = job.params['serial'];
         return JobAnnouncement(
-          'Converted $conversion',
+          done,
           actionLabel: 'Show',
           // The output lands beside the source.
           route: AppRoutes.containingFolder(
-            relPath! as String,
+            source!,
             serial: serial is String ? serial : '',
           ),
         );
       case JobStatus.failed:
         return JobAnnouncement(
-          Errors.jobFailed(
-            action: conversion == null ? null : 'convert $conversion',
-            name: job.name,
-          ),
+          Errors.jobFailed(action: action, name: job.name),
           actionLabel: 'View',
           route: AppRoutes.systemTab(SystemTab.jobs),
         );

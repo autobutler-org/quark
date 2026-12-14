@@ -21,12 +21,14 @@ Map<String, dynamic> _json(
     'format': 'mov',
     'quality': 'original',
   },
+  Map<String, Object?>? detail,
 }) => {
   'id': id,
   'kind': kind,
   'lane': lane,
   'name': name,
   'params': params,
+  'detail': ?detail,
   'status': status,
   'progress': 0.5,
   'attempts': 1,
@@ -224,6 +226,15 @@ void main() {
     expect(await refusing.cancel(1), 'That job has already finished.');
   });
 
+  test('jobById finds a listed job, or nothing', () async {
+    served = [_job(1), _job(2, status: 'pending')];
+    final controller = build()..start();
+    await controller.load();
+
+    expect(controller.jobById(2)?.status, JobStatus.pending);
+    expect(controller.jobById(3), isNull);
+  });
+
   test('retry fetches the list again, or maps a refusal', () async {
     final controller = build();
     expect(await controller.retry(1), isNull);
@@ -327,6 +338,69 @@ void main() {
       )!;
       expect(failed.message, "Back up didn't finish.");
       expect(failed.route, AppRoutes.systemTab(SystemTab.jobs));
+    });
+
+    // #3426: the toast a saved clip gets, read off the job.
+    Job trim({required String status, Map<String, Object?>? detail}) =>
+        Job.fromJson(
+          _json(
+            1,
+            status: status,
+            kind: JobKinds.videoTrim,
+            lane: 'copy',
+            name: 'Trim sparse-gop72.mp4',
+            params: {
+              'relPath': 'videos/sparse-gop72.mp4',
+              'serial': 'USB 1',
+              'startMs': 1800,
+              'endMs': 3500,
+            },
+            detail: detail,
+          ),
+        );
+
+    test('a mid-GOP trim says where the clip really starts', () {
+      final a = JobsController.announcementFor(
+        trim(
+          status: 'completed',
+          detail: {
+            'relPath': 'videos/sparse-gop72_trimmed.ts',
+            'actualStartMs': 0,
+          },
+        ),
+      )!;
+      expect(
+        a.message,
+        'Clip saved as sparse-gop72_trimmed.ts. It starts at 0:00 instead '
+        'of 0:01, the closest point this video can be cut.',
+      );
+      expect(a.actionLabel, 'Show');
+      expect(a.route, '/files/videos?serial=USB+1');
+    });
+
+    test('a trim shown from where it was asked names only the clip', () {
+      final a = JobsController.announcementFor(
+        trim(
+          status: 'completed',
+          detail: {
+            'relPath': 'videos/sparse-gop72_trimmed.mp4',
+            'actualStartMs': 1800,
+          },
+        ),
+      )!;
+      expect(a.message, 'Clip saved as sparse-gop72_trimmed.mp4.');
+    });
+
+    test('a trim whose detail is missing still says it was trimmed', () {
+      final a = JobsController.announcementFor(trim(status: 'completed'))!;
+      expect(a.message, 'Trimmed sparse-gop72.mp4');
+      expect(a.route, '/files/videos?serial=USB+1');
+    });
+
+    test('a failed trim names the video', () {
+      final a = JobsController.announcementFor(trim(status: 'failed'))!;
+      expect(a.message, "Couldn't trim sparse-gop72.mp4.");
+      expect(a.route, AppRoutes.systemTab(SystemTab.jobs));
     });
 
     test('nothing to say for a job that did not complete or fail', () {

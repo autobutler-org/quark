@@ -460,11 +460,13 @@ func trimBody(rel string, startMs, endMs int64) string {
 }
 
 // TestContractTrim cuts every corpus video mid-GOP. One that trims answers
-// exactly {relPath, actualStartMs} with the start asked for, names a new
-// clip of the same streams, and leaves the source as it was; one that cannot
-// answers a 422 naming why and writes nothing.
+// exactly {jobId}, and its job completes with the detail exactly {relPath,
+// actualStartMs} with the start asked for, naming a new clip of the same
+// streams and leaving the source as it was (#3426); one that cannot answers
+// a 422 naming why, queues nothing and writes nothing.
 func TestContractTrim(t *testing.T) {
 	h := newHarness(t)
+	h.runWorker(t)
 	for _, v := range contractVideos {
 		t.Run(v.file, func(t *testing.T) {
 			rel := h.put(t, v.file)
@@ -482,15 +484,19 @@ func TestContractTrim(t *testing.T) {
 				}
 				return
 			}
-			if w.Code != http.StatusOK {
-				t.Fatalf("trim = %d, want 200: %s", w.Code, w.Body.String())
+			if w.Code != http.StatusAccepted {
+				t.Fatalf("trim = %d, want 202: %s", w.Code, w.Body.String())
 			}
+			queued := jsonBody(t, w.Body.Bytes())
+			id, _ := queued["jobId"].(float64)
+			diffFields(t, "trim", queued, map[string]any{"jobId": id})
+			job := h.waitForStatus(t, int64(id), jobutil.StatusCompleted)
 			ext := path.Ext(v.file)
 			if !videos.Format(strings.TrimPrefix(ext, ".")).Valid() {
 				ext = ".mp4"
 			}
 			clip := strings.TrimSuffix(rel, path.Ext(rel)) + "_trimmed" + ext
-			diffFields(t, "trim", jsonBody(t, w.Body.Bytes()), map[string]any{
+			diffFields(t, "trim job detail", jsonBody(t, job.Detail), map[string]any{
 				"relPath":       clip,
 				"actualStartMs": float64(startMs),
 			})
@@ -560,6 +566,7 @@ func TestContractTrimRejects(t *testing.T) {
 // clip runs from the start to the end of the video.
 func TestContractTrimClampsTheEnd(t *testing.T) {
 	h := newHarness(t)
+	h.runWorker(t)
 	rel := h.put(t, "h264-gop12.mp4")
 	got := h.trimOK(t, rel, 1000, 99_000)
 	if got.ActualStartMs != 1000 {
@@ -576,6 +583,7 @@ func TestContractTrimClampsTheEnd(t *testing.T) {
 // source is byte for byte as it was.
 func TestContractTrimIsTheCallersClip(t *testing.T) {
 	h := newHarness(t)
+	h.runWorker(t)
 	rel := h.put(t, "h264-gop12.mp4")
 	before := h.hash(t, rel)
 	user := h.user(t, "carol")

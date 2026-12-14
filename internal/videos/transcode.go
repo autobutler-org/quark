@@ -191,11 +191,8 @@ const stagingDirName = "transcode-jobs"
 // stagingPattern names staged outputs. prepareStaging clears only these.
 const stagingPattern = "transcode-*"
 
-// resolveSource checks the format and quality and finds relPath in the files
-// namespace of the device with that serial (#2639). A device that is not
-// attached has no namespace, so its videos are ErrSourceNotFound rather than
-// whatever the internal drive holds at the same path. A path escaping the
-// namespace is ErrInvalidPath, and one holding no file ErrSourceNotFound.
+// resolveSource checks the format and quality and finds the source with
+// findSource.
 func resolveSource(ctx context.Context, registry vfs.Registry, p Params) (source, error) {
 	if !p.Format.Valid() {
 		return source{}, fmt.Errorf("%w: %q is not a video format this device converts to", ErrInvalidFormat, p.Format)
@@ -203,31 +200,40 @@ func resolveSource(ctx context.Context, registry vfs.Registry, p Params) (source
 	if p.Quality != "" && p.Quality != QualityOriginal {
 		return source{}, ErrInvalidQuality
 	}
-	if p.RelPath == "" {
-		return source{}, fmt.Errorf("%w: relPath is required", ErrInvalidPath)
-	}
 	if strings.EqualFold(path.Ext(p.RelPath), "."+string(p.Format)) {
 		return source{}, fmt.Errorf("%w: the video is already %s", ErrInvalidFormat, p.Format.Label())
 	}
+	return findSource(ctx, registry, p.Serial, p.RelPath)
+}
+
+// findSource finds relPath in the files namespace of the device with that
+// serial (#2639). A device that is not attached has no namespace, so its
+// videos are ErrSourceNotFound rather than whatever the internal drive holds
+// at the same path. An empty path or one escaping the namespace is
+// ErrInvalidPath, and one holding no file ErrSourceNotFound.
+func findSource(ctx context.Context, registry vfs.Registry, serial, relPath string) (source, error) {
+	if relPath == "" {
+		return source{}, fmt.Errorf("%w: relPath is required", ErrInvalidPath)
+	}
 	var fsys vfs.VFS
 	if registry != nil {
-		fsys, _ = registry.Get(vfs.FilesNamespace(p.Serial))
+		fsys, _ = registry.Get(vfs.FilesNamespace(serial))
 	}
 	if fsys == nil {
-		return source{}, fmt.Errorf("%w: no attached device has serial %q", ErrSourceNotFound, p.Serial)
+		return source{}, fmt.Errorf("%w: no attached device has serial %q", ErrSourceNotFound, serial)
 	}
-	info, err := fsys.Stat(ctx, p.RelPath)
+	info, err := fsys.Stat(ctx, relPath)
 	switch {
 	case errors.Is(err, vfs.ErrPermissionDenied):
 		return source{}, ErrInvalidPath
 	case err != nil:
-		return source{}, fmt.Errorf("%w: %s: %w", ErrSourceNotFound, p.RelPath, err)
+		return source{}, fmt.Errorf("%w: %s: %w", ErrSourceNotFound, relPath, err)
 	case info.Path == "":
 		return source{}, ErrInvalidPath
 	case info.IsDir:
-		return source{}, fmt.Errorf("%w: %s is a folder", ErrSourceNotFound, p.RelPath)
+		return source{}, fmt.Errorf("%w: %s is a folder", ErrSourceNotFound, relPath)
 	}
-	return source{fsys: fsys, serial: p.Serial, relPath: info.Path}, nil
+	return source{fsys: fsys, serial: serial, relPath: info.Path}, nil
 }
 
 // open opens the source for reading. A file that has gone is
@@ -301,7 +307,7 @@ func (h handler) run(ctx context.Context, raw json.RawMessage, report func(float
 	if err != nil {
 		return err
 	}
-	if _, err := h.checkCreator(ctx, p, src); err != nil {
+	if _, err := checkCreator(ctx, h.database, h.storage, src); err != nil {
 		return err
 	}
 
@@ -320,7 +326,7 @@ func (h handler) run(ctx context.Context, raw json.RawMessage, report func(float
 	}
 	// Hours may have passed since the job started, so the creator is checked
 	// again before anything lands in the files tree.
-	creator, err := h.checkCreator(ctx, p, src)
+	creator, err := checkCreator(ctx, h.database, h.storage, src)
 	if err != nil {
 		return err
 	}
@@ -381,22 +387,22 @@ func (h handler) remuxToStaging(ctx context.Context, src source, format Format, 
 	return file.Name(), errors.Join(err, file.Close())
 }
 
-// checkCreator loads the access of the account that queued the job, as it
-// stands now, and requires read on the source and write on its folder
-// (#1979). A job with no creator runs as the system.
-func (h handler) checkCreator(ctx context.Context, p Params, src source) (accessutil.Access, error) {
+// checkCreator loads the access of the account that queued the running job,
+// as it stands now, and requires read on src and write on its folder (#1979).
+// A job with no creator runs as the system.
+func checkCreator(ctx context.Context, database *db.DatabaseSqlc, storage *storageutil.StorageService, src source) (accessutil.Access, error) {
 	result, err := accessutil.LoadCreator(accessutil.LoadCreatorParams{
 		Ctx:      ctx,
-		Database: h.database,
-		Storage:  h.storage,
+		Database: database,
+		Storage:  storage,
 		UserID:   jobutil.UserID(ctx),
 	})
 	if err != nil {
 		return accessutil.Access{}, err
 	}
 	creator := result.Access
-	if !creator.Check(p.Serial, src.relPath, accessutil.Read).Readable ||
-		!creator.Check(p.Serial, path.Dir(accessutil.Canonical(src.relPath)), accessutil.Write).Allowed {
+	if !creator.Check(src.serial, src.relPath, accessutil.Read).Readable ||
+		!creator.Check(src.serial, path.Dir(accessutil.Canonical(src.relPath)), accessutil.Write).Allowed {
 		return accessutil.Access{}, ErrCreatorForbidden
 	}
 	return creator, nil

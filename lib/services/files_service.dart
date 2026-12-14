@@ -19,7 +19,6 @@ import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/models/thumbnail_probe.dart';
 import 'package:quark/models/transcode_format.dart';
-import 'package:quark/models/trim_result.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/file_save.dart';
@@ -2354,11 +2353,12 @@ class FilesService with AuthenticatedService {
     return Map<String, dynamic>.from(decoded);
   }
 
-  /// Trims [relPath] to the range [startMs, endMs] and saves a new file.
-  /// Returns where the clip was saved and where it really starts.
+  /// Queues a trim of [relPath] to the range [startMs, endMs] into a new file
+  /// beside it, and returns the job's id. The job's progress, and once it
+  /// completes the clip and where it really starts, arrive as for any job.
   ///
   /// api: POST /api/v0/videos/trim
-  static Future<TrimResult> trimVideo(
+  static Future<int> trimVideo(
     String relPath, {
     String? serial,
     required int startMs,
@@ -2383,9 +2383,8 @@ class FilesService with AuthenticatedService {
         'Failed to trim video',
       );
     }
-    return TrimResult.fromJson(
-      jsonDecode(response.body) as Map<String, dynamic>,
-    );
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (data['jobId'] as num).toInt();
   }
 
   /// Queues a conversion of [relPath] into [format], one of the formats

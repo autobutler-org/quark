@@ -4,7 +4,12 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/jobs_controller.dart';
+import 'package:quark/controllers/trim_controller.dart';
+import 'package:quark/models/job.dart';
 import 'package:quark/models/playback_position.dart';
+import 'package:quark/services/events_service.dart';
+import 'package:quark_widgets/quark_widgets.dart' show TrimProgress;
 import 'package:quark/models/transcode_format.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:quark/services/files_service.dart';
@@ -157,7 +162,12 @@ void main() {
     bool? watched,
   }) async => const PlaybackPosition();
 
-  Future<void> pumpClip(WidgetTester tester, _Clip clip) async {
+  Future<void> pumpClip(
+    WidgetTester tester,
+    _Clip clip, {
+    TrimVideoFn? trimVideo,
+    JobsController? jobs,
+  }) async {
     VideoPlayerPlatform.instance = _OutcomePlatform(clip.outcome);
     await tester.pumpWidget(
       MaterialApp(
@@ -177,6 +187,10 @@ void main() {
           loadTranscodeFormats: (relPath, {serial}) async =>
               const <TranscodeFormat>[],
           transcodeVideo: (relPath, {serial, required format}) async => 0,
+          trimVideo:
+              trimVideo ??
+              (relPath, {serial, required startMs, required endMs}) async => 0,
+          jobs: jobs,
         ),
       ),
     );
@@ -228,6 +242,77 @@ void main() {
 
     expect(find.text('Save Clip'), findsOneWidget);
     expect(find.text(Errors.trimUnavailable), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // #3426: a saved clip is a job, so the bar shows how far it has got and
+  // offers a Cancel that reaches it.
+  testWidgets('Save Clip shows the job\'s progress and Cancel stops it', (
+    tester,
+  ) async {
+    final events = StreamController<FileEvent>.broadcast();
+    final canceled = <int>[];
+    Map<String, dynamic> job(String status, double progress) => {
+      'id': 7,
+      'kind': JobKinds.videoTrim,
+      'name': 'Trim clip.mp4',
+      'params': {'relPath': 'Movies/clip.mp4', 'serial': 'USB1'},
+      'status': status,
+      'progress': progress,
+    };
+    final jobs = JobsController(
+      listJobs: ({required kinds}) async => const [],
+      cancelJob: (id) async {
+        canceled.add(id);
+        return Job.fromJson(job('canceled', 0.5));
+      },
+      retryJob: (_) async {},
+      events: () => events.stream,
+      session: () => ValueNotifier('token'),
+    )..start();
+    addTearDown(() async {
+      jobs.dispose();
+      await events.close();
+    });
+    final trims = <String>[];
+    await pumpClip(
+      tester,
+      const _Clip(
+        fileName: 'clip.mp4',
+        outcome: _Outcome.ready(),
+        playbackMessage: '',
+      ),
+      trimVideo: (relPath, {serial, required startMs, required endMs}) async {
+        trims.add('$relPath $serial $startMs-$endMs');
+        return 7;
+      },
+      jobs: jobs,
+    );
+
+    await tapMenuItem(tester, const ValueKey('video_viewer_trim'));
+    await tester.tap(find.text('Save Clip'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(trims, ['Movies/clip.mp4 USB1 0-10000']);
+    expect(find.byType(TrimProgress), findsOneWidget);
+    expect(find.text('Save Clip'), findsNothing);
+    expect(find.byKey(const ValueKey('video_viewer_more')), findsNothing);
+
+    events.add(
+      FileEvent(kind: 'job_progress', path: '', data: job('running', 0.5)),
+    );
+    await tester.pump();
+    expect(find.text('50%'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('trim_progress_cancel')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(canceled, [7]);
+    expect(find.byType(TrimProgress), findsNothing);
+    expect(find.byKey(const ValueKey('video_viewer_more')), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });

@@ -27,12 +27,17 @@ func jobFromRow(row db.Job, redact func(json.RawMessage) json.RawMessage) Job {
 			params = redacted
 		}
 	}
+	detail := json.RawMessage(row.Detail)
+	if s := strings.TrimSpace(row.Detail); s == "" || s == "null" {
+		detail = json.RawMessage("{}")
+	}
 	return Job{
 		ID:         row.ID,
 		Kind:       row.Kind,
 		Lane:       row.Lane,
 		Name:       row.Name,
 		Params:     params,
+		Detail:     detail,
 		Status:     Status(row.Status),
 		Progress:   row.Progress,
 		Attempts:   row.Attempts,
