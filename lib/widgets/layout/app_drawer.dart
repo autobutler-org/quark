@@ -15,9 +15,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// destination meant the same edit on every page, and one missed left that
 /// page's drawer without it. Each
 /// row goes to its page with `context.go`; the row for the page the drawer
-/// was opened from closes the drawer instead. [QuarkDrawer] decides the order:
-/// the household's everyday pages first, then Trash, System, Users and
-/// Settings under "Manage" (#2046).
+/// was opened from closes the drawer instead.
+///
+/// The apps lead, in [apps] order, and the pages for looking after the Quark
+/// follow under "Manage" (#2046). Trash has no row: Files and Photos lead to
+/// it, and `/trash` still opens it (#4153). Until an account can pin apps
+/// (#4120), every account sees every app first and no "More apps" row.
 ///
 /// Admin-only pages are offered to admins only, following
 /// [AppSettings.isAdmin]. That decides what the drawer shows and nothing
@@ -43,6 +46,38 @@ class AppDrawer extends StatefulWidget {
   /// The unread counts to show instead of the app's; tests pass one.
   final ChatUnreadController? unread;
 
+  /// The apps every account is offered, in the order the drawer lists them.
+  static const apps = [
+    QuarkDrawerSection.files,
+    QuarkDrawerSection.photos,
+    QuarkDrawerSection.music,
+    QuarkDrawerSection.calendar,
+    QuarkDrawerSection.docs,
+    QuarkDrawerSection.sheets,
+    QuarkDrawerSection.slides,
+    QuarkDrawerSection.books,
+    QuarkDrawerSection.chat,
+    QuarkDrawerSection.vault,
+  ];
+
+  /// The route [section] opens.
+  static String routeFor(QuarkDrawerSection section) => switch (section) {
+    QuarkDrawerSection.files => AppRoutes.files,
+    QuarkDrawerSection.photos => AppRoutes.photos,
+    QuarkDrawerSection.music => AppRoutes.music,
+    QuarkDrawerSection.calendar => AppRoutes.calendar,
+    QuarkDrawerSection.trash => AppRoutes.trash,
+    QuarkDrawerSection.docs => AppRoutes.docs,
+    QuarkDrawerSection.sheets => AppRoutes.sheets,
+    QuarkDrawerSection.slides => AppRoutes.slides,
+    QuarkDrawerSection.books => AppRoutes.books,
+    QuarkDrawerSection.chat => AppRoutes.chat,
+    QuarkDrawerSection.system => AppRoutes.system,
+    QuarkDrawerSection.vault => AppRoutes.vault,
+    QuarkDrawerSection.users => AppRoutes.users,
+    QuarkDrawerSection.settings => AppRoutes.settings,
+  };
+
   @override
   State<AppDrawer> createState() => _AppDrawerState();
 }
@@ -60,11 +95,6 @@ class _AppDrawerState extends State<AppDrawer> {
   @override
   Widget build(BuildContext context) {
     final activeSection = widget.activeSection;
-    VoidCallback goTo(QuarkDrawerSection section, String route) =>
-        section == activeSection
-        ? () => Navigator.of(context).pop()
-        : () => context.go(route);
-
     final settings = AppSettings.instance;
 
     Future<void> selectHost(int index) async {
@@ -82,39 +112,33 @@ class _AppDrawerState extends State<AppDrawer> {
         settings.activeHostNotifier,
         _unread,
       ]),
-      builder: (context, _) => QuarkDrawer(
-        activeSection: activeSection,
-        hosts: [
-          for (final host in settings.hosts)
-            HostItem(
-              name: host.name,
-              address: shortHostAddress(host.hostAddress),
-            ),
-        ],
-        activeHostIndex: settings.activeIndex,
-        onSelectHost: selectHost,
-        onTapFiles: goTo(QuarkDrawerSection.files, AppRoutes.files),
-        onTapPhotos: goTo(QuarkDrawerSection.photos, AppRoutes.photos),
-        onTapMusic: goTo(QuarkDrawerSection.music, AppRoutes.music),
-        onTapCalendar: goTo(QuarkDrawerSection.calendar, AppRoutes.calendar),
-        onTapTrash: goTo(QuarkDrawerSection.trash, AppRoutes.trash),
-        onTapDocs: goTo(QuarkDrawerSection.docs, AppRoutes.docs),
-        onTapSheets: goTo(QuarkDrawerSection.sheets, AppRoutes.sheets),
-        onTapSlides: goTo(QuarkDrawerSection.slides, AppRoutes.slides),
-        onTapBooks: goTo(QuarkDrawerSection.books, AppRoutes.books),
-        onTapChat: goTo(QuarkDrawerSection.chat, AppRoutes.chat),
-        hasUnreadChat: _unread.hasUnread,
-        // Health and Storage are admin-only (#4151); a member reaches Jobs
-        // from the jobs badge instead.
-        onTapSystem: settings.isAdmin.value
-            ? goTo(QuarkDrawerSection.system, AppRoutes.system)
-            : null,
-        onTapVault: goTo(QuarkDrawerSection.vault, AppRoutes.vault),
-        onTapUsers: settings.isAdmin.value
-            ? goTo(QuarkDrawerSection.users, AppRoutes.users)
-            : null,
-        onTapSettings: goTo(QuarkDrawerSection.settings, AppRoutes.settings),
-      ),
+      builder: (context, _) {
+        final admin = settings.isAdmin.value;
+        return QuarkDrawer(
+          activeSection: activeSection,
+          hosts: [
+            for (final host in settings.hosts)
+              HostItem(
+                name: host.name,
+                address: shortHostAddress(host.hostAddress),
+              ),
+          ],
+          activeHostIndex: settings.activeIndex,
+          onSelectHost: selectHost,
+          apps: AppDrawer.apps,
+          hasUnreadChat: _unread.hasUnread,
+          manage: [
+            // Health and Storage are admin-only (#4151); a member reaches
+            // Jobs from the jobs badge instead.
+            if (admin) QuarkDrawerSection.system,
+            if (admin) QuarkDrawerSection.users,
+            QuarkDrawerSection.settings,
+          ],
+          onSelect: (section) => section == activeSection
+              ? Navigator.of(context).pop()
+              : context.go(AppDrawer.routeFor(section)),
+        );
+      },
     );
   }
 }

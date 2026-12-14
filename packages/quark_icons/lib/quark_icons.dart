@@ -396,6 +396,10 @@ class QuarkIcons {
   /// Expand a section, including the caret on a split chip. Rounded.
   static const IconData expand_more = Icons.expand_more_rounded;
 
+  /// The apps an account has not put first, under the drawer's "More apps"
+  /// row. Rounded.
+  static const IconData apps = Icons.apps_rounded;
+
   /// The previous match in a find bar, and the scroll-up hint. Rounded.
   static const IconData keyboard_arrow_up_rounded =
       Icons.keyboard_arrow_up_rounded;

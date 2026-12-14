@@ -3,11 +3,16 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/host_item.dart';
 import '../../theme/quark_tokens.dart';
+import '../quark_app_bar.dart';
 
 /// The top of `QuarkDrawer`: the product name as a wordmark in Newsreader, the
 /// mark beside it, on the canvas, and the Quark on screen. With more than one
-/// saved, the
-/// header opens a menu for switching to another (#2230, #4098).
+/// saved, the header opens a menu for switching to another (#2230, #4098).
+///
+/// On a phone, narrower than [QuarkAppBar.compactBreakpoint], a header that
+/// names a Quark is that name alone, with the switcher's chevron when there
+/// is more than one: no wordmark and no address, so the apps start higher
+/// (#4153). With no Quark named it is the wordmark at every width.
 ///
 /// Key prefixes: `drawer_wordmark` on the product name, `drawer_host` on the
 /// header when it names a Quark, `drawer_host_header` on the button that opens
@@ -89,12 +94,12 @@ class QuarkDrawerHeader extends StatelessWidget {
 
     final onSelect = onSelectHost;
     final switchable = hosts.length > 1 && onSelect != null;
+    final phone = QuarkAppBar.isCompact(context);
     final label = Column(
       key: const ValueKey('drawer_host'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        wordmark,
-        SizedBox(height: tokens.spacingMd),
+        if (!phone) ...[wordmark, SizedBox(height: tokens.spacingMd)],
         Row(
           children: [
             // One line each, clipped with an ellipsis: a nickname is whatever
@@ -117,7 +122,7 @@ class QuarkDrawerHeader extends StatelessWidget {
               ),
           ],
         ),
-        if (active.address.isNotEmpty)
+        if (!phone && active.address.isNotEmpty)
           Text(
             active.address,
             maxLines: 1,

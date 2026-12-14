@@ -560,6 +560,27 @@ void main() {
     }, createHttpClient: overrides.createHttpClient);
   });
 
+  // #4153: the drawer has no Trash row, so Files leads there, at a phone's
+  // width and a desktop's.
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    testWidgets('Trash is a shortcut at ${size.width.toInt()} wide', (
+      tester,
+    ) async {
+      setViewport(tester, size);
+      await HttpOverrides.runZoned(() async {
+        await pumpBrowser(tester);
+
+        final trash = find.byKey(const ValueKey('file_shortcut_trash'));
+        expect(trash, findsOne);
+        expect(
+          find.descendant(of: trash, matching: find.text('Trash')),
+          findsOne,
+        );
+        expect(tester.takeException(), isNull);
+      }, createHttpClient: overrides.createHttpClient);
+    });
+  }
+
   testWidgets('Shared with me stays out of the way until something is shared', (
     tester,
   ) async {

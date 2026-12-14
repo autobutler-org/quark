@@ -21,6 +21,9 @@ void main() {
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
 
+  double top(WidgetTester tester, String key) =>
+      tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+
   setUp(() => settings.isAdmin.value = false);
   tearDown(() {
     settings.isAdmin.value = false;
@@ -76,7 +79,6 @@ void main() {
       QuarkDrawerSection.music,
       QuarkDrawerSection.calendar,
       QuarkDrawerSection.slides,
-      QuarkDrawerSection.trash,
       QuarkDrawerSection.docs,
       QuarkDrawerSection.sheets,
       QuarkDrawerSection.books,
@@ -93,30 +95,28 @@ void main() {
       );
     }
     final files = tester.widget<ListTile>(
-      find.byKey(const ValueKey('drawer_files')),
+      find.descendant(
+        of: find.byKey(const ValueKey('drawer_files')),
+        matching: find.byType(ListTile),
+      ),
     );
     expect(files.selected, isTrue);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('drawer_chat')),
-        matching: find.byType(QuarkTintBadge),
-      ),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('drawer_calendar')),
-        matching: find.byType(QuarkTintBadge),
-      ),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('drawer_slides')),
-        matching: find.byType(QuarkTintBadge),
-      ),
-      findsNothing,
-    );
+  });
+
+  // #4153: Files and Photos lead to the trash, and an account with no pins
+  // sees every app it can open, in the order it always has.
+  testWidgets('offers no Trash row and keeps the apps in order', (
+    tester,
+  ) async {
+    await pumpDrawer(tester);
+
+    expect(find.byKey(const ValueKey('drawer_trash')), findsNothing);
+    expect(find.byKey(const ValueKey('drawer_more_apps')), findsNothing);
+    final tops = [
+      for (final section in AppDrawer.apps)
+        top(tester, 'drawer_${section.name}'),
+    ];
+    expect(tops, [...tops]..sort());
   });
 
   testWidgets('keeps slides listed when a stored slides flag is off', (
@@ -131,12 +131,7 @@ void main() {
       ),
     ];
     await pumpDrawer(tester);
-    final row = find.byKey(const ValueKey('drawer_slides'));
-    expect(row, findsOneWidget);
-    expect(
-      find.descendant(of: row, matching: find.byType(QuarkTintBadge)),
-      findsNothing,
-    );
+    expect(find.byKey(const ValueKey('drawer_slides')), findsOneWidget);
   });
 
   testWidgets('keeps admin-only pages out of a non-admin drawer', (
@@ -153,14 +148,10 @@ void main() {
     expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
   });
 
-  // #2046: the household pages lead and the pages for looking after the
-  // Quark follow under "Manage".
-  double top(WidgetTester tester, String key) =>
-      tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+  // #2046: the apps lead and the pages for looking after the Quark follow
+  // under "Manage".
 
-  testWidgets('an admin gets the Manage group below the household pages', (
-    tester,
-  ) async {
+  testWidgets('an admin gets the Manage group below the apps', (tester) async {
     settings.isAdmin.value = true;
     await pumpDrawer(tester);
 
@@ -169,12 +160,7 @@ void main() {
       top(tester, 'drawer_group_manage'),
       greaterThan(top(tester, 'drawer_vault')),
     );
-    for (final key in [
-      'drawer_trash',
-      'drawer_system',
-      'drawer_users',
-      'drawer_settings',
-    ]) {
+    for (final key in ['drawer_system', 'drawer_users', 'drawer_settings']) {
       expect(
         top(tester, key),
         greaterThan(top(tester, 'drawer_group_manage')),
@@ -196,13 +182,10 @@ void main() {
       top(tester, 'drawer_group_manage'),
       greaterThan(top(tester, 'drawer_books')),
     );
-    for (final key in ['drawer_trash', 'drawer_settings']) {
-      expect(
-        top(tester, key),
-        greaterThan(top(tester, 'drawer_group_manage')),
-        reason: key,
-      );
-    }
+    expect(
+      top(tester, 'drawer_settings'),
+      greaterThan(top(tester, 'drawer_group_manage')),
+    );
   });
 
   testWidgets('follows the admin flag while the drawer is open', (
