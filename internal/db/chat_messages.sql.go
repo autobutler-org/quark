@@ -605,6 +605,45 @@ func (q *Queries) ListChatRepliesBefore(ctx context.Context, arg ListChatReplies
 	return items, nil
 }
 
+const listExpiredChatMessageIDs = `-- name: ListExpiredChatMessageIDs :many
+SELECT id FROM chat_messages
+WHERE channel_id = $1 AND deleted_at IS NULL AND created_at < $2
+ORDER BY created_at, id
+LIMIT $3
+`
+
+type ListExpiredChatMessageIDsParams struct {
+	ChannelID int64
+	Cutoff    time.Time
+	MaxRows   int32
+}
+
+// ListExpiredChatMessageIDs is up to max_rows live messages in a channel sent
+// before cutoff, oldest first, for the auto-delete sweep (#4361). A tombstone
+// is never listed, so it is never deleted twice.
+func (q *Queries) ListExpiredChatMessageIDs(ctx context.Context, arg ListExpiredChatMessageIDsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredChatMessageIDs, arg.ChannelID, arg.Cutoff, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const tombstoneChatMessage = `-- name: TombstoneChatMessage :one
 UPDATE chat_messages
 SET ciphertext = NULL, deleted_at = COALESCE(deleted_at, strftime('%Y-%m-%d %H:%M:%f', 'now'))

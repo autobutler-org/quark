@@ -104,6 +104,33 @@ func (r *router) updateChannel(c *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(result.Channel)
 }
 
+func (r *router) setRetention(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, _ := ctxutil.Get[accessutil.Principal](c, "principal")
+	id, failed := channelID(c)
+	if failed != nil {
+		return failed
+	}
+	var body setRetentionBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		return serverutil.BadRequest(ErrInvalidRetention)
+	}
+	result, err := SetRetention(SetRetentionParams{
+		Ctx:       c.Request.Context(),
+		Database:  r.deps.Database,
+		EventBus:  r.deps.EventBus,
+		Principal: principal,
+		ChannelID: id,
+		Days:      body.Days,
+	})
+	if err != nil {
+		return chatError(err)
+	}
+	return serverutil.Ok().WithData(result)
+}
+
 func (r *router) openDirectMessage(c *gin.Context) *serverutil.Response {
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

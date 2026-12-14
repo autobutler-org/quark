@@ -278,6 +278,26 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		runPeriodically(ctx, deps.Database.Queries, "session-purge", 24*time.Hour, purge)
 	})
 
+	// Delete chat messages older than their channel's auto-delete period,
+	// hourly, through the same path as a delete by hand (#4361).
+	rt.goLoop(func() {
+		purge := func() {
+			res, err := chat.PurgeExpiredMessages(chat.PurgeExpiredMessagesParams{
+				Ctx:      ctx,
+				Database: deps.Database,
+				EventBus: deps.EventBus,
+				DataDir:  storageutil.GetDataDir(),
+			})
+			if err != nil && ctx.Err() == nil {
+				log.Printf("[chat] auto-delete sweep failed: %v", err)
+			}
+			if res.Deleted > 0 {
+				log.Printf("[chat] auto-deleted %d expired message(s)", res.Deleted)
+			}
+		}
+		runPeriodically(ctx, deps.Database.Queries, "chat-retention-purge", time.Hour, purge)
+	})
+
 	// Delete trashed items older than storageutil.TrashRetentionDays, hourly,
 	// on every device namespace in the registry (#1814, #2641).
 	rt.goLoop(func() {

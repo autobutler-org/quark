@@ -73,6 +73,7 @@ type ChatChannel struct {
 	Anonymous       int64
 	SlowModeSeconds int64
 	HideHistory     int64
+	RetentionDays   sql.NullInt64
 }
 
 type ChatChannelEvent struct {
