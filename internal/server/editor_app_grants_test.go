@@ -166,7 +166,7 @@ func assertDownloadTokenWorks(t *testing.T, h *appGrantHarness, token, filePath 
 	if err := json.Unmarshal(w.Body.Bytes(), &tok); err != nil || tok.Token == "" {
 		t.Fatalf("decode download token for %q: err=%v body=%s", filePath, err, w.Body.String())
 	}
-	dl := h.doJSON(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(filePath)+"&token="+url.QueryEscape(tok.Token), "", nil)
+	dl := h.doJSON(http.MethodGet, "/api/v0/files/download?filePath="+url.QueryEscape(filePath)+"&downloadToken="+url.QueryEscape(tok.Token), "", nil)
 	assertStatus200(t, "token download "+filePath, dl)
 }
 
