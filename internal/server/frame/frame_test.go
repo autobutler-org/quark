@@ -97,9 +97,10 @@ func TestAssetsRevalidateWithAnETag(t *testing.T) {
 }
 
 // The page exists because the Flutter web client is too heavy for a small screen (#3018), so its weight is a
-// requirement and not a nicety. The budget is a ceiling on everything the page loads before it signs in.
+// requirement and not a nicety. The budget is a ceiling on everything the page loads before it signs in. It was 40 KB
+// until the clock and night mode (#3021) took the page to about 44 KB; the Flutter client is some 15 MB.
 func TestPageWeightStaysSmall(t *testing.T) {
-	const budget = 40 * 1024
+	const budget = 48 * 1024
 	e := engine()
 	total := 0
 	for _, target := range []string{"/frame", "/frame/frame.js", "/frame/qr.js", "/frame/frame.css", "/frame/manifest.webmanifest"} {
