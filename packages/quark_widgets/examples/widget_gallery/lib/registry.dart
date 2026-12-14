@@ -5569,6 +5569,47 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'ChatEmojiPicker',
+    group: 'Chat',
+    build: (context, log) => ChatEmojiPicker(
+      messageId: 'gallery',
+      title: 'Emoji',
+      onPick: (emoji) => log('ChatEmojiPicker.onPick($emoji)'),
+      onClose: () => log('ChatEmojiPicker.onClose'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkEmojiSuggestions',
+    group: 'Chat',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        SizedBox(
+          width: 280,
+          child: QuarkEmojiSuggestions(
+            suggestions: const [
+              (shortcode: 'tada', emoji: '🎉', name: 'party popper'),
+              (shortcode: 'thumbsup', emoji: '👍', name: 'thumbs up'),
+              (shortcode: 'heart', emoji: '❤️', name: 'red heart'),
+            ],
+            highlighted: 'thumbsup',
+            onSelect: (suggestion) =>
+                log('QuarkEmojiSuggestions.onSelect(${suggestion.shortcode})'),
+          ),
+        ),
+        SizedBox(
+          width: 280,
+          child: QuarkEmojiSuggestions(
+            suggestions: const [(shortcode: 'fire', emoji: '🔥', name: 'fire')],
+            onSelect: (suggestion) =>
+                log('QuarkEmojiSuggestions.onSelect(${suggestion.shortcode})'),
+          ),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkMentionSuggestions',
     group: 'Chat',
     build: (context, log) => Wrap(

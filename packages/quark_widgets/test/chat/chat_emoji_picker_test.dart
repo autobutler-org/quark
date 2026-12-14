@@ -1,6 +1,7 @@
+// cspell:ignore tada
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:quark_widgets/src/chat/quark_message_list/chat_emoji_picker.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/pump.dart';
 
@@ -21,12 +22,13 @@ void main() {
     );
 
     expect(find.byKey(search), findsOneWidget);
+    expect(find.text('Add reaction'), findsOneWidget);
     expect(find.byKey(const ValueKey('message_react_m1_😀')), findsOneWidget);
     expect(find.text('Smileys & Emotion'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('search filters the catalog and a tap reports the emoji', (
+  testBothViewports('search filters by name and shortcode and custom title', (
     tester,
     size,
   ) async {
@@ -35,12 +37,18 @@ void main() {
       tester,
       ChatEmojiPicker(
         messageId: 'm1',
+        title: 'Emoji',
         onPick: (emoji) => picked = emoji,
         onClose: () {},
       ),
       size: size,
     );
 
+    expect(find.text('Emoji'), findsOneWidget);
+    await tester.enterText(find.byKey(search), 'tada');
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('message_react_m1_🎉')), findsOneWidget);
     await tester.enterText(find.byKey(search), 'party popper');
     await tester.pump();
 

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../../../theme/quark_tokens.dart';
-import '../chat_emoji_picker.dart';
+import '../../chat_emoji_picker.dart';
 
 /// The add-reaction button on a message. It opens a menu of [choices] and a
 /// "More emoji" entry, and fires [onPick] with the one chosen.

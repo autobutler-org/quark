@@ -307,6 +307,10 @@ void main() {
       }
       expect(find.byKey(field), findsNothing);
       expect(find.byKey(send), findsNothing);
+      expect(
+        find.byKey(const ValueKey('message_composer_emoji')),
+        findsNothing,
+      );
     });
   }
 
@@ -1017,4 +1021,286 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
   }
+
+  // #4409: emoji button, picker, :shortcode autocomplete, and instant conversion.
+  // cspell:ignore tada thumbsup
+  group('emoji (#4409)', () {
+    const emojiButton = ValueKey('message_composer_emoji');
+    const suggestions = ValueKey('emoji_suggestions');
+
+    testBothViewports('lays out the emoji button beside attach', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: QuarkMessageComposer(
+              onSend: (_) {},
+              onAttach: () {},
+              permissions: ChatPermissionPreset.member.permissions,
+            ),
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.byKey(emojiButton), findsOneWidget);
+      expect(find.byTooltip('Emoji'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(emojiButton),
+          matching: find.byIcon(QuarkIcons.add_reaction_outlined),
+        ),
+        findsOneWidget,
+      );
+      final emojiBox = tester.getRect(find.byKey(emojiButton));
+      final attachBox = tester.getRect(find.byKey(attach));
+      final fieldBox = tester.getRect(find.byKey(field));
+      expect(emojiBox.left, greaterThanOrEqualTo(attachBox.right - 1));
+      expect((emojiBox.bottom - fieldBox.bottom).abs(), lessThan(1));
+      await expectTapTargetGuidelines(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'desktop picker inserts at cursor, stays open, and restores focus',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        await pumpAt(
+          tester,
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: QuarkMessageComposer(onSend: (_) {}),
+          ),
+        );
+        final controller = tester
+            .widget<TextField>(find.byKey(field))
+            .controller!;
+        final focus = tester.widget<TextField>(find.byKey(field)).focusNode!;
+
+        await tester.enterText(find.byKey(field), 'hello world');
+        controller.selection = const TextSelection.collapsed(offset: 5);
+        await tester.pump();
+
+        await tester.tap(find.byKey(emojiButton));
+        await tester.pumpAndSettle();
+        expect(find.byType(ChatEmojiPicker), findsOneWidget);
+        expect(find.text('Emoji'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('message_react_composer_😀')),
+        );
+        await tester.pump();
+        expect(controller.text, 'hello😀 world');
+        expect(find.byType(ChatEmojiPicker), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('message_react_composer_😃')),
+        );
+        await tester.pump();
+        expect(controller.text, 'hello😀😃 world');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(ChatEmojiPicker), findsNothing);
+        expect(focus.hasFocus, isTrue);
+
+        // Clicking outside also dismisses and returns focus to the field.
+        await tester.tap(find.byKey(emojiButton));
+        await tester.pumpAndSettle();
+        expect(find.byType(ChatEmojiPicker), findsOneWidget);
+        await tester.tapAt(const Offset(8, 8));
+        await tester.pumpAndSettle();
+        expect(find.byType(ChatEmojiPicker), findsNothing);
+        expect(focus.hasFocus, isTrue);
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
+    testWidgets('mobile picker inserts at cursor, closes, and restores focus', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: QuarkMessageComposer(onSend: (_) {}),
+        ),
+      );
+      final controller = tester
+          .widget<TextField>(find.byKey(field))
+          .controller!;
+      final focus = tester.widget<TextField>(find.byKey(field)).focusNode!;
+
+      await tester.enterText(find.byKey(field), 'hi ');
+      await tester.tap(find.byKey(emojiButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatEmojiPicker), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('message_react_composer_😀')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatEmojiPicker), findsNothing);
+      expect(controller.text, 'hi 😀');
+      expect(focus.hasFocus, isTrue);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testBothViewports('typing : plus two chars suggests matching shortcodes', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: QuarkMessageComposer(onSend: (_) {}),
+        ),
+        size: size,
+      );
+      final controller = tester
+          .widget<TextField>(find.byKey(field))
+          .controller!;
+
+      await tester.enterText(find.byKey(field), 'hi :t');
+      await tester.pump();
+      expect(find.byKey(suggestions), findsNothing);
+
+      await tester.enterText(find.byKey(field), 'hi :ta');
+      await tester.pump();
+      expect(find.byKey(suggestions), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('emoji_suggestion_tada')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('emoji_suggestion_tada')));
+      await tester.pump();
+      expect(controller.text, 'hi 🎉');
+      expect(find.byKey(suggestions), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'keyboard navigates, picks, and escapes :shortcode suggestions',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final sent = <String>[];
+        await pumpAt(
+          tester,
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: QuarkMessageComposer(onSend: sent.add),
+          ),
+        );
+        String highlighted() => tester
+            .widget<QuarkEmojiSuggestions>(find.byType(QuarkEmojiSuggestions))
+            .highlighted!;
+        final controller = tester
+            .widget<TextField>(find.byKey(field))
+            .controller!;
+
+        await tester.enterText(find.byKey(field), ':th');
+        await tester.pump();
+        final first = highlighted();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        final second = highlighted();
+        expect(second, isNot(first));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump();
+        expect(highlighted(), first);
+
+        // Enter confirms the suggestion rather than sending.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(controller.text, ChatEmojis.lookup(first));
+        expect(sent, isEmpty);
+
+        // Tab inserts the highlighted suggestion too.
+        await tester.enterText(find.byKey(field), 'yay :ta');
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(controller.text, 'yay 🎉');
+
+        // Escape dismisses until a new `:` word is started, so Enter sends.
+        await tester.enterText(find.byKey(field), ':th');
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(find.byKey(suggestions), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(sent, [':th']);
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
+    testWidgets(
+      'completing :name: converts outside code and leaves code alone',
+      (tester) async {
+        await pumpAt(tester, QuarkMessageComposer(onSend: (_) {}));
+        final controller = tester
+            .widget<TextField>(find.byKey(field))
+            .controller!;
+
+        await tester.enterText(find.byKey(field), 'hi :tada:');
+        await tester.pump();
+        expect(controller.text, 'hi 🎉');
+
+        await tester.enterText(find.byKey(field), '👍 :thumbsup:');
+        await tester.pump();
+        expect(controller.text, '👍 👍');
+
+        await tester.enterText(find.byKey(field), '`:tada:`');
+        await tester.pump();
+        expect(controller.text, '`:tada:`');
+
+        await tester.enterText(find.byKey(field), '```\n:tada:\n```');
+        await tester.pump();
+        expect(controller.text, '```\n:tada:\n```');
+      },
+    );
+
+    testWidgets(
+      'restoring initialText and deleting back into a colon keep :name: literal',
+      (tester) async {
+        await pumpAt(
+          tester,
+          QuarkMessageComposer(initialText: ':tada:', onSend: (_) {}),
+        );
+        var controller = tester
+            .widget<TextField>(find.byKey(field))
+            .controller!;
+        expect(controller.text, ':tada:');
+
+        await pumpAt(
+          tester,
+          QuarkMessageComposer(
+            key: const ValueKey('backspace'),
+            initialText: ':tada:x',
+            onSend: (_) {},
+          ),
+        );
+        controller = tester.widget<TextField>(find.byKey(field)).controller!;
+        await tester.showKeyboard(find.byKey(field));
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: ':tada:',
+            selection: TextSelection.collapsed(offset: 6),
+          ),
+        );
+        await tester.pump();
+        expect(controller.text, ':tada:');
+      },
+    );
+  });
 }

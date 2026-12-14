@@ -13,7 +13,7 @@ import '../chat_attachment_tile.dart';
 import '../chat_mentions.dart';
 import '../quark_link_preview_card.dart';
 import '../quark_poll_card.dart';
-import 'chat_emoji_picker.dart';
+import '../chat_emoji_picker.dart';
 import 'chat_message_row/chat_branch_chip.dart';
 import 'chat_message_row/chat_message_body.dart';
 import 'chat_message_row/chat_message_context_menu.dart';

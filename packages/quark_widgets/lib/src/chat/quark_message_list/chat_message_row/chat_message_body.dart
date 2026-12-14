@@ -8,15 +8,18 @@ import '../../../markdown/quark_markdown_view/markdown_block.dart';
 import '../../../markdown/quark_markdown_view/markdown_code_block.dart';
 import '../../../markdown/quark_markdown_view/markdown_inline_spans.dart';
 import '../../../theme/quark_tokens.dart';
+import '../../chat_emoji.dart';
 import '../../chat_links.dart';
 import '../../chat_markdown.dart';
 import '../../chat_mentions.dart';
 
 /// The text of a chat message, formatted by the rules of [ChatMarkdown]
 /// (#4408): bold, italic, strikethrough, code, fenced code blocks, quotes,
-/// lists and `[label](address)` links. Headings, tables, raw HTML and images
-/// are drawn as the text that was typed, and nothing in a message makes this
-/// fetch anything. A line break is a line break.
+/// lists and `[label](address)` links. A message made only of 1–3 emoji
+/// (ignoring whitespace) renders at [ChatEmojis.bigEmojiScale] text size
+/// (#4409). Headings, tables, raw HTML and images are drawn as the text
+/// that was typed, and nothing in a message makes this fetch anything. A line
+/// break is a line break.
 ///
 /// A code block keeps its spacing in a monospace panel that scrolls sideways,
 /// so a long line never widens the message. With [onCopyCode] set it has a
@@ -122,6 +125,12 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
   }
 
   void _parse() {
+    if (ChatEmojis.isBigEmojiOnly(widget.text)) {
+      _blocks = const [];
+      _codes = const [];
+      _recognizers = const [];
+      return;
+    }
     _blocks = ChatMarkdown.parse(
       widget.text,
       findLinks: widget.onOpenLink != null,
@@ -180,6 +189,16 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final style = DefaultTextStyle.of(context).style.merge(widget.style);
+    if (ChatEmojis.isBigEmojiOnly(widget.text)) {
+      final baseSize = style.fontSize ?? 14;
+      return Text(
+        widget.text.trim(),
+        style: style.copyWith(
+          fontSize: baseSize * ChatEmojis.bigEmojiScale,
+          height: 1.2,
+        ),
+      );
+    }
     final selfName = widget.selfName;
     final primary = tokens.primary;
     final linkStyle = TextStyle(

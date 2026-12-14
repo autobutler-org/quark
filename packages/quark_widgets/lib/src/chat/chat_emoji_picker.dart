@@ -4,8 +4,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
-import '../../theme/quark_tokens.dart';
-import 'chat_emoji_catalog.dart';
+import '../theme/quark_tokens.dart';
+import 'chat_emoji.dart';
 import 'chat_emoji_picker/chat_emoji_grid.dart';
 
 /// Opens the full emoji picker, or [pickMore] when the caller has its own,
@@ -40,11 +40,13 @@ Future<void> _request(
 Future<String?> showChatEmojiPicker(
   BuildContext context, {
   required String messageId,
+  String title = 'Add reaction',
 }) {
   return showDialog<String>(
     context: context,
     builder: (dialogContext) => ChatEmojiPicker(
       messageId: messageId,
+      title: title,
       onPick: (emoji) => Navigator.of(dialogContext).pop(emoji),
       onClose: () => Navigator.of(dialogContext).pop(),
     ),
@@ -52,17 +54,18 @@ Future<String?> showChatEmojiPicker(
 }
 
 /// A searchable catalog of emoji, for reacting with one the quick menu does
-/// not list.
+/// not list or inserting emoji into the composer (#4409).
 ///
-/// The quick six stay on [ChatReactionPicker]. This dialog is what "More
-/// emoji" opens on every platform, unless a caller replaces it with
-/// [requestMoreEmoji]'s `pickMore`. Search matches the Unicode name. The
-/// search field takes focus when the dialog opens on macOS, Windows and
-/// Linux; on a touch screen it waits for a tap, so the keyboard does not
-/// cover the grid. Nothing here animates.
+/// The quick six stay on [ChatReactionPicker]. For reactions, this dialog is
+/// what "More emoji" opens on every platform unless a caller replaces it with
+/// [requestMoreEmoji]'s `pickMore`. Search matches the Unicode name and common
+/// `:shortcode` aliases. The search field takes focus when the dialog opens
+/// on macOS, Windows and Linux; on a touch screen it waits for a tap, so the
+/// keyboard does not cover the grid. Nothing here animates.
 ///
 /// It does not close itself: [onPick] and [onClose] fire, and the caller
-/// that pushed the dialog pops it. [showChatEmojiPicker] does that and
+/// that pushed the dialog pops it (or leaves it open so multiple emoji can
+/// be inserted in a row). [showChatEmojiPicker] closes after one pick and
 /// returns the emoji, or null when the dialog is dismissed without one.
 ///
 /// Key prefixes: `message_emoji_search_<messageId>` on the search field,
@@ -74,16 +77,20 @@ Future<String?> showChatEmojiPicker(
 /// if (emoji != null) onReact(emoji);
 /// ```
 class ChatEmojiPicker extends StatefulWidget {
-  /// Creates the picker for message [messageId].
+  /// Creates the picker for [messageId] (use `'composer'` in the composer).
   const ChatEmojiPicker({
     required this.messageId,
     required this.onPick,
     required this.onClose,
+    this.title = 'Add reaction',
     super.key,
   });
 
-  /// The message the reaction is for, which the keys carry.
+  /// The context id carried in widget keys (a message id or `'composer'`).
   final String messageId;
+
+  /// The dialog header shown above the search field.
+  final String title;
 
   /// Called with the emoji that was tapped.
   final ValueChanged<String> onPick;
@@ -108,11 +115,7 @@ class _ChatEmojiPickerState extends State<ChatEmojiPicker> {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    final query = _search.text.trim().toLowerCase();
-    final matches = [
-      for (final emoji in chatEmojiCatalog)
-        if (query.isEmpty || emoji.name.contains(query)) emoji,
-    ];
+    final matches = ChatEmojis.searchCatalog(_search.text);
     final height = MediaQuery.sizeOf(context).height;
     final messageId = widget.messageId;
 
@@ -134,7 +137,7 @@ class _ChatEmojiPickerState extends State<ChatEmojiPicker> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Add reaction',
+                        widget.title,
                         style: TextStyle(
                           color: tokens.foreground,
                           fontWeight: FontWeight.w600,
