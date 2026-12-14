@@ -1106,3 +1106,25 @@ func TestNumberedNameStaysWithinTheLimit(t *testing.T) {
 		t.Errorf("NumberedName = %d bytes ending %q", len(got), got[len(got)-10:])
 	}
 }
+
+// TestWaitForProbes checks that WaitForProbes returns only after the background
+// disk probe GetDeviceStatuses starts has finished with the device's data
+// directory: its result is cached and its scratch file is gone (#4692).
+func TestWaitForProbes(t *testing.T) {
+	mount := t.TempDir()
+	svc := NewStorageService(&mockDetector{devices: []Device{{Name: "internal", MountPoint: mount, IsInternal: true}}})
+	statuses, err := svc.GetDeviceStatuses()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(statuses) != 1 || statuses[0].DataDir == "" {
+		t.Fatalf("statuses = %+v, want one managed device", statuses)
+	}
+	svc.WaitForProbes()
+	if _, err := os.Stat(filepath.Join(statuses[0].DataDir, ".quark-probe-tmp")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("probe file after WaitForProbes: %v", err)
+	}
+	if _, ok := svc.probeCache.get(statuses[0].DataDir); !ok {
+		t.Fatal("probe result not cached after WaitForProbes")
+	}
+}
