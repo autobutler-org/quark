@@ -200,6 +200,9 @@ type CreateUserParams struct {
 	// Files is the internal drive's files namespace, where the account's home
 	// is made.
 	Files vfs.VFS
+	// Apps sets which grantable apps the account can open (#4116). Nil grants
+	// every grantable app.
+	Apps *[]string
 }
 
 // CreateUserResult is the account that was added.
@@ -208,6 +211,7 @@ type CreateUserResult struct {
 	CreatedAt time.Time
 	// FolderPath is the home's path relative to the files root — users/<username>.
 	FolderPath string
+	Apps       []string
 }
 
 // RequestAccountParams asks for an account from the sign-in page (#1908).
@@ -242,6 +246,9 @@ type ApproveRequestParams struct {
 	// Files is the internal drive's files namespace, where the approved
 	// account's home is made.
 	Files vfs.VFS
+	// Apps sets which grantable apps the approved account can open (#4116).
+	// Nil grants every grantable app.
+	Apps *[]string
 }
 
 // ApproveRequestResult is the approved account and its home.
@@ -249,6 +256,7 @@ type ApproveRequestResult struct {
 	UserID int64
 	// FolderPath is the home's path relative to the files root — users/<username>.
 	FolderPath string
+	Apps       []string
 }
 
 // DenyRequestParams names the pending request an admin denies.
@@ -542,6 +550,8 @@ type GetAuthStatusResult struct {
 	// new phrase. An account with no recovery key reads false: LoginResult's
 	// LegacyRecovery covers it.
 	ShortRecoveryPhrase bool
+	// Apps lists the grantable apps the signed-in account can open (#4116).
+	Apps []string
 }
 
 // RecoverParams contains parameters for password recovery. Exactly one of
@@ -704,11 +714,16 @@ func GetAuthStatus(ctx context.Context, queries db.Querier, params GetAuthStatus
 	if err != nil {
 		return GetAuthStatusResult{}, fmt.Errorf("look up the account: %w", err)
 	}
+	apps, err := ListUserApps(ctx, queries, userID)
+	if err != nil {
+		return GetAuthStatusResult{}, err
+	}
 	result.Authenticated = true
 	result.Username = username
 	result.UserID = userID
 	result.IsAdmin = user.IsAdmin == 1
 	result.ShortRecoveryPhrase = IsShortRecoveryPhrase(user.RecoveryKeyHash != "", user.RecoveryPhraseWords)
+	result.Apps = apps
 	return result, nil
 }
 
@@ -773,6 +788,9 @@ func Setup(ctx context.Context, params SetupParams) (*SetupResult, error) {
 			Username: user.Username,
 		}); err != nil {
 			return fmt.Errorf("promote first user to admin: %w", err)
+		}
+		if err := replaceUserAppsTx(ctx, q, user.ID, AllApps()); err != nil {
+			return err
 		}
 
 		_, dir, err := createHome(ctx, q, params.Files, params.Username, user.ID)
@@ -842,12 +860,16 @@ func RequestAccount(ctx context.Context, queries db.Querier, params RequestAccou
 // It returns ErrRequestNotFound when the username names no pending request. A
 // folder already at users/<username> becomes the account's home.
 func ApproveRequest(ctx context.Context, params ApproveRequestParams) (ApproveRequestResult, error) {
+	apps, err := resolveApps(params.Apps)
+	if err != nil {
+		return ApproveRequestResult{}, err
+	}
 	if params.Database == nil {
 		return ApproveRequestResult{}, errors.New("database not initialized")
 	}
-	var result ApproveRequestResult
+	result := ApproveRequestResult{Apps: apps}
 	madeDir := ""
-	err := db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
 		approved, err := q.SetUserStatus(ctx, db.SetUserStatusParams{
 			Username:   params.Username,
 			FromStatus: StatusPending,
@@ -862,6 +884,9 @@ func ApproveRequest(ctx context.Context, params ApproveRequestParams) (ApproveRe
 		user, err := q.GetUserByUsername(ctx, params.Username)
 		if err != nil {
 			return fmt.Errorf("look up %q: %w", params.Username, err)
+		}
+		if err := replaceUserAppsTx(ctx, q, user.ID, apps); err != nil {
+			return err
 		}
 		relPath, dir, err := createHome(ctx, q, params.Files, params.Username, user.ID)
 		madeDir = dir
@@ -983,6 +1008,10 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 	if err := validateNewUsername(params.Username); err != nil {
 		return CreateUserResult{}, err
 	}
+	apps, err := resolveApps(params.Apps)
+	if err != nil {
+		return CreateUserResult{}, err
+	}
 	if params.Database == nil {
 		return CreateUserResult{}, errors.New("database not initialized")
 	}
@@ -991,7 +1020,7 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 		return CreateUserResult{}, err
 	}
 
-	var result CreateUserResult
+	result := CreateUserResult{Apps: apps}
 	madeDir := ""
 	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
 		// An empty recovery key hash is "none yet": nothing matches it, so
@@ -1009,6 +1038,9 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 		}
 		result.UserID, result.CreatedAt = user.ID, user.CreatedAt
 
+		if err := replaceUserAppsTx(ctx, q, user.ID, apps); err != nil {
+			return err
+		}
 		relPath, dir, err := createHome(ctx, q, params.Files, params.Username, user.ID)
 		madeDir = dir
 		if err != nil {

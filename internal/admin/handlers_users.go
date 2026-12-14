@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
+	"io"
 	"net/http"
 	"time"
 )
@@ -24,9 +25,17 @@ func (r *router) listUsers(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(fmt.Errorf("list users: %w", err))
 	}
+	appsByUser, err := authutil.ListAllUserApps(c.Request.Context(), r.deps.Database.Queries)
+	if err != nil {
+		return serverutil.InternalServerError(fmt.Errorf("list user apps: %w", err))
+	}
 
 	summaries := make([]userSummary, 0, len(rows))
 	for _, u := range rows {
+		apps := appsByUser[u.ID]
+		if apps == nil {
+			apps = []string{}
+		}
 		summaries = append(summaries, userSummary{
 			ID:                  u.ID,
 			Username:            u.Username,
@@ -34,6 +43,7 @@ func (r *router) listUsers(c *gin.Context) *serverutil.Response {
 			Status:              u.Status,
 			CreatedAt:           u.CreatedAt.Format(time.RFC3339),
 			ShortRecoveryPhrase: authutil.IsShortRecoveryPhrase(u.HasRecoveryKey, u.RecoveryPhraseWords),
+			Apps:                apps,
 		})
 	}
 
@@ -63,6 +73,7 @@ func (r *router) createUser(c *gin.Context) *serverutil.Response {
 		AuthKey:    req.AuthKey,
 		SaltSecret: r.deps.Settings.AuthSaltSecret,
 		Files:      files,
+		Apps:       req.Apps,
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
@@ -78,6 +89,7 @@ func (r *router) createUser(c *gin.Context) *serverutil.Response {
 		Username:  req.Username,
 		Status:    authutil.StatusActive,
 		CreatedAt: result.CreatedAt.Format(time.RFC3339),
+		Apps:      result.Apps,
 	})
 }
 
@@ -120,6 +132,10 @@ func (r *router) approveUser(c *gin.Context) *serverutil.Response {
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
 	}
+	var req approveUserBody
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		return serverutil.BadRequest(err)
+	}
 	files, err := authutil.InternalFiles(r.deps.VFSRegistry)
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -129,6 +145,7 @@ func (r *router) approveUser(c *gin.Context) *serverutil.Response {
 		Database: r.deps.Database,
 		Username: c.Param("username"),
 		Files:    files,
+		Apps:     req.Apps,
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
@@ -140,6 +157,35 @@ func (r *router) approveUser(c *gin.Context) *serverutil.Response {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventNewFolder, Path: result.FolderPath})
 	}
 	return serverutil.Ok()
+}
+
+func (r *router) setUserApps(c *gin.Context) *serverutil.Response {
+	target := c.Param("username")
+	if target == "" {
+		return serverutil.BadRequest(errors.New("username is required"))
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	var req setUserAppsBody
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(err)
+	}
+	if req.Apps == nil {
+		return serverutil.BadRequest(errors.New("apps is required"))
+	}
+	result, err := authutil.SetUserApps(c.Request.Context(), authutil.SetUserAppsParams{
+		Database: r.deps.Database,
+		Username: target,
+		Apps:     *req.Apps,
+	})
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+	}
+	return serverutil.Ok().WithData(setUserAppsResponse{Apps: result.Apps})
 }
 
 func (r *router) denyUser(c *gin.Context) *serverutil.Response {
