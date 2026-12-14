@@ -45,6 +45,8 @@ void main() {
     Future<List<PhoneBackupAsset>> Function()? listAssets,
     Future<PhoneBackupOpened> Function(PhoneBackupAsset asset)? openAsset,
     Future<List<StorageDevice>> Function()? listDevices,
+    Future<bool> Function()? isOnWifi,
+    Duration chunkRetryBackoff = Duration.zero,
   }) {
     final controller = PhoneBackupController(
       isCharging: () async => phone.charging,
@@ -64,7 +66,7 @@ void main() {
       chooseAllowedPhotos: () async => phone.pickerOpened++,
       listAssets: listAssets ?? phone.list,
       openAsset: openAsset ?? phone.open,
-      isOnWifi: () async => phone.onWifi,
+      isOnWifi: isOnWifi ?? () async => phone.onWifi,
       deviceModel: () async => phone.model,
       listDevices: listDevices ?? () async => quark.devices,
       resolveSerial: ({required pick, bool chooseDevice = false}) async =>
@@ -77,7 +79,7 @@ void main() {
       isSupported: () => true,
       now: () => now,
       chunkSizeBytes: 4,
-      chunkRetryBackoff: Duration.zero,
+      chunkRetryBackoff: chunkRetryBackoff,
       handOffMinBytes: _bigFile,
     );
     addTearDown(controller.dispose);
@@ -239,6 +241,106 @@ void main() {
     expect(quark.chunkStarts, [0, 4, 8]);
     expect(quark.landed.values, ['sha-a']);
   });
+
+  test(
+    'dropping Wi-Fi mid-chunk does not retry over mobile data (#4734)',
+    () async {
+      phone.add('a');
+      final offWifiChunks = <int>[];
+      var dropped = false;
+      final controller = build();
+      quark.beforeChunk = (start) {
+        if (!phone.onWifi) offWifiChunks.add(start);
+        if (start == 4 && !dropped) {
+          dropped = true;
+          phone.onWifi = false;
+          throw http.ClientException('connection lost');
+        }
+      };
+
+      await controller.run();
+
+      expect(offWifiChunks, isEmpty);
+      expect(quark.chunkStarts, [0]);
+      expect(quark.landed, isEmpty);
+      expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
+      expect(controller.status.failed, 0);
+
+      phone.onWifi = true;
+      quark.beforeChunk = null;
+      await controller.run();
+
+      expect(
+        quark.created,
+        hasLength(1),
+        reason: 'the same session carries on',
+      );
+      expect(quark.chunkStarts, [0, 4, 8]);
+      expect(quark.landed.values, ['sha-a']);
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+    },
+  );
+
+  test(
+    'leaving Wi-Fi during retry backoff stops before retrying over mobile data (#4734)',
+    () async {
+      phone.add('a');
+      final offWifiChunks = <int>[];
+      var failedOnce = false;
+      var dropNextCheck = false;
+      final controller = build(
+        isOnWifi: () async {
+          final current = phone.onWifi;
+          if (dropNextCheck) {
+            dropNextCheck = false;
+            phone.onWifi = false;
+          }
+          return current;
+        },
+      );
+      quark.beforeChunk = (start) {
+        if (!phone.onWifi) offWifiChunks.add(start);
+        if (start == 4 && !failedOnce) {
+          failedOnce = true;
+          dropNextCheck = true;
+          throw http.ClientException('transient drop');
+        }
+      };
+
+      await controller.run();
+
+      expect(offWifiChunks, isEmpty);
+      expect(quark.chunkStarts, [0]);
+      expect(quark.landed, isEmpty);
+      expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
+      expect(controller.status.failed, 0);
+    },
+  );
+
+  test(
+    'leaving Wi-Fi before reopening a forgotten session does not create a session over mobile data (#4734)',
+    () async {
+      phone.add('a');
+      var offWifiSessions = 0;
+      final controller = build();
+      quark.beforeCreateSession = () {
+        if (!phone.onWifi) offWifiSessions++;
+      };
+      quark.beforeChunk = (start) {
+        if (start == 4) {
+          quark.forgetSessionsOnce = true;
+          phone.onWifi = false;
+        }
+      };
+
+      await controller.run();
+
+      expect(offWifiSessions, 0);
+      expect(quark.created, hasLength(1));
+      expect(quark.landed, isEmpty);
+      expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
+    },
+  );
 
   test('turning backup off stops the run', () async {
     // Two files upload at a time, so the third is the one that must not
@@ -2115,6 +2217,12 @@ class _Quark implements ResumableUploadClient {
   /// Called with where each chunk received started.
   void Function(int start)? onChunk;
 
+  /// Called at the start of [createSession].
+  void Function()? beforeCreateSession;
+
+  /// Called inside [putChunk] before dropping or accepting the chunk.
+  void Function(int start)? beforeChunk;
+
   /// Called each time a file lands.
   void Function()? onLanded;
 
@@ -2174,6 +2282,7 @@ class _Quark implements ResumableUploadClient {
     String? group,
     List<String>? groupNames,
   }) async {
+    beforeCreateSession?.call();
     final id = 'session-${created.length + 1}';
     final session = _Session(
       rootDir: rootDir,
@@ -2218,6 +2327,7 @@ class _Quark implements ResumableUploadClient {
     mostAtOnce = mostAtOnce < _inFlight ? _inFlight : mostAtOnce;
     try {
       await Future<void>.delayed(chunkDelay);
+      beforeChunk?.call(start);
       final drop = dropChunksFrom;
       if (drop != null && start >= drop) {
         throw http.ClientException('connection lost');
