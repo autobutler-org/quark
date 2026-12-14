@@ -20,6 +20,7 @@ import 'package:quark/utils/sheet_config.dart';
 import 'package:quark/utils/sheet_tab_names.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
 import 'package:quark/widgets/spreadsheet_editor/sheet_tab_view.dart';
+import 'package:quark/widgets/spreadsheet_editor/spreadsheet_more_menu.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark/services/app_settings.dart';
@@ -47,6 +48,9 @@ class _SheetTab {
 /// The editor for one spreadsheet: a tab per sheet, which can be added, renamed or deleted, all saved back to the
 /// Quark. Once the sheet has loaded, the title renames the file itself, and the control bar exports every tab as one
 /// Excel workbook.
+///
+/// On a phone (#4229) the title carries the sheet and its save state under the name, the bar holds Undo and a More
+/// menu (Redo, Save, Export Excel workbook), and the grid edits in its formula bar.
 class SpreadsheetEditorPage extends StatefulWidget {
   final String filePath;
   final String deviceSerial;
@@ -412,20 +416,28 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
     }
   }
 
+  /// The save state under a phone's title.
+  String get _saveStatus => _saving
+      ? 'Saving…'
+      : _dirty
+      ? 'Unsaved changes'
+      : 'Saved';
+
   @override
   Widget build(BuildContext context) {
-    final title = widget.filePath.split('/').last;
+    final title = Text(_displayName);
     final error = _error;
+    final phone = QuarkAppBar.isCompact(context);
     final Widget page;
 
     if (_loading) {
       page = Scaffold(
-        appBar: ChromeAppBar(leading: _backButton(), title: Text(title)),
+        appBar: ChromeAppBar(leading: _backButton(), title: title),
         body: const Center(child: QuarkLoader()),
       );
     } else if (error != null) {
       page = Scaffold(
-        appBar: ChromeAppBar(leading: _backButton(), title: Text(title)),
+        appBar: ChromeAppBar(leading: _backButton(), title: title),
         body: isQuarkUnreachableError(error)
             ? QuarkDisconnectedView(
                 hostAddress: AppSettings.instance.activeHost,
@@ -438,27 +450,45 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
       page = Scaffold(
         appBar: ChromeAppBar(
           leading: _backButton(),
-          title: Tooltip(
-            message: 'Rename',
-            child: InkWell(
-              key: const ValueKey('sheet_rename_title'),
-              onTap: _renameSpreadsheet,
-              child: Text(title),
-            ),
+          title: QuarkBarTitle(
+            key: const ValueKey('sheet_rename_title'),
+            title: _displayName,
+            status: phone ? '${tab.name} · $_saveStatus' : null,
+            tooltip: 'Rename',
+            onTap: _renameSpreadsheet,
           ),
           actions: [
             Row(
               mainAxisSize: MainAxisSize.min,
               spacing: QuarkTokens.of(context).spacingSm,
-              children: [
-                QuarkBarChip(
-                  key: const ValueKey('spreadsheet_editor_save'),
-                  // Filled while there is unsaved work for the autosave.
-                  icon: _dirty ? QuarkIcons.save : QuarkIcons.save,
-                  label: _saving ? 'Saving...' : 'Save',
-                  onPressed: _saving ? null : _manualSave,
-                ),
-              ],
+              children: phone
+                  ? [
+                      ListenableBuilder(
+                        listenable: tab.controller,
+                        builder: (context, _) => QuarkBarIconButton(
+                          key: const ValueKey('spreadsheet_editor_undo'),
+                          icon: QuarkIcons.undo,
+                          tooltip: 'Undo',
+                          onPressed: tab.controller.canUndo
+                              ? tab.controller.undo
+                              : null,
+                        ),
+                      ),
+                      SpreadsheetMoreMenu(
+                        controller: tab.controller,
+                        isSaving: _saving,
+                        onSave: _manualSave,
+                        onExportXlsx: _exportXlsx,
+                      ),
+                    ]
+                  : [
+                      QuarkBarChip(
+                        key: const ValueKey('spreadsheet_editor_save'),
+                        icon: QuarkIcons.save,
+                        label: _saving ? 'Saving...' : 'Save',
+                        onPressed: _saving ? null : _manualSave,
+                      ),
+                    ],
             ),
           ],
         ),
@@ -466,7 +496,8 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
           key: ObjectKey(tab),
           controller: tab.controller,
           table: tab.table,
-          onExportXlsx: _exportXlsx,
+          // A phone exports from the More menu.
+          onExportXlsx: phone ? null : _exportXlsx,
         ),
         bottomNavigationBar: SafeArea(
           top: false,

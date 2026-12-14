@@ -66,11 +66,8 @@ void main() {
     expect(entry('rename'), findsNothing);
   });
 
-  testBothViewports('tapping the selected tab opens its menu', (
-    tester,
-    size,
-  ) async {
-    await pumpAt(tester, strip(three, selectedIndex: 1), size: size);
+  testWidgets('tapping the selected tab opens its menu', (tester) async {
+    await pumpAt(tester, strip(three, selectedIndex: 1));
 
     await tester.tap(tab(1));
     await tester.pumpAndSettle();
@@ -91,8 +88,8 @@ void main() {
   Finder menuButton(int index) =>
       find.byKey(ValueKey('sheet_tab_menu_button_$index'));
 
-  testBothViewports('every tab has its own menu button', (tester, size) async {
-    await pumpAt(tester, strip(three, selectedIndex: 1), size: size);
+  testWidgets('every tab has its own menu button', (tester) async {
+    await pumpAt(tester, strip(three, selectedIndex: 1));
 
     for (var i = 0; i < three.length; i++) {
       expect(
@@ -105,14 +102,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('every tab is 160 wide, button pinned to its right edge', (
+  testWidgets('every tab is 160 wide, button pinned to its right edge', (
     tester,
-    size,
   ) async {
     await pumpAt(
       tester,
       strip(['A', 'Quarterly summary ' * 10], selectedIndex: 1),
-      size: size,
     );
     await tester.ensureVisible(tab(0));
     await tester.pumpAndSettle();
@@ -135,12 +130,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('a long name is cut short on one line', (
-    tester,
-    size,
-  ) async {
+  testWidgets('a long name is cut short on one line', (tester) async {
     final long = 'Quarterly summary ' * 10;
-    await pumpAt(tester, strip([long]), size: size);
+    await pumpAt(tester, strip([long]));
 
     final label = tester.widget<Text>(find.text(long));
     expect(label.overflow, TextOverflow.ellipsis);
@@ -150,6 +142,63 @@ void main() {
       lessThanOrEqualTo(tester.getTopLeft(menuButton(0)).dx),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  // #4229: on a phone the tabs are chips; rename and delete are a long press.
+  group('on a phone', () {
+    testWidgets('tabs are chips with no menu button, add after them', (
+      tester,
+    ) async {
+      await pumpAt(tester, strip(three), size: narrowViewport);
+
+      expect(find.byTooltip('Sheet options'), findsNothing);
+      expect(tester.getSize(tab(0)).width, lessThan(160));
+      final add = find.byKey(const ValueKey('sheet_tab_add'));
+      expect(tester.getTopRight(add).dx, narrowViewport.width);
+      expect(
+        tester.getTopLeft(add).dx,
+        greaterThan(tester.getTopRight(tab(0)).dx),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tapping the selected chip opens no menu', (tester) async {
+      await pumpAt(tester, strip(three), size: narrowViewport);
+
+      await tester.tap(tab(0));
+      await tester.pumpAndSettle();
+      await tester.tap(tab(1));
+      await tester.pumpAndSettle();
+
+      expect(entry('rename'), findsNothing);
+      expect(events, ['select 0', 'select 1']);
+    });
+
+    for (final action in ['rename', 'delete']) {
+      testWidgets('long-press then $action calls back with the index', (
+        tester,
+      ) async {
+        await pumpAt(tester, strip(three), size: narrowViewport);
+
+        await tester.longPress(tab(1));
+        await tester.pumpAndSettle();
+        await tester.tap(entry(action));
+        await tester.pumpAndSettle();
+
+        expect(events, ['$action 1']);
+      });
+    }
+
+    testWidgets('a long name is cut short on one line', (tester) async {
+      final long = 'Quarterly summary ' * 10;
+      await pumpAt(tester, strip([long]), size: narrowViewport);
+
+      final label = tester.widget<Text>(find.text(long));
+      expect(label.overflow, TextOverflow.ellipsis);
+      expect(label.maxLines, 1);
+      expect(tester.getSize(tab(0)).width, lessThanOrEqualTo(200));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('the selected tab menu button opens its menu', (tester) async {
@@ -288,7 +337,9 @@ void main() {
     );
 
     expect(tester.getSize(tab(0)).height, greaterThanOrEqualTo(48));
-    expect(tester.getSize(menuButton(0)).height, greaterThanOrEqualTo(48));
+    if (size == wideViewport) {
+      expect(tester.getSize(menuButton(0)).height, greaterThanOrEqualTo(48));
+    }
     await expectTapTargetGuidelines(tester);
   });
 

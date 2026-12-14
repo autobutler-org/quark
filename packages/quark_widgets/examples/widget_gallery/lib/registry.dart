@@ -6441,6 +6441,23 @@ final List<GalleryEntry> registry = [
           onDelete: (index) => log('SheetTabStrip.onDelete($index)'),
         ),
         const SizedBox(height: 16),
+        // On a phone the tabs are chips, the add button follows them, and a
+        // long press opens a tab's menu.
+        SizedBox(
+          width: 360,
+          child: SheetTabStrip(
+            tabNames: const ['Sheet 1', 'Budget', 'Notes'],
+            selectedIndex: 0,
+            onSelect: (index) => log('SheetTabStrip.onSelect($index)'),
+            onAdd: () => log('SheetTabStrip.onAdd'),
+            onRename: (index) => log('SheetTabStrip.onRename($index)'),
+            onDuplicate: (index) => log('SheetTabStrip.onDuplicate($index)'),
+            onMoveLeft: (index) => log('SheetTabStrip.onMoveLeft($index)'),
+            onMoveRight: (index) => log('SheetTabStrip.onMoveRight($index)'),
+            onDelete: (index) => log('SheetTabStrip.onDelete($index)'),
+          ),
+        ),
+        const SizedBox(height: 16),
         // A 64-sheet workbook with the last sheet selected, scrolled into view.
         SheetTabStrip(
           tabNames: [for (var i = 1; i <= 64; i++) 'Sheet $i'],
