@@ -120,6 +120,9 @@ type MetadataResult struct {
 	// OriginalPath is where the file the photo held before its first saved
 	// edit is kept, on the same device. Empty for a photo never saved over.
 	OriginalPath string
+	// EditAdjustments are the adjustments an adjust save over the photo kept
+	// as its instructions (#4656), nil for a photo with none.
+	EditAdjustments *Adjustments
 	// MotionVideo describes the video embedded in the photo's own file, nil
 	// for a photo with none (#3502).
 	MotionVideo *MotionVideoInfo
@@ -239,6 +242,15 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 	if originalErr != nil {
 		softErrors = append(softErrors, fmt.Errorf("find the original of %q: %w", params.RelPath, originalErr))
 	}
+	// Instructions sit beside a kept original, so a photo without one has
+	// no adjustments to read.
+	var editAdjustments *Adjustments
+	if original.Path != "" {
+		var adjErr error
+		if editAdjustments, adjErr = SavedAdjustments(params.Ctx, fsys, params.RelPath); adjErr != nil {
+			softErrors = append(softErrors, fmt.Errorf("read the saved adjustments of %q: %w", params.RelPath, adjErr))
+		}
+	}
 
 	return MetadataResult{
 		FileSize:           stat.size,
@@ -253,6 +265,7 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		Albums:             albumRefs,
 		LivePhotoVideoPath: liveVideoPath,
 		OriginalPath:       original.Path,
+		EditAdjustments:    editAdjustments,
 		MotionVideo:        stat.motionVideo,
 		HDR:                stat.hdr,
 		Projection:         stat.projection,

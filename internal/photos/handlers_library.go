@@ -181,6 +181,12 @@ type PhotoMetadataJSON struct {
 	// path, on the same device, of the file it held before. It downloads
 	// through GET /files/download, and POST /photos/edit/revert puts it back.
 	OriginalPath string `json:"originalPath,omitempty"`
+	// EditAdjustments are the light and color adjustments, as POST
+	// /photos/edit/adjust takes them, that the save over the photo rendered
+	// from its original (#4656), so its edits can be copied onto other
+	// photos. Absent unless an adjust save kept the original and nothing has
+	// written the photo since.
+	EditAdjustments *Adjustments `json:"editAdjustments,omitempty"`
 	// MotionVideo is the video embedded in the photo's own file, played from
 	// GET /photos/motion-video. Absent for a photo with none.
 	MotionVideo *MotionVideoInfo `json:"motionVideo,omitempty"`
@@ -279,6 +285,7 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 		Albums:             result.Albums,
 		LivePhotoVideoPath: result.LivePhotoVideoPath,
 		OriginalPath:       result.OriginalPath,
+		EditAdjustments:    result.EditAdjustments,
 		MotionVideo:        result.MotionVideo,
 		HDR:                result.HDR,
 		Projection:         result.Projection,

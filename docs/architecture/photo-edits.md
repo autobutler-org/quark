@@ -6,7 +6,8 @@ Every photo editing tool finishes the same way (#4163): the person chooses **Sav
 photo, or **Save as copy**, which writes it as a new photo. A saved edit is a real, rendered image file. The Quark
 does not keep an edit as instructions to apply at view time, so every client, `/frame` and a share link show the
 edit without knowing one was made. Markup also keeps the marks it drew beside the kept original, so the editor
-can reopen them (#4644, below); the photo is still the rendered file, and nothing reads the marks to show it. `pkg/util/photoeditutil` holds the logic, and `internal/server/api/v0/photos/`
+can reopen them (#4644, below), and an adjust Save keeps its adjustments the same way so they can be copied onto
+other photos (#4656); the photo is still the rendered file, and nothing reads either to show it. `pkg/util/photoeditutil` holds the logic, and `internal/server/api/v0/photos/`
 serves it.
 
 This page describes what each editing tool calls when the person is done, the render pipeline a tool that renders on
@@ -22,7 +23,7 @@ Trip/
   beach (edited).jpg           ← a Save as copy: an ordinary photo
   .quark-originals/
     beach.jpg                  ← the file beach.jpg held before its first Save
-    beach.jpg.json             ← the marks a markup Save drew over it (#4644)
+    beach.jpg.json             ← the marks a markup Save drew over it (#4644), or the adjustments of an adjust Save (#4656)
 ```
 
 - **Save** puts the rendered file at the photo's own path and name. Albums, favorites, shares and the stored
@@ -509,8 +510,18 @@ and synthetic ramps); a change to the formula that moves one changes this sectio
 geometry, retouch or markup) to a clipboard the app keeps for the session. **Paste edits** in the editor applies
 them as one step. **Paste edits** on a selection sends them to `POST /photos/edit/adjust/batch` as one job, named
 "Edit n photos", the same job **Apply preset** queues: each photo is saved over with its own original kept, so it
-reverts on its own, unless the person picks **Save as copies**. A saved photo does not remember the adjustments that
-made it (the edit is the rendered file, #4163), so copying works from an editor session, not from a saved photo.
+reverts on its own, unless the person picks **Save as copies**.
+
+**Copy edits** also works on a saved photo (#4656). The adjust Save that keeps a photo's original keeps its
+adjustments as the edit's instructions, the `adjustments` field of `.quark-originals/<name>.json` beside that
+original, the same file a markup Save keeps its marks in (#4644), so they follow a move, go with a revert and are
+swept with the original. `GET /photos/metadata` returns them as `editAdjustments`, and the viewer's menu offers
+**Copy edits** for such a photo, filling the same clipboard as the editor. So the clipboard lasting only as long
+as the app loses nothing that cannot be copied again after a reload or on another device. A photo pasted onto and
+saved over keeps the pasted adjustments as its own: they are what made it. The instructions hold only while the
+photo is what that Save wrote, so a second adjust Save, which starts from the edited photo rather than the
+original, drops them along with any other Save does, and the photo offers no **Copy edits** until it is reverted
+and adjusted again. No table holds them.
 `TestPhotoPasteEdits_FiftyPhotos` pastes onto 50 photos, checks every one got the same edit and kept its original
 byte for byte, and reverts them one at a time.
 
@@ -565,7 +576,7 @@ reverted. `.quark-versions` is not backed up: it is history that retention prune
 | `GET`  | `/photos/edit/markup` | read on the photo                                                  |
 | `GET`  | `/photos/edit/markup/base` | read on the photo                                             |
 | `POST` | `/photos/edit/revert` | write on the photo                                                 |
-| `GET`  | `/photos/metadata`    | read on the photo; `originalPath` is set once an edit was saved over it |
+| `GET`  | `/photos/metadata`    | read on the photo; `originalPath` is set once an edit was saved over it, `editAdjustments` while an adjust Save's instructions are kept |
 | `GET`  | `/files/download`     | read on the folder; this is how **Download original** fetches `originalPath` |
 
 Access is granted on a path and everything under it, so whoever can read a photo's folder can read its kept

@@ -931,7 +931,8 @@ type SaveAdjustResult struct {
 
 // Save renders the adjustments from the photo at Path, at full size, and
 // finishes the edit through photorenderutil.SaveRendered: over the photo, keeping
-// its original, or as a copy. Adjustments that change nothing are
+// its original, or as a copy. A save over the photo that keeps its original
+// keeps the adjustments as the edit's instructions (#4656). Adjustments that change nothing are
 // ErrInvalidAdjustments.
 func SaveAdjust(params SaveAdjustParams) (SaveAdjustResult, error) {
 	if err := params.Adjustments.validate(); err != nil {
@@ -946,6 +947,7 @@ func SaveAdjust(params SaveAdjustParams) (SaveAdjustResult, error) {
 		Prepare: func(p *LoadedPhoto) (Output, error) {
 			return prepareFull(p, params.Adjustments), nil
 		},
+		Instructions: &EditInstructions{Adjustments: &params.Adjustments},
 	})
 	if err != nil {
 		return SaveAdjustResult{}, err

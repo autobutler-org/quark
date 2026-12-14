@@ -96,14 +96,26 @@ func TestPhotoAdjust_PreviewSaveRevertAndCopy(t *testing.T) {
 	if h.fileSHA(t, rel) == original {
 		t.Fatal("Save did not change the photo")
 	}
-	if h.metadata(t, rel).OriginalPath == "" {
+	meta := h.metadata(t, rel)
+	if meta.OriginalPath == "" {
 		t.Fatal("Save kept no original")
+	}
+	// The save recorded what it rendered, for Copy edits after a reload
+	// (#4656). The copy saved earlier recorded nothing.
+	if meta.EditAdjustments == nil || meta.EditAdjustments.Blacks != 1 {
+		t.Fatalf("editAdjustments after the save = %+v, want blacks 1", meta.EditAdjustments)
+	}
+	if got := h.metadata(t, saved.RelPath).EditAdjustments; got != nil {
+		t.Errorf("the copy reports editAdjustments %+v", got)
 	}
 	if w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"`+rel+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("revert = %d %s", w.Code, w.Body.String())
 	}
 	if h.fileSHA(t, rel) != original {
 		t.Fatal("the reverted photo's SHA-256 differs from the original's")
+	}
+	if got := h.metadata(t, rel).EditAdjustments; got != nil {
+		t.Errorf("editAdjustments after the revert = %+v, want none", got)
 	}
 }
 
