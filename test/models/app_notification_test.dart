@@ -6,17 +6,17 @@ void main() {
   test('reads a backup_due entry, which has no lastBackupAt', () {
     final notification = AppNotification.tryFromJson({
       'type': 'backup_due',
-      'link': '/system/storage',
+      'link': '/admin/storage',
     });
     expect(notification?.type, NotificationType.backupDue);
-    expect(notification?.link, '/system/storage');
+    expect(notification?.link, '/admin/storage');
     expect(notification?.lastBackupAt, isNull);
   });
 
   test('reads a backup_stale entry with when the last backup finished', () {
     final notification = AppNotification.tryFromJson({
       'type': 'backup_stale',
-      'link': '/system/storage',
+      'link': '/admin/storage',
       'lastBackupAt': '2026-09-01T10:00:00Z',
     });
     expect(notification?.type, NotificationType.backupStale);
@@ -26,7 +26,7 @@ void main() {
   test('reads a camera_card entry with the card and what it holds', () {
     final notification = AppNotification.tryFromJson({
       'type': 'camera_card',
-      'link': '/system/storage',
+      'link': '/admin/storage',
       'deviceSerial': 'CARD01',
       'photos': 214,
       'videos': 6,

@@ -122,7 +122,7 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 - With more than one storage device listed, the **▾** beside **Upload**, or a long press on it on a phone, picks
   the photos and then opens the **Upload to device** sheet whatever the default is.
 - A drive that is connected but not enabled is listed in that sheet as unavailable, with a note to mount it
-  under System > Storage, and cannot be chosen. One such drive beside a single enabled device is enough for the
+  under Quark admin > Storage, and cannot be chosen. One such drive beside a single enabled device is enough for the
   sheet to open.
 - If the storage devices cannot be listed, nothing is uploaded and a message says so.
 - Upload progress is shown.
@@ -901,7 +901,7 @@ off, and a drive to export to is connected, such as a USB stick.
 3. Choose **Albums I choose** and tick one or more albums, or choose **The whole photo library**.
 4. Under **Where it goes**, choose a drive, then **Choose folder**, open a folder and tap **Save here**.
 5. Tap **Export**.
-6. Wait for the export to finish, or close the dialog and follow it under **Jobs** (System).
+6. Wait for the export to finish, or close the dialog and follow it under **Jobs** (Quark admin).
 
 **Expected result:**
 
@@ -974,7 +974,7 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
 - At most two files upload at a time. Each is sent with its SHA-256 and counts as backed up only once the Quark
   has verified it; a file that fails that check is sent once more and then counted as not backed up.
 - Backup also runs while Quark is closed: on iOS (JN-PH-036) and on Android (JN-PH-037).
-- The uploads are listed under **Jobs** (System) like any other, and canceling one there leaves that file not
+- The uploads are listed under **Jobs** (Quark admin) like any other, and canceling one there leaves that file not
   backed up until the next run.
 - With the chosen drive unplugged or not enabled, nothing is uploaded and the line says "Phone backup is waiting
   for its storage device".

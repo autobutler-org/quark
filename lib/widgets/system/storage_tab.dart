@@ -22,7 +22,6 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/quark_widget.dart';
-import 'package:quark/widgets/layout/admin_map_card.dart';
 import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
 import 'package:quark/widgets/storage_devices/backup_schedule_dialog.dart';
 import 'package:quark/widgets/storage_devices/camera_import_dialog.dart';
@@ -37,15 +36,14 @@ import 'package:quark/widgets/storage_devices/snapshot_backup_dialog.dart';
 import 'package:quark/widgets/storage_devices/storage_devices_body.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The System page's Storage tab: how protected the files are, the drives the
+/// Quark admin's Storage tab: how protected the files are, the drives the
 /// Quark can see, their status, role and backup state, and the actions to
 /// mount, eject, rename or back up onto them. A backup running onto a drive
 /// is found from the device list, so one started elsewhere shows here too.
 /// An admin also sees each backup drive's backups and can delete one
 /// (#4044), restore the vaults, the chat (#2428), albums and favorites
 /// (#4214) or the files from a backup they pick (#4032), set
-/// how often the Quark backs up onto it (#3984), and gets the
-/// [AdminMapCard] (#2484).
+/// how often the Quark backs up onto it (#3984).
 class StorageTab extends StatefulWidget {
   const StorageTab({
     this.onRefreshingChanged,
@@ -782,12 +780,6 @@ class _StorageTabState extends State<StorageTab>
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Where the drives sit beside people, clients and
-                    // folder access (#2484).
-                    if (isAdmin) ...[
-                      const AdminMapCard(here: AdminMapStop.disks),
-                      const SizedBox(height: 16),
-                    ],
                     DataProtectionStatusCard(
                       level: level,
                       sentence: _protection.status?.sentence,

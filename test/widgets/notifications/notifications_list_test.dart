@@ -13,7 +13,7 @@ import '../../support/tap_target_guidelines.dart' show setViewport;
 
 const _due = AppNotification(
   type: NotificationType.backupDue,
-  link: '/system/storage',
+  link: '/admin/storage',
 );
 
 /// #2493: the notification list's loading, failed, empty and filled states.
@@ -68,7 +68,7 @@ void main() {
           _due,
           AppNotification(
             type: NotificationType.backupStale,
-            link: '/system/storage',
+            link: '/admin/storage',
             lastBackupAt: DateTime(2026, 9, 1, 10),
           ),
         ],

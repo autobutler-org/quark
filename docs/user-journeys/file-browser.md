@@ -106,7 +106,7 @@ Covers browsing, uploading, downloading, and managing files via the file browser
   a phone. Where **Upload** opens a source menu, the **▾** opens the same menu, and the source picked there opens the
   **Upload to device** sheet after its picker. With one device there is no **▾** and no long press.
 - A drive that is connected but not enabled is listed in that sheet as unavailable, with a note to mount it
-  under System > Storage, and cannot be chosen. One such drive beside a single enabled device is enough for the
+  under Quark admin > Storage, and cannot be chosen. One such drive beside a single enabled device is enough for the
   sheet to open.
 - If the storage devices cannot be listed, nothing is uploaded and a message says so.
 
@@ -130,7 +130,7 @@ Covers browsing, uploading, downloading, and managing files via the file browser
   where the upload goes and says why it opened. It starts on the device chosen last time when that is still
   offered, and dismissing it uploads nothing. A view filtered to one device uploads to that device without asking.
 - A drive that is connected but not enabled is listed in that sheet as unavailable, with a note to mount it
-  under System > Storage, and cannot be chosen. One such drive beside a single enabled device is enough for the
+  under Quark admin > Storage, and cannot be chosen. One such drive beside a single enabled device is enough for the
   sheet to open.
 - If the storage devices cannot be listed, nothing is uploaded and a message says so.
 - File appears in the listing after upload completes.
@@ -526,7 +526,7 @@ it, so what changed while the client was away shows without a manual refresh.
   a phone. Where **Upload** opens a source menu, the **▾** opens the same menu, and the source picked there opens the
   **Upload to device** sheet after its picker. With one device there is no **▾** and no long press.
 - A drive that is connected but not enabled is listed in that sheet as unavailable, with a note to mount it
-  under System > Storage, and cannot be chosen. One such drive beside a single enabled device is enough for the
+  under Quark admin > Storage, and cannot be chosen. One such drive beside a single enabled device is enough for the
   sheet to open.
 - If the storage devices cannot be listed, nothing is uploaded and a message says so.
 - **Upload files** remains available as a separate source for documents.

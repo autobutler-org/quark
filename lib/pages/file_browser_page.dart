@@ -2281,7 +2281,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                   : null,
               onCancelUploadPressed: UploadManager.instance.cancel,
               onShowUploadProgressPressed: () =>
-                  context.go(AppRoutes.systemTab(SystemTab.jobs)),
+                  context.go(AppRoutes.adminTab(AdminTab.jobs)),
               onCreateFolderPressed: _handleCreateFolderPressed,
               onNewFilePressed: _handleNewFilePressed,
               uploadTotal: _uploadTotal,

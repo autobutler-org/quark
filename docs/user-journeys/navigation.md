@@ -19,8 +19,8 @@ order, and which ones a given account sees.
 
 - Under the header that names the Quark, an **Apps** heading, then the apps in this order: **Files**, **Photos**,
   **Music**, **Calendar**, **Docs**, **Sheets**, **Slides**, **Books**, **Chat**, **Vault**.
-- A hairline and a **Manage** heading follow, then the pages for looking after the Quark: **System** and
-  **Settings**. People are a tab of System, with no row of their own (#4152).
+- A hairline and a **Manage** heading follow, then the pages for looking after the Quark: **Quark admin** and
+  **Settings**. People are a tab of Quark admin, with no row of their own (#4152).
 - There is no **Trash** row. Files and Photos lead to the trash (JN-TR-001).
 - **Apps** and **Manage** are headings, not rows: tapping one does nothing, and a screen reader announces it as a
   heading.
@@ -50,12 +50,12 @@ order, and which ones a given account sees.
 
 - The apps are **Files**, **Photos**, **Music**, **Calendar**, **Docs**, **Sheets**, **Slides**, **Books**, **Chat**,
   **Vault**. **Vault** opens the account's own vault (JN-VT-000).
-- The **Manage** heading is still there, with **Settings** under it. There is no **System** row (JN-USR-002).
+- The **Manage** heading is still there, with **Settings** under it. There is no **Quark admin** row (JN-USR-002).
 
 **Notes:**
 
 - A row for a feature still in beta appears or disappears without a reload when an admin turns that beta on or off.
-  Slides, Calendar, and Chat stay listed. Changing the account's admin role shows or hides **System**
+  Slides, Calendar, and Chat stay listed. Changing the account's admin role shows or hides **Quark admin**
   (JN-USR-003, JN-USR-004).
 - Hiding a row decides what the drawer shows and nothing more. Opening a hidden page by its address is refused
   separately.

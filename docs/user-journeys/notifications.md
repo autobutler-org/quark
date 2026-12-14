@@ -24,12 +24,12 @@ while it has none. Push delivery waits on #1150; this is in-app only (#2493, und
 - After step 1, the bell shows a count of 1 and its tooltip reads "1 notification".
 - After step 2, a **Notifications** sheet opens with one row, **Back up this Quark**, saying this Quark has never
   been backed up.
-- After step 3, the sheet closes and the System page opens on its Storage tab, where a backup is started
+- After step 3, the sheet closes and the Quark admin page opens on its Storage tab, where a backup is started
   (JN-SD-008).
 
 **Notes:**
 
-- The list comes from `GET /api/v0/notifications`: one entry with `type` `backup_due`, `link` `/system/storage`
+- The list comes from `GET /api/v0/notifications`: one entry with `type` `backup_due`, `link` `/admin/storage`
   and no `lastBackupAt`. The Quark sends no text; the app writes the row from the type.
 - A Quark whose last snapshot backup ran before this feature shipped also reads as due, because the completion
   time was not recorded then. Its next snapshot backup records it.
@@ -50,7 +50,7 @@ while it has none. Push delivery waits on #1150; this is in-app only (#2493, und
 **Expected result:**
 
 - The sheet has one row, **Your backup is out of date**, naming the date the last backup finished.
-- Tapping the row opens the System page's Storage tab.
+- Tapping the row opens the Quark admin page's Storage tab.
 
 **Notes:**
 

@@ -70,7 +70,7 @@ void main() {
     // Messages arrive live over the event stream.
     'lib/pages/chat_page.dart',
     // Tabs in a page view, each list a level below what a pull can reach.
-    'lib/pages/system_page.dart',
+    'lib/pages/admin_page.dart',
     'lib/pages/users_page.dart',
     // The locked, set-up and error states are forms, not lists.
     'lib/pages/vault_page.dart',

@@ -37,12 +37,12 @@ Journey IDs are stable — don't renumber when adding new ones.
 | [books.md](books.md)                     | Books page (every PDF and EPUB, opened in the viewer)  |
 | [music.md](music.md)                     | Music page (songs, albums, artists, genres, search)    |
 | [vault.md](vault.md)                     | Each account's password vault (setup, entries, import/export) |
-| [health.md](health.md)                   | System page, Health tab: live metrics                  |
-| [storage-devices.md](storage-devices.md) | System page, Storage tab: drive management             |
-| [jobs.md](jobs.md)                       | System page, Jobs tab: the job queue                   |
+| [health.md](health.md)                   | Quark admin page, Health tab: live metrics                  |
+| [storage-devices.md](storage-devices.md) | Quark admin page, Storage tab: drive management             |
+| [jobs.md](jobs.md)                       | Quark admin page, Jobs tab: the job queue                   |
 | [settings.md](settings.md)               | App settings, hosts, updates, remote access            |
 | [notifications.md](notifications.md)     | Notifications (bell, backup reminders, type switches)  |
-| [users.md](users.md)                     | System's admin-only People tab (accounts, admin roles) |
+| [users.md](users.md)                     | Quark admin's admin-only People tab (accounts, admin roles) |
 | [chat.md](chat.md)                       | Chat (channels, messages, sharing)                     |
 
 ## Conventions

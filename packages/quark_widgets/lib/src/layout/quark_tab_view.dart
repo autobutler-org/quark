@@ -19,7 +19,7 @@ class QuarkTab {
 
 /// A row of tabs over the content of the selected one, for a page split into
 /// a few views of the same subject, like the health, people and jobs on the
-/// System page.
+/// Quark admin page.
 ///
 /// Left alone, the view keeps the selected tab itself and the first tab
 /// starts selected. A page whose tab is part of its URL controls it instead:
@@ -47,7 +47,7 @@ class QuarkTab {
 /// ```dart
 /// QuarkTabView(
 ///   selectedIndex: tab.index,
-///   onTabSelected: (index) => onTabSelected(SystemTab.values[index]),
+///   onTabSelected: (index) => onTabSelected(AdminTab.values[index]),
 ///   tabs: [
 ///     QuarkTab(label: 'Health', child: ListView(children: health)),
 ///     QuarkTab(label: 'People', child: ListView(children: people)),

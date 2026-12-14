@@ -1186,7 +1186,7 @@ final List<GalleryEntry> registry = [
               setState(() => showMore = open);
             },
             manage: const [
-              QuarkDrawerSection.system,
+              QuarkDrawerSection.admin,
               QuarkDrawerSection.settings,
             ],
             onSelect: (section) => log('QuarkDrawer.onSelect(${section.name})'),
@@ -7409,7 +7409,7 @@ const List<UploadTarget> _galleryTargets = [
   UploadTarget(
     serial: 'usb-2',
     name: 'Old drive',
-    unavailableReason: 'Not enabled. Mount it under System > Storage.',
+    unavailableReason: 'Not enabled. Mount it under Quark admin > Storage.',
   ),
 ];
 

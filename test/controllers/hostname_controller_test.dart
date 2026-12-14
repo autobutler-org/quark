@@ -186,7 +186,7 @@ void main() {
   test('a page served from the old name is told where to reopen', () async {
     final h = _harness(
       activeHost: '/',
-      page: Uri.parse('https://quark.local/system/network?x=1'),
+      page: Uri.parse('https://quark.local/admin/network?x=1'),
     );
     await h.controller.load();
     await h.controller.rename('kitchen');

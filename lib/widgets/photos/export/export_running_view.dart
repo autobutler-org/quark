@@ -32,7 +32,7 @@ class ExportRunningView extends StatelessWidget {
   /// What the view says about following the export once the dialog closes.
   static const String followInJobs =
       'You can close this window. The export carries on, and you can follow '
-      'it in Jobs, under System.';
+      'it in Jobs, under Quark admin.';
 
   @override
   Widget build(BuildContext context) {

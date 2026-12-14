@@ -5,7 +5,7 @@ import 'package:quark/services/feature_flags_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 
-/// The beta features on System › Maintenance (#2542, #4152): the flags and an admin flipping
+/// The beta features on Quark admin › Maintenance (#2542, #4152): the flags and an admin flipping
 /// one.
 ///
 /// The flags themselves live in [AppSettings.featureFlags], which the drawer

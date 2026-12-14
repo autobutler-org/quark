@@ -18,7 +18,7 @@ void main() {
   test('the notification names the counts and where to import', () {
     const notification = AppNotification(
       type: NotificationType.cameraCard,
-      link: '/system/storage',
+      link: '/admin/storage',
       deviceSerial: 'CARD01',
       photos: 214,
       videos: 6,

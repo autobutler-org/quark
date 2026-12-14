@@ -144,7 +144,7 @@ abstract final class Errors {
   /// it lost its enrollment (#3776). Each has the same way out.
   static const String quarkRefusedThisPhone =
       "Your Quark can't add this phone to remote access right now. An admin "
-      'can turn remote access off and on again in Settings to fix it.';
+      'can turn remote access off and on again in Quark admin to fix it.';
 
   /// This phone paired, but its own connection did not start. The app drops
   /// the pairing and pairs again on the next check at home (#3776).

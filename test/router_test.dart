@@ -656,25 +656,26 @@ void main() {
     });
   });
 
-  // #4152: Settings' Quark-wide tabs and the Users page moved into System.
-  // Old links and bookmarks land on the tab that took them in.
-  group('the System tabs', () {
+  // #4152: Settings' Quark-wide tabs and the Users page moved into System,
+  // which #4213 renamed Quark admin. Old links and bookmarks land on the tab
+  // that took them in, in one hop.
+  group('the Quark admin tabs', () {
     test('are Health, People, Storage, Network, Maintenance and Jobs', () {
-      expect(SystemTab.values.map(AppRoutes.systemTab), [
-        '/system/health',
-        '/system/people',
-        '/system/storage',
-        '/system/network',
-        '/system/maintenance',
-        '/system/jobs',
+      expect(AdminTab.values.map(AppRoutes.adminTab), [
+        '/admin/health',
+        '/admin/people',
+        '/admin/storage',
+        '/admin/network',
+        '/admin/maintenance',
+        '/admin/jobs',
       ]);
     });
 
     test('are admin-only but Jobs', () {
-      for (final tab in SystemTab.values) {
+      for (final tab in AdminTab.values) {
         expect(
-          adminRoutes.contains(AppRoutes.systemTab(tab)),
-          tab != SystemTab.jobs,
+          adminRoutes.contains(AppRoutes.adminTab(tab)),
+          tab != AdminTab.jobs,
           reason: tab.slug,
         );
       }
@@ -685,7 +686,7 @@ void main() {
           .whereType<GoRoute>()
           .map((route) => route.path)
           .toList();
-      for (final alias in systemAliases) {
+      for (final alias in adminAliases) {
         expect(
           paths.indexOf(alias.path),
           lessThan(paths.indexOf('/settings/:tab')),
@@ -694,17 +695,24 @@ void main() {
       }
     });
 
-    Future<GoRouter> pumpApp(WidgetTester tester, String location) async {
+    Future<GoRouter> pumpApp(
+      WidgetTester tester,
+      String location, {
+      int redirectLimit = 1,
+    }) async {
       Widget page(String name) => Text(name, textDirection: TextDirection.ltr);
       final r = GoRouter(
         initialLocation: location,
+        // One redirect and no more: an old link that took two hops, through
+        // another old path, would hit the limit and fail.
+        redirectLimit: redirectLimit,
         routes: [
           ...tabbedRoutes(
-            path: AppRoutes.system,
-            tabs: SystemTab.values,
-            builder: (tab, _) => page('system ${tab.slug}'),
+            path: AppRoutes.admin,
+            tabs: AdminTab.values,
+            builder: (tab, _) => page('admin ${tab.slug}'),
           ),
-          ...systemAliases,
+          ...adminAliases,
           ...tabbedRoutes(
             path: AppRoutes.settings,
             tabs: SettingsTab.values,
@@ -719,26 +727,44 @@ void main() {
     }
 
     for (final (old, now) in [
-      ('/users', '/system/people'),
-      ('/users/accounts', '/system/people'),
-      ('/users/groups?x=1', '/system/people?x=1'),
-      ('/settings/network', '/system/network'),
-      ('/settings/updates', '/system/maintenance'),
-      ('/settings/features?x=1', '/system/maintenance?x=1'),
-      ('/health', '/system/health'),
-      ('/devices', '/system/storage'),
-      ('/jobs', '/system/jobs'),
+      ('/users', '/admin/people'),
+      ('/users/accounts', '/admin/people'),
+      ('/users/groups?x=1', '/admin/people?x=1'),
+      ('/settings/network', '/admin/network'),
+      ('/settings/updates', '/admin/maintenance'),
+      ('/settings/features?x=1', '/admin/maintenance?x=1'),
+      ('/health', '/admin/health'),
+      ('/devices', '/admin/storage'),
+      ('/jobs', '/admin/jobs'),
+      ('/system', '/admin/health'),
+      ('/system?x=1', '/admin/health?x=1'),
+      for (final tab in AdminTab.values)
+        ('/system/${tab.slug}', '/admin/${tab.slug}'),
+      ('/system/people?x=1', '/admin/people?x=1'),
     ]) {
       testWidgets('$old lands on $now', (tester) async {
         final r = await pumpApp(tester, old);
 
         expect(r.routerDelegate.currentConfiguration.uri.toString(), now);
         expect(
-          find.text('system ${Uri.parse(now).pathSegments.last}'),
+          find.text('admin ${Uri.parse(now).pathSegments.last}'),
           findsOneWidget,
         );
       });
     }
+
+    testWidgets('an old System tab that is gone still opens Quark admin', (
+      tester,
+    ) async {
+      // Through /admin, which sends an unknown tab to the first.
+      final r = await pumpApp(tester, '/system/gone', redirectLimit: 2);
+
+      expect(
+        r.routerDelegate.currentConfiguration.uri.toString(),
+        '/admin/health',
+      );
+      expect(find.text('admin health'), findsOneWidget);
+    });
 
     for (final tab in SettingsTab.values) {
       testWidgets('/settings/${tab.slug} still opens in Settings', (
@@ -928,8 +954,9 @@ void main() {
     }
   });
 
-  // #2351: Health, Devices and Jobs became tabs of the System page.
-  group('the pages the System page took in', () {
+  // #2351: Health, Devices and Jobs became tabs of the System page, now
+  // Quark admin (#4213).
+  group('the pages the Quark admin page took in', () {
     Future<GoRouter> pumpLegacy(WidgetTester tester, String location) async {
       const legacy = {AppRoutes.health, AppRoutes.devices, AppRoutes.jobs};
       final r = GoRouter(
@@ -940,9 +967,9 @@ void main() {
             (route) => legacy.contains(route.path),
           ),
           ...tabbedRoutes(
-            path: AppRoutes.system,
-            tabs: SystemTab.values,
-            builder: (tab, _) => Text('system ${tab.slug}'),
+            path: AppRoutes.admin,
+            tabs: AdminTab.values,
+            builder: (tab, _) => Text('admin ${tab.slug}'),
           ),
         ],
       );
@@ -955,25 +982,25 @@ void main() {
     String at(GoRouter r) =>
         r.routerDelegate.currentConfiguration.uri.toString();
 
-    testWidgets('/system opens Health', (tester) async {
-      final r = await pumpLegacy(tester, AppRoutes.system);
+    testWidgets('/admin opens Health', (tester) async {
+      final r = await pumpLegacy(tester, AppRoutes.admin);
 
-      expect(at(r), '/system/health');
-      expect(find.text('system health'), findsOneWidget);
+      expect(at(r), '/admin/health');
+      expect(find.text('admin health'), findsOneWidget);
     });
 
     for (final (old, tab) in [
-      ('/health', SystemTab.health),
-      ('/devices', SystemTab.storage),
-      ('/jobs', SystemTab.jobs),
+      ('/health', AdminTab.health),
+      ('/devices', AdminTab.storage),
+      ('/jobs', AdminTab.jobs),
     ]) {
       testWidgets('$old redirects to its tab with the query kept', (
         tester,
       ) async {
         final r = await pumpLegacy(tester, '$old?serial=abc');
 
-        expect(at(r), '${AppRoutes.systemTab(tab)}?serial=abc');
-        expect(find.text('system ${tab.slug}'), findsOneWidget);
+        expect(at(r), '${AppRoutes.adminTab(tab)}?serial=abc');
+        expect(find.text('admin ${tab.slug}'), findsOneWidget);
       });
     }
   });
@@ -1250,9 +1277,9 @@ void main() {
         redirect: authRedirect,
         refreshListenable: routerRefreshListenable,
         routes: [
-          ...systemAliases,
+          ...adminAliases,
           GoRoute(
-            path: '${AppRoutes.system}/:tab',
+            path: '${AppRoutes.admin}/:tab',
             builder: (_, state) =>
                 Text('system ${state.pathParameters['tab']}'),
           ),
@@ -1497,7 +1524,7 @@ void main() {
       expect(at(r), '/chat/12');
     });
 
-    // #2542, #4152: the beta features moved to System › Maintenance, an
+    // #2542, #4152: the beta features moved to Quark admin › Maintenance, an
     // admin's, and the old Features tab's URL follows them there.
     testWidgets('the old Features tab of Settings is for admins only', (
       tester,
@@ -1509,7 +1536,7 @@ void main() {
       authStatusProbe = () async =>
           const AuthStatus(setupComplete: true, isAdmin: true);
       r = await pumpGated(tester, '/settings/features');
-      expect(at(r), '/system/maintenance');
+      expect(at(r), '/admin/maintenance');
     });
 
     // #2500: signing in from a chat link used to land on Files.

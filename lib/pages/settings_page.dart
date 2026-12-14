@@ -135,7 +135,7 @@ String shortGitSha(String commit) => (commit.isEmpty || commit == 'NOCOMMIT')
 /// mode, a link to the drives, and this device's own remote access), Account
 /// (sign out, then deleting the account) and About (the app's version, help
 /// and terms, the software bill of materials). What belongs to the whole
-/// Quark, its network, its upkeep and its people, is on System (#4152).
+/// Quark, its network, its upkeep and its people, is on Quark admin (#4152, #4213).
 ///
 /// The router passes the [tab] to show and [onTabSelected] to move to
 /// another. The page loads every tab's data up front, so one unreachable
@@ -382,7 +382,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onDemoModeChanged: _setDemoMode,
               onHostsChanged: _load,
               onOpenStorage: hasHost
-                  ? () => context.go(AppRoutes.systemTab(SystemTab.storage))
+                  ? () => context.go(AppRoutes.adminTab(AdminTab.storage))
                   : null,
               // This device's own remote access (#4152), signed in or not:
               // it is the phone's, not the account's.
@@ -422,7 +422,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onOpenAccountAndData: () =>
                     context.push(AppRoutes.accountAndData),
                 onOpenUsers: () =>
-                    context.go(AppRoutes.systemTab(SystemTab.people)),
+                    context.go(AppRoutes.adminTab(AdminTab.people)),
               ),
             ),
           ),

@@ -91,7 +91,7 @@ void main() {
     );
     expect(
       drive(needsRestart: false).toUploadTarget().unavailableReason,
-      'Not enabled. Mount it under System > Storage.',
+      'Not enabled. Mount it under Quark admin > Storage.',
     );
   });
 }

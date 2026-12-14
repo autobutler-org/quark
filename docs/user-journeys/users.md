@@ -1,8 +1,8 @@
 # Users Journeys
 
-Covers the admin-only **People** tab of the System page (`/system/people`): the accounts on a Quark, and what an
+Covers the admin-only **People** tab of the Quark admin page (`/admin/people`): the accounts on a Quark, and what an
 admin can do with each. It was the Users page until #4152; `/users` and every path under it now open
-`/system/people`. The tab is one list: **Requests**, **People**, **Groups**, then **Recent decisions**.
+`/admin/people`, as does the old `/system/people` from before the page was renamed (#4213). The tab is one list: **Requests**, **People**, **Groups**, then **Recent decisions**.
 
 Every journey assumes the user is signed in as an admin unless its preconditions say otherwise.
 
@@ -15,11 +15,11 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 **Steps:**
 
 1. Open the navigation drawer.
-2. Tap **System**, then the **People** tab.
+2. Tap **Quark admin**, then the **People** tab.
 
 **Expected result:**
 
-- App navigates to `/system/people`. **Groups** follow the people further down the same list (JN-USR-015).
+- App navigates to `/admin/people`. **Groups** follow the people further down the same list (JN-USR-015).
 - The drawer has no **Users** row of its own (#4152).
 - The **People** section lists every account on the Quark. Admins are marked **Admin**, and disabled accounts
   **Disabled**.
@@ -38,16 +38,16 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 **Steps:**
 
 1. Open the navigation drawer.
-2. Type `/system/people` into the address bar, then an old link, `/users`.
+2. Type `/admin/people` into the address bar, then an old link, `/users`.
 
 **Expected result:**
 
-- The drawer has no **System** entry and no **Users** entry.
+- The drawer has no **Quark admin** entry and no **Users** entry.
 - Both addresses land on `/files`, with a note that the page is for admins.
 
 **Notes:**
 
-- The redirect asks the Quark whether the account is an admin, so an admin opening a `/system/people` or `/users`
+- The redirect asks the Quark whether the account is an admin, so an admin opening a `/admin/people` or `/users`
   link lands on the tab.
 - The Quark refuses every account request from a non-admin with 403 either way.
 
@@ -59,14 +59,14 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Tap the actions menu on that account's row.
 3. Tap **Make admin**.
 
 **Expected result:**
 
 - The row is marked **Admin**.
-- That person's drawer gains **System**, with its **People** tab, without signing out.
+- That person's drawer gains **Quark admin**, with its **People** tab, without signing out.
 
 ---
 
@@ -76,14 +76,14 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Tap the actions menu on the other admin's row.
 3. Tap **Remove admin**.
 
 **Expected result:**
 
 - The row is no longer marked **Admin**.
-- That person loses **System** from their drawer without signing out, and is moved to `/files` if they were on an
+- That person loses **Quark admin** from their drawer without signing out, and is moved to `/files` if they were on an
   admin tab.
   Their own vault stays theirs.
 
@@ -95,7 +95,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Find your own row.
 
 **Expected result:**
@@ -115,7 +115,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Tap **Add user**.
 3. Enter `dee` as the username, and an initial password twice.
 4. Tap **Add user** in the dialog.
@@ -143,7 +143,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Tap **Add user**, and enter `eli` with a password.
 3. Tap **Add user** in the dialog.
 
@@ -166,7 +166,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. In **Requests**, find the requested username.
 3. Tap **Approve**.
 
@@ -193,7 +193,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. In **Requests**, find the requested username.
 3. Tap **Deny**.
 
@@ -211,7 +211,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Turn off **Allow account requests**.
 
 **Expected result:**
@@ -228,7 +228,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Tap the actions menu on that account's row.
 3. Tap **Disable**.
 
@@ -247,7 +247,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Tap the actions menu on the disabled account's row.
 3. Tap **Enable**.
 
@@ -264,7 +264,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Tap the actions menu on that account's row.
 3. Tap **Delete**.
 4. Read the confirmation, and tap **Delete**.
@@ -284,7 +284,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Find your own row.
 
 **Expected result:**
@@ -303,7 +303,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/system/people`.
+1. Navigate to `/admin/people`.
 2. Scroll to **Groups**, below the people.
 
 **Expected result:**
@@ -320,7 +320,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 ### JN-USR-016: Create a group
 
-**Preconditions:** User is on System › People, at **Groups**.
+**Preconditions:** User is on Quark admin › People, at **Groups**.
 
 **Steps:**
 
@@ -465,23 +465,6 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 ### JN-USR-022: See where people, clients, disks and access are managed
 
-**Preconditions:** Signed in as an admin.
-
-**Steps:**
-
-1. Navigate to `/system/people` and tap **Where things live**.
-2. Tap **Connected clients**.
-3. On `/system/network`, open **Where things live** again and tap **Disks**.
-
-**Expected result:**
-
-- The card lists **People**, **Who can access what**, **Connected clients**, **Disks** and **Passwords**, each with a
-  sentence on what it is and the page that manages it: System › People, Files, System › Network, System › Storage
-  and Vault.
-- The row for the page on screen reads **You are here** and does not link; every other row does.
-- Step 2 opens `/system/network`, and step 3 opens `/system/storage`, where the same card marks **Disks**.
-
-**Notes:**
-
-- A member sees no card: People, Network and Storage are admin-only.
-- Folder access is set from **Share…** in Files (JN-FB-027), not on the People tab.
+**Status:** Retired (#4213). The **Where things live** card explained the old split between Settings, System and
+Users. People, clients and disks are now tabs of one page, Quark admin, whose first line says it changes the Quark
+for the whole household. Folder access is still set from **Share…** in Files (JN-FB-027).

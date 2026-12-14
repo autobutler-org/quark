@@ -16,7 +16,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Accounts and groups are an admin's to manage, so a member is told so
 /// rather than left to wonder where account management went, and an admin
-/// gets a row to System › People where it happens (#2474, #4152).
+/// gets a row to Quark admin › People where it happens (#2474, #4152).
 ///
 /// Changing the password is for members and admins alike: it is the one
 /// change to an account its owner makes without an admin.
