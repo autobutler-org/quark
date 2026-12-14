@@ -37,7 +37,7 @@ type ConvertDocumentParams struct {
 	// BeforeOverwrite, when set, is called with the .qdoc's path just before
 	// the conversion replaces it, while the old content is still there to
 	// snapshot.
-	BeforeOverwrite func(path string)
+	BeforeOverwrite BeforeOverwriteFunc
 }
 
 // ConvertDocumentResult reports the .qdoc that was written and what the
@@ -128,7 +128,7 @@ type ConvertXlsxParams struct {
 	// BeforeOverwrite, when set, is called with the .qsheet's path just before
 	// the conversion replaces it, while the old content is still there to
 	// snapshot (#2992).
-	BeforeOverwrite func(path string)
+	BeforeOverwrite BeforeOverwriteFunc
 }
 
 // ConvertXlsxResult reports the .qsheet that was written and what it holds.
@@ -181,7 +181,7 @@ type siblingStage struct {
 	filePath        string
 	serial          string
 	overwrite       bool
-	beforeOverwrite func(string)
+	beforeOverwrite BeforeOverwriteFunc
 	ext             string
 }
 

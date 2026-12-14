@@ -222,8 +222,15 @@ type WriteFileParams struct {
 	SHA256 func() (string, error)
 	// BeforeOverwrite, when set, is called with the file's path just before
 	// the write replaces it, while the old content is still there to snapshot.
-	BeforeOverwrite func(path string)
+	BeforeOverwrite BeforeOverwriteFunc
 }
+
+// BeforeOverwriteFunc is the hook a save runs before it replaces the file at
+// path, while the old content is still there to snapshot. It returns the
+// release the save calls once its write has landed or failed: the hook may
+// hold the file's version lock until then, so a restore cannot slip a write
+// in between and replace the save without a history entry (#4716).
+type BeforeOverwriteFunc func(path string) (release func())
 
 // WriteFileResult reports where the file ended up, API-relative.
 type WriteFileResult struct {
@@ -258,7 +265,7 @@ type WriteMultipartParams struct {
 	Sidecar SidecarFunc
 	// BeforeOverwrite, when set, is called with a file's path just before a
 	// part replaces it, while the old content is still there to snapshot.
-	BeforeOverwrite func(path string)
+	BeforeOverwrite BeforeOverwriteFunc
 }
 
 // WriteMultipartResult lists the files a multipart body wrote, in the order
@@ -441,7 +448,7 @@ type WriteChunkParams struct {
 	// before the commit replaces a file on the internal device, while the old
 	// content is still there to snapshot. A session for a device addressed by
 	// serial never calls it: version history lives on the internal device.
-	BeforeOverwrite func(path string)
+	BeforeOverwrite BeforeOverwriteFunc
 }
 
 // WriteChunkResult is the committed offset after the chunk, and — once the last
@@ -656,7 +663,7 @@ func writeMultipartPart(params WriteMultipartParams, part io.Reader, name string
 		Place: func(p string) error {
 			created = !params.Overwrite || !vfsExists(params.Ctx, params.FS, p)
 			if !created && params.BeforeOverwrite != nil {
-				params.BeforeOverwrite(p)
+				defer params.BeforeOverwrite(p)()
 			}
 			return params.FS.Write(params.Ctx, p, counted, opts)
 		},
@@ -739,7 +746,7 @@ func writeToVFS(fsys vfs.VFS, params WriteFileParams, fileName string) (Uploaded
 		Place: func(p string) error {
 			created = !params.Overwrite || !vfsExists(params.Ctx, fsys, p)
 			if !created && params.BeforeOverwrite != nil {
-				params.BeforeOverwrite(p)
+				defer params.BeforeOverwrite(p)()
 			}
 			if mover, ok := fsys.(vfs.FileMover); ok && params.SourcePath != "" {
 				return mover.MoveFileIn(params.Ctx, params.SourcePath, p, opts)

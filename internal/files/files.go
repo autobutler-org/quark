@@ -739,7 +739,7 @@ type MoveFileParams struct {
 	// BeforeOverwrite, when set, is called with NewFilePath just before the
 	// move replaces a file there, while the old content is still there to
 	// snapshot.
-	BeforeOverwrite func(path string)
+	BeforeOverwrite BeforeOverwriteFunc
 }
 
 // MoveFileResult reports a completed move.
@@ -869,7 +869,7 @@ func movePath(params MoveFileParams) error {
 	}
 	if params.BeforeOverwrite != nil {
 		if info, err := dst.Stat(params.Ctx, params.NewFilePath); err == nil && !info.IsDir {
-			params.BeforeOverwrite(params.NewFilePath)
+			defer params.BeforeOverwrite(params.NewFilePath)()
 		}
 	}
 	if sameDevice {

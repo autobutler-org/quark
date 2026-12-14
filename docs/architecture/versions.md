@@ -82,6 +82,13 @@ Snapshot, restore, delete and prune for one file run under one lock. The `versio
 `deputil.Dependencies` holds a fixed set of striped mutexes, so concurrent saves cannot interleave index
 writes.
 
+A save holds that lock from its snapshot until its write lands (#4716). The save hook returns a release, and
+all four paths that replace a file call it once the write has landed or failed. So a save and a restore of one
+file never interleave: a restore that starts while a save is streaming waits for it, then backs up what the
+save wrote. The lock is held while the save's bytes stream in from the client. Only the versioned documents
+take it, and they are small. A slow save delays a restore of that file, and the saves and restores of the
+few other files whose paths share its stripe (one in 64).
+
 ## Following the file
 
 `Store.Watch` subscribes to the event bus:
@@ -105,7 +112,7 @@ writes.
 | Crash between index write and stale `.snap` delete | Stray `.snap`, removed by the next prune                             |
 | Crash mid-restore                                | The atomic write leaves the old file; the pre-restore snapshot exists  |
 | Snapshot fails during a save                     | Logged; the save goes through without a history entry                  |
-| A save lands while a restore is running          | The save hook's snapshot and the write that follows it are not one step, so the later write wins. A save that lands between a restore's snapshot and its write is replaced without a history entry |
+| A save lands while a restore is running          | Cannot happen: the save holds the file's lock from its snapshot to its write, so the restore waits and backs the save up |
 | `index.json` corrupt or hand-edited              | Read as empty or filtered to valid entries; the next snapshot rewrites it |
 | Events missed (subscriber overflow, restart)     | A store can be left behind at an old path. Moves are not replayed; a store orphaned by a missed event lingers until a later delete in that folder sweeps it |
 | Cross-device move                                | History stays on the internal device and is swept once the trash no longer holds the path |

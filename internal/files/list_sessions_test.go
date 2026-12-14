@@ -128,8 +128,9 @@ func TestListSessionsReportsCommittingWithoutBlocking(t *testing.T) {
 		Ctx: context.Background(), Destination: dest, SessionID: created.SessionID, UserID: 1,
 		Range: files.ContentRange{Start: 0, End: total - 1, Total: total}, Body: bytes.NewReader(content),
 		// Runs inside the commit, with the session's lock held.
-		BeforeOverwrite: func(string) {
+		BeforeOverwrite: func(string) func() {
 			during = store.ListSessions(files.ListSessionsParams{UserID: 1})
+			return func() {}
 		},
 	}); err != nil {
 		t.Fatalf("commit: %v", err)

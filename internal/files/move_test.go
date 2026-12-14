@@ -15,7 +15,8 @@ import (
 )
 
 // A move that replaces a file runs BeforeOverwrite while the old content is
-// still there (#2992). A move to a free name, or onto a folder, does not.
+// still there (#2992), and releases it only once the move has landed (#4716).
+// A move to a free name, or onto a folder, does not.
 func TestMoveFileRunsBeforeOverwriteOnlyWhenReplacingAFile(t *testing.T) {
 	ctx := context.Background()
 	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
@@ -38,18 +39,22 @@ func TestMoveFileRunsBeforeOverwriteOnlyWhenReplacingAFile(t *testing.T) {
 		_ = files.MoveFile(files.MoveFileParams{
 			Ctx: ctx, Registry: registry, EventBus: eventbus.New(),
 			OldFilePath: move[0], NewFilePath: move[1],
-			BeforeOverwrite: func(p string) {
-				rc, err := fsys.Open(ctx, p)
-				if err != nil {
-					t.Fatalf("open %s in the hook: %v", p, err)
+			BeforeOverwrite: func(p string) func() {
+				read := func() string {
+					rc, err := fsys.Open(ctx, p)
+					if err != nil {
+						t.Fatalf("open %s in the hook: %v", p, err)
+					}
+					defer func() { _ = rc.Close() }()
+					content, _ := io.ReadAll(rc)
+					return string(content)
 				}
-				defer func() { _ = rc.Close() }()
-				old, _ := io.ReadAll(rc)
-				seen = append(seen, p+"="+string(old))
+				seen = append(seen, p+"="+read())
+				return func() { seen = append(seen, "released "+p+"="+read()) }
 			},
 		})
 	}
-	if want := []string{"b.qslide=replaced"}; !slices.Equal(seen, want) {
+	if want := []string{"b.qslide=replaced", "released b.qslide=moved"}; !slices.Equal(seen, want) {
 		t.Errorf("BeforeOverwrite saw %q, want %q", seen, want)
 	}
 }
