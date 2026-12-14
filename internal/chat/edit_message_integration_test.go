@@ -86,3 +86,58 @@ func TestChatMessages_Edit(t *testing.T) {
 	h.expect(t, http.StatusConflict, http.MethodPut, path, "carol", messageBody('d', 64, 1), nil)
 	h.expect(t, http.StatusNotFound, http.MethodPut, "/chat/messages/999999", "carol", messageBody('d', 64, 1), nil)
 }
+
+// TestChatMessages_EditAfterKeyRotation checks that an edited message can move
+// to a rotated channel key version, broadcasts the new version, refuses unknown
+// versions, and scopes nonce uniqueness per (channel_id, key_version) (#3483).
+func TestChatMessages_EditAfterKeyRotation(t *testing.T) {
+	h := newHarness(t)
+	roomID, room := roomWithKey(t, h)
+	messages := room + "/messages"
+	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["carol"], member...), nil)
+	var orig chat.Message
+	h.expect(t, http.StatusCreated, http.MethodPost, messages, "bob", messageBody('m', 64, 1), &orig)
+
+	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "dave", keysBody('d', false), nil)
+	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["dave"], member...), nil)
+	h.expect(t, http.StatusOK, http.MethodPost, room+"/keys/grants", "bob",
+		`{"grants":[`+grantBody('b', roomID, 1, h.users["dave"], 'x')+`]}`, nil)
+	h.expect(t, http.StatusOK, http.MethodDelete, room+"/members", "bob", userBody(h.users["dave"]), nil)
+
+	h.expect(t, http.StatusOK, http.MethodPost, room+"/keys", "bob", createKeyBody('b', roomID, 2, h.users["bob"]), nil)
+	h.drain()
+
+	path := "/chat/messages/" + strconv.FormatInt(orig.ID, 10)
+	var edited chat.Message
+	h.expect(t, http.StatusOK, http.MethodPut, path, "bob", messageBody('e', 64, 2), &edited)
+	if edited.KeyVersion != 2 || edited.EditedAt == nil || !bytes.Equal(edited.Ciphertext, bytes.Repeat([]byte{'e'}, 64)) {
+		t.Fatalf("edited = %+v", edited)
+	}
+
+	var heard []eventbus.ChatMessageChanged
+	for _, evt := range h.drain() {
+		if data, ok := evt.Data.(eventbus.ChatMessageChanged); ok && evt.Kind == eventbus.EventChatMessageEdited {
+			heard = append(heard, data)
+		}
+	}
+	if len(heard) != 1 || heard[0].Message.(chat.Message).KeyVersion != 2 {
+		t.Fatalf("heard = %+v, want 1 edited event with keyVersion 2", heard)
+	}
+
+	var page chat.ListMessagesResult
+	h.expect(t, http.StatusOK, http.MethodGet, messages+"?after=0", "carol", "", &page)
+	if len(page.Messages) != 1 || page.Messages[0].KeyVersion != 2 ||
+		!bytes.Equal(page.Messages[0].Ciphertext, edited.Ciphertext) ||
+		bytes.Equal(page.Messages[0].Ciphertext, orig.Ciphertext) {
+		t.Errorf("page = %+v", page.Messages)
+	}
+
+	// Nonexistent key version is refused.
+	h.expect(t, http.StatusBadRequest, http.MethodPut, path, "bob", messageBody('u', 64, 3), nil)
+
+	// Nonce uniqueness is scoped per (channel_id, key_version): reusing v1's
+	// nonce under v1 conflicts, while the same nonce under v2 succeeds.
+	h.expect(t, http.StatusCreated, http.MethodPost, messages, "bob", messageBody('z', 64, 1), nil)
+	h.expect(t, http.StatusConflict, http.MethodPut, path, "bob", messageBody('z', 64, 1), nil)
+	h.expect(t, http.StatusOK, http.MethodPut, path, "bob", messageBody('z', 64, 2), nil)
+}

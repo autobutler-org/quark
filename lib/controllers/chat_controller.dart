@@ -1217,9 +1217,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   }
 
   /// The names of the others typing in the open channel now (#2426).
-  List<String> get typingNames => [
-    for (final id in _messages?.typingUserIds ?? const <int>{}) nameOf(id),
-  ];
+  List<String> get typingNames => isLocked
+      ? const []
+      : [
+          for (final id in _messages?.typingUserIds ?? const <int>{})
+            nameOf(id),
+        ];
 
   /// Forgets every draft. Tests use it so one case cannot leak into the next.
   @visibleForTesting

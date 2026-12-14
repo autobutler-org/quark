@@ -7,8 +7,10 @@ import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_message.dart';
+import 'package:quark/services/chat_attachment_message.dart';
 import 'package:quark/services/chat_channels_service.dart';
 import 'package:quark/services/chat_messages_service.dart';
+import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -60,6 +62,7 @@ class ChatUnreadMentionsController extends ChangeNotifier with SafeNotifier {
     bool Function()? isUnlocked,
     Listenable? keyChanges,
     int? Function(int channelId)? selfIdIn,
+    Stream<FileEvent>? events,
   }) : _unread = unread,
        _ensureKeys =
            ensureKeys ?? ChatChannelKeysController.instance.ensureKeys,
@@ -78,6 +81,7 @@ class ChatUnreadMentionsController extends ChangeNotifier with SafeNotifier {
        _selfIdIn = selfIdIn ?? ChatChannelKeysController.instance.selfIdIn {
     _unread.addListener(_sync);
     _keyChanges.addListener(_sync);
+    _events = (events ?? EventsService.instance.events).listen(_onEvent);
     _sync();
   }
 
@@ -95,6 +99,7 @@ class ChatUnreadMentionsController extends ChangeNotifier with SafeNotifier {
   /// The id this account goes by in a channel: its pseudonym in an
   /// anonymous one (#2949), where messages and members name it that way.
   final int? Function(int channelId) _selfIdIn;
+  late final StreamSubscription<FileEvent> _events;
 
   Map<int, int> _mentions = const {};
 
@@ -133,9 +138,20 @@ class ChatUnreadMentionsController extends ChangeNotifier with SafeNotifier {
 
   @override
   void dispose() {
+    _events.cancel();
     _unread.removeListener(_sync);
     _keyChanges.removeListener(_sync);
     super.dispose();
+  }
+
+  void _onEvent(FileEvent event) {
+    if (event.kind != 'chat_message_edited') return;
+    final data = event.data;
+    if (data is! Map) return;
+    final channelId = (data['channelId'] as num?)?.toInt();
+    if (channelId == null || !_readAt.containsKey(channelId)) return;
+    _readAt.remove(channelId);
+    _sync();
   }
 
   /// Reads every channel whose unread count moved since it was last read,
@@ -258,6 +274,13 @@ class ChatUnreadMentionsController extends ChangeNotifier with SafeNotifier {
     }
   }
 
+  /// Plain message text inside [plain], stripping any attachment, quote-reply,
+  /// or link-preview JSON envelope so mention matching inspects only what the
+  /// sender wrote (#3483).
+  @visibleForTesting
+  static String textOfPlaintext(Uint8List plain) =>
+      decodeAttachmentMessage(plain)?.text ?? utf8.decode(plain);
+
   /// [message]'s text under the key this account holds for it, or null when
   /// chat is locked, the key has not arrived, or it won't open.
   static String? _open(ChatMessage message) {
@@ -269,7 +292,7 @@ class ChatUnreadMentionsController extends ChangeNotifier with SafeNotifier {
     );
     if (ciphertext == null || crypto == null || key == null) return null;
     try {
-      return utf8.decode(
+      return textOfPlaintext(
         crypto.decrypt(
           ciphertext,
           key,
