@@ -1942,8 +1942,11 @@ folder it is in.
 **Notes:**
 
 - Nothing is recognized: a rough circle stays a rough line, and handwriting stays a drawing.
-- Text boxes and pen pressure are not there yet. Placing a saved signature is JN-PH-077, and reopening a saved
-  markup to change its marks is JN-PH-081.
+- With a stylus that senses pressure (an Apple Pencil, a Samsung S Pen), a pen or highlighter line is thinner where
+  it was pressed lightly and as wide as **Width** where it was pressed hardest, in the editor and in the saved photo
+  alike (#4643). A finger or a mouse draws at **Width** all along.
+- Text boxes are not there yet. Placing a saved signature is JN-PH-077, and reopening a saved markup to change
+  its marks is JN-PH-081.
 - **Save as copy**, the formats that can be saved over, and what the saved JPEG keeps are as in JN-PH-049.
 
 ---

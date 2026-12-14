@@ -152,7 +152,7 @@ func TestPhotoMarkup_OversizedBodyIs413(t *testing.T) {
 	*h.principal = accessutil.Principal{UserID: h.userID}
 
 	body := `{"relPath":"shared/sign.jpg","mode":"copy","markup":{"marks":[{"tool":"pen","width":0.01,"points":[` +
-		strings.Repeat(`{"x":0.5,"y":0.5},`, 1<<20) + `{"x":0.5,"y":0.5}]}]}}`
+		strings.Repeat(`{"x":0.5,"y":0.5},`, 1<<21) + `{"x":0.5,"y":0.5}]}]}}`
 	if w := h.do(http.MethodPost, "/api/v0/photos/edit/markup", body); w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("an oversized body = %d, want 413", w.Code)
 	}

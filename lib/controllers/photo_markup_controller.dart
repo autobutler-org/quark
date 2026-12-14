@@ -242,9 +242,10 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
   }
 
   /// Adds a mark of the current tool, color and width along [points], in
-  /// fractions of the photo. Past [PhotoMarkupMark.maxMarks] it adds
+  /// fractions of the photo, pressed as hard as [pressures] at each point
+  /// when a stylus reported them. Past [PhotoMarkupMark.maxMarks] it adds
   /// nothing.
-  void addMark(List<ui.Offset> points) {
+  void addMark(List<ui.Offset> points, [List<double>? pressures]) {
     if (!_tool.draws || marks.length >= PhotoMarkupMark.maxMarks) return;
     _push([
       ...marks,
@@ -253,6 +254,7 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
         points: points,
         color: _color,
         width: _width,
+        pressures: pressures,
       ),
     ]);
   }

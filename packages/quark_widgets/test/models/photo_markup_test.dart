@@ -36,6 +36,12 @@ void main() {
         points: const [Offset(0.5, 0.5)],
         color: PhotoMarkupMark.palette.first,
       ),
+      const PhotoMarkupMark(
+        tool: PhotoMarkupTool.highlighter,
+        points: [Offset(0.1, 0.2), Offset(0.3, 0.4)],
+        color: Color(0xFFFFB300),
+        pressures: [0.25, 1],
+      ),
     ]) {
       expect(PhotoMarkupMark.fromJson(mark.toJson()), mark);
     }
@@ -66,9 +72,50 @@ void main() {
         'width': 0.01,
       },
       {'tool': 'pen', 'points': [], 'color': {}},
+      {
+        'tool': 'pen',
+        'points': [
+          {'x': 0.5, 'y': 0.5},
+        ],
+        'color': {},
+        'width': 0.01,
+        'pressures': [0.5, 1],
+      },
+      {
+        'tool': 'arrow',
+        'points': [
+          {'x': 0, 'y': 0},
+          {'x': 1, 'y': 1},
+        ],
+        'color': {},
+        'width': 0.01,
+        'pressures': [1, 1],
+      },
     ]) {
       expect(() => PhotoMarkupMark.fromJson(json), throwsFormatException);
     }
+  });
+
+  test('toJson sends the pressures of a mark drawn with them', () {
+    const mark = PhotoMarkupMark(
+      tool: PhotoMarkupTool.pen,
+      points: [Offset(0.1, 0.2), Offset(0.3, 0.4)],
+      color: Color(0xFFFF8000),
+      width: 0.01,
+      pressures: [0.25, 1],
+    );
+    expect(mark.toJson()['pressures'], [0.25, 1]);
+    expect(
+      mark,
+      isNot(
+        const PhotoMarkupMark(
+          tool: PhotoMarkupTool.pen,
+          points: [Offset(0.1, 0.2), Offset(0.3, 0.4)],
+          color: Color(0xFFFF8000),
+          width: 0.01,
+        ),
+      ),
+    );
   });
 
   test('an arrow is its shaft and two head lines from the tip', () {

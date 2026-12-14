@@ -47,7 +47,9 @@ enum PhotoMarkupTool {
 }
 
 /// One mark on a photo in the markup editor (#4196): what drew it, its
-/// points in fractions of the upright photo, its color, and its width.
+/// points in fractions of the upright photo, its color, its width, and, for
+/// a pen or a highlighter drawn with a stylus, how hard it pressed at each
+/// point (#4643).
 ///
 /// Its JSON is the mark `POST /photos/edit/markup` takes, which the Quark
 /// renders at full size with the same geometry [PhotoMarkupPainter] draws:
@@ -61,9 +63,16 @@ class PhotoMarkupMark {
     required this.points,
     required this.color,
     this.width = defaultWidth,
+    this.pressures,
   }) : assert(
          tool != PhotoMarkupTool.signature && tool != PhotoMarkupTool.eraser,
          'only a drawing tool makes a mark',
+       ),
+       assert(
+         pressures == null ||
+             tool == PhotoMarkupTool.pen ||
+             tool == PhotoMarkupTool.highlighter,
+         'only a pen or a highlighter is drawn with pressure',
        );
 
   /// How many marks one edit holds, as the Quark accepts.
@@ -121,6 +130,12 @@ class PhotoMarkupMark {
   /// The line's width as a fraction of the photo's long side.
   final double width;
 
+  /// How hard a stylus pressed at each point, from 0 to 1, one per point of
+  /// [points]:
+  /// the line there is that fraction of [width]. Null, as for a mouse or a
+  /// finger, draws every point at [width].
+  final List<double>? pressures;
+
   /// The mark as `POST /photos/edit/markup` takes it.
   Map<String, Object?> toJson() => {
     'tool': tool.name,
@@ -133,6 +148,7 @@ class PhotoMarkupMark {
       'b': (color.b * 255).round(),
     },
     'width': width,
+    'pressures': ?pressures,
   };
 
   /// The mark from its JSON, as `GET /photos/edit/markup` answers the marks
@@ -146,11 +162,17 @@ class PhotoMarkupMark {
     final points = json['points'];
     final color = json['color'];
     final width = json['width'];
+    final pressures = json['pressures'];
     if (tool == null ||
         points is! List ||
         color is! Map ||
         width is! num ||
-        points.any((p) => p is! Map || p['x'] is! num || p['y'] is! num)) {
+        points.any((p) => p is! Map || p['x'] is! num || p['y'] is! num) ||
+        pressures != null &&
+            (!tool.traces ||
+                pressures is! List ||
+                pressures.length != points.length ||
+                pressures.any((p) => p is! num))) {
       throw FormatException('Not a markup mark: $json');
     }
     int channel(String c) => (color[c] as num? ?? 0).toInt().clamp(0, 255);
@@ -162,6 +184,9 @@ class PhotoMarkupMark {
       ],
       color: Color.fromARGB(255, channel('r'), channel('g'), channel('b')),
       width: width.toDouble(),
+      pressures: pressures == null
+          ? null
+          : [for (final p in pressures as List) (p as num).toDouble()],
     );
   }
 
@@ -243,10 +268,17 @@ class PhotoMarkupMark {
       other.tool == tool &&
       other.color == color &&
       other.width == width &&
-      listEquals(other.points, points);
+      listEquals(other.points, points) &&
+      listEquals(other.pressures, pressures);
 
   @override
-  int get hashCode => Object.hash(tool, color, width, Object.hashAll(points));
+  int get hashCode => Object.hash(
+    tool,
+    color,
+    width,
+    Object.hashAll(points),
+    pressures == null ? null : Object.hashAll(pressures!),
+  );
 }
 
 // cspell:ignore photomarkuputil

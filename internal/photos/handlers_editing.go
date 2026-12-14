@@ -728,9 +728,9 @@ func (r *router) downloadPhotoExport(c *gin.Context) *serverutil.Response {
 
 // maxMarkupRequestBytes bounds the JSON body of POST /photos/edit/markup.
 // 128 marks of 2,048 points each serialize to about 13 MiB at full float
-// precision, so 16 MiB holds any valid edit while stopping unbounded
-// payloads.
-const maxMarkupRequestBytes = 16 << 20
+// precision, and a pressure for every point adds about 5 MiB, so 24 MiB
+// holds any valid edit while stopping unbounded payloads.
+const maxMarkupRequestBytes = 24 << 20
 
 func (r *router) savePhotoMarkup(c *gin.Context) *serverutil.Response {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxMarkupRequestBytes)

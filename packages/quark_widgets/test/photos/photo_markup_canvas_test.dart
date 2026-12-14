@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -34,7 +35,7 @@ void main() {
     String? error,
     List<PhotoMarkupMark> marks = const [],
     PhotoMarkupTool tool = PhotoMarkupTool.pen,
-    ValueChanged<List<Offset>>? onDrawn,
+    void Function(List<Offset> points, List<double>? pressures)? onDrawn,
     ValueChanged<int>? onErased,
     PhotoMarkupSignature? signature,
     ValueChanged<Rect>? onPlaced,
@@ -44,7 +45,7 @@ void main() {
     marks: marks,
     tool: tool,
     color: const Color(0xFF1E88E5),
-    onMarkDrawn: onDrawn ?? (_) {},
+    onMarkDrawn: onDrawn ?? (_, _) {},
     onMarkErased: onErased ?? (_) {},
     signature: signature,
     onSignaturePlaced: onPlaced,
@@ -65,7 +66,11 @@ void main() {
     final drawn = <List<Offset>>[];
     await pumpAt(
       tester,
-      build(image: photo, marks: const [_line], onDrawn: drawn.add),
+      build(
+        image: photo,
+        marks: const [_line],
+        onDrawn: (points, _) => drawn.add(points),
+      ),
       size: size,
     );
     final center = tester.getCenter(find.byKey(canvas));
@@ -86,9 +91,116 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a stylus drag sends how hard it pressed at each point', (
+    tester,
+  ) async {
+    final drawn = <(List<Offset>, List<double>?)>[];
+    await pumpAt(
+      tester,
+      build(image: photo, onDrawn: (points, p) => drawn.add((points, p))),
+    );
+    final center = tester.getCenter(find.byKey(canvas));
+    // A stylus reporting pressure from 0 to 4, as an Apple Pencil does,
+    // pressing harder as it goes.
+    const pointer = 7;
+    var at = center - const Offset(40, 0);
+    await tester.sendEventToBinding(
+      PointerDownEvent(
+        pointer: pointer,
+        kind: PointerDeviceKind.stylus,
+        position: at,
+        pressure: 0.4,
+        pressureMin: 0,
+        pressureMax: 4,
+      ),
+    );
+    for (var i = 1; i <= 8; i++) {
+      at += const Offset(10, 0);
+      await tester.sendEventToBinding(
+        PointerMoveEvent(
+          pointer: pointer,
+          kind: PointerDeviceKind.stylus,
+          position: at,
+          delta: const Offset(10, 0),
+          pressure: 0.4 + i * 0.4,
+          pressureMin: 0,
+          pressureMax: 4,
+        ),
+      );
+    }
+    await tester.sendEventToBinding(
+      PointerUpEvent(
+        pointer: pointer,
+        kind: PointerDeviceKind.stylus,
+        position: at,
+        pressureMin: 0,
+        pressureMax: 4,
+      ),
+    );
+    await tester.pump();
+
+    final (points, pressures) = drawn.single;
+    expect(pressures, isNotNull);
+    expect(pressures, hasLength(points.length));
+    expect(pressures!.first, closeTo(0.1, 1e-9));
+    expect(pressures.last, closeTo(0.9, 1e-9));
+    for (var i = 1; i < pressures.length; i++) {
+      expect(pressures[i], greaterThan(pressures[i - 1]));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a mouse drag sends no pressures', (tester) async {
+    final drawn = <(List<Offset>, List<double>?)>[];
+    await pumpAt(
+      tester,
+      build(image: photo, onDrawn: (points, p) => drawn.add((points, p))),
+    );
+    final center = tester.getCenter(find.byKey(canvas));
+    final gesture = await tester.startGesture(
+      center - const Offset(40, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 8; i++) {
+      await gesture.moveBy(const Offset(10, 0));
+    }
+    await gesture.up();
+    await tester.pump();
+
+    final (points, pressures) = drawn.single;
+    expect(points.length, greaterThan(3));
+    expect(pressures, isNull);
+  });
+
+  testBothViewports('draws a line with pressure without error', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      build(
+        image: photo,
+        marks: const [
+          PhotoMarkupMark(
+            tool: PhotoMarkupTool.highlighter,
+            points: [Offset(0.1, 0.5), Offset(0.5, 0.4), Offset(0.9, 0.5)],
+            color: Color(0xFFE53935),
+            width: 0.05,
+            pressures: [0, 1, 0.3],
+          ),
+        ],
+      ),
+      size: size,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a pen tap draws a dot', (tester) async {
     final drawn = <List<Offset>>[];
-    await pumpAt(tester, build(image: photo, onDrawn: drawn.add));
+    await pumpAt(
+      tester,
+      build(image: photo, onDrawn: (points, _) => drawn.add(points)),
+    );
     await tester.tap(find.byKey(canvas));
     await tester.pump();
     expect(drawn, hasLength(1));
@@ -101,7 +213,11 @@ void main() {
     final drawn = <List<Offset>>[];
     await pumpAt(
       tester,
-      build(image: photo, tool: PhotoMarkupTool.arrow, onDrawn: drawn.add),
+      build(
+        image: photo,
+        tool: PhotoMarkupTool.arrow,
+        onDrawn: (points, _) => drawn.add(points),
+      ),
     );
     final center = tester.getCenter(find.byKey(canvas));
     final gesture = await tester.startGesture(center - const Offset(50, 0));
@@ -119,7 +235,11 @@ void main() {
     final drawn = <List<Offset>>[];
     await pumpAt(
       tester,
-      build(image: photo, tool: PhotoMarkupTool.rectangle, onDrawn: drawn.add),
+      build(
+        image: photo,
+        tool: PhotoMarkupTool.rectangle,
+        onDrawn: (points, _) => drawn.add(points),
+      ),
     );
     final center = tester.getCenter(find.byKey(canvas));
     final gesture = await tester.startGesture(center);
@@ -141,7 +261,7 @@ void main() {
         image: photo,
         marks: const [_line],
         tool: PhotoMarkupTool.eraser,
-        onDrawn: drawn.add,
+        onDrawn: (points, _) => drawn.add(points),
         onErased: erased.add,
       ),
     );
@@ -176,7 +296,7 @@ void main() {
         tool: PhotoMarkupTool.signature,
         signature: signature,
         onPlaced: placed.add,
-        onDrawn: drawn.add,
+        onDrawn: (points, _) => drawn.add(points),
       ),
       size: size,
     );
@@ -229,7 +349,7 @@ void main() {
         image: photo,
         tool: PhotoMarkupTool.signature,
         onPlaced: placed.add,
-        onDrawn: drawn.add,
+        onDrawn: (points, _) => drawn.add(points),
       ),
     );
     await tester.tap(find.byKey(canvas));
