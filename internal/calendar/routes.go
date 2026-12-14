@@ -28,7 +28,7 @@ func NewRouter(deps Deps) serverutil.Router {
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /calendar/events": {
 		Summary:     "List calendar events in a range",
-		Description: "Lists the household calendar's one-off events that overlap [from, to) and every repeating event with an occurrence there, by start. A series whose repeatUntil date ends before the range is left out; one without repeatUntil repeats forever. A repeating event is listed once, as its first occurrence and preset; the client expands the occurrences. The range is widened by a day each way so all-day events are not missed at its edges, and can span at most 400 days.",
+		Description: "Lists the household calendar's one-off events that overlap [from, to) and every repeating event with an occurrence there, by start. A series whose repeatUntil date ends before the range is left out; one without repeatUntil repeats forever. A repeating event is listed once, as its first occurrence and preset; the client expands the occurrences. The range is widened by a day each way so all-day events are not missed at its edges, and can span at most 400 days. A photo frame's view-only display session may call it too (#4719): it gets only the events its own account created, with notes left empty.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "from", In: "query", Required: true, Description: "Range start, RFC 3339"},
@@ -219,7 +219,7 @@ type router struct {
 
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
-		serverutil.ApiRoute("GET", "/calendar/events", r.listEvents),
+		serverutil.ApiRoute("GET", "/calendar/events", r.listEvents, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("GET", "/calendar/events/:id", r.getEvent),
 		serverutil.ApiRoute("POST", "/calendar/events", r.createEvent),
 		serverutil.ApiRoute("PUT", "/calendar/events/:id", r.updateEvent),

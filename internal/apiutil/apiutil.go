@@ -130,7 +130,8 @@ func ParseLimit(c *gin.Context) int64 {
 const DisplaySessionKey = "displaySession"
 
 // ErrDisplayOnly is answered when a display session asks for anything but the
-// photos it shows.
+// photos it shows. It may also list its own calendar events (#4719), which is
+// a route rather than a file.
 var ErrDisplayOnly = errors.New("this screen can only show photos")
 
 // IsDisplaySession reports whether the request came in on a view-only display
