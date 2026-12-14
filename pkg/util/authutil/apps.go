@@ -12,22 +12,40 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
+// Stable ids for every everyday drawer app (#4113, #4115, #4116).
+const (
+	AppFiles    = "files"
+	AppPhotos   = "photos"
+	AppCalendar = "calendar"
+	AppDocs     = "docs"
+	AppSheets   = "sheets"
+	AppSlides   = "slides"
+	AppBooks    = "books"
+	AppChat     = "chat"
+	AppVault    = "vault"
+)
+
 // grantableApps lists every everyday drawer app id in canonical order
 // (#4113, #4116).
 var grantableApps = []string{
-	"files",
-	"photos",
-	"calendar",
-	"docs",
-	"sheets",
-	"slides",
-	"books",
-	"chat",
-	"vault",
+	AppFiles,
+	AppPhotos,
+	AppCalendar,
+	AppDocs,
+	AppSheets,
+	AppSlides,
+	AppBooks,
+	AppChat,
+	AppVault,
 }
 
 // ErrInvalidApp refuses an unknown grantable app id (#4116).
 var ErrInvalidApp error = serverutil.NewHttpError(http.StatusBadRequest, "unknown app id")
+
+// ErrAppNotGranted is answered when a signed-in account calls an app it is
+// not granted (#4115). It is a plain sentence with no stack, path, or grant
+// list so clients can show it directly.
+var ErrAppNotGranted = errors.New("your account does not have access to this app")
 
 // AllApps returns every grantable app id in canonical order.
 func AllApps() []string {
@@ -85,6 +103,25 @@ func replaceUserAppsTx(ctx context.Context, q db.Querier, userID int64, apps []s
 		}
 	}
 	return nil
+}
+
+// HasAnyApp reports whether userID holds at least one grant in apps (#4115).
+// An empty apps slice returns false without querying the database. Admins are
+// not exempt: app grants apply uniformly to every account.
+func HasAnyApp(ctx context.Context, queries db.Querier, userID int64, apps ...string) (bool, error) {
+	if len(apps) == 0 {
+		return false, nil
+	}
+	granted, err := queries.ListUserAppGrants(ctx, userID)
+	if err != nil {
+		return false, fmt.Errorf("list user app grants: %w", err)
+	}
+	for _, app := range granted {
+		if slices.Contains(apps, app) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // ListUserApps returns the grantable apps granted to userID in canonical order.

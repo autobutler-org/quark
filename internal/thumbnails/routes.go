@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/trash"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -31,15 +32,35 @@ import (
 // uploads one.
 var errModelNeedsClient = errors.New("the device does not draw 3D models")
 
+// thumbnailApps returns which app grants authorize a thumbnail for filePath.
+// Photos and videos belong to Files and Photos (as does cover art for the
+// track a display session is playing); 3D models, other audio covers, and
+// unknown extensions require Files (#4115).
+func thumbnailApps(filePath string, nowPlaying bool) []string {
+	ext := strings.ToLower(filepath.Ext(filePath))
+	fileType := storageutil.DetermineFileTypeFromPath("file" + ext)
+	if fileType == storageutil.FileTypeImage || fileType == storageutil.FileTypeVideo {
+		return []string{authutil.AppFiles, authutil.AppPhotos}
+	}
+	if nowPlaying && music.IsAudioPath(filePath) {
+		return []string{authutil.AppFiles, authutil.AppPhotos}
+	}
+	return []string{authutil.AppFiles}
+}
+
 func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	filePath := c.Param("filePath")
 	serial := c.Query("serial")
+	nowPlaying := r.deps.NowPlaying.Playing(apiutil.OptionalCallerID(c), serial, filePath)
 	// A frame shows the cover of the track its account is playing (#4720),
 	// and no other music.
-	if !r.deps.NowPlaying.Playing(apiutil.OptionalCallerID(c), serial, filePath) {
+	if !nowPlaying {
 		if resp := apiutil.RefuseForDisplay(c, filePath); resp != nil {
 			return resp
 		}
+	}
+	if resp := apiutil.RequireApp(c, r.deps.Database, thumbnailApps(filePath, nowPlaying)...); resp != nil {
+		return resp
 	}
 	ext := strings.ToLower(filepath.Ext(filePath))
 	fileType := storageutil.DetermineFileTypeFromPath("file" + ext)
@@ -86,6 +107,12 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
+	}
+	if archive.Found {
+		// Browsing entries inside an archive is a Files feature, not Photos (#4115).
+		if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppFiles); resp != nil {
+			return resp
+		}
 	}
 	// A track inside an archive is not in the music library, so it has no cover.
 	if archive.Found && isAudio {
@@ -608,8 +635,12 @@ var routeOps = map[string]serverutil.OperationSpec{
 }
 
 func (r *router) putThumbnail(c *gin.Context) *serverutil.Response {
+	filePath := c.Param("filePath")
+	if resp := apiutil.RequireApp(c, r.deps.Database, thumbnailApps(filePath, false)...); resp != nil {
+		return resp
+	}
 	serial := c.Query("serial")
-	relPath := strings.TrimPrefix(c.Param("filePath"), "/")
+	relPath := strings.TrimPrefix(filePath, "/")
 
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {

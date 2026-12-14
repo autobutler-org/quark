@@ -36,6 +36,7 @@ import (
 	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/internal/videos"
 
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -71,6 +72,8 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	}
 
 	group := engine.Group("/api/v0")
+	// Routes not tied to a single drawer app stay accessible to every signed-in
+	// account (each handler still enforces its own path, ownership, or admin checks).
 	apiRouters := []serverutil.Router{
 		access.NewRouter(access.Deps{
 			Database: deps.Database,
@@ -85,41 +88,6 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Settings:        deps.Settings,
 			Storage:         deps.StorageService,
 			VFSRegistry:     deps.VFSRegistry,
-		}),
-		books.NewRouter(books.Deps{
-			Database:    deps.Database,
-			FileIndex:   deps.FileIndex,
-			Storage:     deps.StorageService,
-			VFSRegistry: deps.VFSRegistry,
-		}),
-		calendar.NewRouter(calendar.Deps{
-			Database: deps.Database,
-			EventBus: deps.EventBus,
-		}),
-		chat.NewRouter(chat.Deps{
-			ChatRateLimiter: deps.ChatRateLimiter,
-			Database:        deps.Database,
-			EventBus:        deps.EventBus,
-			Presence:        deps.ChatPresence,
-		}),
-		files.NewRouter(files.Deps{
-			Database:       deps.Database,
-			DownloadTokens: deps.DownloadTokens,
-			EventBus:       deps.EventBus,
-			FileIndex:      deps.FileIndex,
-			FileVersions:   deps.FileVersions,
-			IOSemaphore:    deps.IOSemaphore,
-			PhotoUnlocks:   deps.PhotoUnlocks,
-			Storage:        deps.StorageService,
-			UploadSessions: deps.UploadSessions,
-			VFSRegistry:    deps.VFSRegistry,
-			ZipSlots:       deps.ZipSlots,
-		}),
-		files.NewSlidesRouter(files.SlidesDeps{
-			Database:    deps.Database,
-			EventBus:    deps.EventBus,
-			Storage:     deps.StorageService,
-			VFSRegistry: deps.VFSRegistry,
 		}),
 		system.NewDevicesRouter(system.DevicesDeps{
 			Database: deps.Database,
@@ -151,6 +119,76 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			JobQueue:    deps.JobQueue,
 			VFSRegistry: deps.VFSRegistry,
 		}),
+		feeds.NewRouter(feeds.Deps{
+			Database: deps.Database,
+			EventBus: deps.EventBus,
+		}),
+		settings.NewRouter(settingsDeps),
+		storage.NewRouter(storageDeps),
+		users.NewRouter(users.Deps{
+			EventBus: deps.EventBus,
+		}),
+		system.NewVersionRouter(),
+	}
+	for _, r := range apiRouters {
+		policies.RegisterRouterHuma(api, group, r)
+	}
+
+	// Grantable app routers — wrapped with RequireApp middleware (#4115).
+	mountAppRouters := func(apps []string, routers ...serverutil.Router) {
+		appGroup := group.Group("", middleware.RequireApp(deps.Database, apps...))
+		for _, r := range routers {
+			policies.RegisterRouterHuma(api, appGroup, r)
+		}
+	}
+
+	mountAppRouters(
+		[]string{authutil.AppFiles},
+		files.NewRouter(files.Deps{
+			Database:       deps.Database,
+			DownloadTokens: deps.DownloadTokens,
+			EventBus:       deps.EventBus,
+			FileIndex:      deps.FileIndex,
+			FileVersions:   deps.FileVersions,
+			IOSemaphore:    deps.IOSemaphore,
+			PhotoUnlocks:   deps.PhotoUnlocks,
+			Storage:        deps.StorageService,
+			UploadSessions: deps.UploadSessions,
+			VFSRegistry:    deps.VFSRegistry,
+			ZipSlots:       deps.ZipSlots,
+		}),
+		files.NewSlidesRouter(files.SlidesDeps{
+			Database:    deps.Database,
+			EventBus:    deps.EventBus,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
+		}),
+		files.NewPreviewsRouter(files.PreviewsDeps{
+			Database:     deps.Database,
+			FileVersions: deps.FileVersions,
+			IOSemaphore:  deps.IOSemaphore,
+			Storage:      deps.StorageService,
+			VFSRegistry:  deps.VFSRegistry,
+		}),
+		trash.NewRouter(trash.Deps{
+			Database:     deps.Database,
+			EventBus:     deps.EventBus,
+			PhotoUnlocks: deps.PhotoUnlocks,
+			Storage:      deps.StorageService,
+			VFSRegistry:  deps.VFSRegistry,
+		}),
+		versions.NewRouter(versions.Deps{
+			Database:     deps.Database,
+			EventBus:     deps.EventBus,
+			FileVersions: deps.FileVersions,
+			JobQueue:     deps.JobQueue,
+			Storage:      deps.StorageService,
+			VFSRegistry:  deps.VFSRegistry,
+		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppPhotos},
 		albums.NewRouter(albums.Deps{
 			Database:     deps.Database,
 			EventBus:     deps.EventBus,
@@ -164,10 +202,6 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Database:     deps.Database,
 			PhotoUnlocks: deps.PhotoUnlocks,
 			Storage:      deps.StorageService,
-		}),
-		feeds.NewRouter(feeds.Deps{
-			Database: deps.Database,
-			EventBus: deps.EventBus,
 		}),
 		takeout.NewRouter(takeout.Deps{
 			Database:    deps.Database,
@@ -188,54 +222,62 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
 		}),
-		playback.NewRouter(playback.Deps{
-			Database:    deps.Database,
-			Storage:     deps.StorageService,
-			VFSRegistry: deps.VFSRegistry,
-		}),
-		files.NewPreviewsRouter(files.PreviewsDeps{
-			Database:     deps.Database,
-			FileVersions: deps.FileVersions,
-			IOSemaphore:  deps.IOSemaphore,
-			Storage:      deps.StorageService,
-			VFSRegistry:  deps.VFSRegistry,
-		}),
-		settings.NewRouter(settingsDeps),
-		storage.NewRouter(storageDeps),
 		photos.NewTagsRouter(photos.TagsDeps{
 			Database:     deps.Database,
 			EventBus:     deps.EventBus,
 			PhotoUnlocks: deps.PhotoUnlocks,
 			Storage:      deps.StorageService,
 		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppCalendar},
+		calendar.NewRouter(calendar.Deps{
+			Database: deps.Database,
+			EventBus: deps.EventBus,
+		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppChat},
+		chat.NewRouter(chat.Deps{
+			ChatRateLimiter: deps.ChatRateLimiter,
+			Database:        deps.Database,
+			EventBus:        deps.EventBus,
+			Presence:        deps.ChatPresence,
+		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppVault},
+		vault.NewRouter(vault.Deps{
+			Database: deps.Database,
+			EventBus: deps.EventBus,
+		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppBooks},
+		books.NewRouter(books.Deps{
+			Database:    deps.Database,
+			FileIndex:   deps.FileIndex,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
+		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppFiles, authutil.AppPhotos},
+		playback.NewRouter(playback.Deps{
+			Database:    deps.Database,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
+		}),
 		thumbnails.NewRouter(thumbnails.Deps{
 			Database:     deps.Database,
 			IOSemaphore:  deps.IOSemaphore,
 			NowPlaying:   nowPlaying,
 			PhotoUnlocks: deps.PhotoUnlocks,
-			Storage:      deps.StorageService,
-			VFSRegistry:  deps.VFSRegistry,
-		}),
-		trash.NewRouter(trash.Deps{
-			Database:     deps.Database,
-			EventBus:     deps.EventBus,
-			PhotoUnlocks: deps.PhotoUnlocks,
-			Storage:      deps.StorageService,
-			VFSRegistry:  deps.VFSRegistry,
-		}),
-		users.NewRouter(users.Deps{
-			EventBus: deps.EventBus,
-		}),
-		vault.NewRouter(vault.Deps{
-			Database: deps.Database,
-			EventBus: deps.EventBus,
-		}),
-		system.NewVersionRouter(),
-		versions.NewRouter(versions.Deps{
-			Database:     deps.Database,
-			EventBus:     deps.EventBus,
-			FileVersions: deps.FileVersions,
-			JobQueue:     deps.JobQueue,
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
 		}),
@@ -247,10 +289,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
 		}),
-	}
-	for _, r := range apiRouters {
-		policies.RegisterRouterHuma(api, group, r)
-	}
+	)
 
 	// Admin-only routes — wrapped with RequireAdmin middleware.
 	adminGroup := group.Group("", middleware.RequireAdmin(deps.Database))

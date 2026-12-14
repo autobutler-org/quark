@@ -5,12 +5,14 @@ package apiutil
 
 import (
 	"errors"
+	"log/slog"
 	"path"
 	"strconv"
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -71,6 +73,30 @@ func OptionalCallerID(c *gin.Context) int64 {
 		return principal.UserID
 	}
 	return 0
+}
+
+// RequireApp verifies that the signed-in caller holds at least one grant in
+// apps, answering 403 with [authutil.ErrAppNotGranted] when none matches
+// (#4115). Requests without an authenticated caller (such as pre-setup or
+// isolated system tests) are allowed through. Failed database lookups fail
+// closed with 503.
+func RequireApp(c *gin.Context, database *db.DatabaseSqlc, apps ...string) *serverutil.Response {
+	userID := OptionalCallerID(c)
+	if userID == 0 {
+		return nil
+	}
+	if database == nil || database.Queries == nil {
+		return serverutil.ServiceUnavailable(errors.New("service unavailable"))
+	}
+	ok, err := authutil.HasAnyApp(c.Request.Context(), database.Queries, userID, apps...)
+	if err != nil {
+		slog.Warn("app grant lookup failed", "error", err)
+		return serverutil.ServiceUnavailable(errors.New("service unavailable"))
+	}
+	if !ok {
+		return serverutil.Forbidden(authutil.ErrAppNotGranted)
+	}
+	return nil
 }
 
 // LoadAccess resolves the caller's filesystem access grants for this request.

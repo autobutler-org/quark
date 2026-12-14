@@ -393,3 +393,20 @@ func RequireAdmin(database *db.DatabaseSqlc) gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// RequireApp rejects requests from signed-in accounts that lack every named app
+// grant with 403 Forbidden (#4115). It must run after requireAuth. A grant
+// lookup that fails aborts with 503 rather than refusing.
+func RequireApp(database *db.DatabaseSqlc, apps ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if resp := apiutil.RequireApp(c, database, apps...); resp != nil {
+			msg := "service unavailable"
+			if resp.Error != nil {
+				msg = resp.Error.Error()
+			}
+			c.AbortWithStatusJSON(resp.StatusCode, gin.H{"error": msg})
+			return
+		}
+		c.Next()
+	}
+}

@@ -967,3 +967,76 @@ func TestRequireAuth_BasicAuthLockout(t *testing.T) {
 		t.Errorf("Retry-After = %q, want 60", got)
 	}
 }
+
+// TestRequireApp_LookupErrorReturns503 verifies that RequireApp returns 403
+// when an account lacks a grant (including an admin) and fails closed with 503
+// rather than 403 when the grant lookup fails (#4115).
+func TestRequireApp_LookupErrorReturns503(t *testing.T) {
+	sqlDB, queries := newMiddlewareTestDB(t)
+	ctx := context.Background()
+	database := &db.DatabaseSqlc{Db: sqlDB, Queries: queries}
+	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"),
+		Username: "admin",
+		AuthKey:  dbtest.AuthKey("SecurePass1!"), SaltSecret: dbtest.SaltSecret,
+	}); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	member, err := queries.CreateUser(ctx, db.CreateUserParams{Username: "member"})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+		Database: database, Username: "admin", Apps: []string{authutil.AppChat},
+	}); err != nil {
+		t.Fatalf("SetUserApps(admin): %v", err)
+	}
+	if _, err := authutil.SetUserApps(ctx, authutil.SetUserAppsParams{
+		Database: database, Username: "member", Apps: []string{authutil.AppFiles},
+	}); err != nil {
+		t.Fatalf("SetUserApps(member): %v", err)
+	}
+
+	adminUser, err := queries.GetUserByUsername(ctx, "admin")
+	if err != nil {
+		t.Fatalf("GetUserByUsername: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		switch c.Query("as") {
+		case "admin":
+			c = ctxutil.With(c, "userID", adminUser.ID)
+			c = ctxutil.With(c, "principal", accessutil.Principal{UserID: adminUser.ID, IsAdmin: true})
+		case "member":
+			c = ctxutil.With(c, "userID", member.ID)
+			c = ctxutil.With(c, "principal", accessutil.Principal{UserID: member.ID})
+		}
+		c.Next()
+	})
+	engine.GET("/files", middleware.RequireApp(database, authutil.AppFiles), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+	get := func(as string) *httptest.ResponseRecorder {
+		return doMiddlewareReq(engine, httptest.NewRequest(http.MethodGet, "/files?as="+as, nil))
+	}
+
+	if w := get("member"); w.Code != http.StatusOK {
+		t.Fatalf("granted member = %d %s, want 200", w.Code, w.Body)
+	}
+	if w := get("admin"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), authutil.ErrAppNotGranted.Error()) {
+		t.Fatalf("refused admin = %d %s, want 403 %q", w.Code, w.Body, authutil.ErrAppNotGranted.Error())
+	}
+
+	restore := dbtest.HideTable(t, sqlDB, "user_app_grants")
+	expectUnavailable(t, "member, failed grant lookup", get("member"))
+	expectUnavailable(t, "admin, failed grant lookup", get("admin"))
+	restore()
+
+	if w := get("member"); w.Code != http.StatusOK {
+		t.Errorf("granted member once database answers = %d, want 200", w.Code)
+	}
+	if w := get("admin"); w.Code != http.StatusForbidden {
+		t.Errorf("refused admin once database answers = %d, want 403", w.Code)
+	}
+}

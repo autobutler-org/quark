@@ -60,12 +60,7 @@ func newThumbnailHarness(t *testing.T) thumbnailHarness {
 	}
 	svc := storageutil.NewStorageService(systemDevice{})
 	database := dbtest.NewDB(t)
-	user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-		Username: "bob", PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testkit.CreateUser(t, database, "bob")
 	registry := vfs.NewRegistry()
 	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace(""))); err != nil {
 		t.Fatal(err)
@@ -116,13 +111,7 @@ func (h thumbnailHarness) trashWith(t *testing.T, rel string, opts vfs.TrashOpti
 
 func (h thumbnailHarness) createUser(t *testing.T, name string) int64 {
 	t.Helper()
-	user, err := h.database.Queries.CreateUser(context.Background(), db.CreateUserParams{
-		Username: name, PasswordHash: "h", RecoveryPhraseHash: "r",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return user.ID
+	return testkit.CreateUser(t, h.database, name).ID
 }
 
 func (h thumbnailHarness) asUserID(id int64) { *h.principal = accessutil.Principal{UserID: id} }
