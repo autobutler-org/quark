@@ -717,8 +717,8 @@ photo frame or a tablet, on the same network as the Quark.
 2. Point the camera of a phone that is signed in to Quark at the square on the screen, open the link it shows, and
    tap **Sign in the screen** (#3435). Or tap **Use a username and password instead** on the screen and sign in
    there, which takes about ten seconds on a small screen.
-3. Tap an album, such as **Favorites**.
-4. Tap the picture to open the menu, then **Albums** to pick another.
+3. Tap one or more albums, such as **Favorites**, so each shows a tick, then tap **Play**.
+4. Tap the picture to open the menu, then **Albums** to change the choice.
 
 **Expected result:**
 
@@ -731,10 +731,12 @@ photo frame or a tablet, on the same network as the Quark.
   of the square does not sign in any other screen.
 - A screen shows one person's photos. When someone else signs it in from their phone, you are signed out of it, unless
   an admin has let several people use one photo frame (JN-PH-082).
-- After step 3 the screen goes fullscreen where the browser allows it and shows the album's photos in a random
-  order, a new one about every fifteen seconds, fading from one to the next. A photo is shown whole, never cropped.
-- The next time `/frame` opens, it starts the album you last picked without asking. The sign-in lasts as long as an
-  app sign-in does (30 days, renewed as the screen uses it).
+- After step 3 the screen goes fullscreen where the browser allows it and shows the chosen albums' photos together
+  in one random order, a photo in more than one of them only once (#4721), a new one about every fifteen seconds,
+  fading from one to the next. A photo is shown whole, never cropped.
+- The next time `/frame` opens, it starts the albums you last picked without asking, and **Albums** opens with them
+  ticked. On a shared frame each person keeps their own choice. The sign-in lasts as long as an app sign-in does (30
+  days, renewed as the screen uses it).
 - A photo arrives as a screen-sized copy, its long edge at most 2048 px, a few hundred KB instead of the several MB
   of the original. A photo the Quark cannot make that copy of is shown from the original instead, and a GIF always is.
 - RAW photos are shown as JPEG, from the preview the camera embedded in the file (#4198). A HEIC is shown whole at
@@ -752,10 +754,11 @@ photo frame or a tablet, on the same network as the Quark.
 
 **Notes:**
 
-- `/frame?album=<id>` plays one album, `&interval=<seconds>` changes the pace, and `&order=newest` or
+- `/frame?album=<id>` plays one album and `?album=<id>,<id>` several; an album the signed-in account cannot see is
+  left out, `&interval=<seconds>` changes the pace, and `&order=newest` or
   `&order=oldest` plays in date order instead of shuffling. `&night=23-6` changes the dark hours and `&night=off`
   keeps the photos showing all night.
-- The page is plain HTML, CSS and JavaScript with no framework, about 44 KB, so it runs on a screen too weak for the
+- The page is plain HTML, CSS and JavaScript with no framework, about 47 KB, so it runs on a screen too weak for the
   app's web client. It uses the signed-in account, so what it can show is what that account can read.
 - The phone opens the link in its browser, so the browser has to be signed in to Quark too; if it is not, it asks
   for the username and password first and then comes back to the approval.
