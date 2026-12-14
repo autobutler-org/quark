@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:quark_widgets/src/photos/photo_grid/photo_grid_geometry.dart';
 
 import '../support/pump.dart';
 
@@ -847,6 +848,211 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byType(LongPressDraggable<int>), findsNothing);
       expect(find.byType(Draggable<int>), findsNothing);
+    });
+  });
+
+  group('geometry visibleSections (#4669)', () {
+    test(
+      'returns null without sections or on empty/non-overlapping ranges',
+      () {
+        final flat = PhotoGridGeometry(
+          crossAxisExtent: 400,
+          crossAxisCount: 4,
+          gap: 2,
+          headerExtent: 40,
+          photoCount: 10,
+        );
+        expect(flat.hasSections, isFalse);
+        expect(flat.totalExtent, greaterThan(0));
+        expect(flat.visibleSections(0, 100), isNull);
+
+        final empty = PhotoGridGeometry(
+          crossAxisExtent: 400,
+          crossAxisCount: 4,
+          gap: 2,
+          headerExtent: 40,
+          photoCount: 0,
+        );
+        expect(empty.totalExtent, 0);
+
+        final sectioned = PhotoGridGeometry(
+          crossAxisExtent: 400,
+          crossAxisCount: 4,
+          gap: 2,
+          headerExtent: 40,
+          photoCount: 12,
+          sectionCounts: const [4, 4, 4],
+        );
+        expect(sectioned.sectionCount, 3);
+        expect(sectioned.visibleSections(100, 100), isNull);
+        expect(sectioned.visibleSections(-200, 0), isNull);
+        expect(
+          sectioned.visibleSections(
+            sectioned.totalExtent,
+            sectioned.totalExtent + 100,
+          ),
+          isNull,
+        );
+      },
+    );
+
+    test('computes inclusive overlapping range with exact boundaries', () {
+      final geometry = PhotoGridGeometry(
+        crossAxisExtent: 400,
+        crossAxisCount: 4,
+        gap: 2,
+        headerExtent: 40,
+        photoCount: 20,
+        sectionCounts: const [4, 8, 4, 4],
+      );
+      final s0End = geometry.sectionEnd(0);
+      final s1Start = geometry.sectionStart(1);
+      final s1End = geometry.sectionEnd(1);
+      final s2Start = geometry.sectionStart(2);
+      expect(s0End, s1Start);
+
+      expect(geometry.visibleSections(0, s0End), (first: 0, last: 0));
+      expect(geometry.visibleSections(s1Start, s1End), (first: 1, last: 1));
+      expect(geometry.visibleSections(0, s1Start + 1), (first: 0, last: 1));
+      expect(geometry.visibleSections(s2Start, geometry.totalExtent + 50), (
+        first: 2,
+        last: 3,
+      ));
+    });
+  });
+
+  group('lazy sections (#4669)', () {
+    Finder builtHeaders() => find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('photo_grid_section_'),
+    );
+
+    Finder builtPlaceholders() => find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith(
+            'photo_grid_placeholder_',
+          ),
+    );
+
+    for (final (label, sectionCount, perSection) in [
+      ('2000 photos in 120 sections', 120, 17),
+      ('1500 single-photo day sections', 1500, 1),
+    ]) {
+      testBothViewports('$label builds only near-viewport sections on open', (
+        tester,
+        size,
+      ) async {
+        final total = sectionCount * perSection;
+        final photos = [
+          for (var i = 0; i < total; i++) PhotoItem.placeholder(id: 's$i'),
+        ];
+        final sections = [
+          for (var s = 0; s < sectionCount; s++)
+            PhotoGridSection(id: 'd$s', label: 'Day $s', count: perSection),
+        ];
+        final shown = <int>[];
+        final key = GlobalKey<PhotoGridState>();
+
+        await pumpAt(
+          tester,
+          CustomScrollView(
+            slivers: [
+              PhotoGrid(
+                key: key,
+                photos: photos,
+                sections: sections,
+                crossAxisCount: 4,
+                emptyState: const SizedBox(),
+                thumbnailBuilder: (context, photo) => const SizedBox(),
+                onTap: (_) {},
+                onLongPress: (_) {},
+                onPlaceholderShown: shown.add,
+              ),
+            ],
+          ),
+          size: size,
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        final headerCount = builtHeaders().evaluate().length;
+        final tileCount = builtPlaceholders().evaluate().length;
+        expect(headerCount, greaterThan(0));
+        expect(headerCount, lessThan(25));
+        expect(tileCount, greaterThan(0));
+        expect(tileCount, lessThan(140));
+        expect(shown, isNotEmpty);
+        expect(shown.reduce((a, b) => a > b ? a : b), lessThan(140));
+
+        // Jumping deep into the grid mounts only the target window and frees
+        // the initial section.
+        shown.clear();
+        const targetIndex = 1200;
+        key.currentState!.jumpToIndex(targetIndex);
+        await tester.pump();
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey('photo_grid_section_d0')),
+          findsNothing,
+        );
+        expect(shown, isNotEmpty);
+        expect(
+          shown.any((idx) => idx >= targetIndex && idx < targetIndex + 100),
+          isTrue,
+        );
+      });
+    }
+
+    testWidgets('builds zero sections while wholly below the viewport cache', (
+      tester,
+    ) async {
+      final photos = [
+        for (var i = 0; i < 60; i++) PhotoItem.placeholder(id: 's$i'),
+      ];
+      const sections = [
+        PhotoGridSection(id: 'a', label: 'March 2025', count: 30),
+        PhotoGridSection(id: 'b', label: 'February 2025', count: 30),
+      ];
+      final shown = <int>[];
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      await pumpAt(
+        tester,
+        CustomScrollView(
+          controller: controller,
+          slivers: [
+            const SliverToBoxAdapter(child: SizedBox(height: 2400)),
+            PhotoGrid(
+              photos: photos,
+              sections: sections,
+              crossAxisCount: 4,
+              emptyState: const SizedBox(),
+              thumbnailBuilder: (context, photo) => const SizedBox(),
+              onTap: (_) {},
+              onLongPress: (_) {},
+              onPlaceholderShown: shown.add,
+            ),
+          ],
+        ),
+        size: narrowViewport,
+      );
+      await tester.pump();
+
+      expect(builtHeaders(), findsNothing);
+      expect(builtPlaceholders(), findsNothing);
+      expect(shown, isEmpty);
+
+      controller.jumpTo(2400);
+      await tester.pump();
+      await tester.pump();
+
+      expect(builtHeaders(), findsWidgets);
+      expect(shown, isNotEmpty);
     });
   });
 }
