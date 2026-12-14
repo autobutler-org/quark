@@ -1090,7 +1090,7 @@ Quark holds an earlier version of it.
 - A watched video stays watched while it is played again, until **Mark as unwatched**.
 - The **Continue watching** row on the Files landing lists videos left part way (JN-FB-053). Subtitle files
   beside a video are JN-FB-054. The Videos theater over Movies and TV folders is `videos.md` (#4709); chapters
-  are not built yet.
+  from a file beside a video and the next episode are JN-VID-005 and JN-VID-006 (#4711).
 
 ---
 

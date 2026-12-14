@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/subtitle_controller.dart';
+import 'package:quark/controllers/up_next_controller.dart';
+import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/widgets/video_viewer/video_surface_with_controls.dart';
 import 'package:video_player/video_player.dart';
 
@@ -19,6 +21,15 @@ class InlineVideoPlayer extends StatelessWidget {
   /// Passed to [VideoSurfaceWithControls.subtitles].
   final SubtitleController? subtitles;
 
+  /// Passed to [VideoSurfaceWithControls.chapters].
+  final VideoChaptersController? chapters;
+
+  /// Passed to [VideoSurfaceWithControls.upNext].
+  final UpNextController? upNext;
+
+  /// Passed to [VideoSurfaceWithControls.onPlayNext].
+  final VoidCallback? onPlayNext;
+
   const InlineVideoPlayer({
     super.key,
     required this.controller,
@@ -30,6 +41,9 @@ class InlineVideoPlayer extends StatelessWidget {
     this.onTrimStartChanged,
     this.onTrimEndChanged,
     this.subtitles,
+    this.chapters,
+    this.upNext,
+    this.onPlayNext,
   });
 
   @override
@@ -47,6 +61,9 @@ class InlineVideoPlayer extends StatelessWidget {
         onTrimStartChanged: onTrimStartChanged,
         onTrimEndChanged: onTrimEndChanged,
         subtitles: subtitles,
+        chapters: chapters,
+        upNext: upNext,
+        onPlayNext: onPlayNext,
       ),
     );
   }

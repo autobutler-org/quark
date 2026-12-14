@@ -3,6 +3,7 @@
 Covers the Videos page (`/videos`): a theater over the folders named **Movies** and **TV**, with a poster per
 film, each show's seasons and episodes in order, and the signed-in account's watched state on every tile
 (#4709). Playing a video is the video viewer's (JN-FB-016); resuming and marking watched are JN-FB-047.
+Chapters and the next episode, which the viewer shows, are JN-VID-005 and JN-VID-006 (#4711).
 
 ---
 
@@ -107,3 +108,81 @@ down (`Media/Movies`, or the account's own `users/<name>/Movies`), with `Heist (
 - **Movies** says **No films yet** and that films put in a folder named Movies show up here.
 - **TV** says **No shows yet** and that shows go in a folder named TV or TV Shows, one folder per show.
 - On a phone, pulling either down fetches the theater again.
+
+---
+
+<!-- cspell:ignore mkvextract -->
+
+### JN-VID-005: Chapters from a file beside a video
+
+**Preconditions:** User is logged in. A folder in Files holds `Heist.mkv`, a film over half an hour long, and
+beside it `Heist.chapters.txt`:
+
+```text
+CHAPTER01=00:00:00.000
+CHAPTER01NAME=Opening
+CHAPTER02=00:12:00.000
+CHAPTER02NAME=The Plan
+CHAPTER03=00:30:00.000
+```
+
+**Steps:**
+
+1. Open `Heist.mkv` (JN-FB-016).
+2. Tap the **Chapters** button in the player's controls.
+3. Tap **Chapter 3**.
+
+**Expected result:**
+
+- The seek bar carries a thin tick at 12:00 and at 30:00. There is none at the very start.
+- The sheet lists **0:00 Opening**, **12:00 The Plan** and **30:00 Chapter 3**, with the one playing
+  highlighted.
+- Step 3 closes the sheet and plays from 30:00. The same works in full screen.
+- A video with no chapter file has no ticks and no **Chapters** button.
+
+**Notes:**
+
+- The chapter file is `<video name>.chapters.xml` (Matroska chapter XML, as `mkvextract` writes it),
+  `.chapters.txt` (OGM chapter text, as above) or `.chapters.vtt` (WebVTT chapters), case ignored; with more
+  than one, the XML wins, then the text. A `.chapters.vtt` is not offered as subtitles.
+- From the XML, only the default edition's chapters that are not hidden or disabled count, and each chapter's
+  first name. Sub-chapters are left out.
+- A chapter file over 1 MiB, with over 1000 chapters, or that does not read as its format gives no chapters,
+  as does one the account cannot read. The list is `GET /api/v0/playback/chapters`.
+- Chapters stored inside an MP4 or MKV are not read yet: that waits on the track inventory sprocket does not
+  give the Quark (autobutler-org/sprocket#55).
+
+---
+
+### JN-VID-006: The next episode plays after a countdown
+
+**Preconditions:** JN-VID-002's `TV/Harbor` folder, with each episode at least a minute long.
+
+**Steps:**
+
+1. Open **Harbor**, play **Episode 1**, and seek to the last fifteen seconds.
+2. Let it play.
+3. Open **Episode 1** again, seek near the end, and tap **Cancel** on the card.
+4. Open **Episode 2** and let it play to the end.
+
+**Expected result:**
+
+- With ten seconds left a card says **Up next**, **Harbor · S1 · E2** and **Playing in 10 s**, counting down,
+  with **Play now** and **Cancel**. Pausing pauses the count.
+- When Episode 1 ends, Episode 2 opens in the viewer and plays, and its URL is Episode 2's `/view` URL.
+  Closing the viewer comes back to the show. Episode 1 is marked watched.
+- After **Cancel** the card goes, and the video ends where it is.
+- After Episode 2 the card offers **Harbor · S2 · E1** and **Return**: the last of a season goes on to the
+  next season.
+- **Season 2**'s last episode offers nothing: playback never moves on into **Specials**, and a special offers
+  nothing after it.
+
+**Notes:**
+
+- A video is an episode when a folder above it, at the top of a drive or up to two folders down, is a TV
+  folder (JN-VID-001's names). It does not matter whether it was opened from Videos or from Files.
+- The order is the theater's (JN-VID-002), read from the show's own folder only. An episode the account cannot
+  read is skipped. The lookup is `GET /api/v0/playback/next`.
+- Under reduced motion the card's bar steps with each second instead of gliding.
+- Opened from full screen, the next episode plays in the viewer rather than full screen.
+- A video under a minute long never counts down.

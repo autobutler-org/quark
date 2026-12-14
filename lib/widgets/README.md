@@ -509,6 +509,9 @@ lib/widgets/
                                 shows its snack bar; the viewer and Files share it
     transcode_dialog_host.dart  hosts TranscodeDialog around an injected
                                 formats loader
+    chapter_sheet.dart          hosts ChapterList in a bottom sheet over a
+                                VideoChaptersController and seeks the player
+                                to the chapter picked (#4711)
     subtitle_sheet.dart         hosts SubtitleSettingsPanel in a bottom sheet
                                 over a SubtitleController, and shows a snack
                                 bar when a pick fails (#4710)

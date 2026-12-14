@@ -11103,6 +11103,52 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/playback/chapters',
+    inSwagger: true,
+    tags: ['playback'],
+    summary: 'List a video\'s chapters from the chapter file beside it',
+    description: 'Returns the chapters of the chapter file beside the video, in start order: Movie.chapters.xml (Matroska chapter XML, the default edition\'s visible chapters), Movie.chapters.txt (OGM chapter text) or Movie.chapters.vtt (WebVTT chapters) for Movie.mkv, ignoring case, the first of those that is there. A file over 1 MiB, with more than 1000 chapters, or that cannot be read as its format gives no chapters; so does a video with no chapter file, or one the caller cannot read. Chapters inside the video file are not read. Needs read access on the video.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Files-relative path of the video',
+      ),
+      ApiParameter(
+        name: 'deviceSerial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"startMs":{"format":"int64","type":"integer"},"title":{"type":"string"}},"required":["startMs"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PlaybackPositionService.chapters'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/playback/in-progress',
     inSwagger: true,
     tags: ['playback'],
@@ -11129,6 +11175,52 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['PlaybackPositionService.listInProgress'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/playback/next',
+    inSwagger: true,
+    tags: ['playback'],
+    summary: 'Get the episode after a video in its show',
+    description: 'When a folder above the video, at the top of its drive or up to two folders down, is a TV library (see GET /playback/theater), returns the next episode of the video\'s show in the theater\'s order: by season and episode number from the names, on into the next season but never into Specials. next is null when the video is not in a TV library, is its show\'s last episode, or the caller cannot read what follows. Needs read access on the video.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Files-relative path of the video',
+      ),
+      ApiParameter(
+        name: 'deviceSerial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/playback_UpNext.json"],"format":"uri","readOnly":true,"type":"string"},"next":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"name":{"type":"string"},"number":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"season":{"format":"int64","type":"integer"},"show":{"type":"string"},"title":{"type":"string"}},"required":["deviceSerial","relPath","name","show","season","number"],"type":"object"}},"required":["next"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PlaybackPositionService.nextEpisode'],
   ),
   ApiEndpoint(
     method: 'GET',

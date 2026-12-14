@@ -3,15 +3,21 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:quark/controllers/subtitle_controller.dart';
+import 'package:quark/controllers/up_next_controller.dart';
+import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/widgets/image_viewer/shortcut_row.dart';
+import 'package:quark/widgets/video_viewer/chapter_sheet.dart';
 import 'package:quark/widgets/video_viewer/player_controls.dart';
 import 'package:quark/widgets/video_viewer/subtitle_sheet.dart';
-import 'package:quark_widgets/quark_widgets.dart' show SubtitleOverlay;
+import 'package:quark_widgets/quark_widgets.dart'
+    show SubtitleOverlay, UpNextCard;
 import 'package:video_player/video_player.dart';
 
 /// The video itself plus its overlaid controls, which fade out while playing
 /// and come back on a tap, and the subtitles of [subtitles] over the picture,
-/// lifted above the controls while they show.
+/// lifted above the controls while they show. The [chapters] are marked on
+/// the seek bar and listed from its Chapters button, and in the last seconds
+/// of an episode [upNext]'s card counts down to the next one.
 ///
 /// Keyboard: Space plays and pauses, ← and → skip back and forward ten
 /// seconds, and ? lists those shortcuts.
@@ -35,6 +41,17 @@ class VideoSurfaceWithControls extends StatefulWidget {
   /// out.
   final SubtitleController? subtitles;
 
+  /// The video's chapters. Null marks none and leaves the chapters button
+  /// out.
+  final VideoChaptersController? chapters;
+
+  /// What plays after this episode. Null, or a null [onPlayNext], shows no
+  /// up-next card.
+  final UpNextController? upNext;
+
+  /// Plays [upNext]'s episode now, from the card's Play now.
+  final VoidCallback? onPlayNext;
+
   const VideoSurfaceWithControls({
     super.key,
     required this.controller,
@@ -48,6 +65,9 @@ class VideoSurfaceWithControls extends StatefulWidget {
     this.onTrimStartChanged,
     this.onTrimEndChanged,
     this.subtitles,
+    this.chapters,
+    this.upNext,
+    this.onPlayNext,
   });
 
   @override
@@ -220,6 +240,9 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
   Widget build(BuildContext context) {
     final ratio = _safeAspectRatio(widget.controller.value.aspectRatio);
     final subtitles = widget.subtitles;
+    final chapters = widget.chapters;
+    final upNext = widget.upNext;
+    final onPlayNext = widget.onPlayNext;
 
     return Focus(
       focusNode: _focusNode,
@@ -284,13 +307,21 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
               child: IgnorePointer(
                 ignoring: !_controlsVisible,
                 child: ListenableBuilder(
-                  listenable: Listenable.merge([?subtitles]),
+                  listenable: Listenable.merge([?subtitles, ?chapters]),
                   builder: (context, _) => PlayerControls(
                     controller: widget.controller,
                     onSubtitles: subtitles == null
                         ? null
                         : () => showSubtitleSheet(context, subtitles),
                     subtitlesOn: subtitles?.selected != null,
+                    chapters: chapters?.chapters ?? const [],
+                    onChapters: chapters == null || chapters.chapters.isEmpty
+                        ? null
+                        : () => showChapterSheet(
+                            context,
+                            chapters,
+                            widget.controller,
+                          ),
                     isFullscreen: widget.isFullscreen,
                     onToggleFullscreen: () {
                       _onControlsInteraction();
@@ -306,6 +337,38 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
                 ),
               ),
             ),
+            if (upNext != null && onPlayNext != null)
+              ListenableBuilder(
+                listenable: Listenable.merge([upNext, widget.controller]),
+                builder: (context, _) {
+                  final value = widget.controller.value;
+                  final left = upNext.countdownLeft(
+                    value.position,
+                    value.duration,
+                  );
+                  final next = upNext.next;
+                  if (left == null || next == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 16 + (_controlsVisible ? _controlsHeight : 0),
+                    child: Align(
+                      alignment: Alignment.bottomRight,
+                      child: UpNextCard(
+                        key: const ValueKey('video_up_next_card'),
+                        title: next.heading,
+                        subtitle: next.title,
+                        remaining: left,
+                        countdown: UpNextController.countdown,
+                        onPlayNow: onPlayNext,
+                        onCancel: upNext.cancel,
+                      ),
+                    ),
+                  );
+                },
+              ),
           ],
         ),
       ),

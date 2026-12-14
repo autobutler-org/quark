@@ -10,7 +10,8 @@ import 'package:video_player/video_player.dart';
 ///
 /// Every icon button carries a tooltip, which is also the name a screen
 /// reader announces. Play, pause and the ten-second skips include their key.
-/// The seek bar is named "Playback position".
+/// The seek bar is named "Playback position", and carries a tick at each of
+/// [chapters]' starts.
 class PlayerControls extends StatelessWidget {
   final VideoPlayerController controller;
   final bool isFullscreen;
@@ -29,6 +30,13 @@ class PlayerControls extends StatelessWidget {
   /// Whether a subtitle track is on, which fills the subtitle button.
   final bool subtitlesOn;
 
+  /// The video's chapters, marked on the seek bar.
+  final List<ChapterItem> chapters;
+
+  /// Opens the chapter list. Null leaves the chapters button out, for a
+  /// video with none.
+  final VoidCallback? onChapters;
+
   const PlayerControls({
     super.key,
     required this.controller,
@@ -42,6 +50,8 @@ class PlayerControls extends StatelessWidget {
     this.onTrimEndChanged,
     this.onSubtitles,
     this.subtitlesOn = false,
+    this.chapters = const [],
+    this.onChapters,
   });
 
   Future<void> _seekBy(Duration delta) async {
@@ -109,20 +119,30 @@ class PlayerControls extends StatelessWidget {
               else
                 // The scrubber's drag is a tap target. Merge this label onto it
                 // (#3938).
-                MergeSemantics(
-                  child: Semantics(
-                    label: 'Playback position',
-                    child: VideoProgressIndicator(
-                      controller,
-                      allowScrubbing: !trimMode,
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      colors: VideoProgressColors(
-                        playedColor: Theme.of(context).colorScheme.primary,
-                        bufferedColor: Colors.white54,
-                        backgroundColor: Colors.white24,
+                Stack(
+                  children: [
+                    MergeSemantics(
+                      child: Semantics(
+                        label: 'Playback position',
+                        child: VideoProgressIndicator(
+                          controller,
+                          allowScrubbing: !trimMode,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          colors: VideoProgressColors(
+                            playedColor: Theme.of(context).colorScheme.primary,
+                            bufferedColor: Colors.white54,
+                            backgroundColor: Colors.white24,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    Positioned.fill(
+                      child: ChapterMarkers(
+                        chapters: chapters,
+                        duration: duration,
+                      ),
+                    ),
+                  ],
                 ),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -202,6 +222,19 @@ class PlayerControls extends StatelessWidget {
                           subtitlesOn
                               ? QuarkIcons.subtitles
                               : QuarkIcons.subtitles_off,
+                          color: Colors.white,
+                        ),
+                      ),
+                    if (onChapters case final onChapters?)
+                      IconButton(
+                        key: const ValueKey('video_chapters_button'),
+                        tooltip: 'Chapters',
+                        onPressed: () {
+                          onInteraction();
+                          onChapters();
+                        },
+                        icon: const Icon(
+                          QuarkIcons.format_list_numbered,
                           color: Colors.white,
                         ),
                       ),
