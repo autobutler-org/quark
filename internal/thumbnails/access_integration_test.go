@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/internal/thumbnails"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -41,6 +43,10 @@ type thumbnailHarness struct {
 	userID          int64
 	principal       *accessutil.Principal
 	privateUnlocked *bool
+	// display makes requests come in on a photo frame's display session.
+	display *bool
+	// nowPlaying is the store the router reads a frame's track from.
+	nowPlaying *music.NowPlayingStore
 }
 
 // newThumbnailHarness builds the engine over the internal drive's namespace,
@@ -67,15 +73,19 @@ func newThumbnailHarness(t *testing.T) thumbnailHarness {
 	system := accessutil.System
 	principal := &system
 	privateUnlocked := new(bool)
+	display := new(bool)
+	nowPlaying := music.NewNowPlayingStore()
 
 	engine := testkit.NewTestEngine(
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
 		testkit.WithMiddleware(func(c *gin.Context) {
 			c = ctxutil.With(c, "privateUnlocked", *privateUnlocked)
+			c = ctxutil.With(c, apiutil.DisplaySessionKey, *display)
 			c.Next()
 		}),
 		testkit.WithRouter(thumbnails.NewRouter(thumbnails.Deps{
 			Database:    database,
+			NowPlaying:  nowPlaying,
 			Storage:     svc,
 			VFSRegistry: registry,
 		})),
@@ -83,6 +93,7 @@ func newThumbnailHarness(t *testing.T) thumbnailHarness {
 	return thumbnailHarness{
 		engine: engine, filesDir: filesDir, database: database,
 		userID: user.ID, principal: principal, privateUnlocked: privateUnlocked,
+		display: display, nowPlaying: nowPlaying,
 	}
 }
 

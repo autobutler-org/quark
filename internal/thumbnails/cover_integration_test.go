@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
@@ -131,5 +132,41 @@ func TestThumbnailAccess_SharedCover(t *testing.T) {
 	}
 	if code := h.get("/api/v0/thumbnails/Shared/01.flac"); code != http.StatusOK {
 		t.Errorf("readable track: got %d, want 200", code)
+	}
+}
+
+// TestThumbnailDisplay_NowPlayingCover: a photo frame's display session gets
+// the cover of the track its account is playing (#4720), and no other track's,
+// and loses it once the account stops.
+func TestThumbnailDisplay_NowPlayingCover(t *testing.T) {
+	h := newThumbnailHarness(t)
+	art := coverJPEG(t)
+	h.writeTracks(t, map[string][]byte{
+		"Album/01.flac": flacWithCover(art),
+		"Album/02.flac": flacWithCover(art),
+	})
+	*h.principal = accessutil.Principal{UserID: h.userID, IsAdmin: true}
+	*h.display = true
+	cover := "/api/v0/thumbnails/Album/01.flac?size=sm"
+
+	if code := h.get(cover); code != http.StatusForbidden {
+		t.Errorf("nothing playing: got %d, want 403", code)
+	}
+	h.nowPlaying.Set(h.userID, music.NowPlaying{RelPath: "Album/01.flac"})
+	if code := h.get(cover); code != http.StatusOK {
+		t.Errorf("the playing track: got %d, want 200", code)
+	}
+	if code := h.get("/api/v0/thumbnails/Album/02.flac?size=sm"); code != http.StatusForbidden {
+		t.Errorf("another track: got %d, want 403", code)
+	}
+	other := h.createUser(t, "carol")
+	*h.principal = accessutil.Principal{UserID: other, IsAdmin: true}
+	if code := h.get(cover); code != http.StatusForbidden {
+		t.Errorf("another account's frame: got %d, want 403", code)
+	}
+	*h.principal = accessutil.Principal{UserID: h.userID, IsAdmin: true}
+	h.nowPlaying.Clear(h.userID)
+	if code := h.get(cover); code != http.StatusForbidden {
+		t.Errorf("after a stop: got %d, want 403", code)
 	}
 }

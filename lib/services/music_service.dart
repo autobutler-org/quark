@@ -15,7 +15,7 @@ typedef MusicSearchHit = ({MusicTrack track, String snippet});
 
 /// The music library API under `/api/v0/music`: the songs, albums, artists
 /// and genres the signed-in user can read, search over them, the library's
-/// scan status, and queuing a rescan.
+/// scan status, queuing a rescan, and reporting what this device plays.
 class MusicService with AuthenticatedService {
   MusicService._();
   static final MusicService instance = MusicService._();
@@ -122,6 +122,47 @@ class MusicService with AuthenticatedService {
     );
     if (response.statusCode != 202 && response.statusCode != 200) {
       throw ApiException(response.statusCode, 'rescan music');
+    }
+  }
+
+  /// Tells the Quark which track this player has open, where it is in it and
+  /// whether it is paused, so a photo frame signed in as this account can
+  /// show it (#4720). [serial] is the drive, null for the internal one.
+  ///
+  /// api: PUT /api/v0/music/now-playing
+  static Future<void> reportNowPlaying({
+    required String? serial,
+    required String relPath,
+    required int positionMs,
+    required int durationMs,
+    required bool paused,
+  }) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.replace(path: '/api/v0/music/now-playing'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'serial': serial ?? '',
+        'relPath': relPath,
+        'positionMs': positionMs,
+        'durationMs': durationMs,
+        'paused': paused,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'report now playing');
+    }
+  }
+
+  /// Tells the Quark this player stopped, so a photo frame stops showing the
+  /// track.
+  ///
+  /// api: DELETE /api/v0/music/now-playing
+  static Future<void> clearNowPlaying() async {
+    final response = await instance.authenticatedDelete(
+      apiBaseUri.replace(path: '/api/v0/music/now-playing'),
+    );
+    if (response.statusCode != 204 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'clear now playing');
     }
   }
 

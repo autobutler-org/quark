@@ -33,10 +33,14 @@ var errModelNeedsClient = errors.New("the device does not draw 3D models")
 
 func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	filePath := c.Param("filePath")
-	if resp := apiutil.RefuseForDisplay(c, filePath); resp != nil {
-		return resp
-	}
 	serial := c.Query("serial")
+	// A frame shows the cover of the track its account is playing (#4720),
+	// and no other music.
+	if !r.deps.NowPlaying.Playing(apiutil.OptionalCallerID(c), serial, filePath) {
+		if resp := apiutil.RefuseForDisplay(c, filePath); resp != nil {
+			return resp
+		}
+	}
 	ext := strings.ToLower(filepath.Ext(filePath))
 	fileType := storageutil.DetermineFileTypeFromPath("file" + ext)
 	// A track's thumbnail is its cover art (#2982).
@@ -572,7 +576,7 @@ func (r *router) checkTrashThumbnailAccess(
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /thumbnails/{filePath}": {
 		Summary:     "Get thumbnail for an image",
-		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
+		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo frame's display session gets no track's cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
 		Tags:        []string{"thumbnails"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "path", Required: true, Description: "Path to the image file"},
@@ -636,8 +640,11 @@ func (r *router) putThumbnail(c *gin.Context) *serverutil.Response {
 
 // Deps holds the dependencies for the /api/v0/thumbnails router.
 type Deps struct {
-	Database     *db.DatabaseSqlc
-	IOSemaphore  *iosemutil.Semaphore
+	Database    *db.DatabaseSqlc
+	IOSemaphore *iosemutil.Semaphore
+	// NowPlaying is what each account is playing; a display session may fetch
+	// the cover of that one track.
+	NowPlaying   *music.NowPlayingStore
 	PhotoUnlocks *visibilityutil.UnlockStore
 	Storage      *storageutil.StorageService
 	VFSRegistry  vfs.Registry
@@ -647,6 +654,9 @@ type Deps struct {
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.IOSemaphore == nil {
 		deps.IOSemaphore = iosemutil.New()
+	}
+	if deps.NowPlaying == nil {
+		deps.NowPlaying = music.NewNowPlayingStore()
 	}
 	if deps.PhotoUnlocks == nil {
 		deps.PhotoUnlocks = visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})

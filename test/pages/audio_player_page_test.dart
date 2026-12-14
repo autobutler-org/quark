@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/pages/audio_player_page.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -74,6 +75,19 @@ void main() {
         }),
         name: 'song.mp3',
         canAutoplay: () => false,
+        nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
+          serial: serial,
+          relPath: relPath,
+          report:
+              ({
+                required serial,
+                required relPath,
+                required positionMs,
+                required durationMs,
+                required paused,
+              }) async {},
+          clear: () async {},
+        ),
       ),
     );
     await tester.tap(find.byKey(const ValueKey('audio_player_download')));
@@ -84,5 +98,45 @@ void main() {
     expect(find.text('Downloaded song.mp3'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
+  });
+
+  // #4720: the player tells the Quark what it plays, for a photo frame, and
+  // that it stopped when it closes.
+  testWidgets('reports the track it plays, and clears it on close', (
+    tester,
+  ) async {
+    VideoPlayerPlatform.instance = FakeVideoPlayerPlatform();
+    final reports = <(String?, String, bool)>[];
+    var cleared = 0;
+
+    await pumpPage(
+      tester,
+      AudioPlayerPage(
+        url: Uri.http('quark.test', '/api/v0/files/download', {
+          'filePath': 'Music/song.mp3',
+          'serial': 'USB1',
+        }),
+        name: 'song.mp3',
+        canAutoplay: () => true,
+        nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
+          serial: serial,
+          relPath: relPath,
+          report:
+              ({
+                required serial,
+                required relPath,
+                required positionMs,
+                required durationMs,
+                required paused,
+              }) async => reports.add((serial, relPath, paused)),
+          clear: () async => cleared++,
+        ),
+      ),
+    );
+
+    expect(reports, contains(('USB1', 'Music/song.mp3', false)));
+
+    await tester.pumpWidget(const SizedBox());
+    expect(cleared, 1);
   });
 }

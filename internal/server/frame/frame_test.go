@@ -40,6 +40,7 @@ func TestServesThePageAndItsAssets(t *testing.T) {
 		{"/frame/frame.js", "javascript", "deriveAuthKey"},
 		{"/frame/qr.js", "javascript", "QuarkQr"},
 		{"/frame/agenda.js", "javascript", "QuarkAgenda"},
+		{"/frame/now-playing.js", "javascript", "QuarkNowPlaying"},
 		{"/frame/frame.css", "text/css", "object-fit: contain"},
 		{"/frame/manifest.webmanifest", "application/manifest+json", `"start_url": "/frame"`},
 	}
@@ -100,11 +101,11 @@ func TestAssetsRevalidateWithAnETag(t *testing.T) {
 // The page exists because the Flutter web client is too heavy for a small screen (#3018), so its weight is a
 // requirement and not a nicety. The budget is a ceiling on everything the page loads before it signs in. It was 40 KB
 // until the clock and night mode (#3021) took the page to about 44 KB, and playing several albums (#4721) to about
-// 47 KB. It was 48 KB until the calendar mode's hooks (#4719) took the page to about 51 KB; the calendar itself,
-// agenda.js, is left out, because the page loads it only when someone picks Calendar. The Flutter client is some
-// 15 MB.
+// 47 KB. It was 48 KB until the calendar mode's hooks (#4719) took the page to about 51 KB, and 52 KB until Now
+// playing's (#4720) took it to about 55 KB; the calendar itself, agenda.js, and the Now playing view, now-playing.js,
+// are left out, because the page loads each only when someone picks it. The Flutter client is some 15 MB.
 func TestPageWeightStaysSmall(t *testing.T) {
-	const budget = 52 * 1024
+	const budget = 56 * 1024
 	e := engine()
 	total := 0
 	for _, target := range []string{"/frame", "/frame/frame.js", "/frame/qr.js", "/frame/frame.css", "/frame/manifest.webmanifest"} {
@@ -117,10 +118,10 @@ func TestPageWeightStaysSmall(t *testing.T) {
 
 var modernSyntax = regexp.MustCompile("=>|`|\\basync\\b|\\bawait\\b|\\blet\\b|\\bconst\\b|\\bclass\\b")
 
-// frame.js, qr.js and agenda.js promise ES5 plus Promise and fetch, so a browser a few years old can still run them. This
+// frame.js, qr.js, agenda.js and now-playing.js promise ES5 plus Promise and fetch, so a browser a few years old can still run them. This
 // catches the syntax that breaks that promise; it does not prove the page works in any one browser.
 func TestScriptSticksToPlainES5(t *testing.T) {
-	for _, name := range []string{"frame.js", "qr.js", "agenda.js"} {
+	for _, name := range []string{"frame.js", "qr.js", "agenda.js", "now-playing.js"} {
 		checkES5(t, name)
 	}
 }

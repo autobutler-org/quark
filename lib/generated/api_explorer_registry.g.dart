@@ -7362,6 +7362,97 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['MusicService.listGenres'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/music/now-playing',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Get what the caller is playing',
+    description: 'Returns the track the caller\'s own player last reported, with its position moved on by the time since while it plays, or playing null when nothing is: no report, a stop, or a playing report older than two minutes (thirty when paused). Kept in memory only. A photo frame\'s display session may call it, and sees the account it is signed in as and no other.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_NowPlayingResponse.json"],"format":"uri","readOnly":true,"type":"string"},"playing":{"additionalProperties":false,"properties":{"album":{"type":"string"},"artist":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"hasCover":{"type":"boolean"},"paused":{"type":"boolean"},"positionMs":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"}},"required":["serial","relPath","title","artist","album","hasCover","positionMs","durationMs","paused"],"type":"object"}},"required":["playing"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/music/now-playing',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Report what the caller is playing',
+    description: 'Records the track the caller\'s player has open, in place of the last report. A player sends it when a track opens, pauses, resumes or seeks, and every 15 seconds while it plays. Title, artist, album and cover come from the music library, the file name when it has not indexed the file. Needs read access on the file.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The file, where playback is and whether it is paused',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_NowPlayingRequest.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"paused":{"type":"boolean"},"positionMs":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath","positionMs","durationMs","paused"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_NowPlayingResponse.json"],"format":"uri","readOnly":true,"type":"string"},"playing":{"additionalProperties":false,"properties":{"album":{"type":"string"},"artist":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"hasCover":{"type":"boolean"},"paused":{"type":"boolean"},"positionMs":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"}},"required":["serial","relPath","title","artist","album","hasCover","positionMs","durationMs","paused"],"type":"object"}},"required":["playing"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.reportNowPlaying'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/music/now-playing',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Report that the caller stopped playing',
+    description: 'Forgets what the caller was playing, so a photo frame stops showing it.',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.clearNowPlaying'],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v0/music/rescan',
     inSwagger: true,
@@ -12944,7 +13035,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['thumbnails'],
     summary: 'Get thumbnail for an image',
-    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
+    description: 'Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY) or music track. A 3D model\'s thumbnail is only ever one a client uploaded; without one the 404 carries "clientRender": true. A track\'s thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. A photo frame\'s display session gets no track\'s cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video\'s is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries "clientRender": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its "reason" says why the device could not: "unsupported" for a codec it has no decoder for, "unreadable" for a file that does not parse as a video.',
     parameters: [
       ApiParameter(
         name: 'filePath',

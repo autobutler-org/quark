@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/gin-gonic/gin"
+	"net/http"
 	"strconv"
 	"strings"
 )
@@ -18,6 +20,9 @@ type Deps struct {
 	Database *db.DatabaseSqlc
 	JobQueue *jobutil.Queue
 	Storage  *storageutil.StorageService
+	// NowPlaying holds what each account is playing, for its photo frame
+	// (#4720). The thumbnail router reads the same store.
+	NowPlaying *NowPlayingStore
 }
 
 // AdminDeps holds the dependencies used by the admin music router.
@@ -26,6 +31,9 @@ type AdminDeps struct {
 }
 
 func NewRouter(deps Deps) serverutil.Router {
+	if deps.NowPlaying == nil {
+		deps.NowPlaying = NewNowPlayingStore()
+	}
 	return &router{deps: deps}
 }
 
@@ -56,6 +64,25 @@ type ArtistsResponse struct {
 // GenresResponse is every genre the caller can see.
 type GenresResponse struct {
 	Genres []Genre `json:"genres"`
+}
+
+// NowPlayingResponse is what the caller is playing, Playing null when nothing.
+type NowPlayingResponse struct {
+	Playing *NowPlaying `json:"playing"`
+}
+
+// nowPlayingRequest is a player's report of the track it has open.
+type nowPlayingRequest struct {
+	// Serial is the device holding the file, empty for the internal drive.
+	Serial string `json:"serial"`
+	// RelPath is the file's path within the device's files namespace.
+	RelPath string `json:"relPath"`
+	// PositionMs is where playback is.
+	PositionMs int64 `json:"positionMs"`
+	// DurationMs is the playing time, 0 when the player does not know it.
+	DurationMs int64 `json:"durationMs"`
+	// Paused is true when the player is paused.
+	Paused bool `json:"paused"`
 }
 
 // SearchResponse is the readable matches, best ranked first.
@@ -93,6 +120,30 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Tags:        []string{"music"},
 		Response:    GenresResponse{},
 		Errors:      []int{500},
+	},
+	"GET /music/now-playing": {
+		Summary:     "Get what the caller is playing",
+		Description: "Returns the track the caller's own player last reported, with its position moved on by the time since while it plays, or playing null when nothing is: no report, a stop, or a playing report older than two minutes (thirty when paused). Kept in memory only. A photo frame's display session may call it, and sees the account it is signed in as and no other.",
+		Tags:        []string{"music"},
+		Response:    NowPlayingResponse{},
+		Errors:      []int{401, 500},
+	},
+	"PUT /music/now-playing": {
+		Summary:         "Report what the caller is playing",
+		Description:     "Records the track the caller's player has open, in place of the last report. A player sends it when a track opens, pauses, resumes or seeks, and every 15 seconds while it plays. Title, artist, album and cover come from the music library, the file name when it has not indexed the file. Needs read access on the file.",
+		Tags:            []string{"music"},
+		Request:         nowPlayingRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The file, where playback is and whether it is paused",
+		Response:        NowPlayingResponse{},
+		Errors:          []int{400, 401, 404, 500},
+	},
+	"DELETE /music/now-playing": {
+		Summary:        "Report that the caller stopped playing",
+		Description:    "Forgets what the caller was playing, so a photo frame stops showing it.",
+		Tags:           []string{"music"},
+		ResponseStatus: 204,
+		Errors:         []int{401},
 	},
 	"POST /music/rescan": {
 		Summary:        "Rescan the music library",
@@ -150,6 +201,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/music/genres", r.listGenres),
 		serverutil.ApiRoute("GET", "/music/search", r.searchMusic),
 		serverutil.ApiRoute("GET", "/music/status", r.getStatus),
+		serverutil.ApiRoute("GET", "/music/now-playing", r.getNowPlaying, serverutil.WithDisplayAccess()),
+		serverutil.ApiRoute("PUT", "/music/now-playing", r.putNowPlaying),
+		serverutil.ApiRoute("DELETE", "/music/now-playing", r.deleteNowPlaying),
 	}, routeOps)
 }
 
@@ -366,3 +420,71 @@ func (r *router) searchMusic(c *gin.Context) *serverutil.Response {
 	}
 	return serverutil.Ok().WithData(SearchResponse(result))
 }
+
+// nowPlayingResponse answers with what userID is playing, or playing null.
+func (r *router) nowPlayingResponse(userID int64) *serverutil.Response {
+	var body NowPlayingResponse
+	if track, ok := r.deps.NowPlaying.Get(userID); ok {
+		body.Playing = &track
+	}
+	return serverutil.Ok().WithData(body)
+}
+
+func (r *router) getNowPlaying(c *gin.Context) *serverutil.Response {
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	return r.nowPlayingResponse(userID)
+}
+
+func (r *router) putNowPlaying(c *gin.Context) *serverutil.Response {
+	var req nowPlayingRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	relPath := strings.TrimPrefix(req.RelPath, "/")
+	if relPath != "" {
+		if resp := apiutil.CheckAccess(access, req.Serial, relPath, accessutil.Read, errTrackNotFound); resp != nil {
+			return resp
+		}
+	}
+	track, err := DescribeNowPlaying(DescribeNowPlayingParams{
+		Ctx:        c.Request.Context(),
+		DB:         r.deps.Database.Db,
+		Serial:     req.Serial,
+		RelPath:    relPath,
+		PositionMs: req.PositionMs,
+		DurationMs: req.DurationMs,
+		Paused:     req.Paused,
+	})
+	if errors.Is(err, ErrInvalidNowPlaying) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	userID := access.Principal().UserID
+	r.deps.NowPlaying.Set(userID, track)
+	return r.nowPlayingResponse(userID)
+}
+
+func (r *router) deleteNowPlaying(c *gin.Context) *serverutil.Response {
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	r.deps.NowPlaying.Clear(userID)
+	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+// errTrackNotFound is the answer for a file the caller cannot read, so the
+// answer does not reveal that it exists.
+var errTrackNotFound = errors.New("track not found")
