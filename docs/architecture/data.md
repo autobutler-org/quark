@@ -235,7 +235,7 @@ range, folders, folder names, favorites, the account's own tags, file types and 
 nothing until the rules are next saved, which drops it along with any id that is not the account's. A listing
 reads only the owner's `photo_tag_items`, so another account's tag on the same photo never counts. The size and
 shape rule (#4540) bounds a photo's width and height and its aspect ratio, give or take a tolerance, and reads
-them from `photo_hashes.width` and `height` (migration 076): the upright size the library index takes from the
+them from `photo_hashes.width` and `height` (migration 077): the upright size the library index takes from the
 headers in the same pass as `media_kinds`, NULL until a file has been read and 0 when its headers give no size.
 A photo of unknown size never matches it. Its members are not stored. Each
 listing works them out from the photo library, so a collection never moves or copies a file and shows only what
