@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 const countMusicTracks = `-- name: CountMusicTracks :one
@@ -393,6 +394,124 @@ func (q *Queries) ListMusicGenres(ctx context.Context) ([]ListMusicGenresRow, er
 	return items, nil
 }
 
+const listMusicPlayHistoryMost = `-- name: ListMusicPlayHistoryMost :many
+SELECT music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key, h.play_count, h.last_played_at
+FROM music_play_history AS h
+JOIN music_tracks ON music_tracks.serial = h.serial AND music_tracks.rel_path = h.rel_path
+WHERE h.user_id = $1
+ORDER BY h.play_count DESC, h.last_played_at DESC, h.serial, h.rel_path
+`
+
+type ListMusicPlayHistoryMostRow struct {
+	MusicTrack   MusicTrack
+	PlayCount    int64
+	LastPlayedAt time.Time
+}
+
+func (q *Queries) ListMusicPlayHistoryMost(ctx context.Context, userID int64) ([]ListMusicPlayHistoryMostRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMusicPlayHistoryMost, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMusicPlayHistoryMostRow
+	for rows.Next() {
+		var i ListMusicPlayHistoryMostRow
+		if err := rows.Scan(
+			&i.MusicTrack.ID,
+			&i.MusicTrack.Serial,
+			&i.MusicTrack.RelPath,
+			&i.MusicTrack.Size,
+			&i.MusicTrack.Mtime,
+			&i.MusicTrack.ScannerVersion,
+			&i.MusicTrack.Title,
+			&i.MusicTrack.Artist,
+			&i.MusicTrack.AlbumArtist,
+			&i.MusicTrack.Album,
+			&i.MusicTrack.AlbumKey,
+			&i.MusicTrack.Genre,
+			&i.MusicTrack.TrackNo,
+			&i.MusicTrack.DiscNo,
+			&i.MusicTrack.Year,
+			&i.MusicTrack.DurationMs,
+			&i.MusicTrack.DurationExact,
+			&i.MusicTrack.CoverSource,
+			&i.MusicTrack.CoverKey,
+			&i.PlayCount,
+			&i.LastPlayedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMusicPlayHistoryRecent = `-- name: ListMusicPlayHistoryRecent :many
+SELECT music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key, h.play_count, h.last_played_at
+FROM music_play_history AS h
+JOIN music_tracks ON music_tracks.serial = h.serial AND music_tracks.rel_path = h.rel_path
+WHERE h.user_id = $1
+ORDER BY h.last_played_at DESC, h.serial, h.rel_path
+`
+
+type ListMusicPlayHistoryRecentRow struct {
+	MusicTrack   MusicTrack
+	PlayCount    int64
+	LastPlayedAt time.Time
+}
+
+func (q *Queries) ListMusicPlayHistoryRecent(ctx context.Context, userID int64) ([]ListMusicPlayHistoryRecentRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMusicPlayHistoryRecent, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMusicPlayHistoryRecentRow
+	for rows.Next() {
+		var i ListMusicPlayHistoryRecentRow
+		if err := rows.Scan(
+			&i.MusicTrack.ID,
+			&i.MusicTrack.Serial,
+			&i.MusicTrack.RelPath,
+			&i.MusicTrack.Size,
+			&i.MusicTrack.Mtime,
+			&i.MusicTrack.ScannerVersion,
+			&i.MusicTrack.Title,
+			&i.MusicTrack.Artist,
+			&i.MusicTrack.AlbumArtist,
+			&i.MusicTrack.Album,
+			&i.MusicTrack.AlbumKey,
+			&i.MusicTrack.Genre,
+			&i.MusicTrack.TrackNo,
+			&i.MusicTrack.DiscNo,
+			&i.MusicTrack.Year,
+			&i.MusicTrack.DurationMs,
+			&i.MusicTrack.DurationExact,
+			&i.MusicTrack.CoverSource,
+			&i.MusicTrack.CoverKey,
+			&i.PlayCount,
+			&i.LastPlayedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMusicTrackScanStates = `-- name: ListMusicTrackScanStates :many
 SELECT rel_path, size, mtime, scanner_version
 FROM music_tracks
@@ -704,6 +823,33 @@ type MoveMusicTracksParams struct {
 // unique (serial, rel_path); nothing is rewritten.
 func (q *Queries) MoveMusicTracks(ctx context.Context, arg MoveMusicTracksParams) error {
 	_, err := q.db.ExecContext(ctx, moveMusicTracks, arg.NewRelPath, arg.OldRelPath, arg.Serial)
+	return err
+}
+
+const recordMusicPlay = `-- name: RecordMusicPlay :exec
+
+INSERT INTO music_play_history (user_id, serial, rel_path, play_count, last_played_at)
+VALUES ($1, $2, $3, 1, $4)
+ON CONFLICT (user_id, serial, rel_path) DO UPDATE SET
+    play_count = music_play_history.play_count + 1,
+    last_played_at = GREATEST(music_play_history.last_played_at, excluded.last_played_at)
+`
+
+type RecordMusicPlayParams struct {
+	UserID   int64
+	Serial   string
+	RelPath  string
+	PlayedAt time.Time
+}
+
+// Play history (#3284): per-user counts and timestamps of played tracks.
+func (q *Queries) RecordMusicPlay(ctx context.Context, arg RecordMusicPlayParams) error {
+	_, err := q.db.ExecContext(ctx, recordMusicPlay,
+		arg.UserID,
+		arg.Serial,
+		arg.RelPath,
+		arg.PlayedAt,
+	)
 	return err
 }
 

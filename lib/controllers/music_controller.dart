@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
 import 'package:quark/models/music_genre.dart';
+import 'package:quark/models/music_history_entry.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/events_service.dart';
@@ -20,6 +21,13 @@ typedef ListMusicTracksFn =
 
 /// Lists albums, keeping album [artist]'s.
 typedef ListMusicAlbumsFn = Future<List<MusicAlbum>> Function({String? artist});
+
+/// Lists play history entries ordered by [sort].
+typedef ListMusicHistoryFn =
+    Future<List<MusicHistoryEntry>> Function({
+      MusicHistorySort sort,
+      int? limit,
+    });
 
 /// State behind the Music pages (#3283): the library's songs, albums,
 /// artists and genres, its scan status, a genre filter on the songs, and
@@ -49,6 +57,7 @@ class MusicController extends ChangeNotifier with SafeNotifier {
         MusicService.search,
     Future<MusicStatus> Function() status = MusicService.status,
     Future<void> Function() rescan = MusicService.rescan,
+    ListMusicHistoryFn listHistory = MusicService.listHistory,
     Stream<FileEvent>? events,
     this.searchDelay = const Duration(milliseconds: 300),
   }) : _listTracks = listTracks,
@@ -57,7 +66,8 @@ class MusicController extends ChangeNotifier with SafeNotifier {
        _listGenres = listGenres,
        _search = search,
        _status = status,
-       _rescan = rescan {
+       _rescan = rescan,
+       _listHistory = listHistory {
     _events = (events ?? EventsService.instance.events).listen((event) {
       if (event.kind == 'music_library_changed' || event.kind == 'resync') {
         refresh();
@@ -74,6 +84,9 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   /// How long [search] waits for typing to pause.
   final Duration searchDelay;
 
+  /// Maximum entries shown in each history strip on the Music page.
+  static const int historyLimit = 20;
+
   final ListMusicTracksFn _listTracks;
   final ListMusicAlbumsFn _listAlbums;
   final Future<List<MusicArtist>> Function() _listArtists;
@@ -81,6 +94,7 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   final Future<List<MusicSearchHit>> Function(String query) _search;
   final Future<MusicStatus> Function() _status;
   final Future<void> Function() _rescan;
+  final ListMusicHistoryFn _listHistory;
   late final StreamSubscription<FileEvent> _events;
   Timer? _searchTimer;
 
@@ -88,6 +102,8 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   List<MusicAlbum> _albums = const [];
   List<MusicArtist> _artists = const [];
   List<MusicGenre> _genres = const [];
+  List<MusicHistoryEntry> _recentlyPlayed = const [];
+  List<MusicHistoryEntry> _mostPlayed = const [];
   MusicStatus? _statusValue;
   Object? _error;
   String? _genre;
@@ -110,6 +126,12 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   /// The genres, without blank-named ones. Listed only for the whole
   /// library.
   List<MusicGenre> get genres => _genres;
+
+  /// The user's most recently played tracks. Listed only for the whole library.
+  List<MusicHistoryEntry> get recentlyPlayed => _recentlyPlayed;
+
+  /// The user's most played tracks. Listed only for the whole library.
+  List<MusicHistoryEntry> get mostPlayed => _mostPlayed;
 
   /// The library's status, null before the first good listing and for an
   /// album or artist.
@@ -137,6 +159,18 @@ class MusicController extends ChangeNotifier with SafeNotifier {
 
   /// Fetches everything this controller lists again.
   Future<void> refresh() async {
+    Future<List<MusicHistoryEntry>?>? recentFuture;
+    Future<List<MusicHistoryEntry>?>? mostFuture;
+    if (_isLibrary) {
+      recentFuture = _listHistory(
+        sort: MusicHistorySort.recent,
+        limit: historyLimit,
+      ).then<List<MusicHistoryEntry>?>((v) => v, onError: (_) => null);
+      mostFuture = _listHistory(
+        sort: MusicHistorySort.most,
+        limit: historyLimit,
+      ).then<List<MusicHistoryEntry>?>((v) => v, onError: (_) => null);
+    }
     try {
       final results = await Future.wait<Object?>([
         _listTracks(albumKey: albumKey, artist: artist, genre: _genre),
@@ -166,6 +200,14 @@ class MusicController extends ChangeNotifier with SafeNotifier {
       _error = null;
     } catch (e) {
       _error = e;
+    }
+    if (recentFuture != null) {
+      final recent = await recentFuture;
+      if (recent != null) _recentlyPlayed = recent;
+    }
+    if (mostFuture != null) {
+      final most = await mostFuture;
+      if (most != null) _mostPlayed = most;
     }
     notifyListeners();
   }

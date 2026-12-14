@@ -9,6 +9,7 @@ import 'package:quark/widgets/audio_player/play_queue_sheet.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/now_playing_reporter.dart';
+import 'package:quark/services/play_history_reporter.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/media_autoplay.dart';
 import 'package:quark/widgets/audio_player/audio_controls.dart';
@@ -44,6 +45,11 @@ class AudioPlayerPage extends StatefulWidget {
   final NowPlayingReporter Function(String? serial, String relPath)
   nowPlayingReporter;
 
+  /// Makes the play-history reporter for the file at a path on a drive (null
+  /// for the internal one). A test passes one with fake calls.
+  final PlayHistoryReporter Function(String? serial, String relPath)
+  playHistoryReporter;
+
   /// The play queue; the app's own when null. A test passes its own.
   final PlayQueueController? queue;
 
@@ -61,6 +67,7 @@ class AudioPlayerPage extends StatefulWidget {
     this.canAutoplay = canAutoplayMedia,
     this.onClose,
     this.nowPlayingReporter = _defaultReporter,
+    this.playHistoryReporter = _defaultPlayHistoryReporter,
     this.queue,
     this.onTrackChanged,
     this.mediaUrl = FilesService.constructMediaUrl,
@@ -68,6 +75,11 @@ class AudioPlayerPage extends StatefulWidget {
 
   static NowPlayingReporter _defaultReporter(String? serial, String relPath) =>
       NowPlayingReporter(serial: serial, relPath: relPath);
+
+  static PlayHistoryReporter _defaultPlayHistoryReporter(
+    String? serial,
+    String relPath,
+  ) => PlayHistoryReporter(serial: serial, relPath: relPath);
 
   @override
   State<AudioPlayerPage> createState() => _AudioPlayerPageState();
@@ -86,6 +98,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   String? _errorMessage;
   bool _downloading = false;
   NowPlayingReporter? _nowPlaying;
+  PlayHistoryReporter? _playHistory;
 
   /// The track playing, from the queue. Null when the URL names no file,
   /// which leaves the queue alone.
@@ -116,6 +129,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       }
       _track = _queue.current;
       _nowPlaying = widget.nowPlayingReporter(params['serial'], relPath);
+      _playHistory = widget.playHistoryReporter(params['serial'], relPath);
       _queue.addListener(_onQueueChanged);
     }
     _load(widget.url);
@@ -209,6 +223,12 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       duration: value.duration,
       playing: value.isPlaying,
     );
+    _playHistory?.update(
+      position: value.position,
+      duration: value.duration,
+      playing: value.isPlaying,
+      completed: value.isCompleted,
+    );
     if (!value.isCompleted) {
       _ended = false;
     } else if (!_ended && _track != null) {
@@ -224,7 +244,16 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     if (track == null) return;
     final controller = _controller;
     if (ended && _queue.repeat == MusicRepeatMode.one && controller != null) {
-      controller.seekTo(Duration.zero).then((_) => controller.play());
+      // Wait past video_player's own completion pause().then(seekTo(duration))
+      // so seekTo(zero) and the play-history reset happen after the end seek.
+      controller.pause().then((_) {
+        if (!mounted || _controller != controller) return;
+        controller.seekTo(Duration.zero).then((_) {
+          if (!mounted || _controller != controller) return;
+          _playHistory?.reset();
+          controller.play();
+        });
+      });
       return;
     }
     _switchTo(track);
@@ -251,6 +280,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       _moved = true;
     });
     _nowPlaying?.switchTo(serial: serial, relPath: track.relPath);
+    _playHistory?.switchTo(serial: serial, relPath: track.relPath);
     widget.onTrackChanged?.call(track);
     _load(widget.mediaUrl(track.relPath, serial: serial));
   }
@@ -267,6 +297,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     _queue.removeListener(_onQueueChanged);
     _controller?.removeListener(_onPlayerValue);
     _nowPlaying?.stop();
+    _playHistory?.stop();
     _controller?.dispose();
     _controller = null;
     _proxy?.close();

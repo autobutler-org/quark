@@ -7451,6 +7451,51 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/music/history',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'List the caller\'s music play history',
+    description: 'Returns the caller\'s played tracks ordered most recent first or most played first. Tracks the caller can no longer read, or that are no longer indexed, are omitted.',
+    parameters: [
+      ApiParameter(
+        name: 'sort',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Sort order; recent when absent',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Page size: 50 when absent, at most 200',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_HistoryResponse.json"],"format":"uri","readOnly":true,"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"lastPlayedAt":{"format":"date-time","type":"string"},"playCount":{"format":"int64","type":"integer"},"track":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"}},"required":["track","playCount","lastPlayedAt"],"type":"object"},"type":["array","null"]}},"required":["tracks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.listHistory'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/music/now-playing',
     inSwagger: true,
     tags: ['music'],
@@ -7539,6 +7584,51 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['MusicService.clearNowPlaying'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/music/plays',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Record a track play',
+    description: 'Increments the caller\'s play count and updates lastPlayedAt for a track. A client sends this once per play when playback crosses its threshold. Needs read access on the track.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The device serial and file path of the played track',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_RecordPlayRequest.json"],"format":"uri","readOnly":true,"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.recordPlay'],
   ),
   ApiEndpoint(
     method: 'POST',

@@ -8,6 +8,7 @@ import 'package:quark/widgets/music/music_album_grid.dart';
 import 'package:quark/widgets/music/music_artist_list.dart';
 import 'package:quark/widgets/music/music_genre_filter.dart';
 import 'package:quark/widgets/music/music_genre_list.dart';
+import 'package:quark/widgets/music/music_history_sections.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
 import 'package:quark/widgets/music/music_track_list.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -34,6 +35,7 @@ class MusicLibraryBody extends StatelessWidget {
     required this.onTabSelected,
     required this.onRetry,
     required this.onTrackTap,
+    this.onHistoryTrackTap,
     required this.onAlbumTap,
     required this.onArtistTap,
     required this.onGenreTap,
@@ -62,6 +64,11 @@ class MusicLibraryBody extends StatelessWidget {
 
   /// Called with the song tapped, in a tab or the search results.
   final ValueChanged<MusicTrack> onTrackTap;
+
+  /// Called when a song is tapped in a play-history strip, with that strip's
+  /// queue. Falls back to [onTrackTap] when null.
+  final void Function(MusicTrack track, List<MusicTrack> queue)?
+  onHistoryTrackTap;
 
   /// Called with the key of the album tapped.
   final ValueChanged<String> onAlbumTap;
@@ -145,12 +152,22 @@ class MusicLibraryBody extends StatelessWidget {
                               child: MusicTrackList(
                                 tracks: c.tracks,
                                 onTap: onTrackTap,
-                                header: genre == null
-                                    ? null
-                                    : MusicGenreFilter(
+                                header: genre != null
+                                    ? MusicGenreFilter(
                                         genre: genre,
                                         onClear: onClearGenre,
-                                      ),
+                                      )
+                                    : (c.recentlyPlayed.isNotEmpty ||
+                                          c.mostPlayed.isNotEmpty)
+                                    ? MusicHistorySections(
+                                        recentlyPlayed: c.recentlyPlayed,
+                                        mostPlayed: c.mostPlayed,
+                                        onTrackTap: (track, queue) =>
+                                            onHistoryTrackTap != null
+                                            ? onHistoryTrackTap!(track, queue)
+                                            : onTrackTap(track),
+                                      )
+                                    : null,
                               ),
                             ),
                             QuarkTab(

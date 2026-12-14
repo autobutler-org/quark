@@ -666,6 +666,8 @@ type Querier interface {
 	ListMusicAlbums(ctx context.Context, arg ListMusicAlbumsParams) ([]ListMusicAlbumsRow, error)
 	ListMusicArtists(ctx context.Context) ([]ListMusicArtistsRow, error)
 	ListMusicGenres(ctx context.Context) ([]ListMusicGenresRow, error)
+	ListMusicPlayHistoryMost(ctx context.Context, userID int64) ([]ListMusicPlayHistoryMostRow, error)
+	ListMusicPlayHistoryRecent(ctx context.Context, userID int64) ([]ListMusicPlayHistoryRecentRow, error)
 	ListMusicTrackScanStates(ctx context.Context, serial string) ([]ListMusicTrackScanStatesRow, error)
 	// Track listing. filter_* are 0 or 1; with 0 the matching value is ignored.
 	// sort is 'title', 'artist', 'album', 'year', 'added', or '' for album order;
@@ -901,6 +903,8 @@ type Querier interface {
 	// is load-bearing: without one, SQLite reads the ON of the upsert as a join
 	// constraint of the SELECT. The CAST gives sqlc a type for the heir's id.
 	ReassignOwnerRows(ctx context.Context, arg ReassignOwnerRowsParams) (int64, error)
+	// Play history (#3284): per-user counts and timestamps of played tracks.
+	RecordMusicPlay(ctx context.Context, arg RecordMusicPlayParams) error
 	// RegisterPhotoBackupDevice finds or makes the row for one of an account's
 	// devices (#3569). The platform follows what the device says now.
 	RegisterPhotoBackupDevice(ctx context.Context, arg RegisterPhotoBackupDeviceParams) (PhotoBackupDevice, error)

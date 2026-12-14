@@ -73,12 +73,14 @@ class _MusicPageState extends State<MusicPage>
   void _selectTab(MusicTab tab) => widget.onTabSelected?.call(tab);
 
   /// Plays [track] with the rest of the list it was tapped in queued after
-  /// it: the search results while searching, else the songs.
-  void _play(MusicTrack track) {
+  /// it: an explicit [queue], the search results while searching, else the
+  /// songs.
+  void _play(MusicTrack track, {List<MusicTrack>? queue}) {
     PlayQueueController.instance.playFrom(
-      _controller.query.isNotEmpty
-          ? [for (final hit in _controller.results) hit.track]
-          : _controller.tracks,
+      queue ??
+          (_controller.query.isNotEmpty
+              ? [for (final hit in _controller.results) hit.track]
+              : _controller.tracks),
       track,
     );
     context.go(
@@ -127,6 +129,7 @@ class _MusicPageState extends State<MusicPage>
             onTabSelected: _selectTab,
             onRetry: manualRefresh,
             onTrackTap: _play,
+            onHistoryTrackTap: (track, queue) => _play(track, queue: queue),
             onAlbumTap: (key) => context.go(AppRoutes.musicAlbum(key)),
             onArtistTap: (name) => context.go(AppRoutes.musicArtist(name)),
             onGenreTap: _filterGenre,

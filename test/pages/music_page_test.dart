@@ -4,9 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_controller.dart';
+import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
 import 'package:quark/models/music_genre.dart';
+import 'package:quark/models/music_history_entry.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/pages/music_album_page.dart';
@@ -48,6 +50,8 @@ const _paranoid = MusicTrack(
 /// desktop's width.
 void main() {
   late List<MusicTrack> library;
+  late List<MusicHistoryEntry> recentHistory;
+  late List<MusicHistoryEntry> mostHistory;
   late MusicStatus status;
   late Object? searchFailure;
   late StreamController<FileEvent> events;
@@ -57,6 +61,8 @@ void main() {
     AppSettings.instance.refreshInterval.value = 15;
     AppSettings.instance.isAdmin.value = false;
     library = const [_soWhat, _paranoid];
+    recentHistory = const [];
+    mostHistory = const [];
     status = const MusicStatus(trackCount: 2);
     searchFailure = null;
     events = StreamController<FileEvent>.broadcast();
@@ -91,6 +97,8 @@ void main() {
         MusicGenre(name: 'Jazz', trackCount: 1),
         MusicGenre(name: 'Metal', trackCount: 1),
       ],
+      listHistory: ({sort = MusicHistorySort.recent, limit}) async =>
+          sort == MusicHistorySort.recent ? recentHistory : mostHistory,
       status: () async => status,
       search: (query) async {
         final f = searchFailure;
@@ -312,5 +320,76 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Paranoid'), findsNothing);
     expect(find.text('So What'), findsOneWidget);
+  });
+
+  for (final (name, size) in [
+    ('narrow', tap.narrowViewport),
+    ('wide', tap.wideViewport),
+  ]) {
+    testWidgets(
+      'shows Recently played and Most played sections and plays on tap ($name)',
+      (tester) async {
+        tap.setViewport(tester, size);
+        recentHistory = const [
+          MusicHistoryEntry(track: _paranoid, playCount: 2),
+        ];
+        mostHistory = const [
+          MusicHistoryEntry(track: _soWhat, playCount: 5),
+          MusicHistoryEntry(track: _paranoid, playCount: 2),
+        ];
+
+        final router = await visit(tester, AppRoutes.music);
+
+        expect(
+          find.byKey(const ValueKey('music_recent_section')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('music_most_section')),
+          findsOneWidget,
+        );
+        expect(find.text('Recently played'), findsOneWidget);
+        expect(find.text('Most played'), findsOneWidget);
+        expect(find.text('5 plays'), findsOneWidget);
+        expect(find.text('2 plays'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tap.expectTapTargetGuidelines(tester);
+
+        await tester.tap(
+          find.byKey(
+            const ValueKey('music_most_Music/Kind of Blue/01 So What.flac'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          at(router),
+          '/view/Music/Kind%20of%20Blue/01%20So%20What.flac?from=/music/songs',
+        );
+        expect(PlayQueueController.instance.current, _soWhat);
+        expect(PlayQueueController.instance.upcoming(), [_paranoid]);
+      },
+    );
+  }
+
+  testWidgets('hides history while filtered by genre and updates on refresh', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.narrowViewport);
+    recentHistory = const [MusicHistoryEntry(track: _soWhat, playCount: 1)];
+    await visit(tester, AppRoutes.musicTab(MusicTab.genres));
+
+    await tester.tap(find.byKey(const ValueKey('music_genre_Metal')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('music_recent_section')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('music_genre_filter_clear')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('music_recent_section')), findsOneWidget);
+
+    mostHistory = const [MusicHistoryEntry(track: _paranoid, playCount: 3)];
+    events.add(const FileEvent(kind: 'music_library_changed', path: ''));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('music_most_section')), findsOneWidget);
+    expect(find.text('3 plays'), findsOneWidget);
   });
 }

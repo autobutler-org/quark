@@ -4794,6 +4794,38 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'MusicHistoryRow',
+    group: 'Music',
+    build: (context, log) => MusicHistoryRow(
+      title: 'Most played',
+      icon: QuarkIcons.play_arrow,
+      keyPrefix: 'music_most',
+      showPlayCount: true,
+      items: const [
+        MusicHistoryItem(
+          track: MusicTrackItem(
+            path: 'Miles Davis/Kind of Blue/01 So What.flac',
+            title: 'So What',
+            artist: 'Miles Davis',
+            album: 'Kind of Blue',
+          ),
+          playCount: 7,
+        ),
+        MusicHistoryItem(
+          track: MusicTrackItem(
+            path: 'Nina Simone/I Put a Spell on You/06 Feeling Good.flac',
+            serial: 'USB1',
+            title: 'Feeling Good',
+            artist: 'Nina Simone',
+            album: 'I Put a Spell on You',
+          ),
+          playCount: 1,
+        ),
+      ],
+      onTap: (item) => log('MusicHistoryRow.onTap(${item.id})'),
+    ),
+  ),
+  GalleryEntry(
     name: 'MusicQueueControls',
     group: 'Music',
     build: (context, log) => MusicQueueControls(

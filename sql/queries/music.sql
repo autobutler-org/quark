@@ -300,3 +300,26 @@ DELETE FROM music_tracks WHERE serial = sqlc.arg(serial) AND rel_path = sqlc.arg
 SELECT *
 FROM music_tracks
 WHERE serial = sqlc.arg(serial) AND rel_path = sqlc.arg(rel_path);
+
+-- Play history (#3284): per-user counts and timestamps of played tracks.
+
+-- name: RecordMusicPlay :exec
+INSERT INTO music_play_history (user_id, serial, rel_path, play_count, last_played_at)
+VALUES (sqlc.arg(user_id), sqlc.arg(serial), sqlc.arg(rel_path), 1, sqlc.arg(played_at))
+ON CONFLICT (user_id, serial, rel_path) DO UPDATE SET
+    play_count = music_play_history.play_count + 1,
+    last_played_at = GREATEST(music_play_history.last_played_at, excluded.last_played_at);
+
+-- name: ListMusicPlayHistoryRecent :many
+SELECT sqlc.embed(music_tracks), h.play_count, h.last_played_at
+FROM music_play_history AS h
+JOIN music_tracks ON music_tracks.serial = h.serial AND music_tracks.rel_path = h.rel_path
+WHERE h.user_id = sqlc.arg(user_id)
+ORDER BY h.last_played_at DESC, h.serial, h.rel_path;
+
+-- name: ListMusicPlayHistoryMost :many
+SELECT sqlc.embed(music_tracks), h.play_count, h.last_played_at
+FROM music_play_history AS h
+JOIN music_tracks ON music_tracks.serial = h.serial AND music_tracks.rel_path = h.rel_path
+WHERE h.user_id = sqlc.arg(user_id)
+ORDER BY h.play_count DESC, h.last_played_at DESC, h.serial, h.rel_path;

@@ -5,6 +5,7 @@ import 'package:quark/models/music_track.dart';
 import 'package:quark/pages/audio_player_page.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
+import 'package:quark/services/play_history_reporter.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -16,6 +17,13 @@ import '../support/fake_video_player_platform.dart';
 /// controller went erroneous, and the play button did nothing from then on.
 void main() {
   final url = Uri.parse('http://quark.test/api/v0/files/download?token=t');
+
+  PlayHistoryReporter silentHistory(String? serial, String relPath) =>
+      PlayHistoryReporter(
+        serial: serial,
+        relPath: relPath,
+        record: ({required serial, required relPath}) async {},
+      );
 
   Future<void> pumpPage(WidgetTester tester, Widget page) async {
     await tester.pumpWidget(MaterialApp(home: page));
@@ -91,6 +99,7 @@ void main() {
               }) async {},
           clear: () async {},
         ),
+        playHistoryReporter: silentHistory,
       ),
     );
     await tester.tap(find.byKey(const ValueKey('audio_player_download')));
@@ -134,6 +143,7 @@ void main() {
               }) async => reports.add((serial, relPath, paused)),
           clear: () async => cleared++,
         ),
+        playHistoryReporter: silentHistory,
       ),
     );
 
@@ -187,6 +197,7 @@ void main() {
             }) async => reports.add((serial, relPath, paused)),
         clear: () async => cleared++,
       ),
+      playHistoryReporter: silentHistory,
     );
 
     setUp(() {
@@ -304,6 +315,159 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('music_queue_clear')));
       await tester.pump();
       expect(queue.queued, isEmpty);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  // #3284: play history posts once playback crosses 30s (or half of a short
+  // track), resets on track switch and repeat-one replay.
+  group('play history reporting', () {
+    testWidgets('posts once at 30s on long track and resets on switch', (
+      tester,
+    ) async {
+      final platform = FakeVideoPlayerPlatform(
+        duration: const Duration(minutes: 3),
+      );
+      VideoPlayerPlatform.instance = platform;
+      final queue = PlayQueueController(owner: () => 'ann');
+      const one = MusicTrack(relPath: 'Music/one.mp3', title: 'One');
+      const two = MusicTrack(
+        relPath: 'Music/two.mp3',
+        serial: 'USB1',
+        title: 'Two',
+      );
+      queue.playFrom([one, two], one);
+      final recorded = <(String?, String)>[];
+
+      Uri media(String relPath, {String? serial}) => Uri.http(
+        'quark.test',
+        '/api/v0/files/download',
+        {'filePath': relPath, 'serial': ?serial},
+      );
+
+      await pumpPage(
+        tester,
+        AudioPlayerPage(
+          url: media(one.relPath),
+          name: 'one.mp3',
+          canAutoplay: () => true,
+          queue: queue,
+          mediaUrl: media,
+          nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
+            serial: serial,
+            relPath: relPath,
+            report:
+                ({
+                  required serial,
+                  required relPath,
+                  required positionMs,
+                  required durationMs,
+                  required paused,
+                }) async {},
+            clear: () async {},
+          ),
+          playHistoryReporter: (serial, relPath) => PlayHistoryReporter(
+            serial: serial,
+            relPath: relPath,
+            record: ({required serial, required relPath}) async {
+              recorded.add((serial, relPath));
+            },
+          ),
+        ),
+      );
+
+      platform.position = const Duration(seconds: 29);
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(recorded, isEmpty);
+
+      platform.position = const Duration(seconds: 30);
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(recorded, [(null, 'Music/one.mp3')]);
+
+      platform.position = const Duration(seconds: 45);
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(recorded, hasLength(1));
+
+      platform.position = Duration.zero;
+      await tester.tap(find.byKey(const ValueKey('music_queue_next')));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(recorded, hasLength(1));
+
+      platform.position = const Duration(seconds: 30);
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(recorded, [(null, 'Music/one.mp3'), ('USB1', 'Music/two.mp3')]);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('uses half duration on short track and resets on repeat-one', (
+      tester,
+    ) async {
+      final platform = FakeVideoPlayerPlatform(
+        duration: const Duration(seconds: 40),
+      );
+      VideoPlayerPlatform.instance = platform;
+      final queue = PlayQueueController(owner: () => 'ann');
+      const short = MusicTrack(relPath: 'Music/short.mp3', title: 'Short');
+      queue.playFrom([short], short);
+      queue.cycleRepeat(); // all
+      queue.cycleRepeat(); // one
+      expect(queue.repeat, MusicRepeatMode.one);
+      final recorded = <(String?, String)>[];
+
+      await pumpPage(
+        tester,
+        AudioPlayerPage(
+          url: Uri.http('quark.test', '/api/v0/files/download', {
+            'filePath': short.relPath,
+          }),
+          name: 'short.mp3',
+          canAutoplay: () => true,
+          queue: queue,
+          nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
+            serial: serial,
+            relPath: relPath,
+            report:
+                ({
+                  required serial,
+                  required relPath,
+                  required positionMs,
+                  required durationMs,
+                  required paused,
+                }) async {},
+            clear: () async {},
+          ),
+          playHistoryReporter: (serial, relPath) => PlayHistoryReporter(
+            serial: serial,
+            relPath: relPath,
+            record: ({required serial, required relPath}) async {
+              recorded.add((serial, relPath));
+            },
+          ),
+        ),
+      );
+
+      platform.position = const Duration(seconds: 19);
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(recorded, isEmpty);
+
+      platform.position = const Duration(seconds: 20);
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(recorded, [(null, 'Music/short.mp3')]);
+
+      platform.complete();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(platform.seeks.last, Duration.zero);
+      expect(recorded, hasLength(1));
+
+      platform.position = const Duration(seconds: 20);
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(recorded, hasLength(2));
 
       await tester.pumpWidget(const SizedBox());
     });
