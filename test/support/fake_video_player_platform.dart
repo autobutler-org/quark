@@ -36,6 +36,9 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   /// Every volume the controller set, in order.
   final List<double> volumes = [];
 
+  /// Current playback position returned by [getPosition].
+  Duration position = Duration.zero;
+
   /// The last looping flag the controller set; null until it sets one.
   bool? looping;
 
@@ -120,11 +123,13 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
 
   @override
-  Future<void> seekTo(int playerId, Duration position) async =>
-      seeks.add(position);
+  Future<void> seekTo(int playerId, Duration position) async {
+    seeks.add(position);
+    this.position = position;
+  }
 
   @override
-  Future<Duration> getPosition(int playerId) async => Duration.zero;
+  Future<Duration> getPosition(int playerId) async => position;
 
   @override
   Future<void> setMixWithOthers(bool mixWithOthers) async {}

@@ -176,6 +176,8 @@ export 'src/music/album_grid_tile.dart';
 export 'src/music/artist_list_tile.dart';
 export 'src/music/genre_list_tile.dart';
 export 'src/music/music_cover_art.dart';
+export 'src/music/music_history_item.dart';
+export 'src/music/music_history_row.dart';
 export 'src/music/music_library_empty_state.dart';
 export 'src/music/music_queue_controls.dart';
 export 'src/music/music_queue_list.dart';

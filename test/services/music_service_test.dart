@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/models/music_history_entry.dart';
 import 'package:quark/services/music_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -228,5 +229,67 @@ void main() {
       MusicService.listAlbums(),
       throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 500)),
     );
+  });
+
+  test('records a play and refuses non-2xx answers', () async {
+    answer(204, '');
+    await MusicService.recordPlay(
+      serial: 'STICK',
+      relPath: 'Music/Blue/01.mp3',
+    );
+    expect(requests.single.method, 'POST');
+    expect(requests.single.url.path, '/api/v0/music/plays');
+    expect(jsonDecode(requests.single.body), {
+      'serial': 'STICK',
+      'relPath': 'Music/Blue/01.mp3',
+    });
+
+    answer(204, '');
+    await MusicService.recordPlay(serial: null, relPath: 'Music/a.mp3');
+    expect(jsonDecode(requests.last.body), {
+      'serial': '',
+      'relPath': 'Music/a.mp3',
+    });
+
+    answer(404, {'error': 'track not found'});
+    await expectLater(
+      MusicService.recordPlay(serial: null, relPath: 'missing.mp3'),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 404)),
+    );
+  });
+
+  test('lists play history sorted by recent or most played', () async {
+    answer(200, {
+      'tracks': [
+        {
+          'track': {
+            'serial': 'STICK',
+            'relPath': 'Music/Blue/01.mp3',
+            'title': 'All I Want',
+            'artist': 'Joni Mitchell',
+            'hasCover': true,
+          },
+          'playCount': 5,
+          'lastPlayedAt': '2026-05-01T10:00:00Z',
+        },
+      ],
+    });
+
+    final recent = await MusicService.listHistory();
+    expect(requests.single.method, 'GET');
+    expect(requests.single.url.path, '/api/v0/music/history');
+    expect(requests.single.url.queryParameters, {'sort': 'recent'});
+    expect(recent.single.track.title, 'All I Want');
+    expect(recent.single.track.hasCover, isTrue);
+    expect(recent.single.playCount, 5);
+    expect(recent.single.lastPlayedAt, DateTime.utc(2026, 5, 1, 10));
+
+    answer(200, {'tracks': []});
+    final most = await MusicService.listHistory(
+      sort: MusicHistorySort.most,
+      limit: 10,
+    );
+    expect(requests.last.url.queryParameters, {'sort': 'most', 'limit': '10'});
+    expect(most, isEmpty);
   });
 }

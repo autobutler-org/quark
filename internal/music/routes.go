@@ -90,6 +90,17 @@ type SearchResponse struct {
 	Results []SearchResult `json:"results"`
 }
 
+// recordPlayRequest is a player's report that a track crossed its play threshold.
+type recordPlayRequest struct {
+	Serial  string `json:"serial"`
+	RelPath string `json:"relPath"`
+}
+
+// HistoryResponse is the caller's play history listing.
+type HistoryResponse struct {
+	Tracks []HistoryEntry `json:"tracks"`
+}
+
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /music/albums": {
 		Summary:     "List music albums",
@@ -120,6 +131,27 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Tags:        []string{"music"},
 		Response:    GenresResponse{},
 		Errors:      []int{500},
+	},
+	"GET /music/history": {
+		Summary:     "List the caller's music play history",
+		Description: "Returns the caller's played tracks ordered most recent first or most played first. Tracks the caller can no longer read, or that are no longer indexed, are omitted.",
+		Tags:        []string{"music"},
+		Params: []serverutil.ParamSpec{
+			{Name: "sort", In: "query", Description: "Sort order; recent when absent", Enum: []string{"recent", "most"}},
+			{Name: "limit", In: "query", Type: "integer", Description: "Page size: 50 when absent, at most 200"},
+		},
+		Response: HistoryResponse{},
+		Errors:   []int{400, 401, 500},
+	},
+	"POST /music/plays": {
+		Summary:         "Record a track play",
+		Description:     "Increments the caller's play count and updates lastPlayedAt for a track. A client sends this once per play when playback crosses its threshold. Needs read access on the track.",
+		Tags:            []string{"music"},
+		Request:         recordPlayRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The device serial and file path of the played track",
+		ResponseStatus:  http.StatusNoContent,
+		Errors:          []int{400, 401, 404, 500},
 	},
 	"GET /music/now-playing": {
 		Summary:     "Get what the caller is playing",
@@ -199,6 +231,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/music/albums", r.listAlbums),
 		serverutil.ApiRoute("GET", "/music/artists", r.listArtists),
 		serverutil.ApiRoute("GET", "/music/genres", r.listGenres),
+		serverutil.ApiRoute("GET", "/music/history", r.listHistory),
+		serverutil.ApiRoute("POST", "/music/plays", r.recordPlay),
 		serverutil.ApiRoute("GET", "/music/search", r.searchMusic),
 		serverutil.ApiRoute("GET", "/music/status", r.getStatus),
 		serverutil.ApiRoute("GET", "/music/now-playing", r.getNowPlaying, serverutil.WithDisplayAccess()),
@@ -483,6 +517,74 @@ func (r *router) deleteNowPlaying(c *gin.Context) *serverutil.Response {
 	}
 	r.deps.NowPlaying.Clear(userID)
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+func (r *router) recordPlay(c *gin.Context) *serverutil.Response {
+	var req recordPlayRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return serverutil.BadRequest(errors.New("invalid request body"))
+	}
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	relPath := accessutil.Canonical(req.RelPath)
+	if relPath == "" {
+		return serverutil.BadRequest(ErrInvalidPlay)
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	if resp := apiutil.CheckAccess(access, req.Serial, relPath, accessutil.Read, errTrackNotFound); resp != nil {
+		return resp
+	}
+	if err := RecordPlay(RecordPlayParams{
+		Ctx:     c.Request.Context(),
+		DB:      r.deps.Database.Db,
+		UserID:  userID,
+		Serial:  req.Serial,
+		RelPath: relPath,
+	}); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+func (r *router) listHistory(c *gin.Context) *serverutil.Response {
+	limit, err := queryInt(c, "limit")
+	if err != nil {
+		return serverutil.BadRequest(err)
+	}
+	userID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	result, err := ListHistory(ListHistoryParams{
+		Ctx:    c.Request.Context(),
+		DB:     r.deps.Database.Db,
+		Access: access,
+		UserID: userID,
+		Sort:   HistorySort(c.Query("sort")),
+		Limit:  limit,
+	})
+	if errors.Is(err, ErrInvalidHistorySort) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(HistoryResponse(result))
 }
 
 // errTrackNotFound is the answer for a file the caller cannot read, so the

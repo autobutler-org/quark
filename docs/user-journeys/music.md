@@ -236,3 +236,25 @@ another account starts an empty one. An audio file opened from Files plays as a 
 **Notes:** The menu is keyed `music_track_menu_<path>`, its rows `music_track_play_next_<path>` and
 `music_track_add_to_queue_<path>`. In the queue sheet: `music_queue_queued_<index>`, `music_queue_remove_<index>`
 and `music_queue_clear`.
+
+---
+
+### JN-MU-012: Play history
+
+**Preconditions:** JN-MU-001 passes.
+
+**Steps:**
+
+1. Open a song from the library and let playback pass 30 seconds (or half its length for a song shorter than 60 seconds).
+2. Close the player and return to `/music/songs`.
+3. Tap a song in **Recently played** or **Most played**.
+
+**Expected result:**
+
+- Once playback crosses the threshold, the player records one play for the signed-in account.
+- **Songs** shows **Recently played** and **Most played** strips at the top, with play counts shown on **Most played** cards.
+- Tapping a history card opens the song in the player with that strip's tracks queued.
+
+**Notes:** #3284. `POST /api/v0/music/plays` records plays per account; `GET /api/v0/music/history?sort=recent|most`
+lists readable played tracks. The strips are keyed `music_recent_section` (`music_recent_<id>`) and
+`music_most_section` (`music_most_<id>`).

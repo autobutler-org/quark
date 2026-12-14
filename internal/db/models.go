@@ -298,6 +298,14 @@ type MaintenanceRun struct {
 	StartedAt time.Time
 }
 
+type MusicPlayHistory struct {
+	UserID       int64
+	Serial       string
+	RelPath      string
+	PlayCount    int64
+	LastPlayedAt time.Time
+}
+
 type MusicTrack struct {
 	ID             int64
 	Serial         string

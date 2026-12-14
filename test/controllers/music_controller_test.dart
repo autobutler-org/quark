@@ -5,6 +5,7 @@ import 'package:quark/controllers/music_controller.dart';
 import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
 import 'package:quark/models/music_genre.dart';
+import 'package:quark/models/music_history_entry.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/events_service.dart';
@@ -16,8 +17,12 @@ import 'package:quark/utils/error_text.dart';
 /// Quark running PostgreSQL.
 void main() {
   late List<MusicTrack> library;
+  late List<MusicHistoryEntry> recentHistory;
+  late List<MusicHistoryEntry> mostHistory;
   late List<({String? albumKey, String? artist, String? genre})> trackCalls;
+  late int historyCalls;
   late Object? failure;
+  late Object? historyFailure;
   late Object? searchFailure;
   late StreamController<FileEvent> events;
 
@@ -26,8 +31,12 @@ void main() {
       MusicTrack(relPath: 'a.mp3', title: 'So What', genre: 'Jazz'),
       MusicTrack(relPath: 'b.mp3', title: 'Paranoid', genre: 'Metal'),
     ];
+    recentHistory = const [];
+    mostHistory = const [];
     trackCalls = [];
+    historyCalls = 0;
     failure = null;
+    historyFailure = null;
     searchFailure = null;
     events = StreamController<FileEvent>.broadcast();
   });
@@ -49,6 +58,12 @@ void main() {
       listAlbums: ({artist}) async => const [MusicAlbum(key: 'k', title: 'X')],
       listArtists: () async => const [MusicArtist(name: 'Miles Davis')],
       listGenres: () async => const [MusicGenre(name: 'Jazz', trackCount: 1)],
+      listHistory: ({sort = MusicHistorySort.recent, limit}) async {
+        historyCalls++;
+        final f = historyFailure;
+        if (f != null) throw f;
+        return sort == MusicHistorySort.recent ? recentHistory : mostHistory;
+      },
       status: () async => const MusicStatus(trackCount: 2),
       search: (query) async {
         final f = searchFailure;
@@ -96,6 +111,8 @@ void main() {
           MusicGenre(name: '\t', trackCount: 1),
           MusicGenre(name: 'Jazz', trackCount: 1),
         ],
+        listHistory: ({sort = MusicHistorySort.recent, limit}) async =>
+            const [],
         status: () async => const MusicStatus(trackCount: 1),
         events: events.stream,
       );
@@ -200,6 +217,7 @@ void main() {
       listAlbums: ({artist}) async => const [],
       listArtists: () async => const [],
       listGenres: () async => const [],
+      listHistory: ({sort = MusicHistorySort.recent, limit}) async => const [],
       status: () async => MusicStatus(scanJobId: scansQueued > 0 ? 4 : null),
       rescan: () async => scansQueued++,
       events: events.stream,
@@ -209,5 +227,44 @@ void main() {
     expect(await controller.rescan(), isNull);
     expect(scansQueued, 1);
     expect(controller.status?.isScanning, isTrue);
+  });
+
+  test('loads recentlyPlayed and mostPlayed only for full library', () async {
+    recentHistory = [MusicHistoryEntry(track: library.last, playCount: 1)];
+    mostHistory = [MusicHistoryEntry(track: library.first, playCount: 4)];
+
+    final full = build();
+    await full.refresh();
+    expect(full.recentlyPlayed.single.track.title, 'Paranoid');
+    expect(full.mostPlayed.single.track.title, 'So What');
+    expect(full.mostPlayed.single.playCount, 4);
+    expect(historyCalls, 2);
+
+    final album = build(albumKey: 'kob');
+    await album.refresh();
+    expect(album.recentlyPlayed, isEmpty);
+    expect(album.mostPlayed, isEmpty);
+    expect(historyCalls, 2);
+
+    final artist = build(artist: 'Miles Davis');
+    await artist.refresh();
+    expect(artist.recentlyPlayed, isEmpty);
+    expect(artist.mostPlayed, isEmpty);
+    expect(historyCalls, 2);
+  });
+
+  test('a history error does not fail library refresh', () async {
+    recentHistory = [MusicHistoryEntry(track: library.first, playCount: 2)];
+    mostHistory = [MusicHistoryEntry(track: library.last, playCount: 3)];
+    final controller = build();
+    await controller.refresh();
+
+    historyFailure = ApiException(500, 'history');
+    await controller.refresh();
+
+    expect(controller.error, isNull);
+    expect(controller.tracks, hasLength(2));
+    expect(controller.recentlyPlayed.single.track.title, 'So What');
+    expect(controller.mostPlayed.single.playCount, 3);
   });
 }

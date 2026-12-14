@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
 import 'package:quark/models/music_genre.dart';
+import 'package:quark/models/music_history_entry.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/app_settings.dart';
@@ -80,6 +81,41 @@ class MusicService with AuthenticatedService {
     return [
       for (final genre in _list(json['genres'])) MusicGenre.fromJson(genre),
     ];
+  }
+
+  /// Lists the signed-in user's played tracks ordered by [sort].
+  ///
+  /// api: GET /api/v0/music/history
+  static Future<List<MusicHistoryEntry>> listHistory({
+    MusicHistorySort sort = MusicHistorySort.recent,
+    int? limit,
+  }) async {
+    final json = await _get('/api/v0/music/history', {
+      'sort': sort.param,
+      if (limit != null) 'limit': '$limit',
+    }, 'list music history');
+    return [
+      for (final entry in _list(json['tracks']))
+        MusicHistoryEntry.fromJson(entry),
+    ];
+  }
+
+  /// Records a completed play for the track at [relPath] on [serial] (null for
+  /// the internal drive).
+  ///
+  /// api: POST /api/v0/music/plays
+  static Future<void> recordPlay({
+    required String? serial,
+    required String relPath,
+  }) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(path: '/api/v0/music/plays'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'serial': serial ?? '', 'relPath': relPath}),
+    );
+    if (response.statusCode != 204 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'record music play');
+    }
   }
 
   /// Searches the library's tags for [query], best match first. A Quark on
