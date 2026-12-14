@@ -2,12 +2,16 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:quark/controllers/subtitle_controller.dart';
 import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/video_viewer/player_controls.dart';
+import 'package:quark/widgets/video_viewer/subtitle_sheet.dart';
+import 'package:quark_widgets/quark_widgets.dart' show SubtitleOverlay;
 import 'package:video_player/video_player.dart';
 
 /// The video itself plus its overlaid controls, which fade out while playing
-/// and come back on a tap.
+/// and come back on a tap, and the subtitles of [subtitles] over the picture,
+/// lifted above the controls while they show.
 ///
 /// Keyboard: Space plays and pauses, ← and → skip back and forward ten
 /// seconds, and ? lists those shortcuts.
@@ -27,6 +31,10 @@ class VideoSurfaceWithControls extends StatefulWidget {
   final ValueChanged<double>? onTrimStartChanged;
   final ValueChanged<double>? onTrimEndChanged;
 
+  /// The video's subtitles. Null shows none and leaves the subtitle button
+  /// out.
+  final SubtitleController? subtitles;
+
   const VideoSurfaceWithControls({
     super.key,
     required this.controller,
@@ -39,6 +47,7 @@ class VideoSurfaceWithControls extends StatefulWidget {
     this.trimEnd = 1.0,
     this.onTrimStartChanged,
     this.onTrimEndChanged,
+    this.subtitles,
   });
 
   @override
@@ -49,6 +58,9 @@ class VideoSurfaceWithControls extends StatefulWidget {
 class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
   static const Duration _hideDelay = Duration(seconds: 3);
   static const Duration _skip = Duration(seconds: 10);
+  // About the height of the controls strip, which subtitles clear while it
+  // shows.
+  static const double _controlsHeight = 88;
   final FocusNode _focusNode = FocusNode(debugLabel: 'VideoSurface');
   Timer? _hideTimer;
   bool _controlsVisible = true;
@@ -207,6 +219,7 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
   @override
   Widget build(BuildContext context) {
     final ratio = _safeAspectRatio(widget.controller.value.aspectRatio);
+    final subtitles = widget.subtitles;
 
     return Focus(
       focusNode: _focusNode,
@@ -220,9 +233,32 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
             Center(
               child: AspectRatio(
                 aspectRatio: ratio,
-                child: RepaintBoundary(
-                  key: widget.frameKey,
-                  child: VideoPlayer(widget.controller),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RepaintBoundary(
+                      key: widget.frameKey,
+                      child: VideoPlayer(widget.controller),
+                    ),
+                    // Outside the frame key, so Save Frame keeps the picture
+                    // alone.
+                    if (subtitles != null)
+                      ListenableBuilder(
+                        listenable: subtitles,
+                        builder: (context, _) =>
+                            ValueListenableBuilder<VideoPlayerValue>(
+                              valueListenable: widget.controller,
+                              builder: (context, value, _) => SubtitleOverlay(
+                                cues: subtitles.cues,
+                                position: value.position,
+                                appearance: subtitles.appearance,
+                                bottomInset: _controlsVisible
+                                    ? _controlsHeight
+                                    : 0,
+                              ),
+                            ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -247,19 +283,26 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
               duration: const Duration(milliseconds: 180),
               child: IgnorePointer(
                 ignoring: !_controlsVisible,
-                child: PlayerControls(
-                  controller: widget.controller,
-                  isFullscreen: widget.isFullscreen,
-                  onToggleFullscreen: () {
-                    _onControlsInteraction();
-                    widget.onToggleFullscreen();
-                  },
-                  onInteraction: _onControlsInteraction,
-                  trimMode: widget.trimMode,
-                  trimStart: widget.trimStart,
-                  trimEnd: widget.trimEnd,
-                  onTrimStartChanged: widget.onTrimStartChanged,
-                  onTrimEndChanged: widget.onTrimEndChanged,
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([?subtitles]),
+                  builder: (context, _) => PlayerControls(
+                    controller: widget.controller,
+                    onSubtitles: subtitles == null
+                        ? null
+                        : () => showSubtitleSheet(context, subtitles),
+                    subtitlesOn: subtitles?.selected != null,
+                    isFullscreen: widget.isFullscreen,
+                    onToggleFullscreen: () {
+                      _onControlsInteraction();
+                      widget.onToggleFullscreen();
+                    },
+                    onInteraction: _onControlsInteraction,
+                    trimMode: widget.trimMode,
+                    trimStart: widget.trimStart,
+                    trimEnd: widget.trimEnd,
+                    onTrimStartChanged: widget.onTrimStartChanged,
+                    onTrimEndChanged: widget.onTrimEndChanged,
+                  ),
                 ),
               ),
             ),

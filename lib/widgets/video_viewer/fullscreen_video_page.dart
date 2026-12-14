@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:quark/controllers/subtitle_controller.dart';
 import 'package:quark/widgets/video_viewer/video_surface_with_controls.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:video_player/video_player.dart';
@@ -8,7 +9,15 @@ import 'package:video_player/video_player.dart';
 class FullscreenVideoPage extends StatefulWidget {
   final VideoPlayerController controller;
 
-  const FullscreenVideoPage({super.key, required this.controller});
+  /// The video's subtitles, the same ones the inline player shows. Null
+  /// shows none.
+  final SubtitleController? subtitles;
+
+  const FullscreenVideoPage({
+    super.key,
+    required this.controller,
+    this.subtitles,
+  });
 
   @override
   State<FullscreenVideoPage> createState() => _FullscreenVideoPageState();
@@ -54,6 +63,7 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
         controller: widget.controller,
         isFullscreen: true,
         onToggleFullscreen: () => Navigator.of(context).pop(),
+        subtitles: widget.subtitles,
         topOverlay: Padding(
           padding: EdgeInsets.only(top: topInset + 8, left: 8),
           child: Align(

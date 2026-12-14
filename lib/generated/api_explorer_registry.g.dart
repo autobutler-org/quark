@@ -11021,6 +11021,98 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['PlaybackPositionService.listInProgress'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/playback/subtitles',
+    inSwagger: true,
+    tags: ['playback'],
+    summary: 'List the subtitle files beside a video',
+    description: 'Returns the subtitle files (.srt, .vtt, .ass, .ssa) in the video\'s folder whose names start with the video\'s name without its extension, alone or followed by a dot (Movie.srt, Movie.en.srt and Movie.forced.en.vtt for Movie.mkv), in name order. language is the language the name carries as an ISO 639-1 code where there is one (en, eng and english are all en; pt-br keeps its region), left out when it carries none. forced and hearingImpaired come from forced, sdh, cc and, after a language, hi in the name; label is the rest of the name\'s tags. Files the caller cannot read are left out. Subtitles inside the video file are not listed. Needs read access on the video.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Files-relative path of the video',
+      ),
+      ApiParameter(
+        name: 'deviceSerial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"forced":{"type":"boolean"},"format":{"type":"string"},"hearingImpaired":{"type":"boolean"},"label":{"type":"string"},"language":{"type":"string"},"name":{"type":"string"},"relPath":{"type":"string"},"size":{"format":"int64","type":"integer"}},"required":["relPath","name","format","forced","hearingImpaired","size"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SubtitleService.list'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/playback/subtitles/file',
+    inSwagger: true,
+    tags: ['playback'],
+    summary: 'Stream a subtitle file',
+    description: 'Streams one subtitle file as it is stored, with range support: text/vtt for .vtt and text/plain for .srt, .ass and .ssa, with no charset, since the file says nothing of its encoding. A path that is not a subtitle file is refused with 400. Needs read access on the file.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Files-relative path of the subtitle file, as GET /playback/subtitles lists it',
+      ),
+      ApiParameter(
+        name: 'deviceSerial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SubtitleService.fetchCues'],
+  ),
+  ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/playback/watched',
     inSwagger: true,
@@ -11406,12 +11498,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get your own settings',
-    description: 'Returns the settings the caller chose for their own account. themeColor overrides the Quark\'s theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat (original or compatible, what downloading a HEIC photo saves) are each left out when the account never chose one, and the app then keeps its own. removeDownloadLocation (on when left out) and removeDownloadCamera (off when left out) say what a photo the caller downloads loses. photoFolders, left out until the account chooses, is the folders that feed its Photos: mode exclude (the default) lists everything but folders, include only what is in them; each folder is a device serial (empty for the internal drive) and a path, and covers its subfolders. photoMapEnabled, photoMapTiles (quark, openStreetMap or custom) and photoMapCustomTileUrl are the caller\'s photo map choices, each left out until the account chooses; GET /settings/photo-map applies the Quark\'s defaults to them. tripHome (lat, lon, radiusKm) is the point GET /photos/trips measures trips from, left out until set; tripOverrides maps a trip id to the name and hidden flag the caller gave it. A new account starts with a copy of the settings of the admin who created or approved it.',
+    description: 'Returns the settings the caller chose for their own account. themeColor overrides the Quark\'s theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat (original or compatible, what downloading a HEIC photo saves) are each left out when the account never chose one, and the app then keeps its own. removeDownloadLocation (on when left out) and removeDownloadCamera (off when left out) say what a photo the caller downloads loses. photoFolders, left out until the account chooses, is the folders that feed its Photos: mode exclude (the default) lists everything but folders, include only what is in them; each folder is a device serial (empty for the internal drive) and a path, and covers its subfolders. photoMapEnabled, photoMapTiles (quark, openStreetMap or custom) and photoMapCustomTileUrl are the caller\'s photo map choices, each left out until the account chooses; GET /settings/photo-map applies the Quark\'s defaults to them. tripHome (lat, lon, radiusKm) is the point GET /photos/trips measures trips from, left out until set; tripOverrides maps a trip id to the name and hidden flag the caller gave it. subtitles (language, size, color, edge) is how the caller\'s video player shows subtitles, left out until the account chooses, and each of its fields is left out when unset: no language means subtitles off. A new account starts with a copy of the settings of the admin who created or approved it.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"lookBackDismissed":{"items":{"type":"string"},"type":["array","null"]},"lookBackEnabled":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"themeColor":{"type":"string"},"themeMode":{"type":"string"},"tripHome":{"additionalProperties":false,"properties":{"lat":{"format":"double","type":"number"},"lon":{"format":"double","type":"number"},"radiusKm":{"format":"double","type":"number"}},"required":["lat","lon","radiusKm"],"type":"object"},"tripOverrides":{"additionalProperties":{"additionalProperties":false,"properties":{"hidden":{"type":"boolean"},"name":{"type":"string"}},"type":"object"},"type":"object"}},"required":["themeColor"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"lookBackDismissed":{"items":{"type":"string"},"type":["array","null"]},"lookBackEnabled":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"subtitles":{"additionalProperties":false,"properties":{"color":{"type":"string"},"edge":{"type":"string"},"language":{"type":"string"},"size":{"type":"string"}},"type":"object"},"themeColor":{"type":"string"},"themeMode":{"type":"string"},"tripHome":{"additionalProperties":false,"properties":{"lat":{"format":"double","type":"number"},"lon":{"format":"double","type":"number"},"radiusKm":{"format":"double","type":"number"}},"required":["lat","lon","radiusKm"],"type":"object"},"tripOverrides":{"additionalProperties":{"additionalProperties":false,"properties":{"hidden":{"type":"boolean"},"name":{"type":"string"}},"type":"object"},"type":"object"}},"required":["themeColor"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -11424,7 +11516,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['SettingsService.getMySettings'],
+    callers: ['SettingsService.getMySettings', 'SubtitleService.loadPreferences', 'SubtitleService.savePreferences'],
   ),
   ApiEndpoint(
     method: 'PUT',
@@ -11432,7 +11524,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Replace your own settings',
-    description: 'Replaces the settings of the caller\'s own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale, camera_card, backup_check_failed) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. photoFolders has a mode, exclude or include, and up to 100 folders, each a device serial and a path relative to that device; paths are cleaned, and a folder listed twice is refused. photoMapEnabled is a boolean, photoMapTiles is quark, openStreetMap or custom, and photoMapCustomTileUrl is empty or an http or https URL template of at most 2048 bytes containing {z}, {x} and {y}; leaving any of them out stores it as never chosen, and the Quark\'s defaults then apply. tripHome needs lat within ±90, lon within ±180 and radiusKm above 0 and at most 2000; tripOverrides holds at most 500 trips, each keyed by the YYYY-MM-DD day it started, with a name of at most 100 bytes and no control characters. A field the settings do not have, an unknown photo map tile source, a malformed tile URL, an unknown notification type, a repeated one, an unknown theme mode, an unknown photo download format and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.',
+    description: 'Replaces the settings of the caller\'s own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale, camera_card, backup_check_failed) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. photoFolders has a mode, exclude or include, and up to 100 folders, each a device serial and a path relative to that device; paths are cleaned, and a folder listed twice is refused. photoMapEnabled is a boolean, photoMapTiles is quark, openStreetMap or custom, and photoMapCustomTileUrl is empty or an http or https URL template of at most 2048 bytes containing {z}, {x} and {y}; leaving any of them out stores it as never chosen, and the Quark\'s defaults then apply. tripHome needs lat within ±90, lon within ±180 and radiusKm above 0 and at most 2000; tripOverrides holds at most 500 trips, each keyed by the YYYY-MM-DD day it started, with a name of at most 100 bytes and no control characters. subtitles.language is empty (off), und (a track with no language in its name) or a lowercase language tag of at most 35 bytes as GET /playback/subtitles names it; subtitles.size is small, medium or large, subtitles.color white or yellow, and subtitles.edge outline or box, each empty for the player\'s default. A field the settings do not have, an unknown photo map tile source, a malformed tile URL, an unknown notification type, a repeated one, an unknown theme mode, an unknown photo download format and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -11442,12 +11534,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The settings',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"lookBackDismissed":{"items":{"type":"string"},"type":["array","null"]},"lookBackEnabled":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"themeColor":{"type":"string"},"themeMode":{"type":"string"},"tripHome":{"additionalProperties":false,"properties":{"lat":{"format":"double","type":"number"},"lon":{"format":"double","type":"number"},"radiusKm":{"format":"double","type":"number"}},"required":["lat","lon","radiusKm"],"type":"object"},"tripOverrides":{"additionalProperties":{"additionalProperties":false,"properties":{"hidden":{"type":"boolean"},"name":{"type":"string"}},"type":"object"},"type":"object"}},"required":["themeColor"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"lookBackDismissed":{"items":{"type":"string"},"type":["array","null"]},"lookBackEnabled":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"subtitles":{"additionalProperties":false,"properties":{"color":{"type":"string"},"edge":{"type":"string"},"language":{"type":"string"},"size":{"type":"string"}},"type":"object"},"themeColor":{"type":"string"},"themeMode":{"type":"string"},"tripHome":{"additionalProperties":false,"properties":{"lat":{"format":"double","type":"number"},"lon":{"format":"double","type":"number"},"radiusKm":{"format":"double","type":"number"}},"required":["lat","lon","radiusKm"],"type":"object"},"tripOverrides":{"additionalProperties":{"additionalProperties":false,"properties":{"hidden":{"type":"boolean"},"name":{"type":"string"}},"type":"object"},"type":"object"}},"required":["themeColor"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"lookBackDismissed":{"items":{"type":"string"},"type":["array","null"]},"lookBackEnabled":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"themeColor":{"type":"string"},"themeMode":{"type":"string"},"tripHome":{"additionalProperties":false,"properties":{"lat":{"format":"double","type":"number"},"lon":{"format":"double","type":"number"},"radiusKm":{"format":"double","type":"number"}},"required":["lat","lon","radiusKm"],"type":"object"},"tripOverrides":{"additionalProperties":{"additionalProperties":false,"properties":{"hidden":{"type":"boolean"},"name":{"type":"string"}},"type":"object"},"type":"object"}},"required":["themeColor"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/usersettingsutil_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"disabledNotifications":{"items":{"type":"string"},"type":["array","null"]},"documentAutoSave":{"type":"boolean"},"documentDarkPage":{"type":"boolean"},"lookBackDismissed":{"items":{"type":"string"},"type":["array","null"]},"lookBackEnabled":{"type":"boolean"},"photoDownloadFormat":{"type":"string"},"photoFolders":{"additionalProperties":false,"properties":{"folders":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"mode":{"type":"string"}},"type":"object"},"photoMapCustomTileUrl":{"type":"string"},"photoMapEnabled":{"type":"boolean"},"photoMapTiles":{"type":"string"},"refreshIntervalSeconds":{"format":"int64","type":"integer"},"removeDownloadCamera":{"type":"boolean"},"removeDownloadLocation":{"type":"boolean"},"subtitles":{"additionalProperties":false,"properties":{"color":{"type":"string"},"edge":{"type":"string"},"language":{"type":"string"},"size":{"type":"string"}},"type":"object"},"themeColor":{"type":"string"},"themeMode":{"type":"string"},"tripHome":{"additionalProperties":false,"properties":{"lat":{"format":"double","type":"number"},"lon":{"format":"double","type":"number"},"radiusKm":{"format":"double","type":"number"}},"required":["lat","lon","radiusKm"],"type":"object"},"tripOverrides":{"additionalProperties":{"additionalProperties":false,"properties":{"hidden":{"type":"boolean"},"name":{"type":"string"}},"type":"object"},"type":"object"}},"required":["themeColor"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -11465,7 +11557,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['SettingsService.updateMySettings'],
+    callers: ['SettingsService.updateMySettings', 'SubtitleService.savePreferences'],
   ),
   ApiEndpoint(
     method: 'GET',

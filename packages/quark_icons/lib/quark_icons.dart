@@ -644,6 +644,12 @@ class QuarkIcons {
   static const IconData skip_previous = Icons.skip_previous;
   static const IconData shuffle = Icons.shuffle;
 
+  /// Subtitles: the video player's subtitle choice. Outlined while off.
+  static const IconData subtitles_off = Icons.closed_caption_off_outlined;
+
+  /// Subtitles, while a track is on. Filled.
+  static const IconData subtitles = Icons.closed_caption;
+
   /// A music note. Rounded.
   static const IconData music_note = Icons.music_note_rounded;
 

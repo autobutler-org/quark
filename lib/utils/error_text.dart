@@ -180,6 +180,10 @@ abstract final class Errors {
       'Unable to play this audio file. The format may not be supported by '
       'this browser.';
 
+  /// A subtitle file too large for the player to hold (#4710).
+  static const String subtitleTooLarge =
+      'This subtitle file is too large to show.';
+
   /// The browser refused a file nothing else explains. It may be damaged as
   /// well as unsupported, so this does not blame the codec (#3423).
   static const String unplayableMedia =
