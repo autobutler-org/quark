@@ -66,7 +66,7 @@ func StorePhotoHashes(params StorePhotoHashesParams) (string,
 
 	error) {
 	relPath := accessutil.Canonical(params.RelPath)
-	if storageutil.IsTrashPath(relPath) {
+	if storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) {
 		return "", nil
 	}
 	content := ""
@@ -500,7 +500,7 @@ func FindByContentHash(params FindByContentHashParams) (DuplicatePhoto, bool, er
 		return DuplicatePhoto{}, false, fmt.Errorf("failed to look up content hash: %w", err)
 	}
 	for _, row := range rows {
-		if storageutil.IsTrashPath(row.RelPath) ||
+		if storageutil.IsTrashPath(row.RelPath) || storageutil.IsBackupPath(row.RelPath) ||
 			!params.Access.Check(row.DeviceSerial, row.RelPath, accessutil.Read).Readable {
 			continue
 		}
@@ -623,7 +623,7 @@ func ListDuplicates(params ListDuplicatesParams) ([]DuplicateGroup,
 
 	error) {
 	present := func(serial, relPath string) bool {
-		if storageutil.IsTrashPath(relPath) {
+		if storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) {
 			return false
 		}
 		if params.Exists == nil || params.Exists(serial, relPath) {
@@ -1272,7 +1272,7 @@ func RecordBackupUploads(params RecordBackupUploadsParams) (
 		// The spelling the other photo tables key a path by, so the delete
 		// and move cleanup finds the row.
 		relPath = strings.TrimPrefix(path.Clean("/"+relPath), "/")
-		if relPath == "" || storageutil.IsTrashPath(relPath) ||
+		if relPath == "" || storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) ||
 			!params.Access.Check(params.Serial, relPath, accessutil.Read).Readable ||
 			(params.Exists != nil && !params.Exists(params.Serial, relPath)) {
 			continue

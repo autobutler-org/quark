@@ -194,6 +194,46 @@ func TestBackfillTree_SkipsTrash(t *testing.T) {
 	}
 }
 
+// Files under top-level backups/ belong to backup runs and must never be
+// indexed, while nested user folders named backups remain searchable.
+func TestBackfillTree_SkipsBackups(t *testing.T) {
+	db := newTestDB(t)
+	mem := vfstest.NewMemVFS("files:USB1")
+	for p, content := range map[string]string{
+		"kept.txt":                "charlie",
+		"docs/backups/nested.txt": "charlie",
+		"backups/2026-11-09 06.38/Quark/copy.txt": "charlie",
+	} {
+		if err := mem.Write(context.Background(), p, strings.NewReader(content), vfs.WriteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res, err := BackfillTree(context.Background(), BackfillTreeParams{DB: db, Serial: "USB1", FS: mem})
+	if err != nil {
+		t.Fatalf("BackfillTree: %v", err)
+	}
+	if res.Scanned != 2 || res.Indexed != 2 {
+		t.Errorf("result = %+v, want 2 scanned and 2 indexed", res)
+	}
+	if err := IndexFile(context.Background(), db, mem, "USB1", "backups/2026-11-09 06.38/Quark/copy.txt"); err != nil {
+		t.Fatalf("IndexFile: %v", err)
+	}
+
+	hits, err := Search(context.Background(), db, "charlie", 10)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("got %d hits (%+v), want 2", len(hits), hits)
+	}
+	for _, hit := range hits {
+		if strings.HasPrefix(hit.RelPath, "backups/") {
+			t.Errorf("unexpected hit from backup run: %+v", hit)
+		}
+	}
+}
+
 // Re-running must refresh existing entries rather than duplicate them, since
 // the pass runs on every startup.
 func TestBackfillTree_RerunUpdatesInPlace(t *testing.T) {

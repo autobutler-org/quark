@@ -213,6 +213,9 @@ func findLibraries(ctx context.Context, fsys vfs.VFS, serial string, readable fu
 				continue
 			}
 			relPath := path.Join(dir, name)
+			if storageutil.IsBackupPath(relPath) {
+				continue
+			}
 			if kind, ok := LibraryKindOf(name); ok {
 				if readable(serial, relPath) {
 					libraries = append(libraries, Library{Kind: kind, DeviceSerial: serial, RelPath: relPath})

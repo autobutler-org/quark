@@ -4,6 +4,8 @@ package books
 import (
 	"context"
 	"fmt"
+	"io/fs"
+
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -41,7 +43,7 @@ func findBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, er
 			if ctx.Err() != nil {
 				return false
 			}
-			if isBook(f.Name) {
+			if isBook(f.Name) && !storageutil.IsBackupPath(f.RelPath) {
 				result.Books = append(result.Books, vfs.FileInfo{
 					Name:         f.Name,
 					Path:         f.RelPath,
@@ -59,7 +61,13 @@ func findBooks(ctx context.Context, params FindBooksParams) (FindBooksResult, er
 		return result, nil
 	}
 	err := vfs.Walk(ctx, params.FS, "", func(fi vfs.FileInfo) error {
-		if !fi.IsDir && isBook(fi.Name) {
+		if fi.IsDir {
+			if storageutil.IsBackupPath(fi.Path) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !storageutil.IsBackupPath(fi.Path) && isBook(fi.Name) {
 			result.Books = append(result.Books, fi)
 		}
 		return nil

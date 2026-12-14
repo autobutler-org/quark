@@ -16,6 +16,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"io"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -517,10 +518,10 @@ func isAudioPath(p string) bool {
 	return storageutil.AudioMIMETypeFromExtension(path.Ext(p)) != "application/octet-stream"
 }
 
-// indexable reports whether a path is audio outside the trash, the version
-// stores and in-flight writes.
+// indexable reports whether a path is audio outside the trash, backup runs,
+// the version stores and in-flight writes.
 func indexable(relPath string) bool {
-	if !isAudioPath(relPath) || storageutil.IsTrashPath(relPath) {
+	if !isAudioPath(relPath) || storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) {
 		return false
 	}
 	for _, part := range strings.Split(relPath, "/") {
@@ -860,6 +861,9 @@ func backfillDevice(params BackfillDeviceParams) (BackfillDeviceResult, error) {
 		return BackfillDeviceResult{}, err
 	}
 	walkErr := vfs.Walk(params.Ctx, params.FS, "", func(fi vfs.FileInfo) error {
+		if fi.IsDir && storageutil.IsBackupPath(fi.Path) {
+			return fs.SkipDir
+		}
 		return scan.visit(params.Ctx, fi)
 	})
 	switch {
@@ -884,6 +888,11 @@ func movePath(params MovePathParams) (MovePathResult, error) {
 	oldPath, newPath := accessutil.Canonical(params.OldPath), accessutil.Canonical(params.NewPath)
 	if oldPath == newPath || oldPath == "" || newPath == "" {
 		return MovePathResult{}, nil
+	}
+	if storageutil.IsTrashPath(newPath) || storageutil.IsBackupPath(newPath) {
+		return MovePathResult{}, deletePath(DeletePathParams{
+			Ctx: params.Ctx, DB: params.DB, Serial: params.Serial, RelPath: oldPath,
+		})
 	}
 	var result MovePathResult
 	err := db.InTx(params.Ctx, params.DB, func(q db.Querier) error {

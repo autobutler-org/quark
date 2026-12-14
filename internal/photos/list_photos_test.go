@@ -225,3 +225,35 @@ func TestListPhotos_IncludeVideosIsOptIn(t *testing.T) {
 		t.Errorf("includeVideos listing = %v, want a.jpg as a photo and clip.mp4 as a video", got)
 	}
 }
+
+// TestListPhotos_SkipsBackups omits backup runs under backups/ while keeping
+// photos inside nested user folders named backups (#4372).
+func TestListPhotos_SkipsBackups(t *testing.T) {
+	engine, mem := newPhotosEngineWithNS(t)
+	ctx := context.Background()
+	for _, relPath := range []string{
+		"/a.jpg",
+		"/albums/backups/nested.jpg",
+		"/backups/2026-11-09 06.38/Quark/copy.jpg",
+	} {
+		if err := mem.Write(ctx, relPath, strings.NewReader("img"), vfs.WriteOptions{ContentType: "image/jpeg"}); err != nil {
+			t.Fatalf("seed %s: %v", relPath, err)
+		}
+	}
+
+	w := doPhotosReq(engine, http.MethodGet, "/api/v0/photos", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list returned %d: %s", w.Code, w.Body.String())
+	}
+	var resp photos.PaginatedPhotosResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	got := map[string]bool{}
+	for _, p := range resp.Photos {
+		got[p.RelPath] = true
+	}
+	if len(got) != 2 || !got["a.jpg"] || !got["albums/backups/nested.jpg"] {
+		t.Fatalf("photos = %v, want a.jpg and albums/backups/nested.jpg only", got)
+	}
+}

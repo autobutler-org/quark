@@ -548,6 +548,9 @@ func listAllFiles(ctx context.Context, registry vfs.Registry, index *indexutil.F
 			}
 		}
 		index.SearchEach("", selected, func(f indexutil.IndexedFile) bool {
+			if storageutil.IsBackupPath(f.RelPath) {
+				return true
+			}
 			fi := vfs.FileInfo{Name: f.Name, Path: f.RelPath, Size: f.Size, ModTime: f.ModTime, DeviceSerial: f.DeviceSerial}
 			if keep(fi) {
 				files = append(files, vfsFileNode(fi))
@@ -575,7 +578,7 @@ func listAllFiles(ctx context.Context, registry vfs.Registry, index *indexutil.F
 		return nil, err
 	}
 	for _, fi := range infos {
-		if !fi.IsDir && keep(fi) {
+		if !fi.IsDir && !storageutil.IsBackupPath(fi.Path) && keep(fi) {
 			files = append(files, vfsFileNode(fi))
 		}
 	}
@@ -642,7 +645,8 @@ func SearchFiles(params SearchFilesParams) (SearchFilesResult, error) {
 	// index's lock, so a match the caller cannot read costs no disk access.
 	var matches []indexutil.IndexedFile
 	params.Index.SearchEach(params.Query, serialSet, func(f indexutil.IndexedFile) bool {
-		if params.Access.Level(f.DeviceSerial, f.RelPath) < accessutil.Read ||
+		if storageutil.IsBackupPath(f.RelPath) ||
+			params.Access.Level(f.DeviceSerial, f.RelPath) < accessutil.Read ||
 			!params.Visibility.Servable(f.DeviceSerial, f.RelPath) {
 			return true
 		}
@@ -702,7 +706,7 @@ func searchFilesVFS(params SearchFilesParams) (SearchFilesResult, error) {
 	}
 	result := make([]FileNode, 0, len(all))
 	for _, fi := range all {
-		if fi.IsDir {
+		if fi.IsDir || storageutil.IsBackupPath(fi.Path) {
 			continue
 		}
 		if !strings.Contains(strings.ToLower(fi.Name), strings.ToLower(params.Query)) ||

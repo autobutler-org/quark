@@ -125,7 +125,7 @@ func (*contentExtractor) Name() string { return "content-fts" }
 
 func (*contentExtractor) Matches(relPath string) bool {
 	canonical := accessutil.Canonical(relPath)
-	return searchutil.IsIndexable(canonical) && !storageutil.IsTrashPath(canonical)
+	return searchutil.IsIndexable(canonical) && !storageutil.IsTrashPath(canonical) && !storageutil.IsBackupPath(canonical)
 }
 
 func (e *contentExtractor) OnFile(ctx context.Context, file indexutil.ScannedFile) {
@@ -251,7 +251,7 @@ func newMusicExtractor(deps *Deps, sqlDB *sql.DB) *musicExtractor {
 func (*musicExtractor) Name() string { return "music" }
 
 func (*musicExtractor) Matches(relPath string) bool {
-	return music.IsAudioPath(relPath)
+	return music.IsAudioPath(relPath) && !storageutil.IsBackupPath(relPath)
 }
 
 func (e *musicExtractor) stop() {
@@ -339,7 +339,7 @@ func (e *musicExtractor) OnMove(ctx context.Context, fsys vfs.VFS, serial, oldPa
 		return
 	}
 	newPath = accessutil.Canonical(newPath)
-	if newPath == "" {
+	if newPath == "" || storageutil.IsTrashPath(newPath) || storageutil.IsBackupPath(newPath) {
 		e.OnDelete(ctx, serial, oldPath)
 		return
 	}
@@ -714,7 +714,7 @@ func (e *thumbnailExtractor) OnMove(ctx context.Context, _ vfs.VFS, serial, _, n
 		return
 	}
 	newPath = accessutil.Canonical(newPath)
-	if newPath == "" || storageutil.IsTrashPath(newPath) {
+	if newPath == "" || storageutil.IsTrashPath(newPath) || storageutil.IsBackupPath(newPath) {
 		return
 	}
 	if photos.Warms(newPath) {

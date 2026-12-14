@@ -166,3 +166,39 @@ func TestListBooks_NoNamespace(t *testing.T) {
 		t.Errorf("status = %d, want 500", w.Code)
 	}
 }
+
+// Books inside backups/ are skipped while nested user folders named backups
+// still appear (#4372).
+func TestListBooks_SkipsBackups(t *testing.T) {
+	engine, filesDir := newBooksEngine(t)
+	for rel, body := range map[string]string{
+		"book.epub":                                "keep",
+		"library/backups/nested.pdf":               "keep",
+		"backups/2026-11-09 06.38/Quark/copy.epub": "skip",
+	} {
+		full := filepath.Join(filesDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w := doGet(engine, "/api/v0/books")
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var result []map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatalf("failed to parse body: %v", err)
+	}
+	got := map[string]bool{}
+	for _, book := range result {
+		relPath, _ := book["relPath"].(string)
+		got[relPath] = true
+	}
+	if len(got) != 2 || !got["book.epub"] || !got["library/backups/nested.pdf"] {
+		t.Fatalf("books = %v, want book.epub and library/backups/nested.pdf only", got)
+	}
+}

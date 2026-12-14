@@ -144,9 +144,9 @@ func DeleteContentBySerial(ctx context.Context, sqlDB *sql.DB, serial string) er
 // IndexFile extracts the text of the file at relPath in fsys, the files
 // namespace of the device with serial, and upserts it into the index. A file
 // that is not indexable (a non-text format) is never opened, and one in the
-// trash is never indexed: both are no-ops.
+// trash or a backup run is never indexed: both are no-ops.
 func IndexFile(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath string) error {
-	if !IsIndexable(relPath) || storageutil.IsTrashPath(relPath) {
+	if !IsIndexable(relPath) || storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) {
 		return nil
 	}
 	text, err := extractFile(ctx, fsys, relPath)
@@ -188,8 +188,9 @@ type BackfillTreeParams struct {
 //
 // The walk streams through vfs.Walk and is best-effort: an unreadable subtree
 // is skipped, and unreadable files and failed inserts are counted in the
-// result and skipped. The trash is never walked. An error is returned only
-// when the walk itself cannot proceed, and ctx cancellation stops it early.
+// result and skipped. The trash and backup runs are never walked. An error is
+// returned only when the walk itself cannot proceed, and ctx cancellation stops
+// it early.
 func BackfillTree(ctx context.Context, params BackfillTreeParams) (BackfillResult, error) {
 	return backfillTree(ctx, params)
 }

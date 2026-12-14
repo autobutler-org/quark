@@ -724,3 +724,71 @@ func TestListFilesFolderSizesFromTheIndex(t *testing.T) {
 		}
 	}
 }
+
+// TestListAndSearch_SkipBackups omits backup runs under backups/ from
+// SearchFiles, ListRecent, and ListByType while keeping user folders named
+// backups and allowing direct root browsing of backups/.
+func TestListAndSearch_SkipBackups(t *testing.T) {
+	registry, dirs := listOnUSBDevices(t, "one")
+	for _, rel := range []string{
+		"keep-photo.jpg",
+		"docs/backups/nested-photo.jpg",
+		"backups/2026-11-09 06.38/Quark/copy-photo.jpg",
+	} {
+		full := filepath.Join(dirs[0], filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(rel), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	system, err := accessutil.Load(accessutil.LoadParams{Principal: accessutil.System})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	searched, err := SearchFiles(SearchFilesParams{Ctx: ctx, Registry: registry, Query: "photo", Access: system.Access})
+	if err != nil {
+		t.Fatalf("SearchFiles: %v", err)
+	}
+	recent, err := ListRecent(ListRecentParams{Ctx: ctx, Registry: registry, Access: system.Access})
+	if err != nil {
+		t.Fatalf("ListRecent: %v", err)
+	}
+	byType, err := ListByType(ListByTypeParams{Ctx: ctx, Registry: registry, Access: system.Access, FileType: storageutil.FileTypeImage})
+	if err != nil {
+		t.Fatalf("ListByType: %v", err)
+	}
+
+	for name, nodes := range map[string][]FileNode{
+		"SearchFiles": searched.Files,
+		"ListRecent":  recent.Files,
+		"ListByType":  byType.Files,
+	} {
+		got := make([]string, 0, len(nodes))
+		for _, n := range nodes {
+			got = append(got, n.DirPath)
+		}
+		slices.Sort(got)
+		want := []string{"docs/backups/nested-photo.jpg", "keep-photo.jpg"}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
+	}
+
+	// Direct folder browsing at the drive root still shows backups/ so backup
+	// drives remain visible.
+	listed, err := listAsSystem(t, registry, "")
+	if err != nil {
+		t.Fatalf("ListFiles: %v", err)
+	}
+	var names []string
+	for _, n := range listed {
+		names = append(names, n.Name)
+	}
+	if !slices.Contains(names, "backups/") {
+		t.Errorf("root listing = %v, want backups/ present", names)
+	}
+}

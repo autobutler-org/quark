@@ -1,0 +1,3 @@
+-- The deleted rows belonged to excluded backup runs inside derived caches
+-- (music_tracks, file_content, photo_hashes), so rolling back leaves them
+-- absent.

@@ -83,18 +83,21 @@ func TestWarmerGeneratesTheGridTierOfAQueuedPhoto(t *testing.T) {
 // is not a photo, nor the trash.
 func TestWarmsSkipsWhatTheDeviceDoesNotRender(t *testing.T) {
 	for name, want := range map[string]bool{
-		"a.jpg":             true,
-		"Photos/B.PNG":      true,
-		"a.webp":            true,
-		"a.heic":            false,
-		"a.heif":            false,
-		"clip.mp4":          false,
-		"clip.webm":         false,
-		"model.stl":         false,
-		"notes.pdf":         false,
-		"song.flac":         false,
-		".trash/1-a/a.jpg":  false,
-		"/.trash/1-a/a.jpg": false,
+		"a.jpg":                          true,
+		"Photos/B.PNG":                   true,
+		"a.webp":                         true,
+		"a.heic":                         false,
+		"a.heif":                         false,
+		"clip.mp4":                       false,
+		"clip.webm":                      false,
+		"model.stl":                      false,
+		"notes.pdf":                      false,
+		"song.flac":                      false,
+		".trash/1-a/a.jpg":               false,
+		"/.trash/1-a/a.jpg":              false,
+		"backups/2026-11-09 06.38/a.jpg": false,
+		"/backups/run/a.jpg":             false,
+		"photos/backups/a.jpg":           true,
 	} {
 		if got := Warms(name); got != want {
 			t.Errorf("Warms(%q) = %v, want %v", name, got, want)

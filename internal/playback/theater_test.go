@@ -9,11 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/playback"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -264,5 +266,43 @@ func TestTheater_FounderSeesEveryReadableLibrary(t *testing.T) {
 	}
 	if len(theater.Movies) != 5 {
 		t.Errorf("movies = %+v, want the private film too", theater.Movies)
+	}
+}
+
+type stubPlaybackQuerier struct {
+	db.Querier
+}
+
+func (stubPlaybackQuerier) ListPlaybackStates(context.Context, int64) ([]db.PlaybackState, error) {
+	return nil, nil
+}
+
+func TestFindLibraries_SkipsBackups(t *testing.T) {
+	ctx := context.Background()
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	for _, rel := range []string{
+		"Movies/clip.mkv",
+		"backups/Movies/clip.mkv",
+		"backups/2026-11-09 06.38/Movies/clip.mkv",
+	} {
+		if err := fsys.Write(ctx, rel, strings.NewReader("vid"), vfs.WriteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	theater, err := playback.BuildTheater(ctx, playback.TheaterParams{
+		Drives:   map[string]vfs.VFS{"": fsys},
+		Readable: func(string, string) bool { return true },
+		Queries:  stubPlaybackQuerier{},
+		UserID:   1,
+	})
+	if err != nil {
+		t.Fatalf("BuildTheater: %v", err)
+	}
+	if len(theater.Libraries) != 1 || theater.Libraries[0].RelPath != "Movies" {
+		t.Fatalf("libraries = %+v, want only Movies", theater.Libraries)
+	}
+	if len(theater.Movies) != 1 || theater.Movies[0].RelPath != "Movies/clip.mkv" {
+		t.Fatalf("movies = %+v, want only Movies/clip.mkv", theater.Movies)
 	}
 }
