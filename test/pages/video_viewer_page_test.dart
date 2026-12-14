@@ -228,4 +228,40 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  // #4737: a version preview plays, and offers nothing that writes beside
+  // the live file, even when its URL names one.
+  testWidgets('read-only plays with no actions and no playback calls', (
+    tester,
+  ) async {
+    VideoPlayerPlatform.instance = FakeVideoPlayerPlatform();
+    var calls = 0;
+
+    await pumpPage(
+      tester,
+      VideoViewerPage(
+        url: Uri.parse(
+          'http://quark.test/api/v0/files/download?filePath=a.mp4&token=t',
+        ),
+        name: 'clip.mp4',
+        canAutoplay: () => false,
+        readOnly: true,
+        loadPlayback: (relPath, {serial}) async {
+          calls++;
+          return const PlaybackPosition();
+        },
+        createSubtitles: (relPath, serial) {
+          calls++;
+          throw StateError('a read-only player loads no subtitles');
+        },
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('video_viewer_more')), findsNothing);
+    expect(find.text('Save Frame'), findsNothing);
+    expect(find.text('Trim Clip'), findsNothing);
+    expect(calls, 0);
+
+    await tester.pumpWidget(const SizedBox());
+  });
 }

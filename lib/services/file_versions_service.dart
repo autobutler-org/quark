@@ -45,6 +45,23 @@ class FileVersionsService with AuthenticatedService {
     return response.bodyBytes;
   }
 
+  /// The URL version [id] of the file at [path] streams from. It carries the
+  /// session token, since a video player cannot send an Authorization
+  /// header, and the Quark answers its Range requests, so the player seeks
+  /// without downloading the whole version.
+  ///
+  /// api: GET /api/v0/versions/{id}/content
+  static Uri contentUrl(String path, String id) {
+    final token = AppSettings.instance.bearerToken;
+    return apiBaseUri.replace(
+      path: '/api/v0/versions/$id/content',
+      queryParameters: {
+        'path': path,
+        if (token != null && token.isNotEmpty) 'token': token,
+      },
+    );
+  }
+
   /// Puts the file at [path] back to version [id]. The Quark saves what the
   /// file held as a "Before restore" version first, and returns that backup.
   ///

@@ -12,6 +12,7 @@ import 'package:quark/models/path_grant.dart';
 import 'package:quark/pages/file_version_compare_page.dart';
 import 'package:quark/pages/file_version_preview_page.dart';
 import 'package:quark/pages/pdf_viewer_page.dart';
+import 'package:quark/pages/video_viewer_page.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/file_browser/archive_text_preview.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
@@ -22,6 +23,9 @@ import 'package:quark/widgets/file_versions/version_qslide_view.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_bytes_view.dart';
 import 'package:quark_slides/quark_slides.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+
+import '../../support/fake_video_player_platform.dart';
 
 /// The version history sheet (#2992): it loads on open, asks before a
 /// restore, previews read-only, and the file menu offers it only on the
@@ -49,6 +53,7 @@ void main() {
     CurrentContentFn? loadCurrent,
     CreateNamedVersionFn? createNamedVersion,
     DeleteFileVersionFn? deleteVersion,
+    FileVersionUrlFn? versionUrl,
     List<FileVersion>? initial,
     int size = 12,
   }) async {
@@ -77,6 +82,11 @@ void main() {
                     loadContent ??
                     (_, _) async => Uint8List.fromList('# old text'.codeUnits),
                 loadPrincipals: () async => const SharePrincipals(),
+                versionUrl:
+                    versionUrl ??
+                    (path, id) => Uri.parse(
+                      'http://quark.test/api/v0/versions/$id/content',
+                    ),
                 loadCurrent:
                     loadCurrent ??
                     (_) async => Uint8List.fromList('# new text'.codeUnits),
@@ -225,7 +235,7 @@ void main() {
     var fetched = 0;
     await pumpSheet(
       tester,
-      name: 'movie.mp4',
+      name: 'bundle.zip',
       loadContent: (_, _) async {
         fetched++;
         return Uint8List(0);
@@ -237,6 +247,48 @@ void main() {
 
     expect(find.text(FileVersionsSheet.previewUnavailable), findsOneWidget);
     expect(fetched, 0);
+  });
+
+  // #4737: a video streams from its URL rather than downloading whole, so
+  // no size stops it, and the player offers nothing that writes.
+  testWidgets('streams a video version in a read-only player', (tester) async {
+    VideoPlayerPlatform.instance = FakeVideoPlayerPlatform();
+    var fetched = 0;
+    final asked = <String>[];
+    await pumpSheet(
+      tester,
+      name: 'movie.mp4',
+      initial: [
+        FileVersion(
+          id: 'v1',
+          createdAt: DateTime(2026),
+          size: FileVersionsSheet.maxPreviewBytes * 40,
+        ),
+      ],
+      loadContent: (_, _) async {
+        fetched++;
+        return Uint8List(0);
+      },
+      versionUrl: (path, id) {
+        asked.add('$path $id');
+        return Uri.parse('http://quark.test/api/v0/versions/$id/content');
+      },
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    // Bounded pumps: the player's progress bar animates.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    final player = tester.widget<VideoViewerPage>(find.byType(VideoViewerPage));
+    expect(player.readOnly, isTrue);
+    expect(player.url.path, '/api/v0/versions/v1/content');
+    expect(asked, ['Docs/movie.mp4 v1']);
+    expect(fetched, 0);
+    expect(find.byKey(const ValueKey('video_viewer_more')), findsNothing);
+    expect(find.text(FileVersionsSheet.previewTooLarge), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('will not download a version too large to hold in memory', (

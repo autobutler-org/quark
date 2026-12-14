@@ -14339,7 +14339,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['versions'],
     summary: 'Download a version',
-    description: 'Stream one version\'s content, typed by the file\'s extension. Needs read access on the file.',
+    description: 'Stream one version\'s content, typed by the file\'s extension. A Range request is answered with 206 and only the bytes asked for, so a video version seeks. Needs read access on the file.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -14354,6 +14354,12 @@ const List<ApiEndpoint> apiEndpoints = [
         required: true,
         type: 'string',
         description: 'Files-relative path of the file',
+      ),
+      ApiParameter(
+        name: 'token',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Session token, for a video player that cannot send an Authorization header',
       ),
     ],
     responses: [
@@ -14378,7 +14384,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['FileVersionsService.content'],
+    callers: ['FileVersionsService.content', 'FileVersionsService.contentUrl'],
   ),
   ApiEndpoint(
     method: 'POST',
