@@ -156,4 +156,32 @@ void main() {
     await pumpList(tester, controller);
     expect(find.textContaining('The last backup is getting old'), findsOne);
   });
+
+  // #4447: the Quark's own check found a damaged backup.
+  testWidgets('a failed backup check says when and what to do', (tester) async {
+    final controller = build(
+      () async => [
+        AppNotification(
+          type: NotificationType.backupCheckFailed,
+          link: '/admin/storage',
+          deviceSerial: 'USB-1',
+          checkedAt: DateTime(2026, 12, 8, 3),
+        ),
+      ],
+    );
+    await controller.load();
+    await pumpList(tester, controller);
+    expect(find.text('A backup failed its check'), findsOneWidget);
+    expect(
+      find.text(
+        'On Dec 8, 2026, the Quark found a backup it could not read. It no '
+        'longer counts as a copy. Open Storage to back up again.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('notification_tile_backup_check_failed')),
+      findsOneWidget,
+    );
+  });
 }

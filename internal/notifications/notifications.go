@@ -8,6 +8,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
+	"maps"
 	"slices"
 	"time"
 )
@@ -23,6 +24,9 @@ const (
 	TypeBackupStale = usersettingsutil.NotificationTypeBackupStale
 	// TypeCameraCard is a camera card plugged in with photos to import.
 	TypeCameraCard = usersettingsutil.NotificationTypeCameraCard
+	// TypeBackupCheckFailed means the Quark's last check of a backup drive
+	// found its newest run damaged.
+	TypeBackupCheckFailed = usersettingsutil.NotificationTypeBackupCheckFailed
 )
 
 // BackupStaleAfter is how old the last snapshot backup gets before it is
@@ -48,11 +52,15 @@ type Notification struct {
 	// LastBackupAt is when the last snapshot backup completed. Only
 	// TypeBackupStale carries it.
 	LastBackupAt *time.Time `json:"lastBackupAt,omitempty"`
-	// DeviceSerial is the card's serial. Only TypeCameraCard carries it,
-	// with the Photos and Videos the card holds.
+	// DeviceSerial is the card's serial for TypeCameraCard, which also
+	// carries the Photos and Videos the card holds, and the backup drive's
+	// for TypeBackupCheckFailed.
 	DeviceSerial string `json:"deviceSerial,omitempty"`
 	Photos       int    `json:"photos,omitempty"`
 	Videos       int    `json:"videos,omitempty"`
+	// CheckedAt is when the failed check ran. Only TypeBackupCheckFailed
+	// carries it.
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
 }
 
 // ListParams describes the account to list notifications for.
@@ -89,7 +97,8 @@ type ListResult struct {
 // completes. That is
 // all the coalescing and rate limiting these types need. TypeCameraCard is
 // derived the same way: one per card in CameraCards, gone once the card is
-// imported or unplugged.
+// imported or unplugged. TypeBackupCheckFailed is one per backup drive whose
+// last check failed, gone once a later check passes.
 func List(ctx context.Context, params ListParams) (ListResult, error) {
 	result := ListResult{Notifications: []Notification{}}
 	if !params.IsAdmin {
@@ -107,6 +116,21 @@ func List(ctx context.Context, params ListParams) (ListResult, error) {
 	if (last.IsZero() || params.Now.Sub(last) >= BackupStaleAfter) &&
 		!slices.Contains(params.Disabled, backupNotification.Type) {
 		result.Notifications = append(result.Notifications, backupNotification)
+	}
+	if !slices.Contains(params.Disabled, TypeBackupCheckFailed) {
+		failed, err := backup.FailedChecks(ctx, params.Queries)
+		if err != nil {
+			return ListResult{}, fmt.Errorf("list notifications: %w", err)
+		}
+		for _, serial := range slices.Sorted(maps.Keys(failed)) {
+			checkedAt := failed[serial].CheckedAt
+			result.Notifications = append(result.Notifications, Notification{
+				Type:         TypeBackupCheckFailed,
+				Link:         BackupLink,
+				DeviceSerial: serial,
+				CheckedAt:    &checkedAt,
+			})
+		}
 	}
 	if !slices.Contains(params.Disabled, TypeCameraCard) {
 		for _, card := range params.CameraCards {

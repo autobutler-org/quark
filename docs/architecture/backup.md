@@ -161,6 +161,32 @@ being unplugged; one left on a drive that loses the role does nothing until the 
   attached, the backup starts at once and the response carries its `jobId`. It publishes `backup_schedule_changed`
   with the drive's serial, which reaches admins only, like the other backup events.
 
+## Scheduled checks
+
+The Quark checks its own backups (#4447) with the same check **Verify** runs: `restic check` on the drive's
+repository, without reading every file's data (no `full`). It never reads a backed-up file whole; restic streams
+the repository's metadata from the drive.
+
+- **When.** `backup.CheckDueBackups` runs every 15 minutes, once across instances (`workerutil.RunPeriodically`,
+  `backup-check`), in a loop of its own so a long check never holds up a scheduled backup's start. It checks each
+  attached `snapshot-backup` drive that holds a run and is due: a run completed after its last check (so a scheduled
+  backup, or one started by hand, is followed by a check within 15 minutes), or a last check 7 days old
+  (`backup.CheckEvery`). A drive that is away, holds no run, or has a backup or restore pending or running is left
+  for a later pass, and keeps its last result.
+- **Record.** The result is one settings row per drive, `backupCheck:<serial>`, as JSON
+  `{"checkedAt", "run", "passed"}`. `passed` is false when restic reports anything missing, damaged, or any error.
+  No table and no migration. **Verify** from the drive's card still answers only its caller and records nothing.
+- **Locking.** `restic check` takes the repository's exclusive lock, so a check and a backup of the same drive share
+  an in-process lock: a backup that starts during a check waits for it, and a check skips a drive whose lock a
+  backup holds. The jobs table already keeps a check off a drive with a backup or restore pending or running on any
+  instance.
+- **Event.** Each check publishes `backup_checked` with `{deviceSerial, passed}`. Unlike the other backup events it
+  reaches every account, since every account reads the line it changes.
+
+A failed check drops the drive's copies made before it from the protection level, and raises `backup_check_failed`
+for admins ([How protected the files are](#how-protected-the-files-are), [Backup reminders](#backup-reminders)). A
+copy made after the failed check counts until its own check, which follows within 15 minutes.
+
 ## Restoring and verifying a run
 
 Restore files (`POST /api/v0/storage/devices/snapshot-backup/restore-files`), restore vaults (`.../restore-vault`),
@@ -457,8 +483,12 @@ flowchart LR
    old, and nothing otherwise. A type the caller listed in `disabledNotifications` (`PUT /api/v0/settings/me`) is
    left out.
 3. No event announces a notification. The list changes when a backup completes (`backup_completed`), when a run is
-   deleted or pruned (`backup_deleted`), when the caller saves their own settings, and as time passes, so a client
-   asks again on those.
+   deleted or pruned (`backup_deleted`), when a check finishes (`backup_checked`), when the caller saves their own
+   settings, and as time passes, so a client asks again on those.
+
+An admin also gets one `backup_check_failed`, with `deviceSerial` and `checkedAt`, for each backup drive whose
+`backupCheck:<serial>` row ([Scheduled checks](#scheduled-checks)) says its last check failed. It clears when a later
+check passes, and a drive that is away keeps it.
 
 Because the list is derived, a reminder cannot repeat or pile up, and it is gone as soon as a backup completes.
 That covers the coalescing and rate limiting these two types need. A type that reports a one-time event, such as
@@ -502,6 +532,8 @@ read.
 A backup drive's copy of a data drive counts when all of these hold:
 
 - the backup drive's health verdict is not Replace soon. Watch and Unknown still follow the other rules;
+- the Quark's last check of the backup drive did not fail after the copy was made
+  ([Scheduled checks](#scheduled-checks)); a copy made after a failed check counts until it is checked;
 - the copy finished inside 30 days (`protectionutil.StaleAfter`, the same window as `backup_stale`);
 - the backup drive is on a different physical disk from the data drive. A copy on built-in storage protects a USB
   default-storage drive, and never built-in storage's own files.
@@ -510,7 +542,7 @@ Two partitions of one backup disk count once per data drive; the newer copy is t
 key comes from `Device.DevicePath`: `/dev/disk3s5` and `/dev/disk3s1` share `disk3`, and `/dev/sda1` and
 `/dev/sda2` share `sda`. An empty `DevicePath` stands alone, which is also how an unplugged drive is grouped,
 because its path is not available until it is attached. A copy that does not count carries one sentence saying why:
-stale, same disk as the drive, same disk as another copy, or on a Replace soon drive.
+stale, failed its last check, same disk as the drive, same disk as another copy, or on a Replace soon drive.
 
 | Level (chip wording) | Meter wording | A data drive with                              |
 | -------------------- | ------------- | ---------------------------------------------- |
@@ -525,7 +557,11 @@ Replace soon, not on the weakest drive's disk, and not already counted for it co
 tracked.
 
 The response lists `dataDrives`, each with its level and its copies newest first (backup drive, date, whether it
-counts, why not), and `backupDrives`, each with its state, the data drives it `holds`, and its `newestCopy`. A
+counts, why not), and `backupDrives`, each with its state, the data drives it `holds`, its `newestCopy`, and its
+`lastCheck` (`checkedAt`, `passed`), null when it was never checked. `copies` is how many copies of the weakest data
+drive count, and `lastCheckedAt` the oldest last check of the drives holding them, null when there are none or one
+was never checked. Every signed-in account may read the status: the app's drawer turns `copies` and
+`lastCheckedAt` into one line, "Two copies. Last checked Tuesday." or "Only on this Quark." A
 backup drive's state is the first of these that applies:
 
 | State       | When                                                                                          |
@@ -535,7 +571,7 @@ backup drive's state is the first of these that applies:
 | `away`      | it holds the role and is not connected; its copies still count from its cached scan          |
 | `no-copies` | it holds no copy of any drive                                                                 |
 | `current`   | it holds a copy inside 30 days of every data drive on another disk                            |
-| `behind`    | a data drive on another disk is missing from it, or its copy is older than 30 days            |
+| `behind`    | a data drive on another disk is missing from it, or its copy is older than 30 days or failed its check |
 
 The live copy that `SyncWorker` keeps on a USB default-storage drive is a mirror, not a snapshot, and never counts.
 Live sync does not erase a backup drive either: it mirrors the internal drive onto the default-storage drive only,
@@ -545,7 +581,7 @@ The device list (`GET /api/v0/storage/devices/status`) carries `activeBackupJobI
 or running backup, and the backup job's status carries `targetName`, `sourceNames`, and `currentSource`, so every
 open client can show and follow a backup it did not start. When a snapshot backup completes or fails,
 `SnapshotBackup` publishes `backup_completed` or `backup_failed`, and when a run is deleted or pruned,
-`backup_deleted`. An open client loads protection status again on each, and the drives' runs on `backup_completed`
+`backup_deleted`, and `CheckDueBackups` publishes `backup_checked`. An open client loads protection status again on each, and the drives' runs on `backup_completed`
 and `backup_deleted`.
 
 ## Backup state machine

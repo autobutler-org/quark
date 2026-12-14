@@ -36,6 +36,11 @@ const (
 	// schedule (#3984). Data is a BackupScheduleChanged; Path is empty. Like
 	// the other backup events it reaches admins only.
 	EventBackupScheduleChanged EventKind = "backup_schedule_changed"
+	// EventBackupChecked fires when the Quark finishes its own check of a
+	// backup drive's newest run (#4447). Data is a BackupChecked; Path is
+	// empty. Unlike the other backup events it reaches every account, since
+	// everyone sees the protection line it changes.
+	EventBackupChecked EventKind = "backup_checked"
 	// EventDevicesChanged fires when a drive is plugged in, mounted, ejected
 	// or removed, so an admin's app can offer a camera card's photos at once
 	// (#4186). Path and Data are empty. Like the backup events it reaches
@@ -340,6 +345,15 @@ type BackupScheduleChanged struct {
 	// DeviceSerial is the backup drive whose schedule changed, "" for
 	// built-in storage.
 	DeviceSerial string `json:"deviceSerial"`
+}
+
+// BackupChecked is the data of a backup_checked event.
+type BackupChecked struct {
+	// DeviceSerial is the backup drive that was checked, "" for built-in
+	// storage.
+	DeviceSerial string `json:"deviceSerial"`
+	// Passed is false when the check found anything wrong.
+	Passed bool `json:"passed"`
 }
 
 // VaultChanged is the data of a vault_changed event. Like a read marker it

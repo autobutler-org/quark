@@ -47,6 +47,9 @@ func SnapshotBackup(
 		})
 	}
 
+	// A scheduled check holds the repository's lock while it runs; wait it out.
+	defer lockDrive(params.TargetDeviceSerial)()
+
 	folder, err := newRunFolder(ctx, runner, target, now)
 	if err != nil {
 		return failJob(params, fmt.Errorf("name the run: %w", err))

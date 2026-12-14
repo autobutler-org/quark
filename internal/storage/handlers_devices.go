@@ -153,6 +153,12 @@ type ProtectionStatus struct {
 	Sentence string `json:"sentence"`
 	// NextStep is assign-backup-role, start-backup, or keep-one-elsewhere.
 	NextStep string `json:"nextStep" enum:"assign-backup-role,start-backup,keep-one-elsewhere"`
+	// Copies is how many copies of the weakest data drive count.
+	Copies int `json:"copies"`
+	// LastCheckedAt is the oldest last check of the backup drives holding
+	// those copies, all of which passed. Null when there are none, or one of
+	// them was never checked.
+	LastCheckedAt *time.Time `json:"lastCheckedAt"`
 	// DataDrives lists every connected drive that is not a backup drive, built-in storage first.
 	DataDrives []ProtectionDataDrive `json:"dataDrives"`
 	// BackupDrives lists every snapshot-backup drive, connected or not.
@@ -191,6 +197,9 @@ type ProtectionBackupDrive struct {
 	Holds []ProtectionHeldCopy `json:"holds"`
 	// NewestCopy is the newest of Holds. Null when Holds is empty.
 	NewestCopy *time.Time `json:"newestCopy"`
+	// LastCheck is the Quark's last check of the drive. Null when it was
+	// never checked.
+	LastCheck *LastCheck `json:"lastCheck"`
 }
 
 // ProtectionHeldCopy is one data drive a backup drive holds a copy of.

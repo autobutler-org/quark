@@ -670,7 +670,7 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	switch evt.Kind {
 	case eventbus.EventTrashChanged, eventbus.EventAccountChanged, eventbus.EventFeatureFlagChanged,
 		eventbus.EventPublicSettingsChanged, eventbus.EventHostnameChanged, eventbus.EventCalendarChanged,
-		eventbus.EventMusicLibraryChanged, eventbus.EventResync:
+		eventbus.EventMusicLibraryChanged, eventbus.EventBackupChecked, eventbus.EventResync:
 		return FilterEventResult{Event: evt, Deliver: true}
 	case eventbus.EventBackupStarted, eventbus.EventBackupProgress, eventbus.EventBackupCompleted,
 		eventbus.EventBackupFailed, eventbus.EventBackupDeleted, eventbus.EventBackupScheduleChanged,

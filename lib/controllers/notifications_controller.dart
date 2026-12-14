@@ -15,8 +15,8 @@ import 'package:quark/utils/error_text.dart';
 /// One instance, [instance], feeds the top bar's bell, the list it opens and
 /// the switches in Settings. The Quark derives the list on each request and
 /// announces no notification event, so the list is fetched again when the
-/// session changes, when a `backup_completed`, `account_changed` or `resync`
-/// event arrives, when the app comes back to the foreground, and after a
+/// session changes, when a `backup_completed`, `backup_checked`,
+/// `account_changed` or `resync` event arrives, when the app comes back to the foreground, and after a
 /// switch is saved.
 ///
 /// Service calls arrive as function parameters defaulting to the real static
@@ -142,6 +142,7 @@ class NotificationsController extends ChangeNotifier {
     if (cameraImportDone ||
         const {
           'backup_completed',
+          'backup_checked',
           'account_changed',
           'devices_changed',
           'resync',

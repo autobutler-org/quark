@@ -10,6 +10,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.backupDue => 'Back up this Quark',
     NotificationType.backupStale => 'Your backup is out of date',
     NotificationType.cameraCard => 'Camera card connected',
+    NotificationType.backupCheckFailed => 'A backup failed its check',
   };
 
   /// The name of the type's switch in Settings.
@@ -17,6 +18,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.backupDue => 'No backup yet',
     NotificationType.backupStale => 'Backup out of date',
     NotificationType.cameraCard => 'Camera card connected',
+    NotificationType.backupCheckFailed => 'Backup failed its check',
   };
 
   /// What the type's switch in Settings turns on.
@@ -27,6 +29,8 @@ extension NotificationTypeCopy on NotificationType {
       'Remind me when the last backup is getting old.',
     NotificationType.cameraCard =>
       'Tell me when a camera card with new photos is plugged in.',
+    NotificationType.backupCheckFailed =>
+      'Tell me when the Quark finds a damaged backup.',
   };
 }
 
@@ -36,6 +40,7 @@ extension AppNotificationCopy on AppNotification {
   /// them.
   String body(MaterialLocalizations localizations) {
     final lastBackupAt = this.lastBackupAt;
+    final checkedAt = this.checkedAt;
     return switch (type) {
       NotificationType.backupDue =>
         'This Quark has never been backed up. Open Storage to start a backup.',
@@ -48,6 +53,13 @@ extension AppNotificationCopy on AppNotification {
       NotificationType.cameraCard =>
         'It holds ${cameraCardContents(photos: photos, videos: videos)}. '
             'Open Storage to import them.',
+      NotificationType.backupCheckFailed when checkedAt != null =>
+        'On ${localizations.formatShortDate(checkedAt.toLocal())}, the Quark '
+            'found a backup it could not read. It no longer counts as a '
+            'copy. Open Storage to back up again.',
+      NotificationType.backupCheckFailed =>
+        'The Quark found a backup it could not read. It no longer counts as '
+            'a copy. Open Storage to back up again.',
     };
   }
 }

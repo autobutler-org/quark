@@ -428,7 +428,8 @@ class DeviceCard extends StatelessWidget {
   }
 
   /// "Holds copies of Built-in storage, Photos. Newest Nov 2.", or "No
-  /// copies yet.", and what to do about a behind or retired drive.
+  /// copies yet.", when the Quark last checked it, and what to do about a
+  /// failed check or a behind or retired drive.
   static String _holdsText(
     DataProtectionBackupDrive drive,
     MaterialLocalizations localizations,
@@ -438,6 +439,13 @@ class DeviceCard extends StatelessWidget {
         ? 'No copies yet.'
         : 'Holds copies of ${drive.holds.map((h) => h.name).join(', ')}. '
               'Newest ${localizations.formatShortMonthDay(newest.toLocal())}.';
+    final check = drive.lastCheck;
+    final checked = check == null
+        ? ''
+        : check.passed
+        ? ' Checked ${localizations.formatShortMonthDay(check.checkedAt.toLocal())}.'
+        : ' Its backup failed a check on '
+              '${localizations.formatShortMonthDay(check.checkedAt.toLocal())}.';
     final next = switch (drive.state) {
       DataProtectionBackupState.behind =>
         ' Back up onto this drive to bring it up to date.',
@@ -445,7 +453,7 @@ class DeviceCard extends StatelessWidget {
         ' Replace this drive soon. Its copies no longer count.',
       _ => '',
     };
-    return holds + next;
+    return holds + checked + next;
   }
 
   static String _capitalize(String s) =>

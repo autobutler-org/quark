@@ -370,6 +370,7 @@ export 'src/system/data_protection_explainer_sheet.dart';
 export 'src/system/data_protection_level.dart';
 export 'src/system/data_protection_meter.dart';
 export 'src/system/data_protection_status_card.dart';
+export 'src/system/data_protection_summary_line.dart';
 export 'src/theme/quark_colors.dart';
 export 'src/theme/quark_contrast.dart';
 export 'src/theme/quark_theme.dart';

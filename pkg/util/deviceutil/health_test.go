@@ -200,9 +200,11 @@ func TestRefuseReplaceSoonTarget(t *testing.T) {
 // An empty serial is the internal drive. Starting a backup onto it still asks
 // before a Replace soon disk (#3999).
 func TestRefuseReplaceSoonTarget_InternalDrive(t *testing.T) {
+	// Not on disk, as healthDevice's mount is not: a real one gets quark/data
+	// and a background probe that races t.TempDir cleanup.
 	storage := storageutil.NewStorageService(healthDetector{devices: []storageutil.Device{{
 		Name:       "Built-in",
-		MountPoint: t.TempDir(),
+		MountPoint: "/quark-absent-mount/internal",
 		DevicePath: "/dev/mmcblk0",
 		IsInternal: true,
 	}}})

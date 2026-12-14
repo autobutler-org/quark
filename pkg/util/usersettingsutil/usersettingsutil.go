@@ -42,11 +42,16 @@ const (
 	// NotificationTypeCameraCard means a camera card with photos not yet
 	// imported is plugged into the Quark (#4186).
 	NotificationTypeCameraCard NotificationType = "camera_card"
+	// NotificationTypeBackupCheckFailed means the Quark's last check of a
+	// backup drive found its newest run damaged (#4447).
+	NotificationTypeBackupCheckFailed NotificationType = "backup_check_failed"
 )
 
 // NotificationTypes returns every notification type.
 func NotificationTypes() []NotificationType {
-	return []NotificationType{NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard}
+	return []NotificationType{
+		NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard, NotificationTypeBackupCheckFailed,
+	}
 }
 
 // Valid reports whether t is a type this Quark knows.
