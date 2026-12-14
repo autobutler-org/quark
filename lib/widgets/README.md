@@ -402,7 +402,10 @@ lib/widgets/
     toolbar/                    the slide toolbar: SlideToolbarActions maps
                                 the controller into choices, the rows and
                                 phone menus draw them; SlideToolbarGroup is
-                                the registry of formatting groups
+                                the registry of formatting groups. On a
+                                phone, SlidePhoneBottomToolbar and the bar's
+                                SlideEditorMoreMenu read
+                                SlideEditorController and call its commands
     shortcuts/                  the keyboard shortcuts dialog (searchable, key
                                 caps per platform) from lib/utils/
                                 slide_shortcuts.dart, and SlideShortcutsHelp,

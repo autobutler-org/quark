@@ -166,6 +166,28 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkAddTile',
+    group: 'Core',
+    build: (context, log) => Wrap(
+      spacing: 8,
+      children: [
+        SizedBox(
+          width: 96,
+          height: 54,
+          child: QuarkAddTile(
+            tooltip: 'New slide',
+            onPressed: () => log('QuarkAddTile(New slide).onPressed'),
+          ),
+        ),
+        const SizedBox(
+          width: 96,
+          height: 54,
+          child: QuarkAddTile(tooltip: 'New slide (view only)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkMenuButton',
     group: 'Core',
     build: (context, log) => Align(
@@ -1304,6 +1326,126 @@ final List<GalleryEntry> registry = [
           const SizedBox(height: 16),
         ],
       ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBottomToolbar',
+    group: 'Layout',
+    build: (context, log) => Align(
+      alignment: Alignment.bottomCenter,
+      child: SizedBox(
+        width: 360,
+        child: QuarkBottomToolbar(
+          items: [
+            QuarkBottomToolbarItem(
+              id: 'text',
+              icon: QuarkIcons.text_box,
+              label: 'Text',
+              selected: true,
+              onPressed: () => log('QuarkBottomToolbar(Text).onPressed'),
+            ),
+            QuarkBottomToolbarItem(
+              id: 'shape',
+              icon: QuarkIcons.shapes,
+              label: 'Shape',
+              menuChildren: [
+                for (final shape in ['Rectangle', 'Oval', 'Star'])
+                  MenuItemButton(
+                    onPressed: () => log('QuarkBottomToolbar(Shape: $shape)'),
+                    child: Text(shape),
+                  ),
+              ],
+            ),
+            QuarkBottomToolbarItem(
+              id: 'layout',
+              icon: QuarkIcons.slide_layout,
+              label: 'Layout',
+              onPressed: () => log('QuarkBottomToolbar(Layout).onPressed'),
+            ),
+            const QuarkBottomToolbarItem(
+              id: 'undo',
+              icon: QuarkIcons.undo,
+              label: 'Undo',
+            ),
+          ],
+        ),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkEditorLayout',
+    group: 'Layout',
+    build: (context, log) => FramedViewport(
+      width: 360,
+      height: 520,
+      child: QuarkEditorLayout(
+        aspectRatio: 16 / 9,
+        wide: const Center(child: Text('The wide layout goes here')),
+        stageBuilder: (context, padding) => Padding(
+          padding: padding,
+          child: ColoredBox(
+            color: QuarkTokens.of(context).primary,
+            child: const Center(child: Text('Slide')),
+          ),
+        ),
+        strip: const SizedBox(
+          height: 70,
+          child: Center(child: Text('Thumbnails')),
+        ),
+        toolbar: QuarkBottomToolbar(
+          items: [
+            QuarkBottomToolbarItem(
+              id: 'text',
+              icon: QuarkIcons.text_box,
+              label: 'Text',
+              onPressed: () => log('QuarkEditorLayout toolbar(Text)'),
+            ),
+            const QuarkBottomToolbarItem(
+              id: 'undo',
+              icon: QuarkIcons.undo,
+              label: 'Undo',
+            ),
+          ],
+        ),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkEditorScaffold',
+    group: 'Layout',
+    build: (context, log) => FramedViewport(
+      width: 360,
+      height: 320,
+      child: QuarkEditorScaffold(
+        title: 'Quarterly review',
+        subtitle: 'Slide 1 of 4 · Saved',
+        onBack: () => log('QuarkEditorScaffold.onBack'),
+        actions: [
+          QuarkBarIconButton(
+            icon: QuarkIcons.undo,
+            tooltip: 'Undo',
+            onPressed: () => log('QuarkEditorScaffold(Undo)'),
+          ),
+        ],
+        compactActions: [
+          QuarkBarChip(
+            icon: QuarkIcons.play_arrow,
+            label: 'Present',
+            onPressed: () => log('QuarkEditorScaffold(Present)'),
+          ),
+          QuarkBarMenuButton(
+            icon: QuarkIcons.more_vert,
+            tooltip: 'More',
+            menuChildren: [
+              MenuItemButton(
+                onPressed: () => log('QuarkEditorScaffold(More: Redo)'),
+                child: const Text('Redo'),
+              ),
+            ],
+          ),
+        ],
+        body: const Center(child: Text('The editor goes here')),
+      ),
     ),
   ),
   GalleryEntry(

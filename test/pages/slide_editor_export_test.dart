@@ -109,6 +109,15 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// On a phone, opens the bar's More menu and returns its Download row
+    /// (#4230); null on a wide window, whose bar has the export button.
+    Future<Finder?> openPhoneExport(WidgetTester tester) async {
+      if (size.width >= QuarkAppBar.compactBreakpoint) return null;
+      await tester.tap(find.byKey(const ValueKey('slide_editor_more')));
+      await tester.pumpAndSettle();
+      return find.byKey(const ValueKey('slide_more_export'));
+    }
+
     /// Taps the export button and lets the export run to [until], then to its
     /// end. The download streams to a temp file, which takes real I/O, so the
     /// tap happens outside the fake clock.
@@ -116,12 +125,18 @@ void main() {
       WidgetTester tester,
       Future<T> Function() until,
     ) async {
+      final phone = await openPhoneExport(tester);
       final result = await tester.runAsync(() async {
         // The save before an export uploads through a client of its own.
-        await http.runWithClient(
-          () => tester.tap(find.byKey(exportButton)),
-          () => client,
-        );
+        await http.runWithClient(() async {
+          await tester.tap(phone ?? find.byKey(exportButton));
+          // A menu row acts after the frame that closes its menu.
+          if (phone != null) {
+            tester.binding
+              ..handleBeginFrame(null)
+              ..handleDrawFrame();
+          }
+        }, () => client);
         final reached = await until().timeout(const Duration(seconds: 5));
         while (controller.isExporting) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -136,21 +151,28 @@ void main() {
       final semantics = tester.ensureSemantics();
       await pumpEditor(tester);
 
-      final button = find.byKey(exportButton);
+      final phone = await openPhoneExport(tester);
+      final button = phone ?? find.byKey(exportButton);
       expect(button, findsOneWidget);
       // On screen and inside the bar, on a phone too.
       final rect = tester.getRect(button);
       expect(rect.right, lessThanOrEqualTo(size.width));
       expect(rect.left, greaterThanOrEqualTo(0));
       // A screen reader names it by its tooltip, as a button.
-      expect(
-        tester.getSemantics(button),
-        isSemantics(
-          tooltip: SlideExportButton.label,
-          isButton: true,
-          isEnabled: true,
-        ),
-      );
+      if (phone == null) {
+        expect(
+          tester.getSemantics(button),
+          isSemantics(
+            tooltip: SlideExportButton.label,
+            isButton: true,
+            isEnabled: true,
+          ),
+        );
+      } else {
+        // A phone's menu row reads its word (#4230).
+        expect(find.text('Download'), findsOneWidget);
+        expect(tester.widget<MenuItemButton>(button).onPressed, isNotNull);
+      }
       expect(tester.takeException(), isNull);
       semantics.dispose();
     });

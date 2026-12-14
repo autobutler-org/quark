@@ -10,6 +10,7 @@ import 'package:quark/widgets/slides/slide_editor_shortcuts.dart';
 import 'package:quark/widgets/slides/slide_image.dart';
 import 'package:quark/widgets/slides/slide_panel.dart';
 import 'package:quark/widgets/slides/slides_error_view.dart';
+import 'package:quark/widgets/slides/toolbar/slide_phone_bottom_toolbar.dart';
 import 'package:quark/widgets/slides/toolbar/slide_toolbar.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -49,10 +50,19 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// the properties panel's is [SlideEditorController.propertiesOpen]. The
 /// slide strip on a phone never hides.
 ///
+/// On a phone, below [QuarkAppBar.compactBreakpoint], it is a
+/// [QuarkEditorLayout] instead (#4230): the slide as wide as the screen
+/// less [QuarkEditorLayout.stageInset] on each side, the [SlidePanel]'s
+/// compact strip of small thumbnails under it, and the
+/// [SlidePhoneBottomToolbar] along the bottom. The notes open from the
+/// bar's More menu there, and the toolbar's rows and the properties panel
+/// are in that menu's submenus and sheets.
+///
 /// It reads [controller] and calls its commands; the page owns the
 /// controller.
 ///
-/// Key prefixes: `slide_editor_stage` on the center area;
+/// Key prefixes: `slide_editor_stage` on the center area, and the
+/// [QuarkEditorLayout]'s and [QuarkBottomToolbar]'s on a phone;
 /// [QuarkResizablePane]'s with the ids `slides_list` and
 /// `slides_properties`.
 class SlideEditorBody extends StatelessWidget {
@@ -63,6 +73,7 @@ class SlideEditorBody extends StatelessWidget {
     required this.onImageFromQuark,
     required this.onShowShortcuts,
     required this.onDeleteSlide,
+    required this.onOpenLayout,
     required this.slidePane,
     required this.propertiesPane,
     this.onPresent,
@@ -92,6 +103,10 @@ class SlideEditorBody extends StatelessWidget {
   /// Opens the keyboard shortcuts dialog.
   final VoidCallback onShowShortcuts;
 
+  /// Opens the selected slide's layout picker, from a phone's bottom
+  /// toolbar.
+  final VoidCallback onOpenLayout;
+
   /// Deletes the slide with the given id from its menu; the page deletes it
   /// and offers Undo (#2897).
   final ValueChanged<String> onDeleteSlide;
@@ -113,6 +128,7 @@ class SlideEditorBody extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final find = SlideFindProvider.maybeOf(context);
     final collapsed = QuarkSplitView.isCollapsed(context);
+    final compact = QuarkEditorLayout.isCompact(context);
     // The thumbnails hold an animated picture's first frame (#2866).
     final panel = SlidePanel(
       slides: presentation.slides,
@@ -134,18 +150,18 @@ class SlideEditorBody extends StatelessWidget {
       imageBuilder: SlideImage.builder(c.imageUrl, animate: false),
       onPresent: onPresent,
       readOnly: c.isReadOnly,
+      compact: compact,
     );
     final slideId = c.selectedSlideId;
     final upload = c.imageUpload;
+    final uploadStatus = upload == null
+        ? null
+        : SlideImageUploadStatus(name: upload.name, progress: upload.progress);
     final stage = LayoutBuilder(
       builder: (context, constraints) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (upload != null)
-            SlideImageUploadStatus(
-              name: upload.name,
-              progress: upload.progress,
-            ),
+          ?uploadStatus,
           Expanded(
             child: KeyedSubtree(
               key: const ValueKey('slide_editor_stage'),
@@ -196,51 +212,72 @@ class SlideEditorBody extends StatelessWidget {
             ],
           );
 
+    final wide = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SlideToolbar(
+          controller: c,
+          onImageFromDevice: onImageFromDevice,
+          onImageFromQuark: onImageFromQuark,
+          onShowShortcuts: onShowShortcuts,
+          findOpen: find?.isOpen ?? false,
+          onToggleFind: find?.toggle ?? () {},
+          slidesOpen: !slidePane.isCollapsed,
+          onToggleSlides: collapsed
+              ? null
+              : () => slidePane.setCollapsed(!slidePane.isCollapsed),
+        ),
+        Expanded(
+          // The canvas stays the first child whether or not the panel
+          // shows, so toggling it keeps the canvas's state.
+          child: LayoutBuilder(
+            builder: (context, constraints) => Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: editor),
+                if (!SlideToolbar.isCompact(constraints.maxWidth))
+                  QuarkResizablePane(
+                    id: 'slides_properties',
+                    semanticLabel: 'Resize properties',
+                    edge: QuarkPaneEdge.end,
+                    width: propertiesPane.width,
+                    defaultWidth: SlidePropertiesPanel.sideWidth,
+                    isCollapsed: !c.propertiesOpen,
+                    onWidthChanged: propertiesPane.setWidth,
+                    onCollapsedChanged: (_) => c.toggleProperties(),
+                    child: SingleChildScrollView(
+                      child: SlidePropertiesPanel(controller: c),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+
     return SlideEditorShortcuts(
       onUndo: c.undo,
       onRedo: c.redo,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SlideToolbar(
+      child: QuarkEditorLayout(
+        aspectRatio: presentation.size.aspectRatio,
+        wide: wide,
+        header: uploadStatus,
+        stageBuilder: (context, padding) => KeyedSubtree(
+          key: const ValueKey('slide_editor_stage'),
+          child: SlideEditorCanvas(
             controller: c,
-            onImageFromDevice: onImageFromDevice,
-            onImageFromQuark: onImageFromQuark,
-            onShowShortcuts: onShowShortcuts,
-            findOpen: find?.isOpen ?? false,
-            onToggleFind: find?.toggle ?? () {},
-            slidesOpen: !slidePane.isCollapsed,
-            onToggleSlides: collapsed
-                ? null
-                : () => slidePane.setCollapsed(!slidePane.isCollapsed),
+            imageBuilder: SlideImage.builder(c.imageUrl),
+            padding: padding,
           ),
-          Expanded(
-            // The canvas stays the first child whether or not the panel
-            // shows, so toggling it keeps the canvas's state.
-            child: LayoutBuilder(
-              builder: (context, constraints) => Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: editor),
-                  if (!SlideToolbar.isCompact(constraints.maxWidth))
-                    QuarkResizablePane(
-                      id: 'slides_properties',
-                      semanticLabel: 'Resize properties',
-                      edge: QuarkPaneEdge.end,
-                      width: propertiesPane.width,
-                      defaultWidth: SlidePropertiesPanel.sideWidth,
-                      isCollapsed: !c.propertiesOpen,
-                      onWidthChanged: propertiesPane.setWidth,
-                      onCollapsedChanged: (_) => c.toggleProperties(),
-                      child: SingleChildScrollView(
-                        child: SlidePropertiesPanel(controller: c),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ),
+        strip: panel,
+        toolbar: SlidePhoneBottomToolbar(
+          controller: c,
+          onImageFromDevice: onImageFromDevice,
+          onImageFromQuark: onImageFromQuark,
+          onOpenLayout: onOpenLayout,
+        ),
       ),
     );
   }

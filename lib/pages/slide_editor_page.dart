@@ -16,6 +16,7 @@ import 'package:quark/widgets/slides/find/slide_find_layout.dart';
 import 'package:quark/widgets/slides/chart/slide_chart_picker.dart';
 import 'package:quark/widgets/slides/export/slide_export_button.dart';
 import 'package:quark/widgets/slides/insert/slide_quark_image_dialog.dart';
+import 'package:quark/widgets/slides/notes/slide_notes_panel.dart';
 import 'package:quark/widgets/slides/properties/slide_properties_panel.dart';
 import 'package:quark/widgets/slides/slide_panel.dart';
 import 'package:quark/widgets/slides/shortcuts/slide_shortcuts_dialog.dart';
@@ -29,6 +30,7 @@ import 'package:quark/widgets/slides/table/slide_table_picker.dart';
 import 'package:quark/widgets/slides/theme/slide_layout_control.dart';
 import 'package:quark/widgets/slides/theme/slide_theme_control.dart';
 import 'package:quark/widgets/slides/transition/slide_transition_control.dart';
+import 'package:quark/widgets/slides/toolbar/slide_editor_more_menu.dart';
 import 'package:quark/widgets/slides/toolbar/slide_phone_toolbar.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_slides/quark_slides.dart';
@@ -98,6 +100,13 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// `?` or F1 anywhere in the editor, the toolbar's keyboard button, or
 /// "Keyboard shortcuts" in a phone's Format menu opens the shortcuts dialog
 /// (#1168).
+///
+/// On a phone (#4230) the bar is the back arrow, the title over "Slide 1 of
+/// 4 · Saved", Present and More ([SlideEditorMoreMenu]), which holds redo,
+/// the save, the speaker notes (in a sheet), the Insert and Format menus,
+/// Share and the download. The slide fills the width with a strip of
+/// thumbnails under it and a bottom toolbar of Text, Image, Shape, Layout
+/// and Undo; see [SlideEditorBody].
 ///
 /// Nothing is pushed underneath it when it opens at its own URL, so its back
 /// button and a system back land on the page it was opened from (#2403), and
@@ -304,6 +313,18 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
     () => SlideTransitionControl(controller: _controller),
   );
 
+  void _openNotesSheet() => _openSheet(
+    'Speaker notes',
+    () => SlideNotesPanel(
+      header: false,
+      notes: _controller.notes,
+      open: true,
+      onToggle: _controller.toggleNotes,
+      onChanged: _controller.editNotes,
+      readOnly: _controller.isReadOnly,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final canPop = Navigator.of(context).canPop();
@@ -315,59 +336,76 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
           _slidePane,
           _propertiesPane,
         ]),
-        builder: (context, _) => Scaffold(
-          appBar: AppBar(
-            leading: canPop ? null : BackButton(onPressed: _leave),
-            title: Text(
-              fileNameWithoutExtension(
-                widget.filePath,
-                SlidesService.extension,
-              ),
-              overflow: TextOverflow.ellipsis,
+        builder: (context, _) {
+          final present = QuarkBarChip(
+            key: const ValueKey('slide_editor_present'),
+            icon: QuarkIcons.play_arrow,
+            label: 'Present',
+            tooltip: 'Present from the first slide',
+            onPressed: _controller.slides.isEmpty
+                ? null
+                : () => _present(_controller.slides.first.id),
+          );
+          final status = _controller.isReadOnly
+              ? SlideViewOnlyBadge.label
+              : SlideSaveStatus.statusOf(_controller.saveState);
+          return QuarkEditorScaffold(
+            onBack: canPop ? null : _leave,
+            title: fileNameWithoutExtension(
+              widget.filePath,
+              SlidesService.extension,
             ),
+            subtitle: _controller.presentation == null
+                ? null
+                : 'Slide ${_controller.selectedIndex + 1} of '
+                      '${_controller.slides.length} · $status',
             actions: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: QuarkTokens.of(context).spacingSm,
-                children: [
-                  QuarkBarIconButton(
-                    key: const ValueKey('slide_editor_undo'),
-                    icon: QuarkIcons.undo,
-                    tooltip: 'Undo',
-                    onPressed: _controller.canUndo ? _controller.undo : null,
-                  ),
-                  QuarkBarIconButton(
-                    key: const ValueKey('slide_editor_redo'),
-                    icon: QuarkIcons.redo,
-                    tooltip: 'Redo',
-                    onPressed: _controller.canRedo ? _controller.redo : null,
-                  ),
-                  if (_controller.isReadOnly)
-                    const SlideViewOnlyBadge()
-                  else
-                    SlideSaveStatus(
-                      state: _controller.saveState,
-                      onSave: _controller.save,
-                    ),
-                  SlideExportButton(
-                    isExporting: _controller.isExporting,
-                    onPressed: _controller.presentation == null
-                        ? null
-                        : _controller.exportPptx,
-                  ),
-                  SlideShareBarButton(
-                    onPressed: _controller.presentation == null ? null : _share,
-                  ),
-                  QuarkBarChip(
-                    key: const ValueKey('slide_editor_present'),
-                    icon: QuarkIcons.play_arrow,
-                    label: 'Present',
-                    tooltip: 'Present from the first slide',
-                    onPressed: _controller.slides.isEmpty
-                        ? null
-                        : () => _present(_controller.slides.first.id),
-                  ),
-                ],
+              QuarkBarIconButton(
+                key: const ValueKey('slide_editor_undo'),
+                icon: QuarkIcons.undo,
+                tooltip: 'Undo',
+                onPressed: _controller.canUndo ? _controller.undo : null,
+              ),
+              QuarkBarIconButton(
+                key: const ValueKey('slide_editor_redo'),
+                icon: QuarkIcons.redo,
+                tooltip: 'Redo',
+                onPressed: _controller.canRedo ? _controller.redo : null,
+              ),
+              if (_controller.isReadOnly)
+                const SlideViewOnlyBadge()
+              else
+                SlideSaveStatus(
+                  state: _controller.saveState,
+                  onSave: _controller.save,
+                ),
+              SlideExportButton(
+                isExporting: _controller.isExporting,
+                onPressed: _controller.presentation == null
+                    ? null
+                    : _controller.exportPptx,
+              ),
+              SlideShareBarButton(
+                onPressed: _controller.presentation == null ? null : _share,
+              ),
+              present,
+            ],
+            compactActions: [
+              present,
+              SlideEditorMoreMenu(
+                controller: _controller,
+                onImageFromDevice: _controller.insertImageFromDevice,
+                onImageFromQuark: _insertImageFromQuark,
+                onOpenProperties: _openPropertiesSheet,
+                onShowShortcuts: _showShortcuts,
+                onOpenTheme: _openThemeSheet,
+                onOpenLayout: _openLayoutSheet,
+                onOpenTransition: _openTransitionSheet,
+                onFind: _find.open,
+                onOpenTable: _openTableSheet,
+                onOpenChart: _openChartSheet,
+                onOpenNotes: _openNotesSheet,
+                onShare: _controller.presentation == null ? null : _share,
               ),
             ],
             bottom: _controller.presentation == null
@@ -398,26 +436,27 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
                       onShare: _controller.presentation == null ? null : _share,
                     ),
                   ),
-          ),
-          body: SafeArea(
-            top: false,
-            child: SlideShortcutsHelp(
-              child: SlideFindLayout(
-                controller: _find,
-                child: SlideEditorBody(
-                  controller: _controller,
-                  onPresent: _present,
-                  onImageFromDevice: _controller.insertImageFromDevice,
-                  onImageFromQuark: _insertImageFromQuark,
-                  onShowShortcuts: _showShortcuts,
-                  onDeleteSlide: _deleteSlide,
-                  slidePane: _slidePane,
-                  propertiesPane: _propertiesPane,
+            body: SafeArea(
+              top: false,
+              child: SlideShortcutsHelp(
+                child: SlideFindLayout(
+                  controller: _find,
+                  child: SlideEditorBody(
+                    controller: _controller,
+                    onPresent: _present,
+                    onImageFromDevice: _controller.insertImageFromDevice,
+                    onImageFromQuark: _insertImageFromQuark,
+                    onShowShortcuts: _showShortcuts,
+                    onDeleteSlide: _deleteSlide,
+                    onOpenLayout: _openLayoutSheet,
+                    slidePane: _slidePane,
+                    propertiesPane: _propertiesPane,
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

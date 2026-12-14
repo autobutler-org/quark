@@ -14,9 +14,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// changed.
 ///
 /// The menu opens from its button or a right-click on the thumbnail (#1161)
-/// and offers presenting from this slide (when [onPresent] is given),
-/// duplicate, move earlier, move later and delete; a move that would go
-/// nowhere and a delete of the last slide are shown disabled.
+/// — or, when [compact], from a long press, since a phone's small thumbnail
+/// has no room for a button big enough to hit (#4230) — and offers
+/// presenting from this slide (when [onPresent] is given), duplicate, move
+/// earlier, move later and delete; a move that would go nowhere and a delete
+/// of the last slide are shown disabled.
 ///
 /// A thumbnail that becomes the selected one scrolls itself into view, so a
 /// slide just added or duplicated is never left off the end of the panel.
@@ -44,8 +46,13 @@ class SlideThumbnail extends StatefulWidget {
     this.onPresent,
     this.theme,
     this.transition = SlideTransitionSpec.none,
+    this.compact = false,
     super.key,
   });
+
+  /// Whether the thumbnail is a phone strip's: no menu button, and a long
+  /// press opens the menu.
+  final bool compact;
 
   /// The presentation's theme, which the slide is drawn in; null for none.
   final SlideTheme? theme;
@@ -141,6 +148,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
       :onMoveLater,
       :onPresent,
       :transition,
+      :compact,
     ) = widget;
     final id = slide.id;
     final entries = [
@@ -175,14 +183,25 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
         onSelected: onDelete,
       ),
     ];
+    void openMenu() {
+      final box = context.findRenderObject()! as RenderBox;
+      showQuarkMenu(
+        context,
+        position: box.localToGlobal(box.size.center(Offset.zero)),
+        entries: entries,
+      );
+    }
+
     return GestureDetector(
-      // The menu button is the screen reader's way to the same rows.
+      // The menu button, or the long press action, is the screen reader's
+      // way to the same rows.
       excludeFromSemantics: true,
       onSecondaryTapUp: (details) => showQuarkMenu(
         context,
         position: details.globalPosition,
         entries: entries,
       ),
+      onLongPress: compact ? openMenu : null,
       child: Stack(
         children: [
           Semantics(
@@ -193,6 +212,8 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
                 ? 'Slide $number'
                 : 'Slide $number, ${SlideTransitionLabels.describe(transition)}',
             onTap: onSelect,
+            onLongPress: compact ? openMenu : null,
+            onLongPressHint: compact ? 'Slide $number options' : null,
             excludeSemantics: true,
             child: InkWell(
               key: ValueKey('slide_thumb_$id'),
@@ -251,20 +272,21 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
               ),
             ),
           ),
-          PositionedDirectional(
-            top: 0,
-            end: 0,
-            // A backdrop of its own, so the glyph reads on any slide color.
-            child: Material(
-              color: tokens.card.withValues(alpha: 0.85),
-              shape: const CircleBorder(),
-              child: QuarkMenuButton(
-                key: ValueKey('slide_menu_$id'),
-                tooltip: 'Slide $number options',
-                entries: entries,
+          if (!compact)
+            PositionedDirectional(
+              top: 0,
+              end: 0,
+              // A backdrop of its own, so the glyph reads on any slide color.
+              child: Material(
+                color: tokens.card.withValues(alpha: 0.85),
+                shape: const CircleBorder(),
+                child: QuarkMenuButton(
+                  key: ValueKey('slide_menu_$id'),
+                  tooltip: 'Slide $number options',
+                  entries: entries,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

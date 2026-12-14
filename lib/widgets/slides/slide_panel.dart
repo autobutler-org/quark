@@ -17,6 +17,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// new place — a long press first on a touch screen — or moved from its menu,
 /// which also duplicates and deletes it; see [SlideThumbnail].
 ///
+/// A [compact] panel is a phone's strip under the slide (#4230): small
+/// thumbnails, [compactThumbWidth] wide, that move from their menu, which
+/// a long press opens, rather than by dragging, and a dashed
+/// [QuarkAddTile] after the last one to add a slide. It sizes itself to
+/// one row of them.
+///
 /// With focus in the panel — after a tap on it, or tabbing to a thumbnail —
 /// the arrow keys step to the previous and next slide.
 ///
@@ -47,8 +53,13 @@ class SlidePanel extends StatefulWidget {
     this.layouts = const [],
     this.onAddWithLayout,
     this.readOnly = false,
+    this.compact = false,
     super.key,
   });
+
+  /// Whether the panel is a phone's strip of small thumbnails; see the class
+  /// doc. Only across the top ([Axis.horizontal]).
+  final bool compact;
 
   /// Whether the presentation is view only: adding, duplicating, deleting
   /// and reordering slides are off; selecting, presenting stay.
@@ -117,6 +128,9 @@ class SlidePanel extends StatefulWidget {
   /// The width of the panel down the side of a wide window.
   static const double sideWidth = 220;
 
+  /// The width of a [compact] strip's thumbnails.
+  static const double compactThumbWidth = 96;
+
   @override
   State<SlidePanel> createState() => _SlidePanelState();
 }
@@ -165,11 +179,28 @@ class _SlidePanelState extends State<SlidePanel> {
       :layouts,
       :onAddWithLayout,
       :readOnly,
+      :compact,
     ) = widget;
     final tokens = QuarkTokens.of(context);
     final vertical = axis == Axis.vertical;
     final last = slides.length - 1;
-    final Widget add = readOnly || onAddWithLayout == null || layouts.isEmpty
+    // A phone strip's thumbnails are a fixed size; the wider strip's fill
+    // its height.
+    final thumbWidth = compact
+        ? SlidePanel.compactThumbWidth
+        : (SlidePanel.stripHeight - 2 * tokens.spacingSm) * size.aspectRatio;
+    final thumbHeight = thumbWidth / size.aspectRatio;
+    final Widget add = compact
+        ? SizedBox(
+            width: thumbWidth,
+            height: thumbHeight,
+            child: QuarkAddTile(
+              key: const ValueKey('slide_panel_add'),
+              tooltip: 'New slide',
+              onPressed: readOnly ? null : onAdd,
+            ),
+          )
+        : readOnly || onAddWithLayout == null || layouts.isEmpty
         ? QuarkBarIconButton(
             key: const ValueKey('slide_panel_add'),
             icon: QuarkIcons.add,
@@ -185,10 +216,11 @@ class _SlidePanelState extends State<SlidePanel> {
     final list = ReorderableListView.builder(
       key: const ValueKey('slide_panel_list'),
       scrollDirection: axis,
-      buildDefaultDragHandles: !readOnly,
+      buildDefaultDragHandles: !readOnly && !compact,
       padding: EdgeInsets.all(tokens.spacingSm),
       itemCount: slides.length,
       onReorderItem: (from, to) => onMove(slides[from].id, to),
+      footer: compact ? add : null,
       itemBuilder: (context, index) {
         final slide = slides[index];
         final thumbnail = SlideThumbnail(
@@ -209,6 +241,7 @@ class _SlidePanelState extends State<SlidePanel> {
               ? () => onMove(slide.id, index + 1)
               : null,
           onPresent: onPresent == null ? null : () => onPresent(slide.id),
+          compact: compact,
         );
         return Padding(
           key: ValueKey('slide_item_${slide.id}'),
@@ -217,12 +250,7 @@ class _SlidePanelState extends State<SlidePanel> {
               : EdgeInsetsDirectional.only(end: tokens.spacingSm),
           child: vertical
               ? thumbnail
-              : SizedBox(
-                  width:
-                      (SlidePanel.stripHeight - 2 * tokens.spacingSm) *
-                      size.aspectRatio,
-                  child: thumbnail,
-                ),
+              : SizedBox(width: thumbWidth, child: thumbnail),
         );
       },
     );
@@ -250,6 +278,8 @@ class _SlidePanelState extends State<SlidePanel> {
                 Expanded(child: list),
               ],
             )
+          : compact
+          ? SizedBox(height: thumbHeight + 2 * tokens.spacingSm, child: list)
           : Row(
               children: [
                 Padding(
