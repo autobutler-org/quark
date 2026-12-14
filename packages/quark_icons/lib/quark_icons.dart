@@ -650,6 +650,21 @@ class QuarkIcons {
   static const IconData skip_previous = Icons.skip_previous;
   static const IconData shuffle = Icons.shuffle;
 
+  /// Repeat the whole queue. The same glyph as [loop].
+  static const IconData repeat = Icons.repeat;
+
+  /// Repeat the one track playing.
+  static const IconData repeat_one = Icons.repeat_one;
+
+  /// The play queue: what plays after this track.
+  static const IconData queue_music = Icons.queue_music;
+
+  /// Play a track straight after the one playing.
+  static const IconData queue_play_next = Icons.queue_play_next;
+
+  /// Add a track to the end of the play queue.
+  static const IconData playlist_add = Icons.playlist_add;
+
   /// Subtitles: the video player's subtitle choice. Outlined while off.
   static const IconData subtitles_off = Icons.closed_caption_off_outlined;
 

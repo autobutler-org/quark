@@ -39,9 +39,13 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   /// The last looping flag the controller set; null until it sets one.
   bool? looping;
 
-  /// Reports that playback reached the end of the video.
+  /// Reports that playback reached the end of the video, on the player
+  /// created last.
   void complete() =>
-      _events.add(VideoEvent(eventType: VideoEventType.completed));
+      _events[_lastId]!.add(VideoEvent(eventType: VideoEventType.completed));
+
+  /// How many players have been created.
+  int get created => _lastId;
 
   /// Whether play() fails with the browser's autoplay error.
   final bool rejectPlay;
@@ -49,7 +53,10 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   /// How many times the controller reached the platform's play().
   int playCalls = 0;
 
-  final StreamController<VideoEvent> _events = StreamController<VideoEvent>();
+  /// Each player's events, by its id. A player of its own each, so a page
+  /// that moves on to another file gets a fresh stream.
+  final Map<int, StreamController<VideoEvent>> _events = {};
+  int _lastId = 0;
 
   @override
   Future<void> init() async {}
@@ -58,19 +65,23 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   Future<void> dispose(int playerId) async {}
 
   @override
-  Future<int?> createWithOptions(VideoCreationOptions options) async => 1;
+  Future<int?> createWithOptions(VideoCreationOptions options) async {
+    _events[++_lastId] = StreamController<VideoEvent>();
+    return _lastId;
+  }
 
   @override
   Stream<VideoEvent> videoEventsFor(int playerId) {
+    final events = _events[playerId]!;
     if (failInit) {
-      _events.addError(
+      events.addError(
         PlatformException(
           code: 'MEDIA_ERR_SRC_NOT_SUPPORTED',
           message: 'The video format is not supported',
         ),
       );
     } else {
-      _events.add(
+      events.add(
         VideoEvent(
           eventType: VideoEventType.initialized,
           duration: duration,
@@ -78,14 +89,14 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
         ),
       );
     }
-    return _events.stream;
+    return events.stream;
   }
 
   @override
   Future<void> play(int playerId) async {
     playCalls++;
     if (rejectPlay) {
-      _events.addError(
+      _events[playerId]!.addError(
         PlatformException(
           code: 'NotAllowedError',
           message: "play() failed because the user didn't interact first",

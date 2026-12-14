@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/widgets/music/music_cover.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -18,13 +19,19 @@ MusicTrackItem musicTrackItem(MusicTrack track) => MusicTrackItem(
 /// A scrolling list of songs, one [TrackListTile] each, with [header] above
 /// them. Always scrollable, so a phone can pull a short list to refresh.
 ///
-/// Key prefix: `music_track_<path>` on each row, from [TrackListTile].
+/// Each row's menu offers "Play next" and "Add to queue", which change
+/// [queue] and say so in a snack bar (#2983).
+///
+/// Key prefixes: `music_track_<path>` on each row, and
+/// `music_track_menu_<path>`, `music_track_play_next_<path>` and
+/// `music_track_add_to_queue_<path>` on its menu, from [TrackListTile].
 class MusicTrackList extends StatelessWidget {
   /// Lists [tracks] in order.
   const MusicTrackList({
     required this.tracks,
     required this.onTap,
     this.header,
+    this.queue,
     super.key,
   });
 
@@ -37,9 +44,16 @@ class MusicTrackList extends StatelessWidget {
   /// Drawn above the first song, such as the genre filter.
   final Widget? header;
 
+  /// The play queue the menu adds to; the app's own when null.
+  final PlayQueueController? queue;
+
   @override
   Widget build(BuildContext context) {
     final header = this.header;
+    final queue = this.queue ?? PlayQueueController.instance;
+    void queued(String message) => ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
     final offset = header == null ? 0 : 1;
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -53,6 +67,14 @@ class MusicTrackList extends StatelessWidget {
               ? MusicCover.builder(track.relPath, track.serial)
               : null,
           onTap: (_) => onTap(track),
+          onPlayNext: (_) {
+            queue.playNext(track);
+            queued('${track.title} plays next');
+          },
+          onAddToQueue: (_) {
+            queue.addToQueue(track);
+            queued('Added ${track.title} to the queue');
+          },
         );
       },
     );

@@ -1,7 +1,11 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/models/music_track.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark/widgets/audio_player/play_queue_sheet.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/services/local_media_proxy.dart';
 import 'package:quark/services/now_playing_reporter.dart';
@@ -16,6 +20,14 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Full-screen player for an audio file on the Quark. While it is open it
 /// reports the track to the Quark through a [NowPlayingReporter], for a photo
 /// frame signed in as this account to show (#4720).
+///
+/// It plays through the [PlayQueueController] (#2983). A file the queue is
+/// already on, because a music page started it there, plays as part of that
+/// queue; any other file becomes a queue of one, ahead of the tracks queued
+/// by hand. Previous, next, shuffle and repeat move through the queue here,
+/// in place: the page stays, the next file loads into a new player, the
+/// report moves on to it without being cleared, and [onTrackChanged] says
+/// which file is playing now. At the end of a track it moves on by itself.
 class AudioPlayerPage extends StatefulWidget {
   final Uri url;
   final String name;
@@ -32,6 +44,16 @@ class AudioPlayerPage extends StatefulWidget {
   final NowPlayingReporter Function(String? serial, String relPath)
   nowPlayingReporter;
 
+  /// The play queue; the app's own when null. A test passes its own.
+  final PlayQueueController? queue;
+
+  /// Called with the track the player moved on to from the queue.
+  final ValueChanged<MusicTrack>? onTrackChanged;
+
+  /// The URL a track at a path on a drive (null for the internal one) plays
+  /// from. A test passes its own.
+  final Uri Function(String relPath, {String? serial}) mediaUrl;
+
   const AudioPlayerPage({
     super.key,
     required this.url,
@@ -39,6 +61,9 @@ class AudioPlayerPage extends StatefulWidget {
     this.canAutoplay = canAutoplayMedia,
     this.onClose,
     this.nowPlayingReporter = _defaultReporter,
+    this.queue,
+    this.onTrackChanged,
+    this.mediaUrl = FilesService.constructMediaUrl,
   });
 
   static NowPlayingReporter _defaultReporter(String? serial, String relPath) =>
@@ -49,6 +74,12 @@ class AudioPlayerPage extends StatefulWidget {
 }
 
 class _AudioPlayerPageState extends State<AudioPlayerPage> {
+  /// Previous within this far of a track's start goes to the track before;
+  /// past it, back to this track's start.
+  static const _restartAfter = Duration(seconds: 3);
+
+  late final PlayQueueController _queue =
+      widget.queue ?? PlayQueueController.instance;
   VideoPlayerController? _controller;
   LocalMediaProxy? _proxy;
   bool _loading = true;
@@ -56,16 +87,57 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   bool _downloading = false;
   NowPlayingReporter? _nowPlaying;
 
+  /// The track playing, from the queue. Null when the URL names no file,
+  /// which leaves the queue alone.
+  MusicTrack? _track;
+
+  /// Counts loads, so a load overtaken by a later one gives up.
+  int _loads = 0;
+
+  /// Whether the player has moved on from the file it opened on.
+  bool _moved = false;
+
+  /// Whether this track's end has been handled; the player says it ended
+  /// more than once.
+  bool _ended = false;
+
   @override
   void initState() {
     super.initState();
-    _initializePlayer();
+    // The media URL names the file in its query, as for a download.
+    final params = widget.url.queryParameters;
+    final relPath = params['filePath'] ?? '';
+    if (relPath.isNotEmpty) {
+      final serial = params['serial'] ?? '';
+      if (!_queue.isCurrent(relPath, serial)) {
+        _queue.playOne(
+          MusicTrack(relPath: relPath, serial: serial, title: widget.name),
+        );
+      }
+      _track = _queue.current;
+      _nowPlaying = widget.nowPlayingReporter(params['serial'], relPath);
+      _queue.addListener(_onQueueChanged);
+    }
+    _load(widget.url);
   }
 
-  Future<void> _initializePlayer() async {
+  void _onQueueChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Plays [url] in a new player, in place of the one before.
+  Future<void> _load(Uri url) async {
+    final load = ++_loads;
+    // The player before is let go, not waited on, as when the page closes.
+    _controller?.removeListener(_onPlayerValue);
+    _controller?.dispose();
+    _proxy?.close();
     setState(() {
+      _controller = null;
+      _proxy = null;
       _loading = true;
       _errorMessage = null;
+      _ended = false;
     });
 
     VideoPlayerController? controller;
@@ -74,12 +146,10 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       // A quark on the local network serves a self-signed cert that the
       // native player refuses. Route through a loopback proxy that terminates
       // TLS in Dart, where the app's trust exception applies.
-      if (mediaNeedsLocalProxy(widget.url)) {
-        proxy = await LocalMediaProxy.start(widget.url);
+      if (mediaNeedsLocalProxy(url)) {
+        proxy = await LocalMediaProxy.start(url);
       }
-      controller = VideoPlayerController.networkUrl(
-        proxy?.localUrl ?? widget.url,
-      );
+      controller = VideoPlayerController.networkUrl(proxy?.localUrl ?? url);
       await controller.initialize();
     } catch (e) {
       debugPrint('[audio_player_page.dart] initialize error: $e');
@@ -88,7 +158,16 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       // the user off re-encoding a file that was never the problem.
       final upstreamError = proxy?.lastUpstreamError;
       await proxy?.close();
-      if (!mounted) return;
+      if (!mounted || load != _loads) return;
+      // A track the queue moved on to is what is playing now, even though it
+      // cannot: the report says so, rather than the track before.
+      if (_moved) {
+        _nowPlaying?.update(
+          position: Duration.zero,
+          duration: Duration.zero,
+          playing: false,
+        );
+      }
       setState(() {
         _loading = false;
         _errorMessage =
@@ -97,7 +176,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       return;
     }
 
-    if (!mounted) {
+    if (!mounted || load != _loads) {
       await controller.dispose();
       await proxy?.close();
       return;
@@ -108,16 +187,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       _proxy = proxy;
       _loading = false;
     });
-
-    // The media URL names the file in its query, as for a download.
-    final relPath = widget.url.queryParameters['filePath'] ?? '';
-    if (relPath.isNotEmpty) {
-      _nowPlaying = widget.nowPlayingReporter(
-        widget.url.queryParameters['serial'],
-        relPath,
-      );
-      controller.addListener(_reportNowPlaying);
-    }
+    controller.addListener(_onPlayerValue);
 
     // A play() the browser blocks for lack of a user gesture does not throw;
     // it leaves the controller in an error state where play does nothing
@@ -131,7 +201,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     }
   }
 
-  void _reportNowPlaying() {
+  void _onPlayerValue() {
     final value = _controller?.value;
     if (value == null) return;
     _nowPlaying?.update(
@@ -139,11 +209,63 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       duration: value.duration,
       playing: value.isPlaying,
     );
+    if (!value.isCompleted) {
+      _ended = false;
+    } else if (!_ended && _track != null) {
+      _ended = true;
+      _next(ended: true);
+    }
   }
+
+  /// Moves on to the queue's next track. At the end of a track repeating
+  /// one, plays it again; at the end of the queue, stays.
+  void _next({bool ended = false}) {
+    final track = _queue.next(ended: ended);
+    if (track == null) return;
+    final controller = _controller;
+    if (ended && _queue.repeat == MusicRepeatMode.one && controller != null) {
+      controller.seekTo(Duration.zero).then((_) => controller.play());
+      return;
+    }
+    _switchTo(track);
+  }
+
+  /// Goes back to this track's start, or, near it, to the track before.
+  void _previous() {
+    final controller = _controller;
+    final track =
+        controller != null && controller.value.position > _restartAfter
+        ? null
+        : _queue.previous();
+    if (track == null) {
+      controller?.seekTo(Duration.zero);
+    } else {
+      _switchTo(track);
+    }
+  }
+
+  void _switchTo(MusicTrack track) {
+    final serial = track.serial.isEmpty ? null : track.serial;
+    setState(() {
+      _track = track;
+      _moved = true;
+    });
+    _nowPlaying?.switchTo(serial: serial, relPath: track.relPath);
+    widget.onTrackChanged?.call(track);
+    _load(widget.mediaUrl(track.relPath, serial: serial));
+  }
+
+  void _showQueue() => showQuarkSheet<void>(
+    context,
+    title: 'Queue',
+    scrollable: false,
+    builder: (_) => PlayQueueSheet(queue: _queue),
+  );
 
   @override
   void dispose() {
-    _controller?.removeListener(_reportNowPlaying);
+    _queue.removeListener(_onQueueChanged);
+    _controller?.removeListener(_onPlayerValue);
     _nowPlaying?.stop();
     _controller?.dispose();
     _controller = null;
@@ -157,21 +279,32 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     // The media URL carries the file's path and serial as query parameters;
     // its own path is the download endpoint, not the file.
     final params = widget.url.queryParameters;
+    final track = _track;
     await downloadViewedFile(
       context,
-      path: params['filePath'] ?? '',
-      serial: params['serial'],
-      name: widget.name,
+      path: track?.relPath ?? params['filePath'] ?? '',
+      serial: track == null
+          ? params['serial']
+          : (track.serial.isEmpty ? null : track.serial),
+      name: _moved ? track!.relPath.split('/').last : widget.name,
     );
     if (mounted) setState(() => _downloading = false);
   }
 
   @override
   Widget build(BuildContext context) {
+    final track = _track;
     return FileViewerChrome(
-      name: widget.name,
+      name: _moved ? track!.title : widget.name,
       onClose: widget.onClose,
       actions: [
+        if (track != null)
+          QuarkBarIconButton(
+            key: const ValueKey('audio_player_queue'),
+            icon: QuarkIcons.queue_music,
+            tooltip: 'Queue',
+            onPressed: _showQueue,
+          ),
         QuarkBarIconButton(
           key: const ValueKey('audio_player_download'),
           icon: QuarkIcons.download_outlined,
@@ -181,17 +314,33 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
         ),
       ],
       body: Center(
-        child: _loading
-            ? const QuarkLoader()
-            : _errorMessage != null
-            ? ErrorView(
-                message: _errorMessage!,
-                onDownload: _download,
-                downloading: _downloading,
-              )
-            : _controller != null
-            ? AudioControls(controller: _controller!)
-            : const SizedBox.shrink(),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _loading
+                  ? const QuarkLoader()
+                  : _errorMessage != null
+                  ? ErrorView(
+                      message: _errorMessage!,
+                      onDownload: _download,
+                      downloading: _downloading,
+                    )
+                  : _controller != null
+                  ? AudioControls(controller: _controller!)
+                  : const SizedBox.shrink(),
+              if (track != null)
+                MusicQueueControls(
+                  shuffle: _queue.shuffle,
+                  repeat: _queue.repeat,
+                  onShuffle: _queue.toggleShuffle,
+                  onPrevious: _previous,
+                  onNext: _queue.hasNext ? _next : null,
+                  onRepeat: _queue.cycleRepeat,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

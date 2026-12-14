@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_controller.dart';
+import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -71,13 +72,23 @@ class _MusicPageState extends State<MusicPage>
 
   void _selectTab(MusicTab tab) => widget.onTabSelected?.call(tab);
 
-  void _play(MusicTrack track) => context.go(
-    AppRoutes.viewFilePath(
-      track.relPath,
-      serial: track.serial,
-      from: AppRoutes.musicTab(widget.tab),
-    ),
-  );
+  /// Plays [track] with the rest of the list it was tapped in queued after
+  /// it: the search results while searching, else the songs.
+  void _play(MusicTrack track) {
+    PlayQueueController.instance.playFrom(
+      _controller.query.isNotEmpty
+          ? [for (final hit in _controller.results) hit.track]
+          : _controller.tracks,
+      track,
+    );
+    context.go(
+      AppRoutes.viewFilePath(
+        track.relPath,
+        serial: track.serial,
+        from: AppRoutes.musicTab(widget.tab),
+      ),
+    );
+  }
 
   void _filterGenre(String genre) {
     _controller.filterGenre(genre);

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/models/file_node.dart';
+import 'package:quark/models/music_track.dart';
 import 'package:quark/models/up_next_episode.dart';
 import 'package:quark/pages/audio_player_page.dart';
 import 'package:quark/pages/generic_file_viewer_page.dart';
@@ -191,18 +192,22 @@ class _FileViewerPageState extends State<FileViewerPage> {
   /// Puts the photo the viewer stepped to in the address bar, in place of
   /// this entry: browser history holds the viewer once, however many photos
   /// it showed. The router is not told, so this page and the viewer stay.
-  void _showInAddressBar(int index) {
+  void _showInAddressBar(int index) =>
+      _replaceAddress(_photoPath(index), widget.serial);
+
+  /// Puts the track the audio player moved on to in the address bar, the
+  /// same way, so a reload plays it (#2983).
+  void _showTrackInAddressBar(MusicTrack track) =>
+      _replaceAddress(track.relPath, track.serial);
+
+  /// Replaces this history entry's URL with the `/view` URL of the file at
+  /// [path] on drive [serial], keeping where the viewer was opened from.
+  void _replaceAddress(String path, String serial) {
     final from = GoRouterState.of(
       context,
     ).uri.queryParameters[AppRoutes.editorFromParam];
     SystemNavigator.routeInformationUpdated(
-      uri: Uri.parse(
-        AppRoutes.viewFilePath(
-          _photoPath(index),
-          serial: widget.serial,
-          from: from,
-        ),
-      ),
+      uri: Uri.parse(AppRoutes.viewFilePath(path, serial: serial, from: from)),
       replace: true,
     );
   }
@@ -286,6 +291,7 @@ class _FileViewerPageState extends State<FileViewerPage> {
             url: _mediaUrl,
             name: _name,
             onClose: _close,
+            onTrackChanged: _showTrackInAddressBar,
           ),
           FileKind.video => VideoViewerPage(
             url: _mediaUrl,

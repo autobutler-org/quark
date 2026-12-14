@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/play_queue_controller.dart';
+import 'package:quark/models/music_track.dart';
 import 'package:quark/pages/audio_player_page.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import '../support/fake_video_player_platform.dart';
@@ -138,5 +141,171 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     expect(cleared, 1);
+  });
+
+  // #2983: the player plays through the queue, in place, and the report
+  // follows it from track to track.
+  group('play queue', () {
+    const one = MusicTrack(relPath: 'Music/one.mp3', title: 'One');
+    const two = MusicTrack(
+      relPath: 'Music/two.mp3',
+      serial: 'USB1',
+      title: 'Two',
+    );
+    late FakeVideoPlayerPlatform platform;
+    late PlayQueueController queue;
+    late List<(String?, String, bool)> reports;
+    late int cleared;
+    late List<MusicTrack> changes;
+
+    Uri media(String relPath, {String? serial}) => Uri.http(
+      'quark.test',
+      '/api/v0/files/download',
+      {'filePath': relPath, 'serial': ?serial},
+    );
+
+    Widget player({
+      String relPath = 'Music/one.mp3',
+      String name = 'one.mp3',
+    }) => AudioPlayerPage(
+      url: media(relPath),
+      name: name,
+      canAutoplay: () => true,
+      queue: queue,
+      mediaUrl: media,
+      onTrackChanged: changes.add,
+      nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
+        serial: serial,
+        relPath: relPath,
+        report:
+            ({
+              required serial,
+              required relPath,
+              required positionMs,
+              required durationMs,
+              required paused,
+            }) async => reports.add((serial, relPath, paused)),
+        clear: () async => cleared++,
+      ),
+    );
+
+    setUp(() {
+      platform = FakeVideoPlayerPlatform();
+      VideoPlayerPlatform.instance = platform;
+      queue = PlayQueueController(owner: () => 'ann');
+      reports = [];
+      cleared = 0;
+      changes = [];
+    });
+
+    testWidgets('next plays the queue\'s next track and reports it', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      await pumpPage(tester, player());
+      expect(platform.created, 1);
+
+      await tester.tap(find.byKey(const ValueKey('music_queue_next')));
+      await pumpPage(tester, player());
+
+      expect(platform.created, 2);
+      expect(changes, [two]);
+      expect(queue.current, two);
+      expect(find.text('Two'), findsWidgets);
+      expect(reports.last, ('USB1', 'Music/two.mp3', false));
+      expect(cleared, 0, reason: 'the report moves on, never cleared');
+      final next = tester.widget<IconButton>(
+        find.byKey(const ValueKey('music_queue_next')),
+      );
+      expect(next.onPressed, isNull, reason: 'the end of the queue');
+
+      await tester.pumpWidget(const SizedBox());
+      expect(cleared, 1);
+    });
+
+    testWidgets('moves on by itself when a track ends, and stops at the end', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      await pumpPage(tester, player());
+
+      platform.complete();
+      await pumpPage(tester, player());
+      expect(changes, [two]);
+      expect(platform.created, 2);
+
+      platform.complete();
+      await pumpPage(tester, player());
+      expect(platform.created, 2, reason: 'nothing after the last track');
+      expect(queue.current, two);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('repeat one plays the track again from the start', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      await pumpPage(tester, player());
+      await tester.tap(find.byKey(const ValueKey('music_queue_repeat')));
+      await tester.tap(find.byKey(const ValueKey('music_queue_repeat')));
+      await tester.pump();
+      expect(queue.repeat, MusicRepeatMode.one);
+      final plays = platform.playCalls;
+
+      platform.complete();
+      await pumpPage(tester, player());
+
+      expect(platform.created, 1);
+      expect(platform.seeks.last, Duration.zero);
+      expect(platform.playCalls, greaterThan(plays));
+      expect(changes, isEmpty);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('previous at a track\'s start goes to the track before', (
+      tester,
+    ) async {
+      const three = MusicTrack(relPath: 'Music/three.mp3', title: 'Three');
+      queue.playFrom([one, three], three);
+      await pumpPage(
+        tester,
+        player(relPath: 'Music/three.mp3', name: 'three.mp3'),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('music_queue_previous')));
+      await pumpPage(tester, player());
+
+      expect(changes, [one]);
+      expect(queue.current, one);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a file the queue is not on plays as a queue of one', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+      queue.addToQueue(two);
+      await pumpPage(
+        tester,
+        player(relPath: 'Downloads/other.mp3', name: 'other.mp3'),
+      );
+
+      expect(queue.current?.relPath, 'Downloads/other.mp3');
+      expect(queue.upcoming(), isEmpty);
+      expect(queue.queued, [two], reason: 'queued by hand stays queued');
+
+      await tester.tap(find.byKey(const ValueKey('audio_player_queue')));
+      await tester.pumpAndSettle();
+      expect(find.text('Next in queue'), findsOneWidget);
+      expect(find.text('Two'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('music_queue_clear')));
+      await tester.pump();
+      expect(queue.queued, isEmpty);
+
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }

@@ -4789,6 +4789,60 @@ final List<GalleryEntry> registry = [
         duration: Duration(minutes: 9, seconds: 22),
       ),
       onTap: (track) => log('TrackListTile.onTap(${track.path})'),
+      onPlayNext: (track) => log('TrackListTile.onPlayNext(${track.path})'),
+      onAddToQueue: (track) => log('TrackListTile.onAddToQueue(${track.path})'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'MusicQueueControls',
+    group: 'Music',
+    build: (context, log) => MusicQueueControls(
+      shuffle: true,
+      repeat: MusicRepeatMode.one,
+      onShuffle: () => log('MusicQueueControls.onShuffle'),
+      onPrevious: () => log('MusicQueueControls.onPrevious'),
+      onNext: () => log('MusicQueueControls.onNext'),
+      onRepeat: () => log('MusicQueueControls.onRepeat'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'MusicQueueList',
+    group: 'Music',
+    build: (context, log) => MusicQueueList(
+      nowPlaying: const MusicTrackItem(
+        path: 'Miles Davis/Kind of Blue/01 So What.flac',
+        title: 'So What',
+        artist: 'Miles Davis',
+        album: 'Kind of Blue',
+        duration: Duration(minutes: 9, seconds: 22),
+      ),
+      queued: const [
+        MusicTrackItem(
+          path: 'Nina Simone/I Put a Spell on You/06 Feeling Good.flac',
+          title: 'Feeling Good',
+          artist: 'Nina Simone',
+          album: 'I Put a Spell on You',
+          duration: Duration(minutes: 2, seconds: 53),
+        ),
+      ],
+      upcoming: const [
+        MusicTrackItem(
+          path: 'Miles Davis/Kind of Blue/02 Freddie Freeloader.flac',
+          title: 'Freddie Freeloader',
+          artist: 'Miles Davis',
+          album: 'Kind of Blue',
+          duration: Duration(minutes: 9, seconds: 46),
+        ),
+        MusicTrackItem(
+          path: 'Miles Davis/Kind of Blue/03 Blue in Green.flac',
+          title: 'Blue in Green',
+          artist: 'Miles Davis',
+          album: 'Kind of Blue',
+          duration: Duration(minutes: 5, seconds: 37),
+        ),
+      ],
+      onRemoveQueued: (i) => log('MusicQueueList.onRemoveQueued($i)'),
+      onClearQueue: () => log('MusicQueueList.onClearQueue'),
     ),
   ),
   GalleryEntry(
