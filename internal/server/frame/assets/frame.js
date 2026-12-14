@@ -11,7 +11,12 @@
  *
  * If an admin allows it, several people share the screen (#3438): each signs in by phone, and it asks who's looking.
  *
- * Address options: /frame?album=<id>&interval=<seconds>&order=shuffle|newest|oldest
+ * A clock can sit over the photos. At night the photos go dark and a dim clock is all that shows, until a tap wakes
+ * the screen for a few minutes.
+ *
+ * Address options: /frame?album=<id>&interval=<seconds>&order=shuffle|newest|oldest&night=<from>-<to>|off
+ *
+ * cspell:ignore onrelease
  */
 (function (root) {
   'use strict';
@@ -24,6 +29,8 @@
   var MENU_MS = 10 * 1000;
   var FADE_MS = 1500;
   var PHONE_POLL_MS = 3000;
+  var WAKE_MS = 5 * 60 * 1000;
+  var NIGHT = { from: 22, to: 7 };
 
   // Shown as a screen-sized preview, or as they are when the Quark has none. RAW is asked for as a JPEG. The Quark
   // does not decode HEIC (#2382), so a HEIC's preview is one a client uploaded (#4470), and without one the frame
@@ -49,7 +56,11 @@
     phone: null,
     pollToken: null,
     typing: false,
-    shared: false
+    shared: false,
+    clock: null,
+    dark: false,
+    awakeUntil: 0,
+    lock: null
   };
 
   // ---- Key derivation. Must stay byte-identical to lib/services/chat_crypto.dart and the server. ----
@@ -146,6 +157,7 @@
     for (var i = 0; i < ids.length; i += 1) {
       el(ids[i]).hidden = ids[i] !== id;
     }
+    holdScreen(id === 'show' && !state.dark);
   }
 
   function say(text, isError) {
@@ -648,11 +660,77 @@
   }
 
   function tick() {
-    if (state.pending && state.pending.ready) {
+    if (state.dark) {
+      // Nothing new at night: the photos are dark, so a small device does no work for them.
+      state.timer = root.setTimeout(tick, interval());
+    } else if (state.pending && state.pending.ready) {
       reveal();
     } else {
       state.waiting = true;
     }
+  }
+
+  // ---- Clock, night and wake ----
+
+  // The hours the screen goes dark, from the night=<from>-<to> option: 22-7 unless it names others, none for "off".
+  function nightHours(text) {
+    var m = /^(\d{1,2})-(\d{1,2})$/.exec(text || '');
+    var from = m ? +m[1] : 24;
+    var to = m ? +m[2] : 24;
+    return text === 'off' ? null : from < 24 && to < 24 && from !== to ? { from: from, to: to } : NIGHT;
+  }
+
+  // Whether hour (0-23) falls in the night, which may run past midnight.
+  function isNight(night, hour) {
+    if (!night) {
+      return false;
+    }
+    var after = hour >= night.from;
+    var before = hour < night.to;
+    return night.from < night.to ? after && before : after || before;
+  }
+
+  // Asks the browser to keep the screen on while photos show, and lets go at night so a device set to turn its
+  // screen off can. Browsers offer this only over HTTPS; elsewhere the device's own setting decides.
+  function holdScreen(want) {
+    var wakeLock = root.navigator && root.navigator.wakeLock;
+    if (!wakeLock || want === !!state.lock) {
+      return;
+    }
+    if (!want) {
+      state.lock.then(function (lock) { return lock && lock.release(); }).catch(function () {});
+      state.lock = null;
+      return;
+    }
+    var mine = wakeLock.request('screen').then(function (lock) {
+      // The browser lets go by itself when the page is hidden; showing it again asks anew.
+      lock.onrelease = function () {
+        if (state.lock === mine) {
+          state.lock = null;
+        }
+      };
+      return lock;
+    }, function () {
+      if (state.lock === mine) {
+        state.lock = null;
+      }
+    });
+    state.lock = mine;
+  }
+
+  // Runs once a minute: sets the clock, and darkens or lightens the screen for the night.
+  function minute() {
+    root.clearTimeout(state.clock);
+    var now = new Date();
+    state.dark = now.getTime() >= state.awakeUntil && isNight(nightHours(option('night')), now.getHours());
+    var show = el('show');
+    show.className = state.dark ? 'night' : '';
+    el('clock').hidden = !(state.dark || read().clock);
+    el('time').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    el('date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+    el('menu-clock').textContent = read().clock ? 'Hide clock' : 'Show clock';
+    holdScreen(!show.hidden && !state.dark);
+    state.clock = root.setTimeout(minute, 60000 - now.getSeconds() * 1000);
   }
 
   // ---- Menu: a tap on the picture opens it, and it closes itself. ----
@@ -681,7 +759,14 @@
       say('');
       showPhone();
     };
-    el('show').onclick = function () { menu(el('menu').hidden); };
+    el('show').onclick = function () {
+      if (state.dark) {
+        state.awakeUntil = new Date().getTime() + WAKE_MS;
+        minute();
+      } else {
+        menu(el('menu').hidden);
+      }
+    };
     function onMenu(id, action) {
       el(id).onclick = function (event) {
         event.stopPropagation();
@@ -692,6 +777,17 @@
     onMenu('menu-fullscreen', function () { fullscreen(); menu(false); });
     onMenu('menu-signout', function () { menu(false); signOut(); });
     onMenu('menu-people', function () { menu(false); showPeople(); });
+    onMenu('menu-clock', function () {
+      write({ clock: !read().clock });
+      minute();
+    });
+    if (document.addEventListener) {
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) {
+          minute();
+        }
+      });
+    }
     onMenu('menu-albums', function () {
       menu(false);
       saveAlbum(null);
@@ -701,10 +797,12 @@
 
   function init() {
     wire();
+    minute();
     begin();
   }
 
-  var exported = { deriveAuthKey: deriveAuthKey, playable: playable, photoUrls: photoUrls, shuffled: shuffled, joined: joined };
+  var exported = { deriveAuthKey: deriveAuthKey, playable: playable, photoUrls: photoUrls, shuffled: shuffled, joined: joined,
+    nightHours: nightHours, isNight: isNight };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = exported;
   } else {

@@ -66,6 +66,13 @@ button:active { opacity: 0.85; }
 #show { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #000; }
 #show img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity 1.2s ease; }
 #show img.visible { opacity: 1; }
+/* At night the photos fade out (at once under reduced motion) and a dim clock fills the screen. */
+#show.night img.visible { opacity: 0; }
+#clock { position: absolute; left: var(--space-xl); bottom: var(--space-xl); color: #fff; text-shadow: 0 1px 6px #000; pointer-events: none; }
+#time { font-size: 88px; font-weight: 300; line-height: 1; }
+#date { font-size: 28px; }
+#show.night #clock { left: 0; right: 0; bottom: auto; top: 50%; margin-top: -72px; text-align: center; color: var(--outline); text-shadow: none; }
+#show.night #time { font-size: 128px; }
 #menu { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--space-md); justify-content: center; padding: var(--space-lg); background: rgba(7, 13, 25, 0.9); border-top: 1px solid var(--border); }
 
 @media (prefers-reduced-motion: reduce) {

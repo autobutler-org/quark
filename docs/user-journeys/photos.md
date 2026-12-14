@@ -742,18 +742,24 @@ photo frame or a tablet, on the same network as the Quark.
   a HEIC no app has made either for yet is skipped. Videos and other files in the album are skipped.
 - If the Quark cannot be reached, the screen keeps the picture it has, says so at the bottom, and tries again every
   thirty seconds. If the sign-in has ended, the screen goes back to the sign-in form.
-- The menu has **Albums**, **Full screen**, **Sign out** and **Close**, and closes itself after ten seconds. On a
-  shared frame it also has **Someone else** (JN-PH-082).
+- The menu has **Albums**, **Show clock**, **Full screen**, **Sign out** and **Close**, and closes itself after ten
+  seconds. On a shared frame it also has **Someone else** (JN-PH-082).
+- **Show clock** puts the time and date in large type in the corner over the photos, and **Hide clock** takes them
+  away again. The screen remembers the choice.
+- From 10 at night to 7 in the morning the photos go dark and only a dim clock shows in the middle of the screen; no
+  new photos load until morning. A tap brings the photos back for five minutes. Over HTTPS the page keeps the screen
+  on while photos show and lets go of it at night, so a device set to turn its screen off can.
 
 **Notes:**
 
 - `/frame?album=<id>` plays one album, `&interval=<seconds>` changes the pace, and `&order=newest` or
-  `&order=oldest` plays in date order instead of shuffling.
-- The page is plain HTML, CSS and JavaScript with no framework, just under 40 KB, so it runs on a screen too weak for the
+  `&order=oldest` plays in date order instead of shuffling. `&night=23-6` changes the dark hours and `&night=off`
+  keeps the photos showing all night.
+- The page is plain HTML, CSS and JavaScript with no framework, about 44 KB, so it runs on a screen too weak for the
   app's web client. It uses the signed-in account, so what it can show is what that account can read.
 - The phone opens the link in its browser, so the browser has to be signed in to Quark too; if it is not, it asks
   for the username and password first and then comes back to the approval.
-- Under reduced motion the photos change without fading.
+- Under reduced motion the photos change, and go dark at night, without fading. The clock never moves.
 
 ---
 
