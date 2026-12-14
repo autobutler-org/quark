@@ -64,6 +64,10 @@ const (
 	ReasonDuplicateDisk = "This copy is on the same disk as another copy of the drive."
 	// ReasonReplaceSoon is why a copy on a drive whose health verdict is Replace soon does not count.
 	ReasonReplaceSoon = "The drive holding this copy should be replaced soon, so the copy does not count."
+	// ReasonCheckFailed is why a copy the Quark's last check of its backup
+	// drive found damaged does not count. A newer copy counts until it is
+	// checked.
+	ReasonCheckFailed = "This copy failed its last check."
 )
 
 // Role is the role assigned to one device. Serial is empty for the internal
@@ -95,6 +99,13 @@ type Copy struct {
 	CopiedAt     time.Time
 }
 
+// DriveCheck is the Quark's last check of one backup drive.
+type DriveCheck struct {
+	BackupSerial string
+	CheckedAt    time.Time
+	Passed       bool
+}
+
 // StatusParams is everything [Status] needs. The caller has already loaded it.
 type StatusParams struct {
 	// Now is the time staleness is judged against. The zero time means time.Now.
@@ -109,6 +120,9 @@ type StatusParams struct {
 	Copies []Copy
 	// Receiving are the backup drives a snapshot backup is pending or running onto.
 	Receiving []string
+	// Checks are the backup drives' last checks. A drive with none has never
+	// been checked.
+	Checks []DriveCheck
 }
 
 // DataDriveCopy is one backup drive's copy of a data drive.
@@ -139,6 +153,13 @@ type HeldCopy struct {
 	CopiedAt time.Time `json:"copiedAt"`
 }
 
+// LastCheck is the Quark's last check of a backup drive.
+type LastCheck struct {
+	CheckedAt time.Time `json:"checkedAt"`
+	// Passed is false when the check found anything wrong.
+	Passed bool `json:"passed"`
+}
+
 // BackupDrive is one snapshot-backup drive and what it holds.
 type BackupDrive struct {
 	Serial string      `json:"serial"`
@@ -148,6 +169,9 @@ type BackupDrive struct {
 	Holds []HeldCopy `json:"holds"`
 	// NewestCopy is the newest of Holds. Nil when Holds is empty.
 	NewestCopy *time.Time `json:"newestCopy"`
+	// LastCheck is the Quark's last check of the drive. Nil when it was
+	// never checked.
+	LastCheck *LastCheck `json:"lastCheck"`
 }
 
 // StatusResult is how protected the files are, and what to do next.
@@ -156,6 +180,12 @@ type StatusResult struct {
 	Level    Level    `json:"level" enum:"unprotected,basic,protected"`
 	Sentence string   `json:"sentence"`
 	NextStep NextStep `json:"nextStep" enum:"assign-backup-role,start-backup,keep-one-elsewhere"`
+	// Copies is how many copies of the weakest data drive count.
+	Copies int `json:"copies"`
+	// LastCheckedAt is the oldest last check of the backup drives holding
+	// those copies, all of which passed. Nil when there are none, or one of
+	// them was never checked.
+	LastCheckedAt *time.Time `json:"lastCheckedAt"`
 	// DataDrives is ordered by serial, so built-in storage comes first.
 	DataDrives []DataDrive `json:"dataDrives"`
 	// BackupDrives is ordered by serial.
@@ -189,17 +219,22 @@ func Status(params StatusParams) StatusResult {
 	level := LevelUnprotected
 	next := NextStepAssignRole
 	sentence := "No drive holds files to back up. Assign the backup role to another drive."
+	copies := 0
+	var lastCheckedAt *time.Time
 	if weakest >= 0 {
 		level = dataDrives[weakest].Level
 		next = chooseNextStep(in.data[weakest], dataDrives[weakest], in)
 		sentence = describe(dataDrives[weakest], next)
+		copies, lastCheckedAt = countChecked(dataDrives[weakest], in)
 	}
 	return StatusResult{
-		Level:        level,
-		Sentence:     sentence,
-		NextStep:     next,
-		DataDrives:   dataDrives,
-		BackupDrives: backupDrives,
+		Level:         level,
+		Sentence:      sentence,
+		NextStep:      next,
+		Copies:        copies,
+		LastCheckedAt: lastCheckedAt,
+		DataDrives:    dataDrives,
+		BackupDrives:  backupDrives,
 	}
 }
 
@@ -221,6 +256,7 @@ type inputs struct {
 	backups   []drive
 	copies    map[string]map[string]time.Time
 	receiving map[string]bool
+	checks    map[string]DriveCheck
 }
 
 // collect joins roles, devices, and copies into data drives and backup
@@ -237,6 +273,7 @@ func collect(params StatusParams) inputs {
 	in := inputs{
 		copies:    make(map[string]map[string]time.Time),
 		receiving: make(map[string]bool, len(params.Receiving)),
+		checks:    make(map[string]DriveCheck, len(params.Checks)),
 	}
 	isBackup := make(map[string]bool)
 	for _, role := range params.Roles {
@@ -288,7 +325,19 @@ func collect(params StatusParams) inputs {
 	for _, serial := range params.Receiving {
 		in.receiving[serial] = true
 	}
+	for _, check := range params.Checks {
+		if !check.CheckedAt.IsZero() {
+			in.checks[check.BackupSerial] = check
+		}
+	}
 	return in
+}
+
+// failedCheck reports whether the backup drive's last check failed after the
+// copy made at was taken.
+func (in inputs) failedCheck(serial string, at time.Time) bool {
+	check, ok := in.checks[serial]
+	return ok && !check.Passed && !at.After(check.CheckedAt)
 }
 
 // judgeDataDrive lists every backup drive's copy of data, says which count,
@@ -308,6 +357,8 @@ func judgeDataDrive(data drive, in inputs, now time.Time) DataDrive {
 			c.Reason = ReasonReplaceSoon
 		case backup.diskKey == data.diskKey:
 			c.Reason = ReasonSameDisk
+		case in.failedCheck(backup.serial, at):
+			c.Reason = ReasonCheckFailed
 		case now.Sub(at) >= StaleAfter:
 			c.Reason = ReasonStale
 		}
@@ -359,7 +410,7 @@ func judgeBackupDrive(backup drive, in inputs, now time.Time) BackupDrive {
 		if ok {
 			holds = append(holds, HeldCopy{Serial: data.serial, Name: data.name, CopiedAt: at})
 		}
-		if data.diskKey != backup.diskKey && (!ok || now.Sub(at) >= StaleAfter) {
+		if data.diskKey != backup.diskKey && (!ok || now.Sub(at) >= StaleAfter || in.failedCheck(backup.serial, at)) {
 			current = false
 		}
 	}
@@ -369,6 +420,9 @@ func judgeBackupDrive(backup drive, in inputs, now time.Time) BackupDrive {
 	if len(holds) > 0 {
 		newest := holds[0].CopiedAt
 		result.NewestCopy = &newest
+	}
+	if check, ok := in.checks[backup.serial]; ok {
+		result.LastCheck = &LastCheck{CheckedAt: check.CheckedAt, Passed: check.Passed}
 	}
 	switch {
 	case backup.replaceSoon:
@@ -424,13 +478,45 @@ func describe(weakest DataDrive, next NextStep) string {
 		return "Every drive has a copy on one backup drive. Add a second backup drive and keep it somewhere else."
 	}
 	lead := weakest.Name + " is only on this Quark."
-	if len(weakest.Copies) > 0 {
+	switch {
+	case slices.ContainsFunc(weakest.Copies, func(c DataDriveCopy) bool { return c.Reason == ReasonCheckFailed }):
+		lead = "The backup of " + weakest.Name + " failed its last check."
+	case len(weakest.Copies) > 0:
 		lead = weakest.Name + " has no recent backup."
 	}
 	if next == NextStepStartBackup {
 		return lead + " Back up onto your backup drive."
 	}
 	return lead + " Assign the backup role to another drive."
+}
+
+// countChecked counts the copies of judged that count, and finds the oldest
+// last check of the backup drives holding them. The time is nil when there is
+// no counting copy or one of those drives was never checked; a counting
+// copy's drive whose last check failed checked it before the copy was made,
+// so it reads as never checked too.
+func countChecked(judged DataDrive, in inputs) (int, *time.Time) {
+	count := 0
+	var oldest *time.Time
+	unchecked := false
+	for _, c := range judged.Copies {
+		if !c.Counts {
+			continue
+		}
+		count++
+		check, ok := in.checks[c.BackupSerial]
+		switch {
+		case !ok || !check.Passed:
+			unchecked = true
+		case oldest == nil || check.CheckedAt.Before(*oldest):
+			at := check.CheckedAt
+			oldest = &at
+		}
+	}
+	if unchecked {
+		return count, nil
+	}
+	return count, oldest
 }
 
 // levelRank orders levels from weakest to strongest.

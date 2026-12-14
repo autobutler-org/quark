@@ -367,3 +367,67 @@ func TestStatus_EmptyDevicePathStandsAlone(t *testing.T) {
 		t.Errorf("level = %s, want protected (%+v)", got.Level, got.DataDrives)
 	}
 }
+
+// A copy its backup drive's last check found damaged stops counting, with
+// its own reason, and the drive is behind; a copy made after that check
+// counts until it is checked. A drive that is away keeps its last result.
+func TestStatus_FailedCheck(t *testing.T) {
+	copied := testNow.Add(-48 * time.Hour)
+	checked := testNow.Add(-24 * time.Hour)
+	params := storage.StatusParams{
+		Now:   testNow,
+		Roles: []storage.Role{{Serial: "", Role: "default-storage"}, backupRole("usb-a"), backupRole("usb-b")},
+		Devices: []storage.Device{
+			builtIn,
+			{Serial: "usb-a", Name: "Backup A", DevicePath: "/dev/sdb1"},
+		},
+		Copies: []storage.Copy{copyOf("usb-a", "", copied), copyOf("usb-b", "", copied)},
+		Checks: []storage.DriveCheck{
+			{BackupSerial: "usb-a", CheckedAt: checked, Passed: false},
+			{BackupSerial: "usb-b", CheckedAt: checked, Passed: true},
+		},
+	}
+	got := storage.Status(params)
+	if got.Level != storage.LevelBasic || got.Copies != 1 {
+		t.Fatalf("status = %+v, want basic with one counting copy", got)
+	}
+	if got.LastCheckedAt == nil || !got.LastCheckedAt.Equal(checked) {
+		t.Errorf("lastCheckedAt = %v, want %v", got.LastCheckedAt, checked)
+	}
+	for _, c := range dataDrive(t, got, "").Copies {
+		if c.BackupSerial == "usb-a" && (c.Counts || c.Reason != storage.ReasonCheckFailed) {
+			t.Errorf("copy on usb-a = %+v, want not counting because its check failed", c)
+		}
+	}
+	a := backupDrive(t, got, "usb-a")
+	if a.State != storage.BackupStateBehind || a.LastCheck == nil || a.LastCheck.Passed || !a.LastCheck.CheckedAt.Equal(checked) {
+		t.Errorf("usb-a = %+v, want behind with its failed check", a)
+	}
+	if b := backupDrive(t, got, "usb-b"); b.State != storage.BackupStateAway || b.LastCheck == nil || !b.LastCheck.Passed {
+		t.Errorf("usb-b = %+v, want away and keeping its passed check", b)
+	}
+
+	params.Copies = []storage.Copy{copyOf("usb-a", "", testNow.Add(-time.Hour)), copyOf("usb-b", "", copied)}
+	got = storage.Status(params)
+	if got.Level != storage.LevelProtected || got.Copies != 2 || got.LastCheckedAt != nil {
+		t.Errorf("status after a newer copy = %+v, want protected, two copies, and no check time until it is checked", got)
+	}
+}
+
+// With every copy dropped by a failed check, the sentence says so.
+func TestStatus_FailedCheckSentence(t *testing.T) {
+	got := storage.Status(storage.StatusParams{
+		Now:     testNow,
+		Roles:   []storage.Role{{Serial: "", Role: "default-storage"}, backupRole("usb-a")},
+		Devices: []storage.Device{builtIn, {Serial: "usb-a", Name: "Backup A", DevicePath: "/dev/sdb1"}},
+		Copies:  []storage.Copy{copyOf("usb-a", "", testNow.Add(-48*time.Hour))},
+		Checks:  []storage.DriveCheck{{BackupSerial: "usb-a", CheckedAt: testNow.Add(-time.Hour)}},
+	})
+	if got.Level != storage.LevelUnprotected || got.Copies != 0 || got.LastCheckedAt != nil {
+		t.Fatalf("status = %+v, want unprotected with no copies", got)
+	}
+	const want = "The backup of Built-in storage failed its last check. Back up onto your backup drive."
+	if got.Sentence != want {
+		t.Errorf("sentence = %q, want %q", got.Sentence, want)
+	}
+}

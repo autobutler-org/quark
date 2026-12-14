@@ -369,6 +369,22 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		runPeriodically(ctx, deps.Database.Queries, "backup-schedule", 15*time.Minute, startDueBackups)
 	})
 
+	// Check the newest run on each attached backup drive after a backup onto
+	// it and at most weekly otherwise (#4447), in a loop of its own so a long
+	// restic check never holds up a scheduled backup's start.
+	rt.goLoop(func() {
+		checkDueBackups := func() {
+			taskCtx, taskCancel := context.WithTimeout(ctx, 6*time.Hour)
+			defer taskCancel()
+			if _, err := backup.CheckDueBackups(backup.CheckDueBackupsParams{
+				Ctx: taskCtx, Queries: deps.Database.Queries, Registry: deps.VFSRegistry, EventBus: deps.EventBus,
+			}); err != nil && ctx.Err() == nil {
+				log.Printf("[backup] check backups: %v", err)
+			}
+		}
+		runPeriodically(ctx, deps.Database.Queries, "backup-check", 15*time.Minute, checkDueBackups)
+	})
+
 	// Give the resumable upload sessions their heartbeat (#1629).
 	if sessions := deps.UploadSessions; sessions != nil {
 		sessions.StartSweeper(ctx, files.DefaultSweepInterval)

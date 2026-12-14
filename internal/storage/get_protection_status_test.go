@@ -348,3 +348,62 @@ func TestGetProtectionStatus_TwoPartitionsCountOnce(t *testing.T) {
 		t.Fatalf("counting copies = %d, want 1 (%+v)", counting, got.DataDrives[0].Copies)
 	}
 }
+
+// A run whose check by the Quark failed stops counting and the drive reports
+// its failed check; the response says how many copies count and when they
+// were last checked.
+func TestGetProtectionStatus_FailedCheckDropsTheCopy(t *testing.T) {
+	database := dbtest.NewDB(t)
+	const serial = "USB-1"
+	setRole(t, database, serial, "snapshot-backup")
+	drive := memDrive(serial)
+	engine := protectionEngine(t, database, []storageutil.Device{
+		internalDevice(t),
+		usbDevice(t, serial, "Backup", "/dev/sdb1"),
+	}, map[string]vfs.VFS{serial: drive})
+	reg := vfs.NewRegistry()
+	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, drive); err != nil {
+		t.Fatal(err)
+	}
+	check := func(now time.Time) {
+		t.Helper()
+		if _, err := backup.CheckDueBackups(backup.CheckDueBackupsParams{
+			Ctx: context.Background(), Queries: database.Queries, Registry: reg, Now: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ctx := context.Background()
+	copied := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
+	run, err := fakeRestic.SeedRun(ctx, drive, backup.SeedRunParams{
+		Folder:      copied.Format("2006-01-02 15.04"),
+		CompletedAt: copied,
+		Drives:      []backup.ManifestDrive{{Folder: "drive", Serial: "", Name: "Pi"}},
+		Files:       map[string]string{"drive/a.txt": "a"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkedAt := time.Now().Add(-time.Hour).Truncate(time.Second)
+	check(checkedAt)
+	got := getProtection(t, engine)
+	if got.Level != storage.LevelBasic || got.Copies != 1 || got.LastCheckedAt == nil || !got.LastCheckedAt.Equal(checkedAt) {
+		t.Fatalf("after a passed check = %+v, want basic, one copy, checked at %v", got, checkedAt)
+	}
+
+	if err := drive.Delete(ctx, path.Join(backup.ResticRepoDir, "data", run.SnapshotID), vfs.DeleteOptions{Recursive: true}); err != nil {
+		t.Fatal(err)
+	}
+	check(checkedAt.Add(backup.CheckEvery))
+	got = getProtection(t, engine)
+	if got.Level != storage.LevelUnprotected || got.Copies != 0 || got.LastCheckedAt != nil {
+		t.Fatalf("after a failed check = %+v, want unprotected with no copies", got)
+	}
+	if c := got.DataDrives[0].Copies[0]; c.Counts || c.Reason != storage.ReasonCheckFailed {
+		t.Errorf("copy = %+v, want dropped because its check failed", c)
+	}
+	if last := got.BackupDrives[0].LastCheck; last == nil || last.Passed {
+		t.Errorf("lastCheck = %+v, want the failed check", last)
+	}
+}

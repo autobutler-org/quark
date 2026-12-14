@@ -160,3 +160,44 @@ func TestListNotifications_RequiresSignIn(t *testing.T) {
 		t.Fatalf("GET with no caller = %d, want 401: %s", w.Code, w.Body.String())
 	}
 }
+
+// A backup drive whose check by the Quark failed raises backup_check_failed
+// for admins, naming the drive and when it was checked; members get none.
+func TestListNotifications_FailedCheckNotifiesAdmins(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	fake := backup.NewFakeResticRunner()
+	t.Cleanup(backup.SetResticRunner(fake))
+	if err := h.queries.UpsertDeviceRole(ctx, db.UpsertDeviceRoleParams{DeviceSerial: "BK", Role: "snapshot-backup"}); err != nil {
+		t.Fatal(err)
+	}
+	drive := vfstest.NewMemVFS(vfs.FilesNamespace("BK"))
+	run, err := fake.SeedRun(ctx, drive, backup.SeedRunParams{
+		Folder:      "2026-12-01 09.00",
+		CompletedAt: time.Now().Add(-time.Hour),
+		Drives:      []backup.ManifestDrive{{Folder: "Built-in storage"}},
+		Files:       map[string]string{"Built-in storage/a.txt": "a"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := drive.Delete(ctx, backup.ResticRepoDir+"/data/"+run.SnapshotID, vfs.DeleteOptions{Recursive: true}); err != nil {
+		t.Fatal(err)
+	}
+	reg := vfs.NewRegistry()
+	if err := reg.Register(vfs.Namespace{ID: vfs.FilesNamespace("BK")}, drive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.CheckDueBackups(backup.CheckDueBackupsParams{Ctx: ctx, Queries: h.queries, Registry: reg}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := h.list(t, "admin")
+	if len(got) != 1 || got[0].Type != notifications.TypeBackupCheckFailed || got[0].DeviceSerial != "BK" ||
+		got[0].CheckedAt == nil || got[0].Link != notifications.BackupLink {
+		t.Fatalf("notifications = %+v, want one backup_check_failed for BK", got)
+	}
+	if got := h.list(t, "member"); len(got) != 0 {
+		t.Errorf("a member's notifications = %+v, want none", got)
+	}
+}
