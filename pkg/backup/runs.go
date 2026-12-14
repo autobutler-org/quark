@@ -20,7 +20,7 @@ import (
 // BackupsDir is the folder at the root of a backup drive that holds the restic
 // repository. Every source backup excludes it so a drive's own backups are
 // never archived as user files.
-const BackupsDir = "backups"
+const BackupsDir = storageutil.BackupsDir
 
 // runFolderLayout names a run after the minute it started in local time.
 const runFolderLayout = "2006-01-02 15.04"
@@ -173,7 +173,7 @@ func visitOriginals(ctx context.Context, fsys vfs.VFS, dir string, visit vfs.Wal
 
 // skipBackupsDir leaves a source's backups/ folder out of a walk.
 func skipBackupsDir(fi vfs.FileInfo) error {
-	if fi.IsDir && strings.Trim(fi.Path, "/") == BackupsDir {
+	if fi.IsDir && storageutil.IsBackupPath(fi.Path) {
 		return fs.SkipDir
 	}
 	return nil

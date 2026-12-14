@@ -23,6 +23,7 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"io"
+	"io/fs"
 	"log"
 	"log/slog"
 	"mime/multipart"
@@ -1419,12 +1420,12 @@ func NewWarmer(params WarmerParams) *Warmer {
 
 // Warms reports whether a [Warmer] takes the file at name: a photo the device
 // decodes itself. HEIC, video and 3D models are a client's to render
-// ([NeedsClientRender]), and nothing in the trash is warmed. A camera RAW is,
-// from the preview it carries.
+// ([NeedsClientRender]), and nothing in the trash or a backup run is warmed. A
+// camera RAW is, from the preview it carries.
 func Warms(name string) bool {
 	canonical := accessutil.Canonical(name)
 	switch {
-	case storageutil.IsTrashPath(canonical), NeedsClientRender(canonical),
+	case storageutil.IsTrashPath(canonical), storageutil.IsBackupPath(canonical), NeedsClientRender(canonical),
 		storageutil.DetermineFileTypeFromPath(canonical) != storageutil.FileTypeImage:
 		return false
 	}
@@ -1510,7 +1511,7 @@ func (w *Warmer) forget(item WarmItem) {
 // under it when it is a folder. A device or path that is gone is skipped.
 func (w *Warmer) enqueuePath(ctx context.Context, serial, relPath string) {
 	relPath = accessutil.Canonical(relPath)
-	if storageutil.IsTrashPath(relPath) {
+	if storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) {
 		return
 	}
 	fsys, err := vfs.FilesFS(w.params.Registry, serial)
@@ -1526,6 +1527,9 @@ func (w *Warmer) enqueuePath(ctx context.Context, serial, relPath string) {
 		return
 	}
 	err = vfs.Walk(ctx, fsys, relPath, func(fi vfs.FileInfo) error {
+		if fi.IsDir && storageutil.IsBackupPath(fi.Path) {
+			return fs.SkipDir
+		}
 		if !fi.IsDir {
 			w.Enqueue(ctx, WarmItem{Serial: serial, RelPath: fi.Path})
 		}

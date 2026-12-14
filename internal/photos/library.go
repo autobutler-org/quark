@@ -505,6 +505,9 @@ func eachLibraryFile(params ListPhotosParams, visit func(vfs.FileInfo)) error {
 			serials = map[string]bool{params.Serial: true}
 		}
 		params.Index.SearchEach("", serials, func(f indexutil.IndexedFile) bool {
+			if storageutil.IsBackupPath(f.RelPath) {
+				return true
+			}
 			visit(vfs.FileInfo{
 				Name: f.Name, Path: f.RelPath, Size: f.Size, ModTime: f.ModTime,
 				MimeType: vfs.MimeTypeForName(f.Name), DeviceSerial: f.DeviceSerial,
@@ -526,7 +529,7 @@ func eachLibraryFile(params ListPhotosParams, visit func(vfs.FileInfo)) error {
 		return err
 	}
 	for _, fi := range infos {
-		if !fi.IsDir {
+		if !fi.IsDir && !storageutil.IsBackupPath(fi.Path) {
 			fi.DeviceSerial = deviceSerial(fi)
 			visit(fi)
 		}
@@ -906,7 +909,7 @@ func legacyDocumentSlides(ctx context.Context, registry vfs.Registry) []Duplicat
 	}
 	var slides []DuplicatePhoto
 	for _, info := range infos {
-		if !info.IsDir && strings.EqualFold(path.Ext(info.Path), ".qslide") {
+		if !info.IsDir && !storageutil.IsBackupPath(info.Path) && strings.EqualFold(path.Ext(info.Path), ".qslide") {
 			slides = append(slides, DuplicatePhoto{DeviceSerial: deviceSerial(info), RelPath: info.Path})
 		}
 	}
@@ -952,7 +955,7 @@ func fillTakenDates(params ListPhotosParams, photos []PhotoSummary) (int, error)
 		key := DuplicatePhoto{DeviceSerial: photo.Serial, RelPath: accessutil.Canonical(photo.RelPath)}
 		if t, ok := taken[key]; ok {
 			photos[i].TakenAt = t.Unix()
-		} else if !checked[key] && !storageutil.IsTrashPath(key.RelPath) {
+		} else if !checked[key] && !storageutil.IsTrashPath(key.RelPath) && !storageutil.IsBackupPath(key.RelPath) {
 			unread = append(unread, i)
 		}
 	}
@@ -1951,7 +1954,7 @@ func BackfillHashes(params BackfillHashesParams) (BackfillHashesResult, error) {
 		if !photo.IsVideo {
 			scanned++
 		}
-		if storageutil.IsTrashPath(key.RelPath) {
+		if storageutil.IsTrashPath(key.RelPath) || storageutil.IsBackupPath(key.RelPath) {
 			continue
 		}
 		if photo.IsVideo {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 )
 
@@ -15,6 +17,12 @@ func backfillTree(ctx context.Context, params BackfillTreeParams) (BackfillResul
 	}
 	walkErr := vfs.Walk(ctx, params.FS, "", func(fi vfs.FileInfo) error {
 		if fi.IsDir {
+			if storageutil.IsBackupPath(fi.Path) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if storageutil.IsBackupPath(fi.Path) {
 			return nil
 		}
 		result.Scanned++

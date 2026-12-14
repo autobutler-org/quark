@@ -174,14 +174,14 @@ func TestContentIndexerFileUploadIndexesOnlyThatFile(t *testing.T) {
 	}
 }
 
-// TestContentIndexerRootUploadIndexesTheTree treats an empty path as the
-// device root, which an upload into the top directory names. The other
-// device is unread, and the trash is not indexed.
+// The other device is unread, and the trash and backup runs are not indexed.
 func TestContentIndexerRootUploadIndexesTheTree(t *testing.T) {
 	f := newContentFixture(t)
 	f.write(t, "", "top.txt", "alpha at the root")
 	f.write(t, "", "dir/nested.txt", "bravo below")
+	f.write(t, "", "docs/backups/nested.txt", "echo nested")
 	f.write(t, "", ".trash/n/secret.txt", "delta trashed")
+	f.write(t, "", "backups/2026-11-09 06.38/Quark/copy.txt", "alpha backup")
 	f.write(t, contentUSB, "top.txt", "charlie elsewhere")
 	opens := f.countOpens(t)
 
@@ -189,6 +189,7 @@ func TestContentIndexerRootUploadIndexesTheTree(t *testing.T) {
 
 	f.wantHits(t, "alpha", ":top.txt")
 	f.wantHits(t, "bravo", ":dir/nested.txt")
+	f.wantHits(t, "echo", ":docs/backups/nested.txt")
 	f.wantHits(t, "charlie")
 	f.wantHits(t, "delta")
 	if len(opens[contentUSB].opened) != 0 {
@@ -215,16 +216,19 @@ func TestContentIndexerMoveAndDeleteFollowAFile(t *testing.T) {
 }
 
 // TestContentIndexerSkipsWhatItCannotRead drops an event for a serial with
-// no files namespace, and never indexes the trash. A missing folder and an
-// empty new folder add no rows.
+// no files namespace, and never indexes the trash or backup runs. A missing
+// folder and an empty new folder add no rows.
 func TestContentIndexerSkipsWhatItCannotRead(t *testing.T) {
 	f := newContentFixture(t)
 	f.write(t, "", "Notes/notes.txt", "alpha kept unread")
 	f.write(t, "", ".trash/n/notes.txt", "bravo trashed")
+	f.write(t, "", "backups/2026-11-09 06.38/Quark/copy.txt", "foxtrot backup")
 
 	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "Notes", DeviceSerial: "gone"})
 	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: ".trash/n"})
 	f.handle(eventbus.Event{Kind: eventbus.EventNewFolder, Path: ".trash/n/notes.txt"})
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "backups/2026-11-09 06.38"})
+	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "backups/2026-11-09 06.38/Quark/copy.txt"})
 	f.handle(eventbus.Event{Kind: eventbus.EventUpload, Path: "missing"})
 	if err := f.devices[""].MkdirAll(context.Background(), "empty"); err != nil {
 		t.Fatal(err)
@@ -233,6 +237,7 @@ func TestContentIndexerSkipsWhatItCannotRead(t *testing.T) {
 
 	f.wantHits(t, "alpha")
 	f.wantHits(t, "bravo")
+	f.wantHits(t, "foxtrot")
 	var n int
 	if err := f.database.Db.QueryRow(`SELECT COUNT(*) FROM file_content`).Scan(&n); err != nil {
 		t.Fatal(err)

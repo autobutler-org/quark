@@ -281,3 +281,57 @@ func TestListDuplicates_MarksTheCallersRows(t *testing.T) {
 		t.Errorf("photos = %q, want %q", got, want)
 	}
 }
+
+// TestListDuplicates_SkipsBackups ignores backup runs when storing hashes,
+// listing duplicate groups, and matching known content hashes (#4372).
+func TestListDuplicates_SkipsBackups(t *testing.T) {
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	q := database.Queries
+
+	backupPath := "backups/2026-11-09 06.38/Quark/copy.jpg"
+	content, err := photos.StorePhotoHashes(photos.StorePhotoHashesParams{
+		Ctx:     ctx,
+		Queries: q,
+		RelPath: backupPath,
+		DHash:   "00000000000000ff",
+		Source:  strings.NewReader("image bytes"),
+	})
+	if err != nil || content != "" {
+		t.Fatalf("StorePhotoHashes(backup) = %q, %v; want empty no-op", content, err)
+	}
+
+	const h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	seedHashes(t, q, []hashRow{
+		{"", backupPath, "00000000000000ff", h},
+		{"", "a.jpg", "00000000000000ff", h},
+		{"", "photos/backups/b.jpg", "00000000000000ff", h},
+	})
+
+	var asked []string
+	params := photos.ListDuplicatesParams{
+		Ctx: ctx, Queries: q, Threshold: 4, Access: systemAccess(t),
+		Exists: func(serial, relPath string) bool {
+			asked = append(asked, relPath)
+			return true
+		},
+	}
+	if got, want := listGroups(t, params), []string{"exact: |a.jpg |photos/backups/b.jpg"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("groups = %q, want %q", got, want)
+	}
+	for _, p := range asked {
+		if p == backupPath {
+			t.Errorf("backup copy %q was checked on disk instead of skipped", p)
+		}
+	}
+
+	found, ok, err := photos.FindByContentHash(photos.FindByContentHashParams{
+		Ctx: ctx, Queries: q, Hash: h, Access: systemAccess(t),
+	})
+	if err != nil || !ok {
+		t.Fatalf("FindByContentHash = %+v, %v, %v", found, ok, err)
+	}
+	if found.RelPath == backupPath {
+		t.Errorf("FindByContentHash returned backup copy %q", found.RelPath)
+	}
+}

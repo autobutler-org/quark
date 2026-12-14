@@ -97,11 +97,18 @@ func TestIndexTrack_UnreadableTagsStillIndexed(t *testing.T) {
 }
 
 // TestIndexTrack_SkipsWhatIsNotLibraryAudio leaves non-audio files, the
-// trash, the version store and in-flight writes alone without opening them.
+// trash, backup runs, the version store and in-flight writes alone without
+// opening them.
 func TestIndexTrack_SkipsWhatIsNotLibraryAudio(t *testing.T) {
 	database := newDB(t)
 	fsys := memFS(t, map[string][]byte{"notes.txt": []byte("hi")})
-	for _, p := range []string{"notes.txt", ".trash/x/a.flac", "music/" + storageutil.VersionsDirName + "/a.flac", "music/" + storageutil.WriteTempPrefix + "a.flac"} {
+	for _, p := range []string{
+		"notes.txt",
+		".trash/x/a.flac",
+		"backups/2026-11-09 06.38/Quark (USB 90C82C65)/sample-12s.mp3",
+		"music/" + storageutil.VersionsDirName + "/a.flac",
+		"music/" + storageutil.WriteTempPrefix + "a.flac",
+	} {
 		got, err := music.IndexTrack(music.IndexTrackParams{
 			Ctx: context.Background(), DB: database.Db, FS: fsys, Serial: usbSerial, RelPath: p,
 		})
@@ -361,5 +368,75 @@ func TestDeviceScan_IncrementalAndPrunesUnseen(t *testing.T) {
 		got[usbSerial+":new.flac"].Title != "New" ||
 		len(got) != 3 {
 		t.Errorf("rows = %v, want keep/edit(After)/new only", got)
+	}
+}
+
+// TestBackfillDevice_SkipsBackupsAndDropsExistingRows leaves top-level backups/
+// unread, removes stale rows already indexed from a backup run, and still
+// indexes user folders named backups elsewhere in the tree (#4372).
+func TestBackfillDevice_SkipsBackupsAndDropsExistingRows(t *testing.T) {
+	database := newDB(t)
+	backupPath := "backups/2026-11-09 06.38/Quark (USB 90C82C65)/sample-12s.mp3"
+	if _, err := db.NewQueries(database.Db).UpsertMusicTrack(context.Background(), db.UpsertMusicTrackParams{
+		Serial:         usbSerial,
+		RelPath:        backupPath,
+		Size:           12,
+		Mtime:          1,
+		ScannerVersion: music.ScannerVersion,
+		Title:          "Sample",
+		AlbumKey:       "stale",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	fsys := memFS(t, map[string][]byte{
+		"music/sample-12s.mp3":     tagged("Sample", "X", "A", "Rock", 1),
+		"photos/backups/keep.flac": tagged("Keep", "X", "A", "Rock", 2),
+		backupPath:                 tagged("Sample Copy", "X", "A", "Rock", 1),
+	})
+
+	got := backfill(t, database, fsys)
+	if got.Scanned != 2 || got.Indexed != 2 || got.Deleted != 1 {
+		t.Fatalf("backfill = %+v, want scanned=2 indexed=2 deleted=1", got)
+	}
+	if slices.Contains(fsys.opened, backupPath) {
+		t.Errorf("opened %v, which includes backup path %q", fsys.opened, backupPath)
+	}
+	stored := rows(t, database.Db)
+	if _, ok := stored[usbSerial+":music/sample-12s.mp3"]; !ok {
+		t.Errorf("missing original track in %v", stored)
+	}
+	if _, ok := stored[usbSerial+":photos/backups/keep.flac"]; !ok {
+		t.Errorf("missing nested user track in %v", stored)
+	}
+	if len(stored) != 2 {
+		t.Errorf("rows = %v, want only the 2 non-backup tracks", stored)
+	}
+}
+
+// TestMovePath_IntoBackupsDeletesTracks drops rows moved into backups/ instead
+// of retaining library entries under a backup run (#4372).
+func TestMovePath_IntoBackupsDeletesTracks(t *testing.T) {
+	database := newDB(t)
+	fsys := memFS(t, map[string][]byte{
+		"music/a.flac": tagged("One", "X", "A", "Rock", 1),
+	})
+	backfill(t, database, fsys)
+	if n := len(rows(t, database.Db)); n != 1 {
+		t.Fatalf("rows = %d, want 1", n)
+	}
+
+	got, err := music.MovePath(music.MovePathParams{
+		Ctx:     context.Background(),
+		DB:      database.Db,
+		Serial:  usbSerial,
+		OldPath: "music/a.flac",
+		NewPath: "backups/run/a.flac",
+	})
+	if err != nil || got.Moved != 0 {
+		t.Fatalf("MovePath = %+v, %v; want 0 moved", got, err)
+	}
+	if stored := rows(t, database.Db); len(stored) != 0 {
+		t.Errorf("rows = %v, want 0 after moving into backups/", stored)
 	}
 }
