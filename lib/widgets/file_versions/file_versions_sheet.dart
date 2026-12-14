@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/file_versions_controller.dart';
 import 'package:quark/pages/file_version_compare_page.dart';
+import 'package:quark/pages/file_version_preview_page.dart';
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/pages/svg_viewer_page.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
@@ -11,7 +14,14 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/line_diff.dart';
+import 'package:quark/utils/quark_document_text.dart';
 import 'package:quark/widgets/file_browser/archive_text_preview.dart';
+import 'package:quark/widgets/file_versions/version_compare_image.dart';
+import 'package:quark/widgets/file_versions/version_qdoc_view.dart';
+import 'package:quark/widgets/file_versions/version_qsheet_view.dart';
+import 'package:quark/widgets/file_versions/version_qslide_view.dart';
+import 'package:quark/widgets/pdf_viewer/pdf_bytes_view.dart';
+import 'package:quark_slides/quark_slides.dart' show QslideCodec;
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Opens the version history of the file at [relPath] on the internal drive,
@@ -38,13 +48,16 @@ Future<void> showFileVersionsSheet(
 ///
 /// Preview opens a version's bytes in a read-only viewer with no path behind
 /// it, so nothing it offers can save over the live file: images Flutter
-/// decodes itself, SVG, and text, code and CSV as plain text. Any other kind,
-/// and a version over [maxPreviewBytes], says a preview is not available.
+/// decodes itself, SVG, PDF, text, code and CSV as plain text, and the
+/// Quark's own documents, spreadsheets and slides drawn as their editors
+/// draw them (#4715). Any other kind, and a version over [maxPreviewBytes],
+/// says a preview is not available.
 ///
 /// Compare opens a [FileVersionComparePage] on the version and the file as
-/// it is now: a line diff for text, code and CSV, the two side by side for
-/// images and SVG. It downloads both, so either over [maxCompareBytes] says
-/// the comparison is not available.
+/// it is now: a line diff for text, code and CSV, and for the text of a Quark
+/// document ([quarkDocumentText]); the two side by side for images, SVG and
+/// PDF. It downloads both, so either over [maxCompareBytes] says the
+/// comparison is not available.
 class FileVersionsSheet extends StatefulWidget {
   const FileVersionsSheet({
     required this.relPath,
@@ -199,18 +212,26 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
     if (version == null) return;
     final name = widget.name;
     final kind = fileKindForName(name);
-    final isImage =
+    final isSideBySide =
         kind == FileKind.svg ||
+        kind == FileKind.pdf ||
         (kind == FileKind.image &&
             clientDecodedImageExtensions.contains(fileExtension(name)));
-    final isText =
-        kind == FileKind.text || kind == FileKind.code || kind == FileKind.csv;
+    final isText = switch (kind) {
+      FileKind.text ||
+      FileKind.code ||
+      FileKind.csv ||
+      FileKind.qdoc ||
+      FileKind.qsheet ||
+      FileKind.qslide => true,
+      _ => false,
+    };
     final fits =
         version.size <= FileVersionsSheet.maxCompareBytes &&
         widget.size <= FileVersionsSheet.maxCompareBytes;
-    if (!(isImage || isText) || !fits) {
+    if (!(isSideBySide || isText) || !fits) {
       _say(
-        error: isImage || isText
+        error: isSideBySide || isText
             ? FileVersionsSheet.compareTooLarge
             : FileVersionsSheet.compareUnavailable,
       );
@@ -224,26 +245,29 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
       final versionLabel = version.label.isEmpty
           ? time
           : '${version.label} · $time';
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => isText
-              ? FileVersionComparePage.text(
-                  name: name,
-                  versionLabel: versionLabel,
-                  lines: lineDiff(
-                    utf8.decode(before, allowMalformed: true),
-                    utf8.decode(after, allowMalformed: true),
-                  ),
-                )
-              : FileVersionComparePage.images(
-                  name: name,
-                  versionLabel: versionLabel,
-                  before: before,
-                  after: after,
-                  isSvg: kind == FileKind.svg,
-                ),
-        ),
-      );
+      String text(Uint8List bytes) =>
+          quarkDocumentText(kind, bytes) ??
+          utf8.decode(bytes, allowMalformed: true);
+      Widget side(Uint8List bytes) => kind == FileKind.pdf
+          ? PdfBytesView(bytes: bytes, name: name)
+          : VersionCompareImage(bytes: bytes, isSvg: kind == FileKind.svg);
+      // Built before the push, so a document that does not parse is said in
+      // the sheet rather than thrown from a route's build.
+      final page = isText
+          ? FileVersionComparePage.text(
+              name: name,
+              versionLabel: versionLabel,
+              lines: lineDiff(text(before), text(after)),
+            )
+          : FileVersionComparePage.sideBySide(
+              name: name,
+              versionLabel: versionLabel,
+              before: side(before),
+              after: side(after),
+            );
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => page));
     } catch (e) {
       if (mounted) _say(error: Errors.message(e, 'compare that version'));
     }
@@ -258,7 +282,14 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
       FileKind.image => clientDecodedImageExtensions.contains(
         fileExtension(name),
       ),
-      FileKind.svg || FileKind.text || FileKind.code || FileKind.csv => true,
+      FileKind.svg ||
+      FileKind.text ||
+      FileKind.code ||
+      FileKind.csv ||
+      FileKind.pdf ||
+      FileKind.qdoc ||
+      FileKind.qsheet ||
+      FileKind.qslide => true,
       _ => false,
     };
     if (!hasViewer || version.size > FileVersionsSheet.maxPreviewBytes) {
@@ -273,18 +304,36 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
     try {
       final bytes = await _controller.content(id);
       if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => switch (kind) {
-            FileKind.image => ImageViewerPage(bytes: bytes, name: name),
-            FileKind.svg => SvgViewerPage(bytes: bytes, name: name),
-            _ => ArchiveTextPreview(
-              name: name,
-              text: utf8.decode(bytes, allowMalformed: true),
-            ),
-          },
+      // Built before the push, so a deck that does not parse is said in the
+      // sheet rather than thrown from a route's build.
+      final page = switch (kind) {
+        FileKind.image => ImageViewerPage(bytes: bytes, name: name),
+        FileKind.svg => SvgViewerPage(bytes: bytes, name: name),
+        FileKind.pdf => PdfViewerPage.bytes(bytes: bytes, name: name),
+        FileKind.qdoc => FileVersionPreviewPage(
+          name: name,
+          body: VersionQdocView(bytes: bytes),
         ),
-      );
+        FileKind.qsheet => FileVersionPreviewPage(
+          name: name,
+          body: VersionQsheetView(bytes: bytes),
+        ),
+        FileKind.qslide => FileVersionPreviewPage(
+          name: name,
+          body: VersionQslideView(
+            presentation: QslideCodec.decode(
+              utf8.decode(bytes, allowMalformed: true),
+            ),
+          ),
+        ),
+        _ => ArchiveTextPreview(
+          name: name,
+          text: utf8.decode(bytes, allowMalformed: true),
+        ),
+      };
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => page));
     } catch (e) {
       if (mounted) _say(error: Errors.message(e, 'load that version'));
     }

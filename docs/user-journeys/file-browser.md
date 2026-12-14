@@ -1033,8 +1033,10 @@ Quark holds an earlier version of it.
   for anyone else, "System" for one the Quark saved on its own.
 - A loader shows only until the first listing arrives. The sheet's refresh button reloads the list with the
   rows still on screen.
-- **Preview** opens that version read-only: a picture in the image viewer, an SVG in the SVG viewer, and a
-  text, code or CSV file as plain text. Nothing in the preview can save over the file.
+- **Preview** opens that version read-only: a picture in the image viewer, an SVG in the SVG viewer, a PDF in
+  the PDF viewer with no Download or Open with, a text, code or CSV file as plain text, a Quark doc on the
+  document page with no toolbar, a Quark sheet in the grid with its sheet tabs to switch between, and Quark
+  slides as a column of numbered slides. Nothing in the preview can save over the file.
 - The confirmation says the file goes back to that version and that what it holds now is saved first as
   "Before restore", so the restore can be undone.
 - After **Restore** the sheet says "Restored", the list reloads with a "Before restore" version at the top,
@@ -1045,7 +1047,7 @@ Quark holds an earlier version of it.
 
 - **Version history** is offered on files on the internal drive only: not on a folder, a file on a USB drive,
   an entry inside an archive (JN-FB-020), or anything in the trash.
-- A kind with no read-only viewer here, such as a video, a PDF or a document, says "A preview isn't available
+- A kind with no read-only viewer here, such as a video or a Word document, says "A preview isn't available
   for this kind of file." A version over 25 MB says it is too large to preview. Either can still be restored.
 - A refusal shows as a sentence in the sheet, where a snack bar would be hidden: restoring into a folder the
   account can only read, for one.
@@ -1206,14 +1208,16 @@ Quark holds an earlier version of it. The account can change the file.
   runs fold into one "N unchanged lines" row. The header names both sides and counts the lines removed and
   added. A version that matches the file says there are no differences.
 - For a picture or an SVG, **Compare** shows the version and the file side by side on a wide screen, stacked on a
-  phone, each with pinch and scroll zoom.
+  phone, each with pinch and scroll zoom. A PDF is shown the same way, each side scrolling on its own.
+- For a Quark doc, sheet or slides, **Compare** diffs their text: a doc's paragraphs; a sheet's tab names and
+  rows, cells joined by `|`; and each slide's number, text and speaker notes.
 - **Delete** is offered only on named versions, since the Quark removes automatic ones on its own. It asks
   first and says the file itself does not change. After it, the sheet says "Deleted the named version." and the
   row is gone. **Cancel** changes nothing.
 
 **Notes:**
 
-- Compare downloads the version and the file, so a kind with no comparison here, such as a video or a PDF, says
+- Compare downloads the version and the file, so a kind with no comparison here, such as a video, says
   "Comparing isn't available for this kind of file.", and either side over 5 MB says it is too large to compare.
 - A named version the file's history has no room for, even after the automatic ones, says the history is full
   and to delete a named version.

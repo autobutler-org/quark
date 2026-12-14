@@ -100,6 +100,14 @@ lib/widgets/
                                 comparison; reads Errors and AppSettings
     version_compare_image.dart  one side of an image comparison: Image.memory
                                 or SvgPicture over a checkerboard; reads Errors
+    version_qdoc_view.dart      a .qdoc version on the editor's read-only
+                                DocumentPageFrame (#4715); reads AppSettings
+    version_qsheet_view.dart    a .qsheet version in DataSheet with typed edits
+                                refused and SheetTabStrip.readOnly; holds the
+                                tabs' DataSheetControllers
+    version_qslide_view.dart    a .qslide version's slides on
+                                SlideCanvas.readOnly; fetches pictures through
+                                FilesService media URLs
   gcode_viewer/
     gcode_viewer_body.dart      QuarkGcodeViewer fed from a
                                 GcodeViewerController; reads AppSettings
@@ -368,6 +376,10 @@ lib/widgets/
     browser_pdf_view.dart       the browser's own PDF viewer in an iframe, and
                                 whether the browser has one; web-only behind a
                                 conditional export, a stand-in elsewhere
+    pdf_bytes_view.dart         a PDF in memory drawn by pdfrx, for a version
+                                preview or comparison (#4715), and the
+                                pdfViewerParams every pdfrx view shares;
+                                reads Errors
   sharing/
     show_share_sheet.dart       opens ShareSheet around a ShareController for
                                 a ShareTarget, a file or folder or a chat

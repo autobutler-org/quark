@@ -26,6 +26,10 @@ import 'sheet_tab_strip/sheet_tab.dart';
 /// [selectedIndex]. The one thing the strip does on its own is scroll the
 /// selected tab into view when the selection or the tab count changes.
 ///
+/// [SheetTabStrip.readOnly] is the strip for a workbook that cannot change,
+/// such as a saved version: no add button and no menus, and tapping a tab
+/// only selects it.
+///
 /// Key prefixes: `sheet_tab_add` on the add button, `sheet_tab_<index>` on
 /// each tab, `sheet_tab_menu_button_<index>` on each tab's menu button, and
 /// `sheet_tab_menu_<action>` on each menu entry, where the
@@ -50,14 +54,28 @@ class SheetTabStrip extends StatefulWidget {
     required this.tabNames,
     required this.selectedIndex,
     required this.onSelect,
-    required this.onAdd,
-    required this.onRename,
-    required this.onDuplicate,
-    required this.onMoveLeft,
-    required this.onMoveRight,
-    required this.onDelete,
+    required VoidCallback this.onAdd,
+    required ValueChanged<int> this.onRename,
+    required ValueChanged<int> this.onDuplicate,
+    required ValueChanged<int> this.onMoveLeft,
+    required ValueChanged<int> this.onMoveRight,
+    required ValueChanged<int> this.onDelete,
     super.key,
   });
+
+  /// Creates a strip over [tabNames] that only selects: [onSelect] is called
+  /// with a tab's index when it is tapped.
+  const SheetTabStrip.readOnly({
+    required this.tabNames,
+    required this.selectedIndex,
+    required this.onSelect,
+    super.key,
+  }) : onAdd = null,
+       onRename = null,
+       onDuplicate = null,
+       onMoveLeft = null,
+       onMoveRight = null,
+       onDelete = null;
 
   /// The sheet names, in tab order. Never empty.
   final List<String> tabNames;
@@ -69,25 +87,26 @@ class SheetTabStrip extends StatefulWidget {
   final ValueChanged<int> onSelect;
 
   /// Called when the add button is tapped. The parent picks the new name.
-  final VoidCallback onAdd;
+  /// Null on a [SheetTabStrip.readOnly] strip, which has no add button.
+  final VoidCallback? onAdd;
 
   /// Called with a tab's index when Rename is chosen from its menu.
-  final ValueChanged<int> onRename;
+  final ValueChanged<int>? onRename;
 
   /// Called with a tab's index when Duplicate is chosen from its menu.
-  final ValueChanged<int> onDuplicate;
+  final ValueChanged<int>? onDuplicate;
 
   /// Called with a tab's index when Move left is chosen from its menu. Never
   /// called for the first tab.
-  final ValueChanged<int> onMoveLeft;
+  final ValueChanged<int>? onMoveLeft;
 
   /// Called with a tab's index when Move right is chosen from its menu. Never
   /// called for the last tab.
-  final ValueChanged<int> onMoveRight;
+  final ValueChanged<int>? onMoveRight;
 
   /// Called with a tab's index when Delete is chosen from its menu. Never
   /// called while only one tab remains.
-  final ValueChanged<int> onDelete;
+  final ValueChanged<int>? onDelete;
 
   /// Below this width the tabs are a phone's chips.
   static const double compactBreakpoint = 600;
@@ -129,12 +148,14 @@ class _SheetTabStripState extends State<SheetTabStrip> {
     final names = widget.tabNames;
     final last = names.length - 1;
 
+    final onAdd = widget.onAdd;
+    final editable = onAdd != null;
     final add = IconButton(
       key: const ValueKey('sheet_tab_add'),
       tooltip: 'Add sheet',
       icon: const Icon(QuarkIcons.add),
       color: tokens.secondaryForeground,
-      onPressed: widget.onAdd,
+      onPressed: onAdd,
     );
 
     return Container(
@@ -166,15 +187,18 @@ class _SheetTabStripState extends State<SheetTabStrip> {
                       name: names[i],
                       isSelected: i == widget.selectedIndex,
                       compact: compact,
+                      hasMenu: editable,
                       onSelect: () => widget.onSelect(i),
-                      onRename: () => widget.onRename(i),
-                      onDuplicate: () => widget.onDuplicate(i),
-                      onMoveLeft: i > 0 ? () => widget.onMoveLeft(i) : null,
+                      onRename: () => widget.onRename?.call(i),
+                      onDuplicate: () => widget.onDuplicate?.call(i),
+                      onMoveLeft: i > 0
+                          ? () => widget.onMoveLeft?.call(i)
+                          : null,
                       onMoveRight: i < last
-                          ? () => widget.onMoveRight(i)
+                          ? () => widget.onMoveRight?.call(i)
                           : null,
                       onDelete: names.length > 1
-                          ? () => widget.onDelete(i)
+                          ? () => widget.onDelete?.call(i)
                           : null,
                     ),
                   ),
@@ -182,9 +206,11 @@ class _SheetTabStripState extends State<SheetTabStrip> {
             ),
           );
           return Row(
-            children: compact
-                ? [Expanded(child: tabs), add]
-                : [add, Expanded(child: tabs)],
+            children: [
+              if (editable && !compact) add,
+              Expanded(child: tabs),
+              if (editable && compact) add,
+            ],
           );
         },
       ),
