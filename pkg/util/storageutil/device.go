@@ -50,6 +50,10 @@ func (d *Device) ApplySimpleCategorization() {
 	mediaBytes := uint64(0)
 	backupBytes := uint64(0)
 	otherBytes := uint64(0)
+	// Version history is counted on its own, whatever kind of file it
+	// copies, so the space it takes is visible in one place (#4713).
+	versionBytes := uint64(0)
+	versionsSegment := string(filepath.Separator) + VersionsDirName + string(filepath.Separator)
 
 	// The callback skips per-entry errors and always returns nil, so the walk
 	// itself cannot fail; a partial tally is better than none.
@@ -62,7 +66,9 @@ func (d *Device) ApplySimpleCategorization() {
 		}
 		ext := strings.ToLower(filepath.Ext(info.Name()))
 		size := uint64(info.Size())
-		if _, ok := docExts[ext]; ok {
+		if strings.Contains(path, versionsSegment) {
+			versionBytes += size
+		} else if _, ok := docExts[ext]; ok {
 			docBytes += size
 		} else if _, ok := mediaExts[ext]; ok {
 			mediaBytes += size
@@ -75,7 +81,7 @@ func (d *Device) ApplySimpleCategorization() {
 	})
 
 	// Add system category for system volumes: system = total - categorized - free
-	categorized := docBytes + mediaBytes + backupBytes + otherBytes
+	categorized := docBytes + mediaBytes + backupBytes + otherBytes + versionBytes
 	total := d.TotalBytes
 	free := d.AvailableBytes
 	systemBytes := uint64(0)
@@ -91,6 +97,9 @@ func (d *Device) ApplySimpleCategorization() {
 	}
 	if backupBytes > 0 {
 		d.Categories["backups"] = backupBytes
+	}
+	if versionBytes > 0 {
+		d.Categories["versions"] = versionBytes
 	}
 	if otherBytes > 0 {
 		d.Categories["other"] = otherBytes

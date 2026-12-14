@@ -22,6 +22,7 @@ import (
 	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/jobutil"
 
 	"github.com/autobutler-org/quark/internal/trash"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -42,6 +43,7 @@ type harness struct {
 	database     *db.DatabaseSqlc
 	userID       int64
 	principal    *accessutil.Principal
+	jobs         *jobutil.Queue
 }
 
 func newHarness(t *testing.T, admin bool) harness {
@@ -52,6 +54,11 @@ func newHarness(t *testing.T, admin bool) harness {
 	principal := &accessutil.Principal{UserID: user.ID, IsAdmin: admin}
 	bus := eventbus.New()
 	fileVersions := versions.NewStore(versions.NewStoreParams{})
+	jobs := jobutil.NewQueue(jobutil.NewQueueParams{Database: database, EventBus: bus})
+	jobs.Register(jobutil.RegisterParams{
+		Kind:    versions.RetentionKind,
+		Handler: versions.NewRetentionHandler(versions.NewRetentionHandlerParams{Store: fileVersions, Registry: store.Registry}),
+	})
 
 	engine := testkit.NewTestEngine(
 		testkit.WithPrincipalFunc(func(*gin.Context) accessutil.Principal { return *principal }),
@@ -60,6 +67,7 @@ func newHarness(t *testing.T, admin bool) harness {
 				Database:     database,
 				EventBus:     bus,
 				FileVersions: fileVersions,
+				JobQueue:     jobs,
 				Storage:      store.Service,
 				VFSRegistry:  store.Registry,
 			}),
@@ -75,7 +83,7 @@ func newHarness(t *testing.T, admin bool) harness {
 	return harness{
 		engine: engine, bus: bus, fileVersions: fileVersions, registry: store.Registry,
 		svc: store.Service, filesDir: store.FilesPath,
-		database: database, userID: user.ID, principal: principal,
+		database: database, userID: user.ID, principal: principal, jobs: jobs,
 	}
 }
 
@@ -361,4 +369,110 @@ func eventually(t *testing.T, what string, ok func() bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// runJob runs the queued job id with its kind's handler, as the queue would.
+func (h harness) runJob(t *testing.T, id int64) {
+	t.Helper()
+	res, err := h.jobs.Get(context.Background(), jobutil.GetParams{ID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := versions.NewRetentionHandler(versions.NewRetentionHandlerParams{Store: h.fileVersions, Registry: h.registry})
+	if err := handler.Run(context.Background(), res.Job.Params, func(float64) {}); err != nil {
+		t.Fatalf("job %d: %v", id, err)
+	}
+}
+
+func TestVersions_FolderRetentionPreviewsThenAppliesFromAJob(t *testing.T) {
+	h := newHarness(t, false)
+	h.grant(t, "docs", accessutil.Write)
+	h.write(t, "docs/deck.qslide", "A")
+	h.snapshot(t, "docs/deck.qslide", "A")
+	h.write(t, "docs/deck.qslide", "BB")
+	h.do(http.MethodPost, "/api/v0/versions", map[string]string{"path": "docs/deck.qslide", "kind": "auto"})
+	h.write(t, "docs/deck.qslide", "CCC")
+	// A restore's backup skips the rate limit, so this is a second auto.
+	all := h.list(t, "docs/deck.qslide")
+	h.do(http.MethodPost, "/api/v0/versions/"+all[0].ID+"/restore"+q("docs/deck.qslide"), nil)
+	all = h.list(t, "docs/deck.qslide")
+	if len(all) != 3 {
+		t.Fatalf("versions = %+v, want a named one and two autos", all)
+	}
+
+	w := h.do(http.MethodGet, "/api/v0/versions/retention"+q("docs"), nil)
+	var got versions.RetentionJSON
+	decode(t, w, &got)
+	if w.Code != http.StatusOK || got.Custom || got.Policy != versions.DefaultPolicy ||
+		got.Usage != (versions.Usage{Files: 1, Versions: 3, Bytes: 1 + 2 + 3}) {
+		t.Fatalf("retention = %d %+v", w.Code, got)
+	}
+
+	w = h.do(http.MethodGet, "/api/v0/versions/retention/preview"+q("docs")+"&maxVersions=1&maxAgeDays=30", nil)
+	var preview versions.Usage
+	decode(t, w, &preview)
+	if w.Code != http.StatusOK || preview != (versions.Usage{Files: 1, Versions: 1, Bytes: 2}) {
+		t.Fatalf("preview = %d %+v, want the older auto of 2 bytes", w.Code, preview)
+	}
+
+	w = h.do(http.MethodPut, "/api/v0/versions/retention", map[string]any{"path": "docs", "maxVersions": 1, "maxAgeDays": 30})
+	var set versions.SetRetentionJSON
+	decode(t, w, &set)
+	if w.Code != http.StatusOK || set.JobID == 0 {
+		t.Fatalf("set = %d %s", w.Code, w.Body.String())
+	}
+	if len(h.list(t, "docs/deck.qslide")) != 3 {
+		t.Fatal("the request removed versions; only the job may")
+	}
+	h.runJob(t, set.JobID)
+	if after := h.list(t, "docs/deck.qslide"); len(after) != 2 || after[0].ID != all[0].ID {
+		t.Errorf("after the job = %+v, want the newest and the named", after)
+	}
+}
+
+func TestVersions_FolderRetentionAccessAndInput(t *testing.T) {
+	h := newHarness(t, false)
+	h.write(t, "shared/a.qdoc", "a")
+	h.write(t, "private/a.qdoc", "a")
+	h.grant(t, "shared", accessutil.Read)
+	put := func(p string, versions, days int) map[string]any {
+		return map[string]any{"path": p, "maxVersions": versions, "maxAgeDays": days}
+	}
+	for _, tc := range []struct {
+		method, target string
+		body           any
+		want           int
+	}{
+		{http.MethodGet, "/api/v0/versions/retention" + q("shared"), nil, http.StatusOK},
+		{http.MethodGet, "/api/v0/versions/retention/preview" + q("shared") + "&maxVersions=5&maxAgeDays=5", nil, http.StatusOK},
+		{http.MethodPut, "/api/v0/versions/retention", put("shared", 5, 5), http.StatusForbidden},
+		{http.MethodGet, "/api/v0/versions/retention" + q("private"), nil, http.StatusNotFound},
+		{http.MethodPut, "/api/v0/versions/retention", put("private", 5, 5), http.StatusNotFound},
+		{http.MethodGet, "/api/v0/versions/retention" + q("shared/a.qdoc"), nil, http.StatusBadRequest},
+		{http.MethodGet, "/api/v0/versions/retention/preview" + q("shared") + "&maxVersions=0&maxAgeDays=5", nil, http.StatusBadRequest},
+		{http.MethodGet, "/api/v0/versions/retention/preview" + q("shared") + "&maxVersions=five&maxAgeDays=5", nil, http.StatusBadRequest},
+	} {
+		if w := h.do(tc.method, tc.target, tc.body); w.Code != tc.want {
+			t.Errorf("%s %s = %d, want %d: %s", tc.method, tc.target, w.Code, tc.want, w.Body.String())
+		}
+	}
+	h.grant(t, "shared", accessutil.Write)
+	if w := h.do(http.MethodPut, "/api/v0/versions/retention", put("shared", 500, 5)); w.Code != http.StatusBadRequest {
+		t.Errorf("an out-of-bounds policy = %d, want 400", w.Code)
+	}
+}
+
+func TestVersions_RootFolderRetention(t *testing.T) {
+	h := newHarness(t, true)
+	h.write(t, "a.qdoc", "a")
+	if w := h.do(http.MethodGet, "/api/v0/versions/retention"+q(""), nil); w.Code != http.StatusOK {
+		t.Fatalf("root retention = %d: %s", w.Code, w.Body.String())
+	}
+	w := h.do(http.MethodPut, "/api/v0/versions/retention", map[string]any{"path": "", "maxVersions": 5, "maxAgeDays": 5})
+	var set versions.SetRetentionJSON
+	decode(t, w, &set)
+	if w.Code != http.StatusOK || set.JobID == 0 {
+		t.Fatalf("root set = %d: %s", w.Code, w.Body.String())
+	}
+	h.runJob(t, set.JobID)
 }

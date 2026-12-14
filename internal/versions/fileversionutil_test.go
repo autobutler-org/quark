@@ -355,7 +355,7 @@ func TestPrune_ByteBudgetDropsOldestAutosOnly(t *testing.T) {
 		{ID: "pinned", Kind: KindAuto, Size: half, CreatedAt: now},
 		{ID: "old", Kind: KindAuto, Size: half, CreatedAt: now},
 	}
-	kept, removed := prune(versions, now, "pinned")
+	kept, removed := prune(versions, now, "pinned", DefaultPolicy)
 	if len(removed) != 1 || removed[0].ID != "old" {
 		t.Fatalf("removed = %+v, want only the oldest unpinned auto", removed)
 	}
