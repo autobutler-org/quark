@@ -2,8 +2,9 @@ import 'package:flutter/foundation.dart';
 
 import 'chat_permission.dart';
 
-/// One chat channel as the chat widgets need it: its id, its name, and
-/// whether it is shared with only some people.
+/// One chat channel as the chat widgets need it: its id, its name, whether
+/// it is shared with only some people, and its newest message's text and
+/// time.
 ///
 /// The package's own view of a channel, so no widget imports the app's model.
 /// Callbacks come back out with the [id].
@@ -19,6 +20,8 @@ class ChatChannelItem {
     this.unreadCount = 0,
     this.mentionCount = 0,
     this.isOnline = false,
+    this.preview,
+    this.lastActivity,
   });
 
   /// The channel's id on the Quark, and what callbacks carry.
@@ -52,6 +55,15 @@ class ChatChannelItem {
   /// nothing.
   final int mentionCount;
 
+  /// The newest message's text on one line, without its Markdown, drawn
+  /// under the name (#4675). The caller opens it; null, as for a channel
+  /// whose key has not arrived, draws nothing there.
+  final String? preview;
+
+  /// When the newest message was posted, local time, drawn at the row's end
+  /// (#4675). Null draws nothing.
+  final DateTime? lastActivity;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -63,6 +75,8 @@ class ChatChannelItem {
           other.unreadCount == unreadCount &&
           other.mentionCount == mentionCount &&
           other.isOnline == isOnline &&
+          other.preview == preview &&
+          other.lastActivity == lastActivity &&
           setEquals(other.permissions, permissions);
 
   @override
@@ -74,6 +88,8 @@ class ChatChannelItem {
     unreadCount,
     mentionCount,
     isOnline,
+    preview,
+    lastActivity,
     Object.hashAllUnordered(permissions ?? const <ChatPermission>{}),
   );
 }

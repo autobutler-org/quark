@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
+import '../../calendar/calendar_labels.dart';
 import '../../models/chat_channel_item.dart';
 import '../../models/chat_permission_preset.dart';
 import '../../theme/quark_tokens.dart';
+import '../quark_message_list/chat_message_row.dart';
 import '../quark_presence_badge.dart';
 import 'chat_unread_pill.dart';
 
@@ -18,10 +20,16 @@ import 'chat_unread_pill.dart';
 /// signed-in account. A direct message whose [ChatChannelItem.isOnline] is
 /// set gets a [QuarkPresenceBadge] on its person.
 ///
+/// A channel with a [ChatChannelItem.preview] shows it under the name, on
+/// one line, in place of what the account may do there (#4675). One with a
+/// [ChatChannelItem.lastActivity] shows when, as [activityLabel] words it,
+/// at the end of the row above its pills.
+///
 /// A part of `QuarkChannelList`, tested through it. Keys: `channel_tile_<id>`
 /// on the row, `channel_unread_<id>` on its unread count,
-/// `channel_mention_<id>` on its unread mentions and `channel_online_<id>`
-/// on a direct message's online badge.
+/// `channel_mention_<id>` on its unread mentions, `channel_online_<id>`
+/// on a direct message's online badge, `channel_preview_<id>` on its
+/// newest message's text and `channel_time_<id>` on when it was posted.
 class ChatChannelTile extends StatelessWidget {
   /// Creates the tile for [channel].
   const ChatChannelTile({
@@ -40,12 +48,33 @@ class ChatChannelTile extends StatelessWidget {
   /// Called with the channel's id when tapped. Null makes the tile inert.
   final ValueChanged<String>? onSelect;
 
+  /// When [at] was, as the row's end says it on [now]'s day: `HH:mm` the
+  /// same day, `Yesterday`, the weekday within a week, `Dec 3` within the
+  /// year, and `Dec 3, 2025` before it.
+  static String activityLabel(DateTime at, DateTime now) {
+    final day = DateTime(at.year, at.month, at.day);
+    final today = DateTime(now.year, now.month, now.day);
+    // Rounded, so a day that gains or loses an hour still counts as one.
+    final days = (today.difference(day).inHours / 24).round();
+    final date = '${CalendarLabels.monthShort(at.month)} ${at.day}';
+    return switch (days) {
+      <= 0 => ChatMessageRow.timeOf(at),
+      1 => 'Yesterday',
+      < 7 => CalendarLabels.weekdayShort(at.weekday),
+      _ when at.year == now.year => date,
+      _ => '$date, ${at.year}',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final onSelect = this.onSelect;
     final permissions = channel.permissions;
     final hasUnread = channel.unreadCount > 0;
+    final preview = channel.preview;
+    final lastActivity = channel.lastActivity;
+    final muted = TextStyle(color: tokens.mutedForeground, fontSize: 12);
     final lock = Tooltip(
       message: 'Private channel',
       child: Icon(
@@ -97,20 +126,43 @@ class ChatChannelTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: hasUnread ? const TextStyle(fontWeight: FontWeight.w700) : null,
       ),
-      subtitle: permissions == null
+      subtitle: preview != null
+          ? Text(
+              preview,
+              key: ValueKey('channel_preview_${channel.id}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: muted,
+            )
+          : permissions == null
           ? null
           : Text(
               ChatPermissionPreset.labelOf(permissions),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: tokens.mutedForeground, fontSize: 12),
+              style: muted,
             ),
-      trailing: trailing.isEmpty
+      trailing: trailing.isEmpty && lastActivity == null
           ? null
-          : Row(
+          : Column(
               mainAxisSize: MainAxisSize.min,
-              spacing: tokens.spacingSm,
-              children: trailing,
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              spacing: tokens.spacingXs,
+              children: [
+                if (lastActivity != null)
+                  Text(
+                    activityLabel(lastActivity, DateTime.now()),
+                    key: ValueKey('channel_time_${channel.id}'),
+                    style: muted,
+                  ),
+                if (trailing.isNotEmpty)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: tokens.spacingSm,
+                    children: trailing,
+                  ),
+              ],
             ),
       onTap: onSelect == null ? null : () => onSelect(channel.id),
     );

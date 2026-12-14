@@ -1551,6 +1551,51 @@ void main() {
     chat.controller.dispose();
   });
 
+  // #4675: each row shows its newest message, opened on this device, and
+  // when it was posted; one with no message shows neither.
+  test('a channel item carries its newest message and time', () async {
+    final sent = DateTime.utc(2026, 9, 25, 10, 31);
+    final chat = FakeChat(
+      channels: [
+        ChatChannel(
+          id: 1,
+          name: 'general',
+          isDefault: true,
+          permissions: memberSet,
+        ),
+        ChatChannel(
+          id: 2,
+          name: 'random',
+          permissions: memberSet,
+          lastMessageId: 31,
+          lastMessageAt: sent,
+        ),
+      ],
+    );
+    chat.unreadMessages[2] = [
+      ChatMessage(
+        id: 31,
+        channelId: 2,
+        authorId: 8,
+        keyVersion: 1,
+        ciphertext: utf8.encode('**anyone** around?'),
+        createdAt: sent,
+      ),
+    ];
+    chat.controller.select('general');
+    await chat.controller.refresh();
+    await pumpEventQueue();
+
+    final items = chat.controller.channelItems;
+    final random = items.firstWhere((c) => c.id == '2');
+    expect(random.preview, 'anyone around?');
+    expect(random.lastActivity, sent.toLocal());
+    final general = items.firstWhere((c) => c.id == '1');
+    expect(general.preview, isNull);
+    expect(general.lastActivity, isNull);
+    chat.controller.dispose();
+  });
+
   group('on-device search (#2429)', () {
     Future<FakeChat> openGeneral() async {
       final chat = FakeChat();

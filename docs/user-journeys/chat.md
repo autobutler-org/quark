@@ -25,7 +25,10 @@ channels (#2949), side conversations branched from one message (#3561), slow mod
   `/chat/<general's id>`. The header reads `# general`, and the channels, messages and members sit side by side,
   `general` first in the channel list.
 - On a narrow window (#4232) `/chat` stays put and shows the channel list full screen: each channel with its `#`,
-  its name in bold and an unread count when it has unread messages. Tapping `general` opens it full screen at
+  its name in bold and an unread count when it has unread messages. A channel with messages shows its newest one
+  under the name, on one line, and when it was posted at the end of the row (#4675), on a wide window too. The
+  device decrypts that line itself; until it holds the channel's key, or while chat is locked, the row shows only
+  the time. Tapping `general` opens it full screen at
   `/chat/<general's id>`, with a back button, `# general` and its member count, and a Members button that opens
   the members as a sheet. The back button or system back returns to the list at `/chat`.
 - On a phone, **New channel** and **Message someone** are not in the bar: the `+` button over the channel list

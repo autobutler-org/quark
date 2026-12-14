@@ -29,6 +29,8 @@ class ChatChannel {
     this.slowModeExempt = false,
     this.nextPostAt,
     this.retentionDays = 0,
+    this.lastMessageId = 0,
+    this.lastMessageAt,
   });
 
   /// [kind] of a named channel.
@@ -128,6 +130,14 @@ class ChatChannel {
   /// The Quark does the deleting.
   final int retentionDays;
 
+  /// The newest message here the caller can read, not a side conversation's
+  /// reply and not deleted (#4675), or 0 when there is none. Only its id:
+  /// the channel list's preview fetches and opens it on this device.
+  final int lastMessageId;
+
+  /// When [lastMessageId] was posted; null with it.
+  final DateTime? lastMessageAt;
+
   /// Whether slow mode holds the caller to [slowModeSeconds] between posts.
   bool get slowModeApplies => slowModeSeconds > 0 && !slowModeExempt;
 
@@ -178,6 +188,8 @@ class ChatChannel {
     slowModeExempt: json['slowModeExempt'] as bool? ?? false,
     nextPostAt: DateTime.tryParse(json['nextPostAt'] as String? ?? ''),
     retentionDays: (json['retentionDays'] as num?)?.toInt() ?? 0,
+    lastMessageId: (json['lastMessageId'] as num?)?.toInt() ?? 0,
+    lastMessageAt: DateTime.tryParse(json['lastMessageAt'] as String? ?? ''),
     members: [
       for (final m in json['members'] as List? ?? const [])
         ChatMemberUser.fromJson(m as Map<String, dynamic>),

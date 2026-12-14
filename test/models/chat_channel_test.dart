@@ -21,6 +21,22 @@ void main() {
     expect(ChatChannel.fromJson({'id': 4, 'name': 'family'}).unreadCount, 0);
   });
 
+  // #4675: the newest message's id and time, for the list's preview.
+  test('reads the newest message, and none from a Quark that sends none', () {
+    final channel = ChatChannel.fromJson({
+      'id': 4,
+      'name': 'family',
+      'lastMessageId': 12,
+      'lastMessageAt': '2026-12-14T09:30:00Z',
+    });
+
+    expect(channel.lastMessageId, 12);
+    expect(channel.lastMessageAt, DateTime.utc(2026, 12, 14, 9, 30));
+    final none = ChatChannel.fromJson({'id': 4, 'name': 'family'});
+    expect(none.lastMessageId, 0);
+    expect(none.lastMessageAt, isNull);
+  });
+
   // #2423: a direct message is kind dm, named for the other people in it.
   test('reads a direct message and names it for the others', () {
     final dm = ChatChannel.fromJson({

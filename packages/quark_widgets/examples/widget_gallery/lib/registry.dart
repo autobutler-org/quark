@@ -4962,7 +4962,9 @@ final List<GalleryEntry> registry = [
           child: QuarkChannelList(
             serverName: 'Lovelace home',
             channels: galleryChatChannels,
-            directMessages: const [
+            // Each with its newest message's text and time (#4675), and
+            // one whose key has not arrived: a time and no text.
+            directMessages: [
               ChatChannelItem(
                 id: 'dm-grace',
                 name: 'grace',
@@ -4970,12 +4972,25 @@ final List<GalleryEntry> registry = [
                 isDirect: true,
                 unreadCount: 2,
                 isOnline: true,
+                preview: 'Are we still on for the museum tomorrow?',
+                lastActivity: DateTime.now().subtract(
+                  const Duration(minutes: 12),
+                ),
               ),
               ChatChannelItem(
                 id: 'dm-trip',
                 name: 'bob, cy, grace',
                 isPrivate: true,
                 isDirect: true,
+                preview: 'Photos from the lake are in the shared folder',
+                lastActivity: DateTime.now().subtract(const Duration(days: 3)),
+              ),
+              ChatChannelItem(
+                id: 'dm-cy',
+                name: 'cy',
+                isPrivate: true,
+                isDirect: true,
+                lastActivity: DateTime.now().subtract(const Duration(days: 40)),
               ),
             ],
             selectedChannelId: 'family',

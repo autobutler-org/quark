@@ -24,6 +24,18 @@ abstract final class ChatConfig {
   /// intervals, so one lost on the way doesn't make them flicker.
   static const Duration typingTimeout = Duration(seconds: 6);
 
+  /// How many channels' newest messages the channel list fetches at once for
+  /// their previews (#4675), so a long list loads them a few at a time.
+  static const int channelPreviewFetches = 4;
+
+  /// The most characters of a newest message the channel list keeps for its
+  /// one-line preview (#4675); the row cuts it shorter still.
+  static const int channelPreviewLength = 200;
+
+  /// How many of a channel's newest messages the channel list reads back
+  /// through when its previewed message is deleted, for the one before it.
+  static const int channelPreviewLookBack = 20;
+
   /// How long after its last reply a side conversation folds under Quiet in
   /// the channel's list of them (#4351). Folding only hides it there.
   static const Duration quietBranchAfter = Duration(days: 7);
