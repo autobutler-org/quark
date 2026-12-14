@@ -59,12 +59,19 @@ class SessionsService with AuthenticatedService {
   /// A code the Quark no longer holds, because it ran out or was already
   /// used, throws [MessageException] with [Errors.displayCodeExpired].
   ///
+  /// With [unlock] it instead unlocks a screen already signed in, so it can
+  /// change album or sign out (#4722). The Quark refuses a code that was not
+  /// asked for as what [unlock] says, the same as one that ran out.
+  ///
   /// api: POST /api/v0/auth/display-sign-in/approve
-  static Future<void> approveDisplaySignIn(String code) async {
+  static Future<void> approveDisplaySignIn(
+    String code, {
+    bool unlock = false,
+  }) async {
     final response = await instance.authenticatedPost(
       apiBaseUri.resolve('/api/v0/auth/display-sign-in/approve'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'code': code}),
+      body: jsonEncode({'code': code, if (unlock) 'unlock': true}),
     );
     if (response.statusCode == 404) {
       throw const MessageException(Errors.displayCodeExpired);

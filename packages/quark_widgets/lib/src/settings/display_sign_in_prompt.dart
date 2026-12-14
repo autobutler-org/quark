@@ -32,6 +32,10 @@ enum DisplaySignInStatus {
 /// what they play. Every state is an input: the
 /// page decides when to approve and composes the [error] sentence.
 ///
+/// With [unlock] it is the phone's side of unlocking a screen that is already
+/// signed in (#4722): the screen asks before it changes album or signs out, so
+/// the copy says that is what someone in front of it wants to do.
+///
 /// Key prefixes: `display_sign_in_approve`, `display_sign_in_cancel` and
 /// `display_sign_in_done` on the buttons.
 ///
@@ -56,6 +60,7 @@ class DisplaySignInPrompt extends StatelessWidget {
     required this.onDone,
     this.error,
     this.shared = false,
+    this.unlock = false,
     super.key,
   });
 
@@ -68,12 +73,16 @@ class DisplaySignInPrompt extends StatelessWidget {
   /// and see what they play.
   final bool shared;
 
+  /// Whether the screen asks to be unlocked, to change its album or sign
+  /// out, rather than to be signed in.
+  final bool unlock;
+
   /// The sentence to show when [status] is [DisplaySignInStatus.failed],
   /// written by the app.
   final String? error;
 
-  /// Signs the screen in. Called from the main button while [status] is
-  /// [DisplaySignInStatus.ready].
+  /// Signs the screen in, or unlocks it. Called from the main button while
+  /// [status] is [DisplaySignInStatus.ready].
   final VoidCallback onApprove;
 
   /// Leaves without signing the screen in, from **Not now** or, after a
@@ -91,14 +100,16 @@ class DisplaySignInPrompt extends StatelessWidget {
       DisplaySignInStatus.ready ||
       DisplaySignInStatus.approving => EmptyStateWidget(
         icon: QuarkIcons.photo_library,
-        headline: 'Sign in the screen?',
-        subtext:
-            'The screen will be able to show your photo albums and your own '
-            'calendar events and see what you’re playing, and nothing else. '
-            'It can’t open your other files or change anything.'
-            '${shared ? ' Other people can sign this screen in too, and '
-                      'anyone in front of it can show your albums and '
-                      'calendar and see what you’re playing.' : ''}',
+        headline: unlock ? 'Unlock the screen?' : 'Sign in the screen?',
+        subtext: unlock
+            ? 'Someone at the screen wants to choose another album or sign '
+                  'it out. Say yes only if that’s you or someone you trust.'
+            : 'The screen will be able to show your photo albums and your own '
+                  'calendar events and see what you’re playing, and nothing '
+                  'else. It can’t open your other files or change anything.'
+                  '${shared ? ' Other people can sign this screen in too, and '
+                            'anyone in front of it can show your albums and '
+                            'calendar and see what you’re playing.' : ''}',
         action: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -108,7 +119,7 @@ class DisplaySignInPrompt extends StatelessWidget {
               onPressed: approving ? null : onApprove,
               child: approving
                   ? const QuarkLoader(size: 20)
-                  : const Text('Sign in the screen'),
+                  : Text(unlock ? 'Unlock the screen' : 'Sign in the screen'),
             ),
             SizedBox(height: tokens.spacingSm),
             TextButton(
@@ -121,10 +132,13 @@ class DisplaySignInPrompt extends StatelessWidget {
       ),
       DisplaySignInStatus.done => EmptyStateWidget(
         icon: QuarkIcons.check_circle_outline,
-        headline: 'The screen is signed in',
-        subtext:
-            'You can put your phone away. To sign the screen out, tap the '
-            'picture on it while it shows your photos and choose Sign out.',
+        headline: unlock ? 'The screen is unlocked' : 'The screen is signed in',
+        subtext: unlock
+            ? 'You can put your phone away. The screen now lets you choose '
+                  'an album or sign it out.'
+            : 'You can put your phone away. To sign the screen out, tap the '
+                  'picture on it, choose Sign out, and scan the square it '
+                  'shows with this phone.',
         action: FilledButton(
           key: const ValueKey('display_sign_in_done'),
           onPressed: onDone,
@@ -133,7 +147,9 @@ class DisplaySignInPrompt extends StatelessWidget {
       ),
       DisplaySignInStatus.failed => EmptyStateWidget(
         icon: QuarkIcons.error_outline,
-        headline: 'The screen isn’t signed in',
+        headline: unlock
+            ? 'The screen isn’t unlocked'
+            : 'The screen isn’t signed in',
         subtext: error,
         action: FilledButton(
           key: const ValueKey('display_sign_in_cancel'),

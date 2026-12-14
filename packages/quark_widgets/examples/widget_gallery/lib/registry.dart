@@ -5703,6 +5703,17 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'DisplaySignInPrompt (unlock)',
+    group: 'Settings',
+    build: (context, log) => DisplaySignInPrompt(
+      status: DisplaySignInStatus.ready,
+      unlock: true,
+      onApprove: () => log('DisplaySignInPrompt.onApprove'),
+      onCancel: () => log('DisplaySignInPrompt.onCancel'),
+      onDone: () => log('DisplaySignInPrompt.onDone'),
+    ),
+  ),
+  GalleryEntry(
     name: 'DownloadPrivacySetting',
     group: 'Settings',
     build: (context, log) => DownloadPrivacySetting(

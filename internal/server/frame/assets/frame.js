@@ -11,6 +11,9 @@
  *
  * If an admin allows it, several people share the screen (#3438): each signs in by phone, and it asks who's looking.
  *
+ * Albums, Calendar, Now playing and Sign out take the screen off its slideshow, so a phone has to agree first (#4722): the screen shows a
+ * code that only the phone of the account on it, or an admin's, can approve. Leaving full screen always works.
+ *
  * A clock can sit over the photos. At night the photos go dark and a dim clock is all that shows, until a tap wakes
  * the screen for a few minutes.
  * Calendar shows the clock and the person's events instead (#4719), from agenda.js, loaded only then.
@@ -69,7 +72,9 @@
     music: false,
     musicTimer: null,
     track: null,
-    polled: 0
+    polled: 0,
+    unlock: null,
+    unlocked: false
   };
 
   // ---- Key derivation. Must stay byte-identical to lib/services/chat_crypto.dart and the server. ----
@@ -185,7 +190,7 @@
   }
 
   function showOnly(id) {
-    var ids = ['signin', 'picker', 'chooser', 'show'];
+    var ids = ['signin', 'picker', 'chooser', 'show', 'help'];
     for (var i = 0; i < ids.length; i += 1) {
       el(ids[i]).hidden = ids[i] !== id;
     }
@@ -208,6 +213,7 @@
     state.agenda = false;
     state.music = false;
     root.clearTimeout(state.musicTimer);
+    state.unlock = null;
   }
 
   // As person (default: the one showing), without cookies; a typed sign-in uses its cookie.
@@ -336,6 +342,7 @@
     el('password').value = '';
     el('username').value = el('username').value || read().username || '';
     say(message || '', !!message);
+    phoneText('Sign in this screen', 'Point your phone\u2019s camera at this square and open the link it shows. Your phone needs to be signed in to Quark.');
     // Joining is by phone, so no typed sign-in's cookie mixes in.
     var adding = people().length > 0;
     el('use-password').hidden = adding;
@@ -357,6 +364,28 @@
 
   // ---- Sign-in with a phone (#3435) ----
 
+  function phoneText(title, lead) {
+    el('signin-title').textContent = title;
+    el('phone-lead').textContent = lead;
+  }
+
+  // Runs action at once if a phone has agreed since the slideshow last played, or asks one first (#4722).
+  function guard(action) {
+    if (state.unlocked) {
+      return action();
+    }
+    stop();
+    state.unlock = action;
+    showOnly('signin');
+    phoneText('Ask a phone first', 'To change the album or sign out, scan this square with the phone of the person whose photos these are, or an admin\u2019s phone.');
+    el('use-password').hidden = true;
+    el('signin-back').hidden = false;
+    el('signin-form').hidden = true;
+    el('phone').hidden = false;
+    say('');
+    startPhone();
+  }
+
   function showPhone() {
     state.typing = false;
     el('signin-form').hidden = true;
@@ -371,17 +400,18 @@
 
   // Asks Quark for a code and shows it. The poll token that collects the session stays here; the QR code only
   // carries the code, so a photo of the screen cannot sign anything else in.
-  function startPhone() {
+  function startPhone(message) {
     stopPhone();
-    return api('POST', '/auth/display-sign-in').then(function (result) {
+    var unlock = !!state.unlock;
+    return api('POST', '/auth/display-sign-in', unlock ? { unlock: true } : undefined).then(function (result) {
       if (result.status !== 201 || !result.data || el('phone').hidden) {
         throw new Error('not started');
       }
       state.pollToken = result.data.pollToken;
       var address = root.location.protocol + '//' + root.location.host + '/display-sign-in?displayCode=' +
-        encodeURIComponent(result.data.code);
+        encodeURIComponent(result.data.code) + (unlock ? '&unlock=1' : '');
       el('qr').innerHTML = root.QuarkQr.svg(address);
-      say('');
+      say(message || '', !!message);
       state.phone = root.setTimeout(checkPhone, PHONE_POLL_MS);
     }).catch(function () {
       if (el('phone').hidden) {
@@ -393,7 +423,8 @@
     });
   }
 
-  // Asks whether a phone has approved yet. A code that ran out is quietly replaced with a new one.
+  // Asks whether a phone has approved yet. A sign-in code that ran out is quietly replaced with a new one; an unlock
+  // nobody approved goes back to the photos.
   function checkPhone() {
     var pollToken = state.pollToken;
     if (!pollToken) {
@@ -404,13 +435,25 @@
       if (state.pollToken !== pollToken) {
         return;
       }
+      var then = state.unlock;
       if (result.status === 200) {
         stopPhone();
+        state.unlocked = true;
+        if (then) {
+          state.unlock = null;
+          return then();
+        }
         var d = result.data;
         var person = { id: d.userId, name: d.name, token: d.token };
         write({ people: joined(people(), person, d.shared), who: person.id });
         begin();
+      } else if (result.status === 403) {
+        startPhone("That phone can't unlock this screen. Use the phone that signed it in, or an admin's.");
       } else if (result.status === 404) {
+        if (then) {
+          state.unlock = null;
+          return begin();
+        }
         startPhone();
       } else {
         state.phone = root.setTimeout(checkPhone, PHONE_POLL_MS);
@@ -448,6 +491,7 @@
       .then(function (login) {
         if (login.status === 200) {
           write({ username: username });
+          state.unlocked = true;
           return begin();
         }
         if (login.status === 401) {
@@ -478,12 +522,20 @@
 
   // ---- Albums ----
 
-  function fullscreen() {
-    var page = document.documentElement;
-    var request = page.requestFullscreen || page.webkitRequestFullscreen || page.mozRequestFullScreen;
-    if (request) {
+  function isFull() {
+    var d = document;
+    return !!(d.fullscreenElement || d.webkitFullscreenElement || d.mozFullScreenElement);
+  }
+
+  // Enters full screen, or leaves it.
+  function fullscreen(leave) {
+    var d = document;
+    var page = leave ? d : d.documentElement;
+    var go = leave ? d.exitFullscreen || d.webkitExitFullscreen || d.mozCancelFullScreen :
+      page.requestFullscreen || page.webkitRequestFullscreen || page.mozRequestFullScreen;
+    if (go) {
       try {
-        request.call(page);
+        go.call(page);
       } catch (e) {
         /* the browser refused; the page works without it */
       }
@@ -626,6 +678,7 @@
   function play(albums) {
     stop();
     state.albums = albums;
+    state.unlocked = false;
     state.index = 0;
     state.failures = 0;
     state.front = null;
@@ -758,6 +811,7 @@
     el('layer-a').removeAttribute('src');
     el('layer-b').removeAttribute('src');
     state.agenda = true;
+    state.unlocked = false;
     showOnly('show');
     say('Loading...');
     loadAgenda();
@@ -816,6 +870,7 @@
     el('layer-a').removeAttribute('src');
     el('layer-b').removeAttribute('src');
     state.music = true;
+    state.unlocked = false;
     state.track = null;
     state.polled = 0;
     showOnly('show');
@@ -948,6 +1003,7 @@
   function menu(open) {
     el('menu').hidden = !open;
     el('menu-people').hidden = !(state.shared && current());
+    el('menu-fullscreen').textContent = isFull() ? 'Leave full screen' : 'Full screen';
     root.clearTimeout(state.menu);
     if (open) {
       state.menu = root.setTimeout(function () { menu(false); }, MENU_MS);
@@ -960,7 +1016,7 @@
       signIn(el('username').value.trim(), el('password').value);
       return false;
     };
-    el('chooser-signout').onclick = signOut;
+    el('chooser-signout').onclick = function () { guard(signOut); };
     el('chooser-people').onclick = showPeople;
     el('chooser-calendar').onclick = pickCalendar;
     el('chooser-music').onclick = pickMusic;
@@ -986,8 +1042,15 @@
       };
     }
     onMenu('menu-close', function () { menu(false); });
-    onMenu('menu-fullscreen', function () { fullscreen(); menu(false); });
-    onMenu('menu-signout', function () { menu(false); signOut(); });
+    onMenu('menu-fullscreen', function () { fullscreen(isFull()); menu(false); });
+    onMenu('menu-signout', function () { menu(false); guard(signOut); });
+    onMenu('menu-help', function () {
+      menu(false);
+      stop();
+      showOnly('help');
+      say('');
+    });
+    el('help-close').onclick = begin;
     onMenu('menu-people', function () { menu(false); showPeople(); });
     onMenu('menu-clock', function () {
       write({ clock: !read().clock });
@@ -1002,17 +1065,19 @@
     }
     onMenu('menu-albums', function () {
       menu(false);
-      state.choosing = true;
-      remember('mode', null);
-      begin();
+      guard(function () {
+        state.choosing = true;
+        remember('mode', null);
+        begin();
+      });
     });
     onMenu('menu-calendar', function () {
       menu(false);
-      pickCalendar();
+      guard(pickCalendar);
     });
     onMenu('menu-music', function () {
       menu(false);
-      pickMusic();
+      guard(pickMusic);
     });
   }
 

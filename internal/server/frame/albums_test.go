@@ -84,16 +84,21 @@ const answers = {
   '/api/v0/albums/1/items?sort=taken&order=desc': [{ relPath: 'a.jpg', deviceSerial: '' }, { relPath: 'b.jpg', deviceSerial: '' }],
   '/api/v0/albums/2/items?sort=taken&order=desc': [{ relPath: 'b.jpg', deviceSerial: '' }, { relPath: 'c.jpg', deviceSerial: '' }],
   '/api/v0/albums/3/items?sort=taken&order=desc': [{ relPath: 'secret.jpg', deviceSerial: '' }],
+  // Albums asks a phone first (#4722); this one says yes.
+  '/api/v0/auth/display-sign-in': { code: 'c', pollToken: 'p' },
+  '/api/v0/auth/display-sign-in/claim': { unlocked: true },
 };
+const timers = [];
 global.window = {
   document,
   location: { search: SEARCH },
   localStorage: { getItem: () => saved, setItem(_, v) { saved = v; } },
-  setTimeout: () => 0,
+  setTimeout: (fn, ms) => timers.push({ fn, ms }),
   clearTimeout() {},
+  QuarkQr: { svg: (text) => text },
   fetch: (url) => {
     asked.push(url);
-    return Promise.resolve({ status: 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(answers[url])) });
+    return Promise.resolve({ status: url === '/api/v0/auth/display-sign-in' ? 201 : 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(answers[url])) });
   },
 };
 global.document = document;
@@ -101,6 +106,7 @@ require('./assets/frame.js');
 const items = () => asked.filter((u) => u.indexOf('/items') > 0).map((u) => u.split('/')[4]).join(',');
 const albums = () => els.albums.children.map((li) => li.children[0]);
 const settle = (f) => setImmediate(() => setImmediate(() => setImmediate(f)));
+const approve = (f) => settle(() => { timers.filter((x) => x.ms === 3000).pop().fn(); settle(f); });
 settle(() => { THEN });`
 	script = strings.NewReplacer("SEARCH", search, "SAVED", saved, "THEN", then).Replace(script)
 	out, err := exec.Command(node, "-e", script).Output()
@@ -128,11 +134,12 @@ process.stdout.write(JSON.stringify({ items: items(), show: els.show.hidden === 
 }
 
 // The chooser starts from the last choice, here a save from before several albums could play. Ticking a second
-// album and pressing Play plays both and remembers both for the person (#4721).
+// album and pressing Play plays both and remembers both for the person (#4721). Albums asks a phone first (#4722),
+// and the stand-in Quark approves.
 func TestChooserPlaysTheTickedAlbums(t *testing.T) {
 	out := albumScreen(t, `''`, "{ id: 1, name: 'Trip' }", `
 els['menu-albums'].onclick({ stopPropagation() {} });
-settle(() => {
+approve(() => {
   const before = albums().map((b) => b.className).join(',');
   const disabled = els['chooser-play'].disabled;
   albums()[1].onclick.call(albums()[1]);

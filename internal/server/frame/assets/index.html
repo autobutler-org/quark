@@ -12,9 +12,9 @@
     <main id="app">
       <section id="signin" class="panel" hidden>
         <svg class="mark" viewBox="0 0 24 24" aria-label="Quark" role="img"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
-        <h1>Sign in this screen</h1>
+        <h1 id="signin-title">Sign in this screen</h1>
         <div id="phone">
-          <p class="lead">Point your phone&rsquo;s camera at this square and open the link it shows. Your phone needs to be signed in to Quark.</p>
+          <p id="phone-lead" class="lead"></p>
           <div id="qr" role="img" aria-label="A code to scan with your phone"></div>
           <button id="use-password" type="button" class="quiet">Use a username and password instead</button>
           <button id="signin-back" type="button" class="quiet" hidden>Back</button>
@@ -66,9 +66,18 @@
           <button id="menu-music" type="button">Now playing</button>
           <button id="menu-clock" type="button">Show clock</button>
           <button id="menu-fullscreen" type="button">Full screen</button>
+          <button id="menu-help" type="button">How to leave</button>
           <button id="menu-signout" type="button">Sign out</button>
           <button id="menu-close" type="button" class="primary">Close</button>
         </div>
+      </section>
+
+      <section id="help" class="panel" hidden>
+        <h1>Leaving the slideshow</h1>
+        <p class="lead">To leave full screen, tap the picture, then <b>Leave full screen</b>. On a keyboard, press Esc.</p>
+        <p class="lead">To change the album or sign out, have a phone ready. The screen asks for the phone that signed it in, or an admin&rsquo;s.</p>
+        <p class="lead">If this screen opens Quark by itself when it starts, a kiosk app is running it. Each kiosk app has its own way out, often a long press or a code chosen when it was set up. Ask whoever set up the screen.</p>
+        <button id="help-close" type="button">Back to the photos</button>
       </section>
 
       <p id="status" role="status" aria-live="polite"></p>
