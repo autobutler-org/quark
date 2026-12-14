@@ -1,4 +1,6 @@
 // cspell:ignore gcode toolpath
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
@@ -789,6 +791,8 @@ final Listenable routerRefreshListenable = Listenable.merge([
   // An admin demoted while on an admin-only page is moved off it: the flag
   // changing re-runs the gate, which asks the Quark again (#1928).
   AppSettings.instance.isAdmin,
+  // Granted apps changing moves a member off an app they lost live (#4114).
+  AppSettings.instance.apps,
 ]);
 
 /// The chat page for `/chat` and `/chat/:channelId` alike. One page key for
@@ -1305,19 +1309,121 @@ final adminRoutes = {
     if (tab != AdminTab.jobs) AppRoutes.adminTab(tab),
 };
 
+/// Canonical priority order used to choose an account's automatic landing
+/// page (#4114), falling back to [AppRoutes.settings] when none is granted.
+const _landingOrder = [
+  (AppId.files, AppRoutes.files),
+  (AppId.photos, AppRoutes.photos),
+  (AppId.calendar, AppRoutes.calendar),
+  (AppId.docs, AppRoutes.docs),
+  (AppId.sheets, AppRoutes.sheets),
+  (AppId.slides, AppRoutes.slides),
+  (AppId.books, AppRoutes.books),
+  (AppId.chat, AppRoutes.chat),
+  (AppId.vault, AppRoutes.vault),
+];
+
+const _routeAppRules = <(Set<String>, Set<String>)>[
+  (
+    {
+      AppRoutes.files,
+      AppRoutes.legacyCirrus,
+      AppRoutes.trash,
+      AppRoutes.music,
+      AppRoutes.plaintextEditor,
+      AppRoutes.codeViewer,
+      AppRoutes.markdownViewer,
+      AppRoutes.modelViewer,
+      AppRoutes.gcodeViewer,
+      AppRoutes.documentViewer,
+    },
+    {AppId.files},
+  ),
+  ({AppRoutes.photos}, {AppId.photos}),
+  ({AppRoutes.videos}, {AppId.files, AppId.photos}),
+  ({AppRoutes.calendar}, {AppId.calendar}),
+  ({AppRoutes.docs}, {AppId.docs}),
+  ({AppRoutes.sheets}, {AppId.sheets}),
+  ({AppRoutes.slides}, {AppId.slides}),
+  ({AppRoutes.books}, {AppId.books}),
+  ({AppRoutes.chat}, {AppId.chat}),
+  ({AppRoutes.vault}, {AppId.vault}),
+];
+
+/// Returns the automatic landing route for [apps] in canonical drawer order,
+/// falling back to [AppRoutes.settings] when none of them is granted (#4114).
+String landingRouteFor(Iterable<String> apps) {
+  final granted = apps is Set<String> ? apps : apps.toSet();
+  for (final (app, route) in _landingOrder) {
+    if (granted.contains(app)) return route;
+  }
+  return AppRoutes.settings;
+}
+
+/// Returns the grantable apps of which at least one must be held to open
+/// [location], or null when any signed-in account may open it (#4114).
+Set<String>? requiredAppsForRoute(String location) {
+  final path = Uri.tryParse(location)?.path ?? location;
+  for (final (prefixes, apps) in _routeAppRules) {
+    if (_isUnderAny(prefixes, path)) return apps;
+  }
+  const viewPrefix = '${AppRoutes.viewFile}/';
+  if (path.startsWith(viewPrefix)) {
+    final target = path.substring(viewPrefix.length);
+    return switch (fileKindForName(target)) {
+      FileKind.pdf || FileKind.epub => const {AppId.files, AppId.books},
+      FileKind.image ||
+      FileKind.video ||
+      FileKind.svg => const {AppId.files, AppId.photos},
+      FileKind.qdoc => const {AppId.docs},
+      FileKind.qsheet => const {AppId.sheets},
+      FileKind.qslide => const {AppId.slides},
+      _ => const {AppId.files},
+    };
+  }
+  return null;
+}
+
+/// True when [destinationAfterSignIn] picked [AppRoutes.files] optimistically
+/// because [AppSettings.apps] had not loaded yet, so the follow-up redirect
+/// once grants arrive stays silent (#4114).
+bool _awaitingInitialLanding = false;
+
+/// Resets internal redirect state between tests.
+@visibleForTesting
+void resetRouterLandingState() => _awaitingInitialLanding = false;
+
+void _showRedirectSnackBar(BuildContext context, String message) {
+  final messenger = context.mounted ? ScaffoldMessenger.maybeOf(context) : null;
+  if (messenger == null) return;
+  // A synchronous redirect runs during frame 1 before GoRouter builds the
+  // target page's Scaffold; deferring past a microtask attaches the
+  // post-frame callback to the frame that mounts the destination (#4114).
+  unawaited(
+    Future<void>.microtask(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!messenger.mounted) return;
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(message)));
+      });
+    }),
+  );
+}
+
 /// Whether [location] is one of [routes] or a path under one: `/admin/x`
 /// is under `/admin`, `/admin-old` is not. An exact match let a page's tab
 /// URLs past the gate the page itself was behind (#2349).
 bool _isUnderAny(Set<String> routes, String location) =>
     routes.any((route) => location == route || location.startsWith('$route/'));
 
-/// Whether the Quark says the signed-in caller is an admin. False when it
-/// cannot say.
-Future<bool> _callerIsAdmin() async {
+/// Fetches `/auth/status` for routing checks, returning null when the Quark
+/// cannot answer.
+Future<AuthStatus?> _probeAccountStatus() async {
   try {
-    return (await authStatusProbe()).isAdmin;
+    return await authStatusProbe();
   } catch (_) {
-    return false;
+    return null;
   }
 }
 
@@ -1393,26 +1499,39 @@ Future<String?> authRedirect(BuildContext context, GoRouterState state) async {
   // counts as no: the page could only render refusals.
   if (AppSettings.instance.sessionToken != null &&
       _isUnderAny(adminRoutes, location)) {
-    if (await _callerIsAdmin()) return null;
+    final status = await _probeAccountStatus();
+    if (status != null && status.isAdmin) return null;
     // Said, not just done: someone following an admin's link otherwise
-    // lands in Files with no idea why (#2477). Shown after the frame that
-    // builds Files: on a cold deep link there is no Scaffold to show it in
-    // until then.
-    final messenger = context.mounted
-        ? ScaffoldMessenger.maybeOf(context)
-        : null;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (messenger == null || !messenger.mounted) return;
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text(Errors.adminOnly)));
-    });
-    return AppRoutes.files;
+    // lands on their landing page with no idea why (#2477, #4114). Shown after
+    // the frame builds: on a cold deep link there is no Scaffold until then.
+    if (context.mounted) _showRedirectSnackBar(context, Errors.adminOnly);
+    return landingRouteFor(status?.apps ?? AppSettings.instance.effectiveApps);
+  }
+
+  // App-grant gate (#4114): once the session's grants have loaded, refuse
+  // apps the account cannot open and move to their landing page.
+  final requiredApps = requiredAppsForRoute(location);
+  if (AppSettings.instance.sessionToken != null && requiredApps != null) {
+    if (AppSettings.instance.apps.value != null) {
+      final silentInitialBounce =
+          _awaitingInitialLanding && location == AppRoutes.files;
+      _awaitingInitialLanding = false;
+      if (!AppSettings.instance.hasAnyApp(requiredApps)) {
+        if (!silentInitialBounce) {
+          _showRedirectSnackBar(context, Errors.appNotGranted);
+        }
+        return landingRouteFor(AppSettings.instance.effectiveApps);
+      }
+    }
+  } else if (AppSettings.instance.sessionToken != null &&
+      location != AppRoutes.login) {
+    _awaitingInitialLanding = false;
   }
 
   // Already authenticated.
   if (AppSettings.instance.sessionToken != null) return null;
 
+  _awaitingInitialLanding = false;
   final destination = await destinationForSignedOutUser();
   // /login is public, so "stay put" is a real answer here — returning the
   // location we are already at would be a redirect loop.
@@ -1424,15 +1543,24 @@ Future<String?> authRedirect(BuildContext context, GoRouterState state) async {
 }
 
 /// Where signing in lands: [from], the location a signed-out visitor asked
-/// for, when it is a path inside the app (#2500), and Files otherwise. Another
-/// site, a `//host` link or the login page itself all mean Files, so a crafted
-/// link can't send a fresh sign-in anywhere else.
-String destinationAfterSignIn(String? from) {
+/// for, when it is a path inside the app (#2500), and the account's landing
+/// route otherwise (#4114). Another site, a `//host` link or the login page
+/// itself all mean the landing route, so a crafted link can't send a fresh
+/// sign-in anywhere else.
+String destinationAfterSignIn(String? from, {Iterable<String>? apps}) {
   final location = _inAppLocation(from);
-  return location == null ||
-          _isUnderAny({AppRoutes.login}, Uri.parse(location).path)
-      ? AppRoutes.files
-      : location;
+  if (location == null ||
+      _isUnderAny({AppRoutes.login}, Uri.parse(location).path)) {
+    final settings = AppSettings.instance;
+    if (apps == null && settings.apps.value == null) {
+      _awaitingInitialLanding = true;
+    } else {
+      _awaitingInitialLanding = false;
+    }
+    return landingRouteFor(apps ?? settings.effectiveApps);
+  }
+  _awaitingInitialLanding = false;
+  return location;
 }
 
 /// [location] when it is a path inside the app, and null otherwise. It comes

@@ -25,6 +25,32 @@ import 'package:quark_widgets/quark_widgets.dart'
     show AlbumSort, PhotoMapTileSource, QuarkThemeColor;
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Stable ids for every grantable drawer app in canonical priority order
+/// (#4113, #4114).
+abstract final class AppId {
+  static const files = 'files';
+  static const photos = 'photos';
+  static const calendar = 'calendar';
+  static const docs = 'docs';
+  static const sheets = 'sheets';
+  static const slides = 'slides';
+  static const books = 'books';
+  static const chat = 'chat';
+  static const vault = 'vault';
+
+  static const List<String> all = [
+    files,
+    photos,
+    calendar,
+    docs,
+    sheets,
+    slides,
+    books,
+    chat,
+    vault,
+  ];
+}
+
 /// Matches an explicit URI scheme prefix (`https://`, `http://`, `ws://`, ...).
 ///
 /// Requires the `://` so a schemeless `host:port` is not mistaken for a scheme
@@ -352,6 +378,37 @@ class AppSettings {
   /// itself), so it is not persisted: every launch asks again. A failed
   /// start-up ask is retried when the events socket first opens (#3465).
   final ValueNotifier<bool> isAdmin = ValueNotifier(false);
+
+  /// Grantable app ids the signed-in account can open on the current
+  /// [activeHost], kept current by [AuthService.watchAccount] (#4114). Null
+  /// until loaded for the active session.
+  final ValueNotifier<Set<String>?> apps = ValueNotifier(null);
+
+  static final Set<String> _allAppsSet = Set<String>.unmodifiable(AppId.all);
+
+  /// The effective granted app ids, defaulting to every grantable app while
+  /// [apps] is null.
+  Set<String> get effectiveApps => apps.value ?? _allAppsSet;
+
+  /// Updates [apps], notifying listeners only when the loaded set changed.
+  void setApps(Iterable<String> granted) {
+    final next = Set<String>.unmodifiable(granted);
+    final current = apps.value;
+    if (current != null && setEquals(current, next)) return;
+    apps.value = next;
+  }
+
+  /// Clears loaded [apps] back to the pre-load default.
+  void clearApps() {
+    if (apps.value != null) apps.value = null;
+  }
+
+  /// Whether the signed-in account holds [app].
+  bool hasApp(String app) => effectiveApps.contains(app);
+
+  /// Whether the signed-in account holds any app in [candidates].
+  bool hasAnyApp(Iterable<String> candidates) =>
+      candidates.any(effectiveApps.contains);
 
   /// The signed-in account's id on the current [activeHost], null without a
   /// session. Kept current by [AuthService.watchAccount] like [isAdmin], and
@@ -1132,6 +1189,7 @@ class AppSettings {
     if (host != activeHostNotifier.value) {
       _quarkThemeColor.value = null;
       _userThemeColor.value = null;
+      clearApps();
     }
     unawaited(_resolveThemeColor());
     _restorePersonalSettings();

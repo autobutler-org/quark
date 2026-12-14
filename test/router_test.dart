@@ -1989,6 +1989,50 @@ void main() {
       expect(at(), link);
       expect(find.text('slides talks/q 1.qslide s1'), findsOneWidget);
     });
+
+    test('landingRouteFor follows canonical priority order (#4114)', () {
+      expect(landingRouteFor([AppId.vault, AppId.files]), AppRoutes.files);
+      expect(landingRouteFor([AppId.vault, AppId.photos]), AppRoutes.photos);
+      expect(
+        landingRouteFor([AppId.vault, AppId.calendar]),
+        AppRoutes.calendar,
+      );
+      expect(landingRouteFor([AppId.vault, AppId.docs]), AppRoutes.docs);
+      expect(landingRouteFor([AppId.vault, AppId.sheets]), AppRoutes.sheets);
+      expect(landingRouteFor([AppId.vault, AppId.slides]), AppRoutes.slides);
+      expect(landingRouteFor([AppId.vault, AppId.books]), AppRoutes.books);
+      expect(landingRouteFor([AppId.vault, AppId.chat]), AppRoutes.chat);
+      expect(landingRouteFor([AppId.vault]), AppRoutes.vault);
+      expect(landingRouteFor(const []), AppRoutes.settings);
+    });
+
+    test('requiredAppsForRoute maps apps, sub-paths, and viewers (#4114)', () {
+      expect(requiredAppsForRoute('/files/a/b'), {AppId.files});
+      expect(requiredAppsForRoute('/trash/item'), {AppId.files});
+      expect(requiredAppsForRoute('/music/albums/k'), {AppId.files});
+      expect(requiredAppsForRoute('/photos/trips'), {AppId.photos});
+      expect(requiredAppsForRoute('/videos'), {AppId.files, AppId.photos});
+      expect(requiredAppsForRoute('/calendar/day'), {AppId.calendar});
+      expect(requiredAppsForRoute('/docs/some/file.qdoc'), {AppId.docs});
+      expect(requiredAppsForRoute('/sheets/budget.qsheet'), {AppId.sheets});
+      expect(requiredAppsForRoute('/slides/deck.qslide/present'), {
+        AppId.slides,
+      });
+      expect(requiredAppsForRoute('/books'), {AppId.books});
+      expect(requiredAppsForRoute('/chat/general'), {AppId.chat});
+      expect(requiredAppsForRoute('/vault'), {AppId.vault});
+      expect(requiredAppsForRoute('/view/book.pdf'), {
+        AppId.files,
+        AppId.books,
+      });
+      expect(requiredAppsForRoute('/view/photo.jpg'), {
+        AppId.files,
+        AppId.photos,
+      });
+      expect(requiredAppsForRoute('/view/notes.txt'), {AppId.files});
+      expect(requiredAppsForRoute('/settings/general'), isNull);
+      expect(requiredAppsForRoute('/admin/people'), isNull);
+    });
   });
 }
 

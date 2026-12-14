@@ -948,10 +948,16 @@ abstract final class Errors {
   static const String sessionExpired = 'Your session expired. Sign in again.';
 
   /// Opening an admin-only page — Users, the vault, Features — as someone
-  /// who is not an admin. The router sends them to Files and says this, so
-  /// following an admin's link does not just land them there unexplained
-  /// (#2477).
+  /// who is not an admin. The router sends them to their landing page and says
+  /// this, so following an admin's link does not just land them there
+  /// unexplained (#2477, #4114).
   static const String adminOnly = 'Only an admin can open that page.';
+
+  /// Opening an app the signed-in account has not been granted (#4114). The
+  /// router sends them to their landing page and says this, matching
+  /// [adminOnly] (#2477).
+  static const String appNotGranted =
+      "Your account doesn't have access to that app.";
 
   /// Removing, turning off or deleting the only active admin, which the Quark
   /// refuses with a 409.

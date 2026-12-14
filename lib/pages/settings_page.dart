@@ -434,7 +434,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onSignOut: _signOut,
                 onChangePassword: _changePassword,
                 sessions: SessionsSection(
-                  onSignedOut: () => context.go(AppRoutes.files),
+                  onSignedOut: () => context.go(AppRoutes.login),
                 ),
                 onOpenAccountAndData: () =>
                     context.push(AppRoutes.accountAndData),
@@ -649,7 +649,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (confirmed != true || !mounted) return;
     await AuthService.logout();
     if (!mounted) return;
-    if (mounted) context.go(AppRoutes.files);
+    if (mounted) context.go(AppRoutes.login);
   }
 
   @override
