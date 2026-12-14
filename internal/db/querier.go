@@ -749,6 +749,10 @@ type Querier interface {
 	// differently from PostgreSQL's array, so a per-engine pair cannot share a
 	// signature (rule 15 in sql/queries/AGENTS.md).
 	ListPhotosByContentHash(ctx context.Context, contentHash sql.NullString) ([]ListPhotosByContentHashRow, error)
+	// ListPlaybackStates returns every video an account has state for, so the
+	// theater library (#4709) can mark each tile watched or in progress with one
+	// query rather than one per tile.
+	ListPlaybackStates(ctx context.Context, userID int64) ([]PlaybackState, error)
 	// ListProjectedPhotos returns every photo known to be a panorama or a 360
 	// photo, with its kind, for the listing to badge.
 	ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhotosRow, error)

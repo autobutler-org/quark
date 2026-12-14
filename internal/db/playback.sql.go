@@ -129,6 +129,55 @@ func (q *Queries) ListInProgressPlayback(ctx context.Context, arg ListInProgress
 	return items, nil
 }
 
+const listPlaybackStates = `-- name: ListPlaybackStates :many
+SELECT
+    user_id,
+    device_serial,
+    rel_path,
+    position_ms,
+    duration_ms,
+    watched,
+    updated_at
+FROM
+    playback_state
+WHERE
+    user_id = $1
+`
+
+// ListPlaybackStates returns every video an account has state for, so the
+// theater library (#4709) can mark each tile watched or in progress with one
+// query rather than one per tile.
+func (q *Queries) ListPlaybackStates(ctx context.Context, userID int64) ([]PlaybackState, error) {
+	rows, err := q.db.QueryContext(ctx, listPlaybackStates, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlaybackState
+	for rows.Next() {
+		var i PlaybackState
+		if err := rows.Scan(
+			&i.UserID,
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.PositionMs,
+			&i.DurationMs,
+			&i.Watched,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertPlaybackState = `-- name: UpsertPlaybackState :exec
 INSERT INTO
     playback_state (user_id, device_serial, rel_path, position_ms, duration_ms, watched, updated_at)

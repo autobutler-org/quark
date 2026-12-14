@@ -69,6 +69,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: []InProgress{},
 		Errors:   []int{500},
 	},
+	"GET /playback/theater": {
+		Summary:     "List the films and shows in the caller's theater libraries",
+		Description: "Finds the folders named Movies or Films (films) and TV, TV Shows, TV Series, Shows or Television (shows), ignoring case and separators, at the top of each attached drive or up to two folders down (a home's users/<name>/Movies), and groups what they hold by file and folder names alone, with no lookups. A Movies folder gives one film per title and year (\"Heist (2019).mp4\", \"Heist.2019.1080p.mkv\"). A TV folder gives its show folders, each with seasons from the file name (S01E03, 1x03) or a Season N folder, and episodes in number order. Extras folders and sample files are left out. posterRelPath is a poster.jpg or folder.jpg (or .jpeg, .png) in the film's, show's or season's folder. Each video carries the caller's playback state. Folders and files the caller cannot read are left out.",
+		Tags:        []string{"playback"},
+		Response:    Theater{},
+		Errors:      []int{500},
+	},
 	"PUT /playback": {
 		Summary:         "Save the caller's resume position for a video",
 		Description:     "Stores where the caller's player has got to. A position at or past 95% of the duration marks the video watched and resets the position to 0; an earlier one keeps the stored watched flag. Needs read access on the video.",
@@ -100,6 +107,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/playback", r.getPlayback),
 		serverutil.ApiRoute("GET", "/playback/in-progress", r.listInProgress),
 		serverutil.ApiRoute("GET", "/playback/subtitles", r.listSubtitles),
+		serverutil.ApiRoute("GET", "/playback/theater", r.getTheater),
 		serverutil.ApiRoute("GET", "/playback/subtitles/file", r.serveSubtitle),
 		serverutil.ApiRoute("PUT", "/playback", r.savePlayback),
 		serverutil.ApiRoute("PUT", "/playback/watched", r.setWatched),
@@ -345,4 +353,23 @@ func (r *router) serveSubtitle(c *gin.Context) *serverutil.Response {
 	c.Header("X-Content-Type-Options", "nosniff")
 	http.ServeContent(c.Writer, c.Request, t.info.Name, t.info.ModTime, file)
 	return nil
+}
+
+func (r *router) getTheater(c *gin.Context) *serverutil.Response {
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	theater, err := BuildTheater(c.Request.Context(), TheaterParams{
+		Drives: vfs.FilesNamespaces(r.deps.VFSRegistry),
+		Readable: func(deviceSerial, relPath string) bool {
+			return access.Check(deviceSerial, relPath, accessutil.Read).Readable
+		},
+		Queries: r.deps.Database.Queries,
+		UserID:  access.Principal().UserID,
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(theater)
 }
