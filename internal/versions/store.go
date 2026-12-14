@@ -213,13 +213,17 @@ type OpenParams struct {
 	ID   string
 }
 
-// OpenResult streams a version's content. The caller closes Reader.
+// OpenResult streams a version's content. The caller closes File.
 type OpenResult struct {
-	Reader  io.ReadCloser
+	// File is the snapshot itself, so it seeks: a range request reads only
+	// what it asks for.
+	File    vfs.File
 	Version Version
+	// ModTime is when the snapshot was written.
+	ModTime time.Time
 }
 
-// Open returns a reader over a version's content.
+// Open returns the file holding a version's content.
 func (s *Store) Open(params OpenParams) (OpenResult, error) {
 	p, err := cleanPath(params.Path)
 	if err != nil {
@@ -241,11 +245,11 @@ func (s *Store) Open(params OpenParams) (OpenResult, error) {
 		return OpenResult{}, notFound(err)
 	}
 	version.Size = info.Size
-	rc, err := params.FS.Open(params.Ctx, snap)
+	f, err := params.FS.Open(params.Ctx, snap)
 	if err != nil {
 		return OpenResult{}, notFound(err)
 	}
-	return OpenResult{Reader: rc, Version: version}, nil
+	return OpenResult{File: f, Version: version, ModTime: info.ModTime}, nil
 }
 
 // RestoreParams puts a version back.

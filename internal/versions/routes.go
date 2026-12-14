@@ -151,11 +151,12 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /versions/{id}/content": {
 		Summary:     "Download a version",
-		Description: "Stream one version's content, typed by the file's extension. Needs read access on the file.",
+		Description: "Stream one version's content, typed by the file's extension. A Range request is answered with 206 and only the bytes asked for, so a video version seeks. Needs read access on the file.",
 		Tags:        []string{"versions"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Required: true, Description: "Version id"},
 			{Name: "path", In: "query", Required: true, Description: "Files-relative path of the file"},
+			{Name: "token", In: "query", Description: "Session token, for a video player that cannot send an Authorization header"},
 		},
 		ResponseDesc: "The version's content",
 		ResponseType: "application/octet-stream",
@@ -182,7 +183,9 @@ func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/versions", r.createVersion),
 		serverutil.ApiRoute("DELETE", "/versions/:id", r.deleteVersion),
-		serverutil.ApiRoute("GET", "/versions/:id/content", r.getVersionContent),
+		// A video player cannot send an Authorization header, so the content
+		// takes the session token in the query, as a file download does.
+		serverutil.ApiRoute("GET", "/versions/:id/content", r.getVersionContent, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/versions", r.listVersions),
 		serverutil.ApiRoute("POST", "/versions/:id/restore", r.restoreVersion),
 		serverutil.ApiRoute("GET", "/versions/retention", r.getRetention),
@@ -293,14 +296,17 @@ func (r *router) getVersionContent(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}
-	defer func() { _ = res.Reader.Close() }()
+	defer func() { _ = res.File.Close() }()
 	contentType := mime.TypeByExtension(path.Ext(p))
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
-	c.DataFromReader(http.StatusOK, res.Version.Size, contentType, res.Reader, map[string]string{
-		"Content-Disposition": mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(p)}),
-	})
+	c.Header("Content-Type", contentType)
+	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(p)}))
+	// The snapshot seeks, so http.ServeContent answers a Range request with
+	// only the bytes asked for: a video version plays and seeks without
+	// being downloaded whole.
+	http.ServeContent(c.Writer, c.Request, path.Base(p), res.ModTime, res.File)
 	return nil
 }
 

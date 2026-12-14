@@ -107,8 +107,8 @@ func (f *fixture) content(t *testing.T, p, id string) string {
 	if err != nil {
 		t.Fatalf("Open(%s, %s): %v", p, id, err)
 	}
-	defer func() { _ = res.Reader.Close() }()
-	b, err := io.ReadAll(res.Reader)
+	defer func() { _ = res.File.Close() }()
+	b, err := io.ReadAll(res.File)
 	if err != nil {
 		t.Fatal(err)
 	}
