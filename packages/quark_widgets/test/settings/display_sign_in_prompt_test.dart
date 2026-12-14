@@ -26,7 +26,10 @@ void main() {
     await pumpAt(tester, _prompt(DisplaySignInStatus.ready, log: log));
 
     expect(find.text('Sign in the screen?'), findsOneWidget);
-    expect(find.textContaining('show your photo albums'), findsOneWidget);
+    expect(
+      find.textContaining('show your photo albums and your own calendar'),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('display_sign_in_approve')));
     await tester.tap(find.byKey(const ValueKey('display_sign_in_cancel')));
     expect(log, ['approve', 'cancel']);
@@ -90,7 +93,7 @@ void main() {
     expect(
       find.textContaining(
         'Other people can sign this screen in too, and anyone in front of it '
-        'can show your albums.',
+        'can show your albums and calendar.',
       ),
       findsOneWidget,
     );

@@ -156,9 +156,19 @@ func (r *router) listEvents(c *gin.Context) *serverutil.Response {
 	}
 
 	caller := apiutil.OptionalCallerID(c)
+	display := apiutil.IsDisplaySession(c)
 	events := make([]EventJSON, 0, len(result.Events))
 	for _, e := range result.Events {
-		events = append(events, toEventJSON(e, caller))
+		event := toEventJSON(e, caller)
+		if display {
+			// A photo frame shows one person's own events, never a housemate's, even on a shared
+			// screen (#3438), and it shows no notes, so it is not sent them (#4719).
+			if !event.Mine {
+				continue
+			}
+			event.Notes = ""
+		}
+		events = append(events, event)
 	}
 	return serverutil.Ok().WithData(EventListJSON{Events: events})
 }

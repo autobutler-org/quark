@@ -25,9 +25,10 @@ enum DisplaySignInStatus {
 /// a button to sign it in, and then that it worked.
 ///
 /// The screen gets a view-only sign-in of the phone's account, so the copy
-/// says plainly that it shows photos and nothing else. When several people
-/// may use one screen ([shared], #3438), it also says that anyone in front of
-/// the screen can show this person's albums. Every state is an input: the
+/// says plainly that it shows photos and the person's own calendar events
+/// (#4719) and nothing else. When several people may use one screen
+/// ([shared], #3438), it also says that anyone in front of the screen can
+/// show this person's albums and calendar. Every state is an input: the
 /// page decides when to approve and composes the [error] sentence.
 ///
 /// Key prefixes: `display_sign_in_approve`, `display_sign_in_cancel` and
@@ -62,7 +63,7 @@ class DisplaySignInPrompt extends StatelessWidget {
 
   /// Whether several people may use one screen, each signing it in from
   /// their own phone. The prompt then says that others may be on it too and
-  /// that anyone in front of it can show this person's albums.
+  /// that anyone in front of it can show this person's albums and calendar.
   final bool shared;
 
   /// The sentence to show when [status] is [DisplaySignInStatus.failed],
@@ -90,10 +91,12 @@ class DisplaySignInPrompt extends StatelessWidget {
         icon: QuarkIcons.photo_library,
         headline: 'Sign in the screen?',
         subtext:
-            'The screen will be able to show your photo albums, and nothing '
-            'else. It can’t open your other files or change anything.'
+            'The screen will be able to show your photo albums and your own '
+            'calendar events, and nothing else. It can’t open your other '
+            'files or change anything.'
             '${shared ? ' Other people can sign this screen in too, and '
-                      'anyone in front of it can show your albums.' : ''}',
+                      'anyone in front of it can show your albums and '
+                      'calendar.' : ''}',
         action: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

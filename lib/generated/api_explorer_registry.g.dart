@@ -2790,7 +2790,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['calendar'],
     summary: 'List calendar events in a range',
-    description: 'Lists the household calendar\'s one-off events that overlap [from, to) and every repeating event with an occurrence there, by start. A series whose repeatUntil date ends before the range is left out; one without repeatUntil repeats forever. A repeating event is listed once, as its first occurrence and preset; the client expands the occurrences. The range is widened by a day each way so all-day events are not missed at its edges, and can span at most 400 days.',
+    description: 'Lists the household calendar\'s one-off events that overlap [from, to) and every repeating event with an occurrence there, by start. A series whose repeatUntil date ends before the range is left out; one without repeatUntil repeats forever. A repeating event is listed once, as its first occurrence and preset; the client expands the occurrences. The range is widened by a day each way so all-day events are not missed at its edges, and can span at most 400 days. A photo frame\'s view-only display session may call it too (#4719): it gets only the events its own account created, with notes left empty.',
     parameters: [
       ApiParameter(
         name: 'from',

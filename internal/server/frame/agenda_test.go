@@ -1,0 +1,159 @@
+package frame_test
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// runNode runs script with node in a fixed time zone, so dates and wall-clock times do not depend on the machine,
+// and decodes what it writes into got.
+func runNode(t *testing.T, script string, got any) {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	cmd := exec.Command(node, "-e", script)
+	cmd.Env = append(os.Environ(), "TZ=America/Los_Angeles")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node failed: %v\n%s", err, out)
+	}
+	if err := json.Unmarshal(out, got); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// fakeDocument is a stand-in for the browser's document, enough for frame.js and agenda.js: elements are made on
+// first use, and an element's text is its textContent or its children's.
+const fakeDocument = `
+const els = {};
+const node = () => ({ style: {}, children: [], hidden: true, focus() {}, removeAttribute() {},
+  appendChild(c) { this.children.push(c); }, set innerHTML(_) { this.children = []; } });
+const document = {
+  getElementById: (id) => els[id] || (els[id] = Object.assign(node(), { id })),
+  createElement: node,
+  createTextNode: (text) => ({ textContent: text }),
+  documentElement: {},
+};
+const text = (n) => (n.textContent || n.children.map(text).join(' | ')).replace(/\s/g, ' ');
+const items = (id) => els[id].children.map(text);
+`
+
+// Today's and tomorrow's events are the person's own, expanded the way the app expands them (#4719): a weekly series
+// keeps its wall-clock time across a daylight saving change, a skipped start and the days after a last date are left
+// out, an all-day event falls on its own date, an event that began yesterday says when it ends, and what already
+// ended today is gone. A housemate's event never shows.
+func TestAgendaShowsTodayAndTomorrow(t *testing.T) {
+	var got struct{ Today, Tomorrow, Leap []string }
+	runNode(t, fakeDocument+`
+const agenda = require('./assets/agenda.js');
+const ev = (title, start, end, more) => Object.assign({ id: title.length, title, start, end, allDay: false, repeat: 'none', mine: true }, more);
+const events = [
+  ev('Dentist', '2026-12-14T17:00:00Z', '2026-12-14T17:30:00Z'),
+  ev('Overnight shift', '2026-12-14T04:00:00Z', '2026-12-14T19:00:00Z'),
+  ev('Rent', '2026-01-14T00:00:00Z', '2026-01-15T00:00:00Z', { allDay: true, repeat: 'monthly' }),
+  ev('Lunch walk', '2026-12-01T20:00:00Z', '2026-12-01T20:30:00Z', { repeat: 'daily', excludedStarts: ['2026-12-15T20:00:00Z'] }),
+  ev('Book club', '2026-10-27T01:00:00Z', '2026-10-27T02:00:00Z', { repeat: 'weekly', location: 'Library' }),
+  ev('Physio', '2026-12-10T23:00:00Z', '2026-12-11T00:00:00Z', { repeat: 'daily', repeatUntil: '2026-12-14T00:00:00Z' }),
+  ev('Party', '2026-12-15T03:00:00Z', '2026-12-15T05:00:00Z', { mine: false }),
+  ev('Trip', '2026-12-15T00:00:00Z', '2026-12-16T00:00:00Z', { allDay: true, location: 'Tahoe' }),
+];
+agenda.show(document, events, new Date(2026, 11, 14, 10, 0));
+const leap = agenda.occurrences([ev('Rent', '2026-01-30T18:00:00Z', '2026-01-30T19:00:00Z', { repeat: 'monthly' })],
+  new Date(2026, 1, 1), new Date(2026, 3, 1)).map((o) => o.start.toDateString());
+process.stdout.write(JSON.stringify({ today: items('today'), tomorrow: items('tomorrow'), leap }));`, &got)
+
+	want := struct{ Today, Tomorrow, Leap []string }{
+		Today: []string{
+			"Until 11:00 AM | Overnight shift",
+			"All day | Rent",
+			"12:00 PM | Lunch walk",
+			"3:00 PM | Physio",
+			"6:00 PM | Book club | Library",
+		},
+		// Book club is on Mondays, so not tomorrow; nor is the walk it skips, or Physio after its last date.
+		Tomorrow: []string{"All day | Trip | Tahoe"},
+		Leap:     []string{"Mon Mar 30 2026"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("agenda =\n%#v\nwant\n%#v", got, want)
+	}
+}
+
+// A day with nothing on it says so rather than leaving an empty column.
+func TestAgendaSaysWhenNothingIsPlanned(t *testing.T) {
+	var got []string
+	runNode(t, fakeDocument+`
+require('./assets/agenda.js').show(document, [], new Date(2026, 11, 14, 10, 0));
+process.stdout.write(JSON.stringify(items('today').concat(items('tomorrow'))));`, &got)
+	if want := []string{"Nothing planned", "Nothing planned"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("empty agenda = %q, want %q", got, want)
+	}
+}
+
+// calendarScreen loads the page at the given hour for a person who picked Calendar, with agenda.js already loaded,
+// and reports what the screen shows and which addresses it asked for.
+func calendarScreen(t *testing.T, hour int) (got struct {
+	Class                       string
+	Agenda, Clock, MenuCalendar bool
+	Today                       []string
+	Asked                       []string
+}) {
+	t.Helper()
+	script := fakeDocument + `
+const RealDate = Date;
+global.Date = class extends RealDate { constructor(...a) { if (a.length) { super(...a); } else { super(2026, 11, 14, HOUR, 30); } } };
+let saved = JSON.stringify({ people: [{ id: 1, name: 'ann', token: 'a1' }], who: 1, album1: { id: 5, name: 'Home' }, mode1: 'calendar' });
+const asked = [];
+global.window = {
+  document,
+  location: { search: '' },
+  localStorage: { getItem: () => saved, setItem(_, v) { saved = v; } },
+  setTimeout: () => 0,
+  clearTimeout() {},
+  fetch: (url, init) => {
+    asked.push(url.split('?')[0] + ' ' + init.headers.Authorization);
+    const body = url.indexOf('/calendar/events') > 0 ?
+      { events: [{ id: 1, title: 'Book club', start: '2026-12-15T02:00:00Z', end: '2026-12-15T03:00:00Z', repeat: 'none', mine: true }] } : {};
+    return Promise.resolve({ status: 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(body)) });
+  },
+};
+global.window.QuarkAgenda = require('./assets/agenda.js');
+global.document = document;
+require('./assets/frame.js');
+setTimeout(() => {
+  process.stdout.write(JSON.stringify({
+    class: els.show.className, agenda: !els.agenda.hidden, clock: !els.clock.hidden,
+    menuCalendar: !els['menu-calendar'].hidden, today: els.today ? items('today') : [], asked,
+  }));
+}, 20);`
+	runNode(t, strings.ReplaceAll(script, "HOUR", strconv.Itoa(hour)), &got)
+	return got
+}
+
+// A person who picked Calendar gets the clock and their events instead of the photos, asked for with their own
+// sign-in, and no album is loaded. At night the events go dark behind the dim clock like the photos do.
+func TestCalendarModeReplacesThePhotos(t *testing.T) {
+	day := calendarScreen(t, 12)
+	if day.Class != "agenda" || !day.Agenda || !day.Clock || day.MenuCalendar {
+		t.Errorf("by day: class %q, agenda %v, clock %v, Calendar in the menu %v; want the agenda and the clock",
+			day.Class, day.Agenda, day.Clock, day.MenuCalendar)
+	}
+	if want := []string{"6:00 PM | Book club"}; !reflect.DeepEqual(day.Today, want) {
+		t.Errorf("today = %q, want %q", day.Today, want)
+	}
+	for _, url := range day.Asked {
+		if strings.Contains(url, "/albums") || !strings.HasSuffix(url, "Bearer a1") {
+			t.Errorf("asked for %q; want only the person's calendar, with their own sign-in", url)
+		}
+	}
+	if night := calendarScreen(t, 23); night.Class != "night agenda" || night.Agenda || !night.Clock {
+		t.Errorf("at night: class %q, agenda %v, clock %v; want dark with only the clock", night.Class, night.Agenda, night.Clock)
+	}
+}

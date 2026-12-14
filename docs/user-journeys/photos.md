@@ -724,8 +724,8 @@ photo frame or a tablet, on the same network as the Quark.
 
 - After step 2 the page lists your own albums with their photo counts, and nobody else's. With the phone, the
   screen notices within a few seconds of the tap, and the phone says the screen is signed in.
-- A screen signed in from a phone can show photos and nothing else: it cannot open documents, change or delete
-  anything, or sign in another screen. It is listed with your other sign-ins in Settings, where you can sign it
+- A screen signed in from a phone can show photos and your own calendar events (JN-PH-083) and nothing else: it
+  cannot open documents, change or delete anything, or sign in another screen. It is listed with your other sign-ins in Settings, where you can sign it
   out, and turning your account off or changing your password signs it out too.
 - The square on the screen works once and for five minutes; the screen puts up a new one when it runs out. A photo
   of the square does not sign in any other screen.
@@ -744,8 +744,8 @@ photo frame or a tablet, on the same network as the Quark.
   a HEIC no app has made either for yet is skipped. Videos and other files in the album are skipped.
 - If the Quark cannot be reached, the screen keeps the picture it has, says so at the bottom, and tries again every
   thirty seconds. If the sign-in has ended, the screen goes back to the sign-in form.
-- The menu has **Albums**, **Show clock**, **Full screen**, **Sign out** and **Close**, and closes itself after ten
-  seconds. On a shared frame it also has **Someone else** (JN-PH-082).
+- The menu has **Albums**, **Calendar** (JN-PH-083), **Show clock**, **Full screen**, **Sign out** and **Close**, and
+  closes itself after ten seconds. On a shared frame it also has **Someone else** (JN-PH-082).
 - **Show clock** puts the time and date in large type in the corner over the photos, and **Hide clock** takes them
   away again. The screen remembers the choice.
 - From 10 at night to 7 in the morning the photos go dark and only a dim clock shows in the middle of the screen; no
@@ -758,7 +758,7 @@ photo frame or a tablet, on the same network as the Quark.
   left out, `&interval=<seconds>` changes the pace, and `&order=newest` or
   `&order=oldest` plays in date order instead of shuffling. `&night=23-6` changes the dark hours and `&night=off`
   keeps the photos showing all night.
-- The page is plain HTML, CSS and JavaScript with no framework, about 47 KB, so it runs on a screen too weak for the
+- The page is plain HTML, CSS and JavaScript with no framework, about 51 KB, so it runs on a screen too weak for the
   app's web client. It uses the signed-in account, so what it can show is what that account can read.
 - The phone opens the link in its browser, so the browser has to be signed in to Quark too; if it is not, it asks
   for the username and password first and then comes back to the approval.
@@ -2995,3 +2995,40 @@ screen showing `/frame` (JN-PH-026). An admin account.
   sign-ins, and turning an account off signs it out of every screen.
 - Signing in again from the same phone replaces that person's earlier sign-in on the screen rather than adding them
   twice.
+
+---
+
+### JN-PH-083: Show today's calendar on a photo frame
+
+**Preconditions:** A screen showing `/frame` and signed in (JN-PH-026). Events on the calendar for today and tomorrow,
+some made by you and one made by someone else in the household.
+
+**Steps:**
+
+1. On the screen, tap the picture, then **Calendar**. (On the album list, **Show my calendar instead** does the same.)
+2. Wait until 10 at night.
+3. Tap the screen, then the picture again, then **Albums**.
+
+**Expected result:**
+
+- Before step 1, the phone's approval says the screen can show your photo albums and your own calendar events, and
+  nothing else.
+- After step 1 the photos give way to the time and date at the top and two columns below, **Today** and
+  **Tomorrow** (one above the other on a tall screen), in large type. Each event shows its time, or **All day**, its
+  title and its place. An event that began yesterday shows **Until** and the time it ends. Today leaves out what has
+  already ended, and a day with nothing on it says **Nothing planned**.
+- Only the events you made show. Someone else's event on the household calendar never does, even on a shared frame
+  (JN-PH-082), and neither do any event's notes. Repeating events show on the days they fall on, as in the app.
+- The list refreshes every five minutes. The screen remembers the choice for you, and on a shared frame each person
+  keeps their own.
+- In step 2 the events go dark with the photos' night rules and only the dim clock shows; a tap brings them back
+  for five minutes, refreshed.
+- Step 3 goes back to the album list, and **Play** shows photos again.
+
+**Notes:**
+
+- The calendar part of the page, `agenda.js`, loads only when someone picks **Calendar**, so a screen that only
+  shows photos does not download it.
+- Nothing on the calendar moves, so reduced motion changes nothing here.
+- The screen asks the Quark only for today and tomorrow, and a screen signed in from a phone is sent only your own
+  events, without their notes.

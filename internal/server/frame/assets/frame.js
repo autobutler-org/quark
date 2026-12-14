@@ -6,13 +6,14 @@
  * calls the existing /api/v0 routes. Several albums can play together (#4721), each photo once.
  *
  * Signing in starts with a QR code (#3435): a signed-in phone scans it and approves, and the screen gets a
- * view-only session of the phone's account that can show photos and nothing else. A username and password,
- * with the same key derivation as the app, is the other way in.
+ * view-only session of the phone's account that can show photos and its own events and nothing else. A username
+ * and password, with the same key derivation as the app, is the other way in.
  *
  * If an admin allows it, several people share the screen (#3438): each signs in by phone, and it asks who's looking.
  *
  * A clock can sit over the photos. At night the photos go dark and a dim clock is all that shows, until a tap wakes
  * the screen for a few minutes.
+ * Calendar shows the clock and the person's events instead (#4719), from agenda.js, loaded only then.
  *
  * Address options: /frame?album=<id>[,<id>...]&interval=<seconds>&order=shuffle|newest|oldest&night=<from>-<to>|off
  *
@@ -30,6 +31,7 @@
   var FADE_MS = 1500;
   var PHONE_POLL_MS = 3000;
   var WAKE_MS = 5 * 60 * 1000;
+  var AGENDA_MS = 5 * 60 * 1000;
   var NIGHT = { from: 22, to: 7 };
 
   // Shown as a screen-sized preview, or as they are when the Quark has none. RAW is asked for as a JPEG. The Quark
@@ -53,7 +55,6 @@
     timer: null,
     refresh: null,
     menu: null,
-    sodium: null,
     phone: null,
     pollToken: null,
     typing: false,
@@ -61,7 +62,8 @@
     clock: null,
     dark: false,
     awakeUntil: 0,
-    lock: null
+    lock: null,
+    agenda: false
   };
 
   // ---- Key derivation. Must stay byte-identical to lib/services/chat_crypto.dart and the server. ----
@@ -181,7 +183,7 @@
     for (var i = 0; i < ids.length; i += 1) {
       el(ids[i]).hidden = ids[i] !== id;
     }
-    holdScreen(id === 'show' && !state.dark);
+    minute();
   }
 
   function say(text, isError) {
@@ -197,6 +199,7 @@
     root.clearTimeout(state.menu);
     state.pending = null;
     state.waiting = false;
+    state.agenda = false;
   }
 
   // As person (default: the one showing), without cookies; a typed sign-in uses its cookie.
@@ -248,14 +251,14 @@
     return (shared ? others(list, person.id) : []).concat([person]);
   }
 
-  // Each person keeps their own albums.
-  function albumKey() {
-    return 'album' + (read().who || '');
+  // Each person keeps their own album and mode.
+  function mine(name) {
+    return name + (read().who || '');
   }
 
-  function saveAlbums(ids) {
+  function remember(name, value) {
     var patch = {};
-    patch[albumKey()] = ids;
+    patch[mine(name)] = value;
     write(patch);
   }
 
@@ -291,23 +294,31 @@
 
   // ---- Sign-in ----
 
-  function loadSodium() {
-    if (!state.sodium) {
-      state.sodium = new Promise(function (resolve, reject) {
-        if (root.sodium && root.sodium.ready) {
-          resolve(root.sodium.ready.then(function () { return root.sodium; }));
+  // The script at src, once, resolving to the global it defines.
+  function loadScript(src, name) {
+    if (!state[name]) {
+      state[name] = new Promise(function (resolve, reject) {
+        if (root[name]) {
+          resolve(root[name]);
           return;
         }
         var script = document.createElement('script');
-        script.src = '/sodium.js';
-        script.onload = function () {
-          root.sodium.ready.then(function () { resolve(root.sodium); }, reject);
+        script.src = src;
+        script.onload = function () { resolve(root[name]); };
+        script.onerror = function () {
+          state[name] = null;
+          reject(new Error(name));
         };
-        script.onerror = function () { reject(new Error('sodium')); };
         document.head.appendChild(script);
       });
     }
-    return state.sodium;
+    return state[name];
+  }
+
+  function loadSodium() {
+    return loadScript('/sodium.js', 'sodium').then(function (sodium) {
+      return sodium.ready.then(function () { return sodium; });
+    });
   }
 
   function showSignin(message) {
@@ -450,7 +461,8 @@
   function signOut() {
     stop();
     function done() {
-      saveAlbums(null);
+      remember('album', null);
+      remember('mode', null);
       signedOut('');
     }
     return api('POST', '/auth/logout').then(done, done);
@@ -511,7 +523,7 @@
     go.hidden = !albums.length;
     go.onclick = function () {
       fullscreen();
-      saveAlbums(ids);
+      remember('album', ids);
       play(chosen());
     };
     el('chooser-people').hidden = !(state.shared && current());
@@ -545,7 +557,10 @@
     say('Loading...');
     var asked = people().length ? api('GET', '/settings/public') : Promise.resolve({});
     return asked.then(function (settings) {
-      return settle(settings) ? api('GET', '/albums') : showPeople();
+      if (!settle(settings)) {
+        return showPeople();
+      }
+      return read()[mine('mode')] === 'calendar' ? showCalendar() : api('GET', '/albums');
     }).then(function (albums) {
       if (!albums) {
         return null;
@@ -559,7 +574,7 @@
         return null;
       }
       // Only albums the person showing can see are listed, so only those play.
-      var ids = wantedIds(option('album'), read()[albumKey()]);
+      var ids = wantedIds(option('album'), read()[mine('album')]);
       var match = albums.data.filter(function (album) { return ids.indexOf(album.id) >= 0; });
       var choosing = state.choosing;
       state.choosing = false;
@@ -725,6 +740,64 @@
     }
   }
 
+  // ---- Calendar (#4719) ----
+
+  function showCalendar() {
+    stop();
+    state.album = null;
+    state.front = null;
+    el('layer-a').removeAttribute('src');
+    el('layer-b').removeAttribute('src');
+    state.agenda = true;
+    showOnly('show');
+    say('Loading...');
+    loadAgenda();
+  }
+
+  // Shows today's and tomorrow's events, again every few minutes, but not at night.
+  function loadAgenda() {
+    function again(ms) {
+      root.clearTimeout(state.refresh);
+      state.refresh = root.setTimeout(loadAgenda, ms);
+    }
+    if (!state.agenda) {
+      return null;
+    }
+    if (state.dark) {
+      return again(AGENDA_MS);
+    }
+    return loadScript('/frame/agenda.js', 'QuarkAgenda').then(function (agenda) {
+      var r = agenda.range(new Date());
+      return api('GET', '/calendar/events?from=' + encodeURIComponent(r.from.toISOString()) + '&to=' +
+        encodeURIComponent(r.to.toISOString())).then(function (result) {
+        if (!state.agenda) {
+          return;
+        }
+        if (result.status === 401) {
+          signedOut('Please sign in again.');
+          return;
+        }
+        if (result.status !== 200 || !result.data) {
+          throw new Error();
+        }
+        agenda.show(document, result.data.events || [], new Date());
+        say('');
+        again(AGENDA_MS);
+      });
+    }).catch(function () {
+      if (state.agenda) {
+        say("Can't load the calendar. Trying again soon.", true);
+        again(RETRY_MS);
+      }
+    });
+  }
+
+  function pickCalendar() {
+    fullscreen();
+    remember('mode', 'calendar');
+    showCalendar();
+  }
+
   // ---- Clock, night and wake ----
 
   // The hours the screen goes dark, from the night=<from>-<to> option: 22-7 unless it names others, none for "off".
@@ -777,10 +850,18 @@
   function minute() {
     root.clearTimeout(state.clock);
     var now = new Date();
+    var wasDark = state.dark;
     state.dark = now.getTime() >= state.awakeUntil && isNight(nightHours(option('night')), now.getHours());
+    if (wasDark && !state.dark) {
+      // What the agenda showed is from before the night.
+      loadAgenda();
+    }
     var show = el('show');
-    show.className = state.dark ? 'night' : '';
-    el('clock').hidden = !(state.dark || read().clock);
+    show.className = ((state.dark ? 'night ' : '') + (state.agenda ? 'agenda' : '')).trim();
+    el('agenda').hidden = !state.agenda || state.dark;
+    el('clock').hidden = !(state.dark || state.agenda || read().clock);
+    el('menu-clock').hidden = state.agenda;
+    el('menu-calendar').hidden = state.agenda;
     el('time').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     el('date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
     el('menu-clock').textContent = read().clock ? 'Hide clock' : 'Show clock';
@@ -807,6 +888,7 @@
     };
     el('chooser-signout').onclick = signOut;
     el('chooser-people').onclick = showPeople;
+    el('chooser-calendar').onclick = pickCalendar;
     el('add-person').onclick = function () { showSignin(''); };
     el('signin-back').onclick = begin;
     el('use-password').onclick = showPasswordForm;
@@ -846,7 +928,12 @@
     onMenu('menu-albums', function () {
       menu(false);
       state.choosing = true;
+      remember('mode', null);
       begin();
+    });
+    onMenu('menu-calendar', function () {
+      menu(false);
+      pickCalendar();
     });
   }
 
