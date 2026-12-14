@@ -240,7 +240,12 @@ func (r *router) listInProgress(c *gin.Context) *serverutil.Response {
 		}
 		return err == nil && !info.IsDir, err
 	}
-	entries, err := ListInProgress(ctx, r.deps.Database.Queries, access.Principal().UserID, int(apiutil.ParseLimit(c)), keep)
+	rawLimit := apiutil.ParseLimit(c)
+	limit := MaxInProgress
+	if rawLimit > 0 && rawLimit <= MaxInProgress {
+		limit = int(rawLimit)
+	}
+	entries, err := ListInProgress(ctx, r.deps.Database.Queries, access.Principal().UserID, limit, keep)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
