@@ -40,6 +40,23 @@ void main() {
     expect(events, ['cancel', 'confirm']);
   });
 
+  testWidgets('words the cancel button as the caller asks', (tester) async {
+    await pumpAt(
+      tester,
+      ConfirmDeleteDialog(
+        title: 'Discard your change?',
+        body: 'The photo keeps the key photo it had.',
+        keyPrefix: 'discard',
+        confirmLabel: 'Discard',
+        cancelLabel: 'Keep editing',
+        onConfirm: () {},
+        onCancel: () {},
+      ),
+    );
+    expect(find.text('Keep editing'), findsOneWidget);
+    expect(find.text('Cancel'), findsNothing);
+  });
+
   testBothViewports('survives long copy', (tester, size) async {
     await pumpAt(
       tester,

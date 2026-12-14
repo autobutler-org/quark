@@ -63,6 +63,11 @@ class PhotoItem {
   /// so a rotated photo gets a new URL (#4217).
   final int rotationQuarters;
 
+  /// The version of the key photo a Live Photo shows in place of its still
+  /// (#4159), null while it shows the still. It is part of the thumbnail
+  /// version too, so choosing a frame gives the photo a new thumbnail URL.
+  final String? keyFrameVersion;
+
   /// Whether this is a video, which the library lists beside its photos
   /// (#3428). A Live Photo's companion video is never listed on its own; it
   /// sets its photo's [hasLiveVideo] instead.
@@ -94,6 +99,7 @@ class PhotoItem {
     this.hasLiveVideo = false,
     this.takenAt,
     this.rotationQuarters = 0,
+    this.keyFrameVersion,
     this.isVideo = false,
     this.duration,
     this.stackId,
@@ -111,6 +117,7 @@ class PhotoItem {
       hasLiveVideo: json['hasLiveVideo'] as bool? ?? false,
       takenAt: json['takenAt'] as int?,
       rotationQuarters: json['rotationQuarters'] as int? ?? 0,
+      keyFrameVersion: json['keyFrameVersion'] as String?,
       isVideo: json['isVideo'] as bool? ?? false,
       duration: switch (json['durationMs']) {
         final int ms when ms > 0 => Duration(milliseconds: ms),

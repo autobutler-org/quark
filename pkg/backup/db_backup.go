@@ -90,6 +90,7 @@ var (
 		"photo_tags",
 		"photo_tag_items",
 		"photo_captions",
+		"photo_key_frames",
 		"user_settings",
 		"photo_backup_devices",
 		"photo_backup_uploads",
@@ -182,8 +183,9 @@ func RestoreVault(params RestoreVaultParams) (VaultImportResult, error) {
 	return result, nil
 }
 
-// ImportLibrary restores albums, favorites, visibility marks, tags, and user
-// settings from postgres_backup.dump in backupDir into liveDB.
+// ImportLibrary restores albums, favorites, visibility marks, tags, captions,
+// key photos (#4159) and user settings from postgres_backup.dump in backupDir
+// into liveDB.
 func ImportLibrary(ctx context.Context, liveDB *sql.DB, backupDir string) (LibraryImportResult, error) {
 	counts, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
 		tables: libraryTables,
@@ -191,7 +193,8 @@ func ImportLibrary(ctx context.Context, liveDB *sql.DB, backupDir string) (Libra
 			OR EXISTS (SELECT 1 FROM photo_favorites)
 			OR EXISTS (SELECT 1 FROM photo_visibility)
 			OR EXISTS (SELECT 1 FROM photo_tags)
-			OR EXISTS (SELECT 1 FROM photo_captions)`,
+			OR EXISTS (SELECT 1 FROM photo_captions)
+			OR EXISTS (SELECT 1 FROM photo_key_frames)`,
 		errOccupied: ErrLibraryNotEmpty,
 		clearSQL:    `DELETE FROM photo_albums`,
 	})

@@ -137,6 +137,7 @@ erDiagram
     photo_visibility { int user_id  string device_serial  string rel_path  string state }
     photo_rotations { string device_serial  string rel_path  int rotation_quarters }
     photo_edits { string device_serial  string rel_path  string location_state  real latitude  real longitude  int updated_by  datetime taken_at  int taken_offset_minutes }
+    photo_key_frames { int user_id  string device_serial  string rel_path  int offset_ms  bool shared  blob image }
     photo_hashes { string device_serial  string rel_path  string dhash  string content_hash }
     photo_backup_devices { int id  int user_id  string client_id  string platform  datetime last_upload_at }
     photo_backup_uploads { int backup_device_id  string device_serial  string rel_path }
@@ -189,6 +190,7 @@ join. `path_access.level` is `read`, `write` or `owner`, and each row names exac
 | `072_photo_edits`      | `photo_edits`: a photo's location set or removed by hand (#4175)         |
 | `073_album_cover_and_order` | `cover_item_id` on `photo_albums`, `sort_position` on `photo_album_items`: an album's cover and custom order (#4194) |
 | `075_photo_edit_dates` | `taken_at`, `taken_offset_minutes` on `photo_edits`: a photo's corrected capture date and time zone (#4174) |
+| `076_photo_key_frames` | `photo_key_frames`: a Live Photo's chosen key photo, shared or one account's own (#4159) |
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. `music_tracks_fts` is its FTS5 mirror and exists only on SQLite, like `file_content_fts`, whose
@@ -206,6 +208,14 @@ photo at `latitude` and `longitude`; `removed` says it has no location, though i
 `taken_at` is a corrected capture date and `taken_offset_minutes` the time zone it was taken in, NULL when
 unknown (#4174); the date in `photo_hashes` stays as the camera's. Reverting an edit clears its columns, so the
 EXIF position or the camera's date applies again, and a row is deleted once no edit is left.
+
+`photo_key_frames` (#4159) is the frame of a Live Photo's motion shown in place of its still: the frame's time
+and the JPEG a client rendered of it, at most 4 MiB. The photo and its video are never touched. A row with
+`shared` set is the choice of an account that may write the photo, which everyone sees; any other row is one
+account's own, which wins for that account, and one with no `offset_ms` keeps that account on the camera's still.
+The rendered frame lives in the row rather than the thumbnail cache so that a move, a delete and the library
+backup carry it with the choice. A thumbnail of the photo, the viewer's preview among them, is cut from it, and
+its version names the choice.
 
 `photo_tags` (#3567) is the words an account types onto photos, and `photo_tag_items` says which photos carry
 each one: a pointer by `(device_serial, rel_path)`, like an album item. Nothing is read from the image and the file
