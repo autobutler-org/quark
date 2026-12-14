@@ -188,6 +188,22 @@ func exportPostgresDump(ctx context.Context, liveDB *sql.DB, targetDir, filename
 	return dumpPath, nil
 }
 
+// checkPostgresDumpExists verifies that postgres_backup.dump is present under
+// backupDir and returns its full path without leaking backupDir in errors.
+func checkPostgresDumpExists(backupDir string) (string, error) {
+	dumpPath := filepath.Join(backupDir, backupPostgresFilename)
+	if _, err := os.Stat(dumpPath); err != nil {
+		if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+			err = pathErr.Err
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("%s not found on device: %w", backupPostgresFilename, fs.ErrNotExist)
+		}
+		return "", fmt.Errorf("read %s on device: %w", backupPostgresFilename, err)
+	}
+	return dumpPath, nil
+}
+
 // importPostgresDump runs pg_restore on dumpPath against liveDB.
 func importPostgresDump(ctx context.Context, liveDB *sql.DB, dumpPath string, tables []string) error {
 	filename := filepath.Base(dumpPath)
@@ -267,6 +283,14 @@ func parsePostgresDumpSchema(toc []byte) string {
 // triggers disabled, rewriting schema qualifiers outside COPY payloads, and
 // applying it via psql in a single transaction.
 func importPostgresDumpAcrossSchemas(ctx context.Context, pgRestoreBin string, info db.PostgresConnInfo, dumpPath, dumpSchema string, tables []string) error {
+	return runPostgresRewrittenRestore(ctx, pgRestoreBin, info, dumpPath, dumpSchema, info.Schema, tables, false)
+}
+
+// runPostgresRewrittenRestore extracts tables from dumpPath in srcSchema as a
+// data-only SQL script, rewrites schema qualifiers to dstSchema, and applies
+// it in a single psql transaction. When staging is true, triggers are left
+// enabled and pg_catalog.setval calls are omitted.
+func runPostgresRewrittenRestore(ctx context.Context, pgRestoreBin string, info db.PostgresConnInfo, dumpPath, srcSchema, dstSchema string, tables []string, staging bool) error {
 	filename := filepath.Base(dumpPath)
 	psqlBin, err := pgRunner.lookPath("psql")
 	if err != nil {
@@ -281,7 +305,11 @@ func importPostgresDumpAcrossSchemas(ctx context.Context, pgRestoreBin string, i
 	tmpSQL.Close()
 	defer os.Remove(tmpSQLPath)
 
-	dumpArgs := []string{"--data-only", "--disable-triggers", "--no-owner", "--no-acl", "--schema=" + dumpSchema}
+	dumpArgs := []string{"--data-only"}
+	if !staging {
+		dumpArgs = append(dumpArgs, "--disable-triggers")
+	}
+	dumpArgs = append(dumpArgs, "--no-owner", "--no-acl", "--schema="+srcSchema)
 	for _, table := range tables {
 		dumpArgs = append(dumpArgs, "--table="+table)
 	}
@@ -299,7 +327,7 @@ func importPostgresDumpAcrossSchemas(ctx context.Context, pgRestoreBin string, i
 		return fmt.Errorf("read temp restore script: %w", err)
 	}
 	var script bytes.Buffer
-	rewriteErr := rewritePostgresDataSQL(&script, srcFile, dumpSchema, info.Schema)
+	rewriteErr := rewritePostgresSQL(&script, srcFile, srcSchema, dstSchema, staging)
 	srcFile.Close()
 	if rewriteErr != nil {
 		return fmt.Errorf("rewrite restore script: %w", rewriteErr)
@@ -317,16 +345,24 @@ func importPostgresDumpAcrossSchemas(ctx context.Context, pgRestoreBin string, i
 	return nil
 }
 
+func quotePGIdent(ident string) string {
+	return `"` + strings.ReplaceAll(ident, `"`, `""`) + `"`
+}
+
 // rewritePostgresDataSQL copies a pg_restore --data-only SQL stream from src
 // to dst, rewriting srcSchema qualifiers to dstSchema on non-comment SQL
 // statement lines while leaving COPY ... \. data blocks untouched.
 func rewritePostgresDataSQL(dst *bytes.Buffer, src io.Reader, srcSchema, dstSchema string) error {
+	return rewritePostgresSQL(dst, src, srcSchema, dstSchema, false)
+}
+
+func rewritePostgresSQL(dst *bytes.Buffer, src io.Reader, srcSchema, dstSchema string, staging bool) error {
 	reader := bufio.NewReader(src)
 	inCopy := false
 	srcPrefix := srcSchema + "."
 	dstPrefix := dstSchema + "."
-	quotedSrc := `"` + strings.ReplaceAll(srcSchema, `"`, `""`) + `".`
-	quotedDst := `"` + strings.ReplaceAll(dstSchema, `"`, `""`) + `".`
+	quotedSrc := quotePGIdent(srcSchema) + "."
+	quotedDst := quotePGIdent(dstSchema) + "."
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
@@ -334,14 +370,18 @@ func rewritePostgresDataSQL(dst *bytes.Buffer, src io.Reader, srcSchema, dstSche
 		}
 		if line != "" {
 			trimmed := strings.TrimRight(line, "\r\n")
-			if inCopy {
+			switch {
+			case inCopy:
 				dst.WriteString(line)
 				if trimmed == `\.` {
 					inCopy = false
 				}
-			} else if strings.HasPrefix(trimmed, "--") {
+			case strings.HasPrefix(trimmed, "--"):
 				dst.WriteString(line)
-			} else {
+			case staging && strings.HasPrefix(strings.TrimSpace(trimmed), "SELECT pg_catalog.setval("):
+				// Staging tables are created without identity sequences.
+				continue
+			default:
 				if strings.HasPrefix(trimmed, "COPY ") && strings.HasSuffix(trimmed, " FROM stdin;") {
 					inCopy = true
 				}
@@ -365,15 +405,9 @@ type postgresSubsystem struct {
 }
 
 func restorePostgresTables(ctx context.Context, liveDB *sql.DB, backupDir string, sub postgresSubsystem) (map[string]int64, error) {
-	dumpPath := filepath.Join(backupDir, backupPostgresFilename)
-	if _, err := os.Stat(dumpPath); err != nil {
-		if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
-			err = pathErr.Err
-		}
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("%s not found on device: %w", backupPostgresFilename, fs.ErrNotExist)
-		}
-		return nil, fmt.Errorf("read %s on device: %w", backupPostgresFilename, err)
+	dumpPath, err := checkPostgresDumpExists(backupDir)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := pgRunner.lookPath("pg_restore"); err != nil {
 		return nil, fmt.Errorf("%w: install postgresql-client so pg_restore is available: %v", ErrPostgresToolsNotFound, err)
@@ -409,28 +443,4 @@ func restorePostgresTables(ctx context.Context, liveDB *sql.DB, backupDir string
 		counts[table] = n
 	}
 	return counts, nil
-}
-
-func listRestoredPostgresVaultAccounts(ctx context.Context, liveDB *sql.DB) ([]string, []int64, error) {
-	rows, err := liveDB.QueryContext(ctx, `
-		SELECT u.id, u.username
-		FROM vault_keys AS k
-		JOIN users AS u ON u.id = k.user_id
-		ORDER BY u.username`)
-	if err != nil {
-		return nil, nil, fmt.Errorf("list restored vault accounts: %w", err)
-	}
-	defer rows.Close()
-	var names []string
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		var name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return nil, nil, fmt.Errorf("scan restored vault account: %w", err)
-		}
-		names = append(names, name)
-		ids = append(ids, id)
-	}
-	return names, ids, rows.Err()
 }

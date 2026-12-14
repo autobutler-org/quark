@@ -147,24 +147,7 @@ func RestoreChat(params RestoreChatParams) (ChatImportResult, error) {
 // ImportVault restores vault_keys and vault_items from postgres_backup.dump in
 // backupDir into liveDB.
 func ImportVault(ctx context.Context, liveDB *sql.DB, backupDir string) (VaultImportResult, error) {
-	counts, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
-		tables:      vaultTables,
-		occupiedSQL: `SELECT EXISTS (SELECT 1 FROM vault_items)`,
-		errOccupied: ErrVaultNotEmpty,
-	})
-	if err != nil {
-		return VaultImportResult{}, err
-	}
-	names, ids, err := listRestoredPostgresVaultAccounts(ctx, liveDB)
-	if err != nil {
-		return VaultImportResult{}, err
-	}
-	return VaultImportResult{
-		Accounts:         int(counts["vault_keys"]),
-		Items:            int(counts["vault_items"]),
-		RestoredAccounts: names,
-		RestoredUserIDs:  ids,
-	}, nil
+	return importPostgresVault(ctx, liveDB, backupDir)
 }
 
 // RestoreVault restores vault tables from the canonical DB dump stored in a
