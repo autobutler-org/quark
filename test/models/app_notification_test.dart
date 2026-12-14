@@ -40,7 +40,7 @@ void main() {
   test('reads a backup_check_failed entry with the drive and when', () {
     final notification = AppNotification.tryFromJson({
       'type': 'backup_check_failed',
-      'link': '/system/storage',
+      'link': '/admin/storage',
       'deviceSerial': 'USB-1',
       'checkedAt': '2026-12-08T03:00:00Z',
     });

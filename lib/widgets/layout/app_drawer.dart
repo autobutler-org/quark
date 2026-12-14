@@ -163,7 +163,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   copies: status.copies,
                   lastCheckedAt: status.lastCheckedAt,
                   onTap: admin
-                      ? () => context.go(AppRoutes.systemTab(SystemTab.storage))
+                      ? () => context.go(AppRoutes.adminTab(AdminTab.storage))
                       : null,
                 ),
           manage: [

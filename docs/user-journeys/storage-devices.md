@@ -639,7 +639,7 @@ for example from a schedule (JN-SD-019).
 **Steps:**
 
 1. Let a backup onto the drive finish, then wait up to 15 minutes.
-2. As an admin, navigate to `/system/storage` and read the backup drive's card.
+2. As an admin, navigate to `/admin/storage` and read the backup drive's card.
 3. Leave the drive plugged in for a week with no new backup.
 
 **Expected result:**
@@ -683,7 +683,7 @@ for example from a schedule (JN-SD-019).
   - "Only on this Quark." when no copy counts.
 - The copies counted are those of the least protected drive, the same drive the protection card's sentence is
   written from (JN-SD-012).
-- After step 3, an admin lands on `/system/storage`. For anyone else the line is text and does nothing when tapped.
+- After step 3, an admin lands on `/admin/storage`. For anyone else the line is text and does nothing when tapped.
 
 **Notes:**
 

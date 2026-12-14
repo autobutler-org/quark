@@ -162,13 +162,13 @@ damaged (JN-SD-022).
 
 - After step 1, the sheet has a row **A backup failed its check**: "On Dec 8, 2026, the Quark found a backup it
   could not read. It no longer counts as a copy. Open Storage to back up again."
-- After step 2, the System page opens on its Storage tab, where the drive's card says its backup failed a check.
+- After step 2, the Quark admin page opens on its Storage tab, where the drive's card says its backup failed a check.
 - After step 3, once the new backup passes its check, the row is gone.
 
 **Notes:**
 
 - One entry per backup drive whose last check failed: `type` `backup_check_failed`, `deviceSerial` the drive's
-  serial, `checkedAt` when the check ran, and `link` `/system/storage`.
+  serial, `checkedAt` when the check ran, and `link` `/admin/storage`.
 - A drive that is unplugged keeps its last result, so the row stays until the drive is back and passes a check.
 - The app asks again when a check finishes (`backup_checked`), as well as on the events JN-NT-002 lists.
 - It can be turned off in Settings under **Backup failed its check** (JN-NT-004).

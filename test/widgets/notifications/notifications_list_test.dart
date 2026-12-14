@@ -163,7 +163,7 @@ void main() {
       () async => [
         AppNotification(
           type: NotificationType.backupCheckFailed,
-          link: '/system/storage',
+          link: '/admin/storage',
           deviceSerial: 'USB-1',
           checkedAt: DateTime(2026, 12, 8, 3),
         ),
