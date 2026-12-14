@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -94,6 +95,7 @@ class ChatKeysController extends ChangeNotifier {
   ChatCrypto? _crypto;
   ChatIdentity? _identity;
   String? _identityHost;
+  bool? _hasPhraseWrap;
 
   /// The unlocked identity, or null while locked.
   ChatIdentity? get identity => _identity;
@@ -101,6 +103,12 @@ class ChatKeysController extends ChangeNotifier {
   /// Whether chat can read and write: false without a cached identity until
   /// [unlock].
   bool get isUnlocked => _identity != null;
+
+  /// Whether the unlocked chat identity was created or loaded without a
+  /// recovery-phrase wrap, so recovering the account would lose history until
+  /// one is added (#3530). False while locked or while still checking.
+  bool get needsRecoveryPhraseWrap =>
+      _identity != null && _hasPhraseWrap == false;
 
   /// libsodium, loaded by the first unlock. Null until then.
   ChatCrypto? get crypto => _crypto;
@@ -189,8 +197,76 @@ class ChatKeysController extends ChangeNotifier {
             byPhrase: crypto.wrapWithKey(identity, phraseWrapKey, authSalt),
             kdfParams: current.kdfParams.phraseSplit,
           );
-    await _adopt(identity);
+    await _adopt(identity, hasPhraseWrap: current!.byPhrase != null);
     return rewrapped;
+  }
+
+  /// Refreshes whether the signed-in account's stored chat keys have a
+  /// recovery-phrase wrap (#3530). Failures leave the prompt hidden so an
+  /// offline start never blocks chat.
+  Future<void> refreshPhraseWrapStatus() async {
+    if (_identity == null) return;
+    try {
+      final stored = await _fetchMine();
+      if (_identity == null || stored == null) return;
+      final hasWrap = stored.byPhrase != null;
+      if (_hasPhraseWrap == hasWrap) return;
+      _hasPhraseWrap = hasWrap;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[chat_keys_controller.dart] phrase wrap check failed: $e');
+    }
+  }
+
+  /// Records that the stored chat identity now carries a recovery-phrase wrap
+  /// (#3530).
+  void markPhraseWrapped() {
+    if (_identity == null || _hasPhraseWrap == true) return;
+    _hasPhraseWrap = true;
+    notifyListeners();
+  }
+
+  /// Opens the account's stored chat keys with [currentPassword] and returns
+  /// them re-wrapped under [currentPassword] and [phraseWrapKey] over
+  /// [authSalt] so account recovery keeps them (#3530). Returns null for an
+  /// account with no chat keys yet.
+  ///
+  /// A wrong [currentPassword] throws a [MessageException] carrying
+  /// [Errors.wrongCurrentPassword] before anything is sent.
+  Future<WrappedChatKeys?> keysForRecoveryPhraseWrap({
+    required String currentPassword,
+    required SecureKey phraseWrapKey,
+    required Uint8List authSalt,
+  }) async {
+    final crypto = await _cryptoLoaded();
+    final stored = await _fetchMine();
+    if (stored == null) return null;
+    final identity = _openByPassword(
+      crypto,
+      stored,
+      currentPassword,
+      wrongSecret: Errors.wrongCurrentPassword,
+    );
+    try {
+      final params =
+          (stored.kdfParams.isSplit ? stored.kdfParams : stored.kdfParams.split)
+              .atLeast(kdfParams)
+              .phraseSplit;
+      return WrappedChatKeys(
+        publicKeys: stored.publicKeys,
+        byPassword: _wrapByPassword(
+          crypto,
+          identity,
+          currentPassword,
+          authSalt,
+          params,
+        ),
+        byPhrase: crypto.wrapWithKey(identity, phraseWrapKey, authSalt),
+        kdfParams: params,
+      );
+    } finally {
+      identity.dispose();
+    }
   }
 
   /// A password change's half of the work, before `PUT /auth/password`
@@ -417,9 +493,9 @@ class ChatKeysController extends ChangeNotifier {
 
   Future<ChatCrypto> _cryptoLoaded() async => _crypto ??= await _loadCrypto();
 
-  Future<void> _adopt(ChatIdentity identity) async {
+  Future<void> _adopt(ChatIdentity identity, {bool? hasPhraseWrap}) async {
     final host = _activeHost();
-    _setIdentity(identity, host);
+    _setIdentity(identity, host, hasPhraseWrap: hasPhraseWrap);
     if (_persist && host != null) {
       await _writeCache(_cacheKey(host), base64Encode(identity.seeds));
     }
@@ -436,6 +512,7 @@ class ChatKeysController extends ChangeNotifier {
       // A sign-in that finished while the cache was read wins.
       if (_identity != null) return;
       _setIdentity(crypto.identityFromSeeds(base64Decode(cached)), host);
+      unawaited(refreshPhraseWrapStatus());
     } catch (e) {
       debugPrint('[chat_keys_controller.dart] cached identity unreadable: $e');
       await _deleteCache(_cacheKey(host));
@@ -452,11 +529,20 @@ class ChatKeysController extends ChangeNotifier {
     }
   }
 
-  void _setIdentity(ChatIdentity? identity, String? host) {
-    if (identical(identity, _identity)) return;
-    _identity?.dispose();
-    _identity = identity;
-    _identityHost = host;
+  void _setIdentity(
+    ChatIdentity? identity,
+    String? host, {
+    bool? hasPhraseWrap,
+  }) {
+    final same = identical(identity, _identity);
+    final nextWrap = identity == null ? null : hasPhraseWrap ?? _hasPhraseWrap;
+    if (same && nextWrap == _hasPhraseWrap) return;
+    if (!same) {
+      _identity?.dispose();
+      _identity = identity;
+      _identityHost = host;
+    }
+    _hasPhraseWrap = nextWrap;
     notifyListeners();
   }
 

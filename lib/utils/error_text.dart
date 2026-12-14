@@ -998,6 +998,11 @@ abstract final class Errors {
   static const String chatKeysWrongPhrase =
       "That recovery phrase doesn't unlock your messages.";
 
+  /// Setting up a vault or adding a phrase backup with a phrase that does not
+  /// match the account's recovery key (#3530).
+  static const String wrongRecoveryPhrase =
+      "That isn't your account's recovery phrase. Nothing was changed.";
+
   /// The Quark sent the account's encrypted keys, chat's or the vault's,
   /// with an Argon2id cost below the app's standard or above its ceiling
   /// (#3648). The app refuses to open them: a weaker cost is one only a

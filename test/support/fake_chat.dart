@@ -212,6 +212,7 @@ class FakeChat {
     this.otherChannels = const [],
     this.isAdmin = false,
     this.unlocked = true,
+    this.needsPhraseWrap = false,
     Future<ChatLinkPreview?> Function(Uri url)? fetchLinkPreview,
   }) : channels = [...(channels ?? fakeChannels)],
        members =
@@ -390,6 +391,7 @@ class FakeChat {
             ..fakeRoot = roots[rootId]
             ..fakeEntries = replies[rootId] ?? const [],
       isUnlocked: () => unlocked,
+      needsRecoveryPhraseWrap: () => needsPhraseWrap,
       unlock: (password) async {
         if (password != 'right') throw Exception('wrong');
         unlocked = true;
@@ -559,6 +561,9 @@ class FakeChat {
 
   /// Whether chat is unlocked.
   bool unlocked;
+
+  /// Whether chat keys lack a recovery-phrase wrap (#3530).
+  bool needsPhraseWrap;
 
   /// Channels waiting for a key.
   final Set<int> waiting = {};

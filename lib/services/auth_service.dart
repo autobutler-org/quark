@@ -88,10 +88,16 @@ class LoginResult {
   /// [AuthService.acceptSession] once it has been acknowledged.
   final String? recoveryPhrase;
 
+  /// Whether recovery could not carry the account's vault forward because its
+  /// vault key had no recovery-phrase wrap or did not open with the phrase
+  /// (#3530).
+  final bool vaultNotRecovered;
+
   const LoginResult({
     required this.sessionToken,
     required this.username,
     this.recoveryPhrase,
+    this.vaultNotRecovered = false,
   });
 }
 
@@ -187,6 +193,17 @@ Future<WrappedChatKeys?> Function({
   required Uint8List authSalt,
 })
 chatKeysForPasswordChange = ChatKeysController.instance.keysForPasswordChange;
+
+/// Opens the account's chat keys with the current password and wraps them under
+/// [phraseWrapKey] as well, for [AuthService.addRecoveryPhraseWrap] (#3530).
+/// Overridable in tests.
+Future<WrappedChatKeys?> Function({
+  required String currentPassword,
+  required SecureKey phraseWrapKey,
+  required Uint8List authSalt,
+})
+chatKeysForRecoveryPhraseWrap =
+    ChatKeysController.instance.keysForRecoveryPhraseWrap;
 
 /// The signed-in account's wrapped vault key, or null when it has no vault,
 /// for [AuthService.changePassword] and a recovery phrase rotation to
@@ -295,12 +312,13 @@ Future<WrappedVaultKey?> _vaultKeyForPasswordChange({
 /// ([newPhraseKeys], else [recoveryKeys]).
 ///
 /// [recoveryKeys] open the phrase wrap when given; without them, for an
-/// account with no recovery key yet, the phrase derives its own. Null for an
-/// account with no vault, and for one whose key has no phrase wrap or the
-/// phrase does not open: nothing the user still holds opens that vault, and
-/// there is no admin recovery, so it stays under the lost password until it
-/// is deleted from the vault page.
-Future<WrappedVaultKey?> _vaultKeyForRecovery({
+/// account with no recovery key yet, the phrase derives its own. `key` is null
+/// for an account with no vault (`notRecovered: false`), and for one whose
+/// stored vault has no phrase wrap or does not open (`notRecovered: true`,
+/// #3530): nothing the user still holds opens that vault, and there is no admin
+/// recovery, so it stays under the lost password until it is deleted from the
+/// vault page.
+Future<({WrappedVaultKey? key, bool notRecovered})> _vaultKeyForRecovery({
   required String username,
   required String recoveryPhrase,
   required AuthKeys? recoveryKeys,
@@ -313,8 +331,9 @@ Future<WrappedVaultKey?> _vaultKeyForRecovery({
     recoveryPhrase: recoveryKeys == null ? recoveryPhrase : null,
     recoveryKey: recoveryKeys?.authKey,
   );
-  final byPhrase = stored?.byPhrase;
-  if (stored == null || byPhrase == null) return null;
+  if (stored == null) return (key: null, notRecovered: false);
+  final byPhrase = stored.byPhrase;
+  if (byPhrase == null) return (key: null, notRecovered: true);
   final crypto = await AccountCrypto.load();
   final vaultKey = _openVaultKey(
     crypto,
@@ -327,30 +346,35 @@ Future<WrappedVaultKey?> _vaultKeyForRecovery({
         ),
     keep: recoveryKeys != null,
   );
-  if (vaultKey == null) return null;
+  if (vaultKey == null) return (key: null, notRecovered: true);
   try {
-    return _wrapVaultKey(
-      crypto,
-      vaultKey,
-      password: newPassword,
-      phrase: newPhraseKeys ?? recoveryKeys,
-      authSalt: authSalt,
+    return (
+      key: _wrapVaultKey(
+        crypto,
+        vaultKey,
+        password: newPassword,
+        phrase: newPhraseKeys ?? recoveryKeys,
+        authSalt: authSalt,
+      ),
+      notRecovered: false,
     );
   } finally {
     vaultKey.dispose();
   }
 }
 
-/// The vault key re-wrapped for `PUT /auth/recovery-key` (#3461): opened
-/// with [password], the sign-in's, and wrapped under it and [phraseKeys], the
-/// new phrase's. This is how a vault made with no phrase wrap gets one. Null
-/// for an account with no vault, and for one whose key [password] does not
-/// open, which keeps the wraps it has.
-Future<WrappedVaultKey?> _vaultKeyForNewPhrase({
+/// The vault key re-wrapped for `PUT /auth/recovery-key` (#3461, #3530):
+/// opened with [password], the sign-in's, and wrapped under it and
+/// [phraseKeys]. Null for an account with no vault. When [throwOnWrongPassword]
+/// is true, a vault key that [password] does not open throws
+/// [Errors.wrongCurrentPassword]; otherwise it returns null and keeps the wraps
+/// it has.
+Future<WrappedVaultKey?> _vaultKeyWrappedWithPhrase({
   required String password,
   required AuthKeys phraseKeys,
   required String? sessionToken,
   required Uint8List authSalt,
+  bool throwOnWrongPassword = false,
 }) async {
   final stored = await vaultKeyFetch(sessionToken: sessionToken);
   if (stored == null) return null;
@@ -360,7 +384,12 @@ Future<WrappedVaultKey?> _vaultKeyForNewPhrase({
     stored.byPassword,
     crypto.deriveAuthKeys(password, stored.byPassword.salt, stored.kdfParams),
   );
-  if (vaultKey == null) return null;
+  if (vaultKey == null) {
+    if (throwOnWrongPassword) {
+      throw const MessageException(Errors.wrongCurrentPassword);
+    }
+    return null;
+  }
   try {
     return _wrapVaultKey(
       crypto,
@@ -856,43 +885,119 @@ class AuthService {
         sessionToken: sessionToken,
         authSalt: secret.salt,
       );
-      final vaultKey = await _vaultKeyForNewPhrase(
+      final vaultKey = await _vaultKeyWrappedWithPhrase(
         password: password,
         phraseKeys: mine.keys,
         sessionToken: sessionToken,
         authSalt: secret.salt,
       );
-      final response = await authHttpClientFactory()
-          .put(
-            _baseUri.resolve('/api/v0/auth/recovery-key'),
-            headers: {
-              'Authorization': ?(sessionToken == null
-                  ? _authorization
-                  : 'Bearer $sessionToken'),
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode({
-              // The re-confirmation takes the auth key, never the password.
-              'password': secret.authKey,
-              'recoveryKey': mine.keys.authKey,
-              'recoveryPhraseWords': recoveryPhraseWords,
-              'chatKeys': ?chatKeys?.toJson(),
-              'vaultKey': ?vaultKey?.toJson(),
-            }),
-          )
-          .timeout(kAuthRequestTimeout);
-      if (response.statusCode == 401) throw const UnauthorizedException();
-      if (response.statusCode != 204) {
-        final body = serverErrorText(response.body, orMessage: true);
-        // ErrIncorrectPassword in authutil, as [changePassword] reads it.
-        if (response.statusCode == 403 && body == 'incorrect password') {
-          throw const MessageException(Errors.wrongCurrentPassword);
-        }
-        throw ApiException(response.statusCode, 'Recovery phrase not rotated');
-      }
+      await _sendRecoveryKeyPut(
+        sessionToken: sessionToken,
+        body: {
+          // The re-confirmation takes the auth key, never the password.
+          'password': secret.authKey,
+          'recoveryKey': mine.keys.authKey,
+          'recoveryPhraseWords': recoveryPhraseWords,
+          'chatKeys': ?chatKeys?.toJson(),
+          'vaultKey': ?vaultKey?.toJson(),
+        },
+        failureMessage: 'Recovery phrase not rotated',
+      );
+      if (chatKeys != null) ChatKeysController.instance.markPhraseWrapped();
       return mine.phrase;
     } finally {
       mine.keys.dispose();
+    }
+  }
+
+  /// Adds a recovery-phrase wrap to the signed-in account's chat identity
+  /// and/or vault key by confirming the account's existing [recoveryPhrase]
+  /// against its stored recovery key without rotating the phrase (#3530).
+  ///
+  /// The Quark receives only auth/recovery keys and wrapped secrets, never
+  /// [password], [recoveryPhrase], a wrap key, or the vault key. Throws
+  /// [Errors.wrongCurrentPassword] for a wrong login password and
+  /// [Errors.wrongRecoveryPhrase] when [recoveryPhrase] does not match the
+  /// account's stored recovery key before anything is written.
+  ///
+  /// api: PUT /api/v0/auth/recovery-key
+  static Future<void> addRecoveryPhraseWrap({
+    required String password,
+    required String recoveryPhrase,
+  }) async {
+    final session = await _sessionAccount();
+    final secret = await AuthSecret.resolve(
+      username: session.username,
+      password: password,
+      use: AuthSecretUse.reconfirm,
+    );
+    final crypto = await ChatCrypto.load();
+    final phraseKeys = crypto.deriveRecoveryKeys(
+      recoveryPhrase,
+      secret.salt,
+      KdfParams.standard,
+    );
+    try {
+      final sessionToken = AppSettings.instance.bearerToken;
+      final chatKeys = await chatKeysForRecoveryPhraseWrap(
+        currentPassword: password,
+        phraseWrapKey: phraseKeys.wrapKey,
+        authSalt: secret.salt,
+      );
+      final vaultKey = await _vaultKeyWrappedWithPhrase(
+        password: password,
+        phraseKeys: phraseKeys,
+        sessionToken: sessionToken,
+        authSalt: secret.salt,
+        throwOnWrongPassword: true,
+      );
+      if (chatKeys == null && vaultKey == null) return;
+      await _sendRecoveryKeyPut(
+        sessionToken: sessionToken,
+        body: {
+          'password': secret.authKey,
+          'currentRecoveryKey': phraseKeys.authKey,
+          'chatKeys': ?chatKeys?.toJson(),
+          'vaultKey': ?vaultKey?.toJson(),
+        },
+        failureMessage: 'Recovery phrase backup not added',
+      );
+      if (chatKeys != null) ChatKeysController.instance.markPhraseWrapped();
+    } finally {
+      phraseKeys.dispose();
+    }
+  }
+
+  /// api: none
+  static Future<void> _sendRecoveryKeyPut({
+    required String? sessionToken,
+    required Map<String, dynamic> body,
+    required String failureMessage,
+  }) async {
+    final response = await authHttpClientFactory()
+        .put(
+          _baseUri.resolve('/api/v0/auth/recovery-key'),
+          headers: {
+            'Authorization': ?(sessionToken == null
+                ? _authorization
+                : 'Bearer $sessionToken'),
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(kAuthRequestTimeout);
+    if (response.statusCode == 401) throw const UnauthorizedException();
+    if (response.statusCode != 204) {
+      final errorBody = serverErrorText(response.body, orMessage: true);
+      if (response.statusCode == 403) {
+        if (errorBody == 'incorrect password') {
+          throw const MessageException(Errors.wrongCurrentPassword);
+        }
+        if (errorBody == 'invalid recovery phrase') {
+          throw const MessageException(Errors.wrongRecoveryPhrase);
+        }
+      }
+      throw ApiException(response.statusCode, failureMessage);
     }
   }
 
@@ -953,6 +1058,7 @@ class AuthService {
             KdfParams.standard,
           );
     NewRecoveryPhrase? next;
+    final ({WrappedVaultKey? key, bool notRecovered}) vaultRecovery;
     final http.Response response;
     try {
       next = legacy ? await _newRecoveryPhrase(secret.salt) : null;
@@ -964,7 +1070,7 @@ class AuthService {
         newPassword: newPassword,
         authSalt: secret.salt,
       );
-      final vaultKey = await _vaultKeyForRecovery(
+      vaultRecovery = await _vaultKeyForRecovery(
         username: username,
         recoveryPhrase: recoveryPhrase,
         recoveryKeys: typed,
@@ -986,7 +1092,7 @@ class AuthService {
               'newRecoveryKey': ?next?.keys.authKey,
               if (next != null) 'recoveryPhraseWords': recoveryPhraseWords,
               'chatKeys': chatKeys.toJson(),
-              'vaultKey': ?vaultKey?.toJson(),
+              'vaultKey': ?vaultRecovery.key?.toJson(),
             }),
           )
           .timeout(kAuthRequestTimeout);
@@ -1014,6 +1120,7 @@ class AuthService {
       sessionToken: token,
       username: username,
       recoveryPhrase: next?.phrase,
+      vaultNotRecovered: vaultRecovery.notRecovered,
     );
   }
 

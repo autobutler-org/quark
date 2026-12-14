@@ -41,6 +41,7 @@ class _RecoverPageState extends State<RecoverPage> {
   /// The new phrase a recovery gave the account, shown until acknowledged.
   String? _newPhrase;
   bool _phraseAcknowledged = false;
+  bool _vaultNotRecovered = false;
 
   @override
   void dispose() {
@@ -64,9 +65,10 @@ class _RecoverPageState extends State<RecoverPage> {
         newPassword: _passwordController.text,
       );
       if (!mounted) return;
-      if (result.recoveryPhrase != null) {
+      if (result.recoveryPhrase != null || result.vaultNotRecovered) {
         setState(() {
           _newPhrase = result.recoveryPhrase;
+          _vaultNotRecovered = result.vaultNotRecovered;
           _loading = false;
         });
         return;
@@ -107,11 +109,50 @@ class _RecoverPageState extends State<RecoverPage> {
   /// The page is reached with `go`, so nothing sits under it to pop (#2063).
   void _backToSignIn() => context.go(AppRoutes.login);
 
+  /// Notice shown after recovery when the account had a vault without a
+  /// working recovery-phrase wrap (#3530).
+  Widget _vaultLostCard(BuildContext context) {
+    final tokens = QuarkTokens.of(context);
+    return Card(
+      key: const ValueKey('recover_vault_lost_notice'),
+      color: tokens.warning.withValues(alpha: 0.15),
+      child: Padding(
+        padding: EdgeInsets.all(tokens.spacingMd),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(QuarkIcons.info_outline, color: tokens.warning),
+                SizedBox(width: tokens.spacingSm),
+                Expanded(
+                  child: Text(
+                    'Your vault stayed behind',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: tokens.spacingSm),
+            const Text(
+              'Your password was updated, but your vault had no recovery '
+              'phrase backup, so this recovery could not carry it over. Open '
+              'Vault after signing in and choose Start over to set up a new '
+              'vault.',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return BackToSignIn(
-      enabled: _newPhrase == null,
+      enabled: _newPhrase == null && !_vaultNotRecovered,
       child: Scaffold(
         appBar: ChromeAppBar(title: const Text('Recover account')),
         body: SafeArea(
@@ -121,13 +162,37 @@ class _RecoverPageState extends State<RecoverPage> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 400),
                 child: _newPhrase != null
-                    ? RecoveryPhraseStep(
-                        phrase: _newPhrase!,
-                        acknowledged: _phraseAcknowledged,
-                        onAcknowledgedChanged: (value) => setState(
-                          () => _phraseAcknowledged = value ?? false,
-                        ),
-                        onContinue: _finish,
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_vaultNotRecovered) ...[
+                            _vaultLostCard(context),
+                            const SizedBox(height: 16),
+                          ],
+                          RecoveryPhraseStep(
+                            phrase: _newPhrase!,
+                            acknowledged: _phraseAcknowledged,
+                            onAcknowledgedChanged: (value) => setState(
+                              () => _phraseAcknowledged = value ?? false,
+                            ),
+                            onContinue: _finish,
+                          ),
+                        ],
+                      )
+                    : _vaultNotRecovered
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _vaultLostCard(context),
+                          const SizedBox(height: 24),
+                          FilledButton(
+                            key: const ValueKey('recover_vault_lost_continue'),
+                            onPressed: _finish,
+                            child: const Text('Continue'),
+                          ),
+                        ],
                       )
                     : Form(
                         key: _formKey,

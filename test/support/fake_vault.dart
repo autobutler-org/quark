@@ -54,12 +54,33 @@ class FakeVault {
   /// re-confirms (#3461). Null takes any.
   String? loginAuthKey;
 
+  /// The recovery key expected when `PUT /vault/key` carries a `recoveryKey`
+  /// (#3530). Null takes any.
+  String? expectedRecoveryKey;
+
   /// `PUT /vault/key`: the body as the Quark gets it, the wraps beside the
-  /// re-confirming `password`. A wrong one is a 403 and nothing is stored.
-  Future<void> putKey(WrappedVaultKey k, String authKey) async {
-    sent.add(jsonEncode({...k.toJson(), 'password': authKey}));
+  /// re-confirming `password`. A wrong one is a 403 and nothing is stored;
+  /// a wrong `recoveryKey` throws [MessageException] with
+  /// [Errors.wrongRecoveryPhrase].
+  Future<void> putKey(
+    WrappedVaultKey k,
+    String authKey, {
+    String? recoveryKey,
+  }) async {
+    sent.add(
+      jsonEncode({
+        ...k.toJson(),
+        'password': authKey,
+        'recoveryKey': ?recoveryKey,
+      }),
+    );
     if (loginAuthKey != null && authKey != loginAuthKey) {
       throw const ApiException(403);
+    }
+    if (expectedRecoveryKey != null &&
+        recoveryKey != null &&
+        recoveryKey != expectedRecoveryKey) {
+      throw const MessageException(Errors.wrongRecoveryPhrase);
     }
     if (key != null) throw const ApiException(409);
     key = k;

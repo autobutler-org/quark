@@ -5,6 +5,7 @@ import 'package:quark/models/vault_item.dart';
 import 'package:quark/models/vault_key.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/utils/error_text.dart';
 
 /// The signed-in account's own vault under `/api/v0/vault` (#3459): its
 /// wrapped vault key and its items.
@@ -42,15 +43,30 @@ class VaultService with AuthenticatedService {
   ///
   /// [authKey], the login password's auth key, re-confirms the caller as
   /// `PUT /auth/recovery-key` does: a wrong one is a 403 and nothing is
-  /// stored. It is the only key sent; [key] holds only wraps.
+  /// stored. When [recoveryKey] is set alongside a phrase wrap, the Quark also
+  /// confirms it matches the account's recovery key before writing (#3530).
+  /// It and [authKey] are the only auth keys sent; [key] holds only wraps.
   ///
   /// api: PUT /api/v0/vault/key
-  static Future<void> putKey(WrappedVaultKey key, String authKey) async {
+  static Future<void> putKey(
+    WrappedVaultKey key,
+    String authKey, {
+    String? recoveryKey,
+  }) async {
     final response = await instance.authenticatedPut(
       _uri('/key'),
       headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({...key.toJson(), 'password': authKey}),
+      body: jsonEncode({
+        ...key.toJson(),
+        'password': authKey,
+        'recoveryKey': ?recoveryKey,
+      }),
     );
+    if (response.statusCode == 403 &&
+        serverErrorText(response.body, orMessage: true) ==
+            'invalid recovery phrase') {
+      throw const MessageException(Errors.wrongRecoveryPhrase);
+    }
     _check(response, 'store the vault key');
   }
 

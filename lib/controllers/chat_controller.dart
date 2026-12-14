@@ -261,6 +261,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatMessagesController Function(int channelId)? messagesFor,
     ChatMessagesController Function(int channelId, int rootId)? branchFor,
     bool Function()? isUnlocked,
+    bool Function()? needsRecoveryPhraseWrap,
     Future<void> Function(String password)? unlock,
     bool Function(int channelId)? isWaitingForKey,
     Listenable? keyChanges,
@@ -317,6 +318,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
                ChatMessagesController(channelId: channelId, rootId: rootId)),
        _isUnlocked =
            isUnlocked ?? (() => ChatKeysController.instance.isUnlocked),
+       _needsRecoveryPhraseWrap =
+           needsRecoveryPhraseWrap ??
+           (() => ChatKeysController.instance.needsRecoveryPhraseWrap),
        _unlock = unlock ?? ChatKeysController.instance.unlock,
        _isWaitingForKey =
            isWaitingForKey ?? ChatChannelKeysController.instance.isWaiting,
@@ -477,6 +481,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   final ChatMessagesController Function(int channelId) _messagesFor;
   final ChatMessagesController Function(int channelId, int rootId) _branchFor;
   final bool Function() _isUnlocked;
+  final bool Function() _needsRecoveryPhraseWrap;
   final Future<void> Function(String password) _unlock;
   final bool Function(int channelId) _isWaitingForKey;
   final Listenable _keyChanges;
@@ -650,6 +655,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// Whether chat needs the password before anything can be read: on web
   /// after a reload.
   bool get isLocked => !_isUnlocked();
+
+  /// Whether the signed-in account's chat keys are missing a recovery-phrase
+  /// wrap and the page should offer to add one (#3530).
+  bool get needsRecoveryPhraseWrap => _needsRecoveryPhraseWrap();
 
   /// Whether [unlock] is running.
   bool get isUnlocking => _isUnlocking;

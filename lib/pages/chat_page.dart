@@ -21,6 +21,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/folder_picker.dart';
+import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
 import 'package:quark/widgets/chat/chat_attachment_preview.dart';
 import 'package:quark/widgets/chat/chat_branch_list_sheet.dart';
 import 'package:quark/widgets/chat/chat_branch_pane.dart';
@@ -34,6 +35,7 @@ import 'package:quark/widgets/chat/show_chat_poll_editor.dart';
 import 'package:quark/widgets/chat/show_chat_poll_export.dart';
 import 'package:quark/widgets/chat/show_chat_save_folder.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
+import 'package:quark/widgets/recovery_phrase_wrap_banner.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/users/user_avatar.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -529,6 +531,13 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  Future<void> _addRecoveryPhrase() async {
+    final added = await AddRecoveryPhraseWrapDialog.show(context);
+    if (added && mounted) {
+      showMessage(context, 'Recovery phrase backup added');
+    }
+  }
+
   void _openChannel(String id) => context.go(AppRoutes.chatChannel(id));
 
   /// Tells the shared unread counts which channel is on screen, so its badge
@@ -1003,340 +1012,391 @@ class _ChatPageState extends State<ChatPage>
                       ? null
                       : Errors.message(c.unlockError, 'unlock your messages'),
                 )
-              : QuarkChatLayout(
-                  header: channel == null
-                      ? null
-                      : ChatChannelHeader(
-                          name: channel.isDirect
-                              ? c.directNameOf(channel)
-                              : channel.name,
-                          isDirect: channel.isDirect,
-                          topic: channel.topic,
-                          isPrivate: channel.isPrivate,
-                          isAnonymous: channel.anonymous,
-                          memberCount: channel.isDirect ? null : c.memberCount,
-                          onBranches: _openBranchList,
-                          onSearch: c.canSearch ? c.toggleSearch : null,
-                          retentionDays: channel.retentionDays,
-                          onEdit: c.canManageSelected ? _editChannel : null,
-                          onRetention: c.canSetRetention ? _setRetention : null,
-                          onMembers: c.canManageMembers ? _openMembers : null,
-                          onAddPeople: channel.isDirect ? _addPeople : null,
-                          onDelete: c.canManageSelected && !channel.isDefault
-                              ? _deleteChannel
-                              : null,
-                          onLeave: c.canLeaveSelected ? _leaveChannel : null,
-                        ),
-                  channelList: QuarkChannelList(
-                    serverName: serverName,
-                    channels: _channelsWithoutOwnBadge(c.channelItems, openId),
-                    directMessages: _channelsWithoutOwnBadge(
-                      c.directMessageItems,
-                      openId,
-                    ),
-                    otherChannels: _channelsWithoutOwnBadge(
-                      c.otherChannelItems,
-                      openId,
-                    ),
-                    selectedChannelId: channel == null ? null : '${channel.id}',
-                    isLoading: c.isLoadingChannels && c.channels.isEmpty,
-                    error: c.channelsError == null
-                        ? null
-                        : Errors.message(c.channelsError, 'load the channels'),
-                    onSelect: _openChannel,
-                  ),
-                  messages: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (c.isSearching)
-                        ChatSearchBar(
-                          matchCount: matches,
-                          hasOlder: c.hasOlderMessages,
-                          isLoadingOlder: c.isLoadingMessages,
-                          onChanged: c.search,
-                          onLoadOlder: c.loadOlder,
-                          onClose: c.toggleSearch,
-                        ),
-                      Expanded(
-                        child: c.isChannelMissing
-                            ? ChatChannelNotFound(
-                                onOpenGeneral: () => _openChannel(
-                                  ChatController.defaultChannelSlug,
-                                ),
-                              )
-                            : matches == 0
-                            ? const EmptyStateWidget(
-                                icon: QuarkIcons.search,
-                                headline: 'No loaded message matches',
-                                subtext:
-                                    'Only the messages loaded on this device '
-                                    'are searched.',
-                              )
-                            : QuarkMessageList(
-                                key: ValueKey(
-                                  'chat_messages_${channel?.id ?? 'none'}',
-                                ),
-                                messages: c.messageItems,
-                                isLoading:
-                                    c.isLoadingMessages ||
-                                    (channel == null && c.isLoadingChannels),
-                                error: messagesError == null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (c.needsRecoveryPhraseWrap)
+                      RecoveryPhraseWrapBanner(onAdd: _addRecoveryPhrase),
+                    Expanded(
+                      child: QuarkChatLayout(
+                        header: channel == null
+                            ? null
+                            : ChatChannelHeader(
+                                name: channel.isDirect
+                                    ? c.directNameOf(channel)
+                                    : channel.name,
+                                isDirect: channel.isDirect,
+                                topic: channel.topic,
+                                isPrivate: channel.isPrivate,
+                                isAnonymous: channel.anonymous,
+                                memberCount: channel.isDirect
                                     ? null
-                                    : Errors.message(
-                                        messagesError,
-                                        'load the channel',
-                                      ),
-                                // While searching, the search bar offers
-                                // older messages instead.
-                                hasMore: matches == null && c.hasOlderMessages,
-                                onLoadOlder: c.loadOlder,
-                                onAtBottomChanged: c.setAtBottom,
-                                permissions: channel == null
-                                    ? null
-                                    : c.selectedPermissions,
-                                currentUserId: c.currentUserKey,
-                                mentionNames: c.mentionNames,
-                                mentionEveryoneAuthorIds:
-                                    c.mentionEveryoneAuthorIds,
-                                currentUserName: c.currentUserName,
-                                onCopy: _copyMessage,
-                                onReply: c.startReply,
-                                onForward: _forwardMessage,
-                                onOpenBranch: _openBranch,
-                                onEdit: c.startEdit,
-                                onDelete: _deleteMessage,
-                                onReact: _react,
-                                onAnswerPoll: _answerPoll,
-                                onClosePoll: _closePoll,
-                                onExportPoll: _exportPoll,
-                                onEncryptionHelp: _explainEncryption,
-                                onOpenLink: _openLink,
-                                onCopyCode: _copyCode,
-                                onOpenAttachment: (_, item) =>
-                                    unawaited(_openAttachment(item)),
-                                onPlayAttachment: (_, item) =>
-                                    unawaited(_playAttachment(item)),
-                                onSaveAttachmentToDevice: (_, item) =>
-                                    unawaited(_saveAttachmentToDevice(item)),
-                                onSaveAttachmentToFiles: (_, item) =>
-                                    unawaited(_saveAttachmentToFiles(item)),
-                                thumbnailBuilder: (context, item) {
-                                  final bytes = c.thumbnailFor(item.id);
-                                  if (bytes != null && bytes.isNotEmpty) {
-                                    return Image.memory(
-                                      bytes,
-                                      fit: BoxFit.cover,
-                                      gaplessPlayback: true,
-                                    );
-                                  }
-                                  // A message can carry no thumbnail: the
-                                  // picture still belongs in the bubble when
-                                  // it is small enough to open.
-                                  if (item.kind == ChatAttachmentKind.image &&
-                                      item.size <=
-                                          ChatMessagesController
-                                              .maxInlineImageBytes) {
-                                    return ChatAttachmentPreview(
-                                      load: () =>
-                                          c.readAttachmentImage(item.id),
-                                    );
-                                  }
-                                  if (item.kind == ChatAttachmentKind.video &&
-                                      item.size <=
-                                          ChatMessagesController
-                                              .maxVideoPreviewBytes) {
-                                    return ChatAttachmentPreview(
-                                      load: () => c.videoPreview(item.id),
-                                      reportFailure: false,
-                                    );
-                                  }
-                                  return null;
-                                },
-                                avatarBuilder: _messageAvatar,
+                                    : c.memberCount,
+                                onBranches: _openBranchList,
+                                onSearch: c.canSearch ? c.toggleSearch : null,
+                                retentionDays: channel.retentionDays,
+                                onEdit: c.canManageSelected
+                                    ? _editChannel
+                                    : null,
+                                onRetention: c.canSetRetention
+                                    ? _setRetention
+                                    : null,
+                                onMembers: c.canManageMembers
+                                    ? _openMembers
+                                    : null,
+                                onAddPeople: channel.isDirect
+                                    ? _addPeople
+                                    : null,
+                                onDelete:
+                                    c.canManageSelected && !channel.isDefault
+                                    ? _deleteChannel
+                                    : null,
+                                onLeave: c.canLeaveSelected
+                                    ? _leaveChannel
+                                    : null,
                               ),
-                      ),
-                      if (encryption != null)
-                        QuarkEncryptionNotice(
-                          status: encryption,
-                          isChecking: c.isCheckingKey,
-                          isRegenerating: c.isRegeneratingKey,
-                          onCheckAgain: c.checkKey,
-                          onRegenerate: c.canRegenerateKey
-                              ? () => _regenerateKey()
-                              : null,
-                          onLearnMore: _explainEncryption,
+                        channelList: QuarkChannelList(
+                          serverName: serverName,
+                          channels: _channelsWithoutOwnBadge(
+                            c.channelItems,
+                            openId,
+                          ),
+                          directMessages: _channelsWithoutOwnBadge(
+                            c.directMessageItems,
+                            openId,
+                          ),
+                          otherChannels: _channelsWithoutOwnBadge(
+                            c.otherChannelItems,
+                            openId,
+                          ),
+                          selectedChannelId: channel == null
+                              ? null
+                              : '${channel.id}',
+                          isLoading: c.isLoadingChannels && c.channels.isEmpty,
+                          error: c.channelsError == null
+                              ? null
+                              : Errors.message(
+                                  c.channelsError,
+                                  'load the channels',
+                                ),
+                          onSelect: _openChannel,
                         ),
-                      for (final send in c.outboundSends)
-                        ChatFailedSendBar(
-                          id: send.id,
-                          text: send.text,
-                          error: send.failed
-                              ? Errors.message(send.error, 'send the message')
-                              : null,
-                          onRetry: () => c.retry(send.id),
-                          onDiscard: () => c.discard(send.id),
-                        ),
-                      QuarkTypingIndicator(names: c.typingNames),
-                      if (editing != null)
-                        QuarkComposerContextBar(
-                          icon: QuarkIcons.edit_outlined,
-                          title: 'Editing message',
-                          text: c.editingText,
-                          cancelTooltip: 'Stop editing',
-                          onCancel: c.cancelEdit,
-                        ),
-                      if (replying != null)
-                        QuarkComposerContextBar(
-                          icon: QuarkIcons.reply,
-                          title: replying.authorName == null
-                              ? 'Replying'
-                              : 'Replying to ${replying.authorName}',
-                          text: replying.text,
-                          cancelTooltip: 'Stop replying',
-                          onCancel: c.cancelReply,
-                        ),
-                      // Chrome pinned to the bottom edge keeps clear of the
-                      // rounded display corners and the home indicator
-                      // (#2788).
-                      QuarkEdgeInset(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                        messages: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (c.canPostPoll)
-                              QuarkBarIconButton(
-                                key: const ValueKey('chat_new_poll'),
-                                icon: QuarkIcons.poll,
-                                tooltip: 'New poll',
-                                onPressed: () =>
-                                    showChatPollEditor(context, chat: c),
+                            if (c.isSearching)
+                              ChatSearchBar(
+                                matchCount: matches,
+                                hasOlder: c.hasOlderMessages,
+                                isLoadingOlder: c.isLoadingMessages,
+                                onChanged: c.search,
+                                onLoadOlder: c.loadOlder,
+                                onClose: c.toggleSearch,
                               ),
                             Expanded(
-                              child: QuarkMessageComposer(
-                                // A new state per channel. The text is that
-                                // channel's draft, kept for this app session.
-                                // While editing, the field holds the
-                                // message, not the draft, which waits.
-                                key: ValueKey(
-                                  'chat_composer_${channel?.id}_${editing ?? ''}'
-                                  '_$_composerEpoch',
-                                ),
-                                initialText: editing != null
-                                    ? c.editingText
-                                    : channel == null
-                                    ? ''
-                                    : c.draftFor(channel.id),
-                                onChanged: channel == null || editing != null
-                                    ? null
-                                    : (text) =>
-                                          c.composerChanged(channel.id, text),
-                                hintText: editing != null
-                                    ? 'Edit message'
-                                    : channel == null
-                                    ? 'Message'
-                                    : 'Message ${c.titleOf(channel)}',
-                                // Editing is authorship, not send_messages
-                                // (#2426): a read-only author still edits.
-                                permissions: channel == null
-                                    ? null
-                                    : editing != null
-                                    ? {
-                                        ...c.selectedPermissions,
-                                        ChatPermission.sendMessages,
-                                      }
-                                    : c.selectedPermissions,
-                                isWaitingForKey: c.isWaitingForKey,
-                                disabledReason: c.composerDisabledReason,
-                                maxLength: ChatConfig.maxMessageLength,
-                                mentionNames: c.mentionNames,
-                                onSend: editing != null ? _submitEdit : c.send,
-                                // The sender's device makes the preview
-                                // (#4637); an edit keeps or drops the one the
-                                // message has, and makes none.
-                                onLinkChanged:
-                                    channel == null || editing != null
-                                    ? null
-                                    : c.composerLinkChanged,
-                                linkPreview: editing != null
-                                    ? null
-                                    : c.composerLinkPreview,
-                                onRemoveLinkPreview:
-                                    c.removeComposerLinkPreview,
-                                // An edit is not a post (#4434).
-                                slowModeUntil: editing != null
-                                    ? null
-                                    : c.slowModeUntil,
-                                onAttach: !canAttach
-                                    ? null
-                                    : () => unawaited(_attachFile()),
-                                onAttachMedia: !canAttach || !_offersMediaPicker
-                                    ? null
-                                    : () => unawaited(
-                                        _attachFile(type: FileType.media),
+                              child: c.isChannelMissing
+                                  ? ChatChannelNotFound(
+                                      onOpenGeneral: () => _openChannel(
+                                        ChatController.defaultChannelSlug,
                                       ),
+                                    )
+                                  : matches == 0
+                                  ? const EmptyStateWidget(
+                                      icon: QuarkIcons.search,
+                                      headline: 'No loaded message matches',
+                                      subtext:
+                                          'Only the messages loaded on this device '
+                                          'are searched.',
+                                    )
+                                  : QuarkMessageList(
+                                      key: ValueKey(
+                                        'chat_messages_${channel?.id ?? 'none'}',
+                                      ),
+                                      messages: c.messageItems,
+                                      isLoading:
+                                          c.isLoadingMessages ||
+                                          (channel == null &&
+                                              c.isLoadingChannels),
+                                      error: messagesError == null
+                                          ? null
+                                          : Errors.message(
+                                              messagesError,
+                                              'load the channel',
+                                            ),
+                                      // While searching, the search bar offers
+                                      // older messages instead.
+                                      hasMore:
+                                          matches == null && c.hasOlderMessages,
+                                      onLoadOlder: c.loadOlder,
+                                      onAtBottomChanged: c.setAtBottom,
+                                      permissions: channel == null
+                                          ? null
+                                          : c.selectedPermissions,
+                                      currentUserId: c.currentUserKey,
+                                      mentionNames: c.mentionNames,
+                                      mentionEveryoneAuthorIds:
+                                          c.mentionEveryoneAuthorIds,
+                                      currentUserName: c.currentUserName,
+                                      onCopy: _copyMessage,
+                                      onReply: c.startReply,
+                                      onForward: _forwardMessage,
+                                      onOpenBranch: _openBranch,
+                                      onEdit: c.startEdit,
+                                      onDelete: _deleteMessage,
+                                      onReact: _react,
+                                      onAnswerPoll: _answerPoll,
+                                      onClosePoll: _closePoll,
+                                      onExportPoll: _exportPoll,
+                                      onEncryptionHelp: _explainEncryption,
+                                      onOpenLink: _openLink,
+                                      onCopyCode: _copyCode,
+                                      onOpenAttachment: (_, item) =>
+                                          unawaited(_openAttachment(item)),
+                                      onPlayAttachment: (_, item) =>
+                                          unawaited(_playAttachment(item)),
+                                      onSaveAttachmentToDevice: (_, item) =>
+                                          unawaited(
+                                            _saveAttachmentToDevice(item),
+                                          ),
+                                      onSaveAttachmentToFiles: (_, item) =>
+                                          unawaited(
+                                            _saveAttachmentToFiles(item),
+                                          ),
+                                      thumbnailBuilder: (context, item) {
+                                        final bytes = c.thumbnailFor(item.id);
+                                        if (bytes != null && bytes.isNotEmpty) {
+                                          return Image.memory(
+                                            bytes,
+                                            fit: BoxFit.cover,
+                                            gaplessPlayback: true,
+                                          );
+                                        }
+                                        // A message can carry no thumbnail: the
+                                        // picture still belongs in the bubble when
+                                        // it is small enough to open.
+                                        if (item.kind ==
+                                                ChatAttachmentKind.image &&
+                                            item.size <=
+                                                ChatMessagesController
+                                                    .maxInlineImageBytes) {
+                                          return ChatAttachmentPreview(
+                                            load: () =>
+                                                c.readAttachmentImage(item.id),
+                                          );
+                                        }
+                                        if (item.kind ==
+                                                ChatAttachmentKind.video &&
+                                            item.size <=
+                                                ChatMessagesController
+                                                    .maxVideoPreviewBytes) {
+                                          return ChatAttachmentPreview(
+                                            load: () => c.videoPreview(item.id),
+                                            reportFailure: false,
+                                          );
+                                        }
+                                        return null;
+                                      },
+                                      avatarBuilder: _messageAvatar,
+                                    ),
+                            ),
+                            if (encryption != null)
+                              QuarkEncryptionNotice(
+                                status: encryption,
+                                isChecking: c.isCheckingKey,
+                                isRegenerating: c.isRegeneratingKey,
+                                onCheckAgain: c.checkKey,
+                                onRegenerate: c.canRegenerateKey
+                                    ? () => _regenerateKey()
+                                    : null,
+                                onLearnMore: _explainEncryption,
+                              ),
+                            for (final send in c.outboundSends)
+                              ChatFailedSendBar(
+                                id: send.id,
+                                text: send.text,
+                                error: send.failed
+                                    ? Errors.message(
+                                        send.error,
+                                        'send the message',
+                                      )
+                                    : null,
+                                onRetry: () => c.retry(send.id),
+                                onDiscard: () => c.discard(send.id),
+                              ),
+                            QuarkTypingIndicator(names: c.typingNames),
+                            if (editing != null)
+                              QuarkComposerContextBar(
+                                icon: QuarkIcons.edit_outlined,
+                                title: 'Editing message',
+                                text: c.editingText,
+                                cancelTooltip: 'Stop editing',
+                                onCancel: c.cancelEdit,
+                              ),
+                            if (replying != null)
+                              QuarkComposerContextBar(
+                                icon: QuarkIcons.reply,
+                                title: replying.authorName == null
+                                    ? 'Replying'
+                                    : 'Replying to ${replying.authorName}',
+                                text: replying.text,
+                                cancelTooltip: 'Stop replying',
+                                onCancel: c.cancelReply,
+                              ),
+                            // Chrome pinned to the bottom edge keeps clear of the
+                            // rounded display corners and the home indicator
+                            // (#2788).
+                            QuarkEdgeInset(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (c.canPostPoll)
+                                    QuarkBarIconButton(
+                                      key: const ValueKey('chat_new_poll'),
+                                      icon: QuarkIcons.poll,
+                                      tooltip: 'New poll',
+                                      onPressed: () =>
+                                          showChatPollEditor(context, chat: c),
+                                    ),
+                                  Expanded(
+                                    child: QuarkMessageComposer(
+                                      // A new state per channel. The text is that
+                                      // channel's draft, kept for this app session.
+                                      // While editing, the field holds the
+                                      // message, not the draft, which waits.
+                                      key: ValueKey(
+                                        'chat_composer_${channel?.id}_${editing ?? ''}'
+                                        '_$_composerEpoch',
+                                      ),
+                                      initialText: editing != null
+                                          ? c.editingText
+                                          : channel == null
+                                          ? ''
+                                          : c.draftFor(channel.id),
+                                      onChanged:
+                                          channel == null || editing != null
+                                          ? null
+                                          : (text) => c.composerChanged(
+                                              channel.id,
+                                              text,
+                                            ),
+                                      hintText: editing != null
+                                          ? 'Edit message'
+                                          : channel == null
+                                          ? 'Message'
+                                          : 'Message ${c.titleOf(channel)}',
+                                      // Editing is authorship, not send_messages
+                                      // (#2426): a read-only author still edits.
+                                      permissions: channel == null
+                                          ? null
+                                          : editing != null
+                                          ? {
+                                              ...c.selectedPermissions,
+                                              ChatPermission.sendMessages,
+                                            }
+                                          : c.selectedPermissions,
+                                      isWaitingForKey: c.isWaitingForKey,
+                                      disabledReason: c.composerDisabledReason,
+                                      maxLength: ChatConfig.maxMessageLength,
+                                      mentionNames: c.mentionNames,
+                                      onSend: editing != null
+                                          ? _submitEdit
+                                          : c.send,
+                                      // The sender's device makes the preview
+                                      // (#4637); an edit keeps or drops the one the
+                                      // message has, and makes none.
+                                      onLinkChanged:
+                                          channel == null || editing != null
+                                          ? null
+                                          : c.composerLinkChanged,
+                                      linkPreview: editing != null
+                                          ? null
+                                          : c.composerLinkPreview,
+                                      onRemoveLinkPreview:
+                                          c.removeComposerLinkPreview,
+                                      // An edit is not a post (#4434).
+                                      slowModeUntil: editing != null
+                                          ? null
+                                          : c.slowModeUntil,
+                                      onAttach: !canAttach
+                                          ? null
+                                          : () => unawaited(_attachFile()),
+                                      onAttachMedia:
+                                          !canAttach || !_offersMediaPicker
+                                          ? null
+                                          : () => unawaited(
+                                              _attachFile(type: FileType.media),
+                                            ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                  memberList: QuarkMemberList(
-                    members: c.memberItems,
-                    permissions: c.managingPermissions,
-                    onAddMembers: _openMembers,
-                    onRemove: _removeMember,
-                    onMessage: c.isLocked || !c.canMessageMembers
-                        ? null
-                        : _messageMember,
-                    onEditAlias: c.canEditAliases ? _editAlias : null,
-                    selfId: c.currentUserKey,
-                    expandedIds: c.expandedGroupIds,
-                    onToggleExpanded: c.toggleGroup,
-                    isLoading: c.isLoadingMembers && c.members.isEmpty,
-                    error: c.membersError == null
-                        ? null
-                        : Errors.message(c.membersError, 'load the members'),
-                    avatarBuilder: (context, userId) {
-                      final id = int.tryParse(userId) ?? 0;
-                      return UserAvatar(
-                        userId: id,
-                        name: c.nameOf(id),
-                        version: c.avatarVersionOf(id),
-                        size: QuarkMemberList.avatarSize,
-                      );
-                    },
-                  ),
-                  branch: !c.isBranchOpen
-                      ? null
-                      : ChatBranchPane(
-                          chat: c,
-                          onClose: _closeBranch,
-                          onCopy: _copyMessage,
-                          onForward: _forwardMessage,
-                          onDelete: _deleteMessage,
-                          onReact: _react,
-                          onSubmitEdit: _submitEdit,
-                          onOpenLink: _openLink,
-                          onCopyCode: _copyCode,
-                          avatarBuilder: _messageAvatar,
-                          composerEpoch: _composerEpoch,
+                        memberList: QuarkMemberList(
+                          members: c.memberItems,
+                          permissions: c.managingPermissions,
+                          onAddMembers: _openMembers,
+                          onRemove: _removeMember,
+                          onMessage: c.isLocked || !c.canMessageMembers
+                              ? null
+                              : _messageMember,
+                          onEditAlias: c.canEditAliases ? _editAlias : null,
+                          selfId: c.currentUserKey,
+                          expandedIds: c.expandedGroupIds,
+                          onToggleExpanded: c.toggleGroup,
+                          isLoading: c.isLoadingMembers && c.members.isEmpty,
+                          error: c.membersError == null
+                              ? null
+                              : Errors.message(
+                                  c.membersError,
+                                  'load the members',
+                                ),
+                          avatarBuilder: (context, userId) {
+                            final id = int.tryParse(userId) ?? 0;
+                            return UserAvatar(
+                              userId: id,
+                              name: c.nameOf(id),
+                              version: c.avatarVersionOf(id),
+                              size: QuarkMemberList.avatarSize,
+                            );
+                          },
                         ),
-                  branchTitle: QuarkBranchPanel.titleFor(c.branchParent),
-                  onCloseBranch: _closeBranch,
-                  branchPaneWidth: _branchPane.width,
-                  onBranchPaneWidthChanged: _branchPane.setWidth,
-                  isChannelOpen: widget.channelId != null,
-                  onCloseChannel: () => context.go(AppRoutes.chat),
-                  isMemberListOpen: c.isMemberListOpen,
-                  onToggleMemberList: c.toggleMemberList,
-                  channelPaneWidth: _channelPane.width,
-                  isChannelPaneCollapsed: _channelPane.isCollapsed,
-                  onChannelPaneWidthChanged: _channelPane.setWidth,
-                  onChannelPaneCollapsedChanged: _channelPane.setCollapsed,
-                  memberPaneWidth: _memberPane.width,
-                  isMemberPaneCollapsed: _memberPane.isCollapsed,
-                  onMemberPaneWidthChanged: _memberPane.setWidth,
-                  onMemberPaneCollapsedChanged: _memberPane.setCollapsed,
+                        branch: !c.isBranchOpen
+                            ? null
+                            : ChatBranchPane(
+                                chat: c,
+                                onClose: _closeBranch,
+                                onCopy: _copyMessage,
+                                onForward: _forwardMessage,
+                                onDelete: _deleteMessage,
+                                onReact: _react,
+                                onSubmitEdit: _submitEdit,
+                                onOpenLink: _openLink,
+                                onCopyCode: _copyCode,
+                                avatarBuilder: _messageAvatar,
+                                composerEpoch: _composerEpoch,
+                              ),
+                        branchTitle: QuarkBranchPanel.titleFor(c.branchParent),
+                        onCloseBranch: _closeBranch,
+                        branchPaneWidth: _branchPane.width,
+                        onBranchPaneWidthChanged: _branchPane.setWidth,
+                        isChannelOpen: widget.channelId != null,
+                        onCloseChannel: () => context.go(AppRoutes.chat),
+                        isMemberListOpen: c.isMemberListOpen,
+                        onToggleMemberList: c.toggleMemberList,
+                        channelPaneWidth: _channelPane.width,
+                        isChannelPaneCollapsed: _channelPane.isCollapsed,
+                        onChannelPaneWidthChanged: _channelPane.setWidth,
+                        onChannelPaneCollapsedChanged:
+                            _channelPane.setCollapsed,
+                        memberPaneWidth: _memberPane.width,
+                        isMemberPaneCollapsed: _memberPane.isCollapsed,
+                        onMemberPaneWidthChanged: _memberPane.setWidth,
+                        onMemberPaneCollapsedChanged: _memberPane.setCollapsed,
+                      ),
+                    ),
+                  ],
                 ),
         );
       },

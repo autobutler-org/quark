@@ -58,11 +58,14 @@ saved an entry in it (JN-VT-006).
   password itself is never sent. The same derivation gives the password's auth key, which the Quark checks before
   it stores anything, so the vault is always wrapped under the login password and a later password change
   (JN-VT-020) keeps it.
-- With the recovery phrase filled in, the key is also stored wrapped under a key the phrase derives, so a recovery
-  with that phrase keeps the vault (JN-VT-020). Nothing checks the phrase against the Quark: a mistyped one is
-  accepted and simply never opens the vault.
-- A vault set up without the phrase has no phrase wrap. It gets one only when the account is next given a new
-  recovery phrase, and until then a recovery cannot keep it.
+- With the recovery phrase filled in, the Quark confirms its recovery key against the account's stored recovery
+  key before writing anything: a mistyped phrase shows "That isn't your account's recovery phrase. Nothing was
+  changed." and leaves no vault behind. When valid, the key is stored wrapped under a key the phrase derives, so a
+  recovery with that phrase keeps the vault (JN-VT-020).
+- A vault set up without the phrase has no phrase wrap. When unlocked, the app prompts **Add recovery phrase**
+  to confirm your password and recovery phrase and add that wrap before a recovery leaves it behind. If you lock or
+  recover before adding it, the locked vault form warns that recovery will not carry it over and offers **Start
+  over**.
 
 ---
 
@@ -438,8 +441,9 @@ On PostgreSQL the vault is in the operator's database backup instead, and the ro
 - The app opens the vault key with the current password and sends it back wrapped under the new one, in the same
   request that changes the password. The entries themselves are not touched.
 - A recovery with the recovery phrase (JN-AUTH-005) keeps the vault the same way, as long as the vault key has a
-  phrase wrap: the phrase was typed at setup (JN-VT-001), or the account has been given a new phrase since. Without
-  one, nothing the account still holds opens the vault, and JN-VT-021 is the way out.
+  phrase wrap: the phrase was typed at setup (JN-VT-001), added afterwards from the **Add recovery phrase** prompt
+  in Vault or Chat, or the account was given a new phrase. Without one, nothing the account still holds opens the
+  vault; the recovery screen says so and JN-VT-021 is the way out.
 
 ---
 

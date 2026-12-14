@@ -2106,6 +2106,35 @@ void main() {
       expect(find.text('the sink is leaking'), findsOneWidget);
     });
   });
+
+  group('recovery phrase backup banner (#3530)', () {
+    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
+      testWidgets('appears when chat keys lack a phrase wrap and hides when '
+          'added ($label)', (tester) async {
+        final chat = FakeChat(needsPhraseWrap: true);
+        await pumpChat(tester, size, chat: chat);
+
+        expect(
+          find.byKey(const ValueKey('recovery_phrase_wrap_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('add_recovery_phrase_banner_button')),
+          findsOneWidget,
+        );
+
+        chat.needsPhraseWrap = false;
+        chat.keys.notifyListeners();
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('recovery_phrase_wrap_banner')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 }
 
 /// A file picker whose every pick is canceled, recording the type asked for.
