@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/services/remote_access_service.dart';
 import 'package:quark/widgets/layout/app_bar_trailing_host.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -52,6 +53,59 @@ void main() {
         reason: phone.name,
       );
     }
+  });
+
+  // #3613: the offline screen says why remote access did not help, from
+  // what the Quark last said about its own remote access.
+  test('a Quark with remote access off says so, even before setup', () {
+    for (final phone in PhoneRemoteAccess.values) {
+      expect(
+        quarkUnreachableReason(
+          onDevice: true,
+          paused: false,
+          phone: phone,
+          quark: const RemoteAccessStatus(enabled: false),
+        ),
+        QuarkUnreachableReason.quarkRemoteAccessOff,
+        reason: phone.name,
+      );
+    }
+  });
+
+  test('a never-paired phone with remote access on says to set it up', () {
+    expect(
+      quarkUnreachableReason(
+        onDevice: true,
+        paused: false,
+        phone: PhoneRemoteAccess.notSetUp,
+        quark: const RemoteAccessStatus(enabled: true, connected: true),
+      ),
+      QuarkUnreachableReason.notSetUp,
+    );
+  });
+
+  test("a paired phone whose Quark isn't connected says so", () {
+    expect(
+      quarkUnreachableReason(
+        onDevice: true,
+        paused: false,
+        phone: PhoneRemoteAccess.ready,
+        quark: const RemoteAccessStatus(enabled: true),
+      ),
+      QuarkUnreachableReason.quarkNotConnected,
+    );
+  });
+
+  test('a pause wins over what the Quark said', () {
+    expect(
+      quarkUnreachableReason(
+        onDevice: true,
+        paused: true,
+        phone: PhoneRemoteAccess.ready,
+        quark: const RemoteAccessStatus(enabled: false),
+      ),
+      QuarkUnreachableReason.paused,
+    );
   });
 
   // #3881: a page can fail while the connection still reads reachable. A

@@ -6073,6 +6073,70 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'RemoteAccessDiagnosticsPanel',
+    group: 'Settings',
+    build: (context, log) => Column(
+      spacing: 24,
+      children: [
+        RemoteAccessDiagnosticsPanel(
+          diagnostics: const [
+            RemoteAccessDiagnostic(
+              id: 'turned_on',
+              label: 'Turned on',
+              value: 'Yes, by an admin',
+              tone: RemoteAccessDiagnosticTone.good,
+            ),
+            RemoteAccessDiagnostic(
+              id: 'connected',
+              label: 'Connected',
+              value: 'No',
+              tone: RemoteAccessDiagnosticTone.problem,
+            ),
+            RemoteAccessDiagnostic(
+              id: 'state',
+              label: 'Status',
+              value: "Couldn't connect: the Quark's sign-in was refused",
+              tone: RemoteAccessDiagnosticTone.problem,
+            ),
+            RemoteAccessDiagnostic(
+              id: 'set_up',
+              label: 'Set up',
+              value: 'Not finished',
+              tone: RemoteAccessDiagnosticTone.warning,
+            ),
+            RemoteAccessDiagnostic(
+              id: 'last_contact',
+              label: 'Last connected',
+              value: 'Today at 9:41',
+            ),
+          ],
+          onTestConnection: () =>
+              log('RemoteAccessDiagnosticsPanel.onTestConnection'),
+          onCopyReport: () => log('RemoteAccessDiagnosticsPanel.onCopyReport'),
+        ),
+        RemoteAccessDiagnosticsPanel(
+          diagnostics: const [
+            RemoteAccessDiagnostic(
+              id: 'paired',
+              label: 'Paired',
+              value: 'Yes',
+              tone: RemoteAccessDiagnosticTone.good,
+            ),
+          ],
+          isTesting: true,
+          onTestConnection: () {},
+          onCopyReport: () {},
+          copyUnavailableReason: "This browser can't copy here.",
+        ),
+        const RemoteAccessDiagnosticsPanel(diagnostics: [], isLoading: true),
+        const RemoteAccessDiagnosticsPanel(
+          diagnostics: [],
+          error: "Couldn't load remote access details.",
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'RemoteAccessPanel',
     group: 'Settings',
     build: (context, log) => Column(

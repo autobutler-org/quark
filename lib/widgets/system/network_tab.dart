@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/remote_access_controller.dart';
+import 'package:quark/controllers/remote_access_diagnostics_controller.dart';
+import 'package:quark/pages/settings_page.dart'
+    show appBuildName, appBuildNumber, buildVersionLabel, gitSha;
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/connected_devices_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
@@ -7,6 +10,7 @@ import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/settings/connected_devices_card.dart';
+import 'package:quark/widgets/settings/quark_remote_access_diagnostics_card.dart';
 import 'package:quark/widgets/settings/remote_access_card.dart';
 import 'package:quark/widgets/settings/remote_access_setup_sheet.dart';
 import 'package:quark/widgets/settings/settings_network_tab.dart';
@@ -35,6 +39,8 @@ class NetworkTab extends StatefulWidget {
 class _NetworkTabState extends State<NetworkTab>
     with WidgetsBindingObserver, AutoRefreshMixin {
   final RemoteAccessController _remoteAccess = RemoteAccessController();
+  final RemoteAccessDiagnosticsController _diagnostics =
+      RemoteAccessDiagnosticsController();
 
   /// Whether this visit already offered setup for a stored flag that never
   /// enrolled. Once is enough: dismissing the sheet must not reopen it.
@@ -138,6 +144,7 @@ class _NetworkTabState extends State<NetworkTab>
   @override
   void dispose() {
     _remoteAccess.dispose();
+    _diagnostics.dispose();
     super.dispose();
   }
 
@@ -153,21 +160,37 @@ class _NetworkTabState extends State<NetworkTab>
             : null,
         hasHost: AppSettings.instance.activeHost != null,
         isAdmin: isAdmin,
-        remoteAccess: ListenableBuilder(
-          listenable: _remoteAccess,
-          builder: (context, _) => RemoteAccessCard(
-            status: _remoteAccess.status,
-            // A refresh keeps the last answer on screen.
-            isLoading: _remoteAccess.isLoading && _remoteAccess.status == null,
-            isWorking: _remoteAccess.isWorking,
-            error: _remoteAccess.error,
-            disconnected: _disconnected,
-            isAdmin: isAdmin,
-            onRetry: manualRefresh,
-            onSetUp: _setUpRemoteAccess,
-            onTurnOff: _turnOffRemoteAccess,
-            onTryAgain: _retryRemoteAccess,
-          ),
+        remoteAccess: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListenableBuilder(
+              listenable: _remoteAccess,
+              builder: (context, _) => RemoteAccessCard(
+                status: _remoteAccess.status,
+                // A refresh keeps the last answer on screen.
+                isLoading:
+                    _remoteAccess.isLoading && _remoteAccess.status == null,
+                isWorking: _remoteAccess.isWorking,
+                error: _remoteAccess.error,
+                disconnected: _disconnected,
+                isAdmin: isAdmin,
+                onRetry: manualRefresh,
+                onSetUp: _setUpRemoteAccess,
+                onTurnOff: _turnOffRemoteAccess,
+                onTryAgain: _retryRemoteAccess,
+              ),
+            ),
+            // Admin-only on the Quark, like the endpoint behind it (#3613).
+            if (isAdmin)
+              QuarkRemoteAccessDiagnosticsCard(
+                controller: _diagnostics,
+                appVersion: buildVersionLabel(
+                  version: appBuildName,
+                  buildNumber: appBuildNumber,
+                  sha: gitSha,
+                ),
+              ),
+          ],
         ),
         connectedDevices: ConnectedDevicesCard(
           devices: _devices,

@@ -38,6 +38,7 @@ import 'package:quark/widgets/settings/settings_account_tab.dart';
 import 'package:quark/widgets/photo_locations/photo_map_settings.dart';
 import 'package:quark/widgets/settings/settings_general_tab.dart';
 import 'package:quark/widgets/settings/this_phone_card.dart';
+import 'package:quark/widgets/settings/this_phone_diagnostics_card.dart';
 import 'package:quark/widgets/settings/settings_profile_card.dart';
 
 /// The commit a `make serve/...` or `make watch/frontend` run was built from.
@@ -386,7 +387,23 @@ class _SettingsPageState extends State<SettingsPage> {
                   : null,
               // This device's own remote access (#4152), signed in or not:
               // it is the phone's, not the account's.
-              thisPhone: hasHost ? const ThisPhoneCard() : null,
+              thisPhone: hasHost
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const ThisPhoneCard(),
+                        // What support asks for when remote access on this
+                        // phone misbehaves (#3613).
+                        ThisPhoneDiagnosticsCard(
+                          appVersion: buildVersionLabel(
+                            version: appBuildName,
+                            buildNumber: appBuildNumber,
+                            sha: gitSha,
+                          ),
+                        ),
+                      ],
+                    )
+                  : null,
             ),
           ),
           QuarkTab(

@@ -591,7 +591,13 @@ Maintenance tabs (#4152), which load their data in `system/`, with the Network
 tab's `remote_access_card.dart` (which
 maps the Quark's status onto the package `RemoteAccessPanel`),
 `remote_access_setup_sheet.dart` (the package `RemoteAccessSetupView` moved
-along by `RemoteAccessController`) and `connected_devices_card.dart`. The page still loads everything and hands each
+along by `RemoteAccessController`) and `connected_devices_card.dart`. Remote
+access details for support (#3613) sit under each switch:
+`quark_remote_access_diagnostics_card.dart` on the Network tab, over
+`RemoteAccessDiagnosticsController`, and `this_phone_diagnostics_card.dart`
+under This device, over `ConnectionController`. Both wrap the package
+`RemoteAccessDiagnosticsPanel` and stay app-side because they read those
+controllers, `AppSettings` and the clipboard. The page still loads everything and hands each
 tab its values and callbacks; the tabs stay app-side because they take the
 app's service models and host `HostManager`, `SessionsSection`,
 `HostnameSection`, `SshAccessSection`, `RestartQuarkSection` and

@@ -212,6 +212,17 @@ class ConnectionController extends ChangeNotifier {
   /// When [reportRemoteAccessUnavailable] last started a check.
   DateTime? _lastUnavailableCheck;
 
+  RemoteAccessStatus? _quarkStatus;
+  DateTime? _quarkStatusAt;
+  PairingOutcome? _lastPairing;
+  DateTime? _lastPairingAt;
+  bool _rePairOnHold = false;
+  PhoneNodeState? _nodeState;
+  DateTime? _nodeConnectedAt;
+  DateTime? _nodeFailedAt;
+  bool _testing = false;
+  PhoneConnectionTest? _lastTest;
+
   /// Completes once the check after a return to the app has settled [mode].
   /// Null while no return is being checked.
   Completer<void>? _resuming;
@@ -243,6 +254,10 @@ class ConnectionController extends ChangeNotifier {
   /// Which pause is in effect, or null when this phone is not paused.
   DevicePauseChoice? get pauseChoice => _pause?.choice;
 
+  /// When an hour-long pause ends, or null for any other pause and when not
+  /// paused.
+  DateTime? get pauseUntil => _pause?.until;
+
   /// Where remote access on this phone stands.
   PhoneRemoteAccess get phoneRemoteAccess => _phone;
 
@@ -266,6 +281,41 @@ class ConnectionController extends ChangeNotifier {
   /// The latest setup steps, oldest first, each stamped with its time. For
   /// the diagnostics a user can send (#3613); never shown as status.
   List<String> get setupLog => List.unmodifiable(_setupLog);
+
+  /// What the Quark last said about its own remote access, read at home, or
+  /// null before the first read since the app started (#3613).
+  RemoteAccessStatus? get quarkStatus => _quarkStatus;
+
+  /// When [quarkStatus] was read.
+  DateTime? get quarkStatusAt => _quarkStatusAt;
+
+  /// How the last attempt to pair this phone ended, or null before one
+  /// since the app started (#3613).
+  PairingOutcome? get lastPairing => _lastPairing;
+
+  /// When [lastPairing] happened.
+  DateTime? get lastPairingAt => _lastPairingAt;
+
+  /// Whether this phone dropped a pairing the Quark no longer accepts and is
+  /// waiting until it is home to pair again (#3613).
+  bool get rePairOnHold => _rePairOnHold;
+
+  /// What this phone's own remote access was doing when last read, or null
+  /// before the first read.
+  PhoneNodeState? get nodeState => _nodeState;
+
+  /// When this phone last reached the Quark through remote access, or its
+  /// node last read as connected.
+  DateTime? get nodeConnectedAt => _nodeConnectedAt;
+
+  /// When this phone's remote access last failed to start or was refused.
+  DateTime? get nodeFailedAt => _nodeFailedAt;
+
+  /// Whether [testConnection] is running.
+  bool get isTesting => _testing;
+
+  /// The last [testConnection] result, or null before the first.
+  PhoneConnectionTest? get lastTest => _lastTest;
 
   String? get _finishAtHome =>
       _phone == PhoneRemoteAccess.notSetUp && _pause == null
@@ -343,6 +393,7 @@ class ConnectionController extends ChangeNotifier {
     _pauseTimer?.cancel();
     _pause = null;
     _awaySincePause = false;
+    _forgetDiagnostics();
     unawaited(() async {
       // Stop any running node from the previous Quark before restoring or
       // probing the newly selected one (#3784).
@@ -425,6 +476,7 @@ class ConnectionController extends ChangeNotifier {
       if (remote != null &&
           await _reaches(remote, ConnectionConfig.remoteProbeTimeout)) {
         if (!isCurrent()) return;
+        _nodeConnectedAt = _now();
         _set(ConnectionMode.remote, host: host.hostAddress, url: remote);
         _settled(generation);
         return;
@@ -501,6 +553,9 @@ class ConnectionController extends ChangeNotifier {
       return;
     }
     if (status == null || !isCurrent()) return;
+    _quarkStatus = status;
+    _quarkStatusAt = _now();
+    notifyListeners();
     // The support ID is only ever replaced by a new value, never cleared:
     // it is what a user reads to support when remote access is broken.
     final household = status.household ?? '';
@@ -571,6 +626,7 @@ class ConnectionController extends ChangeNotifier {
         '${stored.quarkAddress}; dropping the pairing',
       );
       await _clearPairing(host.hostAddress);
+      _rePairOnHold = true;
       await _warmEmbeddedTunnel('', host: host.hostAddress);
       if (!isCurrent()) return;
       stored = null;
@@ -580,6 +636,7 @@ class ConnectionController extends ChangeNotifier {
       if (!isCurrent()) return;
       final node = await _nodeStatus();
       if (!isCurrent()) return;
+      _noteNode(node);
       final state = node?.state;
       final rejected = state == 'NeedsLogin' || state == 'NeedsMachineAuth';
       final running = node == null || state == 'Running' || state == 'Starting';
@@ -594,6 +651,7 @@ class ConnectionController extends ChangeNotifier {
                   '(${node?.error}); dropping the pairing',
       );
       await _clearPairing(host.hostAddress);
+      _rePairOnHold = true;
       await _warmEmbeddedTunnel('', host: host.hostAddress);
       if (!isCurrent()) return;
       _setPhone(
@@ -604,6 +662,7 @@ class ConnectionController extends ChangeNotifier {
       );
     }
     if (!status.connected) {
+      _notePairing(PairingOutcome.quarkNotConnected);
       _setPhone(
         PhoneRemoteAccess.settingUp,
         Errors.quarkRemoteAccessNotConnected,
@@ -634,14 +693,17 @@ class ConnectionController extends ChangeNotifier {
       _log('the Quark did not pair this phone: $error');
       switch (error) {
         case ApiException(statusCode: 409):
+          _notePairing(PairingOutcome.quarkRefused);
           _setPhone(PhoneRemoteAccess.notWorking, Errors.quarkRefusedThisPhone);
         case ApiException(statusCode: 503):
+          _notePairing(PairingOutcome.quarkStillConnecting);
           _setPhone(
             PhoneRemoteAccess.settingUp,
             Errors.quarkRemoteAccessNotConnected,
           );
           _schedule(generation, RemoteAccessConfig.statusPollInterval);
         default:
+          _notePairing(PairingOutcome.failed);
           _setPhone(
             PhoneRemoteAccess.notWorking,
             Errors.message(error, _pairAction),
@@ -662,6 +724,8 @@ class ConnectionController extends ChangeNotifier {
       if (!isCurrent()) return false;
       // Nothing was stored, so the next check at home pairs again.
       _log('the node did not start: $error');
+      _notePairing(PairingOutcome.nodeDidNotStart);
+      _nodeFailedAt = _now();
       await _warmEmbeddedTunnel('', host: host);
       _setPhone(
         PhoneRemoteAccess.notWorking,
@@ -679,6 +743,8 @@ class ConnectionController extends ChangeNotifier {
       ),
     );
     if (!isCurrent()) return false;
+    _rePairOnHold = false;
+    _notePairing(PairingOutcome.paired);
     _setPhone(PhoneRemoteAccess.ready);
     return true;
   }
@@ -694,6 +760,7 @@ class ConnectionController extends ChangeNotifier {
   Future<void> forgetDevice() async {
     _timer?.cancel();
     _generation++;
+    _rePairOnHold = false;
     _setPhone(PhoneRemoteAccess.notSetUp);
     if (_mode == ConnectionMode.remote) _set(ConnectionMode.offline);
     final host = _activeHost()?.hostAddress;
@@ -774,6 +841,93 @@ class ConnectionController extends ChangeNotifier {
     _pauseTimer = Timer(remaining, () {
       unawaited(resumeRemoteAccess());
     });
+  }
+
+  /// Runs a home check and a remote check now, and reads this phone's node
+  /// (#3613). It changes nothing: the route the app uses is still [check]'s.
+  ///
+  /// The remote check goes through this phone's own remote access, so it is
+  /// skipped, and left null, while paused, before the Quark has a remote
+  /// address, and where the device has no on-device node and none answers.
+  Future<PhoneConnectionTest> testConnection() async {
+    _testing = true;
+    notifyListeners();
+    try {
+      final host = _activeHost();
+      final home =
+          host != null &&
+          await _reaches(host.hostAddress, ConnectionConfig.lanProbeTimeout);
+      bool? remote;
+      final stored = host?.remoteAddress;
+      if (host != null && _pause == null && stored != null) {
+        String? proxy;
+        try {
+          proxy = await _embeddedProxy(stored, host: host.hostAddress);
+        } catch (_) {
+          proxy = null;
+        }
+        final address = (proxy != null && proxy.isNotEmpty)
+            ? proxy
+            : _hasOnDeviceNode
+            ? stored
+            : null;
+        if (address != null) {
+          remote = await _reaches(address, ConnectionConfig.remoteProbeTimeout);
+          if (remote) _nodeConnectedAt = _now();
+        }
+      }
+      try {
+        _noteNode(await _nodeStatus());
+      } catch (_) {
+        // A node that cannot be read keeps the last state on screen.
+      }
+      final result = PhoneConnectionTest(
+        home: home,
+        remote: remote,
+        at: _now(),
+      );
+      _log(
+        'connection test: home ${home ? 'answered' : 'no answer'}, '
+        'remote ${remote == null
+            ? 'not tried'
+            : remote
+            ? 'answered'
+            : 'no answer'}',
+      );
+      _lastTest = result;
+      return result;
+    } finally {
+      _testing = false;
+      notifyListeners();
+    }
+  }
+
+  /// Records what this phone's node said, and when it was last connected or
+  /// refused.
+  void _noteNode(TunnelStatus? node) {
+    final state = PhoneNodeState.of(node);
+    _nodeState = state;
+    if (state == PhoneNodeState.connected) _nodeConnectedAt = _now();
+    if (state == PhoneNodeState.needsSignIn) _nodeFailedAt = _now();
+    notifyListeners();
+  }
+
+  void _notePairing(PairingOutcome outcome) {
+    _lastPairing = outcome;
+    _lastPairingAt = _now();
+  }
+
+  /// Forgets what was learned about the previous Quark.
+  void _forgetDiagnostics() {
+    _quarkStatus = null;
+    _quarkStatusAt = null;
+    _lastPairing = null;
+    _lastPairingAt = null;
+    _rePairOnHold = false;
+    _nodeState = null;
+    _nodeConnectedAt = null;
+    _nodeFailedAt = null;
+    _lastTest = null;
   }
 
   /// Moves this phone to [state], logging the change.
@@ -872,4 +1026,73 @@ enum PhoneRemoteAccess {
 
   /// Pairing or the node failed; the detail says why and what happens next.
   notWorking,
+}
+
+/// How the last attempt to pair this phone with its Quark ended (#3613).
+enum PairingOutcome {
+  /// The Quark gave a key and this phone's remote access started.
+  paired,
+
+  /// The Quark refused (409): remote access off, no household, or a network
+  /// the owner runs.
+  quarkRefused,
+
+  /// The Quark said it is still connecting (503).
+  quarkStillConnecting,
+
+  /// The Quark's remote access was not connected, so the phone did not ask.
+  quarkNotConnected,
+
+  /// The Quark gave a key, but this phone's remote access did not start.
+  nodeDidNotStart,
+
+  /// Anything else, such as no answer.
+  failed,
+}
+
+/// This phone's own remote access, in our words (#3613).
+enum PhoneNodeState {
+  /// Not running.
+  stopped,
+
+  /// Starting up or signing in.
+  starting,
+
+  /// Connected.
+  connected,
+
+  /// Refused: its key is no longer accepted, and it needs setting up again.
+  needsSignIn,
+
+  /// This device has no remote access of its own.
+  none;
+
+  /// [node]'s state, or [none] when there is no node.
+  static PhoneNodeState of(TunnelStatus? node) => switch (node?.state) {
+    null => none,
+    'Running' => connected,
+    'Starting' || 'NoState' => starting,
+    'NeedsLogin' || 'NeedsMachineAuth' => needsSignIn,
+    _ => stopped,
+  };
+}
+
+/// The result of [ConnectionController.testConnection].
+class PhoneConnectionTest {
+  /// Creates a result.
+  const PhoneConnectionTest({
+    required this.home,
+    required this.remote,
+    required this.at,
+  });
+
+  /// Whether the Quark answered at its home address.
+  final bool home;
+
+  /// Whether it answered through remote access, or null when that was not
+  /// tried.
+  final bool? remote;
+
+  /// When the test ran.
+  final DateTime at;
 }

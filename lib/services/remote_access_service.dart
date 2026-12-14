@@ -56,6 +56,120 @@ class RemoteAccessStatus {
       );
 }
 
+/// What the Quark's remote-access node is doing, as
+/// `GET /api/v0/settings/remote-access/diagnostics` names it (#3613).
+enum QuarkNodeState {
+  /// Not running.
+  stopped,
+
+  /// Asked to start, not yet in touch with the coordination service.
+  starting,
+
+  /// Signing in.
+  connecting,
+
+  /// Connected.
+  connected,
+
+  /// Could not start, or was refused.
+  failed;
+
+  /// The state named [name], or [stopped] for a name this app does not know.
+  static QuarkNodeState parse(String? name) =>
+      values.where((v) => v.name == name).firstOrNull ?? stopped;
+}
+
+/// The Quark's remote access in detail, for an admin or support (#3613). It
+/// holds no keys, names or addresses: the remote address is only said to be
+/// assigned or not, and a failure is a [problem] code.
+class RemoteAccessDiagnostics {
+  /// Creates the diagnostics.
+  const RemoteAccessDiagnostics({
+    required this.requested,
+    required this.enabled,
+    required this.needsSetup,
+    required this.setUp,
+    required this.canPairDevices,
+    required this.connected,
+    required this.state,
+    required this.addressAssigned,
+    required this.checkedAt,
+    this.problem,
+    this.lastContact,
+    this.lastFailure,
+    this.testAnswering,
+    this.testedAt,
+  });
+
+  /// Whether an admin turned remote access on, set up or not.
+  final bool requested;
+
+  /// The switch Settings shows: [requested] and [setUp].
+  final bool enabled;
+
+  /// [requested] without [setUp] (#3611).
+  final bool needsSetup;
+
+  /// Whether setup enrolled the Quark.
+  final bool setUp;
+
+  /// Whether phones can be given a key to join.
+  final bool canPairDevices;
+
+  /// Whether the Quark's node is connected now.
+  final bool connected;
+
+  /// What the node is doing.
+  final QuarkNodeState state;
+
+  /// The last failure's kind: `couldNotGetKey`, `couldNotStart`,
+  /// `keyRejected`, `needsReconnect` or `unknown`, or null.
+  final String? problem;
+
+  /// Whether the node has a remote address.
+  final bool addressAssigned;
+
+  /// When the node was last seen connected.
+  final DateTime? lastContact;
+
+  /// When the node last failed.
+  final DateTime? lastFailure;
+
+  /// Whether the Quark answered on its remote address, or null when no test
+  /// was asked for.
+  final bool? testAnswering;
+
+  /// When the test ran.
+  final DateTime? testedAt;
+
+  /// When the Quark read this.
+  final DateTime checkedAt;
+
+  /// Parses the endpoint's JSON.
+  factory RemoteAccessDiagnostics.fromJson(Map<String, dynamic> json) {
+    DateTime? time(Object? value) =>
+        value is String ? DateTime.tryParse(value) : null;
+    final test = json['test'];
+    final problem = json['problem'] as String?;
+    return RemoteAccessDiagnostics(
+      requested: json['requested'] as bool? ?? false,
+      enabled: json['enabled'] as bool? ?? false,
+      needsSetup: json['needsSetup'] as bool? ?? false,
+      setUp: json['setUp'] as bool? ?? false,
+      canPairDevices: json['canPairDevices'] as bool? ?? false,
+      connected: json['connected'] as bool? ?? false,
+      state: QuarkNodeState.parse(json['state'] as String?),
+      problem: problem == null || problem.isEmpty ? null : problem,
+      addressAssigned: json['addressAssigned'] as bool? ?? false,
+      lastContact: time(json['lastContact']),
+      lastFailure: time(json['lastFailure']),
+      testAnswering: test is Map ? test['answering'] as bool? : null,
+      testedAt: test is Map ? time(test['at']) : null,
+      checkedAt: time(json['checkedAt']) ?? DateTime.now(),
+    );
+  }
+}
+
 /// What `POST /api/v0/settings/remote-access/devices` returns so a phone can
 /// join this Quark's tailnet (#2359, #1881).
 class PairedDevice {
@@ -109,6 +223,23 @@ class RemoteAccessService with AuthenticatedService {
     }
     final json = jsonDecode(response.body) as Map<String, dynamic>;
     return RemoteAccessStatus.fromJson(json);
+  }
+
+  /// Reads the Quark's remote access in detail; with [test], the Quark also
+  /// checks that it answers on its remote address, which takes up to five
+  /// seconds. Admin only.
+  ///
+  /// api: GET /api/v0/settings/remote-access/diagnostics
+  static Future<RemoteAccessDiagnostics> getDiagnostics({
+    bool test = false,
+  }) async {
+    final uri = apiBaseUri.resolve(
+      '/api/v0/settings/remote-access/diagnostics${test ? '?test=true' : ''}',
+    );
+    final response = await instance.authenticatedGet(uri);
+    throwUnlessOk(response, 'Failed to get remote access diagnostics');
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return RemoteAccessDiagnostics.fromJson(json);
   }
 
   /// Asks the Quark, over the home network, for a key this phone can join with.

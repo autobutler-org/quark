@@ -7,6 +7,7 @@ import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/upload_sessions_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/remote_access_service.dart';
 import 'package:quark/utils/connection_config.dart';
 import 'package:quark/widgets/layout/account_sheet/app_account_button.dart';
 import 'package:quark/widgets/layout/connection_sheet_button.dart';
@@ -177,6 +178,7 @@ class _AppBarTrailingHostState extends State<AppBarTrailingHost> {
           onDevice: onDevice,
           paused: connection.remoteAccessPaused,
           phone: connection.phoneRemoteAccess,
+          quark: connection.quarkStatus,
         );
         QuarkDisconnectedView.reconnecting =
             !kIsWeb && (_checking || _reachable(mode));
@@ -242,17 +244,27 @@ class _AppBarTrailingHostState extends State<AppBarTrailingHost> {
 /// reachable, and the home Wi-Fi checklist is wrong advice for a phone away
 /// from home. The screen can also say there is no internet or that the
 /// network wants a sign-in; those are passed in by whoever measured them.
-/// This returns only the three a [ConnectionController] can already tell
-/// apart: not set up, paused, or the Quark not answering.
+/// This returns only what a [ConnectionController] can already tell apart:
+/// paused, remote access off for the Quark, not set up, the Quark's remote
+/// access not connected, or the Quark not answering (#3613). [quark] is what
+/// the Quark last said about its own remote access, or null when the phone
+/// has not read it since the app started.
 QuarkUnreachableReason? quarkUnreachableReason({
   required bool onDevice,
   required bool paused,
   required PhoneRemoteAccess phone,
+  RemoteAccessStatus? quark,
 }) {
   if (!onDevice) return null;
   if (paused) return QuarkUnreachableReason.paused;
+  if (quark != null && !quark.enabled) {
+    return QuarkUnreachableReason.quarkRemoteAccessOff;
+  }
   if (phone == PhoneRemoteAccess.notSetUp) {
     return QuarkUnreachableReason.notSetUp;
+  }
+  if (quark != null && !quark.connected) {
+    return QuarkUnreachableReason.quarkNotConnected;
   }
   return QuarkUnreachableReason.notAnswering;
 }

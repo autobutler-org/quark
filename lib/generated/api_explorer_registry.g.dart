@@ -12145,6 +12145,40 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/settings/remote-access/diagnostics',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Get remote access diagnostics',
+    description: 'Admin-only (#3613): the Quark\'s remote access in detail. requested is the stored flag an admin set; enabled is the switch Settings shows, which also needs setUp, whether setup enrolled the Quark; needsSetup is requested without setUp. canPairDevices is whether phones can be given a key to join. connected and state (stopped, starting, connecting, connected or failed) are what the node is doing; problem names the last failure (couldNotGetKey, couldNotStart, keyRejected, needsReconnect or unknown), whose text stays in the Quark\'s log. addressAssigned says whether the node has a remote address without naming it. lastContact and lastFailure are when the node was last seen connected and last failed since the Quark started. With test=true the Quark also checks that it answers on its remote address, waiting up to 5 seconds, and reports it as test. Holds no keys, tokens, names or addresses.',
+    parameters: [
+      ApiParameter(
+        name: 'test',
+        location: ApiParameterLocation.query,
+        type: 'boolean',
+        description: 'Check that the Quark answers on its remote address',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_RemoteAccessDiagnostics.json"],"format":"uri","readOnly":true,"type":"string"},"addressAssigned":{"type":"boolean"},"canPairDevices":{"type":"boolean"},"checkedAt":{"format":"date-time","type":"string"},"connected":{"type":"boolean"},"enabled":{"type":"boolean"},"lastContact":{"format":"date-time","type":"string"},"lastFailure":{"format":"date-time","type":"string"},"needsSetup":{"type":"boolean"},"problem":{"type":"string"},"requested":{"type":"boolean"},"setUp":{"type":"boolean"},"state":{"type":"string"},"test":{"additionalProperties":false,"properties":{"answering":{"type":"boolean"},"at":{"format":"date-time","type":"string"}},"required":["answering","at"],"type":"object"}},"required":["requested","enabled","needsSetup","setUp","canPairDevices","connected","state","addressAssigned","checkedAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['RemoteAccessService.getDiagnostics'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/settings/remote-access/paths',
     inSwagger: true,
     tags: ['settings'],
