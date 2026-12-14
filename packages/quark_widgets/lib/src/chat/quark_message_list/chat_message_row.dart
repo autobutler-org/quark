@@ -42,8 +42,9 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// one.
 ///
 /// A text message's actions are "Copy text" with [onCopy], "Reply" with
-/// [onReply], "Forward" with [onForward], "Start side conversation" with
-/// [onStartBranch] ("Open side conversation" once it has one), "Add
+/// [onReply], "Forward" with [onForward], "Save" with [onToggleSaved]
+/// ("Remove from saved" once [ChatMessageItem.isSaved]), "Start side
+/// conversation" with [onStartBranch] ("Open side conversation" once it has one), "Add
 /// reaction" with [onReact], "Edit" with [onEdit], and "Delete" with
 /// [onDelete]. A null callback leaves its
 /// action out, and with all of them null there are none. A message with a
@@ -92,9 +93,9 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// null when no menu is open), `message_mention_<id>` on the highlight of a message that
 /// mentions the reader, `message_body_<id>` on a text message's body,
 /// `message_menu_<id>` on the menu button, `message_copy_<id>`,
-/// `message_reply_<id>`, `message_forward_<id>`, `message_start_branch_<id>`,
-/// `message_menu_react_<id>`, `message_edit_<id>` and
-/// `message_delete_<id>` on the menu's entries, those of `ChatMessageQuote`
+/// `message_reply_<id>`, `message_forward_<id>`, `message_save_<id>`,
+/// `message_start_branch_<id>`, `message_menu_react_<id>`, `message_edit_<id>`
+/// and `message_delete_<id>` on the menu's entries, those of `ChatMessageQuote`
 /// and `ChatBranchChip`, `message_forwarded_<id>` on the "Forwarded" mark,
 /// `message_edited_<id>` on the "(edited)" marker
 /// (the touch menu has no `message_menu_react_<id>`: its bar replaces it),
@@ -115,6 +116,7 @@ class ChatMessageRow extends StatefulWidget {
     this.onCopy,
     this.onReply,
     this.onForward,
+    this.onToggleSaved,
     this.onOpenQuote,
     this.onStartBranch,
     this.onOpenBranch,
@@ -159,6 +161,10 @@ class ChatMessageRow extends StatefulWidget {
   /// Sends a copy of the message somewhere else (#4638); picking where is
   /// the caller's. Null leaves "Forward" out of the menu.
   final VoidCallback? onForward;
+
+  /// Puts the message on the reader's own saved list, or takes it off when
+  /// [ChatMessageItem.isSaved] (#3562). Null leaves "Save" out of the menu.
+  final VoidCallback? onToggleSaved;
 
   /// Goes to the message this one quotes. Null leaves the quote inert.
   final VoidCallback? onOpenQuote;
@@ -257,6 +263,7 @@ class ChatMessageRow extends StatefulWidget {
     final onCopy = this.onCopy;
     final onReply = this.onReply;
     final onForward = this.onForward;
+    final onToggleSaved = this.onToggleSaved;
     final onStartBranch = this.onStartBranch;
     final onEdit = this.onEdit;
     final onDelete = this.onDelete;
@@ -285,6 +292,18 @@ class ChatMessageRow extends StatefulWidget {
           tooltip: 'Send a copy to another channel or person',
           icon: QuarkIcons.forward,
           onSelected: onForward,
+        ),
+      if (onToggleSaved != null)
+        QuarkMenuEntry(
+          key: ValueKey('message_save_${message.id}'),
+          label: message.isSaved ? 'Remove from saved' : 'Save',
+          tooltip: message.isSaved
+              ? null
+              : 'Keep it on your own list to find again',
+          icon: message.isSaved
+              ? QuarkIcons.saved_message_filled
+              : QuarkIcons.saved_message,
+          onSelected: onToggleSaved,
         ),
       if (onStartBranch != null)
         QuarkMenuEntry(
@@ -455,6 +474,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         (onCopy != null ||
             onReply != null ||
             widget.onForward != null ||
+            widget.onToggleSaved != null ||
             onStartBranch != null ||
             onReact != null ||
             onEdit != null ||

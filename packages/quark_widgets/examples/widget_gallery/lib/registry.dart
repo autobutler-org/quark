@@ -5142,6 +5142,63 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkSavedMessageList',
+    group: 'Chat',
+    build: (context, log) {
+      final now = DateTime.now();
+      final saved = [
+        ChatSavedItem(
+          messageId: 's1',
+          channelId: 'family',
+          channelName: '#family',
+          sentAt: now.subtract(const Duration(days: 3)),
+          line: "Grandma's apple pie: 6 apples, 1 cup sugar, bake at 375",
+        ),
+        ChatSavedItem(
+          messageId: 's2',
+          channelId: 'dm_bob',
+          channelName: 'Bob Byron',
+          sentAt: now.subtract(const Duration(days: 40)),
+          line: 'The new address is 12 Elm Street, apartment 4',
+        ),
+        // Still waiting for its channel's key.
+        ChatSavedItem(
+          messageId: 's3',
+          channelId: 'garden',
+          channelName: '#garden',
+          sentAt: now.subtract(const Duration(days: 90)),
+        ),
+      ];
+      return Wrap(
+        spacing: 24,
+        runSpacing: 24,
+        children: [
+          SizedBox(
+            width: 360,
+            height: 420,
+            child: QuarkSavedMessageList(
+              saved: saved,
+              hasMore: true,
+              onLoadMore: () => log('QuarkSavedMessageList.onLoadMore'),
+              onOpen: (item) =>
+                  log('QuarkSavedMessageList.onOpen(${item.messageId})'),
+              onRemove: (id) => log('QuarkSavedMessageList.onRemove($id)'),
+            ),
+          ),
+          SizedBox(
+            width: 360,
+            height: 420,
+            child: QuarkSavedMessageList(
+              saved: const [],
+              onOpen: (item) =>
+                  log('QuarkSavedMessageList.onOpen(${item.messageId})'),
+            ),
+          ),
+        ],
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'QuarkBranchPanel',
     group: 'Chat',
     build: (context, log) {

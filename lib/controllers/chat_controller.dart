@@ -631,7 +631,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final me = _selfId;
     return [
       for (final entry in (_branch?.entries ?? const []).reversed)
-        itemFor(entry, nameOf, me: me),
+        itemFor(entry, nameOf, me: me, isSaved: _branch?.isSaved),
     ];
   }
 
@@ -945,6 +945,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           entry,
           nameOf,
           me: me,
+          isSaved: messages.isSaved,
           quoted: (id) => byId[id],
           mentionsMeIn: (rootId) =>
               _unreadMentions.mentionsInBranch(rootId) > 0,
@@ -1031,6 +1032,13 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// message, `#name` for a channel.
   String titleOf(ChatChannel channel) =>
       channel.isDirect ? directNameOf(channel) : '#${channel.name}';
+
+  /// What channel [channelId] is called in a sentence, as [titleOf] says,
+  /// or `Chat` when it isn't listed.
+  String channelNameOf(int channelId) {
+    final channel = _channels.where((c) => c.id == channelId).firstOrNull;
+    return channel == null ? 'Chat' : titleOf(channel);
+  }
 
   /// For an admin, the channels they are not in, for `QuarkChannelList`'s
   /// other channels.
@@ -1127,6 +1135,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   void select(String? channelId, {String? branchId}) {
     _requested = channelId;
     _requestedBranch = int.tryParse(branchId ?? '');
+    if ('${_jumpTo?.channelId}' != channelId) _jumpTo = null;
     _applySelection();
     notifyListeners();
   }
@@ -1688,6 +1697,48 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   Future<Object?> deleteMessage(String messageId) =>
       _onMessage(messageId, (messages, id) => messages.delete(id));
 
+  /// Puts message [messageId], an id from [messageItems] or [branchItems],
+  /// on this account's own saved list, or takes it off (#3562). Null on
+  /// success, otherwise the failure, for `Errors.message`.
+  Future<Object?> toggleSaved(String messageId) =>
+      _onMessage(messageId, (messages, id) => messages.toggleSaved(id));
+
+  /// A message to go to once its channel, and its side conversation when
+  /// it is a reply, is open (#3562): one picked from the saved list.
+  ({int channelId, int messageId, int? rootId})? _jumpTo;
+
+  /// Asks to go to message [messageId] in channel [channelId] once it
+  /// opens, or in side conversation [rootId] there when it is a reply.
+  /// Opening the channel is the caller's; opening another one forgets it.
+  void jumpTo(int channelId, int messageId, {int? rootId}) {
+    _jumpTo = (channelId: channelId, messageId: messageId, rootId: rootId);
+    notifyListeners();
+  }
+
+  /// The channel message to go to, for `QuarkMessageList.jumpToId`.
+  String? get channelJumpId => switch (_jumpTo) {
+    (channelId: final channel, messageId: final id, rootId: null)
+        when channel == _selected?.id =>
+      '$id',
+    _ => null,
+  };
+
+  /// The reply to go to in the open side conversation, for its
+  /// `QuarkMessageList.jumpToId`.
+  String? get branchJumpId => switch (_jumpTo) {
+    (channelId: final channel, messageId: final id, rootId: final root?)
+        when channel == _selected?.id && root == _branch?.rootId =>
+      '$id',
+    _ => null,
+  };
+
+  /// Forgets the message to go to, once a list has gone there.
+  void clearJump() {
+    if (_jumpTo == null) return;
+    _jumpTo = null;
+    notifyListeners();
+  }
+
   /// Adds or takes back this account's [emoji] reaction on message
   /// [messageId], an id from [messageItems], in the open channel. Null on
   /// success, otherwise the failure, for `Errors.message`.
@@ -2041,12 +2092,14 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// timeline (#2426); one it doesn't find, or that didn't open, is a quote
   /// with no text, which reads as unavailable. A side conversation's chip is
   /// unread when it has unread replies and this account is involved in it,
-  /// or [mentionsMeIn] says one of them mentions it (#4349).
+  /// or [mentionsMeIn] says one of them mentions it (#4349). [isSaved] says
+  /// which messages are on this account's saved list (#3562).
   static ChatMessageItem itemFor(
     ChatTimelineEntry entry,
     String Function(int userId) nameOf, {
     int? me,
     DateTime? now,
+    bool Function(int messageId)? isSaved,
     ChatTimelineMessage? Function(int messageId)? quoted,
     bool Function(int rootId)? mentionsMeIn,
   }) => switch (entry) {
@@ -2106,6 +2159,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           message.branch,
           mentionsMe: mentionsMeIn?.call(message.id) ?? false,
         ),
+        isSaved: isSaved?.call(message.id) ?? false,
       ),
     ChatTimelineSystem(:final event, :final isUnverified) => ChatMessageItem(
       id: 'event_${event.id}',

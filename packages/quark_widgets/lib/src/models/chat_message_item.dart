@@ -56,6 +56,7 @@ class ChatMessageItem {
     this.branch,
     this.linkPreview,
     this.isForwarded = false,
+    this.isSaved = false,
   });
 
   /// The message's id on the Quark, and what keys and callbacks carry.
@@ -121,6 +122,10 @@ class ChatMessageItem {
   /// wrote the original, and where, are not carried.
   final bool isForwarded;
 
+  /// Whether the reader has this message on their own saved list (#3562),
+  /// which turns its menu's "Save" into "Remove from saved".
+  final bool isSaved;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -140,7 +145,8 @@ class ChatMessageItem {
           other.quote == quote &&
           other.branch == branch &&
           other.linkPreview == linkPreview &&
-          other.isForwarded == isForwarded;
+          other.isForwarded == isForwarded &&
+          other.isSaved == isSaved;
 
   @override
   int get hashCode => Object.hash(
@@ -160,5 +166,6 @@ class ChatMessageItem {
     branch,
     linkPreview,
     isForwarded,
+    isSaved,
   );
 }

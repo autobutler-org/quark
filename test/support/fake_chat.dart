@@ -33,6 +33,18 @@ class FakeChatMessages extends ChatMessagesController {
   /// What [entries] returns.
   List<ChatTimelineEntry> fakeEntries = const [];
 
+  /// The messages this account has saved (#3562), which [toggleSaved]
+  /// changes.
+  final Set<int> fakeSaved = {};
+
+  @override
+  bool isSaved(int messageId) => fakeSaved.contains(messageId);
+
+  @override
+  Future<void> toggleSaved(int messageId) async {
+    if (!fakeSaved.remove(messageId)) fakeSaved.add(messageId);
+  }
+
   /// Runs on every [send]; throw from it to fail the send.
   Future<void> Function(String text)? onSend;
 

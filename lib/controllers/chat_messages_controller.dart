@@ -77,6 +77,10 @@ typedef UploadChatAttachmentFn =
 /// - A message under a key version this account has no grant of yet is
 ///   [ChatMessageState.waiting], and opens by itself once the grant lands
 ///   (the keys controller notifies).
+/// - [toggleSaved] puts a message on this account's own saved list or
+///   takes it off (#3562). [isSaved] reads what the pages said, and
+///   `chat_saved_changed`, which only this account's sessions hear, keeps
+///   it current; a message deleted for everyone is on no list.
 /// - [notifyTyping] tells the channel this account is typing, at most every
 ///   `ChatConfig.typingInterval`, and `chat_typing` fills [typingUserIds]
 ///   with the others who are (#2426). Each lapses after
@@ -142,6 +146,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     )?
     editMessage,
     Future<ChatMessage> Function(int messageId)? deleteMessage,
+    Future<void> Function(int messageId, {required bool saved})? setSaved,
     Future<void> Function(int channelId)? sendTyping,
     Future<ChatReaction> Function(
       int messageId,
@@ -182,6 +187,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
        _postMessage = postMessage ?? ChatMessagesService.postMessage,
        _editMessage = editMessage ?? ChatMessagesService.editMessage,
        _deleteMessage = deleteMessage ?? ChatMessagesService.deleteMessage,
+       _setSaved = setSaved ?? ChatMessagesService.setSaved,
        _sendTyping = sendTyping ?? ChatMessagesService.sendTyping,
        _addReaction = addReaction ?? ChatMessagesService.addReaction,
        _deleteReaction = deleteReaction ?? ChatMessagesService.deleteReaction,
@@ -255,7 +261,35 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   )
   _editMessage;
   final Future<ChatMessage> Function(int messageId) _deleteMessage;
+  final Future<void> Function(int messageId, {required bool saved}) _setSaved;
   final Future<void> Function(int channelId) _sendTyping;
+
+  /// The loaded messages on this account's saved list (#3562).
+  final Set<int> _saved = {};
+
+  /// Whether message [messageId] is on this account's saved list, as far as
+  /// the loaded pages and events say.
+  bool isSaved(int messageId) => _saved.contains(messageId);
+
+  /// Puts message [messageId] on this account's saved list, or takes it off
+  /// when it is there (#3562). It shows at once and goes back if the Quark
+  /// refuses; the failure is rethrown.
+  Future<void> toggleSaved(int messageId) async {
+    final saved = !_saved.contains(messageId);
+    _markSaved(messageId, saved);
+    try {
+      await _setSaved(messageId, saved: saved);
+    } catch (_) {
+      _markSaved(messageId, !saved);
+      rethrow;
+    }
+  }
+
+  /// Marks message [messageId] saved or not, and tells listeners on a change.
+  void _markSaved(int messageId, bool saved) {
+    final changed = saved ? _saved.add(messageId) : _saved.remove(messageId);
+    if (changed) notifyListeners();
+  }
 
   /// Who else is typing here, each with the timer that lets them lapse.
   final Map<int, Timer> _typing = {};
@@ -525,7 +559,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
       }
       final page = await _page(limit: pageSize);
       hasOlder = page.length == pageSize;
-      page.forEach(_put);
+      page.forEach(_putPaged);
       await _sync(() => _messages.isEmpty ? 0 : _messages.lastKey()!);
       error = null;
     } catch (e) {
@@ -550,7 +584,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     try {
       final page = await _page(before: _messages.firstKey(), limit: pageSize);
       hasOlder = page.length == pageSize;
-      page.forEach(_put);
+      page.forEach(_putPaged);
       error = null;
     } catch (e) {
       error = e;
@@ -1220,7 +1254,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           limit: ChatMessagesService.maxPage,
         );
         if (isDisposed) return;
-        page.forEach(_put);
+        page.forEach(_putPaged);
         if (page.length < ChatMessagesService.maxPage) break;
         after = page.last.id;
       }
@@ -1254,10 +1288,23 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     ];
   }
 
-  /// Stores [message], decrypted.
+  /// Stores [message], decrypted. A tombstone is on no saved list.
   void _put(ChatMessage message) {
     if (message.channelId != channelId) return;
     _messages[message.id] = _open(message);
+    if (message.isDeleted) _saved.remove(message.id);
+  }
+
+  /// Stores [message] from a page, which says whether it is saved; an
+  /// event never does.
+  void _putPaged(ChatMessage message) {
+    if (message.channelId != channelId) return;
+    if (message.saved) {
+      _saved.add(message.id);
+    } else {
+      _saved.remove(message.id);
+    }
+    _put(message);
   }
 
   /// [held] again with [message], a new state of the same row, reusing
@@ -1535,9 +1582,17 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
 
   void _onEvent(FileEvent event) {
     final data = event.data;
-    if (data is! Map || (data['channelId'] as num?)?.toInt() != channelId) {
+    if (data is! Map) return;
+    if (event.kind == 'chat_saved_changed') {
+      // Only this account's sessions hear it, and taking a message off
+      // carries no channel: it is ours if we hold the message.
+      final id = (data['messageId'] as num?)?.toInt();
+      if (id != null && _messages.containsKey(id)) {
+        _markSaved(id, data['saved'] == true);
+      }
       return;
     }
+    if ((data['channelId'] as num?)?.toInt() != channelId) return;
     switch (event.kind) {
       case 'chat_message_created':
         // A side conversation's reply lands only in its own (#4345), and

@@ -101,6 +101,12 @@ class _FakeQuark {
   /// How many times a client said it was typing.
   var typings = 0;
 
+  /// Each account's saved messages (#3562), by account id.
+  final Map<int, Set<int>> savedBy = {};
+
+  /// Refuses the next save or unsave.
+  Object? failNextSave;
+
   /// How many times a client read a side conversation's replies.
   var replyFetches = 0;
 
@@ -130,6 +136,7 @@ class _FakeQuark {
       ChatMessage withReactions(ChatMessage m) => m.copyWith(
         reactions: reactions[m.id] ?? const [],
         poll: polls[m.id]?.copyWith(answers: visibleAnswers(m.id, userId)),
+        saved: savedBy[userId]?.contains(m.id) ?? false,
       );
       if (after != null) {
         return inChannel
@@ -221,6 +228,21 @@ class _FakeQuark {
     },
     editMessage: (id, keyVersion, ciphertext) async =>
         edit(id, keyVersion, ciphertext),
+    setSaved: (id, {required saved}) async {
+      final error = failNextSave;
+      if (error != null) {
+        failNextSave = null;
+        throw error;
+      }
+      final mine = savedBy.putIfAbsent(userId, () => {});
+      if (saved ? mine.add(id) : mine.remove(id)) {
+        _emit(
+          'chat_saved_changed',
+          {'messageId': id, 'saved': saved},
+          hears: {userId},
+        );
+      }
+    },
     deleteMessage: (id) async {
       final i = messages.indexWhere((m) => m.id == id);
       messages[i] = messages[i].tombstone(_epoch);
@@ -2717,6 +2739,65 @@ void main() {
       alice.dispose();
       bob.dispose();
       reader.dispose();
+    });
+  });
+
+  group('saved messages (#3562)', () {
+    test(
+      'a page says what is saved, and toggling saves and takes it off',
+      () async {
+        final key = crypto.newChannelKey();
+        final keys = _FakeKeys()..grant(1, key);
+        final writer = quark.client(keys, crypto, userId: 3);
+        await writer.open();
+        await writer.send('the address');
+        await writer.send('the recipe');
+        final ids = [for (final m in quark.messages) m.id];
+        quark.savedBy[2] = {ids.first};
+
+        final reader = quark.client(keys, crypto);
+        await reader.open();
+        expect(reader.isSaved(ids.first), isTrue);
+        expect(reader.isSaved(ids.last), isFalse);
+
+        await reader.toggleSaved(ids.last);
+        await reader.toggleSaved(ids.first);
+        await pumpEventQueue();
+        expect(reader.isSaved(ids.last), isTrue);
+        expect(reader.isSaved(ids.first), isFalse);
+        expect(quark.savedBy[2], {ids.last});
+        expect(quark.savedBy[3], isNull);
+      },
+    );
+
+    test('a refused save goes back and rethrows', () async {
+      final keys = _FakeKeys()..grant(1, crypto.newChannelKey());
+      final client = quark.client(keys, crypto);
+      await client.open();
+      await client.send('hello');
+      final id = quark.messages.single.id;
+      quark.failNextSave = ApiException(500, 'save');
+
+      await expectLater(client.toggleSaved(id), throwsA(isA<ApiException>()));
+      expect(client.isSaved(id), isFalse);
+    });
+
+    test('another session\'s change and a delete keep it current', () async {
+      final keys = _FakeKeys()..grant(1, crypto.newChannelKey());
+      final client = quark.client(keys, crypto);
+      final other = quark.client(keys, crypto);
+      await client.open();
+      await other.open();
+      await client.send('hello');
+      final id = quark.messages.single.id;
+      await pumpEventQueue();
+
+      await other.toggleSaved(id);
+      await pumpEventQueue();
+      expect(client.isSaved(id), isTrue);
+
+      await client.delete(id);
+      expect(client.isSaved(id), isFalse);
     });
   });
 }
