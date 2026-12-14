@@ -16,7 +16,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// sheet, "Find and replace" (#1176), which opens the find bar,
 /// "Properties",
 /// which opens the properties sheet, "Share" (#1170), which opens the share
-/// sheet (key `slide_format_share`), "Zoom", which the phone's bar has
+/// sheet (key `slide_format_share`), "Version history" (#4714), which opens
+/// the file's version history (key `slide_format_versions`), "Zoom", which
+/// the phone's bar has
 /// no room for otherwise, and "Keyboard shortcuts".
 ///
 /// [asSubmenu] draws it as a row of another menu instead of a chip, for the
@@ -45,6 +47,7 @@ class SlidePhoneFormatMenu extends StatelessWidget {
     required this.onOpenTransition,
     required this.onFind,
     this.onShare,
+    this.onOpenVersions,
     this.readOnly = false,
     this.asSubmenu = false,
     super.key,
@@ -67,6 +70,9 @@ class SlidePhoneFormatMenu extends StatelessWidget {
 
   /// Opens the share sheet; null leaves "Share" out.
   final VoidCallback? onShare;
+
+  /// Opens the version history; null leaves "Version history" out.
+  final VoidCallback? onOpenVersions;
 
   /// Whether the presentation is view only: the formatting groups, "Theme"
   /// and "Slide layout" are left out.
@@ -286,6 +292,15 @@ class SlidePhoneFormatMenu extends StatelessWidget {
           child: quarkMenuLabel(
             leading: const Icon(QuarkIcons.share_outlined),
             label: const Text(SlideShareButton.label),
+          ),
+        ),
+      if (onOpenVersions != null)
+        MenuItemButton(
+          key: const ValueKey('slide_format_versions'),
+          onPressed: onOpenVersions,
+          child: quarkMenuLabel(
+            leading: const Icon(QuarkIcons.history),
+            label: const Text(VersionHistoryButton.label),
           ),
         ),
       MenuItemButton(

@@ -114,6 +114,7 @@ export 'src/file_versions/file_versions_panel.dart';
 export 'src/file_versions/format_version_time.dart';
 export 'src/file_versions/side_by_side_compare.dart';
 export 'src/file_versions/text_diff_view.dart';
+export 'src/file_versions/version_history_button.dart';
 export 'src/file_versions/version_retention_panel.dart';
 export 'src/files/quark_folder_picker.dart';
 export 'src/gcode_viewer/quark_gcode_parser.dart';

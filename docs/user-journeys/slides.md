@@ -906,6 +906,38 @@ same drive as the presentation (`photos/cover.jpg`).
 - Step 4 opens the slide's menu, the same as a right-click on a wide window; a thumbnail has no **⋮** of its own.
 - Step 5 opens the slide layout picker in a sheet; **Undo** takes back the last change.
 - **More** holds **Redo**, the save state (**Saved**, or **Retry save**), **Speaker notes**, **Insert** and **Format**
-  as submenus, **Share** and **Download**.
+  as submenus, **Share**, **Version history** (JN-SL-042) and **Download**.
 - A view-only presentation (JN-SL-034) turns the bottom toolbar and the **+** tile off, and **More** has no **Redo**,
   save row or **Insert**.
+
+---
+
+### JN-SL-042: See a presentation's version history from the editor and restore a version
+
+**Preconditions:** JN-SL-004, `Talk.qslide` on the internal drive, saved at least twice so the Quark holds an
+earlier version of it.
+
+**Steps:**
+
+1. Make an edit, then, before the save chip says **Saved**, tap the history button in the bar (on a phone, **More**
+   then **Version history**; between 600 and 860 pixels, **Format** then **Version history**).
+2. Tap **Preview** on an earlier version, go back, and tap **Compare**.
+3. Go back, tap **Restore** on that version and confirm.
+4. Close the sheet and tap **Undo**.
+
+**Expected result:**
+
+- The edit is saved before the sheet opens, so the sheet's newest state, and **Name current version**, are what was
+  on screen. If that save fails, the editor says it couldn't save the presentation and the sheet does not open.
+- The sheet is the one Files opens (JN-FB-046, JN-FB-052): titled "Version history · Talk.qslide", with the same
+  rows, names, **Preview**, **Compare**, **Name current version**, restore confirmation and "Before restore" backup.
+- After the restore the sheet says "Restored", and the editor behind it reloads the presentation from the Quark,
+  open at the slide position it was showing.
+- **Undo** is off after the restore: the editor's undo steps were edits to the file before the restore. The way back
+  is restoring the "Before restore" version from the same sheet.
+
+**Notes:**
+
+- A presentation on a USB drive keeps no versions, so the editor offers no **Version history** for it.
+- A view-only presentation can open the history and preview or compare versions; a restore is refused and says so
+  in the sheet.

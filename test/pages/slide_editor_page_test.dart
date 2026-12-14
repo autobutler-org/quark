@@ -11,6 +11,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/file_versions/file_versions_sheet.dart';
 import 'package:quark/widgets/slides/toolbar/slide_toolbar_group.dart';
 import 'package:quark/widgets/slides/slide_panel.dart';
 import 'package:quark/widgets/slides/export/slide_export_button.dart';
@@ -60,14 +61,17 @@ void main() {
     WidgetTester tester, {
     int slides = 2,
     bool readOnly = false,
+    String deviceSerial = '',
+    Presentation Function()? load,
   }) async {
     var next = 0;
     final controller = SlideEditorController(
       filePath: 'talks/Deck.qslide',
+      deviceSerial: deviceSerial,
       loadPresentation: (path, {serial}) async {
         final failure = loadFailure;
         if (failure != null) throw failure;
-        return deck(slides);
+        return load?.call() ?? deck(slides);
       },
       savePresentation: (path, p, {serial}) async {
         final failure = saveFailure;
@@ -2965,5 +2969,145 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('version history (#4714)', () {
+    Finder key(String k) => find.byKey(ValueKey(k));
+
+    /// Answers the version history API: one earlier version, and a restore
+    /// that lands. Everything else fails, which only costs the authors'
+    /// names. Returns the requests, as `METHOD path`.
+    List<String> fakeVersionsApi() {
+      final requests = <String>[];
+      resetSharedHttpClient();
+      sharedHttpClientFactory = () => MockClient((request) async {
+        requests.add('${request.method} ${request.url.path}');
+        final path = request.url.path;
+        if (path.endsWith('/versions') && request.method == 'GET') {
+          return http.Response(
+            '{"versions":[{"id":"v1","createdAt":"2026-10-09T08:00:00Z",'
+            '"size":900,"kind":"auto"}]}',
+            200,
+          );
+        }
+        if (path.endsWith('/versions/v1/restore')) {
+          return http.Response(
+            '{"id":"v2","createdAt":"2026-10-11T15:04:00Z","size":1200,'
+            '"kind":"auto","label":"Before restore"}',
+            200,
+          );
+        }
+        return http.Response('{}', 500);
+      });
+      addTearDown(resetSharedHttpClient);
+      return requests;
+    }
+
+    testWidgets('the wide bar saves, opens the Files sheet, and a restore '
+        'reloads the deck on its slide with undo empty', (tester) async {
+      final requests = fakeVersionsApi();
+      tap.setViewport(tester, tap.wideViewport);
+      var loads = 0;
+      final c = await pumpEditor(
+        tester,
+        load: () => deck(++loads == 1 ? 2 : 3),
+      );
+      await tester.tap(thumb('s2'));
+      await tester.pumpAndSettle();
+      c.addSlide();
+      await tester.pump();
+      expect(c.saveState, SlideSaveState.dirty);
+
+      expect(find.byTooltip(VersionHistoryButton.label), findsOneWidget);
+      await tester.tap(key('version_history_button'));
+      await tester.pumpAndSettle();
+      // Unsaved edits are saved first: the history's current version is
+      // what is on screen.
+      expect(saved, hasLength(1));
+      expect(find.text('Version history · Deck.qslide'), findsOneWidget);
+      expect(key('file_version_tile_v1'), findsOneWidget);
+
+      await tester.tap(key('file_version_restore_v1'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('saved first as "Before restore"'),
+        findsOneWidget,
+      );
+      await tester.tap(key('file_version_restore_confirm'));
+      await tester.pumpAndSettle();
+      expect(requests, contains('POST /api/v0/versions/v1/restore'));
+      expect(find.text(FileVersionsSheet.restored), findsOneWidget);
+      expect(loads, 2);
+      expect([for (final s in c.slides) s.id], ['s1', 's2', 's3']);
+      // The added slide was third: the reload opens at that position.
+      expect(c.selectedSlideId, 's3');
+      expect(c.canUndo, isFalse);
+      expect(c.saveState, SlideSaveState.saved);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a failed save opens no history', (tester) async {
+      final requests = fakeVersionsApi();
+      tap.setViewport(tester, tap.wideViewport);
+      final c = await pumpEditor(tester);
+      saveFailure = const ApiException(500);
+      c.addSlide();
+      await tester.pump();
+      await tester.tap(key('version_history_button'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Version history ·'), findsNothing);
+      expect(requests, isEmpty);
+      expect(
+        find.text(
+          Errors.message(const ApiException(500), 'save the presentation'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a phone opens it from More', (tester) async {
+      fakeVersionsApi();
+      tap.setViewport(tester, tap.narrowViewport);
+      await pumpEditor(tester);
+      expect(key('version_history_button'), findsNothing);
+      await tester.tap(key('slide_editor_more'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('slide_more_versions'));
+      await tester.pumpAndSettle();
+      expect(find.text('Version history · Deck.qslide'), findsOneWidget);
+      expect(key('file_version_tile_v1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a mid-width window opens it from Format', (tester) async {
+      fakeVersionsApi();
+      tap.setViewport(tester, const Size(700, 800));
+      await pumpEditor(tester);
+      expect(key('version_history_button'), findsNothing);
+      await tester.tap(key('slide_format_menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('slide_format_versions'));
+      await tester.pumpAndSettle();
+      expect(find.text('Version history · Deck.qslide'), findsOneWidget);
+    });
+
+    for (final (name, size) in [
+      ('narrow', tap.narrowViewport),
+      ('wide', tap.wideViewport),
+    ]) {
+      testWidgets('a deck on a USB drive offers no history ($name)', (
+        tester,
+      ) async {
+        tap.setViewport(tester, size);
+        await pumpEditor(tester, deviceSerial: 'usb1');
+        expect(key('version_history_button'), findsNothing);
+        if (size == tap.narrowViewport) {
+          await tester.tap(key('slide_editor_more'));
+          await tester.pumpAndSettle();
+          expect(key('slide_more_versions'), findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

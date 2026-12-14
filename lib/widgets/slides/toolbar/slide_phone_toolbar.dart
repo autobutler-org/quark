@@ -34,6 +34,7 @@ class SlidePhoneToolbar extends StatelessWidget {
     required this.onOpenTable,
     required this.onOpenChart,
     this.onShare,
+    this.onOpenVersions,
     super.key,
   });
 
@@ -57,6 +58,10 @@ class SlidePhoneToolbar extends StatelessWidget {
 
   /// Opens the share sheet; null leaves "Share" out of the "Format" menu.
   final VoidCallback? onShare;
+
+  /// Opens the version history; null leaves "Version history" out of the
+  /// "Format" menu.
+  final VoidCallback? onOpenVersions;
 
   /// The open presentation.
   final SlideEditorController controller;
@@ -105,6 +110,7 @@ class SlidePhoneToolbar extends StatelessWidget {
             onOpenTransition: onOpenTransition,
             onFind: onFind,
             onShare: onShare,
+            onOpenVersions: onOpenVersions,
             readOnly: controller.isReadOnly,
           ),
         ],

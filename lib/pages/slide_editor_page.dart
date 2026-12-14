@@ -9,6 +9,7 @@ import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
+import 'package:quark/widgets/file_versions/file_versions_sheet.dart';
 import 'package:quark/widgets/layout/leave_pop_scope.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/slides/find/slide_find_controller.dart';
@@ -25,6 +26,7 @@ import 'package:quark/widgets/slides/slide_editor_bar_bottom.dart';
 import 'package:quark/widgets/slides/slide_editor_body.dart';
 import 'package:quark/widgets/slides/slide_save_status.dart';
 import 'package:quark/widgets/slides/slide_share_bar_button.dart';
+import 'package:quark/widgets/slides/slide_versions_bar_button.dart';
 import 'package:quark/widgets/slides/slide_view_only_badge.dart';
 import 'package:quark/widgets/slides/table/slide_table_picker.dart';
 import 'package:quark/widgets/slides/theme/slide_layout_control.dart';
@@ -96,6 +98,15 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Format > Chart — changes its kind, title, legend, data labels,
 /// gridlines and series colors, and "Edit data" (or Enter on the canvas)
 /// opens its data sheet; the properties panel shows its kind and title.
+///
+/// Version history (#4714): the bar's history button on a wide window, and
+/// "Version history" in a phone's Format and More menus, open the same sheet
+/// Files does ([showFileVersionsSheet]) for a presentation on the Quark's
+/// own storage. Unsaved edits are saved first, so the history's current
+/// version is what is on screen; a save that fails says so and opens
+/// nothing. A restore reloads the presentation from the Quark on the slide
+/// it was showing, with its undo history empty: the way back is the "Before
+/// restore" version the restore saved (see [SlideEditorController.load]).
 ///
 /// `?` or F1 anywhere in the editor, the toolbar's keyboard button, or
 /// "Keyboard shortcuts" in a phone's Format menu opens the shortcuts dialog
@@ -246,6 +257,19 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
     name: fileNameWithoutExtension(widget.filePath, SlidesService.extension),
   );
 
+  /// Saves unsaved edits, then opens the file's version history; a restore
+  /// in it reloads the presentation on the slide it was showing.
+  Future<void> _openVersions() async {
+    if (!await _controller.save() || !mounted) return;
+    await showFileVersionsSheet(
+      context,
+      relPath: widget.filePath,
+      name: widget.filePath.split('/').last,
+      size: _controller.savedSize,
+      onRestored: () => _controller.load(at: _controller.selectedIndex),
+    );
+  }
+
   void _showShortcuts() => SlideShortcutsDialog.show(context);
 
   void _openSheet(String title, Widget Function() builder) =>
@@ -388,6 +412,12 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
               SlideShareBarButton(
                 onPressed: _controller.presentation == null ? null : _share,
               ),
+              if (_controller.hasVersionHistory)
+                SlideVersionsBarButton(
+                  onPressed: _controller.presentation == null
+                      ? null
+                      : _openVersions,
+                ),
               present,
             ],
             compactActions: [
@@ -406,6 +436,9 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
                 onOpenChart: _openChartSheet,
                 onOpenNotes: _openNotesSheet,
                 onShare: _controller.presentation == null ? null : _share,
+                onOpenVersions: _controller.hasVersionHistory
+                    ? _openVersions
+                    : null,
               ),
             ],
             bottom: _controller.presentation == null
@@ -434,6 +467,9 @@ class _SlideEditorPageState extends State<SlideEditorPage> {
                       onOpenTable: _openTableSheet,
                       onOpenChart: _openChartSheet,
                       onShare: _controller.presentation == null ? null : _share,
+                      onOpenVersions: _controller.hasVersionHistory
+                          ? _openVersions
+                          : null,
                     ),
                   ),
             body: SafeArea(

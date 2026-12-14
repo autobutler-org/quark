@@ -27,16 +27,24 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// Opens the version history of the file at [relPath] on the internal drive,
 /// titled with its [name] (#2992). [size] is the file's size now, which
-/// bounds what a comparison downloads.
+/// bounds what a comparison downloads. [onRestored] runs once a restore has
+/// landed, for a caller holding the file open, such as the slide editor
+/// (#4714).
 Future<void> showFileVersionsSheet(
   BuildContext context, {
   required String relPath,
   required String name,
   required int size,
+  VoidCallback? onRestored,
 }) => showQuarkSheet<void>(
   context,
   title: 'Version history · $name',
-  builder: (_) => FileVersionsSheet(relPath: relPath, name: name, size: size),
+  builder: (_) => FileVersionsSheet(
+    relPath: relPath,
+    name: name,
+    size: size,
+    onRestored: onRestored,
+  ),
 );
 
 /// The body of the version history sheet: a [FileVersionsPanel] around a
@@ -61,12 +69,18 @@ Future<void> showFileVersionsSheet(
 /// document ([quarkDocumentText]); the two side by side for images, SVG and
 /// PDF. It downloads both, so either over [maxCompareBytes] says the
 /// comparison is not available.
+///
+/// Files and the slide editor open this same sheet (#4714), so a version, its
+/// name, the restore confirmation and the "Before restore" backup are one
+/// thing wherever the history is read. [onRestored] tells a caller that holds
+/// the file open that it changed underneath it.
 class FileVersionsSheet extends StatefulWidget {
   const FileVersionsSheet({
     required this.relPath,
     required this.name,
     required this.size,
     this.controller,
+    this.onRestored,
     super.key,
   });
 
@@ -115,6 +129,10 @@ class FileVersionsSheet extends StatefulWidget {
   /// The controller to use and dispose, for a test; null builds the real one.
   final FileVersionsController? controller;
 
+  /// Called once a restore has landed and the file holds the restored
+  /// version; null when nothing outside the sheet holds the file open.
+  final VoidCallback? onRestored;
+
   @override
   State<FileVersionsSheet> createState() => _FileVersionsSheetState();
 }
@@ -162,6 +180,7 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
     if (!confirmed || !mounted) return;
     _say();
     final error = await _controller.restore(id);
+    if (error == null) widget.onRestored?.call();
     if (!mounted) return;
     _say(
       error: error == null

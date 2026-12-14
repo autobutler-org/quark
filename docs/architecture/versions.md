@@ -173,7 +173,10 @@ caller cannot see answers `404`, one they can see but not change answers `403`. 
 ## In the app
 
 Files opens the history from a file's menu (`lib/widgets/file_versions/file_versions_sheet.dart`, journeys
-JN-FB-046 and JN-FB-052). A folder's menu opens its retention instead
+JN-FB-046 and JN-FB-052). The slide editor opens the same sheet from its bar (#4714, JN-SL-042), so a version
+means one thing in both: the file as the Quark saved it. The editor saves unsaved edits before it opens the
+sheet, so the newest state is what is on screen. A restore reloads the deck and empties the editor's undo
+history; the way back is the "Before restore" version, not undo, so the two histories never overlap. A folder's menu opens its retention instead
 (`lib/widgets/file_versions/folder_versions_sheet.dart`, JN-FB-055). Previews and comparisons hold bytes, never a path, so nothing they show can write to
 the file. A comparison downloads the version and the live file, up to 5 MB each, and diffs text on the device
 (`lib/utils/line_diff.dart`): a longest common subsequence after the shared first and last lines, bounded so a
