@@ -77,7 +77,7 @@ func TestRecordPlayAndListHistory_SortsAndCounts(t *testing.T) {
 		}
 	}
 
-	// Play Alpha twice (earlier), Beta three times (oldest last play), Gamma once (most recent).
+	// Play Alpha twice (earlier), beta three times (oldest last play), Gamma once (most recent).
 	record("shared/mixed/1.flac", t0.Add(time.Minute))
 	record("shared/mixed/1.flac", t0.Add(3*time.Minute))
 	record("shared/mixed/2.flac", t0)
@@ -97,8 +97,8 @@ func TestRecordPlayAndListHistory_SortsAndCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Gamma (count 2, t0+5m), Alpha (count 2, t0+3m), Beta (count 3, t0+2m)
-	if got, want := historyTitles(recent.Tracks), []string{"Gamma", "Alpha", "Beta"}; !reflect.DeepEqual(got, want) {
+	// Gamma (count 2, t0+5m), Alpha (count 2, t0+3m), beta (count 3, t0+2m)
+	if got, want := historyTitles(recent.Tracks), []string{"Gamma", "Alpha", "beta"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("recent titles = %v, want %v", got, want)
 	}
 	if !recent.Tracks[0].LastPlayedAt.Equal(t0.Add(5 * time.Minute)) {
@@ -115,8 +115,8 @@ func TestRecordPlayAndListHistory_SortsAndCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Beta (3), Gamma (2, t0+5m), Alpha (2, t0+3m) — tie broken by recency.
-	if got, want := historyTitles(most.Tracks), []string{"Beta", "Gamma", "Alpha"}; !reflect.DeepEqual(got, want) {
+	// beta (3), Gamma (2, t0+5m), Alpha (2, t0+3m) — tie broken by recency.
+	if got, want := historyTitles(most.Tracks), []string{"beta", "Gamma", "Alpha"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("most titles = %v, want %v", got, want)
 	}
 	wantCounts := []int64{3, 2, 2}
