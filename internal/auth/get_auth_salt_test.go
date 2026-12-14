@@ -51,9 +51,9 @@ func saltFor(t *testing.T, engine *gin.Engine, username string) (salt string, le
 }
 
 // TestGetAuthSalt drives GET /auth/salt for an unknown account, one from
-// before auth keys, and one that has moved to them. An unknown username is
-// answered like a moved one, the salt is the same on every call, and only the
-// old account reads as legacy (#2430).
+// before auth keys, and one that has moved to them. An unknown username and a
+// keyed account without a legacy phrase hash both read false for both flags so
+// the salt endpoint cannot fingerprint modern accounts (#2430, #2784).
 func TestGetAuthSalt(t *testing.T) {
 	engine, _ := newAuthKeyEngine(t)
 
@@ -69,7 +69,7 @@ func TestGetAuthSalt(t *testing.T) {
 	}{
 		{"nobody", false, false},
 		{"old", true, true},
-		{"admin", false, true},
+		{"admin", false, false},
 	} {
 		salt, legacy, legacyRecovery := saltFor(t, engine, tc.username)
 		if legacy != tc.legacy || legacyRecovery != tc.legacyRecovery {

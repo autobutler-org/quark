@@ -3,9 +3,11 @@ import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/router.dart';
 import 'package:quark/widgets/login/back_to_sign_in.dart';
+import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/error_banner.dart';
+import 'package:quark/widgets/login/confirm_legacy_downgrade_dialog.dart';
 import 'package:quark/widgets/setup/recovery_phrase_step.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -52,7 +54,9 @@ class _RecoverPageState extends State<RecoverPage> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit() => _submitWith(allowLegacyDowngrade: false);
+
+  Future<void> _submitWith({required bool allowLegacyDowngrade}) async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _loading = true;
@@ -63,6 +67,7 @@ class _RecoverPageState extends State<RecoverPage> {
         username: _usernameController.text.trim(),
         recoveryPhrase: _phraseController.text.trim(),
         newPassword: _passwordController.text,
+        allowLegacyDowngrade: allowLegacyDowngrade,
       );
       if (!mounted) return;
       if (result.recoveryPhrase != null || result.vaultNotRecovered) {
@@ -74,6 +79,13 @@ class _RecoverPageState extends State<RecoverPage> {
         return;
       }
       _finish();
+    } on UnexpectedLegacyClaimException catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      final confirmed = await confirmLegacyDowngradeDialog(context, e);
+      if (confirmed && mounted) {
+        await _submitWith(allowLegacyDowngrade: true);
+      }
     } catch (e) {
       debugPrint('[recover_page.dart] Error: $e');
       if (!mounted) return;

@@ -94,23 +94,43 @@ func TestRefuseRawSecrets(t *testing.T) {
 	}
 }
 
-// TestGetSalt covers the three kinds of username: unknown, legacy and moved
-// to keys. Unknown and legacy get the same deterministic function, every call
-// returns the same salt, and only the legacy account is flagged.
+// TestGetSalt covers unknown usernames, legacy accounts (password hash and/or
+// phrase hash), and keyed accounts including admin-created ones awaiting a
+// first-login recovery key. Unknown and keyed accounts read false for both
+// legacy flags so GET /auth/salt cannot fingerprint modern accounts (#2784).
 func TestGetSalt(t *testing.T) {
 	database := setupAda(t)
 	queries := database.Queries
 	addLegacy(t, queries)
+	// Upgraded password that still carries a legacy recovery phrase hash.
+	if _, err := queries.CreateUser(context.Background(), db.CreateUserParams{
+		Username: "phrase-only", AuthKeyHash: dbtest.BcryptHash(t, authKeyOf(7)), AuthSalt: "AAAAAAAAAAAAAAAAAAAAAA==", RecoveryPhraseHash: dbtest.BcryptHash(t, "old-phrase"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Legacy password with no recovery phrase hash at all.
+	if _, err := queries.CreateUser(context.Background(), db.CreateUserParams{
+		Username: "pass-only", PasswordHash: dbtest.BcryptHash(t, "old-password"),
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	unknown, legacy, ada := saltOf(t, queries, "nobody"), saltOf(t, queries, "old"), saltOf(t, queries, "ada")
+	phraseOnly, passOnly := saltOf(t, queries, "phrase-only"), saltOf(t, queries, "pass-only")
 	if unknown.Legacy || unknown.LegacyRecovery {
 		t.Errorf("unknown = %+v, want it to look moved to keys", unknown)
 	}
 	if !legacy.Legacy || !legacy.LegacyRecovery {
 		t.Errorf("legacy = %+v, want both flags", legacy)
 	}
-	if ada.Legacy || !ada.LegacyRecovery {
-		t.Errorf("ada = %+v, want legacy false and legacyRecovery true until she has a recovery key", ada)
+	if ada.Legacy || ada.LegacyRecovery {
+		t.Errorf("ada = %+v, want both false on GetSalt even before her recovery key (#2784)", ada)
+	}
+	if phraseOnly.Legacy || !phraseOnly.LegacyRecovery {
+		t.Errorf("phrase-only = %+v, want legacy false and legacyRecovery true", phraseOnly)
+	}
+	if !passOnly.Legacy || passOnly.LegacyRecovery {
+		t.Errorf("pass-only = %+v, want legacy true and legacyRecovery false", passOnly)
 	}
 	for name, got := range map[string]authutil.GetSaltResult{"nobody": unknown, "old": legacy, "ada": ada} {
 		if raw, err := base64.StdEncoding.DecodeString(got.Salt); err != nil || len(raw) != 16 {

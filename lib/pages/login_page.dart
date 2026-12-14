@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/login/confirm_legacy_downgrade_dialog.dart';
 import 'package:quark/widgets/login/sign_in_form.dart';
 import 'package:quark/widgets/quark_connect_form.dart';
 import 'package:quark/widgets/setup/recovery_phrase_step.dart';
@@ -186,7 +188,9 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit() => _submitWith(allowLegacyDowngrade: false);
+
+  Future<void> _submitWith({required bool allowLegacyDowngrade}) async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _loading = true;
@@ -197,6 +201,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
       final result = await AuthService.login(
         username: _usernameController.text.trim(),
         password: _passwordController.text,
+        allowLegacyDowngrade: allowLegacyDowngrade,
       );
       if (!mounted) return;
       // The first sign-in of an admin-created account carries its recovery
@@ -209,6 +214,13 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
         return;
       }
       widget.onLoginSuccess();
+    } on UnexpectedLegacyClaimException catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      final confirmed = await confirmLegacyDowngradeDialog(context, e);
+      if (confirmed && mounted) {
+        await _submitWith(allowLegacyDowngrade: true);
+      }
     } catch (e) {
       debugPrint('[login_page.dart] Error: $e');
       if (!mounted) return;

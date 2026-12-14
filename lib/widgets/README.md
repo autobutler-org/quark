@@ -180,6 +180,10 @@ lib/widgets/
   login/
     active_host_card.dart       the active Quark from AppSettings, with the
                                 button that expands the host list
+    confirm_legacy_downgrade_dialog.dart
+                                confirms before sending a raw secret when a
+                                previously keyed Quark asks for `legacy` or
+                                `legacyRecovery` (#2784)
     host_switcher.dart          ActiveHostCard plus the inline HostManager,
                                 shared by the login and setup pages
   document_viewer/

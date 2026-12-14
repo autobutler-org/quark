@@ -618,6 +618,11 @@ class AuthService {
       settings.shortRecoveryPhrase.value = status.shortRecoveryPhrase;
       if (status.username != null) {
         await settings.setUsername(status.username);
+        await settings.recordKeyedAccount(
+          status.username!,
+          auth: true,
+          recovery: status.shortRecoveryPhrase,
+        );
       }
       _accountRefreshError = null;
     } catch (e) {
@@ -746,6 +751,11 @@ class AuthService {
       rethrow;
     }
     final token = body['token'] as String;
+    await AppSettings.instance.recordKeyedAccount(
+      username,
+      auth: true,
+      recovery: true,
+    );
     await AppSettings.instance.setSessionToken(token);
     await AppSettings.instance.setUsername(username);
     _unlockChatKeys(
@@ -768,12 +778,14 @@ class AuthService {
   static Future<LoginResult> login({
     required String username,
     required String password,
+    bool allowLegacyDowngrade = false,
   }) async {
     final uri = _baseUri.resolve('/api/v0/auth/login');
     final secret = await AuthSecret.resolve(
       username: username,
       password: password,
       use: AuthSecretUse.signIn,
+      allowLegacyDowngrade: allowLegacyDowngrade,
     );
     final response = await authHttpClientFactory()
         .post(
@@ -814,6 +826,11 @@ class AuthService {
         authSalt: secret.salt,
       );
     }
+    await AppSettings.instance.recordKeyedAccount(
+      username,
+      auth: true,
+      recovery: body['legacyRecovery'] != true || phrase != null,
+    );
     final result = LoginResult(
       sessionToken: token,
       username: username,
@@ -869,6 +886,11 @@ class AuthService {
       password: password,
       secret: secret,
       sessionToken: AppSettings.instance.bearerToken,
+    );
+    await AppSettings.instance.recordKeyedAccount(
+      session.username,
+      auth: true,
+      recovery: true,
     );
     await refreshAccount();
     return phrase;
@@ -980,6 +1002,11 @@ class AuthService {
         failureMessage: 'Recovery phrase backup not added',
       );
       if (chatKeys != null) ChatKeysController.instance.markPhraseWrapped();
+      await AppSettings.instance.recordKeyedAccount(
+        session.username,
+        auth: true,
+        recovery: true,
+      );
     } finally {
       phraseKeys.dispose();
     }
@@ -1049,15 +1076,18 @@ class AuthService {
   /// [recoveryPhrase], never the phrase. One without (`legacyRecovery`) can
   /// only be checked by the phrase, so it is sent once, beside the recovery
   /// key of a new phrase the app generates, and the result's
-  /// [LoginResult.recoveryPhrase] carries that phrase to show. The app
-  /// believes a `legacyRecovery` answer every time, so a compromised Quark can
-  /// collect the phrase this way (docs/chat-security.md).
+  /// [LoginResult.recoveryPhrase] carries that phrase to show. Unless
+  /// [allowLegacyDowngrade] is set after explicit user confirmation, a
+  /// `legacyRecovery` claim for an account this device has already seen hold a
+  /// recovery key on this Quark is refused with
+  /// [UnexpectedLegacyClaimException] (#2784).
   ///
   /// api: POST /api/v0/auth/recover
   static Future<LoginResult> recover({
     required String username,
     required String recoveryPhrase,
     required String newPassword,
+    bool allowLegacyDowngrade = false,
   }) async {
     // The salt asked for now is the one the Quark keeps with the new key.
     final secret = await AuthSecret.resolve(
@@ -1066,6 +1096,14 @@ class AuthService {
       use: AuthSecretUse.newCredential,
     );
     final legacy = secret.legacyRecovery;
+    if (legacy &&
+        !allowLegacyDowngrade &&
+        AppSettings.instance.hasKeyedRecovery(username)) {
+      throw UnexpectedLegacyClaimException(
+        username: username,
+        kind: LegacyClaimKind.recoveryPhrase,
+      );
+    }
     final crypto = await ChatCrypto.load();
     final typed = legacy
         ? null
@@ -1124,6 +1162,11 @@ class AuthService {
     throwUnlessOk(response, 'Recovery failed', orMessage: true);
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     final token = body['token'] as String;
+    await AppSettings.instance.recordKeyedAccount(
+      username,
+      auth: true,
+      recovery: true,
+    );
     await AppSettings.instance.setSessionToken(token);
     await AppSettings.instance.setUsername(username);
     // ponytail: unwraps again under the new password (one more Argon2id run)
@@ -1244,6 +1287,11 @@ class AuthService {
         mine: mine,
         context: 'Account request failed',
         notFound: Errors.accessRequestsOff,
+      );
+      await AppSettings.instance.recordKeyedAccount(
+        username,
+        auth: true,
+        recovery: true,
       );
       return mine.phrase;
     } finally {
@@ -1396,6 +1444,7 @@ class AuthService {
       // The status alone: the Quark's text for a refused key is not copy.
       throw ApiException(response.statusCode, 'Password change failed');
     }
+    await AppSettings.instance.recordKeyedAccount(session.username, auth: true);
   }
 
   /// Stores [wrapped], a vault key wrapped again under the password the

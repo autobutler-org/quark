@@ -99,7 +99,7 @@ stores a weaker one.
 | Setup                         | Generates the phrase and sends only its `recoveryKey`, then generates the identity, wraps it under the password and the phrase it shows, and uploads it |
 | Sign-in, no keys yet          | An account from before chat: generates and uploads, wrapped under the password only; Chat then prompts **Add recovery phrase** until a phrase wrap is added |
 | Sign-in                       | Downloads the wraps and opens the password one with the password from the form. A first-scheme password wrap is re-wrapped under `wrapKey` |
-| Sign-in, no recovery key      | The Quark answers `legacyRecovery: true`, as for an admin-created account's first sign-in: the app opens or makes the identity, generates a phrase, wraps the identity under it, and sends `recoveryKey` and the new row to `PUT /api/v0/auth/recovery-key`. Only after its 204 does it show the phrase |
+| Sign-in, no recovery key      | `POST /auth/login` answers `legacyRecovery: true`, as for an admin-created account's first sign-in: the app opens or makes the identity, generates a phrase, wraps the identity under it, and sends `recoveryKey` and the new row to `PUT /api/v0/auth/recovery-key`. Only after its 204 does it show the phrase |
 | Add missing phrase wrap       | Prompts for the password and existing recovery phrase from Chat or Vault; derives `recoveryKey` and re-wrapped `chatKeys` / `vaultKey`, sends `currentRecoveryKey` to `PUT /api/v0/auth/recovery-key`, which verifies the stored key hash before writing anything and leaves the recovery key unchanged |
 | Recovery                      | Sends `recoveryKey`, never the phrase, to fetch the wraps and to reset the password; opens the phrase wrap with the phrase's `wrapKey`, or an older one with Argon2id of the phrase, and sends both re-wrapped |
 | Recovery, Quark-made phrase   | The Quark answers `legacyRecovery: true`, so the app has to send the phrase, once. Generates a new one, sends its key as `newRecoveryKey` with the reset, wraps the identity under it, and shows it after the reset |
@@ -1075,11 +1075,12 @@ Quark restarts.
   - **The web app comes from the Quark.** In a browser, the code doing the crypto is served by the Quark it
     protects against, so a malicious one can serve code that sends the password. Only the native apps are
     outside its reach.
-  - **The legacy claim.** The app believes the Quark's `legacy` and `legacyRecovery` answers every time, because it
-    cannot tell a Quark that was reset or reinstalled from one that was compromised. So a compromised Quark can
-    claim that any account is `legacy` or `legacyRecovery`, on any device and at any time, and get the password at
-    that sign-in or the phrase at that recovery, that once. The password opens the password wrap and the phrase the
-    phrase wrap. A key the app derived still opens nothing.
+  - **The legacy claim.** Once a device has authenticated or recovered an account with derived keys on a Quark,
+    it pins that per `(host, username)` (surviving sign-out) and refuses any later `legacy` or `legacyRecovery`
+    claim from that Quark unless the user explicitly confirms in a warning dialog (#2784). Only a fresh device that
+    has never seen that account on that Quark has no prior pin and cannot distinguish a reset or reinstalled Quark
+    from a compromised one, which can harvest the password once at sign-in or the phrase once at recovery (the key
+    still opens nothing).
   - **Six-word phrases, 48 bits.** A new phrase is sixteen words from 256: 16 × log2(256) = 128 bits, out of
     reach of guessing (#2783). A phrase made before that is six words, 6 × 8 = 48 bits, and nothing replaces it
     until the account is recovered, which issues a new one. Argon2id makes each guess cost about 100 ms of a fast
