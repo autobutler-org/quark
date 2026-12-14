@@ -18,6 +18,7 @@ typedef CreateNamedVersionFn =
     Future<FileVersion> Function(String path, String label);
 typedef DeleteFileVersionFn = Future<void> Function(String path, String id);
 typedef CurrentContentFn = Future<Uint8List> Function(String path);
+typedef FileVersionUrlFn = Uri Function(String path, String id);
 
 /// State behind the version history sheet for the file at [path]: its saved
 /// versions, the load error, and which version is being restored, deleted or
@@ -39,6 +40,7 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
     this.createNamedVersion = FileVersionsService.createNamed,
     this.deleteVersion = FileVersionsService.delete,
     this.loadCurrent = _downloadCurrent,
+    this.versionUrl = FileVersionsService.contentUrl,
   });
 
   /// The live file's bytes: versions exist on the internal drive only, so
@@ -65,6 +67,7 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
   final CreateNamedVersionFn createNamedVersion;
   final DeleteFileVersionFn deleteVersion;
   final CurrentContentFn loadCurrent;
+  final FileVersionUrlFn versionUrl;
 
   List<FileVersion> _versions = const [];
   Map<int, String>? _usernames;
@@ -181,6 +184,10 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
       _setBusy(null);
     }
   }
+
+  /// The URL a player streams version [id] from, for a video preview that
+  /// must not download the version whole.
+  Uri contentUrl(String id) => versionUrl(path, id);
 
   String _authorName(int authorId) {
     if (authorId == 0) return 'System';

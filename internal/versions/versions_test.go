@@ -220,6 +220,44 @@ func TestVersions_SnapshotListDownloadRestoreDelete(t *testing.T) {
 	}
 }
 
+// A video version streams: a Range request gets 206 and only its bytes, so a
+// player seeks without downloading the whole version (#4737).
+func TestVersions_ContentAnswersARangeRequest(t *testing.T) {
+	h := newHarness(t, false)
+	h.grant(t, "videos", accessutil.Write)
+	h.write(t, "videos/clip.mp4", "0123456789abcdef")
+	v := h.snapshot(t, "videos/clip.mp4", "Cut")
+	h.write(t, "videos/clip.mp4", "replaced")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v0/versions/"+v.Version.ID+"/content"+q("videos/clip.mp4"), nil)
+	req.Header.Set("Range", "bytes=4-9")
+	w := httptest.NewRecorder()
+	h.engine.ServeHTTP(w, req)
+	if w.Code != http.StatusPartialContent || w.Body.String() != "456789" {
+		t.Fatalf("range = %d %q, want 206 456789", w.Code, w.Body.String())
+	}
+	if cr := w.Header().Get("Content-Range"); cr != "bytes 4-9/16" {
+		t.Errorf("Content-Range = %q, want bytes 4-9/16", cr)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "video/mp4" {
+		t.Errorf("Content-Type = %q, want video/mp4", ct)
+	}
+	if ar := w.Header().Get("Accept-Ranges"); ar != "bytes" {
+		t.Errorf("Accept-Ranges = %q, want bytes", ar)
+	}
+
+	// The player cannot send a header, so the route takes ?token=.
+	queryToken := false
+	for _, route := range versions.NewRouter(versions.Deps{}).Routes() {
+		if route.Path == "/versions/:id/content" {
+			queryToken = route.Policy.QueryToken
+		}
+	}
+	if !queryToken {
+		t.Error("GET /versions/:id/content must accept the session token in the query")
+	}
+}
+
 func TestVersions_AccessFollowsTheFile(t *testing.T) {
 	h := newHarness(t, true)
 	h.write(t, "shared/deck.qslide", "A")

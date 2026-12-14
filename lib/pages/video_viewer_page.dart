@@ -78,6 +78,13 @@ class VideoViewerPage extends StatefulWidget {
   /// out or the user picks Play now. Null offers no next episode.
   final ValueChanged<UpNextEpisode>? onPlayNext;
 
+  /// Plays the video and offers nothing that writes: no Save Frame, Trim,
+  /// Convert or watched mark, no subtitles from beside the file, and no
+  /// Download when it will not play. A version history preview streams a
+  /// version this way, so nothing on it can land beside the live file
+  /// (#4737).
+  final bool readOnly;
+
   const VideoViewerPage({
     super.key,
     required this.url,
@@ -95,6 +102,7 @@ class VideoViewerPage extends StatefulWidget {
     this.loadChapters = PlaybackPositionService.chapters,
     this.loadNextEpisode = PlaybackPositionService.nextEpisode,
     this.onPlayNext,
+    this.readOnly = false,
   });
 
   @override
@@ -248,7 +256,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     super.initState();
     final params = widget.url.queryParameters;
     final relPath = params['filePath'] ?? '';
-    if (relPath.isNotEmpty) {
+    if (relPath.isNotEmpty && !widget.readOnly) {
       _playback = VideoPlaybackController(
         relPath: relPath,
         serial: params['serial'],
@@ -648,7 +656,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
             }),
             child: const Text('Cancel'),
           ),
-        ] else
+        ] else if (!widget.readOnly)
           QuarkBarMenuButton(
             buttonKey: const ValueKey('video_viewer_more'),
             icon: QuarkIcons.more_vert,
@@ -703,7 +711,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
                     ? QuarkIcons.video_file_outlined
                     : QuarkIcons.error_outline,
                 headline: _errorMessage!,
-                action: _isUnsupportedFormat
+                action: _isUnsupportedFormat && !widget.readOnly
                     ? FilledButton.icon(
                         onPressed: _downloading ? null : _downloadVideo,
                         icon: _downloading

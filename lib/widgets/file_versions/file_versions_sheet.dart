@@ -8,6 +8,7 @@ import 'package:quark/pages/file_version_preview_page.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/pages/pdf_viewer_page.dart';
 import 'package:quark/pages/svg_viewer_page.dart';
+import 'package:quark/pages/video_viewer_page.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
@@ -50,8 +51,10 @@ Future<void> showFileVersionsSheet(
 /// it, so nothing it offers can save over the live file: images Flutter
 /// decodes itself, SVG, PDF, text, code and CSV as plain text, and the
 /// Quark's own documents, spreadsheets and slides drawn as their editors
-/// draw them (#4715). Any other kind, and a version over [maxPreviewBytes],
-/// says a preview is not available.
+/// draw them (#4715). A video streams from [FileVersionsController.contentUrl]
+/// into a read-only [VideoViewerPage], so it has no size limit (#4737). Any
+/// other kind, and any other version over [maxPreviewBytes], says a preview
+/// is not available.
 ///
 /// Compare opens a [FileVersionComparePage] on the version and the file as
 /// it is now: a line diff for text, code and CSV, and for the text of a Quark
@@ -278,6 +281,19 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
     if (version == null) return;
     final name = widget.name;
     final kind = fileKindForName(name);
+    if (kind == FileKind.video) {
+      _say();
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => VideoViewerPage(
+            url: _controller.contentUrl(id),
+            name: name,
+            readOnly: true,
+          ),
+        ),
+      );
+      return;
+    }
     final hasViewer = switch (kind) {
       FileKind.image => clientDecodedImageExtensions.contains(
         fileExtension(name),
