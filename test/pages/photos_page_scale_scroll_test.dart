@@ -434,6 +434,32 @@ void main() {
       await expectEveryTileOwnPicture(tester, 'first screen');
       final atStart = {...listed};
       final startCount = listed.length;
+      final startHeaders = find
+          .byWidgetPredicate(_isSectionHeader)
+          .evaluate()
+          .length;
+      final startTiles = find.byType(PhotoGridTile).evaluate().length;
+      final maxStartPages = size.width > 600 ? 6 : 4;
+      expect(
+        atStart.length,
+        lessThanOrEqualTo(maxStartPages),
+        reason: '$label: requested too many pages on open: $atStart',
+      );
+      expect(
+        atStart,
+        everyElement(lessThan(6 * PhotosController.pageSize)),
+        reason: '$label: requested off-screen page on open: $atStart',
+      );
+      expect(
+        startHeaders,
+        allOf(greaterThan(0), lessThan(20)),
+        reason: '$label: built $startHeaders headers on open',
+      );
+      expect(
+        startTiles,
+        allOf(greaterThan(0), lessThan(size.width > 600 ? 140 : 80)),
+        reason: '$label: built $startTiles tiles on open',
+      );
       final perRound = <int>[];
       for (var round = 1; round <= _rounds; round++) {
         final before = store.fetched.length;
@@ -472,12 +498,14 @@ void main() {
         );
       }
 
-      // Scrolling asks for each listing page once, however often it comes
-      // back to it (#3365). Today every page has loaded before the first
-      // fling, because the grid builds every section off screen (#4669), so
-      // scrolling should ask for nothing at all; once that is fixed the
-      // pages arrive here instead, still once each.
+      // Scrolling asks for each remaining listing page lazily, and at most once
+      // however often it comes back (#3365, #4669).
       final scrolled = listed.sublist(startCount);
+      expect(
+        scrolled,
+        isNotEmpty,
+        reason: '$label: scrolling did not load remaining pages lazily',
+      );
       expect(
         scrolled.where(atStart.contains),
         isEmpty,

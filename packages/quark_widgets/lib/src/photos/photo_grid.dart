@@ -6,6 +6,7 @@ import '../core/quark_loader.dart';
 import '../models/photo_grid_section.dart';
 import '../models/photo_item.dart';
 import '../theme/quark_tokens.dart';
+import 'photo_grid/lazy_sectioned_photo_grid.dart';
 import 'photo_grid/photo_grid_drag_selection.dart';
 import 'photo_grid/photo_grid_drag_target.dart';
 import 'photo_grid/photo_grid_geometry.dart';
@@ -434,41 +435,25 @@ class PhotoGridState extends State<PhotoGrid> {
       sections.fold<int>(0, (sum, s) => sum + s.count) == photos.length,
       'The section counts must add up to the number of photos.',
     );
-    final groups = <Widget>[];
+    final slices = <PhotoGridSectionSlice>[];
     var start = 0;
     for (final section in sections) {
       final first = start;
       start += section.count;
       if (section.count == 0) continue;
-      groups.add(
-        SliverMainAxisGroup(
-          slivers: [
-            PinnedHeaderSliver(
-              child: PhotoGridSectionHeader(
-                key: ValueKey('photo_grid_section_${section.id}'),
-                label: section.label,
-              ),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(gap, 0, gap, gap),
-              sliver: SliverGrid(
-                gridDelegate: gridDelegate,
-                delegate: SliverChildBuilderDelegate(
-                  (context, i) => tile(first + i),
-                  childCount: section.count,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
+      slices.add((section: section, first: first));
     }
-    return SliverMainAxisGroup(
+    return LazySectionedPhotoGrid(
       key: const ValueKey('photo_grid'),
-      slivers: [
-        ...groups,
-        if (hasMore) const SliverToBoxAdapter(child: loadingMore),
-      ],
+      sections: slices,
+      crossAxisCount: crossAxisCount,
+      gap: gap,
+      headerExtent: PhotoGridSectionHeader.extentOf(context),
+      photoCount: photos.length,
+      hasMore: hasMore,
+      loadingMore: loadingMore,
+      gridDelegate: gridDelegate,
+      tileBuilder: tile,
     );
   }
 }

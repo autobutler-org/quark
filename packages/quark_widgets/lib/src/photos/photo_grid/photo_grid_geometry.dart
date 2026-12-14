@@ -34,6 +34,9 @@ class PhotoGridGeometry {
       offset += headerExtent + _rows(count) * _stride;
       first += count;
     }
+    _totalExtent = _starts.isNotEmpty
+        ? offset
+        : (photoCount == 0 ? 0.0 : gap + _rows(photoCount) * _stride);
   }
 
   /// How many tiles fit across a row.
@@ -52,6 +55,7 @@ class PhotoGridGeometry {
   final List<double> _starts = [];
   final List<int> _firsts = [];
   final List<int> _counts = [];
+  late final double _totalExtent;
 
   double get _stride => _tile + gap;
 
@@ -59,6 +63,46 @@ class PhotoGridGeometry {
 
   /// Whether the grid is split into sections with headers.
   bool get hasSections => _starts.isNotEmpty;
+
+  /// Total scroll extent covered by every photo and section in the grid.
+  double get totalExtent => _totalExtent;
+
+  /// Number of non-empty sections in the grid.
+  int get sectionCount => _starts.length;
+
+  /// Starting scroll offset of [sectionIndex].
+  double sectionStart(int sectionIndex) => _starts[sectionIndex];
+
+  /// Ending scroll offset of [sectionIndex].
+  double sectionEnd(int sectionIndex) => sectionIndex + 1 < _starts.length
+      ? _starts[sectionIndex + 1]
+      : _totalExtent;
+
+  /// Index range of sections overlapping `[startOffset, endOffset)`, or null
+  /// when there are no sections or nothing overlaps.
+  ({int first, int last})? visibleSections(
+    double startOffset,
+    double endOffset,
+  ) {
+    if (!hasSections ||
+        endOffset <= 0 ||
+        startOffset >= _totalExtent ||
+        endOffset <= startOffset) {
+      return null;
+    }
+    var first = _sectionAtOffset(startOffset.clamp(0.0, _totalExtent));
+    while (sectionEnd(first) <= startOffset && first + 1 < _starts.length) {
+      first++;
+    }
+    var last = endOffset >= _totalExtent
+        ? _starts.length - 1
+        : _sectionAtOffset(endOffset);
+    while (last > first && _starts[last] >= endOffset) {
+      last--;
+    }
+    if (last < first) return null;
+    return (first: first, last: last);
+  }
 
   /// The section holding the photo at [index], by binary search.
   int _sectionOfIndex(int index) {
