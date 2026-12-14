@@ -135,6 +135,36 @@ class PhotoMarkupMark {
     'width': width,
   };
 
+  /// The mark from its JSON, as `GET /photos/edit/markup` answers the marks
+  /// kept on a photo (#4644): the inverse of [toJson]. Throws a
+  /// [FormatException] for a tool it does not know or a mark it cannot read.
+  factory PhotoMarkupMark.fromJson(Map<String, dynamic> json) {
+    final name = json['tool'];
+    final tool = PhotoMarkupTool.values
+        .where((t) => t.draws && t.name == name)
+        .firstOrNull;
+    final points = json['points'];
+    final color = json['color'];
+    final width = json['width'];
+    if (tool == null ||
+        points is! List ||
+        color is! Map ||
+        width is! num ||
+        points.any((p) => p is! Map || p['x'] is! num || p['y'] is! num)) {
+      throw FormatException('Not a markup mark: $json');
+    }
+    int channel(String c) => (color[c] as num? ?? 0).toInt().clamp(0, 255);
+    return PhotoMarkupMark(
+      tool: tool,
+      points: [
+        for (final p in points.cast<Map<dynamic, dynamic>>())
+          Offset((p['x'] as num).toDouble(), (p['y'] as num).toDouble()),
+      ],
+      color: Color.fromARGB(255, channel('r'), channel('g'), channel('b')),
+      width: width.toDouble(),
+    );
+  }
+
   /// The lines the mark is drawn as, in a [size] photo's pixels: the path
   /// itself, then an arrow's two head lines. A rectangle and an ellipse are
   /// one closed path each.

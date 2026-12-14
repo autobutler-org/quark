@@ -15,6 +15,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Decodes encoded image bytes into an image to draw.
 typedef DecodePhotoImageFn = Future<ui.Image> Function(Uint8List bytes);
 
+/// Reads the marks kept on a photo, the JSON of each in order.
+typedef LoadPhotoMarkupFn =
+    Future<List<Map<String, dynamic>>> Function(
+      String relPath, {
+      String? serial,
+    });
+
+/// Fetches what the markup editor draws kept marks over: the photo's
+/// original.
+typedef LoadPhotoMarkupBaseFn =
+    Future<Uint8List> Function(String relPath, {String? serial});
+
 typedef SavePhotoMarkupFn =
     Future<String> Function(
       String relPath,
@@ -40,11 +52,20 @@ typedef SaveMarkupSignatureFn =
 /// the Quark draws them in the same place on the full photo when it renders
 /// the save. The preview is the screen-sized upright one the viewer shows
 /// first; the canvas draws the marks over it, so nothing is rendered here.
+///
+/// A photo a markup was saved over keeps its marks (#4644). Opening it
+/// again loads them as the history's starting point, drawn over a preview
+/// of the photo's original rather than the photo that already shows them,
+/// so they can be erased, undone past or added to; the Quark renders the
+/// next save from the original too. Saving with every mark erased puts the
+/// original back.
 class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
   PhotoMarkupController({
     required this.relPath,
     this.serial,
     this.loadPreview = PhotoPreviewService.downloadPreviewBytes,
+    this.loadMarkup = FilesService.loadPhotoMarkup,
+    this.loadMarkupBase = FilesService.downloadPhotoMarkupBase,
     this.decode = decodePhotoImage,
     this.saveMarkup = FilesService.savePhotoMarkup,
     this.loadSignature = PhotoSignatureService.loadSignature,
@@ -58,6 +79,8 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
   final String? serial;
 
   final LoadPhotoPreviewFn loadPreview;
+  final LoadPhotoMarkupFn loadMarkup;
+  final LoadPhotoMarkupBaseFn loadMarkupBase;
   final DecodePhotoImageFn decode;
   final SavePhotoMarkupFn saveMarkup;
   final LoadMarkupSignatureFn loadSignature;
@@ -111,9 +134,17 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
   /// Whether there is an undone step to put back.
   bool get canRedo => _step < _history.length - 1;
 
-  /// Whether the edit changes the photo, which is when there is anything to
-  /// save or to discard.
-  bool get hasChanges => marks.isNotEmpty;
+  /// The marks the photo carried when the editor opened, kept by an earlier
+  /// save; empty for a photo never marked up.
+  List<PhotoMarkupMark> get savedMarks => _history.first;
+
+  /// Whether the edit changes the photo, which is when the marks differ
+  /// from the ones it opened with: there is something to save or to
+  /// discard.
+  bool get hasChanges => !listEquals(marks, savedMarks);
+
+  /// Whether the edit can be saved as a copy, which needs a mark to draw.
+  bool get canSaveCopy => marks.isNotEmpty;
 
   /// Whether the edit can be saved over the photo, rather than only as a
   /// copy.
@@ -129,7 +160,15 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
       return;
     }
     try {
-      final bytes = await loadPreview(relPath, serial: serial);
+      final saved = [
+        for (final json in await loadMarkup(relPath, serial: serial))
+          PhotoMarkupMark.fromJson(json),
+      ];
+      // Kept marks are drawn over the original, which the photo's own
+      // preview would show them burned into.
+      final bytes = saved.isEmpty
+          ? await loadPreview(relPath, serial: serial)
+          : await loadMarkupBase(relPath, serial: serial);
       if (bytes == null) throw Exception('The preview came back empty');
       final image = await decode(bytes);
       if (isDisposed) {
@@ -138,6 +177,10 @@ class PhotoMarkupController extends ChangeNotifier with SafeNotifier {
       }
       _preview = image;
       _loadError = null;
+      _history
+        ..clear()
+        ..add(List.unmodifiable(saved));
+      _step = 0;
     } catch (e) {
       if (isDisposed) return;
       _loadError = e;

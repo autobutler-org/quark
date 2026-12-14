@@ -31,10 +31,13 @@ void main() {
   late Object? saveError;
   late List<PhotoMarkupSignature> signatures;
   late Object? signatureError;
+  late List<Map<String, dynamic>> kept;
 
   PhotoMarkupController controller(String relPath) => PhotoMarkupController(
     relPath: relPath,
     loadPreview: (path, {serial}) async => Uint8List(1),
+    loadMarkup: (path, {serial}) async => kept,
+    loadMarkupBase: (path, {serial}) async => Uint8List(1),
     decode: (_) async => _image(),
     saveMarkup: (path, marks, {serial, asCopy = false}) async {
       saves.add(asCopy);
@@ -57,6 +60,7 @@ void main() {
     saveError = null;
     signatures = [];
     signatureError = null;
+    kept = [];
   });
 
   /// Opens the editor from a page that shows what it popped with.
@@ -249,5 +253,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PhotoSignaturePad), findsNothing);
     expect(find.text('Draw signature'), findsOneWidget);
+  });
+
+  testWidgets('reopens kept marks; erasing them all saves the original back', (
+    tester,
+  ) async {
+    // #4644: a pen line across the middle, kept by an earlier save.
+    kept = [
+      {
+        'tool': 'pen',
+        'points': [
+          {'x': 0.1, 'y': 0.5},
+          {'x': 0.9, 'y': 0.5},
+        ],
+        'color': {'r': 229, 'g': 57, 'b': 53},
+        'width': 0.02,
+      },
+    ];
+    final popped = await open(tester);
+    bool enabled(Key key) =>
+        tester.widget<ButtonStyleButton>(find.byKey(key)).enabled;
+    expect(enabled(save), isFalse, reason: 'nothing changed yet');
+
+    final eraser = find.byKey(const ValueKey('photo_markup_tool_eraser'));
+    await tester.ensureVisible(eraser);
+    await tester.tap(eraser);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(find.byKey(canvas)));
+    await tester.pumpAndSettle();
+    expect(enabled(save), isTrue);
+    expect(enabled(saveCopy), isFalse, reason: 'a copy would hold no mark');
+
+    await tester.tap(find.byKey(save));
+    await tester.pumpAndSettle();
+    expect(saves, [false]);
+    expect(sent.single, isEmpty);
+    expect(popped.value, 'Trip/beach.jpg');
   });
 }

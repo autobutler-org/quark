@@ -14,6 +14,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The first time the Signature tool is picked it opens the signature pad;
 /// **Change signature** opens it again to redraw.
 ///
+/// A photo marked up before opens with its saved marks, ready to change
+/// (#4644).
+///
 /// It is a drill-down from the photo viewer, pushed over it. It pops with
 /// the path of the file that holds the edit, or null when nothing was saved.
 /// Leaving with changes asks first.
@@ -162,7 +165,9 @@ class _PhotoMarkupPageState extends State<PhotoMarkupPage> {
                     hasChanges: controller.hasChanges && loadError == null,
                     isSaving: controller.isSaving,
                     onCancel: _cancel,
-                    onSaveCopy: () => _save(asCopy: true),
+                    onSaveCopy: controller.canSaveCopy
+                        ? () => _save(asCopy: true)
+                        : null,
                     onSave: controller.canSaveOver
                         ? () => _save(asCopy: false)
                         : null,

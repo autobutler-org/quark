@@ -14,7 +14,9 @@ import '../core/quark_loader.dart';
 /// save, and every button is disabled while [isSaving], which also shows a
 /// [QuarkLoader] beside them. A null [onSave] leaves Save out, for a photo
 /// that cannot be saved over: one the account may only read, or one in a
-/// format an edit cannot be written back in.
+/// format an edit cannot be written back in. A null [onSaveCopy] disables
+/// Save as copy, for an edit whose copy would hold nothing new: a markup
+/// whose every mark was erased, which Save turns back into the original.
 ///
 /// Key prefixes: `photo_edit_cancel`, `photo_edit_save_copy`,
 /// `photo_edit_save`.
@@ -48,8 +50,9 @@ class PhotoEditFinishBar extends StatelessWidget {
   /// Leaves the editor. The caller confirms first when [hasChanges].
   final VoidCallback onCancel;
 
-  /// Saves the edit as a new photo and leaves this one unchanged.
-  final VoidCallback onSaveCopy;
+  /// Saves the edit as a new photo and leaves this one unchanged. Null
+  /// disables the button.
+  final VoidCallback? onSaveCopy;
 
   /// Saves the edit over this photo. Null leaves the button out.
   final VoidCallback? onSave;

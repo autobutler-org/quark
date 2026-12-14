@@ -741,8 +741,12 @@ func (r *router) savePhotoMarkup(c *gin.Context) *serverutil.Response {
 		}
 		return serverutil.BadRequest(err)
 	}
-	if err := req.Markup.Validate(); err != nil {
-		return serverutil.BadRequest(err)
+	// No marks at all is how the editor takes back every kept mark (#4644),
+	// which SaveMarkup decides once it has read them.
+	if len(req.Markup.Marks) > 0 {
+		if err := req.Markup.Validate(); err != nil {
+			return serverutil.BadRequest(err)
+		}
 	}
 	access, view, refused := r.checkEditAccess(c, req.Serial, req.RelPath, req.Mode, req.DestDir)
 	if refused != nil {
@@ -771,4 +775,77 @@ func (r *router) savePhotoMarkup(c *gin.Context) *serverutil.Response {
 	}
 
 	return serverutil.Ok().WithData(savePhotoEditResponse{RelPath: saved})
+}
+
+// readableMarkupPhoto checks the caller may read the photo a markup GET
+// names, and opens its drive.
+func (r *router) readableMarkupPhoto(c *gin.Context, serial, relPath string) (vfs.VFS, *serverutil.Response) {
+	if relPath == "" {
+		return nil, serverutil.BadRequest(fmt.Errorf("relPath is required"))
+	}
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return nil, resp
+	}
+	if !access.Check(serial, relPath, accessutil.Read).Readable {
+		return nil, serverutil.NotFound(apiutil.ErrPhotoNotFound)
+	}
+	if _, resp := r.servableView(c, serial, relPath); resp != nil {
+		return nil, resp
+	}
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
+	if err != nil {
+		return nil, serverutil.ErrorResponse(err)
+	}
+	return fsys, nil
+}
+
+func (r *router) getPhotoMarkup(c *gin.Context) *serverutil.Response {
+	serial, relPath := c.Query("serial"), c.Query("relPath")
+	fsys, resp := r.readableMarkupPhoto(c, serial, relPath)
+	if resp != nil {
+		return resp
+	}
+	kept, err := r.deps.PhotoEdits.Instructions(InstructionsParams{Ctx: c.Request.Context(), FS: fsys, Path: relPath})
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	out := photoMarkupResponse{Marks: []MarkupMark{}}
+	if kept.Instructions != nil && kept.Instructions.Markup != nil {
+		out.Marks = kept.Instructions.Markup.Marks
+	}
+	return serverutil.Ok().WithData(out)
+}
+
+func (r *router) getPhotoMarkupBase(c *gin.Context) *serverutil.Response {
+	serial, relPath := c.Query("serial"), c.Query("relPath")
+	maxSide := 0
+	if raw := c.Query("maxSide"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 {
+			return serverutil.BadRequest(fmt.Errorf("maxSide must be a whole number"))
+		}
+		maxSide = v
+	}
+	fsys, resp := r.readableMarkupPhoto(c, serial, relPath)
+	if resp != nil {
+		return resp
+	}
+	release, busy := r.acquireDecode(c)
+	if busy != nil {
+		return busy
+	}
+	// A preview is at most MaxPreviewSide on its long side, so it is held
+	// whole, and a failure still answers with an error.
+	var out bytes.Buffer
+	err := MarkupBase(MarkupBaseParams{
+		Ctx: c.Request.Context(), FS: fsys, Store: r.deps.PhotoEdits, Path: relPath, MaxSide: maxSide, Dest: &out,
+	})
+	release()
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "image/jpeg", out.Bytes())
+	return nil
 }

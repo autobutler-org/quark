@@ -182,30 +182,96 @@ type SaveMarkupParams struct {
 	Markup  Markup
 }
 
-// SaveMarkup renders the edit from the photo at Path and finishes it
-// through SaveRendered: over the photo, keeping its original, or as a copy.
-// It returns the path of the file that holds the edit: the photo itself
-// after a save over it, or the new copy.
+// SaveMarkup renders the edit and finishes it through SaveRendered: over the
+// photo, keeping its original, or as a copy. It returns the path of the file
+// that holds the edit: the photo itself after a save over it, or the new
+// copy.
+//
+// A save over the photo keeps the marks beside its original (#4644), so the
+// editor can reopen them. When the photo already carries marks kept that
+// way, the edit is rendered from the original rather than over the old
+// marks, since the editor started from them and sends them all again; a
+// copy is rendered the same way and keeps no marks of its own. Saving no
+// marks at all over such a photo reverts it, which is the original with
+// nothing drawn on it, byte for byte.
 func SaveMarkup(params SaveMarkupParams) (string, error) {
 	if params.Ctx != nil {
 		if err := params.Ctx.Err(); err != nil {
 			return "", err
 		}
 	}
+	kept, err := params.Store.Instructions(InstructionsParams{Ctx: params.Ctx, FS: params.FS, Path: params.Path})
+	if err != nil {
+		return "", err
+	}
+	if kept.Instructions == nil || kept.Instructions.Markup == nil {
+		kept.Original = ""
+	}
+	if len(params.Markup.Marks) == 0 && kept.Original != "" && !params.AsCopy {
+		if err := params.Store.Revert(RevertParams{
+			Ctx: params.Ctx, FS: params.FS, Bus: params.Bus, Serial: params.Serial, Path: params.Path,
+		}); err != nil {
+			return "", err
+		}
+		return params.Path, nil
+	}
 	if err := params.Markup.Validate(); err != nil {
 		return "", err
 	}
+	var instructions *EditInstructions
+	if !params.AsCopy {
+		instructions = &EditInstructions{Markup: &params.Markup}
+	}
 	saved, err := SaveRendered(SaveRenderedParams{
 		Ctx: params.Ctx, FS: params.FS, Bus: params.Bus, Serial: params.Serial,
-		Store: params.Store, Path: params.Path, AsCopy: params.AsCopy, DestDir: params.DestDir,
+		Store: params.Store, Path: params.Path, Source: kept.Original, AsCopy: params.AsCopy, DestDir: params.DestDir,
 		Prepare: func(p *LoadedPhoto) (Output, error) {
 			return prepareMarkup(params.Ctx, p, params.Markup), nil
 		},
+		Instructions: instructions,
 	})
 	if err != nil {
 		return "", err
 	}
 	return saved.Path, nil
+}
+
+// MarkupBaseParams draws the photo a markup edit is drawn over.
+type MarkupBaseParams struct {
+	Ctx   context.Context
+	FS    vfs.VFS
+	Store *EditStore
+	// Path is the photo's path on FS.
+	Path string
+	// MaxSide is the preview's long side at most, as for PreviewAdjust.
+	MaxSide int
+	// Dest receives the preview, an upright JPEG with no metadata.
+	Dest io.Writer
+}
+
+// MarkupBase writes a preview of what the markup editor draws over: the
+// photo's kept original when the photo carries kept marks, so they can be
+// changed without the old ones showing through, and the photo itself
+// otherwise.
+func MarkupBase(params MarkupBaseParams) error {
+	kept, err := params.Store.Instructions(InstructionsParams{Ctx: params.Ctx, FS: params.FS, Path: params.Path})
+	if err != nil {
+		return err
+	}
+	source := params.Path
+	if kept.Instructions != nil && kept.Instructions.Markup != nil {
+		source = kept.Original
+	}
+	f, err := params.FS.Open(params.Ctx, source)
+	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrIsDirectory) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	_, err = PreviewAdjust(PreviewAdjustParams{Source: f, Name: source, MaxSide: params.MaxSide, Dest: params.Dest})
+	return err
 }
 
 // An arrow's head is two lines from its tip, each markupArrowHeadAngle off the
