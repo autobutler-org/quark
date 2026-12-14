@@ -16,7 +16,10 @@ on:
   merge_group:
 
 # Only publishing runs (push and workflow_dispatch) share a lock, so two never
-# push latest at once. Every other run gets its own group and never waits.
+# push latest at once. GitHub Actions keeps at most one running and one pending
+# run in a group even with cancel-in-progress: false, so a third push cancels
+# the pending middle run; changes compares push runs against the last
+# successful publishing run (#4407) so canceled pushes are not dropped.
 concurrency:
   group: >-
     ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -32,11 +35,13 @@ env:
 
 jobs:
   # Works out whether a change touches the images, from .github/path-filters.yml.
-  # Pushes to main compare against the previous commit. Manual runs skip the filter,
-  # its output is empty, and everything builds.
+  # Pushes to main compare against the last successful publishing run so any
+  # changes from an earlier canceled push still rebuild (#4407). Manual runs or
+  # a failed base lookup skip filtering so outputs stay empty and everything builds.
   changes:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
@@ -44,13 +49,29 @@ jobs:
       factory_worker: ${{ steps.filter.outputs.factory_worker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Find last published commit
+        id: base
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          sha="$(./scripts/ci-image-base.bash)"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
       - name: Filter paths
         id: filter
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        if: >-
+          github.event_name == 'pull_request' ||
+          (github.event_name == 'push' && steps.base.outputs.sha != '')
         # A filter that fails leaves the output empty, and every image builds.
         continue-on-error: true
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
+          base: ${{ github.event_name == 'push' && steps.base.outputs.sha || '' }}
+          ref: ${{ github.event_name == 'push' && github.sha || '' }}
           filters: .github/path-filters.yml
 
   build:
