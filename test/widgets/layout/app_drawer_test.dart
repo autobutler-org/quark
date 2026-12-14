@@ -9,8 +9,8 @@ import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
 /// #4151: System's Health and Storage describe the device and offer a member
-/// nothing to do, so the drawer offers System to admins only, the way it
-/// offers Users.
+/// nothing to do, so the drawer offers System to admins only. #4152: the
+/// Users row is gone for everyone; people are System's People tab.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final settings = AppSettings.instance;
@@ -52,12 +52,14 @@ void main() {
     expect(find.byKey(users), findsNothing);
   });
 
-  testWidgets('offers an admin the System row', (tester) async {
+  testWidgets('offers an admin the System row and no Users row', (
+    tester,
+  ) async {
     settings.isAdmin.value = true;
 
     await pumpDrawer(tester);
 
     expect(find.byKey(system), findsOneWidget);
-    expect(find.byKey(users), findsOneWidget);
+    expect(find.byKey(users), findsNothing);
   });
 }

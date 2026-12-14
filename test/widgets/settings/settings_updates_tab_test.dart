@@ -11,17 +11,24 @@ import '../../support/text_scale.dart';
 /// NixOS, survives 200% text, and at both text sizes every control on it, the
 /// release notes link included, is a 48dp target a screen reader can name.
 ///
-/// #4151: Reset this Quark lives at the end of the tab's Maintenance group,
-/// for admins only, rather than beside Delete account.
+/// #4151: Reset this Quark lives at the end of the tab, for admins only,
+/// rather than beside Delete account. #4152: the tab is System's Maintenance
+/// now: Updates, Keep it running, Beta features, then the reset.
 void main() {
   const maintenance = ValueKey('settings_maintenance');
   const reset = ValueKey('settings_reset_quark');
 
-  Future<void> pumpTab(WidgetTester tester, {bool isAdmin = true}) async {
+  Future<void> pumpTab(
+    WidgetTester tester, {
+    bool isAdmin = true,
+    Widget? betaFeatures,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
-        home: Scaffold(body: updatesTab(isAdmin: isAdmin)),
+        home: Scaffold(
+          body: updatesTab(isAdmin: isAdmin, betaFeatures: betaFeatures),
+        ),
       ),
     );
     await tester.pump();
@@ -31,13 +38,16 @@ void main() {
     ('narrow', narrowViewport),
     ('wide', wideViewport),
   ]) {
-    testWidgets('an admin finds the reset last, in Maintenance ($name)', (
+    testWidgets('an admin finds the reset last, after the betas ($name)', (
       tester,
     ) async {
-      setViewport(tester, size);
-      await pumpTab(tester);
+      // Tall, so the whole list is built and its order can be read.
+      setViewport(tester, Size(size.width, 2400));
+      await pumpTab(tester, betaFeatures: const Text('beta switches'));
 
-      expect(find.text('Maintenance'), findsOneWidget);
+      expect(find.text('Updates'), findsOneWidget);
+      expect(find.text('Keep it running'), findsOneWidget);
+      expect(find.text('Beta features'), findsOneWidget);
       // #3283: a rescan of the music library is maintenance too.
       expect(
         find.descendant(
@@ -46,12 +56,18 @@ void main() {
         ),
         findsOneWidget,
       );
+      double top(Finder finder) => tester.getTopLeft(finder).dy;
       expect(
-        find.descendant(
-          of: find.byKey(maintenance),
-          matching: find.byKey(reset),
-        ),
-        findsOneWidget,
+        top(find.text('Keep it running')),
+        greaterThan(top(find.text('Updates'))),
+      );
+      expect(
+        top(find.text('Beta features')),
+        greaterThan(top(find.byKey(const ValueKey('rescan_music_button')))),
+      );
+      expect(
+        top(find.byKey(reset)),
+        greaterThan(top(find.text('beta switches'))),
       );
       expect(
         find.ancestor(
@@ -64,10 +80,13 @@ void main() {
     });
   }
 
-  testWidgets('a member gets no reset and no Maintenance group', (
-    tester,
-  ) async {
-    await pumpTab(tester, isAdmin: false);
+  testWidgets('a member gets no reset, upkeep or betas', (tester) async {
+    await pumpTab(
+      tester,
+      isAdmin: false,
+      betaFeatures: const Text('beta switches'),
+    );
+    expect(find.text('beta switches'), findsNothing);
 
     expect(find.byKey(maintenance), findsNothing);
     expect(find.byKey(reset), findsNothing);
@@ -217,13 +236,15 @@ void main() {
 }
 
 /// The tab with release notes for the installed version.
-SettingsUpdatesTab updatesTab({bool isAdmin = true}) => SettingsUpdatesTab(
-  hasHost: true,
-  isAdmin: isAdmin,
-  disconnected: false,
-  installedVersion: 'v1.42.0',
-  installedReleaseUrl: 'https://example.com/releases/v1.42.0',
-  isLoadingVersion: false,
-  versionError: null,
-  onOpenReleaseNotes: (_) {},
-);
+SettingsUpdatesTab updatesTab({bool isAdmin = true, Widget? betaFeatures}) =>
+    SettingsUpdatesTab(
+      betaFeatures: betaFeatures,
+      hasHost: true,
+      isAdmin: isAdmin,
+      disconnected: false,
+      installedVersion: 'v1.42.0',
+      installedReleaseUrl: 'https://example.com/releases/v1.42.0',
+      isLoadingVersion: false,
+      versionError: null,
+      onOpenReleaseNotes: (_) {},
+    );

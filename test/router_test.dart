@@ -656,18 +656,113 @@ void main() {
     });
   });
 
+  // #4152: Settings' Quark-wide tabs and the Users page moved into System.
+  // Old links and bookmarks land on the tab that took them in.
+  group('the System tabs', () {
+    test('are Health, People, Storage, Network, Maintenance and Jobs', () {
+      expect(SystemTab.values.map(AppRoutes.systemTab), [
+        '/system/health',
+        '/system/people',
+        '/system/storage',
+        '/system/network',
+        '/system/maintenance',
+        '/system/jobs',
+      ]);
+    });
+
+    test('are admin-only but Jobs', () {
+      for (final tab in SystemTab.values) {
+        expect(
+          adminRoutes.contains(AppRoutes.systemTab(tab)),
+          tab != SystemTab.jobs,
+          reason: tab.slug,
+        );
+      }
+    });
+
+    test('the app declares the old paths before the Settings tabs', () {
+      final paths = router.configuration.routes
+          .whereType<GoRoute>()
+          .map((route) => route.path)
+          .toList();
+      for (final alias in systemAliases) {
+        expect(
+          paths.indexOf(alias.path),
+          lessThan(paths.indexOf('/settings/:tab')),
+          reason: alias.path,
+        );
+      }
+    });
+
+    Future<GoRouter> pumpApp(WidgetTester tester, String location) async {
+      Widget page(String name) => Text(name, textDirection: TextDirection.ltr);
+      final r = GoRouter(
+        initialLocation: location,
+        routes: [
+          ...tabbedRoutes(
+            path: AppRoutes.system,
+            tabs: SystemTab.values,
+            builder: (tab, _) => page('system ${tab.slug}'),
+          ),
+          ...systemAliases,
+          ...tabbedRoutes(
+            path: AppRoutes.settings,
+            tabs: SettingsTab.values,
+            builder: (tab, _) => page('settings ${tab.slug}'),
+          ),
+        ],
+      );
+      addTearDown(r.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
+      await tester.pumpAndSettle();
+      return r;
+    }
+
+    for (final (old, now) in [
+      ('/users', '/system/people'),
+      ('/users/accounts', '/system/people'),
+      ('/users/groups?x=1', '/system/people?x=1'),
+      ('/settings/network', '/system/network'),
+      ('/settings/updates', '/system/maintenance'),
+      ('/settings/features?x=1', '/system/maintenance?x=1'),
+      ('/health', '/system/health'),
+      ('/devices', '/system/storage'),
+      ('/jobs', '/system/jobs'),
+    ]) {
+      testWidgets('$old lands on $now', (tester) async {
+        final r = await pumpApp(tester, old);
+
+        expect(r.routerDelegate.currentConfiguration.uri.toString(), now);
+        expect(
+          find.text('system ${Uri.parse(now).pathSegments.last}'),
+          findsOneWidget,
+        );
+      });
+    }
+
+    for (final tab in SettingsTab.values) {
+      testWidgets('/settings/${tab.slug} still opens in Settings', (
+        tester,
+      ) async {
+        await pumpApp(tester, AppRoutes.settingsTab(tab));
+
+        expect(find.text('settings ${tab.slug}'), findsOneWidget);
+      });
+    }
+  });
+
   // #2349: a page whose tabs have their own URLs.
   group('tabbedRoutes', () {
     Future<GoRouter> pumpTabbed(
       WidgetTester tester,
       String location, {
-      UsersTab Function(BuildContext context)? initialTab,
+      SettingsTab Function(BuildContext context)? initialTab,
     }) async {
       final r = GoRouter(
         initialLocation: location,
         routes: tabbedRoutes(
-          path: AppRoutes.users,
-          tabs: UsersTab.values,
+          path: AppRoutes.settings,
+          tabs: SettingsTab.values,
           initialTab: initialTab,
           builder: (tab, onTabSelected) =>
               _TabbedPage(tab: tab, onTabSelected: onTabSelected),
@@ -685,51 +780,51 @@ void main() {
     setUp(() => _TabbedPageState.created = 0);
 
     testWidgets('the base path redirects to the first tab', (tester) async {
-      final r = await pumpTabbed(tester, AppRoutes.users);
+      final r = await pumpTabbed(tester, AppRoutes.settings);
 
-      expect(at(r), '/users/accounts');
-      expect(find.text('tab accounts'), findsOneWidget);
+      expect(at(r), '/settings/general');
+      expect(find.text('tab general'), findsOneWidget);
     });
 
     testWidgets('a tab URL opens on that tab', (tester) async {
-      final r = await pumpTabbed(tester, '/users/groups');
+      final r = await pumpTabbed(tester, '/settings/account');
 
-      expect(at(r), '/users/groups');
-      expect(find.text('tab groups'), findsOneWidget);
+      expect(at(r), '/settings/account');
+      expect(find.text('tab account'), findsOneWidget);
     });
 
     testWidgets('an unknown tab redirects to the first tab', (tester) async {
-      final r = await pumpTabbed(tester, '/users/bogus');
+      final r = await pumpTabbed(tester, '/settings/bogus');
 
-      expect(at(r), '/users/accounts');
-      expect(find.text('tab accounts'), findsOneWidget);
+      expect(at(r), '/settings/general');
+      expect(find.text('tab general'), findsOneWidget);
     });
 
     testWidgets('the query string survives the redirect', (tester) async {
-      final base = await pumpTabbed(tester, '/users?serial=abc');
-      expect(at(base), '/users/accounts?serial=abc');
+      final base = await pumpTabbed(tester, '/settings?serial=abc');
+      expect(at(base), '/settings/general?serial=abc');
 
-      base.go('/users/bogus?serial=abc');
+      base.go('/settings/bogus?serial=abc');
       await tester.pumpAndSettle();
-      expect(at(base), '/users/accounts?serial=abc');
+      expect(at(base), '/settings/general?serial=abc');
     });
 
     testWidgets('switching tabs keeps the same page State', (tester) async {
-      final r = await pumpTabbed(tester, AppRoutes.users);
+      final r = await pumpTabbed(tester, AppRoutes.settings);
       final before = tester.state(find.byType(_TabbedPage));
 
-      await tester.tap(find.byKey(const ValueKey('select_groups')));
+      await tester.tap(find.byKey(const ValueKey('select_account')));
       await tester.pumpAndSettle();
 
-      expect(at(r), '/users/groups');
-      expect(find.text('tab groups'), findsOneWidget);
+      expect(at(r), '/settings/account');
+      expect(find.text('tab account'), findsOneWidget);
       expect(tester.state(find.byType(_TabbedPage)), same(before));
 
       // The browser's back button lands as a go to the earlier URL.
-      r.go('/users/accounts');
+      r.go('/settings/general');
       await tester.pumpAndSettle();
 
-      expect(find.text('tab accounts'), findsOneWidget);
+      expect(find.text('tab general'), findsOneWidget);
       expect(tester.state(find.byType(_TabbedPage)), same(before));
       expect(_TabbedPageState.created, 1);
     });
@@ -738,35 +833,35 @@ void main() {
     testWidgets('initialTab is where the base path and an unknown tab land', (
       tester,
     ) async {
-      var initial = UsersTab.groups;
+      var initial = SettingsTab.account;
       final r = await pumpTabbed(
         tester,
-        '/users?serial=abc',
+        '/settings?serial=abc',
         initialTab: (_) => initial,
       );
-      expect(at(r), '/users/groups?serial=abc');
-      expect(find.text('tab groups'), findsOneWidget);
+      expect(at(r), '/settings/account?serial=abc');
+      expect(find.text('tab account'), findsOneWidget);
 
-      r.go('/users/bogus?serial=abc');
+      r.go('/settings/bogus?serial=abc');
       await tester.pumpAndSettle();
-      expect(at(r), '/users/groups?serial=abc');
+      expect(at(r), '/settings/account?serial=abc');
 
       // Read on every redirect, so a changed setting needs no restart.
-      initial = UsersTab.accounts;
-      r.go(AppRoutes.users);
+      initial = SettingsTab.general;
+      r.go(AppRoutes.settings);
       await tester.pumpAndSettle();
-      expect(at(r), '/users/accounts');
+      expect(at(r), '/settings/general');
     });
 
     testWidgets('a tab URL wins over initialTab', (tester) async {
       final r = await pumpTabbed(
         tester,
-        '/users/accounts',
-        initialTab: (_) => UsersTab.groups,
+        '/settings/general',
+        initialTab: (_) => SettingsTab.account,
       );
 
-      expect(at(r), '/users/accounts');
-      expect(find.text('tab accounts'), findsOneWidget);
+      expect(at(r), '/settings/general');
+      expect(find.text('tab general'), findsOneWidget);
     });
 
     testWidgets('the app opens /calendar on the view chosen in Settings', (
@@ -1000,14 +1095,12 @@ void main() {
       );
     });
 
-    test('are General, Account, Network, Updates, About and Features', () {
+    // #4152: what belongs to the whole Quark moved to System.
+    test('are General, Account and About', () {
       expect(SettingsTab.values.map(AppRoutes.settingsTab), [
         '/settings/general',
         '/settings/account',
-        '/settings/network',
-        '/settings/updates',
         '/settings/about',
-        '/settings/features',
       ]);
     });
 
@@ -1157,6 +1250,12 @@ void main() {
         redirect: authRedirect,
         refreshListenable: routerRefreshListenable,
         routes: [
+          ...systemAliases,
+          GoRoute(
+            path: '${AppRoutes.system}/:tab',
+            builder: (_, state) =>
+                Text('system ${state.pathParameters['tab']}'),
+          ),
           GoRoute(
             path: '${AppRoutes.settings}/:tab',
             builder: (_, state) =>
@@ -1398,7 +1497,9 @@ void main() {
       expect(at(r), '/chat/12');
     });
 
-    testWidgets('the Features tab of Settings is for admins only (#2542)', (
+    // #2542, #4152: the beta features moved to System › Maintenance, an
+    // admin's, and the old Features tab's URL follows them there.
+    testWidgets('the old Features tab of Settings is for admins only', (
       tester,
     ) async {
       await signIn();
@@ -1408,7 +1509,7 @@ void main() {
       authStatusProbe = () async =>
           const AuthStatus(setupComplete: true, isAdmin: true);
       r = await pumpGated(tester, '/settings/features');
-      expect(at(r), '/settings/features');
+      expect(at(r), '/system/maintenance');
     });
 
     // #2500: signing in from a chat link used to land on Files.
@@ -1869,8 +1970,8 @@ void main() {
 class _TabbedPage extends StatefulWidget {
   const _TabbedPage({required this.tab, required this.onTabSelected});
 
-  final UsersTab tab;
-  final ValueChanged<UsersTab> onTabSelected;
+  final SettingsTab tab;
+  final ValueChanged<SettingsTab> onTabSelected;
 
   @override
   State<_TabbedPage> createState() => _TabbedPageState();
@@ -1891,9 +1992,9 @@ class _TabbedPageState extends State<_TabbedPage> {
       children: [
         Text('tab ${widget.tab.slug}'),
         TextButton(
-          key: const ValueKey('select_groups'),
-          onPressed: () => widget.onTabSelected(UsersTab.groups),
-          child: const Text('groups'),
+          key: const ValueKey('select_account'),
+          onPressed: () => widget.onTabSelected(SettingsTab.account),
+          child: const Text('account'),
         ),
       ],
     ),

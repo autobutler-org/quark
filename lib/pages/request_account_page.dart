@@ -13,7 +13,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// recovery phrase for the new account, then "request sent".
 ///
 /// Reached from the sign-in form when the Quark takes requests. An admin
-/// approves the request on the Users page; until then signing in says the
+/// approves the request on System › People; until then signing in says the
 /// request is waiting.
 class RequestAccountPage extends StatefulWidget {
   const RequestAccountPage({super.key});

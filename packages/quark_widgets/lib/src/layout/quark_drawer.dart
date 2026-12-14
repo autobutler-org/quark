@@ -46,14 +46,12 @@ enum QuarkDrawerSection {
   /// Chat.
   chat(QuarkIcons.forum_outlined, 'Chat'),
 
-  /// The Quark itself: its health, its drives and its jobs.
+  /// The Quark itself: its health, its people, its drives, its network, its
+  /// upkeep and its jobs.
   system(QuarkIcons.memory, 'System'),
 
   /// The encrypted vault.
   vault(QuarkIcons.lock_outline, 'Vault'),
-
-  /// The accounts on the Quark.
-  users(QuarkIcons.person_outline, 'Users'),
 
   /// App settings.
   settings(QuarkIcons.settings_outlined, 'Settings');
@@ -80,7 +78,7 @@ enum QuarkDrawerSection {
 ///   tapping the row calls [onMoreAppsChanged] with the opposite of
 ///   [moreAppsExpanded], and the caller remembers it. Empty draws no row.
 /// - [manage] follows under a "Manage" heading (#2046), such as Settings, and
-///   System and Users for an admin.
+///   System for an admin.
 ///
 /// Each heading is drawn only when it has a row under it, and a screen reader
 /// hears it as a heading, so either group can be jumped to (#3187). A section
@@ -100,7 +98,7 @@ enum QuarkDrawerSection {
 /// is unread is the caller's to know; without a Chat row there is no dot.
 ///
 /// Key prefixes: `drawer_<section>` on each row, for example `drawer_photos`
-/// and `drawer_users`; `drawer_chat_unread` on the Chat row's unread dot;
+/// and `drawer_system`; `drawer_chat_unread` on the Chat row's unread dot;
 /// `drawer_more_apps` on the "More apps" row and `drawer_more_apps_unread` on
 /// its dot; `drawer_group_apps` and `drawer_group_manage` on the headings;
 /// `drawer_wordmark` on the product name; `drawer_host` on the header when it

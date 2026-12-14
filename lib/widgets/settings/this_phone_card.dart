@@ -3,12 +3,13 @@ import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/widgets/layout/remote_access_pause_banner.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Remote access on this device, on the Network tab of Settings (#2876).
+/// Remote access on this device, under This device on Settings › General
+/// (#2876, #4152).
 ///
 /// The same switch as the connection sheet. Turning it off asks how long,
 /// and that pause stops only this device's node. The label says "this
 /// phone" or "this computer" for the device the app is on (#3779). The
-/// Network tab leaves this card out where there is no on-device node. The
+/// General tab leaves this card out where there is no on-device node. The
 /// switch reads off until this device has paired, and the line under it
 /// says where setup stands: waiting on the Quark, what to do away from
 /// home, or why it is not working (#3776). Turning it on checks again,

@@ -1,22 +1,20 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:quark/controllers/feature_flags_controller.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark/pages/settings_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
-import 'package:quark_widgets/quark_widgets.dart' show SettingsRow;
 
 import '../support/tap_target_guidelines.dart' show setViewport;
 import '../support/unreachable_quark.dart';
 import '../support/secure_storage.dart';
 
-/// #2350: Settings is five tabs, each with its own URL. Every tab lays out on
-/// a phone and on a desktop, shows what it is meant to hold, and reports a
-/// tab the user picks so the router can move the address bar.
+/// #2350: Settings is tabs, each with its own URL; since #4152 three of them,
+/// this device and this account. Every tab lays out on a phone and on a
+/// desktop, shows what it is meant to hold, and reports a tab the user picks
+/// so the router can move the address bar.
 void main() {
   final settings = AppSettings.instance;
 
@@ -64,19 +62,14 @@ void main() {
   Future<List<SettingsTab>> pumpAt(
     WidgetTester tester,
     SettingsTab tab,
-    Size size, {
-    FeatureFlagsController? featureFlags,
-  }) async {
+    Size size,
+  ) async {
     setViewport(tester, size);
 
     final selected = <SettingsTab>[];
     await tester.pumpWidget(
       MaterialApp(
-        home: SettingsPage(
-          tab: tab,
-          onTabSelected: selected.add,
-          featureFlags: featureFlags,
-        ),
+        home: SettingsPage(tab: tab, onTabSelected: selected.add),
       ),
     );
     for (var i = 0; i < 5; i++) {
@@ -95,10 +88,7 @@ void main() {
   const marker = {
     SettingsTab.general: 'Backend hosts',
     SettingsTab.account: 'Sign out',
-    SettingsTab.network: 'Remote access',
-    SettingsTab.updates: 'Quark version (installed)',
     SettingsTab.about: 'Software Bill of Materials',
-    SettingsTab.features: 'Hides Notes; stored notes are kept.',
   };
 
   const viewports = {'narrow': Size(360, 640), 'wide': Size(1280, 800)};
@@ -134,76 +124,55 @@ void main() {
     expect(find.byKey(const ValueKey('settings_reset_quark')), findsNothing);
   });
 
-  /// The Features tab's label in the tab bar.
-  Finder featuresTab() => find.text('Features');
-
-  testWidgets('shows admins the Features tab (#2542)', (tester) async {
+  // #4152: the Quark-wide tabs moved to System, even for an admin.
+  testWidgets('shows an admin only General, Account and About', (tester) async {
     await pumpAt(tester, SettingsTab.general, const Size(1280, 800));
 
-    expect(featuresTab(), findsOneWidget);
+    for (final gone in ['network', 'updates', 'features']) {
+      expect(find.byKey(ValueKey('tab_$gone')), findsNothing);
+    }
+    for (final kept in ['general', 'account', 'about']) {
+      expect(find.byKey(ValueKey('tab_$kept')), findsOneWidget);
+    }
   });
 
-  testWidgets('keeps the Features tab from anyone who is not an admin', (
+  // #4152: a 390 dp phone shows all three without scrolling the row.
+  testWidgets('the three tabs fit a phone side by side', (tester) async {
+    await pumpAt(tester, SettingsTab.general, const Size(390, 844));
+
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<TabBar>(find.byType(TabBar)).isScrollable, isFalse);
+    final bar = tester.getRect(find.byType(TabBar));
+    for (final kept in ['general', 'account', 'about']) {
+      final tab = tester.getRect(find.byKey(ValueKey('tab_$kept')));
+      expect(tab.left, greaterThanOrEqualTo(bar.left));
+      expect(tab.right, lessThanOrEqualTo(bar.right));
+    }
+  });
+
+  // #4152: remote access on this phone moved from Network to General, under
+  // This device, and a member reaches it too.
+  testWidgets('General ends with This device, for a member too', (
     tester,
   ) async {
     settings.isAdmin.value = false;
-    await pumpAt(tester, SettingsTab.features, const Size(1280, 800));
-
-    expect(featuresTab(), findsNothing);
-    expect(find.byKey(const ValueKey('feature_flag_tile_notes')), findsNothing);
-    // A link to the hidden tab shows General instead.
-    expect(find.text('Backend hosts'), findsOneWidget);
-  });
-
-  testWidgets('shows no Features tab while the Quark has no betas', (
-    tester,
-  ) async {
-    settings.featureFlags.value = const [];
     await pumpAt(tester, SettingsTab.general, const Size(1280, 800));
+    final section = find.byKey(const ValueKey('settings_this_device'));
+    await tester.scrollUntilVisible(section, 200, scrollable: tabList());
 
-    expect(featuresTab(), findsNothing);
-  });
-
-  testWidgets('flipping a flag asks the Quark once, holding the switch', (
-    tester,
-  ) async {
-    final saving = Completer<FeatureFlag>();
-    final calls = <(String, bool)>[];
-    final controller = FeatureFlagsController(
-      setFlag: (key, enabled) {
-        calls.add((key, enabled));
-        return saving.future;
-      },
+    expect(section, findsOneWidget);
+    expect(
+      find.descendant(of: section, matching: find.text('This device')),
+      findsOneWidget,
     );
-    addTearDown(controller.dispose);
-    await pumpAt(
-      tester,
-      SettingsTab.features,
-      const Size(1280, 800),
-      featureFlags: controller,
-    );
-    final tile = find.byKey(const ValueKey('feature_flag_tile_notes'));
-    await tester.scrollUntilVisible(tile, 200, scrollable: tabList());
-
-    await tester.tap(tile);
-    await tester.pump();
-    await tester.tap(tile);
-    await tester.pump();
-    expect(calls, [('notes', false)]);
-    expect(tester.widget<SettingsRow>(tile).onChanged, isNull);
-
-    saving.complete(
-      const FeatureFlag(
-        key: 'notes',
-        label: 'Notes',
-        description: 'Hides Notes; stored notes are kept.',
-        enabled: false,
+    expect(
+      tester.getTopLeft(section).dy,
+      greaterThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('settings_open_storage')))
+            .dy,
       ),
     );
-    await tester.pump();
-    expect(calls, hasLength(1));
-    expect(tester.widget<SettingsRow>(tile).value, isFalse);
-    expect(settings.isFeatureEnabled('notes'), isFalse);
   });
 
   testWidgets('links to the drives instead of listing them', (tester) async {
@@ -225,9 +194,9 @@ void main() {
       const Size(1280, 800),
     );
 
-    await tester.tap(find.byKey(const ValueKey('tab_network')));
+    await tester.tap(find.byKey(const ValueKey('tab_about')));
     await tester.pump();
 
-    expect(selected, [SettingsTab.network]);
+    expect(selected, [SettingsTab.about]);
   });
 }

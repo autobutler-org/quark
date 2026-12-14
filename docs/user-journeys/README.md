@@ -42,7 +42,7 @@ Journey IDs are stable — don't renumber when adding new ones.
 | [jobs.md](jobs.md)                       | System page, Jobs tab: the job queue                   |
 | [settings.md](settings.md)               | App settings, hosts, updates, remote access            |
 | [notifications.md](notifications.md)     | Notifications (bell, backup reminders, type switches)  |
-| [users.md](users.md)                     | Admin-only Users page (accounts, admin roles)          |
+| [users.md](users.md)                     | System's admin-only People tab (accounts, admin roles) |
 | [chat.md](chat.md)                       | Chat (channels, messages, sharing)                     |
 
 ## Conventions

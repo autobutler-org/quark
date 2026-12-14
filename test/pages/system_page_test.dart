@@ -16,8 +16,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 import '../support/text_scale.dart';
 
-/// The System page (#2351): Health, Storage and Jobs as tabs of one page, each
-/// at its own URL.
+/// The System page (#2351): the whole Quark as tabs of one page, each at its
+/// own URL. #4152 brought in People, Network and Maintenance from the Users
+/// page and Settings; a member is shown only Jobs.
 void main() {
   final settings = AppSettings.instance;
 
@@ -49,9 +50,11 @@ void main() {
     await settings.addHost(
       HostEntry(name: 'Home', hostAddress: 'https://quark.local'),
     );
+    settings.isAdmin.value = true;
   });
 
   tearDown(() async {
+    settings.isAdmin.value = false;
     resetSharedHttpClient();
     sharedHttpClientFactory = buildLocalTrustHttpClient;
     await clearHosts();
@@ -99,8 +102,8 @@ void main() {
 
       expect(at(r), '/system/health');
       expect(find.text('System'), findsOneWidget);
-      for (final tab in ['health', 'storage', 'jobs']) {
-        expect(find.byKey(ValueKey('tab_$tab')), findsOneWidget);
+      for (final tab in SystemTab.values) {
+        expect(find.byKey(ValueKey('tab_${tab.slug}')), findsOneWidget);
       }
       expect(find.byType(HealthTab), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -119,6 +122,9 @@ void main() {
       );
       expect(healthCalls(), 1);
 
+      // Six tabs scroll sideways on a phone, so Jobs is brought into view.
+      await tester.ensureVisible(find.byKey(const ValueKey('tab_jobs')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('tab_jobs')));
       await tester.pumpAndSettle();
 
@@ -172,6 +178,60 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+  // #4152: what moved in from the Users page and Settings renders in its new
+  // tab, and the six tabs scroll on a phone with the open one in view.
+  for (final (tab, sections) in [
+    (SystemTab.people, ['Requests', 'People', 'Groups']),
+    (SystemTab.network, ['Remote access', 'Connected devices']),
+    (SystemTab.maintenance, ['Updates', 'Keep it running']),
+  ]) {
+    for (final (name, size) in [
+      ('narrow', const Size(360, 640)),
+      ('wide', const Size(1280, 800)),
+    ]) {
+      testWidgets('$name: ${tab.slug} shows ${sections.join(', ')}', (
+        tester,
+      ) async {
+        // Tall, so the start of the tab's list is built whatever it holds.
+        final r = await pumpSystem(
+          tester,
+          AppRoutes.systemTab(tab),
+          Size(size.width, 2000),
+        );
+
+        expect(at(r), AppRoutes.systemTab(tab));
+        for (final section in sections) {
+          expect(find.text(section), findsWidgets, reason: section);
+        }
+        final shown = tester.getRect(find.byKey(ValueKey('tab_${tab.slug}')));
+        final bar = tester.getRect(find.byType(TabBar));
+        expect(shown.left, greaterThanOrEqualTo(bar.left));
+        expect(shown.right, lessThanOrEqualTo(bar.right));
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
+  testWidgets('a member is shown only the Jobs tab', (tester) async {
+    settings.isAdmin.value = false;
+    await pumpSystem(
+      tester,
+      AppRoutes.systemTab(SystemTab.jobs),
+      const Size(390, 844),
+    );
+
+    expect(find.byKey(const ValueKey('tab_jobs')), findsOneWidget);
+    for (final tab in SystemTab.values.where((t) => t != SystemTab.jobs)) {
+      expect(find.byKey(ValueKey('tab_${tab.slug}')), findsNothing);
+    }
+    expect(requests, contains('/api/v0/jobs'));
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
   // #2606, #2603, #2605: every tab survives 200% text on a phone and a
   // desktop, loaded or failed, and every control on it is labeled and big
   // enough to hit.

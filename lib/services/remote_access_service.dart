@@ -12,7 +12,7 @@ class RemoteAccessStatus {
 
   /// Whether the stored flag is on but setup never enrolled the Quark.
   ///
-  /// The Network tab offers the setup sheet and does not show remote access
+  /// System's Network tab offers the setup sheet and does not show remote access
   /// as on. This does not turn remote access on.
   final bool needsSetup;
 

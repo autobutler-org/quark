@@ -1,18 +1,26 @@
 # Settings Journeys
 
-Covers the Settings page (`/settings`) — host management, theme, version updates, remote access, connected devices, and sign out.
+Covers the Settings page (`/settings`) — this device and this account: host management, theme, this phone's own
+remote access, and sign out. It also covers what an admin looks after for the whole Quark on the System page: the
+Quark's remote access, connected devices, SSH, version, upkeep and beta features. Those moved from Settings to System's
+**Network** and **Maintenance** tabs (#4152); their journeys keep their IDs here.
 
-Settings is split into tabs, each with its own URL (#2350). `/settings` redirects to `/settings/general`, and an
-unknown tab lands on General too. Admins get a sixth tab, Features, while the Quark has a feature in beta (#2542).
+Settings is split into three tabs, each with its own URL (#2350). `/settings` redirects to `/settings/general`, and an
+unknown tab lands on General too. Old links to Settings' former tabs still work: `/settings/network` opens
+`/system/network`, and `/settings/updates` and `/settings/features` open `/system/maintenance`.
 
 | Tab | URL | Holds |
 | --- | --- | --- |
-| **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), auto-refresh interval, demo mode, a link to the drives |
-| **Account** | `/settings/account` | Sign out, your sessions, then an **Account and data** row at the bottom that leads to Delete account and (admins) Reset this Quark |
-| **Network** | `/settings/network` | Remote access, connected devices, SSH access (admins), and on a phone that phone's own remote access |
-| **Updates** | `/settings/updates` | The Quark's version, a note that updates are manual, updates (admins), Repair installation (admins), Restart Quark (admins), Rescan music library (admins), Offline map (admins) |
+| **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), auto-refresh interval, demo mode, a link to the drives, and last **This device**: this phone's own remote access |
+| **Account** | `/settings/account` | Sign out, your sessions, then an **Account and data** row at the bottom that leads to Delete account |
 | **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, the software bill of materials |
-| **Features** | `/settings/features` | A switch per beta feature (admins, only while a beta exists) |
+
+System's admin-only tabs that took in the rest (#4152):
+
+| Tab | URL | Holds |
+| --- | --- | --- |
+| **Network** | `/system/network` | The Quark's remote access, connected devices, the device name and SSH access |
+| **Maintenance** | `/system/maintenance` | **Updates** (the Quark's version, a note that updates are managed for you), **Keep it running** (Restart Quark, Rescan music library, Offline map), **Beta features** (only while a beta exists), and last **Reset this Quark** in a red-tinted box |
 
 ---
 
@@ -33,8 +41,9 @@ unknown tab lands on General too. Admins get a sixth tab, Features, while the Qu
 - Each tab in step 2 changes the address bar to its own URL (the table above) and shows that tab's sections.
 - Back returns to the previous tab.
 - A reload, or opening any tab's URL directly, shows that same tab.
-- Nothing destructive is on any tab. Delete account and Reset this Quark sit behind the **Account and data** row at
-  the bottom of the Account tab, below Sign out (JN-ST-026, JN-ST-027).
+- Nothing destructive is on any tab. Delete account sits behind the **Account and data** row at the bottom of the
+  Account tab, below Sign out (JN-ST-026). Reset this Quark is the last entry on System › Maintenance (JN-ST-027).
+- There are three tabs, General, Account and About, and on a 390-wide phone all three show without scrolling.
 - While the Quark cannot be reached, a banner at the top of every tab says so.
 
 ---
@@ -136,7 +145,7 @@ unknown tab lands on General too. Admins get a sixth tab, Features, while the Qu
 
 ### JN-ST-007: View installed version
 
-**Preconditions:** User is on the Updates tab of Settings (`/settings/updates`).
+**Preconditions:** An admin is on System › Maintenance (`/system/maintenance`).
 
 **Steps:**
 
@@ -150,7 +159,7 @@ unknown tab lands on General too. Admins get a sixth tab, Features, while the Qu
 
 ### JN-ST-008: Check for available updates
 
-**Preconditions:** User is on the Updates tab of Settings (`/settings/updates`). Quark can reach the update source.
+**Preconditions:** An admin is on System › Maintenance (`/system/maintenance`). Quark can reach the update source.
 
 **Steps:**
 
@@ -182,14 +191,14 @@ unknown tab lands on General too. Admins get a sixth tab, Features, while the Qu
 
 ### JN-ST-010: Enable auto-update (retired)
 
-Retired by #2792: the switch stored a setting nothing read, so a Quark never updated itself. The Updates tab now
+Retired by #2792: the switch stored a setting nothing read, so a Quark never updated itself. The Maintenance tab now
 says updates are manual, and an admin starts each one (JN-ST-009). Designed automatic updates are tracked in #3113.
 
 ---
 
 ### JN-ST-011: Enable remote access
 
-**Preconditions:** User is signed in as an admin and on the Network tab of Settings (`/settings/network`). Remote access is currently off.
+**Preconditions:** User is signed in as an admin and on System › Network (`/system/network`). Remote access is currently off.
 
 **Steps:**
 
@@ -227,7 +236,7 @@ says updates are manual, and an admin starts each one (JN-ST-009). Designed auto
 
 **Steps:**
 
-1. Navigate to `/settings/network`, the Remote access section.
+1. Navigate to `/system/network`, the Remote access section.
 2. Turn the **Your Quark** switch off.
 3. Tap **Cancel**, then turn the switch off again and tap **Turn off**.
 
@@ -256,7 +265,7 @@ nobody needs to type or paste it.
 
 **Steps:**
 
-1. Navigate to `/settings/network`.
+1. Navigate to `/system/network`.
 2. Find the Connected devices section.
 
 **Expected result:**
@@ -397,7 +406,7 @@ with `openssh-server` installed, as on every Quark image. SSH access starts off.
 
 **Steps:**
 
-1. Navigate to `/settings/network` and find **SSH access**.
+1. Navigate to `/system/network` and find **SSH access**.
 2. Tap **Add key**, paste a public key (the contents of `~/.ssh/id_ed25519.pub`), and tap **Add key**.
 3. Optionally tap **Set password**, type a password of at least 12 characters twice, and tap **Set password**.
 4. Switch **SSH access** on and confirm **Turn on**.
@@ -429,7 +438,7 @@ stores the password. Keys live in `/var/lib/quark/.ssh/authorized_keys`.
 
 **Steps:**
 
-1. Navigate to `/settings/updates` and find **Repair installation**.
+1. Navigate to `/system/maintenance` and find **Repair installation**.
 2. Tap **Repair installation**, then **Cancel** in the confirmation.
 3. Tap **Repair installation** again and confirm **Repair**.
 4. Wait a few seconds, then reload the settings page.
@@ -477,14 +486,14 @@ The password travels in the request body, never the URL, and attempts share the 
 
 **Steps:**
 
-1. Navigate to `/settings/updates`.
-2. Under **Maintenance**, tap **Reset this Quark**, the last entry, in its own red-tinted box.
+1. Navigate to `/system/maintenance`.
+2. Tap **Reset this Quark**, the last entry on the tab, in its own red-tinted box.
 3. Choose what to erase, type your password and tap **Reset this Quark**.
 
 **Expected result:**
 
-- The entry sits after **Repair installation**, **Restart Quark** and **Music library** (JN-MU-008), not beside **Delete account** under Account
-  and data: it wipes the household's whole device, not one account (#4151). Other accounts don't see it.
+- The entry sits after **Keep it running** and **Beta features**, not beside **Delete account** under Account and
+  data: it wipes the household's whole device, not one account (#4151, #4152). Other accounts can't open the tab.
 - Each entry says how far it reaches before it is tapped: **Delete account** removes only your account and leaves
   your files and other accounts; **Reset this Quark** erases every account, and names the **Quark data on attached
   drives** box as where attached drives are included.
@@ -511,8 +520,8 @@ The Quark has at least one feature still in beta.
 
 **Steps:**
 
-1. Navigate to `/settings/features`.
-2. Turn off a feature marked **Beta**.
+1. Navigate to `/system/maintenance`.
+2. Under **Beta features**, turn off a feature marked **Beta**.
 3. On the member's device, open the drawer, then open the feature's page directly.
 
 **Expected result:**
@@ -528,8 +537,8 @@ The Quark has at least one feature still in beta.
 
 - Slides is not a beta (#2869). It stays in the drawer and at `/slides`. An admin cannot turn it off, and stored
   presentations stay.
-- Non-admins get no Features tab, and `/settings/features` sends them to Files. With no feature in beta, admins get no
-  Features tab either.
+- Non-admins can't open System › Maintenance, and `/settings/features` or `/system/maintenance` sends them to Files.
+  With no feature in beta, admins get no **Beta features** section either.
 - A refused change says so ("Couldn't change the feature…") and leaves the switch where it was.
 
 ---
@@ -628,16 +637,19 @@ The Quark has at least one feature still in beta.
 - The **Your Quark** row says whether remote access is on, off, connecting, or couldn't connect. When the Quark
   is still being asked it says *Checking remote access…*, and when it can't be asked it says it couldn't load the
   status (#2904).
-- Step 2 closes the sheet and opens `/settings/network`.
+- Step 2 closes the sheet. For an admin it opens `/system/network`, the Quark's remote access; for anyone else
+  `/settings/general`, where **This device** holds this phone's own (#4152).
 - Nothing in the sheet names Tailscale, an address, or a raw error.
 
 **Notes:**
 
 - The desktop app shows the same indicator. It has no switch for remote access on this computer, and no
-  pause banner. The Network tab says, once: remote access isn't available in the desktop app yet, and at
+  pause banner. **This device** on Settings › General says, once: remote access isn't available in the desktop app
+  yet, and at
   home Quark works as usual (#3779). Away from home the app does not try the Quark's private remote address.
   A desktop node is #2877.
-- On a phone, the sheet and the Network tab offer a switch that pauses remote access on that phone only.
+- On a phone, the sheet and **This device** on Settings › General offer a switch that pauses remote access on that
+  phone only. A member reaches it there too.
 
 ---
 
@@ -809,7 +821,7 @@ installed service (`sudo quark install`), or in a container with a restart polic
 
 **Steps:**
 
-1. Navigate to `/settings/updates` and find **Restart Quark**.
+1. Navigate to `/system/maintenance` and find **Restart Quark** under **Keep it running**.
 2. Tap **Restart Quark**, then **Cancel** in the confirmation.
 3. Tap **Restart Quark** again and confirm **Restart**.
 4. Wait.
@@ -882,7 +894,7 @@ installed service (`sudo quark install`), or in a container with a restart polic
 
 **Steps:**
 
-1. Navigate to `/settings/updates` and find **Offline map** under Maintenance.
+1. Navigate to `/system/maintenance` and find **Offline map** under **Keep it running**.
 2. Pick a region from **Region** and tap **Download map**.
 3. Leave the page and open Jobs (JN-JOB-001), then come back.
 4. Once the download finishes, open the photo map.

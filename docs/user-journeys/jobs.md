@@ -22,7 +22,8 @@ Cancel and Retry.
 **Notes:**
 
 - The old `/jobs` address redirects here, with the query kept.
-- Open to every account. System's other tabs are admin-only (#4151), so a member gets here from the badge.
+- Open to every account. System's other tabs are admin-only (#4151, #4152), so a member gets here from the badge,
+  and sees **Jobs** as the page's only tab.
 - Video conversions, snapshot backups (JN-SD-008) and file restores from a snapshot are listed. A backup also
   shows its progress on the Storage tab.
 - A backup the Quark starts on a drive's schedule (JN-SD-019) is a system job: admins see it here, and other accounts

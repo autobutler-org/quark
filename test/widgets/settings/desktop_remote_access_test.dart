@@ -16,18 +16,27 @@ import 'package:quark/widgets/layout/app_bar_trailing_host.dart';
 import 'package:quark/widgets/layout/account_sheet/app_account_button.dart';
 import 'package:quark/widgets/layout/connection_sheet_button.dart';
 import 'package:quark/widgets/layout/remote_access_pause_banner.dart';
-import 'package:quark/widgets/settings/settings_network_tab.dart';
+import 'package:quark/widgets/settings/settings_general_tab.dart';
 import 'package:quark/widgets/settings/this_phone_card.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tailnet_flutter/tailnet_flutter.dart';
 
+import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
-/// #3779: with no on-device node, and not on web, the Network tab and the
-/// connection sheet hide the phone's remote-access switch and pause banner
-/// and say why, once.
+/// #3779: with no on-device node, and not on web, Settings' This device
+/// section (#4152, on the Network tab before) and the connection sheet hide
+/// the phone's remote-access switch and pause banner and say why, once.
 void main() {
+  setUpAll(() async {
+    mockSecureStorage();
+    // The General tab's host manager reads the saved hosts.
+    SharedPreferences.setMockInitialValues({});
+    await AppSettings.instance.load();
+  });
+
   setUp(() {
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient(
@@ -42,20 +51,6 @@ void main() {
       desktopRemoteAccessUnavailable,
       "Remote access isn't available in the desktop app yet. "
       'At home, Quark works as usual.',
-    );
-    expect(thisDeviceRemoteAccessHeading(TargetPlatform.android), 'This phone');
-    expect(thisDeviceRemoteAccessHeading(TargetPlatform.iOS), 'This phone');
-    expect(
-      thisDeviceRemoteAccessHeading(TargetPlatform.linux),
-      'This computer',
-    );
-    expect(
-      thisDeviceRemoteAccessHeading(TargetPlatform.macOS),
-      'This computer',
-    );
-    expect(
-      thisDeviceRemoteAccessHeading(TargetPlatform.windows),
-      'This computer',
     );
     expect(
       remoteAccessOnThisDevice(TargetPlatform.android),
@@ -131,12 +126,18 @@ void main() {
           home: const QuarkPageScaffold(
             title: 'Settings',
             icon: QuarkIcons.settings_outlined,
-            body: SettingsNetworkTab(
-              hasHost: true,
-              isAdmin: false,
-              remoteAccess: Text('remote access card'),
-              connectedDevices: Text('connected devices card'),
-              // What the page used to pass on every build that was not web.
+            body: SettingsGeneralTab(
+              theme: ThemeMode.system,
+              onThemeChanged: _ignore,
+              themeColor: QuarkThemeColor.classic,
+              followsQuarkThemeColor: true,
+              quarkThemeColor: QuarkThemeColor.classic,
+              refreshIntervalSeconds: 15,
+              onRefreshIntervalChanged: _ignore,
+              demoMode: false,
+              onDemoModeChanged: _ignore,
+              onHostsChanged: _nothing,
+              // What the page passes on every build with a Quark set.
               thisPhone: ThisPhoneCard(),
             ),
           ),
@@ -145,7 +146,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.byType(SettingsNetworkTab), findsOneWidget);
+      expect(find.byType(SettingsGeneralTab), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('settings_this_device')),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(SettingsGeneralTab),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       // A phone's bar folds the connection pill into the account button,
       // whose sheet shows the same panel (#4150).
       final phone = size.width < QuarkAppBar.compactBreakpoint;
@@ -186,3 +197,7 @@ void main() {
     });
   }
 }
+
+void _ignore(Object? _) {}
+
+void _nothing() {}

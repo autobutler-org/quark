@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/remote_access_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/layout/connection_sheet.dart';
@@ -40,41 +41,55 @@ void main() {
     );
   }
 
-  for (final size in [const Size(360, 640), const Size(1280, 800)]) {
-    testWidgets('opens the sheet and goes to settings (${size.width})', (
-      tester,
-    ) async {
-      final routes = <String>[];
-      await pumpButton(
+  // #4152: an admin lands on the Quark's remote access in System, anyone
+  // else on this device's own in Settings.
+  for (final (isAdmin, route) in [
+    (false, '/settings/general'),
+    (true, '/system/network'),
+  ]) {
+    for (final size in [const Size(360, 640), const Size(1280, 800)]) {
+      testWidgets('opens the sheet and goes to $route (${size.width})', (
         tester,
-        mode: ConnectionMode.remote,
-        read: () async =>
-            const RemoteAccessStatus(enabled: true, connected: true),
-        onNavigate: routes.add,
-        size: size,
-      );
-      expect(find.byTooltip('Connected through remote access'), findsOneWidget);
+      ) async {
+        AppSettings.instance.isAdmin.value = isAdmin;
+        addTearDown(() => AppSettings.instance.isAdmin.value = false);
+        final routes = <String>[];
+        await pumpButton(
+          tester,
+          mode: ConnectionMode.remote,
+          read: () async =>
+              const RemoteAccessStatus(enabled: true, connected: true),
+          onNavigate: routes.add,
+          size: size,
+        );
+        expect(
+          find.byTooltip('Connected through remote access'),
+          findsOneWidget,
+        );
 
-      await tester.tap(find.byKey(const ValueKey('connection_indicator')));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('connection_sheet_status')),
-          matching: find.text('Connected through remote access'),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Remote access is on'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('connection_indicator')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('connection_sheet_status')),
+            matching: find.text('Connected through remote access'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Remote access is on'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('connection_sheet_settings')));
-      await tester.pumpAndSettle();
-      expect(routes, ['/settings/network']);
-      expect(
-        find.byKey(const ValueKey('connection_sheet_settings')),
-        findsNothing,
-      );
-    });
+        await tester.tap(
+          find.byKey(const ValueKey('connection_sheet_settings')),
+        );
+        await tester.pumpAndSettle();
+        expect(routes, [route]);
+        expect(
+          find.byKey(const ValueKey('connection_sheet_settings')),
+          findsNothing,
+        );
+      });
+    }
   }
 
   testWidgets('offline before this phone set up says to finish at home', (

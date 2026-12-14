@@ -85,7 +85,6 @@ void main() {
       QuarkDrawerSection.chat,
       QuarkDrawerSection.system,
       QuarkDrawerSection.vault,
-      QuarkDrawerSection.users,
       QuarkDrawerSection.settings,
     ]) {
       expect(
@@ -160,7 +159,9 @@ void main() {
       top(tester, 'drawer_group_manage'),
       greaterThan(top(tester, 'drawer_vault')),
     );
-    for (final key in ['drawer_system', 'drawer_users', 'drawer_settings']) {
+    // #4152: people are a tab of System now, with no row of their own.
+    expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
+    for (final key in ['drawer_system', 'drawer_settings']) {
       expect(
         top(tester, key),
         greaterThan(top(tester, 'drawer_group_manage')),
@@ -169,7 +170,7 @@ void main() {
     }
   });
 
-  testWidgets('a non-admin keeps the Manage group without System and Users', (
+  testWidgets('a non-admin keeps the Manage group without System', (
     tester,
   ) async {
     await pumpDrawer(tester);
@@ -192,16 +193,16 @@ void main() {
     tester,
   ) async {
     await pumpDrawer(tester);
-    expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
+    expect(find.byKey(const ValueKey('drawer_system')), findsNothing);
 
     settings.isAdmin.value = true;
     await tester.pump();
-    expect(find.byKey(const ValueKey('drawer_users')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer_system')), findsOneWidget);
 
-    // A demoted admin loses Users without signing out.
+    // A demoted admin loses System without signing out.
     settings.isAdmin.value = false;
     await tester.pump();
-    expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
+    expect(find.byKey(const ValueKey('drawer_system')), findsNothing);
   });
 
   testWidgets('a row goes to its page', (tester) async {

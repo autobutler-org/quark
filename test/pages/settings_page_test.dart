@@ -9,7 +9,6 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-import '../support/tap_target_guidelines.dart' show setViewport;
 import '../support/text_scale.dart';
 import '../support/unreachable_quark.dart';
 import '../support/secure_storage.dart';
@@ -102,32 +101,5 @@ void main() {
   testLargeText('account and data lays out', (tester, _) async {
     await pumpPage(tester, const AccountAndDataPage());
     await expectWholePageAccessible(tester);
-  });
-
-  testWidgets('updates tab displays installed version and NixOS note', (
-    tester,
-  ) async {
-    setViewport(tester, const Size(1280, 800));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
-        home: SettingsPage(
-          tab: SettingsTab.updates,
-          onTabSelected: (_) {},
-          getInstalledVersion: () async => {
-            'semver': '0.42.0',
-            'gitCommit': 'abcdef123456',
-          },
-        ),
-      ),
-    );
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-      if (find.text('0.42.0').evaluate().isNotEmpty) break;
-    }
-
-    expect(find.text('0.42.0'), findsOneWidget);
-    expect(find.text("What's in this release"), findsOneWidget);
-    expect(find.byKey(const ValueKey('updates_managed_note')), findsOneWidget);
   });
 }

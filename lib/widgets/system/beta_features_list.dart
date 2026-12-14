@@ -2,18 +2,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Features tab of Settings (#2542): a switch per beta feature flag, for
-/// admins only.
+/// A switch per beta feature flag (#2542), for admins only. It was Settings'
+/// Features tab; it is now a section of System's Maintenance tab (#4152).
 ///
-/// The page shows it only while the Quark has betas, and owns the flags and
-/// which are being saved; this tab renders them and reports a flip.
-class SettingsFeaturesTab extends StatelessWidget {
-  /// Creates the tab.
-  const SettingsFeaturesTab({
+/// The tab shows it only while the Quark has betas, and owns the flags and
+/// which are being saved; this renders them and reports a flip. It does not
+/// scroll on its own: the tab's list does.
+class BetaFeaturesList extends StatelessWidget {
+  /// Creates the list.
+  const BetaFeaturesList({
     required this.flags,
     required this.isSaving,
     required this.onChanged,
-    this.header,
     super.key,
   });
 
@@ -27,16 +27,11 @@ class SettingsFeaturesTab extends StatelessWidget {
   /// Called with a flag's key and the value an admin picked.
   final void Function(String key, bool enabled) onChanged;
 
-  /// Shown above the tab's content and scrolled with it, such as the
-  /// page's disconnected banner; null shows nothing.
-  final Widget? header;
-
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (header != null) ...[header!, const SizedBox(height: 24)],
         for (final flag in flags)
           FeatureFlagTile(
             flagKey: flag.key,

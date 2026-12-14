@@ -12,43 +12,34 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/layout/admin_map_card.dart';
-import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/users/recent_decisions/recent_decisions_list.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The admin-only Users page (#1662), in two tabs.
+/// The System page's People tab (#4152), which was the Users page (#1662).
 ///
-/// **Accounts**: the [AdminMapCard] (#2484), account requests waiting for
-/// approval, every account on the
-/// Quark with what an admin can do to each, adding an account, whether the
-/// Quark takes requests at all, and the requests admins recently approved or
-/// denied (#2730). **Groups** (#1910): the groups, creating,
-/// renaming and deleting one, and who is in each.
-///
-/// Each tab has its own URL (#2349): the router passes the [tab] to show and
-/// [onTabSelected] to move to another.
+/// One list, in four sections: the [AdminMapCard] (#2484), then **Requests**,
+/// the account requests waiting for approval and whether the Quark takes
+/// requests at all; **People**, every account on the Quark with what an
+/// admin can do to each and adding one; **Groups** (#1910), creating,
+/// renaming and deleting one and who is in each; and **Recent decisions**,
+/// the requests admins recently approved or denied (#2730).
 ///
 /// The router only opens it for an admin, and the Quark refuses its requests
 /// from anyone else.
-class UsersPage extends StatefulWidget {
-  const UsersPage({
-    this.tab = UsersTab.accounts,
-    this.onTabSelected,
-    super.key,
-  });
+class PeopleTab extends StatefulWidget {
+  /// Creates the tab.
+  const PeopleTab({this.onRefreshingChanged, super.key});
 
-  /// The tab to show.
-  final UsersTab tab;
-
-  /// Called with the tab the user picked. Null keeps the choice in the view.
-  final ValueChanged<UsersTab>? onTabSelected;
+  /// Called with whether a refresh is in flight whenever that changes, so
+  /// the page's app bar can show it.
+  final ValueChanged<bool>? onRefreshingChanged;
 
   @override
-  State<UsersPage> createState() => _UsersPageState();
+  State<PeopleTab> createState() => _PeopleTabState();
 }
 
-class _UsersPageState extends State<UsersPage>
+class _PeopleTabState extends State<PeopleTab>
     with WidgetsBindingObserver, AutoRefreshMixin {
   final _controller = UsersController(
     selfUsername: AppSettings.instance.username,
@@ -61,6 +52,9 @@ class _UsersPageState extends State<UsersPage>
     _history,
   ]);
   StreamSubscription<FileEvent>? _eventSub;
+
+  @override
+  void didChangeRefreshing() => widget.onRefreshingChanged?.call(isRefreshing);
 
   @override
   void initState() {
@@ -290,123 +284,96 @@ class _UsersPageState extends State<UsersPage>
         final historyShownError = h.hasLoaded || historyLoadError == null
             ? null
             : Errors.message(historyLoadError, 'load recent decisions');
-        return QuarkPageScaffold(
-          title: 'Users',
-          icon: QuarkIcons.person_outline,
-          onRefresh: manualRefresh,
-          isRefreshing: isRefreshing,
-
-          drawer: const AppDrawer(activeSection: QuarkDrawerSection.users),
-          body: QuarkTabView(
-            selectedIndex: widget.tab.index,
-            onTabSelected: widget.onTabSelected == null
-                ? null
-                : (index) => widget.onTabSelected!(UsersTab.values[index]),
-            tabs: [
-              QuarkTab(
-                label: 'Accounts',
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    // How accounts relate to clients, disks and folder
-                    // access, and where each is managed (#2484).
-                    const AdminMapCard(here: AdminMapStop.people),
-                    const SizedBox(height: 24),
-                    QuarkSection(
-                      title: 'Requests',
-                      child: PendingRequestList(
-                        requests: c.pending,
-                        isLoading: isLoading,
-                        error: shownError,
-                        busyUsernames: c.busyUsernames,
-                        onApprove: (username) => _report(
-                          _decide(c.approve(username)),
-                          "approve $username's request",
-                          success: 'Approved $username. They can sign in now.',
-                        ),
-                        onDeny: (username) => _report(
-                          _decide(c.deny(username)),
-                          "deny $username's request",
-                          success: "Denied $username's request.",
-                        ),
-                      ),
-                    ),
-                    if (accessRequestsEnabled != null)
-                      AccessRequestsTile(
-                        enabled: accessRequestsEnabled,
-                        isBusy: c.isSavingAccessRequests,
-                        onChanged: (enabled) => _report(
-                          c.setAccessRequestsEnabled(enabled),
-                          enabled
-                              ? 'turn account requests on'
-                              : 'turn account requests off',
-                        ),
-                      ),
-                    const SizedBox(height: 24),
-                    QuarkSection(
-                      title: 'Accounts',
-                      actions: [
-                        FilledButton.icon(
-                          key: const ValueKey('users_add'),
-                          onPressed: _openCreateDialog,
-                          icon: const Icon(QuarkIcons.add),
-                          label: const Text('Add user'),
-                        ),
-                      ],
-                      child: UserList(
-                        users: c.accounts,
-                        selfUsername: c.selfUsername,
-                        isLoading: isLoading,
-                        error: shownError,
-                        busyUsernames: c.busyUsernames,
-                        onMessage: _message,
-                        onPromote: (username) => _report(
-                          c.promote(username),
-                          'make $username an admin',
-                        ),
-                        onDemote: (username) => _report(
-                          c.demote(username),
-                          'remove $username as an admin',
-                        ),
-                        onDisable: (username) =>
-                            _report(c.disable(username), 'disable $username'),
-                        onEnable: (username) =>
-                            _report(c.enable(username), 'enable $username'),
-                        onDelete: _confirmDelete,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    QuarkSection(
-                      title: 'Recent decisions',
-                      child: RecentDecisionsList(
-                        decisions: h.decisions,
-                        isLoading: !h.hasLoaded && historyLoadError == null,
-                        error: historyShownError,
-                      ),
-                    ),
-                  ],
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            // How accounts relate to clients, disks and folder access, and
+            // where each is managed (#2484).
+            const AdminMapCard(here: AdminMapStop.people),
+            const SizedBox(height: 24),
+            QuarkSection(
+              title: 'Requests',
+              child: PendingRequestList(
+                requests: c.pending,
+                isLoading: isLoading,
+                error: shownError,
+                busyUsernames: c.busyUsernames,
+                onApprove: (username) => _report(
+                  _decide(c.approve(username)),
+                  "approve $username's request",
+                  success: 'Approved $username. They can sign in now.',
+                ),
+                onDeny: (username) => _report(
+                  _decide(c.deny(username)),
+                  "deny $username's request",
+                  success: "Denied $username's request.",
                 ),
               ),
-              QuarkTab(
-                label: 'Groups',
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    GroupList(
-                      groups: g.groups,
-                      isLoading: !g.hasLoaded && groupsLoadError == null,
-                      error: groupsShownError,
-                      busyIds: g.busyGroupIds,
-                      onCreate: () => _openGroupNameDialog(),
-                      onMembers: _openMembers,
-                      onRename: _renameGroup,
-                      onDelete: _confirmDeleteGroup,
-                    ),
-                  ],
+            ),
+            if (accessRequestsEnabled != null)
+              AccessRequestsTile(
+                enabled: accessRequestsEnabled,
+                isBusy: c.isSavingAccessRequests,
+                onChanged: (enabled) => _report(
+                  c.setAccessRequestsEnabled(enabled),
+                  enabled
+                      ? 'turn account requests on'
+                      : 'turn account requests off',
                 ),
               ),
-            ],
-          ),
+            const SizedBox(height: 24),
+            QuarkSection(
+              title: 'People',
+              actions: [
+                FilledButton.icon(
+                  key: const ValueKey('users_add'),
+                  onPressed: _openCreateDialog,
+                  icon: const Icon(QuarkIcons.add),
+                  label: const Text('Add user'),
+                ),
+              ],
+              child: UserList(
+                users: c.accounts,
+                selfUsername: c.selfUsername,
+                isLoading: isLoading,
+                error: shownError,
+                busyUsernames: c.busyUsernames,
+                onMessage: _message,
+                onPromote: (username) =>
+                    _report(c.promote(username), 'make $username an admin'),
+                onDemote: (username) =>
+                    _report(c.demote(username), 'remove $username as an admin'),
+                onDisable: (username) =>
+                    _report(c.disable(username), 'disable $username'),
+                onEnable: (username) =>
+                    _report(c.enable(username), 'enable $username'),
+                onDelete: _confirmDelete,
+              ),
+            ),
+            const SizedBox(height: 24),
+            QuarkSection(
+              title: 'Groups',
+              child: GroupList(
+                groups: g.groups,
+                isLoading: !g.hasLoaded && groupsLoadError == null,
+                error: groupsShownError,
+                busyIds: g.busyGroupIds,
+                onCreate: () => _openGroupNameDialog(),
+                onMembers: _openMembers,
+                onRename: _renameGroup,
+                onDelete: _confirmDeleteGroup,
+              ),
+            ),
+            const SizedBox(height: 24),
+            QuarkSection(
+              title: 'Recent decisions',
+              child: RecentDecisionsList(
+                decisions: h.decisions,
+                isLoading: !h.hasLoaded && historyLoadError == null,
+                error: historyShownError,
+              ),
+            ),
+          ],
         );
       },
     );
