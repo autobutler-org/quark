@@ -7587,6 +7587,50 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
+    path: '/api/v0/music/now-playing/command',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Play, pause or skip what the caller is playing',
+    description: 'Asks the caller\'s own player to play or pause (toggle), or to move on to its next track (next), and answers 202 once the command is on its way. The body names the track the caller sees playing, from GET /music/now-playing; a track that is not playing now, because the player stopped or moved on, is a 409. The command goes to the caller\'s own sessions over /api/v0/events as music_command, never to another account\'s, an admin\'s included, and only the player playing that track acts on it. Its next report says what it did. A photo frame\'s display session may call it, as the account it is signed in as (#4730). Rate limited per address.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'What to do and the track it is for',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_NowPlayingCommandRequest.json"],"format":"uri","readOnly":true,"type":"string"},"action":{"enum":["toggle","next"],"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["action","serial","relPath"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'Accepted',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
     path: '/api/v0/music/plays',
     inSwagger: true,
     tags: ['music'],

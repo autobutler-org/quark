@@ -3,6 +3,7 @@ package frame_test
 import (
 	"encoding/json"
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -41,7 +42,7 @@ process.stdout.write(JSON.stringify({
 }
 
 // In Now playing (#4720), a mode each person keeps like Calendar, the screen asks Quark as the person showing, with
-// their own sign-in, and shows their track and its cover in place of the photos.
+// their own sign-in, and shows their track and its cover in place of the photos, with play/pause and next for it.
 func TestNowPlayingShowsTheTrackOfThePersonShowing(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -59,6 +60,7 @@ const document = {
 let saved = JSON.stringify({ people: [{ id: 1, name: 'ann', token: 'a1' }, { id: 2, name: 'bob', token: 'b1' }], who: 2,
   mode1: 'calendar', mode2: 'music' });
 const asked = [];
+const posted = [];
 global.window = {
   document,
   location: { search: '?night=off' },
@@ -67,6 +69,9 @@ global.window = {
   clearTimeout() {},
   fetch: (url, init) => {
     asked.push(url + ' ' + init.headers.Authorization);
+    if (init.method === 'POST') {
+      posted.push(url + ' ' + init.headers.Authorization + ' ' + init.body);
+    }
     const playing = { serial: '', relPath: 'Music/a.flac', title: 'Alpha', artist: 'Ann', album: 'Mixed', hasCover: true,
       positionMs: 0, durationMs: 60000, paused: true };
     const body = url === '/api/v0/albums' ? [{ id: 5, name: 'Home', itemCount: 1 }] :
@@ -78,11 +83,17 @@ global.document = document;
 global.window.QuarkNowPlaying = require('./assets/now-playing.js');
 require('./assets/frame.js');
 setTimeout(() => {
+  let stopped = 0;
+  const tap = { stopPropagation: () => { stopped += 1; } };
+  const label = els['music-toggle'].textContent;
+  els['music-toggle'].onclick(tap);
+  els['music-next'].onclick(tap);
   process.stdout.write(JSON.stringify({
+    label, stopped, posted,
     music: !els.music.hidden, now: !els['music-now'].hidden, title: els['music-title'].textContent,
     artist: els['music-artist'].textContent, time: els['music-time'].textContent, cover: els['music-cover'].src,
     menuMusic: els['menu-music'].hidden, menuCalendar: els['menu-calendar'].hidden,
-    asked: asked.filter((a) => a.indexOf('now-playing') >= 0), album: asked.some((a) => a.indexOf('/albums') >= 0),
+    asked: asked.filter((a) => a.indexOf('now-playing') >= 0 && a.indexOf('command') < 0), album: asked.some((a) => a.indexOf('/albums') >= 0),
   }));
 }, 100);`
 	out, err := exec.Command(node, "-e", script).Output()
@@ -91,8 +102,9 @@ setTimeout(() => {
 	}
 	var got struct {
 		Music, Now, MenuMusic, MenuCalendar, Album bool
-		Title, Artist, Time, Cover                 string
-		Asked                                      []string
+		Title, Artist, Time, Cover, Label          string
+		Asked, Posted                              []string
+		Stopped                                    int
 	}
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -111,5 +123,16 @@ setTimeout(() => {
 	}
 	if len(got.Asked) != 1 || got.Asked[0] != "/api/v0/music/now-playing Bearer b1" {
 		t.Errorf("asked %v, want one question as bob", got.Asked)
+	}
+	// Play/pause and next (#4730) name the track on screen and go as bob, and a tap on them does not open the menu.
+	if got.Label != "Play" {
+		t.Errorf("play/pause reads %q for a paused track, want Play", got.Label)
+	}
+	want := []string{
+		`/api/v0/music/now-playing/command Bearer b1 {"action":"toggle","serial":"","relPath":"Music/a.flac"}`,
+		`/api/v0/music/now-playing/command Bearer b1 {"action":"next","serial":"","relPath":"Music/a.flac"}`,
+	}
+	if strings.Join(got.Posted, "\n") != strings.Join(want, "\n") || got.Stopped != 2 {
+		t.Errorf("taps sent %v and stopped %d, want %v and 2", got.Posted, got.Stopped, want)
 	}
 }

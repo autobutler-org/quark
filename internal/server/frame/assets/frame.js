@@ -17,7 +17,8 @@
  * A clock can sit over the photos. At night the photos go dark and a dim clock is all that shows, until a tap wakes
  * the screen for a few minutes.
  * Calendar shows the clock and the person's events instead (#4719), from agenda.js, loaded only then.
- * Now playing shows what the person showing is playing in Quark on their phone instead (#4720), from now-playing.js.
+ * Now playing shows what the person showing is playing in Quark on their phone instead (#4720), from now-playing.js,
+ * with play/pause and next that their phone acts on (#4730).
  *
  * Address options: /frame?album=<id>[,<id>...]&interval=<seconds>&order=shuffle|newest|oldest&night=<from>-<to>|off
  *
@@ -878,6 +879,10 @@
     loadScript('/frame/now-playing.js', 'QuarkNowPlaying').then(function (view) {
       if (state.music) {
         say('');
+        // Play/pause and next (#4730) ask the person's phone, as the person showing; the next question shows the result.
+        view.keys(document, function (body) {
+          api('POST', '/music/now-playing/command', body).then(function () { state.polled = 0; }, function () {});
+        });
         music(view);
       }
     }, function () {
