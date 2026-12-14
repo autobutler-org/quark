@@ -14,6 +14,7 @@
  * A clock can sit over the photos. At night the photos go dark and a dim clock is all that shows, until a tap wakes
  * the screen for a few minutes.
  * Calendar shows the clock and the person's events instead (#4719), from agenda.js, loaded only then.
+ * Now playing shows what the person showing is playing in Quark on their phone instead (#4720), from now-playing.js.
  *
  * Address options: /frame?album=<id>[,<id>...]&interval=<seconds>&order=shuffle|newest|oldest&night=<from>-<to>|off
  *
@@ -33,6 +34,7 @@
   var WAKE_MS = 5 * 60 * 1000;
   var AGENDA_MS = 5 * 60 * 1000;
   var NIGHT = { from: 22, to: 7 };
+  var MUSIC_POLL_MS = 5000;
 
   // Shown as a screen-sized preview, or as they are when the Quark has none. RAW is asked for as a JPEG. The Quark
   // does not decode HEIC (#2382), so a HEIC's preview is one a client uploaded (#4470), and without one the frame
@@ -63,7 +65,11 @@
     dark: false,
     awakeUntil: 0,
     lock: null,
-    agenda: false
+    agenda: false,
+    music: false,
+    musicTimer: null,
+    track: null,
+    polled: 0
   };
 
   // ---- Key derivation. Must stay byte-identical to lib/services/chat_crypto.dart and the server. ----
@@ -200,6 +206,8 @@
     state.pending = null;
     state.waiting = false;
     state.agenda = false;
+    state.music = false;
+    root.clearTimeout(state.musicTimer);
   }
 
   // As person (default: the one showing), without cookies; a typed sign-in uses its cookie.
@@ -560,7 +568,8 @@
       if (!settle(settings)) {
         return showPeople();
       }
-      return read()[mine('mode')] === 'calendar' ? showCalendar() : api('GET', '/albums');
+      var mode = read()[mine('mode')];
+      return mode === 'calendar' ? showCalendar() : mode === 'music' ? showMusic() : api('GET', '/albums');
     }).then(function (albums) {
       if (!albums) {
         return null;
@@ -798,6 +807,69 @@
     showCalendar();
   }
 
+  // ---- Now playing (#4720) ----
+
+  function showMusic() {
+    stop();
+    state.albums = null;
+    state.front = null;
+    el('layer-a').removeAttribute('src');
+    el('layer-b').removeAttribute('src');
+    state.music = true;
+    state.track = null;
+    state.polled = 0;
+    showOnly('show');
+    say('Loading...');
+    loadScript('/frame/now-playing.js', 'QuarkNowPlaying').then(function (view) {
+      if (state.music) {
+        say('');
+        music(view);
+      }
+    }, function () {
+      if (state.music) {
+        say("Can't load Now playing. Trying again soon.", true);
+        state.musicTimer = root.setTimeout(showMusic, RETRY_MS);
+      }
+    });
+  }
+
+  // Every second: asks Quark what the person showing is playing every few seconds (their own account and nobody
+  // else's), and moves the bar on in between. Not at night, when nothing shows.
+  function music(view) {
+    var now = new Date().getTime();
+    var who = read().who;
+    if (!state.dark && now - state.polled >= MUSIC_POLL_MS) {
+      state.polled = now;
+      api('GET', '/music/now-playing').then(function (result) {
+        if (read().who !== who || !state.music) {
+          return;
+        }
+        if (result.status === 401) {
+          signedOut('Please sign in again.');
+        } else if (result.status === 200 && result.data) {
+          state.track = { data: result.data.playing, at: new Date().getTime() };
+          drawMusic(view);
+        }
+      }, function () { /* keep what shows; ask again soon */ });
+    }
+    drawMusic(view);
+    state.musicTimer = root.setTimeout(function () { music(view); }, 1000);
+  }
+
+  function drawMusic(view) {
+    var t = state.track;
+    var d = t ? t.data : undefined;
+    var token = (current() || {}).token;
+    view.show(document, d, t ? new Date().getTime() - t.at : 0, d && d.hasCover ?
+      thumbnailUrl({ relPath: d.relPath, deviceSerial: d.serial }, 'lg') + (token ? '&token=' + encodeURIComponent(token) : '') : '');
+  }
+
+  function pickMusic() {
+    fullscreen();
+    remember('mode', 'music');
+    showMusic();
+  }
+
   // ---- Clock, night and wake ----
 
   // The hours the screen goes dark, from the night=<from>-<to> option: 22-7 unless it names others, none for "off".
@@ -859,6 +931,8 @@
     var show = el('show');
     show.className = ((state.dark ? 'night ' : '') + (state.agenda ? 'agenda' : '')).trim();
     el('agenda').hidden = !state.agenda || state.dark;
+    el('music').hidden = !state.music || state.dark;
+    el('menu-music').hidden = state.music;
     el('clock').hidden = !(state.dark || state.agenda || read().clock);
     el('menu-clock').hidden = state.agenda;
     el('menu-calendar').hidden = state.agenda;
@@ -889,6 +963,7 @@
     el('chooser-signout').onclick = signOut;
     el('chooser-people').onclick = showPeople;
     el('chooser-calendar').onclick = pickCalendar;
+    el('chooser-music').onclick = pickMusic;
     el('add-person').onclick = function () { showSignin(''); };
     el('signin-back').onclick = begin;
     el('use-password').onclick = showPasswordForm;
@@ -934,6 +1009,10 @@
     onMenu('menu-calendar', function () {
       menu(false);
       pickCalendar();
+    });
+    onMenu('menu-music', function () {
+      menu(false);
+      pickMusic();
     });
   }
 

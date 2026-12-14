@@ -27,7 +27,10 @@ void main() {
 
     expect(find.text('Sign in the screen?'), findsOneWidget);
     expect(
-      find.textContaining('show your photo albums and your own calendar'),
+      find.textContaining(
+        'show your photo albums and your own calendar events and see what '
+        'you’re playing',
+      ),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const ValueKey('display_sign_in_approve')));
@@ -93,7 +96,7 @@ void main() {
     expect(
       find.textContaining(
         'Other people can sign this screen in too, and anyone in front of it '
-        'can show your albums and calendar.',
+        'can show your albums and calendar and see what you’re playing.',
       ),
       findsOneWidget,
     );

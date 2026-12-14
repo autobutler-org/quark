@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/services/local_media_proxy.dart';
+import 'package:quark/services/now_playing_reporter.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/media_autoplay.dart';
 import 'package:quark/widgets/audio_player/audio_controls.dart';
@@ -12,7 +13,9 @@ import 'package:video_player/video_player.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Full-screen player for an audio file on the Quark.
+/// Full-screen player for an audio file on the Quark. While it is open it
+/// reports the track to the Quark through a [NowPlayingReporter], for a photo
+/// frame signed in as this account to show (#4720).
 class AudioPlayerPage extends StatefulWidget {
   final Uri url;
   final String name;
@@ -24,13 +27,22 @@ class AudioPlayerPage extends StatefulWidget {
   /// which pops the route this player was pushed on.
   final VoidCallback? onClose;
 
+  /// Makes the reporter for the file at a path on a drive (null for the
+  /// internal one). A test passes one with fake calls.
+  final NowPlayingReporter Function(String? serial, String relPath)
+  nowPlayingReporter;
+
   const AudioPlayerPage({
     super.key,
     required this.url,
     required this.name,
     this.canAutoplay = canAutoplayMedia,
     this.onClose,
+    this.nowPlayingReporter = _defaultReporter,
   });
+
+  static NowPlayingReporter _defaultReporter(String? serial, String relPath) =>
+      NowPlayingReporter(serial: serial, relPath: relPath);
 
   @override
   State<AudioPlayerPage> createState() => _AudioPlayerPageState();
@@ -42,6 +54,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   bool _loading = true;
   String? _errorMessage;
   bool _downloading = false;
+  NowPlayingReporter? _nowPlaying;
 
   @override
   void initState() {
@@ -96,6 +109,16 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       _loading = false;
     });
 
+    // The media URL names the file in its query, as for a download.
+    final relPath = widget.url.queryParameters['filePath'] ?? '';
+    if (relPath.isNotEmpty) {
+      _nowPlaying = widget.nowPlayingReporter(
+        widget.url.queryParameters['serial'],
+        relPath,
+      );
+      controller.addListener(_reportNowPlaying);
+    }
+
     // A play() the browser blocks for lack of a user gesture does not throw;
     // it leaves the controller in an error state where play does nothing
     // (#2002). Start playback only when the browser will allow it.
@@ -108,8 +131,20 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     }
   }
 
+  void _reportNowPlaying() {
+    final value = _controller?.value;
+    if (value == null) return;
+    _nowPlaying?.update(
+      position: value.position,
+      duration: value.duration,
+      playing: value.isPlaying,
+    );
+  }
+
   @override
   void dispose() {
+    _controller?.removeListener(_reportNowPlaying);
+    _nowPlaying?.stop();
     _controller?.dispose();
     _controller = null;
     _proxy?.close();

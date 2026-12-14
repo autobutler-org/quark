@@ -42,6 +42,7 @@
         <ul id="albums" class="choices"></ul>
         <button id="chooser-play" type="button" disabled>Play</button>
         <button id="chooser-calendar" type="button" class="quiet">Show my calendar instead</button>
+        <button id="chooser-music" type="button" class="quiet">Show what I&rsquo;m playing instead</button>
         <button id="chooser-people" type="button" class="quiet" hidden>Someone else</button>
         <button id="chooser-signout" type="button" class="quiet">Sign out</button>
       </section>
@@ -50,11 +51,19 @@
         <img id="layer-a" alt="" />
         <img id="layer-b" alt="" />
         <div id="agenda" hidden><div><h2>Today</h2><ul id="today"></ul></div><div><h2>Tomorrow</h2><ul id="tomorrow"></ul></div></div>
+        <div id="music" hidden>
+          <div id="music-now" hidden>
+            <div id="music-art"><img id="music-cover" alt="" hidden /></div>
+            <div id="music-text"><div id="music-title"></div><div id="music-artist"></div><div id="music-bar"><div id="music-fill"></div></div><div id="music-time"></div></div>
+          </div>
+          <p id="music-idle" hidden>Nothing is playing. Play a song in Quark on your phone and it shows here.</p>
+        </div>
         <div id="clock" hidden><div id="time"></div><div id="date"></div></div>
         <div id="menu" hidden>
           <button id="menu-albums" type="button">Albums</button>
           <button id="menu-people" type="button" hidden>Someone else</button>
           <button id="menu-calendar" type="button">Calendar</button>
+          <button id="menu-music" type="button">Now playing</button>
           <button id="menu-clock" type="button">Show clock</button>
           <button id="menu-fullscreen" type="button">Full screen</button>
           <button id="menu-signout" type="button">Sign out</button>

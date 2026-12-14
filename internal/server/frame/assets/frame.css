@@ -91,8 +91,20 @@ button:active { opacity: 0.85; }
 @media (orientation: portrait) { #agenda { flex-direction: column; } }
 #show.night #clock { left: 0; right: 0; bottom: auto; top: 50%; margin-top: -72px; text-align: center; color: var(--outline); text-shadow: none; }
 #show.night #time { font-size: 128px; }
+/* Now playing (#4720): cover and large type on black, in place of the photos. */
+#music { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: var(--space-xl); background: #000; }
+#music-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-xl); width: 100%; max-width: 1100px; }
+#music-art { flex: none; width: 40vmin; height: 40vmin; border-radius: var(--radius-lg); background: var(--card); overflow: hidden; }
+#show #music-cover { position: static; object-fit: cover; opacity: 1; transition: none; }
+#music-text { flex: 1 1 320px; min-width: 0; }
+#music-title { font-size: 56px; font-weight: 700; line-height: 1.15; overflow-wrap: break-word; }
+#music-artist { margin-top: var(--space-sm); color: var(--secondary-foreground); font-size: 32px; }
+#music-bar { height: 10px; margin-top: var(--space-xl); border-radius: 5px; background: var(--border); overflow: hidden; }
+#music-fill { width: 0; height: 100%; background: var(--primary); transition: width 1s linear; }
+#music-time, #music-idle { margin-top: var(--space-sm); color: var(--secondary-foreground); font-size: 24px; }
+#music-idle { max-width: 640px; text-align: center; font-size: 32px; }
 #menu { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--space-md); justify-content: center; padding: var(--space-lg); background: rgba(7, 13, 25, 0.9); border-top: 1px solid var(--border); }
 
 @media (prefers-reduced-motion: reduce) {
-  #show img { transition: none; }
+  #show img, #music-fill { transition: none; }
 }
