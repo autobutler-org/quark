@@ -558,6 +558,8 @@ type FilterEventResult struct {
 //   - chat_read_marker_changed passes only to the account whose marker moved,
 //     so its other sessions clear their unread count. Admins get no pass here
 //     either.
+//   - chat_saved_changed passes only to the account whose saved chat
+//     messages changed (#3562). The list is private, admins too.
 //   - vault_changed passes only to the account whose vault changed, so its
 //     other sessions refetch. The vault is private to its owner, admins too.
 //   - feed_changed passes only to the account whose subscription changed.
@@ -633,6 +635,10 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	}
 	if evt.Kind == eventbus.EventChatReadMarkerChanged {
 		changed, ok := evt.Data.(eventbus.ChatReadMarkerChanged)
+		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
+	}
+	if evt.Kind == eventbus.EventChatSavedChanged {
+		changed, ok := evt.Data.(eventbus.ChatSavedChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
 	}
 	if evt.Kind == eventbus.EventVaultChanged {

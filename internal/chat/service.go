@@ -2012,6 +2012,10 @@ type Message struct {
 	// Branch summarizes the message's side conversation in a ListMessages
 	// page (#4346). It is absent when no reply to it is live.
 	Branch *Branch `json:"branch,omitempty"`
+	// Saved is whether the caller has the message on their saved list
+	// (#3562), in a ListMessages or ListReplies page only: an event never
+	// carries it, so no one else learns it.
+	Saved bool `json:"saved,omitempty"`
 }
 
 // Branch is a channel message's side conversation as the channel sees it
@@ -2266,6 +2270,9 @@ func ListMessages(params ListMessagesParams) (ListMessagesResult, error) {
 	if err := attachBranches(params.Ctx, queries, params.Principal.UserID, params.ChannelID, messages); err != nil {
 		return ListMessagesResult{}, err
 	}
+	if err := attachSaved(params.Ctx, queries, params.Principal.UserID, params.ChannelID, messages); err != nil {
+		return ListMessagesResult{}, err
+	}
 	p, err := loadPseudonyms(params.Ctx, queries, params.ChannelID)
 	if err != nil {
 		return ListMessagesResult{}, err
@@ -2321,6 +2328,9 @@ func ListReplies(params ListRepliesParams) (ListMessagesResult, error) {
 	}
 	// A reply is never a poll (ErrPollReply), so only reactions are filled in.
 	if err := attachReactions(params.Ctx, queries, root.ChannelID, messages); err != nil {
+		return ListMessagesResult{}, err
+	}
+	if err := attachSaved(params.Ctx, queries, params.Principal.UserID, root.ChannelID, messages); err != nil {
 		return ListMessagesResult{}, err
 	}
 	p, err := loadPseudonyms(params.Ctx, queries, root.ChannelID)
@@ -2655,6 +2665,10 @@ func tombstoneMessage(ctx context.Context, database *db.DatabaseSqlc, bus *event
 		var err error
 		row, err = tx.TombstoneChatMessage(ctx, messageID)
 		if err != nil {
+			return err
+		}
+		// A message deleted for everyone leaves every saved list (#3562).
+		if err := tx.DeleteChatSavedMessagesByMessage(ctx, messageID); err != nil {
 			return err
 		}
 		bound := sql.NullInt64{Int64: messageID, Valid: true}
@@ -3929,6 +3943,9 @@ func afterMembershipChange(ctx context.Context, queries db.Querier, bus *eventbu
 	kind string, principal accessutil.Principal, payload memberEventPayload, p *pseudonyms) (ListMembersResult, error) {
 	after, err := memberIDs(ctx, queries, channelID)
 	if err != nil {
+		return ListMembersResult{}, err
+	}
+	if err := dropSavedOfLeavers(ctx, queries, channelID, before, after); err != nil {
 		return ListMembersResult{}, err
 	}
 	event, err := recordEvent(ctx, queries, channelID, kind, principal.UserID, payload)

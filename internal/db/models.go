@@ -178,6 +178,13 @@ type ChatReadMarker struct {
 	LastReadMessageID int64
 }
 
+type ChatSavedMessage struct {
+	ID        int64
+	UserID    int64
+	MessageID int64
+	SavedAt   time.Time
+}
+
 type ChatServer struct {
 	ID        int64
 	Name      string

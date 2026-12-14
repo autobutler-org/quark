@@ -478,6 +478,37 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        MarkReadResult{},
 		Errors:          []int{400, 401, 404, 429, 500},
 	},
+	"PUT /chat/messages/{id}/saved": {
+		Summary:     "Save a chat message to the caller's private list",
+		Description: "Adds the message to the caller's saved list (#3562), a list only the caller's own requests read: no route reads another account's, admins included. The Quark stores which message, not its text: the list serves the ciphertext as the channel holds it, for the caller's device to open. Saving one already saved changes nothing. Needs read_messages on the message's channel, and the message must be live and within the history the caller is served there; anything else gets 404, delegated managers and admins included. A change publishes chat_saved_changed with {messageId, channelId, saved} to the caller's own sessions alone.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Message id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 404, 429, 500},
+	},
+	"DELETE /chat/messages/{id}/saved": {
+		Summary:     "Take a chat message off the caller's saved list",
+		Description: "Removes the message from the caller's saved list (#3562). It touches only the caller's own list, so it needs no access to the channel, and removing one that is not there changes nothing. A change publishes chat_saved_changed with {messageId, saved: false} to the caller's own sessions alone.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Message id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 404, 429, 500},
+	},
+	"GET /chat/saved": {
+		Summary:     "Page the caller's saved chat messages",
+		Description: "Returns the caller's saved list (#3562), most recently saved first: each save's id and time, and the message as GET /chat/channels/{id}/messages gives it, without reactions, poll or side conversation. The ciphertext is the channel's; the caller's device opens it. A message deleted for everyone has left the list, and one in a channel where the caller no longer holds read_messages, or sealed before the history the caller is served there, is left out; an account removed from a channel loses its saves there. nextBefore, present on a full page, is the before of the next; a page can hold fewer than limit and still have one. The list is the caller's alone: no route reads another account's, admins included.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "before", In: "query", Type: "integer", Description: "Page from the saves older than this save id"},
+			{Name: "limit", In: "query", Type: "integer", Description: "At most this many, 50 by default, capped at 200"},
+		},
+		Response: ListSavedResult{},
+		Errors:   []int{401, 500},
+	},
 	"GET /chat/messages/{id}/replies": {
 		Summary:     "Page the encrypted replies in a chat message's side conversation",
 		Description: "Returns the replies posted with this message as their rootId, oldest first, each with its reactions. before, after and limit work as they do on GET /chat/channels/{id}/messages. Deleted replies come back as tombstones. A message no one replied to, a deleted one among them, has an empty page. Needs read_messages on the message's channel; anyone else gets 404, delegated managers and admins included.",
@@ -545,6 +576,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("DELETE", "/chat/messages/:id", r.deleteMessage),
 		serverutil.ApiRoute("PUT", "/chat/channels/:id/read", r.markRead),
 		serverutil.ApiRoute("PUT", "/chat/messages/:id/read", r.markBranchRead),
+		serverutil.ApiRoute("PUT", "/chat/messages/:id/saved", r.saveMessage),
+		serverutil.ApiRoute("DELETE", "/chat/messages/:id/saved", r.saveMessage),
+		serverutil.ApiRoute("GET", "/chat/saved", r.listSaved),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/typing", r.postTyping),
 		serverutil.ApiRoute("GET", "/chat/presence", r.getPresence),
 		serverutil.ApiRoute("POST", "/chat/messages/:id/reactions", r.addReaction),
