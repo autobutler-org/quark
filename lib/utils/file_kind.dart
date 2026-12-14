@@ -90,10 +90,10 @@ const proseExtensions = {'.txt', '.md', '.markdown', '.rst'};
 bool isProseFile(String name) => proseExtensions.contains(fileExtension(name));
 
 /// Image extensions the server's thumbnail endpoint can decode. Narrower than
-/// [FileKind.image] on purpose: AVIF and JPEG XL have no decoder anywhere, so
-/// their rows keep the plain icon. TIFF and BMP are decoded on the server, an
-/// oversized TIFF at a reduced size (#4199), and every camera RAW from the JPEG
-/// preview it carries (#4198).
+/// [FileKind.image] on purpose: JPEG XL has no decoder anywhere, so its rows
+/// keep the plain icon. TIFF, BMP and AVIF (#4201) are decoded on the server,
+/// an oversized TIFF at a reduced size (#4199), and every camera RAW from the
+/// JPEG preview it carries (#4198).
 const thumbnailImageExtensions = {
   '.jpg',
   '.jpeg',
@@ -105,6 +105,7 @@ const thumbnailImageExtensions = {
   '.tif',
   '.tiff',
   '.bmp',
+  '.avif',
   ...rawImageExtensions,
 };
 
@@ -146,21 +147,23 @@ const rawImageExtensions = {
 };
 
 /// Image extensions `Image.memory` cannot decode, so the client asks the
-/// server for a JPEG instead (`?format=jpeg`, #1567): TIFF, BMP and every
-/// camera RAW. HEIC is not among them: see [heicImageExtensions].
+/// server for a JPEG instead (`?format=jpeg`, #1567): TIFF, BMP, AVIF (#4201)
+/// and every camera RAW. HEIC is not among them: see [heicImageExtensions].
 const serverConvertedImageExtensions = {
   '.tiff',
   '.tif',
   '.bmp',
+  '.avif',
   ...rawImageExtensions,
 };
 
 /// Images nothing decodes yet: not the Quark, so there is no thumbnail and no
-/// JPEG to ask for, and not `Image.memory` on every platform (#4201). They are
-/// listed in Photos and Files all the same; a tile says the format has no
-/// preview, and the viewer shows the file where the platform happens to
-/// decode it and says it cannot where it does not.
-const undecodedImageExtensions = {'.avif', '.jxl'};
+/// JPEG to ask for, and not `Image.memory` on every platform. JPEG XL is the
+/// one left (#4653); the Quark decodes AVIF since #4201. It is listed in
+/// Photos and Files all the same; a tile says the format has no preview, and
+/// the viewer shows the file where the platform happens to decode it and says
+/// it cannot where it does not.
+const undecodedImageExtensions = {'.jxl'};
 
 /// Every extension [fileKindForName] knows, for tests that walk the table.
 @visibleForTesting

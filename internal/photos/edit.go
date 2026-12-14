@@ -929,11 +929,7 @@ type PrepareFunc func(p *LoadedPhoto) (Output, error)
 // budget is photoutil.ErrImageTooLarge; one that does not decode is
 // ErrUnsupportedImage.
 func Decode(src io.ReadSeeker, name string) (*LoadedPhoto, error) {
-	format := ImageFormatFromPath(name)
-	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	orientation := GetOrientation(src, format)
+	orientation := sourceOrientation(src, ImageFormatFromPath(name))
 	if orientation < 1 || orientation > 8 {
 		orientation = 1
 	}
