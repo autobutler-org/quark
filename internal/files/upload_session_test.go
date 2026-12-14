@@ -725,3 +725,139 @@ func TestNewRouterCarriesDefaultUploadSessionStore(t *testing.T) {
 		t.Fatalf("GET /files/upload-sessions with default deps returned %d: %s", w.Code, w.Body.String())
 	}
 }
+
+type countingReader struct {
+	remaining  int64
+	readBytes  int64
+	pauseAfter int64
+	paused     bool
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	if r.remaining <= 0 {
+		return 0, io.EOF
+	}
+	if !r.paused && r.pauseAfter > 0 && r.readBytes >= r.pauseAfter {
+		r.paused = true
+		time.Sleep(2 * time.Millisecond)
+	}
+	if int64(len(p)) > r.remaining {
+		p = p[:r.remaining]
+	}
+	clear(p)
+	r.remaining -= int64(len(p))
+	r.readBytes += int64(len(p))
+	return len(p), nil
+}
+
+// Sending an 8 MiB chunk that is refused before reading its body must drain the
+// body so Go's HTTP server does not close the TCP connection with an unread
+// payload and trigger a connection reset on the client (#4735).
+func TestUploadSession_FullSizeChunkRefusalReturnsStatusOverTCP(t *testing.T) {
+	t.Parallel()
+
+	engine, _, _ := newUploadSessionEngine(t)
+	srv := httptest.NewServer(engine)
+	defer srv.Close()
+	client := srv.Client()
+
+	const totalSize = 3 * uploadChunkSize
+	sessionID := openSessionOK(t, engine, "", "large.bin", totalSize)
+
+	sendPUT := func(t *testing.T, id, contentRange string) (*http.Response, []byte) {
+		t.Helper()
+		// Pause briefly after 512 KiB so the client is still streaming the
+		// 8 MiB chunk over TCP when the server handler decides to reject it.
+		bodyReader := &countingReader{
+			remaining:  uploadChunkSize,
+			pauseAfter: 512 << 10,
+		}
+		req, err := http.NewRequest(http.MethodPut, srv.URL+"/api/v0/files/upload-session/"+id, bodyReader)
+		if err != nil {
+			t.Fatalf("NewRequest: %v", err)
+		}
+		req.ContentLength = uploadChunkSize
+		req.Header.Set("Content-Type", "application/octet-stream")
+		if contentRange != "" {
+			req.Header.Set("Content-Range", contentRange)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("PUT %s (%s): %v", id, contentRange, err)
+		}
+		body, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if readErr != nil {
+			t.Fatalf("read response body: %v", readErr)
+		}
+		if bodyReader.remaining != 0 {
+			t.Errorf("server closed connection with %d bytes of 8 MiB chunk unread", bodyReader.remaining)
+		}
+		if resp.Close {
+			t.Errorf("server sent Connection: close on 8 MiB chunk refusal")
+		}
+		return resp, body
+	}
+
+	t.Run("409 offset mismatch preserves X-Upload-Offset", func(t *testing.T) {
+		resp, body := sendPUT(t, sessionID, fmt.Sprintf("bytes %d-%d/%d", uploadChunkSize, 2*uploadChunkSize-1, totalSize))
+		if resp.StatusCode != http.StatusConflict {
+			t.Fatalf("status = %d (%s), want %d", resp.StatusCode, string(body), http.StatusConflict)
+		}
+		if got := resp.Header.Get("X-Upload-Offset"); got != "0" {
+			t.Errorf("X-Upload-Offset = %q, want %q", got, "0")
+		}
+	})
+
+	t.Run("404 unknown session returns 404", func(t *testing.T) {
+		resp, body := sendPUT(t, "unknown-session-id", fmt.Sprintf("bytes 0-%d/%d", uploadChunkSize-1, totalSize))
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("status = %d (%s), want %d", resp.StatusCode, string(body), http.StatusNotFound)
+		}
+	})
+
+	t.Run("200 replayed chunk returns current offset", func(t *testing.T) {
+		resp, body := sendPUT(t, sessionID, fmt.Sprintf("bytes 0-%d/%d", uploadChunkSize-1, totalSize))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("first chunk status = %d (%s), want 200", resp.StatusCode, string(body))
+		}
+		resp, body = sendPUT(t, sessionID, fmt.Sprintf("bytes 0-%d/%d", uploadChunkSize-1, totalSize))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("replayed chunk status = %d (%s), want 200", resp.StatusCode, string(body))
+		}
+		var decoded sessionResponse
+		if err := json.Unmarshal(body, &decoded); err != nil {
+			t.Fatalf("decode replayed response: %v\nbody: %s", err, string(body))
+		}
+		if decoded.Offset != uploadChunkSize {
+			t.Errorf("Offset = %d, want %d", decoded.Offset, uploadChunkSize)
+		}
+	})
+
+	t.Run("400 invalid Content-Range returns 400", func(t *testing.T) {
+		resp, body := sendPUT(t, sessionID, "invalid")
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("status = %d (%s), want %d", resp.StatusCode, string(body), http.StatusBadRequest)
+		}
+	})
+}
+
+func TestUploadSession_RefusedChunkDrainIsBounded(t *testing.T) {
+	t.Parallel()
+
+	engine, _, _ := newUploadSessionEngine(t)
+	body := &countingReader{remaining: 20 << 20}
+	req := httptest.NewRequest(http.MethodPut, "/api/v0/files/upload-session/unknown-session-id", body)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", uploadChunkSize-1, 3*uploadChunkSize))
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d (%s), want %d", w.Code, w.Body.String(), http.StatusNotFound)
+	}
+	const maxDrain = 16 << 20
+	if body.readBytes < uploadChunkSize || body.readBytes > maxDrain {
+		t.Errorf("drained %d bytes on refused upload, want in [%d, %d]", body.readBytes, uploadChunkSize, maxDrain)
+	}
+}

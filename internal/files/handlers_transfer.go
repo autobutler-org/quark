@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 	"image"
+	"io"
 	"log/slog"
 	"net/http"
 	"path"
@@ -585,7 +586,24 @@ func (r *router) listUploadSessions(c *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(response)
 }
 
+// maxRejectedChunkDrainBytes bounds how much of an unread PUT chunk body is
+// drained before answering (#4735). Go's net/http closes the connection when
+// more than 256 KiB of request body stays unread, which turns a 409/404 (or a
+// replayed chunk's 200) on a full 8 MiB chunk into a connection reset before
+// the client can read X-Upload-Offset or the 404. 16 MiB covers full-size
+// chunks while capping work on a hostile body.
+const maxRejectedChunkDrainBytes int64 = 16 << 20
+
+func drainChunkBody(body io.Reader) {
+	if body == nil {
+		return
+	}
+	_, _ = io.CopyN(io.Discard, body, maxRejectedChunkDrainBytes)
+}
+
 func (r *router) uploadSessionChunk(c *gin.Context) *serverutil.Response {
+	defer drainChunkBody(c.Request.Body)
+
 	store := r.deps.UploadSessions
 	if store == nil {
 		return serverutil.InternalServerError(errors.New("upload sessions are not configured"))
