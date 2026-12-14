@@ -185,6 +185,15 @@ is diffed as its text (`lib/utils/quark_document_text.dart`). Images, SVG and PD
 instead. Previews reuse the editors' renderers in read-only form (`lib/widgets/file_versions/`): the document
 page, the spreadsheet grid and the slide canvas, and pdfrx reading the bytes (`PdfViewerPage.bytes`).
 
+Office documents are the exception to holding bytes (#4738): the app has no reader for them, so the Quark reads
+the version. `GET /previews/document`, `/previews/part` and `/previews/slides` take an optional `version` id and
+open that snapshot through `versions.Store.Open`, whose `vfs.File` the zip readers take as an `io.ReaderAt`, so
+nothing is buffered. The read check is the live file's, and a version with a `serial` is refused because only
+the internal drive keeps history. A Word, ODT or RTF version draws in `QuarkDocumentView` with its pictures
+fetched from the version; a PowerPoint version is converted to slides and drawn like a `.qslide`. Compare diffs
+the text of both, read the same way, so neither side's size limits it. Excel workbooks have no previews
+endpoint yet (#4745).
+
 ## Why not the database
 
 AGENTS.md makes a table the last resort, and nothing here needs one. A snapshot is file content, so it belongs

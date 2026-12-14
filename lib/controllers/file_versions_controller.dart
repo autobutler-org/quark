@@ -3,9 +3,13 @@ import 'package:quark/models/file_version.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/file_versions_service.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/services/previews_service.dart';
 import 'package:quark/services/sharing_service.dart';
 import 'package:quark/services/storage_service.dart';
+import 'package:quark/utils/file_kind.dart';
+import 'package:quark/utils/quark_document_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark_slides/quark_slides.dart' show Presentation;
 import 'package:quark_widgets/quark_widgets.dart';
 
 typedef ListFileVersionsFn = Future<List<FileVersion>> Function(String path);
@@ -19,6 +23,24 @@ typedef CreateNamedVersionFn =
 typedef DeleteFileVersionFn = Future<void> Function(String path, String id);
 typedef CurrentContentFn = Future<Uint8List> Function(String path);
 typedef FileVersionUrlFn = Uri Function(String path, String id);
+
+/// Reads a word-processing document, or one [version] of it, as the block
+/// model; [PreviewsService.document] by default.
+typedef LoadDocumentPreviewFn =
+    Future<QuarkDocument> Function(
+      String path, {
+      String? serial,
+      String? version,
+    });
+
+/// Reads a PowerPoint file, or one [version] of it, as a presentation;
+/// [PreviewsService.slides] by default.
+typedef LoadSlidesPreviewFn =
+    Future<Presentation> Function(
+      String path, {
+      String? serial,
+      String? version,
+    });
 
 /// State behind the version history sheet for the file at [path]: its saved
 /// versions, the load error, and which version is being restored, deleted or
@@ -41,6 +63,8 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
     this.deleteVersion = FileVersionsService.delete,
     this.loadCurrent = _downloadCurrent,
     this.versionUrl = FileVersionsService.contentUrl,
+    this.loadDocumentPreview = PreviewsService.document,
+    this.loadSlidesPreview = PreviewsService.slides,
   });
 
   /// The live file's bytes: versions exist on the internal drive only, so
@@ -68,6 +92,8 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
   final DeleteFileVersionFn deleteVersion;
   final CurrentContentFn loadCurrent;
   final FileVersionUrlFn versionUrl;
+  final LoadDocumentPreviewFn loadDocumentPreview;
+  final LoadSlidesPreviewFn loadSlidesPreview;
 
   List<FileVersion> _versions = const [];
   Map<int, String>? _usernames;
@@ -165,21 +191,43 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
 
   /// The bytes of version [id] and of the live file, in that order, for a
   /// comparison. Throws what either fetch threw.
-  Future<(Uint8List, Uint8List)> compareContent(String id) async {
-    _setBusy(id);
-    try {
-      final version = await loadContent(path, id);
-      return (version, await loadCurrent(path));
-    } finally {
-      _setBusy(null);
-    }
-  }
+  Future<(Uint8List, Uint8List)> compareContent(String id) =>
+      _busy(id, () async {
+        final version = await loadContent(path, id);
+        return (version, await loadCurrent(path));
+      });
 
   /// The bytes of version [id], for a preview. Throws what the fetch threw.
-  Future<Uint8List> content(String id) async {
+  Future<Uint8List> content(String id) =>
+      _busy(id, () => loadContent(path, id));
+
+  /// Version [id] of a word-processing document as the Quark reads it, for a
+  /// preview (#4738). Throws what the fetch threw.
+  Future<QuarkDocument> document(String id) =>
+      _busy(id, () => loadDocumentPreview(path, version: id));
+
+  /// Version [id] of a PowerPoint file as the Quark converts it, for a
+  /// preview (#4738). Throws what the fetch threw.
+  Future<Presentation> slides(String id) =>
+      _busy(id, () => loadSlidesPreview(path, version: id));
+
+  /// The text of version [id] and of the live file, in that order, for a
+  /// comparison of an office document of [kind]: a word-processing document
+  /// ([FileKind.docx]) or a PowerPoint file ([FileKind.slideshow]), read by
+  /// the Quark (#4738). Throws what either fetch threw.
+  Future<(String, String)> compareText(String id, FileKind kind) =>
+      _busy(id, () async {
+        Future<String> read(String? version) async => kind == FileKind.docx
+            ? documentText(await loadDocumentPreview(path, version: version))
+            : presentationText(await loadSlidesPreview(path, version: version));
+        return (await read(id), await read(null));
+      });
+
+  /// Runs [fetch] with version [id] marked busy.
+  Future<T> _busy<T>(String id, Future<T> Function() fetch) async {
     _setBusy(id);
     try {
-      return await loadContent(path, id);
+      return await fetch();
     } finally {
       _setBusy(null);
     }

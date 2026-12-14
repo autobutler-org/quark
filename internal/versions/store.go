@@ -216,7 +216,8 @@ type OpenParams struct {
 // OpenResult streams a version's content. The caller closes File.
 type OpenResult struct {
 	// File is the snapshot itself, so it seeks: a range request reads only
-	// what it asks for.
+	// what it asks for, and a zip reader takes it as an io.ReaderAt sized by
+	// Version.Size without buffering it.
 	File    vfs.File
 	Version Version
 	// ModTime is when the snapshot was written.

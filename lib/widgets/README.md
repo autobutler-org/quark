@@ -104,14 +104,18 @@ lib/widgets/
                                 and reads Errors
     version_compare_image.dart  one side of an image comparison: Image.memory
                                 or SvgPicture over a checkerboard; reads Errors
+    version_document_view.dart  a Word, ODT or RTF version in QuarkDocumentView,
+                                pictures through DocumentViewerImage from the
+                                same version (#4738)
     version_qdoc_view.dart      a .qdoc version on the editor's read-only
                                 DocumentPageFrame (#4715); reads AppSettings
     version_qsheet_view.dart    a .qsheet version in DataSheet with typed edits
                                 refused and SheetTabStrip.readOnly; holds the
                                 tabs' DataSheetControllers
-    version_qslide_view.dart    a .qslide version's slides on
+    version_qslide_view.dart    a .qslide or PowerPoint version's slides on
                                 SlideCanvas.readOnly; fetches pictures through
-                                FilesService media URLs
+                                FilesService media URLs, or the previews part
+                                URL for a PowerPoint version's own
   gcode_viewer/
     gcode_viewer_body.dart      QuarkGcodeViewer fed from a
                                 GcodeViewerController; reads AppSettings

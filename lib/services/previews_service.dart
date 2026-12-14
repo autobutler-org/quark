@@ -7,6 +7,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/document_viewer_config.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_slides/quark_slides.dart' show Presentation, QslideCodec;
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The URL one picture inside an office package is fetched from,
@@ -14,13 +15,20 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// [part] is the zip entry (`word/media/image1.png`, `ppt/media/image3.png`).
 /// [filePath] is the package on the device [serial] (null for the Quark's own
-/// storage). The bearer token is added when the app holds one, so an image
-/// widget, which cannot send an Authorization header, can still authenticate.
+/// storage); [version], a version id from its history, reads the picture out
+/// of that version instead of the file as it is now. The bearer token is
+/// added when the app holds one, so an image widget, which cannot send an
+/// Authorization header, can still authenticate.
 ///
 /// api: GET /api/v0/previews/part
-Uri previewPartUrl(String part, {required String filePath, String? serial}) {
+Uri previewPartUrl(
+  String part, {
+  required String filePath,
+  String? serial,
+  String? version,
+}) {
   final token = AppSettings.instance.bearerToken;
-  return _previewUri('/api/v0/previews/part', filePath, serial, {
+  return _previewUri('/api/v0/previews/part', filePath, serial, version, {
     'part': part,
     if (token != null && token.isNotEmpty) 'token': token,
   });
@@ -29,7 +37,8 @@ Uri previewPartUrl(String part, {required String filePath, String? serial}) {
 Uri _previewUri(
   String endpoint,
   String filePath,
-  String? serial, [
+  String? serial,
+  String? version, [
   Map<String, String> extra = const {},
 ]) {
   final serialValue = serial?.trim() ?? '';
@@ -37,6 +46,7 @@ Uri _previewUri(
     'filePath': filePath,
     ...extra,
     if (serialValue.isNotEmpty) 'serial': serialValue,
+    if (version != null && version.isNotEmpty) 'version': version,
   };
   return apiBaseUri
       .resolve(endpoint)
@@ -54,7 +64,8 @@ class PreviewsService {
   PreviewsService._();
 
   /// Reads the `.docx`, `.docm`, `.odt` or `.rtf` document at [path] as the
-  /// block stream the document viewer draws.
+  /// block stream the document viewer draws. With a [version] id it reads that
+  /// version from the file's history (#4738) rather than the file as it is.
   ///
   /// The stream is read whole, up to [DocumentViewerConfig.maxPreviewBytes],
   /// and parsed off the UI isolate. One the Quark cut off partway has no end
@@ -63,10 +74,45 @@ class PreviewsService {
   /// [DriveNotConnected] when the file's drive is unplugged.
   ///
   /// api: GET /api/v0/previews/document
-  static Future<QuarkDocument> document(String path, {String? serial}) async {
+  static Future<QuarkDocument> document(
+    String path, {
+    String? serial,
+    String? version,
+  }) async => compute(
+    _parseDocument,
+    await _read('/api/v0/previews/document', path, serial, version),
+  );
+
+  /// Reads the PowerPoint file at [path] as the presentation the slide
+  /// viewer draws: what "Open as Quark slides" would write, stored nowhere.
+  /// A picture is named `part:<entry>`, fetched with [previewPartUrl]. With a
+  /// [version] id it reads that version from the file's history (#4738).
+  ///
+  /// Read and refused as [document] is.
+  ///
+  /// api: GET /api/v0/previews/slides
+  static Future<Presentation> slides(
+    String path, {
+    String? serial,
+    String? version,
+  }) async => compute(
+    _parseSlides,
+    await _read('/api/v0/previews/slides', path, serial, version),
+  );
+
+  /// The body [endpoint] answers for [path], whole, up to
+  /// [DocumentViewerConfig.maxPreviewBytes].
+  ///
+  /// api: none
+  static Future<Uint8List> _read(
+    String endpoint,
+    String path,
+    String? serial,
+    String? version,
+  ) async {
     final request = http.Request(
       'GET',
-      _previewUri('/api/v0/previews/document', path, serial),
+      _previewUri(endpoint, path, serial, version),
     );
     final response = await FilesService.instance.authenticatedSend(request);
     final status = response.statusCode;
@@ -82,9 +128,12 @@ class PreviewsService {
         throw Exception('Document preview is larger than the viewer reads');
       }
     }
-    return compute(_parseDocument, bytes.takeBytes());
+    return bytes.takeBytes();
   }
 }
 
 QuarkDocument _parseDocument(Uint8List bytes) =>
     QuarkDocument.parse(utf8.decode(bytes, allowMalformed: true));
+
+Presentation _parseSlides(Uint8List bytes) =>
+    QslideCodec.decode(utf8.decode(bytes, allowMalformed: true));

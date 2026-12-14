@@ -29,7 +29,7 @@ func TestPreviewSlidesNamesPicturesInPlace(t *testing.T) {
 	root, registry := newSlidesFixture(t)
 	var out bytes.Buffer
 	result, err := files.PreviewSlides(files.PreviewSlidesParams{
-		Ctx: context.Background(), Registry: registry, FilePath: "talk.pptx", Out: &out,
+		Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: "talk.pptx"}, Out: &out,
 	})
 	if err != nil {
 		t.Fatalf("preview: %v", err)
@@ -56,7 +56,7 @@ func TestPreviewSlidesNamesPicturesInPlace(t *testing.T) {
 
 	// The reference is one the part endpoint serves.
 	part, err := files.OpenDocumentPart(files.OpenDocumentPartParams{
-		Ctx: context.Background(), Registry: registry, FilePath: "talk.pptx", Part: source[len(files.PackagePartPrefix):],
+		Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: "talk.pptx"}, Part: source[len(files.PackagePartPrefix):],
 	})
 	if err != nil {
 		t.Fatalf("open the part: %v", err)
@@ -78,7 +78,7 @@ func TestPreviewSlidesRefusesWhatIsNotAPresentation(t *testing.T) {
 	for _, name := range []string{"fake.pptx", "report.docx"} {
 		var out bytes.Buffer
 		_, err := files.PreviewSlides(files.PreviewSlidesParams{
-			Ctx: context.Background(), Registry: registry, FilePath: name, Out: &out,
+			Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: name}, Out: &out,
 		})
 		var unsupported *files.UnsupportedError
 		if !errors.As(err, &unsupported) || out.Len() != 0 {
@@ -92,7 +92,7 @@ func TestPreviewSlidesStopsWhenCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := files.PreviewSlides(files.PreviewSlidesParams{
-		Ctx: ctx, Registry: registry, FilePath: "talk.pptx", Out: io.Discard,
+		Ctx: ctx, Source: files.DocumentSource{Registry: registry, FilePath: "talk.pptx"}, Out: io.Discard,
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
@@ -104,7 +104,7 @@ func TestOpenDocumentPartServesPptxMediaOnly(t *testing.T) {
 	for _, part := range []string{"ppt/slides/slide1.xml", "ppt/media/../presentation.xml", "word/media/image1.png", "ppt/media/"} {
 		var notFound *files.NotFoundError
 		if _, err := files.OpenDocumentPart(files.OpenDocumentPartParams{
-			Ctx: context.Background(), Registry: registry, FilePath: "talk.pptx", Part: part,
+			Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: "talk.pptx"}, Part: part,
 		}); !errors.As(err, &notFound) {
 			t.Errorf("part %q: err = %v, want NotFoundError", part, err)
 		}
@@ -146,7 +146,7 @@ func TestPreviewSlidesSkipsAPictureTooLarge(t *testing.T) {
 
 	var out bytes.Buffer
 	result, err := files.PreviewSlides(files.PreviewSlidesParams{
-		Ctx: context.Background(), Registry: registry, FilePath: "huge.pptx", Out: &out,
+		Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: "huge.pptx"}, Out: &out,
 	})
 	if err != nil {
 		t.Fatalf("preview: %v", err)

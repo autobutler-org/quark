@@ -1036,7 +1036,9 @@ Quark holds an earlier version of it.
 - **Preview** opens that version read-only: a picture in the image viewer, an SVG in the SVG viewer, a PDF in
   the PDF viewer with no Download or Open with, a text, code or CSV file as plain text, a Quark doc on the
   document page with no toolbar, a Quark sheet in the grid with its sheet tabs to switch between, and Quark
-  slides as a column of numbered slides. Nothing in the preview can save over the file.
+  slides as a column of numbered slides. A Word, ODT or RTF document shows as the document viewer draws it,
+  pictures included, and a PowerPoint file as a column of numbered slides, both read from that version.
+  Nothing in the preview can save over the file.
 - The confirmation says the file goes back to that version and that what it holds now is saved first as
   "Before restore", so the restore can be undone.
 - After **Restore** the sheet says "Restored", the list reloads with a "Before restore" version at the top,
@@ -1048,8 +1050,9 @@ Quark holds an earlier version of it.
 - **Version history** is offered on files and folders on the internal drive only: not on a USB drive, an
   entry inside an archive (JN-FB-020), or anything in the trash. On a folder it opens the folder's settings
   (JN-FB-055).
-- A kind with no read-only viewer here, such as a video or a Word document, says "A preview isn't available
-  for this kind of file." A version over 25 MB says it is too large to preview. Either can still be restored.
+- A kind with no read-only viewer here, such as an Excel workbook or a ZIP archive, says "A preview isn't available
+  for this kind of file." A version over 25 MB says it is too large to preview, except an office document,
+  which the Quark reads in place. Either can still be restored.
 - A refusal shows as a sentence in the sheet, where a snack bar would be hidden: restoring into a folder the
   account can only read, for one.
 - Comparing a version with the file, and naming or deleting a version, are JN-FB-052. How long a folder keeps
@@ -1213,7 +1216,8 @@ Quark holds an earlier version of it. The account can change the file.
 - For a picture or an SVG, **Compare** shows the version and the file side by side on a wide screen, stacked on a
   phone, each with pinch and scroll zoom. A PDF is shown the same way, each side scrolling on its own.
 - For a Quark doc, sheet or slides, **Compare** diffs their text: a doc's paragraphs; a sheet's tab names and
-  rows, cells joined by `|`; and each slide's number, text and speaker notes.
+  rows, cells joined by `|`; and each slide's number, text and speaker notes. A Word, ODT or RTF document diffs
+  its headings, paragraphs, list items and table rows, and a PowerPoint file its slides as Quark slides do.
 - **Delete** is offered only on named versions, since the Quark removes automatic ones on its own. It asks
   first and says the file itself does not change. After it, the sheet says "Deleted the named version." and the
   row is gone. **Cancel** changes nothing.
@@ -1222,6 +1226,8 @@ Quark holds an earlier version of it. The account can change the file.
 
 - Compare downloads the version and the file, so a kind with no comparison here, such as a video, says
   "Comparing isn't available for this kind of file.", and either side over 5 MB says it is too large to compare.
+  An office document is read by the Quark and only its text is downloaded, so its size does not stop a
+  comparison.
 - A named version the file's history has no room for, even after the automatic ones, says the history is full
   and to delete a named version.
 - Nothing on the comparison page can save over the file.

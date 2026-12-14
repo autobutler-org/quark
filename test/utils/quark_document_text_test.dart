@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/quark_document_text.dart';
 import 'package:quark_slides/quark_slides.dart';
+import 'package:quark_widgets/quark_widgets.dart' show QuarkDocument;
 
 /// The text a version comparison diffs for the Quark's own formats (#4715).
 void main() {
@@ -96,5 +97,34 @@ void main() {
       () => quarkDocumentText(FileKind.qdoc, utf8.encode('{nope')),
       throwsFormatException,
     );
+  });
+
+  // #4738: an office document the Quark read compares as text too.
+  test('a word-processing document reads as a line per block', () {
+    final document = QuarkDocument.parse(
+      '{"type":"meta","version":1,"format":"docx"}\n'
+      '{"type":"heading","level":1,"runs":[{"text":"Plan"}]}\n'
+      '{"type":"paragraph","runs":[{"text":"Rent "},{"text":"rises","bold":true}]}\n'
+      '{"type":"listItem","ordered":true,"level":0,"marker":"1.","runs":[{"text":"Pay"}]}\n'
+      '{"type":"table","rows":[{"cells":[{"colSpan":1,"rowSpan":1,"blocks":[{"type":"paragraph","runs":[{"text":"A"}]}]},'
+      '{"colSpan":1,"rowSpan":1,"blocks":[{"type":"paragraph","runs":[{"text":"B"}]}]}]}]}\n'
+      '{"type":"image","part":"word/media/a.png","alt":"Chart"}\n'
+      '{"type":"pageBreak"}\n'
+      '{"type":"end","truncated":false,"words":5,"characters":20,"paragraphs":3}\n',
+    );
+
+    expect(
+      documentText(document),
+      'Plan\nRent rises\n1. Pay\nA | B\n[Image: Chart]',
+    );
+  });
+
+  test('a presentation reads as a .qslide does', () {
+    final presentation = Presentation(
+      title: 'Talk',
+      slides: [Slide(id: 's1', notes: 'Smile')],
+    );
+
+    expect(presentationText(presentation), 'Slide 1\nNotes: Smile');
   });
 }

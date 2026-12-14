@@ -154,7 +154,7 @@ func TestPreviewDocumentStreamsBlocks(t *testing.T) {
 	var out bytes.Buffer
 
 	result, err := files.PreviewDocument(files.PreviewDocumentParams{
-		Ctx: context.Background(), Registry: registry, FilePath: "report.docx", Out: &out,
+		Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: "report.docx"}, Out: &out,
 	})
 	if err != nil {
 		t.Fatalf("PreviewDocument: %v", err)
@@ -177,7 +177,7 @@ func TestPreviewDocumentWritesNothingForAFileThatIsNotADocument(t *testing.T) {
 	var out bytes.Buffer
 
 	_, err := files.PreviewDocument(files.PreviewDocumentParams{
-		Ctx: context.Background(), Registry: registry, FilePath: "fake.docx", Out: &out,
+		Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: "fake.docx"}, Out: &out,
 	})
 	var unsupported *files.UnsupportedError
 	if !errors.As(err, &unsupported) {
@@ -192,7 +192,7 @@ func TestOpenDocumentPart(t *testing.T) {
 	_, registry := newDocumentFixture(t, documentParts(helloBody))
 	open := func(part string) (files.OpenDocumentPartResult, error) {
 		return files.OpenDocumentPart(files.OpenDocumentPartParams{
-			Ctx: context.Background(), Registry: registry, FilePath: "report.docx", Part: part,
+			Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: "report.docx"}, Part: part,
 		})
 	}
 
@@ -237,7 +237,7 @@ func TestOpenDocumentPartServesODTPictures(t *testing.T) {
 	})
 	open := func(part string) (files.OpenDocumentPartResult, error) {
 		return files.OpenDocumentPart(files.OpenDocumentPartParams{
-			Ctx: context.Background(), Registry: registry, FilePath: "notes.odt", Part: part,
+			Ctx: context.Background(), Source: files.DocumentSource{Registry: registry, FilePath: "notes.odt"}, Part: part,
 		})
 	}
 

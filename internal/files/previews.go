@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
@@ -31,24 +32,22 @@ func (r *previewsRouter) getPart(c *gin.Context) *serverutil.Response {
 	if part == "" {
 		return serverutil.BadRequest(errors.New("part query parameter is required"))
 	}
-	filePath, serial, refusal := r.readableDocument(c)
+	source, refusal := r.readableDocument(c)
 	if refusal != nil {
 		return refusal
 	}
 
 	opened, err := OpenDocumentPart(OpenDocumentPartParams{
-		Ctx:      c.Request.Context(),
-		Registry: r.deps.VFSRegistry,
-		FilePath: filePath,
-		Serial:   serial,
-		Part:     part,
+		Ctx:    c.Request.Context(),
+		Source: source,
+		Part:   part,
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}
 	defer func() {
 		if err := opened.Close(); err != nil {
-			slog.Warn("previews: closing a document part failed", "path", filePath, "part", part, "err", err)
+			slog.Warn("previews: closing a document part failed", "path", source.FilePath, "part", part, "err", err)
 		}
 	}()
 
@@ -58,8 +57,8 @@ func (r *previewsRouter) getPart(c *gin.Context) *serverutil.Response {
 }
 
 func (r *previewsRouter) getProperties(c *gin.Context) *serverutil.Response {
-	filePath, serial, refusal := r.readableDocument(c)
-	if refusal != nil {
+	filePath, serial := c.Query("filePath"), c.Query("serial")
+	if refusal := r.checkRead(c, filePath, serial); refusal != nil {
 		return refusal
 	}
 	result, err := Read(ReadParams{
@@ -75,23 +74,32 @@ func (r *previewsRouter) getProperties(c *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(result.Properties)
 }
 
-// readableDocument reads the request's filePath and serial and checks that
-// the caller may read the document. A response is returned when they may
-// not, or the request is incomplete.
-func (r *previewsRouter) readableDocument(c *gin.Context) (filePath, serial string, refusal *serverutil.Response) {
-	filePath = c.Query("filePath")
-	serial = c.Query("serial")
+// readableDocument reads the request's filePath, serial and version and
+// checks that the caller may read the document. A response is returned when
+// they may not, or the request is incomplete. Reading a version needs the
+// same read access as the file it is a version of.
+func (r *previewsRouter) readableDocument(c *gin.Context) (DocumentSource, *serverutil.Response) {
+	source := DocumentSource{
+		Registry: r.deps.VFSRegistry,
+		FilePath: c.Query("filePath"),
+		Serial:   c.Query("serial"),
+		Versions: r.deps.FileVersions,
+		Version:  c.Query("version"),
+	}
+	return source, r.checkRead(c, source.FilePath, source.Serial)
+}
+
+// checkRead answers with a refusal unless filePath is set and the caller may
+// read it on the device serial.
+func (r *previewsRouter) checkRead(c *gin.Context, filePath, serial string) *serverutil.Response {
 	if filePath == "" {
-		return "", "", serverutil.BadRequest(errors.New("filePath query parameter is required"))
+		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
 	}
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
-		return "", "", resp
+		return resp
 	}
-	if resp := apiutil.CheckAccess(access, serial, filePath, accessutil.Read, apiutil.ErrFileNotFound); resp != nil {
-		return "", "", resp
-	}
-	return filePath, serial, nil
+	return apiutil.CheckAccess(access, serial, filePath, accessutil.Read, apiutil.ErrFileNotFound)
 }
 
 // acquireDecode takes an IO semaphore Decode slot for a conversion, so a
@@ -118,6 +126,7 @@ var previewsRouteOps = map[string]serverutil.OperationSpec{
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "query", Required: true, Description: "Path to the document"},
 			{Name: "serial", In: "query", Description: "Device serial number"},
+			{Name: "version", In: "query", Description: "A version id from GET /versions: preview that version of the file instead of the file as it is now. Versions are kept on the internal drive only, so this takes no serial"},
 		},
 		ResponseDesc: "NDJSON block stream",
 		Response:     "",
@@ -132,6 +141,7 @@ var previewsRouteOps = map[string]serverutil.OperationSpec{
 			{Name: "filePath", In: "query", Required: true, Description: "Path to the document"},
 			{Name: "part", In: "query", Required: true, Description: "The image's entry inside the document, e.g. word/media/image1.png"},
 			{Name: "serial", In: "query", Description: "Device serial number"},
+			{Name: "version", In: "query", Description: "A version id from GET /versions: preview that version of the file instead of the file as it is now. Versions are kept on the internal drive only, so this takes no serial"},
 		},
 		ResponseDesc: "Image content",
 		ResponseType: "image/png",
@@ -155,6 +165,7 @@ var previewsRouteOps = map[string]serverutil.OperationSpec{
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "query", Required: true, Description: "Path to the presentation"},
 			{Name: "serial", In: "query", Description: "Device serial number"},
+			{Name: "version", In: "query", Description: "A version id from GET /versions: preview that version of the file instead of the file as it is now. Versions are kept on the internal drive only, so this takes no serial"},
 		},
 		ResponseDesc: ".qslide JSON",
 		Response:     "",
@@ -163,7 +174,7 @@ var previewsRouteOps = map[string]serverutil.OperationSpec{
 }
 
 func (r *previewsRouter) previewDocument(c *gin.Context) *serverutil.Response {
-	filePath, serial, refusal := r.readableDocument(c)
+	source, refusal := r.readableDocument(c)
 	if refusal != nil {
 		return refusal
 	}
@@ -176,26 +187,24 @@ func (r *previewsRouter) previewDocument(c *gin.Context) *serverutil.Response {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), previewDeadline)
 	defer cancel()
 	_, err := PreviewDocument(PreviewDocumentParams{
-		Ctx:      ctx,
-		Registry: r.deps.VFSRegistry,
-		FilePath: filePath,
-		Serial:   serial,
-		Out:      streamWriter{c: c, contentType: docreadutil.NDJSONContentType},
+		Ctx:    ctx,
+		Source: source,
+		Out:    streamWriter{c: c, contentType: docreadutil.NDJSONContentType},
 	})
 	if err == nil {
 		return nil
 	}
 	if c.Writer.Written() {
 		// The status is committed; the missing end line tells the client.
-		slog.Warn("previews: document stream stopped partway", "path", filePath, "err", err)
+		slog.Warn("previews: document stream stopped partway", "path", source.FilePath, "err", err)
 		return nil
 	}
-	slog.Error("previews: document preview failed", "path", filePath, "err", err)
+	slog.Error("previews: document preview failed", "path", source.FilePath, "err", err)
 	return serverutil.ErrorResponse(err)
 }
 
 func (r *previewsRouter) previewSlides(c *gin.Context) *serverutil.Response {
-	filePath, serial, refusal := r.readableDocument(c)
+	source, refusal := r.readableDocument(c)
 	if refusal != nil {
 		return refusal
 	}
@@ -213,14 +222,12 @@ func (r *previewsRouter) previewSlides(c *gin.Context) *serverutil.Response {
 	// package and its pictures still stream and are never held.
 	var qslide bytes.Buffer
 	result, err := PreviewSlides(PreviewSlidesParams{
-		Ctx:      ctx,
-		Registry: r.deps.VFSRegistry,
-		FilePath: filePath,
-		Serial:   serial,
-		Out:      &qslide,
+		Ctx:    ctx,
+		Source: source,
+		Out:    &qslide,
 	})
 	if err != nil {
-		slog.Error("previews: slides preview failed", "path", filePath, "err", err)
+		slog.Error("previews: slides preview failed", "path", source.FilePath, "err", err)
 		return serverutil.ErrorResponse(err)
 	}
 	c.Header(importWarningsHeader, strconv.Itoa(len(result.Warnings)))
@@ -231,13 +238,18 @@ func (r *previewsRouter) previewSlides(c *gin.Context) *serverutil.Response {
 
 // PreviewsDeps holds the dependencies required by the previews previewsRouter.
 type PreviewsDeps struct {
-	Database    *db.DatabaseSqlc
-	IOSemaphore *iosemutil.Semaphore
-	Storage     *storageutil.StorageService
-	VFSRegistry vfs.Registry
+	Database *db.DatabaseSqlc
+	// FileVersions serves the version a request's version parameter names.
+	FileVersions *versions.Store
+	IOSemaphore  *iosemutil.Semaphore
+	Storage      *storageutil.StorageService
+	VFSRegistry  vfs.Registry
 }
 
 func NewPreviewsRouter(deps PreviewsDeps) serverutil.Router {
+	if deps.FileVersions == nil {
+		deps.FileVersions = versions.NewStore(versions.NewStoreParams{})
+	}
 	return &previewsRouter{deps: deps}
 }
 
@@ -282,17 +294,61 @@ func (w streamWriter) Write(p []byte) (int, error) {
 // bound pptxutil puts on an imported picture.
 const MaxDocumentPartBytes = 100 << 20 // 100 MiB
 
-// PreviewDocumentParams says which document to preview and where the block
-// stream goes.
-type PreviewDocumentParams struct {
-	// Ctx ends the preview early when it is done.
-	Ctx context.Context
+// DocumentSource names the document a preview reads: the file at FilePath
+// on the device Serial as it is now, or, when Version is set, that version
+// of it from its history.
+type DocumentSource struct {
 	// Registry holds the namespace of the device Serial names.
 	Registry vfs.Registry
 	// FilePath is the files-relative path of the document.
 	FilePath string
 	// Serial identifies the device, empty for the internal one.
 	Serial string
+	// Versions is the version history Version is read from.
+	Versions *versions.Store
+	// Version is a version id, empty for the file as it is now. Versions
+	// are kept on the internal drive only, so it takes no Serial.
+	Version string
+}
+
+// errVersionOnDevice reports a version asked for on a removable drive,
+// where no history is kept.
+var errVersionOnDevice = &UnsupportedError{Err: errors.New("version history is kept on the internal drive only")}
+
+// open opens the document for the zip readers, sized and seekable: the file
+// itself, or the version's snapshot. Neither is buffered.
+func (s DocumentSource) open(ctx context.Context) (io.ReaderAt, int64, io.Closer, error) {
+	if s.Version == "" {
+		fsys, err := FilesVFS(s.Registry, s.Serial)
+		if err != nil {
+			return nil, 0, nil, err
+		}
+		return openZip(ctx, fsys, s.FilePath)
+	}
+	if s.Serial != "" {
+		return nil, 0, nil, errVersionOnDevice
+	}
+	if s.Versions == nil {
+		return nil, 0, nil, errors.New("previews: no version history to read a version from")
+	}
+	fsys, err := FilesVFS(s.Registry, "")
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	opened, err := s.Versions.Open(versions.OpenParams{Ctx: ctx, FS: fsys, Path: s.FilePath, ID: s.Version})
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	return opened.File, opened.Version.Size, opened.File, nil
+}
+
+// PreviewDocumentParams says which document to preview and where the block
+// stream goes.
+type PreviewDocumentParams struct {
+	// Ctx ends the preview early when it is done.
+	Ctx context.Context
+	// Source is the document, or a version of it.
+	Source DocumentSource
 	// Out receives the NDJSON block stream. Nothing is written to it until
 	// the document has opened, so a file that cannot be previewed fails
 	// before the first byte.
@@ -313,17 +369,13 @@ type PreviewDocumentParams struct {
 func PreviewDocument(params PreviewDocumentParams) (bool,
 
 	error) {
-	format, ok := docreadutil.FormatForName(params.FilePath)
+	format, ok := docreadutil.FormatForName(params.Source.FilePath)
 	if !ok {
 		return false, &UnsupportedError{
-			Err: fmt.Errorf("not a document Quark can show: %s", filepath.Base(params.FilePath)),
+			Err: fmt.Errorf("not a document Quark can show: %s", filepath.Base(params.Source.FilePath)),
 		}
 	}
-	fsys, err := FilesVFS(params.Registry, params.Serial)
-	if err != nil {
-		return false, err
-	}
-	source, size, closer, err := openZip(params.Ctx, fsys, params.FilePath)
+	source, size, closer, err := params.Source.open(params.Ctx)
 	if err != nil {
 		return false, err
 	}
@@ -347,12 +399,8 @@ func PreviewDocument(params PreviewDocumentParams) (bool,
 type OpenDocumentPartParams struct {
 	// Ctx bounds opening the document.
 	Ctx context.Context
-	// Registry holds the namespace of the device Serial names.
-	Registry vfs.Registry
-	// FilePath is the files-relative path of the document.
-	FilePath string
-	// Serial identifies the device, empty for the internal one.
-	Serial string
+	// Source is the document, or a version of it.
+	Source DocumentSource
 	// Part is the image's entry name inside the document, as an image
 	// block names it: "word/media/image1.png".
 	Part string
@@ -375,21 +423,17 @@ type OpenDocumentPartResult struct {
 // and present in the document's directory, is served. Anything else is a
 // [NotFoundError].
 func OpenDocumentPart(params OpenDocumentPartParams) (OpenDocumentPartResult, error) {
-	mediaDir, ok := documentMediaDir(params.FilePath)
+	mediaDir, ok := documentMediaDir(params.Source.FilePath)
 	if !ok {
 		return OpenDocumentPartResult{}, &UnsupportedError{
-			Err: fmt.Errorf("not a document Quark can show: %s", filepath.Base(params.FilePath)),
+			Err: fmt.Errorf("not a document Quark can show: %s", filepath.Base(params.Source.FilePath)),
 		}
 	}
 	contentType, ok := documentPartContentType(mediaDir, params.Part)
 	if !ok {
 		return OpenDocumentPartResult{}, notFoundf("no image %q in the document", params.Part)
 	}
-	fsys, err := FilesVFS(params.Registry, params.Serial)
-	if err != nil {
-		return OpenDocumentPartResult{}, err
-	}
-	source, size, closer, err := openZip(params.Ctx, fsys, params.FilePath)
+	source, size, closer, err := params.Source.open(params.Ctx)
 	if err != nil {
 		return OpenDocumentPartResult{}, err
 	}
@@ -473,12 +517,8 @@ type PreviewSlidesParams struct {
 	// Ctx ends the preview early when it is done, at the next slide or
 	// picture.
 	Ctx context.Context
-	// Registry holds the namespace of the device Serial names.
-	Registry vfs.Registry
-	// FilePath is the files-relative path of the presentation.
-	FilePath string
-	// Serial identifies the device, empty for the internal one.
-	Serial string
+	// Source is the presentation, or a version of it.
+	Source DocumentSource
 	// Out receives the .qslide JSON, a slide at a time. Nothing is written
 	// to it until the package has opened, so a file that is not a
 	// presentation fails before the first byte.
@@ -506,22 +546,18 @@ type PreviewSlidesResult struct {
 // A failure before output begins is a [NotFoundError] or an
 // [UnsupportedError]; one after it leaves the JSON unfinished.
 func PreviewSlides(params PreviewSlidesParams) (PreviewSlidesResult, error) {
-	if !IsPptxPath(params.FilePath) {
+	if !IsPptxPath(params.Source.FilePath) {
 		return PreviewSlidesResult{}, &UnsupportedError{
-			Err: fmt.Errorf("not a presentation Quark can show: %s", filepath.Base(params.FilePath)),
+			Err: fmt.Errorf("not a presentation Quark can show: %s", filepath.Base(params.Source.FilePath)),
 		}
 	}
-	fsys, err := FilesVFS(params.Registry, params.Serial)
-	if err != nil {
-		return PreviewSlidesResult{}, err
-	}
-	source, size, closer, err := openZip(params.Ctx, fsys, params.FilePath)
+	source, size, closer, err := params.Source.open(params.Ctx)
 	if err != nil {
 		return PreviewSlidesResult{}, err
 	}
 	defer closer.Close()
 
-	base := path.Base(cleanRelPath(params.FilePath))
+	base := path.Base(cleanRelPath(params.Source.FilePath))
 	result, err := pptxutil.ImportPptx(pptxutil.ImportPptxParams{
 		Source: source,
 		Size:   size,

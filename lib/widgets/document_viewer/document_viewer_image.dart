@@ -20,10 +20,15 @@ class DocumentViewerImage extends StatelessWidget {
   /// The device the document is on, null for the internal drive.
   final String? serial;
 
+  /// The version of the document the picture is read from, null for the
+  /// file as it is now (#4738).
+  final String? version;
+
   const DocumentViewerImage({
     required this.image,
     required this.filePath,
     this.serial,
+    this.version,
     super.key,
   });
 
@@ -35,6 +40,7 @@ class DocumentViewerImage extends StatelessWidget {
         image.part ?? '',
         filePath: filePath,
         serial: serial,
+        version: version,
       ).toString(),
       semanticLabel: image.alt,
       fit: BoxFit.contain,

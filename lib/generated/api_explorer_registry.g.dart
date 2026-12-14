@@ -11397,6 +11397,12 @@ const List<ApiEndpoint> apiEndpoints = [
         type: 'string',
         description: 'Device serial number',
       ),
+      ApiParameter(
+        name: 'version',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'A version id from GET /versions: preview that version of the file instead of the file as it is now. Versions are kept on the internal drive only, so this takes no serial',
+      ),
     ],
     responses: [
       ApiResponse(
@@ -11454,6 +11460,12 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.query,
         type: 'string',
         description: 'Device serial number',
+      ),
+      ApiParameter(
+        name: 'version',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'A version id from GET /versions: preview that version of the file instead of the file as it is now. Versions are kept on the internal drive only, so this takes no serial',
       ),
     ],
     responses: [
@@ -11546,6 +11558,12 @@ const List<ApiEndpoint> apiEndpoints = [
         type: 'string',
         description: 'Device serial number',
       ),
+      ApiParameter(
+        name: 'version',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'A version id from GET /versions: preview that version of the file instead of the file as it is now. Versions are kept on the internal drive only, so this takes no serial',
+      ),
     ],
     responses: [
       ApiResponse(
@@ -11574,6 +11592,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['PreviewsService.slides'],
   ),
   ApiEndpoint(
     method: 'GET',
