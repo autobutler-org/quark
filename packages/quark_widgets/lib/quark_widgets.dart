@@ -377,6 +377,7 @@ export 'src/users/group_list.dart';
 export 'src/users/group_members_sheet.dart';
 export 'src/users/pending_request_list.dart';
 export 'src/users/principal_picker.dart';
+export 'src/users/shared_screens_tile.dart';
 export 'src/users/user_list.dart';
 export 'src/vault/vault_entry_details.dart';
 export 'src/vault/vault_entry_form.dart';

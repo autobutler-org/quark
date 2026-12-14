@@ -729,6 +729,8 @@ photo frame or a tablet, on the same network as the Quark.
   out, and turning your account off or changing your password signs it out too.
 - The square on the screen works once and for five minutes; the screen puts up a new one when it runs out. A photo
   of the square does not sign in any other screen.
+- A screen shows one person's photos. When someone else signs it in from their phone, you are signed out of it, unless
+  an admin has let several people use one photo frame (JN-PH-081).
 - After step 3 the screen goes fullscreen where the browser allows it and shows the album's photos in a random
   order, a new one about every fifteen seconds, fading from one to the next. A photo is shown whole, never cropped.
 - The next time `/frame` opens, it starts the album you last picked without asking. The sign-in lasts as long as an
@@ -740,13 +742,14 @@ photo frame or a tablet, on the same network as the Quark.
   a HEIC no app has made either for yet is skipped. Videos and other files in the album are skipped.
 - If the Quark cannot be reached, the screen keeps the picture it has, says so at the bottom, and tries again every
   thirty seconds. If the sign-in has ended, the screen goes back to the sign-in form.
-- The menu has **Albums**, **Full screen**, **Sign out** and **Close**, and closes itself after ten seconds.
+- The menu has **Albums**, **Full screen**, **Sign out** and **Close**, and closes itself after ten seconds. On a
+  shared frame it also has **Someone else** (JN-PH-081).
 
 **Notes:**
 
 - `/frame?album=<id>` plays one album, `&interval=<seconds>` changes the pace, and `&order=newest` or
   `&order=oldest` plays in date order instead of shuffling.
-- The page is plain HTML, CSS and JavaScript with no framework, about 36 KB, so it runs on a screen too weak for the
+- The page is plain HTML, CSS and JavaScript with no framework, just under 40 KB, so it runs on a screen too weak for the
   app's web client. It uses the signed-in account, so what it can show is what that account can read.
 - The phone opens the link in its browser, so the browser has to be signed in to Quark too; if it is not, it asks
   for the username and password first and then comes back to the approval.
@@ -2930,3 +2933,44 @@ the one photo selected on the Photos page.
   Quark (#4211, #1338).
 - Covered by `test/widgets/sharing/show_share_sheet_test.dart`, `test/utils/file_viewer_actions_test.dart`, and
   `packages/quark_widgets/test/sharing/share_sheet_test.dart`.
+
+---
+
+### JN-PH-081: Share one photo frame between several people
+
+**Preconditions:** Two accounts, each with an album that has photos, and each with a phone signed in to Quark. A
+screen showing `/frame` (JN-PH-026). An admin account.
+
+**Steps:**
+
+1. As an admin, go to `/system/people` and turn on **Let several people use one photo frame**.
+2. Sign the screen in from the first person's phone (JN-PH-026, step 2) and pick an album.
+3. On the screen, tap the picture, then **Someone else**, then **Add someone**, and sign it in from the second
+   person's phone.
+4. Tap the picture, then **Someone else**, and tap the first person's name.
+5. Tap the picture, then **Sign out**.
+6. As the admin, turn **Let several people use one photo frame** off, then reload the screen.
+
+**Expected result:**
+
+- The setting is off until an admin turns it on. Off, a frame keeps one person: whoever signs it in from their
+  phone signs the person before them out of it, and their photos are no longer on it.
+- Before step 2, the phone's approval says that other people can sign the screen in too, and that anyone in front
+  of it can show your albums.
+- After step 3 the screen shows the second person's albums. **Someone else** lists both people by name, with
+  **Add someone** below.
+- After step 4 the screen goes back to the first person's album; each person's last album is kept for them.
+- Step 5 signs out only the person showing. The screen asks **Who's looking?** if more than one person is left, or
+  goes straight to the one who is.
+- After step 6 the screen keeps only the person it was showing and signs everyone else out of it.
+
+**Notes:**
+
+- The screen shows one person's albums at a time, never a mix. Each person sees only their own albums, as on their
+  own phone; an admin's sign-in on the screen shows the admin's own albums too.
+- A person is added from their phone only. Typing a username and password on the screen is offered while nobody is
+  signed in to it.
+- Each person can also sign the screen out from Settings on their phone, where it is listed with their other
+  sign-ins, and turning an account off signs it out of every screen.
+- Signing in again from the same phone replaces that person's earlier sign-in on the screen rather than adding them
+  twice.

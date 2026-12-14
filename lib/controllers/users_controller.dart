@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/user_account.dart';
 import 'package:quark/services/chat_channels_service.dart';
+import 'package:quark/services/settings_service.dart';
 import 'package:quark/services/users_service.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -42,6 +43,10 @@ class UsersController extends ChangeNotifier with SafeNotifier {
         UsersService.accessRequestsEnabled,
     SetAccessRequestsFn setAccessRequests =
         UsersService.setAccessRequestsEnabled,
+    Future<bool> Function() readSharedScreens =
+        SettingsService.getSharedScreens,
+    Future<bool> Function(bool enabled) setSharedScreens =
+        SettingsService.setSharedScreens,
     CreateUserFn createUser = UsersService.create,
     OpenDirectMessageFn openDirectMessage =
         ChatChannelsService.openDirectMessage,
@@ -55,6 +60,8 @@ class UsersController extends ChangeNotifier with SafeNotifier {
        _deleteUser = deleteUser,
        _readAccessRequests = readAccessRequests,
        _setAccessRequests = setAccessRequests,
+       _readSharedScreens = readSharedScreens,
+       _setSharedScreens = setSharedScreens,
        _createUser = createUser,
        _openDirectMessage = openDirectMessage;
 
@@ -71,12 +78,16 @@ class UsersController extends ChangeNotifier with SafeNotifier {
   final DeleteUserFn _deleteUser;
   final ReadAccessRequestsFn _readAccessRequests;
   final SetAccessRequestsFn _setAccessRequests;
+  final Future<bool> Function() _readSharedScreens;
+  final Future<bool> Function(bool enabled) _setSharedScreens;
   final CreateUserFn _createUser;
   final OpenDirectMessageFn _openDirectMessage;
 
   List<UserAccount> _users = const [];
   bool? _accessRequestsEnabled;
   bool _isSavingAccessRequests = false;
+  bool? _sharedScreensEnabled;
+  bool _isSavingSharedScreens = false;
   bool _isCreating = false;
   Object? _createError;
   bool _hasLoaded = false;
@@ -117,6 +128,14 @@ class UsersController extends ChangeNotifier with SafeNotifier {
   /// Whether a change to [accessRequestsEnabled] is being saved.
   bool get isSavingAccessRequests => _isSavingAccessRequests;
 
+  /// Whether several people may use one photo frame (#3438). Null until the
+  /// first load, and while it cannot be read, so the page leaves the switch
+  /// out rather than guess.
+  bool? get sharedScreensEnabled => _sharedScreensEnabled;
+
+  /// Whether a change to [sharedScreensEnabled] is being saved.
+  bool get isSavingSharedScreens => _isSavingSharedScreens;
+
   /// Whether an account is being created.
   bool get isCreating => _isCreating;
 
@@ -145,19 +164,22 @@ class UsersController extends ChangeNotifier with SafeNotifier {
     shortRecoveryPhrase: user.shortRecoveryPhrase,
   );
 
-  /// Fetches the accounts and the access-requests setting. A newer load
-  /// supersedes this one.
+  /// Fetches the accounts, the access-requests setting and the shared frame
+  /// setting. A newer load supersedes this one. The shared frame setting
+  /// failing to load hides its switch but not the accounts.
   Future<void> load() async {
     final generation = ++_generation;
     notifyListeners();
     try {
-      final results = await Future.wait<Object>([
+      final results = await Future.wait<Object?>([
         _listUsers(),
         _readAccessRequests(),
+        _readSharedScreens().then<bool?>((on) => on, onError: (_) => null),
       ]);
       if (!_isCurrent(generation)) return;
       _users = results[0] as List<UserAccount>;
       _accessRequestsEnabled = results[1] as bool;
+      _sharedScreensEnabled = results[2] as bool?;
       _error = null;
       _hasLoaded = true;
     } catch (error) {
@@ -252,6 +274,25 @@ class UsersController extends ChangeNotifier with SafeNotifier {
       return error;
     } finally {
       _isSavingAccessRequests = false;
+      notifyListeners();
+    }
+  }
+
+  /// Lets several people use one photo frame, or not (#3438). Null on
+  /// success, otherwise the failure, in which case the setting is left as it
+  /// was.
+  Future<Object?> setSharedScreensEnabled(bool enabled) async {
+    if (_isSavingSharedScreens) return null;
+    _isSavingSharedScreens = true;
+    notifyListeners();
+    try {
+      final saved = await _setSharedScreens(enabled);
+      if (!isDisposed) _sharedScreensEnabled = saved;
+      return null;
+    } catch (error) {
+      return error;
+    } finally {
+      _isSavingSharedScreens = false;
       notifyListeners();
     }
   }

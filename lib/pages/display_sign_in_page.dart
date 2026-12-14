@@ -26,6 +26,12 @@ class _DisplaySignInPageState extends State<DisplaySignInPage> {
   late final _controller = DisplaySignInController(code: widget.code);
 
   @override
+  void initState() {
+    super.initState();
+    _controller.load();
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();
@@ -41,6 +47,7 @@ class _DisplaySignInPageState extends State<DisplaySignInPage> {
           listenable: _controller,
           builder: (context, _) => DisplaySignInPrompt(
             status: _controller.status,
+            shared: _controller.shared,
             error: _controller.error == null
                 ? null
                 : Errors.message(_controller.error, 'sign in the screen'),

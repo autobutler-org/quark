@@ -6262,6 +6262,14 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'SharedScreensTile',
+    group: 'Users',
+    build: (context, log) => SharedScreensTile(
+      enabled: false,
+      onChanged: (enabled) => log('SharedScreensTile.onChanged($enabled)'),
+    ),
+  ),
+  GalleryEntry(
     name: 'CreateUserDialog',
     group: 'Users',
     build: (context, log) => CreateUserDialog(

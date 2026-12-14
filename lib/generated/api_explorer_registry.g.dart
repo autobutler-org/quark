@@ -2149,7 +2149,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['auth'],
     summary: 'Collect a screen\'s session',
-    description: 'Called by the screen with the pollToken from POST /auth/display-sign-in (#3435). Answers 202 with waiting=true until a phone approves the code, then 200 with the display session\'s token, also set as the session cookie; the sign-in is used up. A pollToken that is unknown, expired or already used is a 404, and the screen starts again. Needs no session and shares the sign-in rate limit, so a screen asks every few seconds.',
+    description: 'Called by the screen with the pollToken from POST /auth/display-sign-in (#3435). Answers 202 with waiting=true until a phone approves the code, then 200 with the display session\'s token, which the screen sends as a Bearer token (or the token query parameter on a photo\'s address) and which is not set as a cookie, and the userId and name of the account it belongs to; the sign-in is used up. keep lists the display sessions the screen already holds, at most 16 (#3438). Unless an admin has let screens be shared (PUT /settings/shared-screens), every display session in keep is ended, so the screen holds one person and whoever was on it before is signed out. When screens may be shared, only the one belonging to the same account is ended, and shared is true so the screen keeps the rest. A token in keep that is not a display session is never ended. A pollToken that is unknown, expired or already used is a 404, and the screen starts again. Needs no session and shares the sign-in rate limit, so a screen asks every few seconds.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -2159,12 +2159,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The screen\'s poll token',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_DisplayClaimBody.json"],"format":"uri","readOnly":true,"type":"string"},"pollToken":{"type":"string"}},"required":["pollToken"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_DisplayClaimBody.json"],"format":"uri","readOnly":true,"type":"string"},"keep":{"items":{"type":"string"},"type":["array","null"]},"pollToken":{"type":"string"}},"required":["pollToken"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_DisplayClaimResponse.json"],"format":"uri","readOnly":true,"type":"string"},"token":{"type":"string"},"waiting":{"type":"boolean"}},"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_DisplayClaimResponse.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"},"shared":{"type":"boolean"},"token":{"type":"string"},"userId":{"format":"int64","type":"integer"},"waiting":{"type":"boolean"}},"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -11458,12 +11458,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get the Quark\'s public settings',
-    description: 'Returns the Quark\'s settings that are safe to show before sign-in. Needs no session, so the sign-in page can read them. themeColor is the theme color an admin chose for the Quark, a preset name or a lowercase #rrggbb color, or the empty string when no admin has chosen.',
+    description: 'Returns the Quark\'s settings that are safe to show before sign-in. Needs no session, so the sign-in page can read them. themeColor is the theme color an admin chose for the Quark, a preset name or a lowercase #rrggbb color, or the empty string when no admin has chosen. sharedScreens is whether several people may sign in one screen, such as a photo frame, at once (#3438); a screen and the phone that signs it in read it before sign-in.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_PublicSettingsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"themeColor":{"type":"string"}},"required":["themeColor"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_PublicSettingsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"sharedScreens":{"type":"boolean"},"themeColor":{"type":"string"}},"required":["themeColor","sharedScreens"],"type":"object"}',
       ),
       ApiResponse(
         status: '500',
@@ -11471,7 +11471,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['SettingsService.getQuarkThemeColor'],
+    callers: ['SettingsService.getQuarkThemeColor', 'SettingsService.getSharedScreens'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -11626,6 +11626,52 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'PUT',
+    path: '/api/v0/settings/shared-screens',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Let several people share one screen',
+    description: 'Sets whether several people may sign in one screen, such as a photo frame, each from their own phone (#3438). Off until an admin turns it on: a screen then holds one person, and a phone that signs it in signs out whoever was on it before. On, the screen keeps everyone who signed it in, offers a picker of their names, and anyone in front of it can show any of their albums. Turning it off takes effect the next time a screen loads or someone signs one in, when it keeps only the person showing. GET /settings/public reports it as sharedScreens, and a change publishes public_settings_changed. Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Whether several people may share one screen',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_SharedScreensSetting.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":["boolean","null"]}},"required":["enabled"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_SharedScreensSetting.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":["boolean","null"]}},"required":["enabled"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SettingsService.setSharedScreens'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
     path: '/api/v0/settings/theme-color',
     inSwagger: true,
     tags: ['settings'],
@@ -11645,7 +11691,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_PublicSettingsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"themeColor":{"type":"string"}},"required":["themeColor"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_PublicSettingsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"sharedScreens":{"type":"boolean"},"themeColor":{"type":"string"}},"required":["themeColor","sharedScreens"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
