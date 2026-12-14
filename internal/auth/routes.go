@@ -158,12 +158,12 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:          []int{400, 403, 404, 429, 500},
 	},
 	"PUT /auth/recovery-key": {
-		Summary:         "Set the caller's recovery key",
-		Description:     "Re-confirms the caller with password, which carries the auth key, exactly as DELETE /auth/account takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is written. Then gives the signed-in account the recovery key its client derived from a recovery phrase the client generated, (#2430). recoveryKey is the standard base64 of the 32-byte key derived from the phrase and the salt GET /auth/salt returned. recoveryPhraseWords, optional, is how many words that phrase had, between 0 and 64, stored with the key; missing is 0, unknown, which GET /auth/status reports as shortRecoveryPhrase (#3183). chatKeys, when sent, replaces the account's chat identity in the same transaction, re-wrapped under the new phrase, exactly as /auth/recover stores it, and vaultKey likewise replaces the wraps of the account's vault key (storing it as the first when the account has none) and publishes vault_changed to the account's sessions; nothing changes if any part fails. The client calls this after a sign-in whose response says legacyRecovery, such as the first sign-in of an account an admin created, and when GET /auth/status says shortRecoveryPhrase. Shares the sign-in rate limit, and the body is at most 8 KiB.",
+		Summary:         "Set the caller's recovery key or confirm it for phrase wraps",
+		Description:     "Re-confirms the caller with password, which carries the auth key, exactly as DELETE /auth/account takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is written. Then either gives the signed-in account a new recoveryKey its client derived from a recovery phrase the client generated (#2430), or checks currentRecoveryKey against the account's existing recovery key without changing the recovery credential (#3530). recoveryKey and currentRecoveryKey are mutually exclusive (400 if both or neither are sent). recoveryKey is the standard base64 of the 32-byte key derived from the phrase and the salt GET /auth/salt returned, with optional recoveryPhraseWords between 0 and 64 (missing is 0, unknown, which GET /auth/status reports as shortRecoveryPhrase, #3183). With currentRecoveryKey, recoveryPhraseWords must be absent/0 and at least one of chatKeys or vaultKey is required (else 400); a wrong or absent stored recovery key answers 403 invalid recovery phrase before anything is written. chatKeys, when sent, replaces the account's chat identity in the same transaction, re-wrapped under the phrase, and vaultKey likewise replaces the wraps of the account's vault key (storing it as the first when the account has none) and publishes vault_changed to the account's sessions; nothing changes if any part fails. Shares the sign-in rate limit, and the body is at most 8 KiB.",
 		Tags:            []string{"auth"},
 		Request:         setRecoveryKeyBody{},
 		RequestRequired: true,
-		RequestDesc:     "The caller's auth key, the new recovery key and optionally the re-wrapped chat keys and vault key",
+		RequestDesc:     "The caller's auth key, either a new recoveryKey or currentRecoveryKey, and the re-wrapped chat keys and vault key",
 		ResponseStatus:  204,
 		Errors:          []int{400, 401, 403, 409, 426, 429, 500},
 	},
@@ -390,18 +390,24 @@ type setRecoveryKeyBody struct {
 	// raw password is refused with 426 (#2430).
 	Password string `json:"password"`
 	// RecoveryKey is the standard base64 of the 32-byte key the client derived
-	// from the phrase it generated and the account's auth salt.
-	RecoveryKey string `json:"recoveryKey" binding:"required"`
+	// from a new phrase it generated and the account's auth salt. Mutually
+	// exclusive with CurrentRecoveryKey.
+	RecoveryKey string `json:"recoveryKey,omitempty"`
+	// CurrentRecoveryKey is the standard base64 of the 32-byte key derived from
+	// the account's existing recovery phrase and auth salt (#3530). When set,
+	// PUT /auth/recovery-key confirms it against the stored key and stores
+	// ChatKeys and/or VaultKey in the same transaction without rotating the
+	// recovery credential. Mutually exclusive with RecoveryKey.
+	CurrentRecoveryKey string `json:"currentRecoveryKey,omitempty"`
 	// RecoveryPhraseWords is how many words the phrase behind RecoveryKey had
 	// (#3183). Missing reads as 0, unknown, which GET /auth/status calls
 	// short. Between 0 and 64.
 	RecoveryPhraseWords int `json:"recoveryPhraseWords,omitempty"`
-	// ChatKeys is the account's chat identity re-wrapped under the new
-	// phrase, stored in the same transaction. Absent leaves the stored keys as
-	// they are.
+	// ChatKeys is the account's chat identity re-wrapped under the phrase,
+	// stored in the same transaction. Absent leaves the stored keys as they are.
 	ChatKeys *chat.Keys `json:"chatKeys,omitempty"`
-	// VaultKey is the account's vault key re-wrapped under the new phrase,
-	// stored in the same transaction. Absent leaves it as it is.
+	// VaultKey is the account's vault key re-wrapped under the phrase, stored
+	// in the same transaction. Absent leaves it as it is.
 	VaultKey *vault.Key `json:"vaultKey,omitempty"`
 }
 

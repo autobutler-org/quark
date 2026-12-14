@@ -95,11 +95,11 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /vault/key": {
 		Summary:         "Set up the caller's vault",
-		Description:     "Re-confirms the caller with password, which carries the auth key of the login password, exactly as PUT /auth/recovery-key takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is written. The vault key's password wrap is opened, and re-wrapped on every password change, with the login password, so a vault wrapped under any other password would be lost at the next change. Then stores the caller's first vault key, a random key the client made and wrapped under the login password (wrappedByPassword, at most 512 bytes, with its 16-byte Argon2id salt saltPw) and optionally the recovery phrase (wrappedByPhrase and saltRp, both or neither), with the client's kdfParams object. Byte fields are base64 and the body is at most 8 KiB. The key is never replaced here: an account that already has one gets 409, and its wraps change only beside the credential that wraps them, through vaultKey on PUT /auth/password, PUT /auth/recovery-key and POST /auth/recover. Publishes vault_changed to the caller's sessions. Shares the sign-in rate limit.",
+		Description:     "Re-confirms the caller with password, which carries the auth key of the login password, exactly as PUT /auth/recovery-key takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is written. Optional recoveryKey, when sent alongside a phrase wrap, is checked against the account's stored recovery key (400 malformed, 403 invalid recovery phrase if wrong or the account has no recovery key) before anything is written (#3530). The vault key's password wrap is opened, and re-wrapped on every password change, with the login password, so a vault wrapped under any other password would be lost at the next change. Then stores the caller's first vault key, a random key the client made and wrapped under the login password (wrappedByPassword, at most 512 bytes, with its 16-byte Argon2id salt saltPw) and optionally the recovery phrase (wrappedByPhrase and saltRp, both or neither), with the client's kdfParams object. Byte fields are base64 and the body is at most 8 KiB. The key is never replaced here: an account that already has one gets 409, and its wraps change only beside the credential that wraps them, through vaultKey on PUT /auth/password, PUT /auth/recovery-key and POST /auth/recover. Publishes vault_changed to the caller's sessions. Shares the sign-in rate limit.",
 		Tags:            []string{"vault"},
 		Request:         createVaultKeyBody{},
 		RequestRequired: true,
-		RequestDesc:     "The caller's auth key and the wrapped vault key; createdAt and updatedAt are ignored",
+		RequestDesc:     "The caller's auth key, optional recovery key, and the wrapped vault key; createdAt and updatedAt are ignored",
 		ResponseStatus:  201,
 		Response:        Key{},
 		Errors:          []int{400, 401, 403, 409, 413, 426, 429, 500},
@@ -131,6 +131,9 @@ type createVaultKeyBody struct {
 	// Password is the standard base64 auth key of the caller's login
 	// password, as DELETE /auth/account and PUT /auth/recovery-key take it.
 	Password string `json:"password"`
+	// RecoveryKey, when present, is checked against the account's stored
+	// recovery key before storing a phrase-wrapped vault key (#3530).
+	RecoveryKey string `json:"recoveryKey,omitempty"`
 }
 
 // deleteVaultBody is what DELETE /vault reads: password, the caller's auth

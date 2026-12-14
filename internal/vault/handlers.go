@@ -4,6 +4,8 @@ package vault
 import (
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
 	"net/http"
@@ -51,6 +53,22 @@ func (r *router) createVaultKey(c *gin.Context) *serverutil.Response {
 	// login password would not open after the next password change.
 	if failed := r.reconfirm(c, body.Password); failed != nil {
 		return failed
+	}
+	if body.RecoveryKey != "" {
+		username, _ := ctxutil.Get[string](c, "username")
+		if _, err := authutil.CheckRecovery(c.Request.Context(), r.deps.Database.Queries, authutil.CheckRecoveryParams{
+			Username:    username,
+			RecoveryKey: body.RecoveryKey,
+		}); err != nil {
+			switch {
+			case errors.Is(err, authutil.ErrInvalidRecoveryKey):
+				return serverutil.BadRequest(err)
+			case errors.Is(err, authutil.ErrInvalidRecoveryPhrase):
+				return serverutil.Forbidden(err)
+			default:
+				return serverutil.InternalServerError(err)
+			}
+		}
 	}
 	result, err := CreateKey(CreateKeyParams{Ctx: c.Request.Context(), Queries: r.deps.Database.Queries, UserID: principal.UserID, Key: body.Key})
 	if err != nil {

@@ -267,20 +267,39 @@ func (r *router) setRecoveryKey(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
+	if (req.RecoveryKey == "") == (req.CurrentRecoveryKey == "") {
+		return serverutil.BadRequest(authutil.ErrInvalidRecoveryKey)
+	}
 	afterSet, announce, err := r.storeRewrappedKeys(c.Request.Context(), req.ChatKeys, req.VaultKey)
 	if err != nil {
 		return serverutil.BadRequest(err)
 	}
 
-	_, err = authutil.SetRecoveryKey(c.Request.Context(), r.deps.Database, authutil.SetRecoveryKeyParams{
-		UserID:              userID,
-		RecoveryKey:         req.RecoveryKey,
-		RecoveryPhraseWords: req.RecoveryPhraseWords,
-		AfterSet:            afterSet,
-	})
+	if req.CurrentRecoveryKey != "" {
+		if req.RecoveryPhraseWords != 0 {
+			return serverutil.BadRequest(authutil.ErrInvalidRecoveryPhraseWords)
+		}
+		if afterSet == nil {
+			return serverutil.BadRequest(errors.New("chatKeys or vaultKey is required"))
+		}
+		_, err = authutil.ConfirmRecoveryKey(c.Request.Context(), r.deps.Database, authutil.ConfirmRecoveryKeyParams{
+			UserID:             userID,
+			CurrentRecoveryKey: req.CurrentRecoveryKey,
+			AfterConfirm:       afterSet,
+		})
+	} else {
+		_, err = authutil.SetRecoveryKey(c.Request.Context(), r.deps.Database, authutil.SetRecoveryKeyParams{
+			UserID:              userID,
+			RecoveryKey:         req.RecoveryKey,
+			RecoveryPhraseWords: req.RecoveryPhraseWords,
+			AfterSet:            afterSet,
+		})
+	}
 	switch {
 	case errors.Is(err, authutil.ErrInvalidRecoveryKey), errors.Is(err, authutil.ErrInvalidRecoveryPhraseWords):
 		return serverutil.BadRequest(err)
+	case errors.Is(err, authutil.ErrInvalidRecoveryPhrase):
+		return serverutil.Forbidden(err)
 	case errors.Is(err, authutil.ErrNoAuthSalt):
 		return serverutil.Conflict(err)
 	case errors.Is(err, authutil.ErrUserNotFound):
