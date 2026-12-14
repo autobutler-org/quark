@@ -186,13 +186,14 @@ instead. Previews reuse the editors' renderers in read-only form (`lib/widgets/f
 page, the spreadsheet grid and the slide canvas, and pdfrx reading the bytes (`PdfViewerPage.bytes`).
 
 Office documents are the exception to holding bytes (#4738): the app has no reader for them, so the Quark reads
-the version. `GET /previews/document`, `/previews/part` and `/previews/slides` take an optional `version` id and
+the version. `GET /previews/document`, `/previews/part`, `/previews/slides` and `/previews/sheet` take an optional `version` id and
 open that snapshot through `versions.Store.Open`, whose `vfs.File` the zip readers take as an `io.ReaderAt`, so
 nothing is buffered. The read check is the live file's, and a version with a `serial` is refused because only
 the internal drive keeps history. A Word, ODT or RTF version draws in `QuarkDocumentView` with its pictures
-fetched from the version; a PowerPoint version is converted to slides and drawn like a `.qslide`. Compare diffs
-the text of both, read the same way, so neither side's size limits it. Excel workbooks have no previews
-endpoint yet (#4745).
+fetched from the version; a PowerPoint version is converted to slides and drawn like a `.qslide`. An Excel
+version (#4745) is converted to the `.qsheet` "Open as Quark sheet" would write, streamed out as `xlsxutil` reads
+its rows and stored nowhere, and drawn in the read-only spreadsheet grid. Compare diffs the text of both, read
+the same way, so neither side's size limits it.
 
 ## Why not the database
 

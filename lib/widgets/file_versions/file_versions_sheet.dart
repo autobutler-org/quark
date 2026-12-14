@@ -65,7 +65,8 @@ Future<void> showFileVersionsSheet(
 /// draw them (#4715). A video streams from [FileVersionsController.contentUrl]
 /// into a read-only [VideoViewerPage], so it has no size limit (#4737). An
 /// office document ([isReadByQuark]) is read by the Quark from the version
-/// and drawn read-only, pictures and all (#4738). Any other kind, and any
+/// and drawn read-only, pictures and all (#4738); an Excel workbook in the
+/// spreadsheet grid (#4745). Any other kind, and any
 /// other version over [maxPreviewBytes] the app would have to hold, says a
 /// preview is not available.
 ///
@@ -121,11 +122,12 @@ class FileVersionsSheet extends StatefulWidget {
 
   /// Whether the Quark reads a version of [name] for the sheet (#4738): a
   /// word-processing document (`.docx`, `.docm`, `.odt`, `.rtf`) as the
-  /// document viewer's blocks, or a PowerPoint file as slides. Excel
-  /// workbooks are not previewed yet (#4745).
-  static bool isReadByQuark(String name) =>
-      fileKindForName(name) == FileKind.docx ||
-      SlidesService.isPowerPoint(name);
+  /// document viewer's blocks, a PowerPoint file as slides, or an Excel
+  /// workbook (`.xlsx`, `.xlsm`) as the `.qsheet` its import writes (#4745).
+  static bool isReadByQuark(String name) => switch (fileKindForName(name)) {
+    FileKind.docx || FileKind.xlsx => true,
+    _ => SlidesService.isPowerPoint(name),
+  };
 
   /// What the sheet says once a restore has landed.
   static const String restored =
@@ -389,6 +391,10 @@ class _FileVersionsSheetState extends State<FileVersionsSheet>
             partUrl: (part) =>
                 previewPartUrl(part, filePath: widget.relPath, version: id),
           ),
+        ),
+        FileKind.xlsx => FileVersionPreviewPage(
+          name: name,
+          body: VersionQsheetView(bytes: await _controller.sheet(id)),
         ),
         FileKind.image => ImageViewerPage(bytes: await bytes(), name: name),
         FileKind.svg => SvgViewerPage(bytes: await bytes(), name: name),

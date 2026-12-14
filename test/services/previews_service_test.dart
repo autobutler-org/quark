@@ -193,6 +193,27 @@ void main() {
       expect(deck.slides, hasLength(2));
     });
 
+    test('a workbook is read as a .qsheet, from a version (#4745)', () async {
+      const body = '{"tabs":[{"name":"Ledger","data":{"rows":[["Item"]]}}]}';
+      respondWith((_) => text(body, 200));
+
+      final bytes = await PreviewsService.sheet('budget.xlsx', version: 'v1');
+
+      final url = requests.single.url;
+      expect(url.path, '/api/v0/previews/sheet');
+      expect(url.queryParameters['filePath'], 'budget.xlsx');
+      expect(url.queryParameters['version'], 'v1');
+      expect(utf8.decode(bytes), body);
+    });
+
+    test('a workbook the Quark cut off is an error, not part of one', () {
+      respondWith(
+        (_) => text('{"tabs":[{"name":"Ledger","data":{"rows":[["It', 200),
+      );
+
+      expect(PreviewsService.sheet('budget.xlsx'), throwsFormatException);
+    });
+
     test('a refused presentation carries its status', () async {
       respondWith((_) => text('{"error":"not found"}', 404));
 

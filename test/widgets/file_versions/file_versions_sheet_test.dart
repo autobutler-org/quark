@@ -55,6 +55,7 @@ void main() {
     CurrentContentFn? loadCurrent,
     LoadDocumentPreviewFn? loadDocumentPreview,
     LoadSlidesPreviewFn? loadSlidesPreview,
+    LoadSheetPreviewFn? loadSheetPreview,
     CreateNamedVersionFn? createNamedVersion,
     DeleteFileVersionFn? deleteVersion,
     FileVersionUrlFn? versionUrl,
@@ -104,6 +105,10 @@ void main() {
                     loadSlidesPreview ??
                     (_, {serial, version}) async =>
                         throw StateError('no slides preview expected'),
+                loadSheetPreview:
+                    loadSheetPreview ??
+                    (_, {serial, version}) async =>
+                        throw StateError('no sheet preview expected'),
                 createNamedVersion:
                     createNamedVersion ??
                     (_, label) async {
@@ -597,9 +602,84 @@ void main() {
     );
   });
 
-  testWidgets('an Excel workbook has no preview yet, fetching nothing', (
+  // #4745: an Excel workbook is read by the Quark as the .qsheet its import
+  // writes, and drawn in the spreadsheet grid.
+  Uint8List qsheet(String cell) => utf8Bytes(
+    jsonEncode({
+      'tabs': [
+        {
+          'name': 'Ledger',
+          'data': {
+            'rows': [
+              ['Item'],
+              [cell],
+            ],
+          },
+        },
+      ],
+    }),
+  );
+
+  testWidgets('previews an .xlsx version in the sheet grid, read by the '
+      'Quark from that version', (tester) async {
+    final asked = <String?>[];
+    var fetched = 0;
+    await pumpSheet(
+      tester,
+      name: 'budget.xlsx',
+      // Streamed by the Quark, so a version too big to hold still previews.
+      listVersions: (_) async => [
+        FileVersion(
+          id: 'v1',
+          createdAt: DateTime(2026),
+          size: FileVersionsSheet.maxPreviewBytes + 1,
+        ),
+      ],
+      loadContent: (_, _) async {
+        fetched++;
+        return Uint8List(0);
+      },
+      loadSheetPreview: (path, {serial, version}) async {
+        asked.add('$path@$version');
+        return qsheet('Coffee');
+      },
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pumpAndSettle();
+
+    expect(asked, ['Docs/budget.xlsx@v1']);
+    expect(fetched, 0);
+    expect(find.byType(FileVersionPreviewPage), findsOneWidget);
+    expect(find.byType(VersionQsheetView), findsOneWidget);
+    expect(find.text('Coffee'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sheet_tab_add')), findsNothing);
+  });
+
+  testWidgets('a workbook the Quark cut off reads as a sentence', (
     tester,
   ) async {
+    await pumpSheet(
+      tester,
+      name: 'budget.xlsm',
+      loadSheetPreview: (_, {serial, version}) async =>
+          throw const FormatException(),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VersionQsheetView), findsNothing);
+    expect(
+      find.text(Errors.message(const FormatException(), 'load that version')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('compares the text of an .xlsx version with the file now', (
+    tester,
+  ) async {
+    final asked = <String?>[];
     var fetched = 0;
     await pumpSheet(
       tester,
@@ -608,16 +688,28 @@ void main() {
         fetched++;
         return Uint8List(0);
       },
+      loadCurrent: (_) async {
+        fetched++;
+        return Uint8List(0);
+      },
+      loadSheetPreview: (_, {serial, version}) async {
+        asked.add(version);
+        return qsheet(version == null ? 'Tea' : 'Coffee');
+      },
     );
 
-    await tester.tap(find.byKey(const ValueKey('file_version_preview_v1')));
-    await tester.pumpAndSettle();
-    expect(find.text(FileVersionsSheet.previewUnavailable), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('file_version_compare_v1')));
     await tester.pumpAndSettle();
 
-    expect(find.text(FileVersionsSheet.compareUnavailable), findsOneWidget);
+    expect(asked, ['v1', null]);
     expect(fetched, 0);
+    final page = tester.widget<FileVersionComparePage>(
+      find.byType(FileVersionComparePage),
+    );
+    expect(
+      page.lines!.map((l) => l.text),
+      containsAll(['Sheet: Ledger', 'Item', 'Coffee', 'Tea']),
+    );
   });
 
   testWidgets('previews a PDF from its bytes, with nothing to download', (
