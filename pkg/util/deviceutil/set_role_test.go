@@ -306,11 +306,11 @@ func TestSetRole_InternalDriveCanBeSnapshotBackup(t *testing.T) {
 	params := SetRoleParams{
 		Ctx:     context.Background(),
 		Queries: queries,
-		Storage: storageutil.NewStorageService(healthDetector{devices: []storageutil.Device{{
+		Storage: probedStorage(t, storageutil.Device{
 			Name:       "Built-in",
 			MountPoint: t.TempDir(),
 			IsInternal: true,
-		}}}),
+		}),
 		Serial:   "",
 		Role:     "snapshot-backup",
 		Username: "admin",

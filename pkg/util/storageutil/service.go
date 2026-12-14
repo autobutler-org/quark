@@ -118,6 +118,7 @@ type StorageService struct {
 	managed    ttlCache[[]ManagedDevice]
 	roots      ttlCache[[]ManagedDevice]
 	probeCache diskProbeCache
+	probes     sync.WaitGroup
 
 	listenersMu sync.Mutex
 	listeners   []func()
@@ -259,11 +260,11 @@ func (s *StorageService) getDeviceStatusesFresh() ([]*DeviceStatus, error) {
 				// Kick off a background probe; this call returns the unknown result.
 				// The next GetDeviceStatuses call (after the probe completes) will
 				// return the measured values from cache.
-				go func(dir string) {
-					r := ProbeDisk(dir)
-					s.probeCache.set(dir, r)
+				s.probes.Go(func() {
+					r := ProbeDisk(dataDir)
+					s.probeCache.set(dataDir, r)
 					s.cache.invalidate() // expire status cache so next request shows new data
-				}(dataDir)
+				})
 			}
 		}
 
@@ -276,6 +277,14 @@ func (s *StorageService) getDeviceStatusesFresh() ([]*DeviceStatus, error) {
 		})
 	}
 	return statuses, nil
+}
+
+// WaitForProbes blocks until every disk probe GetDeviceStatuses started in the
+// background has finished. A probe writes a scratch file into the device's
+// quark/data directory, so a test whose mount is a t.TempDir waits here before
+// the directory is removed (#4692).
+func (s *StorageService) WaitForProbes() {
+	s.probes.Wait()
 }
 
 // InvalidateDeviceCache clears the device status cache so the next call

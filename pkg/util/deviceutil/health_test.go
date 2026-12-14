@@ -35,6 +35,18 @@ func (s serialUSB) Partitions() ([]storageutil.Partition, error) {
 	return nil, nil
 }
 
+// probedStorage is a storage service over devices that waits, when the test
+// ends, for the disk probes GetDeviceStatuses starts in the background. A probe
+// writes into <mount>/quark/data, so a device mounted on a t.TempDir has to be
+// built before this is called: cleanups run last-registered first, so the wait
+// then runs before the directory is removed (#4692).
+func probedStorage(t *testing.T, devices ...storageutil.Device) *storageutil.StorageService {
+	t.Helper()
+	svc := storageutil.NewStorageService(healthDetector{devices: devices})
+	t.Cleanup(svc.WaitForProbes)
+	return svc
+}
+
 // healthDevice is a connected drive whose mount is not on disk. GetDeviceStatuses
 // creates quark/data on a real mount and probes it in the background; that
 // probe's file races t.TempDir cleanup and fails the test with "directory not
