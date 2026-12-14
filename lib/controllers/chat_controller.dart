@@ -747,7 +747,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   int? get searchMatchCount => _searchMatches?.length;
 
   /// The loaded messages whose decrypted text contains the [search] query,
-  /// whatever the case or accent, oldest first; null when there is no query. A message
+  /// whatever the case or accent, oldest first, matched against the text as
+  /// a reader sees it, without its Markdown (#4408), so `lunch` finds
+  /// `**lunch**`; null when there is no query. A message
   /// waiting for its key, one that won't open, a deleted one and a system
   /// line have no text to match.
   // ponytail: scans the loaded window on each read; keep an index if a long
@@ -760,7 +762,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         if (entry is ChatTimelineMessage &&
             entry.state == ChatMessageState.ready &&
             foldForSearch(
-              entry.question?.prompt ?? entry.text ?? '',
+              entry.question?.prompt ??
+                  ChatMarkdown.plainText(entry.text ?? ''),
             ).contains(needle))
           entry,
     ];

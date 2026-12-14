@@ -36,6 +36,7 @@ export 'src/calendar/calendar_time_grid.dart';
 export 'src/calendar/calendar_upcoming_list.dart';
 export 'src/chat/chat_attachment_tile.dart';
 export 'src/chat/chat_links.dart';
+export 'src/chat/chat_markdown.dart';
 export 'src/chat/chat_mentions.dart';
 export 'src/chat/quark_branch_list.dart';
 export 'src/chat/quark_branch_panel.dart';

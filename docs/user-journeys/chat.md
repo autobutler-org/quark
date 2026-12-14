@@ -6,7 +6,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), and link previews (#4637).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), and formatting a message with Markdown (#4408).
 
 ---
 
@@ -1367,3 +1367,54 @@ this weekend".
   who is in it.
 - The forward happens on `carol`'s device. The Quark sees an ordinary message from her in `hiking`
   (`docs/chat-security.md`, Forwarding).
+
+---
+
+### JN-CHAT-051: Send a formatted message
+
+**Preconditions:** `carol` and `dave` are **Members** of `family`. `carol` is on a computer or the web app.
+
+**Steps:**
+
+1. As `carol`, open `family` and type `**Wi-Fi** for _guests_, @dave:`, then press Shift+Enter, type
+   ```` ``` ````, Shift+Enter, `ssid: cabin-guest`, Shift+Enter, ```` ``` ```` and press Enter.
+2. Send `> Closes at dusk`, then on new lines `- headlamp` and `- water`, and then
+   `Map: [park site](https://example.com/trails)`.
+3. Type `lunch at noon`, select `lunch`, press Ctrl+B (Cmd+B on a Mac), select `noon`, press Ctrl+I, and send.
+4. Send `# Not a heading`, `![pixel](https://example.com/p.png)`, and `\*not italic\*`.
+5. As `dave`, open `family`, press **Copy** on the code block and paste somewhere.
+6. As `dave`, tap **park site**.
+7. As `dave`, search `family` for `lunch`, and reply to the message from step 3.
+8. As `carol`, open the menu on her first message and choose **Copy text**, then **Edit**.
+
+**Expected result:**
+
+- In step 1 everyone in `family` sees **Wi-Fi** in bold, *guests* in italic, `@dave` as a mention, and
+  `ssid: cabin-guest` in a monospace box with a copy button. A line longer than the screen scrolls sideways in its
+  box rather than wrapping or widening the message.
+- In step 2 "Closes at dusk" has a bar on its left, the two items are a bulleted list, and **park site** is a link.
+- In step 3 the composer reads `**lunch** at *noon*`, and the message shows **lunch** in bold and *noon* in italic.
+- In step 4 each message shows exactly what was typed except the last, which reads `*not italic*`. No picture
+  appears, and nothing is fetched from `example.com`.
+- In step 5 the clipboard holds `ssid: cabin-guest` and nothing else.
+- In step 6 the address opens the way an address typed into a message does (JN-CHAT-049).
+- In step 7 the search finds the message from step 3, and the reply's quote reads "lunch at noon" with no
+  asterisks.
+- In step 8 the clipboard and the edit field both hold the message as `carol` typed it, Markdown included.
+
+**Edge cases:**
+
+- Bold, italic, strikethrough (`~~gone~~`), inline code, fenced code blocks, quotes, bulleted and numbered lists,
+  and `[label](address)` links are formatted. Headings, tables, rules, raw HTML and images are left as typed.
+- A link whose address is not `http` or `https` (`javascript:`, `file:`, `mailto:`) is left as typed and can't
+  be tapped. A message from an unverified sender shows a written link's label, not as a link.
+- A mention or a web address inside code is left alone.
+- A message sent before formatting existed is formatted by the same rules, so a stray `*` can start italics.
+- On a phone there is no shortcut and no toolbar; Markdown typed by hand is formatted the same way.
+
+**Notes:**
+
+- Chat is end-to-end encrypted, so the Quark never sees the Markdown or the formatting. The message travels as
+  the text typed and each reader's app formats it; nothing changes on the Quark, in the API or in the database.
+- An image in Markdown is never loaded, since loading it would tell the image's server who read the message and
+  when. Pictures go through attachments (JN-CHAT-026), which are encrypted.

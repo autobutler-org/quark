@@ -1612,8 +1612,11 @@ void main() {
           expect(span.style?.decoration, TextDecoration.underline);
           expect(span.recognizer, isNotNull);
         }
-        // The words around a link stay as written, in the body's own style.
-        expect(spanOf(tester, 'see ').style, isNull);
+        // The words around a link stay as written, not drawn as a link.
+        expect(
+          spanOf(tester, 'see ').style?.decoration,
+          isNot(TextDecoration.underline),
+        );
         expect(spanOf(tester, 'see ').recognizer, isNull);
         expect(
           find.text('see $first, or $second.\nsecond line'),

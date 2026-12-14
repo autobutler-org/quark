@@ -120,6 +120,10 @@ import 'quark_message_list/chat_system_line.dart';
 /// [Uri]; the caller opens it. An unverified sender's message, and every
 /// system line, stays plain text.
 ///
+/// A text message's Markdown is drawn formatted (#4408; see `ChatMessageBody`
+/// and `ChatMarkdown`). With [onCopyCode] set, each code block in one has a
+/// copy button that hands [onCopyCode] its code.
+///
 /// Each `@name` in a text message that names one of [mentionNames] is drawn
 /// as a mention, and a message that mentions [currentUserName] is highlighted
 /// (#2623). Chat is end-to-end encrypted, so a mention is only that text
@@ -215,6 +219,7 @@ class QuarkMessageList extends StatefulWidget {
     this.onReact,
     this.pickMoreEmoji,
     this.onOpenLink,
+    this.onCopyCode,
     this.onAnswerPoll,
     this.onClosePoll,
     this.onExportPoll,
@@ -338,6 +343,10 @@ class QuarkMessageList extends StatefulWidget {
   /// Called with a web address in a text message when it is tapped, for the
   /// caller to open. Null draws every message as plain text.
   final ValueChanged<Uri>? onOpenLink;
+
+  /// Called with a code block's code when its copy button is pressed, for
+  /// the caller to put on the clipboard. Null leaves code blocks without one.
+  final Future<void> Function(String code)? onCopyCode;
 
   /// Called with a poll message's id and the user's answer to it. Null, or
   /// [permissions] without [ChatPermission.addReactions], draws every poll's
@@ -766,6 +775,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                         ? null
                         : widget.pickMoreEmoji,
                     onOpenLink: widget.onOpenLink,
+                    onCopyCode: widget.onCopyCode,
                     onAnswerPoll: onAnswerPoll == null
                         ? null
                         : (answer) => onAnswerPoll(message.id, answer),

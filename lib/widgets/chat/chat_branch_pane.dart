@@ -34,6 +34,7 @@ class ChatBranchPane extends StatelessWidget {
     required this.onReact,
     required this.onSubmitEdit,
     required this.onOpenLink,
+    required this.onCopyCode,
     required this.avatarBuilder,
     this.composerEpoch = 0,
     super.key,
@@ -62,6 +63,9 @@ class ChatBranchPane extends StatelessWidget {
 
   /// Opens a link in a reply.
   final ValueChanged<Uri> onOpenLink;
+
+  /// Copies the code of a code block in a reply.
+  final Future<void> Function(String code) onCopyCode;
 
   /// Builds an author's avatar, by account id.
   final Widget Function(BuildContext context, String userId) avatarBuilder;
@@ -105,6 +109,7 @@ class ChatBranchPane extends StatelessWidget {
         onDelete: onDelete,
         onReact: onReact,
         onOpenLink: onOpenLink,
+        onCopyCode: onCopyCode,
         avatarBuilder: avatarBuilder,
       ),
       composer: Column(

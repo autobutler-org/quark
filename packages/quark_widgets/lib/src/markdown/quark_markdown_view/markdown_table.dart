@@ -3,6 +3,7 @@ import 'package:markdown/markdown.dart' as md;
 
 import '../../theme/quark_tokens.dart';
 import '../quark_markdown_view.dart';
+import 'markdown_inline_spans.dart';
 import 'markdown_inline.dart';
 
 /// A table of a `QuarkMarkdownView`: a bold header row, each column aligned
@@ -21,6 +22,7 @@ class MarkdownTable extends StatelessWidget {
     required this.style,
     this.onLinkTap,
     this.imageBuilder,
+    this.spanBuilder,
     super.key,
   });
 
@@ -43,6 +45,10 @@ class MarkdownTable extends StatelessWidget {
   /// Builds each image from its raw `src` and `alt`; null shows a
   /// placeholder.
   final QuarkMarkdownImageBuilder? imageBuilder;
+
+  /// Draws the inline elements it knows, ahead of the built-in rules; null
+  /// leaves every element to them.
+  final MarkdownSpanBuilder? spanBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +98,7 @@ class MarkdownTable extends StatelessWidget {
                             _ => TextAlign.left,
                           },
                           onLinkTap: onLinkTap,
+                          spanBuilder: spanBuilder,
                           // ponytail: a fixed box, since a column is sized by
                           // intrinsic width and a caller's image (a
                           // LayoutBuilder, say) may have none. Size cells to

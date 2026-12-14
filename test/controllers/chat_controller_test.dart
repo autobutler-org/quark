@@ -1637,6 +1637,35 @@ void main() {
       c.dispose();
     });
 
+    test('matches the text a reader sees, not its Markdown (#4408)', () async {
+      final chat = await openGeneral();
+      final c = chat.controller;
+      chat.opened[1]!.fakeEntries = [
+        ChatTimelineMessage(
+          message: message(1),
+          state: ChatMessageState.ready,
+          text: '**lunch** at _noon_',
+        ),
+        ChatTimelineMessage(
+          message: message(2),
+          state: ChatMessageState.ready,
+          text: 'see [the menu](https://example.com/menu)',
+        ),
+      ];
+      c.toggleSearch();
+
+      c.search('lunch at noon');
+      expect(c.messageItems.map((i) => i.id), ['1']);
+      c.search('the menu');
+      expect(c.messageItems.map((i) => i.id), ['2']);
+      // The markup and a link's address are not what a reader sees.
+      c.search('**');
+      expect(c.searchMatchCount, 0);
+      c.search('example.com');
+      expect(c.searchMatchCount, 0);
+      c.dispose();
+    });
+
     test(
       'a resync keeps the search and matches the messages fetched again',
       () async {

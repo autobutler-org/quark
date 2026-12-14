@@ -2,9 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../models/chat_quote_item.dart';
 import '../../../theme/quark_tokens.dart';
+import '../../chat_markdown.dart';
 
 /// The message a reply quotes, above the reply's body (#2426): its author
-/// and one line of its text behind a bar in the primary color.
+/// and one line of its text behind a bar in the primary color. The text is
+/// shown without its Markdown (see [ChatMarkdown.oneLine]), so a quote of
+/// `**lunch?**` reads `lunch?`.
 ///
 /// A quote with no text, one that was deleted, is waiting for its key or
 /// isn't loaded, reads [unavailableText] instead, so nothing of it leaks
@@ -75,7 +78,7 @@ class ChatMessageQuote extends StatelessWidget {
                     ),
                   ),
                 Text(
-                  text ?? unavailableText,
+                  text == null ? unavailableText : ChatMarkdown.oneLine(text),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
