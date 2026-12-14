@@ -75,6 +75,20 @@ button:active { opacity: 0.85; }
 #clock { position: absolute; left: var(--space-xl); bottom: var(--space-xl); color: #fff; text-shadow: 0 1px 6px #000; pointer-events: none; }
 #time { font-size: 88px; font-weight: 300; line-height: 1; }
 #date { font-size: 28px; }
+/* Calendar (#4719): the clock, then today beside tomorrow, or above it on a tall screen. */
+#show.agenda { background: var(--background); }
+#show.agenda #clock { top: var(--space-xl); bottom: auto; color: var(--foreground); text-shadow: none; }
+#agenda { position: absolute; top: 172px; left: var(--space-xl); right: var(--space-xl); bottom: 0; display: flex; gap: var(--space-xl); overflow: hidden; }
+#agenda > div { flex: 1; min-width: 0; }
+#agenda h2 { margin: 0 0 var(--space-md); color: var(--secondary-foreground); font-size: 28px; font-weight: 500; }
+#agenda ul { margin: 0; padding: 0; list-style: none; }
+#agenda li { margin: 0 0 var(--space-md); padding: var(--space-md) var(--space-lg); border-radius: var(--radius-lg); background: var(--card); }
+#agenda span { display: block; }
+.when { color: var(--primary); }
+.what { font-size: 34px; font-weight: 500; overflow-wrap: break-word; }
+.where, #agenda .none { color: var(--muted-foreground); }
+#agenda .none { padding-left: 0; background: none; }
+@media (orientation: portrait) { #agenda { flex-direction: column; } }
 #show.night #clock { left: 0; right: 0; bottom: auto; top: 50%; margin-top: -72px; text-align: center; color: var(--outline); text-shadow: none; }
 #show.night #time { font-size: 128px; }
 #menu { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--space-md); justify-content: center; padding: var(--space-lg); background: rgba(7, 13, 25, 0.9); border-top: 1px solid var(--border); }
