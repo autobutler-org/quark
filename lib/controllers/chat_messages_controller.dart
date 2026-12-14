@@ -668,6 +668,84 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
+  /// Posts here a copy of a message another timeline holds (#4638), from
+  /// this account and marked forwarded: [text], its link [preview], and
+  /// each of [files], whose plaintext [plaintextOf] streams from where the
+  /// file is now. Nothing names the original's author or channel.
+  ///
+  /// A file's ciphertext is bound to nothing but its own key, but the Quark
+  /// serves it only to readers of the channel it was uploaded to. So each is
+  /// sealed again here under a fresh key and id and uploaded to this
+  /// channel as it decrypts, one chunk at a time: a member here who can't
+  /// read the source still opens it, the Quark sees no ciphertext it saw
+  /// before, and no whole file is held in memory. The copy is its own
+  /// message: editing or deleting the original leaves it alone.
+  ///
+  /// Throws like [send], and whatever the download, the upload or the post
+  /// throws. Slow mode is the Quark's to enforce.
+  Future<void> forward({
+    required String text,
+    List<ChatOpenAttachment> files = const [],
+    ChatLinkPreview? preview,
+    required Stream<List<int>> Function(ChatOpenAttachment file) plaintextOf,
+  }) async {
+    final (crypto, _, _) = await _currentKey();
+    final copies = <AttachmentDescriptor>[];
+    try {
+      for (final file in files) {
+        final fileKey = crypto.newAttachmentKey();
+        try {
+          final copy = AttachmentDescriptor(
+            id: newChatAttachmentId(crypto),
+            key: fileKey.extractBytes(),
+            nonce: crypto.newAttachmentNoncePrefix(),
+            name: file.name,
+            mime: file.mime,
+            size: file.size,
+            thumbnail: file.thumbnail,
+          );
+          await _putAttachment(
+            channelId,
+            copy.id,
+            crypto.sealAttachment(
+              key: fileKey,
+              noncePrefix: copy.nonce,
+              input: plaintextOf(file),
+              totalBytes: file.size,
+            ),
+          );
+          copies.add(copy);
+        } finally {
+          fileKey.dispose();
+        }
+      }
+      final plaintext = encodeAttachmentMessage(
+        text,
+        copies,
+        preview: previewFor(text, preview),
+        forwarded: true,
+      );
+      final (ciphertext, version) = await _encrypt(
+        plaintext,
+        Errors.chatMessageTooLong,
+        rootId: rootId,
+      ).whenComplete(() => plaintext.fillRange(0, plaintext.length, 0));
+      final stored = await _postMessage(
+        channelId,
+        version,
+        ciphertext,
+        attachmentIds: copies.isEmpty ? null : [for (final c in copies) c.id],
+        rootId: rootId,
+      );
+      _put(stored);
+      notifyListeners();
+    } finally {
+      for (final copy in copies) {
+        copy.key.fillRange(0, copy.key.length, 0);
+      }
+    }
+  }
+
   /// The thumbnail bytes for [attachmentId], or null when that file has none.
   Uint8List? thumbnailFor(String attachmentId) {
     final thumb = _described(attachmentId)?.thumbnail;
@@ -939,7 +1017,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   /// carries stay with it, and so do its quote and its reactions. Its link
   /// preview stays while [text]'s first web address is still the one it is
   /// for, and is dropped when that address changes (#4637): an edit makes no
-  /// new one. Throws like [send]; the Quark refuses someone else's message,
+  /// new one. A forwarded copy stays marked as one (#4638). Throws like [send]; the Quark refuses someone else's message,
   /// a poll and a deleted one.
   Future<void> edit(int messageId, String text) async {
     final held = _messages[messageId];
@@ -950,6 +1028,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
         attachments: held.attachments,
         replyTo: held.replyTo,
         preview: previewFor(text, held.linkPreview),
+        forwarded: held.forwarded,
       ),
       Errors.chatMessageTooLong,
       rootId: held.message.rootId,
@@ -967,15 +1046,17 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   }
 
   /// [text] as a message's plaintext: the text alone, or, with
-  /// [attachments], [replyTo] or a link [preview], the JSON of an attachment
-  /// message, which a client that knows nothing of replies or previews still
-  /// shows as its text (#2426, #4637).
+  /// [attachments], [replyTo], a link [preview] or the [forwarded] mark, the
+  /// JSON of an attachment message, which a client that knows nothing of
+  /// replies, previews or forwards still shows as its text (#2426, #4637,
+  /// #4638).
   static Uint8List _plaintext(
     String text, {
     List<ChatOpenAttachment> attachments = const [],
     int? replyTo,
     ChatLinkPreview? preview,
-  }) => attachments.isEmpty && replyTo == null && preview == null
+    bool forwarded = false,
+  }) => attachments.isEmpty && replyTo == null && preview == null && !forwarded
       ? Uint8List.fromList(utf8.encode(text))
       : encodeAttachmentMessage(
           text,
@@ -993,6 +1074,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           ],
           replyTo: replyTo,
           preview: preview,
+          forwarded: forwarded,
         );
 
   /// [plaintext] encrypted under the channel's current key, with that key's
@@ -1188,6 +1270,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
         attachments: held.attachments,
         replyTo: held.replyTo,
         linkPreview: held.linkPreview,
+        forwarded: held.forwarded,
       );
 
   /// [message] in the timeline as [state], with [text], its [attachments],
@@ -1201,6 +1284,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     List<ChatOpenAttachment> attachments = const [],
     int? replyTo,
     ChatLinkPreview? linkPreview,
+    bool forwarded = false,
   }) {
     final poll = message.poll;
     final question = poll == null || text == null
@@ -1214,6 +1298,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
       attachments: attachments,
       replyTo: replyTo,
       linkPreview: linkPreview,
+      forwarded: forwarded,
       question: question,
       pollAnswers: poll == null || question == null
           ? const []
@@ -1394,6 +1479,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           ChatMessageState.ready,
           text: decoded.text,
           replyTo: decoded.replyTo,
+          forwarded: decoded.forwarded,
           linkPreview: previewFor(decoded.text, decoded.preview),
           attachments: [
             for (final file in decoded.attachments)

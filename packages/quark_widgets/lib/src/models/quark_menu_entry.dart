@@ -16,6 +16,7 @@ class QuarkMenuEntry {
     this.key,
     this.destructive = false,
     this.busy = false,
+    this.tooltip,
   }) : isDivider = false;
 
   /// Creates a thin line between two groups of rows.
@@ -26,6 +27,7 @@ class QuarkMenuEntry {
       key = null,
       destructive = false,
       busy = false,
+      tooltip = null,
       isDivider = true;
 
   /// The row's text.
@@ -45,6 +47,10 @@ class QuarkMenuEntry {
 
   /// Shows a small loader in place of [icon], for an action already running.
   final bool busy;
+
+  /// Said on hover or a long press over the row, for an action whose label
+  /// alone may not say what it does. Null shows none.
+  final String? tooltip;
 
   /// Whether this is a divider rather than a row.
   final bool isDivider;

@@ -335,6 +335,7 @@ final class ChatTimelineMessage extends ChatTimelineEntry {
     this.question,
     this.pollAnswers = const [],
     this.linkPreview,
+    this.forwarded = false,
   });
 
   /// The stored message.
@@ -369,6 +370,10 @@ final class ChatTimelineMessage extends ChatTimelineEntry {
   /// (#4637), read from inside the ciphertext; null when there is none, or
   /// when it is not for the address [text] actually starts with.
   final ChatLinkPreview? linkPreview;
+
+  /// Whether the message is a copy its author forwarded (#4638), read from
+  /// inside the ciphertext.
+  final bool forwarded;
 
   @override
   DateTime get createdAt => message.createdAt;

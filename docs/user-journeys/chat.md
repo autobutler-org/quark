@@ -1324,3 +1324,46 @@ on the web app, iOS or Android.
 
 - Only `carol`'s device fetches the page, once, before sending. Reading a message never contacts the linked site,
   and the Quark never fetches pages (`docs/chat-security.md`, Link previews).
+
+---
+
+### JN-CHAT-050: Forward a message to another channel or person
+
+**Preconditions:** `carol` is a **Member** of `family` and of `hiking`, and has a direct message with `dave`.
+`erin` is in `hiking` but not in `family`. In `family`, `bob` posted a photo of the trail map with "Closes at dusk
+this weekend".
+
+**Steps:**
+
+1. As `carol`, open `family`, open the menu on `bob`'s message (JN-CHAT-017) and choose **Forward**.
+2. Choose `#hiking`.
+3. As `erin`, open `hiking` and open the photo.
+4. As `bob`, edit his message in `family`, then delete it.
+5. As `carol`, forward a text message to `dave`'s direct message.
+
+**Expected result:**
+
+- After step 1 a list of every channel and direct message `carol` can write in opens, and says the copy is from
+  her and won't say who wrote it or where.
+- After step 2 the list closes and the app says "Forwarded to #hiking". In `hiking` a new message from `carol`
+  says **Forwarded** above "Closes at dusk this weekend" and the photo.
+- In step 3 the photo opens for `erin`, who can't read `family`.
+- After step 4 the copy in `hiking` is unchanged.
+- In step 5 the copy lands in the direct message, marked **Forwarded**, and the app says "Forwarded to dave".
+
+**Edge cases:**
+
+- A poll, a system line, a deleted message, a message still waiting for its key, and one that couldn't be opened
+  have no **Forward**.
+- The list leaves out channels where `carol` can't send, and, for a message with files, those where she can't
+  attach files. A channel whose slow mode (JN-CHAT-046) has her waiting is listed but disabled, with the time
+  she can post again.
+- `carol` can edit or delete her copy like any message of hers; it stays marked **Forwarded**.
+- An older app shows the copy's text and files without the **Forwarded** mark.
+
+**Notes:**
+
+- The copy names neither `bob` nor `family`: naming them would tell `hiking` that a private channel exists and
+  who is in it.
+- The forward happens on `carol`'s device. The Quark sees an ordinary message from her in `hiking`
+  (`docs/chat-security.md`, Forwarding).

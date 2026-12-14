@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/show_quark_menu.dart';
 import '../../../models/quark_menu_entry.dart';
 import '../../../theme/quark_tokens.dart';
 
@@ -9,7 +10,8 @@ import '../../../theme/quark_tokens.dart';
 ///
 /// A tap on a row fires [onSelected] with that entry's `onSelected`, so the
 /// menu can close before it runs, as `showQuarkMenu` does. An entry with no
-/// `onSelected` is drawn disabled, and a divider is a thin rule.
+/// `onSelected` is drawn disabled, an entry with a `tooltip` shows it, and
+/// a divider is a thin rule.
 ///
 /// A part of `ChatMessageRow`, tested through `QuarkMessageList`.
 ///
@@ -55,37 +57,40 @@ class ChatContextMenuActions extends StatelessWidget {
                       final run? => () => onSelected(run),
                       null => null,
                     },
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minHeight: kMinInteractiveDimension,
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: tokens.spacingMd,
+                    child: quarkMenuEntryTooltip(
+                      entry,
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: kMinInteractiveDimension,
                         ),
-                        child: Row(
-                          children: [
-                            if (entry.icon != null) ...[
-                              Icon(
-                                entry.icon,
-                                size: 20,
-                                color: entry.destructive
-                                    ? tokens.error
-                                    : tokens.foreground,
-                              ),
-                              SizedBox(width: tokens.spacingMd),
-                            ],
-                            Flexible(
-                              child: Text(
-                                entry.label,
-                                style: TextStyle(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tokens.spacingMd,
+                          ),
+                          child: Row(
+                            children: [
+                              if (entry.icon != null) ...[
+                                Icon(
+                                  entry.icon,
+                                  size: 20,
                                   color: entry.destructive
                                       ? tokens.error
                                       : tokens.foreground,
                                 ),
+                                SizedBox(width: tokens.spacingMd),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  entry.label,
+                                  style: TextStyle(
+                                    color: entry.destructive
+                                        ? tokens.error
+                                        : tokens.foreground,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),

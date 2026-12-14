@@ -2435,4 +2435,127 @@ void main() {
       expect(opened, isEmpty);
     });
   });
+
+  group('forwarding (#4638)', () {
+    Finder key(String value) => find.byKey(ValueKey(value));
+    final pointer = QuarkTheme.from(
+      QuarkThemeColor.classic.tokensFor(Brightness.dark),
+      Brightness.dark,
+    ).copyWith(platform: TargetPlatform.macOS);
+    final withPoll = [
+      ChatMessageItem(
+        id: 'p1',
+        authorId: 'bob',
+        authorName: 'Bob',
+        sentAt: day2.add(const Duration(minutes: 30)),
+        kind: ChatMessageKind.poll,
+        poll: const ChatPollItem(prompt: 'Lunch?', options: ['Yes', 'No']),
+      ),
+      msg(
+        'u1',
+        day2.add(const Duration(minutes: 25)),
+        isUnverified: true,
+        body: "This message couldn't be opened.",
+      ),
+      ...messages,
+    ];
+
+    testBothViewports('a long press offers Forward, with a tooltip', (
+      tester,
+      size,
+    ) async {
+      final forwarded = <String>[];
+      await pumpAt(
+        tester,
+        QuarkMessageList(messages: messages, onForward: forwarded.add),
+        size: size,
+      );
+
+      await tester.longPress(key('message_body_m4'));
+      await tester.pumpAndSettle();
+      expect(key('message_forward_m4'), findsOneWidget);
+      expect(
+        find.byTooltip('Send a copy to another channel or person'),
+        findsOneWidget,
+      );
+      await tester.tap(key('message_forward_m4'));
+      await tester.pumpAndSettle();
+
+      expect(forwarded, ['m4']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('the pointer menu offers Forward too', (
+      tester,
+      size,
+    ) async {
+      final forwarded = <String>[];
+      await pumpAt(
+        tester,
+        theme: pointer,
+        QuarkMessageList(messages: messages, onForward: forwarded.add),
+        size: size,
+      );
+
+      await tester.tap(key('message_menu_m2'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byTooltip('Send a copy to another channel or person'),
+        findsOneWidget,
+      );
+      await tester.tap(key('message_forward_m2'));
+      await tester.pumpAndSettle();
+
+      expect(forwarded, ['m2']);
+    });
+
+    testBothViewports(
+      'polls, system lines, deleted, waiting and unopened messages have none',
+      (tester, size) async {
+        await pumpAt(
+          tester,
+          theme: pointer,
+          QuarkMessageList(messages: withPoll, onForward: (_) {}),
+          size: size,
+        );
+
+        for (final id in ['p1', 'u1', 'm3', 'm5', 'm6']) {
+          expect(key('message_menu_$id'), findsNothing, reason: id);
+        }
+        expect(key('message_menu_m4'), findsOneWidget);
+      },
+    );
+
+    testBothViewports('a forwarded copy says so above its body', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        QuarkMessageList(
+          messages: [
+            ChatMessageItem(
+              id: 'f1',
+              authorId: 'ada',
+              authorName: 'Ada',
+              sentAt: day2,
+              body: 'Trail closes at dusk.',
+              isForwarded: true,
+            ),
+            msg('m1', day1, body: 'first'),
+          ],
+        ),
+        size: size,
+      );
+
+      expect(key('message_forwarded_f1'), findsOneWidget);
+      expect(find.text('Forwarded'), findsOneWidget);
+      expect(key('message_forwarded_m1'), findsNothing);
+      expect(
+        tester.getRect(key('message_forwarded_f1')).bottom,
+        lessThanOrEqualTo(tester.getRect(key('message_body_f1')).top),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

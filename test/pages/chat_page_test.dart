@@ -636,6 +636,43 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a member forwards a message to a channel (#4638) ($label)', (
+      tester,
+    ) async {
+      final fake = FakeChat();
+      fake.entries[1] = [
+        ChatTimelineMessage(
+          message: ChatMessage(
+            id: 12,
+            channelId: 1,
+            authorId: 8,
+            keyVersion: 1,
+            ciphertext: null,
+            createdAt: DateTime.utc(2026, 9, 25, 10),
+          ),
+          state: ChatMessageState.ready,
+          text: 'trail closes at dusk',
+        ),
+      ];
+      await pumpChat(tester, size, chat: fake);
+      Finder key(String value) => find.byKey(ValueKey(value));
+
+      await tester.longPress(key('message_body_12'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('message_forward_12'));
+      await tester.pumpAndSettle();
+      expect(find.byType(QuarkForwardDialog), findsOneWidget);
+      expect(key('forward_destination_1'), findsOneWidget);
+
+      await tester.tap(key('forward_destination_2'));
+      await tester.pumpAndSettle();
+
+      expect(fake.opened[2]!.forwarded, ['trail closes at dusk']);
+      expect(find.byType(QuarkForwardDialog), findsNothing);
+      expect(find.text('Forwarded to #random'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the author edits a message in the composer (#2426) ($label)', (
       tester,
     ) async {

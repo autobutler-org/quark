@@ -2050,4 +2050,259 @@ void main() {
       }
     });
   });
+
+  group('forwarding (#4638)', () {
+    const source = 7;
+    const destination = 8;
+
+    test('an image forwarded between channels with different keys opens for a '
+        'member of the destination only', () async {
+      final keyA = crypto.newChannelKey();
+      final keyB = crypto.newChannelKey();
+      final quark = _TwoChannelQuark();
+      final alice = _ChannelKeys({source: keyA, destination: keyB});
+      final from = quark.client(source, alice, crypto, userId: 2);
+      final to = quark.client(destination, alice, crypto, userId: 2);
+      await from.open();
+      // Several chunks, so the copy is sealed and uploaded piece by piece.
+      final image = Uint8List.fromList(
+        List<int>.generate(3 * ChatCrypto.attachmentChunkBytes + 5, (i) => i),
+      );
+      await from.sendAttachment(
+        name: 'cabin.png',
+        mime: 'image/png',
+        bytes: image,
+        caption: 'the cabin',
+      );
+      final original = from.entries.whereType<ChatTimelineMessage>().single;
+
+      await to.forward(
+        text: original.text!,
+        files: original.attachments,
+        plaintextOf: (file) => from.openAttachmentPlaintext(file.id),
+      );
+
+      final copy = quark.inChannel(destination).single;
+      expect(copy.authorId, 2);
+      // Carol is in the destination and not the source: she holds only
+      // its key, and the Quark serves her only its files.
+      final carol = _ChannelKeys({
+        destination: crypto.channelKeyFromBytes(keyB.extractBytes()),
+      });
+      final reader = quark.client(destination, carol, crypto, userId: 3);
+      await reader.open();
+      final got = reader.entries.whereType<ChatTimelineMessage>().single;
+      expect(got.state, ChatMessageState.ready);
+      expect(got.forwarded, isTrue);
+      expect(got.text, 'the cabin');
+      final file = got.attachments.single;
+      expect(file.name, 'cabin.png');
+      expect(file.id, isNot(original.attachments.single.id));
+      expect(await reader.readImageAttachment(file.id), image);
+      expect(
+        quark.attachments[(destination, file.id)],
+        isNot(quark.attachments[(source, original.attachments.single.id)]),
+        reason: 'sealed again under a fresh key, not copied',
+      );
+      expect(ChatController.itemFor(got, (_) => 'Alice').isForwarded, isTrue);
+
+      // The copy names neither the original's author nor its channel.
+      final plain =
+          jsonDecode(
+                utf8.decode(
+                  crypto.decrypt(
+                    copy.ciphertext!,
+                    keyB,
+                    additionalData: crypto.messageAad(
+                      channelId: destination,
+                      keyVersion: 1,
+                    ),
+                  ),
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(plain.keys.toSet(), {'v', 'text', 'attachments', 'forwarded'});
+      for (final a in plain['attachments'] as List) {
+        expect((a as Map).keys.toSet(), {
+          'id',
+          'key',
+          'nonce',
+          'name',
+          'mime',
+          'size',
+        });
+      }
+      from.dispose();
+      to.dispose();
+      reader.dispose();
+    });
+
+    test('editing or deleting the original leaves the copy alone', () async {
+      final keyA = crypto.newChannelKey();
+      final keyB = crypto.newChannelKey();
+      final quark = _TwoChannelQuark();
+      final alice = _ChannelKeys({source: keyA, destination: keyB});
+      final from = quark.client(source, alice, crypto, userId: 2);
+      final to = quark.client(destination, alice, crypto, userId: 2);
+      await from.open();
+      await from.send('meet at noon');
+      final original = from.entries.whereType<ChatTimelineMessage>().single;
+
+      await to.forward(
+        text: original.text!,
+        plaintextOf: (file) => from.openAttachmentPlaintext(file.id),
+      );
+      await from.edit(original.message.id, 'meet at one');
+      await from.delete(original.message.id);
+
+      final reader = quark.client(destination, alice, crypto, userId: 3);
+      await reader.open();
+      final got = reader.entries.whereType<ChatTimelineMessage>().single;
+      expect(got.text, 'meet at noon');
+      expect(got.forwarded, isTrue);
+      from.dispose();
+      to.dispose();
+      reader.dispose();
+    });
+
+    test('an edit of the copy keeps it marked forwarded', () async {
+      final keyB = crypto.newChannelKey();
+      final quark = _TwoChannelQuark();
+      final alice = _ChannelKeys({destination: keyB});
+      final to = quark.client(destination, alice, crypto, userId: 2);
+      await to.open();
+      await to.forward(
+        text: 'trail closes at dusk',
+        plaintextOf: (_) => const Stream.empty(),
+      );
+      final copy = to.entries.whereType<ChatTimelineMessage>().single;
+
+      await to.edit(copy.message.id, 'trail closes at dark');
+
+      final edited = to.entries.whereType<ChatTimelineMessage>().single;
+      expect(edited.text, 'trail closes at dark');
+      expect(edited.forwarded, isTrue);
+      to.dispose();
+    });
+
+    test('an older client reads a forwarded copy as its text', () {
+      final plain = encodeAttachmentMessage('hi', const [], forwarded: true);
+      final decoded = decodeAttachmentMessage(plain)!;
+      expect(decoded.text, 'hi');
+      expect(decoded.forwarded, isTrue);
+      expect(
+        decodeAttachmentMessage(
+          utf8.encode('{"v":1,"attachments":[]}'),
+        )!.forwarded,
+        isFalse,
+      );
+    });
+  });
+}
+
+/// Each channel's key, version 1, for a client in more than one channel.
+class _ChannelKeys extends ChatChannelKeysController {
+  _ChannelKeys(this.held);
+
+  final Map<int, SecureKey> held;
+
+  @override
+  Future<bool> ensureKeys(int channelId) async => false;
+
+  @override
+  SecureKey? keyFor(int channelId, int version) =>
+      version == 1 ? held[channelId] : null;
+
+  @override
+  int currentVersion(int channelId) => 1;
+
+  @override
+  bool verifyEvent(ChatChannelEvent event) => false;
+}
+
+/// A Quark with many channels, which serves a channel's attachment files
+/// only to a request on that channel, as the real one serves them only to
+/// its readers.
+class _TwoChannelQuark {
+  final List<ChatMessage> messages = [];
+  final Map<(int, String), List<int>> attachments = {};
+  final live = StreamController<FileEvent>.broadcast();
+  int _nextId = 1;
+
+  List<ChatMessage> inChannel(int channelId) => [
+    for (final m in messages)
+      if (m.channelId == channelId) m,
+  ];
+
+  ChatMessagesController client(
+    int channelId,
+    ChatChannelKeysController keys,
+    ChatCrypto crypto, {
+    required int userId,
+  }) => ChatMessagesController(
+    channelId: channelId,
+    keys: keys,
+    crypto: () => crypto,
+    currentUserId: () => userId,
+    fetchMessages: (channelId, {before, after, limit}) async => [
+      for (final m in inChannel(channelId))
+        if (after == null || m.id > after) m,
+    ],
+    fetchEvents: (channelId, {after = 0}) async => const [],
+    events: live.stream,
+    reconnects: const Stream.empty(),
+    postMessage:
+        (
+          channelId,
+          keyVersion,
+          ciphertext, {
+          clientMessageId,
+          attachmentIds,
+          poll,
+          rootId,
+        }) async {
+          final message = ChatMessage(
+            id: _nextId++,
+            channelId: channelId,
+            authorId: userId,
+            keyVersion: keyVersion,
+            ciphertext: ciphertext,
+            createdAt: _epoch,
+          );
+          messages.add(message);
+          return message;
+        },
+    editMessage: (id, keyVersion, ciphertext) async {
+      final i = messages.indexWhere((m) => m.id == id);
+      final old = messages[i];
+      return messages[i] = ChatMessage(
+        id: id,
+        channelId: old.channelId,
+        authorId: old.authorId,
+        keyVersion: keyVersion,
+        ciphertext: ciphertext,
+        createdAt: old.createdAt,
+        editedAt: _epoch,
+      );
+    },
+    deleteMessage: (id) async {
+      final i = messages.indexWhere((m) => m.id == id);
+      return messages[i] = messages[i].tombstone(_epoch);
+    },
+    putAttachment: (channelId, id, body) async {
+      final bytes = <int>[
+        if (body is Stream<List<int>>)
+          for (final part in await body.toList()) ...part
+        else
+          ...body as List<int>,
+      ];
+      attachments[(channelId, id)] = bytes;
+      return bytes.length;
+    },
+    getAttachment: (channelId, id, {sink}) async {
+      final bytes = attachments[(channelId, id)];
+      if (bytes == null) throw const MessageException('not found');
+      return Stream<List<int>>.value(bytes);
+    },
+  );
 }

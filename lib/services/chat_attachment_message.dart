@@ -115,6 +115,7 @@ class DecodedAttachmentMessage {
     required this.attachments,
     this.replyTo,
     this.preview,
+    this.forwarded = false,
   });
 
   /// Caption. Empty when the JSON had no `text` field.
@@ -129,6 +130,10 @@ class DecodedAttachmentMessage {
   /// The preview of the first web address in [text] (#4637), or null when
   /// the sender made none or it would not read.
   final ChatLinkPreview? preview;
+
+  /// Whether the sender forwarded this as a copy of another message
+  /// (#4638). Nothing says who wrote that one or where.
+  final bool forwarded;
 }
 
 /// One opened file: the descriptor from the message and its plaintext.
@@ -222,7 +227,7 @@ Future<PreparedAttachmentMessage> prepareAttachmentMessage({
       final bytes = await _seal(crypto, key, nonce, file.bytes);
       sealed.add(
         _SealedFile(
-          id: _newAttachmentId(crypto),
+          id: newChatAttachmentId(crypto),
           key: key.extractBytes(),
           nonce: nonce,
           name: file.name,
@@ -331,7 +336,9 @@ Future<OpenedAttachmentMessage> openAttachmentMessage({
 /// message it quotes and, when it carries no file, an empty list. A link
 /// preview (#4637) is this shape too, under `"preview"`; one that does not
 /// read is dropped, and the message still opens. A client that knows nothing
-/// of previews ignores the field and shows the text.
+/// of previews ignores the field and shows the text. A forwarded copy
+/// (#4638) carries `"forwarded": true`, which an older client ignores the
+/// same way.
 DecodedAttachmentMessage? decodeAttachmentMessage(Uint8List plaintext) {
   final text = utf8.decode(plaintext);
   final Object? parsed;
@@ -358,11 +365,16 @@ DecodedAttachmentMessage _readMessage(Map<String, dynamic> json) {
   if (replyTo != null && replyTo is! int) {
     throw const FormatException('A quoted message id must be a number.');
   }
+  final forwarded = json['forwarded'];
+  if (forwarded != null && forwarded is! bool) {
+    throw const FormatException('A forwarded mark must be true or false.');
+  }
   return DecodedAttachmentMessage(
     text: text ?? '',
     attachments: [for (final item in raw) _readAttachment(item)],
     replyTo: replyTo as int?,
     preview: ChatLinkPreview.fromJson(json['preview']),
+    forwarded: forwarded == true,
   );
 }
 
@@ -418,7 +430,9 @@ Uint8List _decodeBase64(Object? value, int? length, String what) {
   return bytes;
 }
 
-String _newAttachmentId(ChatCrypto crypto) {
+/// A new attachment id: 32 random bytes as 64 lowercase hex characters,
+/// which the client chooses and the Quark files the ciphertext under.
+String newChatAttachmentId(ChatCrypto crypto) {
   final bytes = crypto.sodium.randombytes.buf(32);
   final hex = StringBuffer();
   for (final byte in bytes) {
@@ -569,7 +583,8 @@ Map<String, Object> _messageMap(
 /// and uploaded, with [text] as its caption: what an edit sends, so the
 /// files and their keys stay with the message (#2426). [replyTo] names the
 /// message it quotes; a reply with no file is this shape with no files, and
-/// so is a text message with a link [preview] (#4637).
+/// so is a text message with a link [preview] (#4637). [forwarded] marks a
+/// copy forwarded from another message (#4638).
 ///
 /// The preview gives way first when the JSON would pass
 /// [chatAttachmentPlaintextMaxBytes]: its picture, then the rest of it. The
@@ -580,6 +595,7 @@ Uint8List encodeAttachmentMessage(
   List<AttachmentDescriptor> files, {
   int? replyTo,
   ChatLinkPreview? preview,
+  bool forwarded = false,
 }) {
   final image = preview?.image;
   final tries = [
@@ -591,7 +607,13 @@ Uint8List encodeAttachmentMessage(
   for (final (index, attempt) in tries.indexed) {
     encoded = utf8.encode(
       jsonEncode(
-        _describedMap(text, files, replyTo: replyTo, preview: attempt),
+        _describedMap(
+          text,
+          files,
+          replyTo: replyTo,
+          preview: attempt,
+          forwarded: forwarded,
+        ),
       ),
     );
     if (encoded.length <= chatAttachmentPlaintextMaxBytes ||
@@ -608,12 +630,14 @@ Map<String, Object> _describedMap(
   List<AttachmentDescriptor> files, {
   int? replyTo,
   ChatLinkPreview? preview,
+  bool forwarded = false,
 }) => {
   'v': 1,
   if (text.isNotEmpty) 'text': text,
   'attachments': [for (final file in files) _attachmentMap(file)],
   'replyTo': ?replyTo,
   'preview': ?preview?.toJson(),
+  if (forwarded) 'forwarded': true,
 };
 
 Map<String, Object> _attachmentMap(AttachmentDescriptor file) {
