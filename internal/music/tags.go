@@ -151,6 +151,7 @@ var errBudget = errors.New("audiotagutil: read budget spent")
 type parsed struct {
 	tags    Tags
 	picture *picture
+	lyrics  embeddedLyrics
 }
 
 // picture is an embedded picture before it is reduced to a PictureRef.
@@ -362,7 +363,7 @@ func libraryTags(src io.ReaderAt, off, n int64, readTags func(io.ReadSeeker) (ta
 	case err != nil:
 		return parsed{}, fmt.Errorf("%w: %v", ErrMalformed, err)
 	}
-	return parsed{tags: metadataTags(m), picture: libraryPicture(m)}, nil
+	return parsed{tags: metadataTags(m), picture: libraryPicture(m), lyrics: libraryLyrics(m)}, nil
 }
 
 // metadataTags copies the library's metadata into Tags.

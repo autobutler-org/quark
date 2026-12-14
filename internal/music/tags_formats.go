@@ -833,7 +833,7 @@ func readWAV(src io.ReaderAt, size int64) (parsed, error) {
 		}
 		off = body + n + n&1
 	}
-	found := parsed{tags: mergeTags(info.tags, id3.tags), picture: id3.picture}
+	found := parsed{tags: mergeTags(info.tags, id3.tags), picture: id3.picture, lyrics: id3.lyrics}
 	if dataLen > 0 && byteRate > 0 {
 		var ok bool
 		if found.tags.Duration, ok = samplesDuration(uint64(dataLen), uint64(byteRate)); ok {
