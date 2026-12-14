@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/models/duplicate_group.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/storage_service.dart';
+import 'package:quark/utils/carry_summary.dart' as carry;
 import 'package:quark/utils/duplicates_config.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/photo_location.dart';
@@ -278,24 +279,10 @@ class DuplicatesController extends ChangeNotifier with SafeNotifier {
   String? _carry(DuplicateGroupItem group) {
     final keep = _keptCopy(group);
     if (keep == null) return null;
-    final deleted = [
+    return carry.carrySummary(keep, [
       for (final photo in group.photos)
         if (_selected.contains(photo.id)) ?_copies[photo.id],
-    ];
-    final albums = {
-      for (final copy in deleted) ...copy.albumIds,
-    }.difference(keep.albumIds.toSet()).length;
-    final favorite = !keep.favorite && deleted.any((c) => c.favorite);
-    final parts = [
-      if (albums == 1) 'an album membership',
-      if (albums > 1) '$albums album memberships',
-      if (favorite) 'a favorite',
-    ];
-    if (parts.isEmpty) return null;
-    final verb = albums > 1 || parts.length > 1 ? 'move' : 'moves';
-    final name = keep.relPath.substring(keep.relPath.lastIndexOf('/') + 1);
-    final sentence = '${parts.join(' and ')} $verb to $name';
-    return '${sentence[0].toUpperCase()}${sentence.substring(1)}.';
+    ]);
   }
 
   /// Device names by serial, fetched only when a copy is on a drive other

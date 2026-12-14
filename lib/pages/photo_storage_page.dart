@@ -102,6 +102,7 @@ class _PhotoStoragePageState extends State<PhotoStoragePage>
               trashBytes: _controller.trashBytes,
               onOpenTrash: () => context.go(AppRoutes.trash),
               onOpenDuplicates: () => context.go(AppRoutes.photoDuplicates),
+              onOpenCleanup: () => context.go(AppRoutes.photoCleanup),
             ),
             items: _controller.items,
             selectedIds: _controller.selectedIds,

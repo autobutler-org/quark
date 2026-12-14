@@ -1346,6 +1346,7 @@ frames, which it does when their thumbnails first render or when its library che
 - When the trash holds anything, a line says how much (**2.1 GB in the trash**) and **Open trash** goes to the trash,
   where it can be emptied. Space in the trash is not counted with the photos and videos.
 - **Review** beside **Duplicates** opens the duplicates review (JN-PH-022).
+- **Review** beside **Clean up** opens the cleanup review of bursts, screenshots and very large videos (JN-PH-079).
 - **Biggest items** lists the largest photos and videos first, each with its size, date and folder, and a video
   marked as one. **Show more** loads the next page, so the view stays quick on a large library.
 - Tapping an item opens it in the viewer; closing the viewer comes back to the storage view.
@@ -2661,3 +2662,42 @@ that can view the photo but not change it.
   restore from a backup drive (JN-SD-020). A choice restored without its frame is rendered again the next time
   its account opens the photo.
 - **Download** and **Export…** still save the original still.
+
+---
+
+### JN-PH-079: Clean up bursts, screenshots and very large videos
+
+**Preconditions:** Demo mode is off, and the library holds a burst (several photos taken a moment apart that look
+alike), some screenshots, or videos of 256 MB or more. Photos has looked through the library (JN-PH-022's index).
+
+**Steps:**
+
+1. Open the storage view (JN-PH-044, `/photos/storage`) and tap **Review** beside **Clean up** (`/photos/cleanup`).
+2. In a burst, tap the frames to delete, until one is left.
+3. Tap the last frame left.
+4. Tap the circle beside a screenshot and beside a video, then tap **Delete N items**.
+5. Confirm.
+
+**Expected result:**
+
+- Step 1 opens **Clean up**, with a back button rather than the drawer. It lists, in this order and only when each
+  has anything: **Bursts**, newest first, each burst one card; **Screenshots**, newest first; **Very large videos**,
+  largest first. Each heading says how many there are, and a long section says it shows the first 200.
+- Nothing starts marked, and nothing is suggested. Each burst frame reads **Keep** until tapped, then **Delete**.
+- Step 3 does nothing: a burst always keeps at least one frame. Its heading counts the frames kept.
+- Tapping a screenshot or video row opens it in the viewer; closing the viewer comes back here.
+- While items are marked, the bar at the bottom counts them and adds up their size.
+- The confirmation says everything moves to Trash and can be restored, and, when a deleted burst frame was a
+  favorite or in an album, that the favorite or album membership moves to the frame kept.
+- After the delete, a message says how much moved to the trash and that emptying the trash frees it. Space is never
+  promised beforehand. Only the items marked are touched.
+
+**Notes:**
+
+- Nothing is chosen by what a picture shows. A burst is the frames Photos stacks as a burst (JN-PH-043): taken
+  within a second of each other in one folder, with stored perceptual hashes alike. A screenshot is whatever the
+  **Screenshots** media view lists (JN-PH-073), told by its name, folder or headers. A very large video is one of
+  256 MB or more.
+- A burst frame that is also a screenshot is shown only in its burst, so the burst keeps its frame.
+- The review covers what Photos lists to the account: their archived and private photos and the folders they keep
+  out of Photos are left out.

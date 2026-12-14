@@ -10,7 +10,7 @@ import 'photo_storage_summary/storage_link_row.dart';
 
 /// Where the photo and video space went (#4189): how much photos and videos
 /// take on each drive, and for an admin the same per account; then what the
-/// trash holds and a way to the duplicates review.
+/// trash holds and a way to the duplicates and cleanup reviews.
 ///
 /// Holds nothing and fetches nothing: the totals come in already added up,
 /// and each link goes out through its callback. Space is never promised:
@@ -21,7 +21,8 @@ import 'photo_storage_summary/storage_link_row.dart';
 /// `photo_storage_account_<id>` on each account and
 /// `photo_storage_account_<accountId>_<driveId>` on its drives,
 /// `photo_storage_empty` when there is nothing, `photo_storage_trash` on the
-/// trash button, and `photo_storage_duplicates` on the duplicates button.
+/// trash button, `photo_storage_duplicates` on the duplicates button, and
+/// `photo_storage_cleanup` on the cleanup button.
 ///
 /// ```dart
 /// PhotoStorageSummary(
@@ -30,6 +31,7 @@ import 'photo_storage_summary/storage_link_row.dart';
 ///   trashBytes: 2 << 30,
 ///   onOpenTrash: () => context.go('/trash'),
 ///   onOpenDuplicates: () => context.go('/photos/duplicates'),
+///   onOpenCleanup: () => context.go('/photos/cleanup'),
 /// );
 /// ```
 class PhotoStorageSummary extends StatelessWidget {
@@ -40,6 +42,7 @@ class PhotoStorageSummary extends StatelessWidget {
     this.trashBytes = 0,
     this.onOpenTrash,
     this.onOpenDuplicates,
+    this.onOpenCleanup,
     super.key,
   });
 
@@ -58,11 +61,16 @@ class PhotoStorageSummary extends StatelessWidget {
   /// Opens the duplicates review. Null hides the duplicates line.
   final VoidCallback? onOpenDuplicates;
 
+  /// Opens the cleanup review: bursts, screenshots and very large videos
+  /// (#3500). Null hides the cleanup line.
+  final VoidCallback? onOpenCleanup;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final onOpenTrash = this.onOpenTrash;
     final onOpenDuplicates = this.onOpenDuplicates;
+    final onOpenCleanup = this.onOpenCleanup;
     final heading = TextStyle(
       fontSize: 13,
       fontWeight: FontWeight.w600,
@@ -107,7 +115,9 @@ class PhotoStorageSummary extends StatelessWidget {
               ),
             ),
         ],
-        if ((trashBytes > 0 && onOpenTrash != null) || onOpenDuplicates != null)
+        if ((trashBytes > 0 && onOpenTrash != null) ||
+            onOpenDuplicates != null ||
+            onOpenCleanup != null)
           SizedBox(height: tokens.spacingMd),
         if (trashBytes > 0 && onOpenTrash != null)
           StorageLinkRow(
@@ -127,6 +137,17 @@ class PhotoStorageSummary extends StatelessWidget {
             actionLabel: 'Review',
             buttonKey: const ValueKey('photo_storage_duplicates'),
             onPressed: onOpenDuplicates,
+          ),
+        ],
+        if (onOpenCleanup != null) ...[
+          SizedBox(height: tokens.spacingSm),
+          StorageLinkRow(
+            icon: QuarkIcons.photo_library,
+            title: 'Clean up',
+            detail: 'Bursts, screenshots and very large videos.',
+            actionLabel: 'Review',
+            buttonKey: const ValueKey('photo_storage_cleanup'),
+            onPressed: onOpenCleanup,
           ),
         ],
       ],

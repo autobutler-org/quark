@@ -39,6 +39,7 @@ void main() {
         trashBytes: trashBytes,
         onOpenTrash: () => events?.add('trash'),
         onOpenDuplicates: () => events?.add('duplicates'),
+        onOpenCleanup: () => events?.add('cleanup'),
       ),
     ),
     size: size,
@@ -90,7 +91,7 @@ void main() {
     expect(find.byKey(const ValueKey('photo_storage_empty')), findsOneWidget);
   });
 
-  testWidgets('the trash line shows what it holds and opens it', (
+  testWidgets('the trash line shows what it holds, and each link opens', (
     tester,
   ) async {
     final events = <String>[];
@@ -99,7 +100,8 @@ void main() {
     expect(find.text('2.0 GB in the trash'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('photo_storage_trash')));
     await tester.tap(find.byKey(const ValueKey('photo_storage_duplicates')));
-    expect(events, ['trash', 'duplicates']);
+    await tester.tap(find.byKey(const ValueKey('photo_storage_cleanup')));
+    expect(events, ['trash', 'duplicates', 'cleanup']);
   });
 
   testWidgets('an empty trash has no line', (tester) async {
