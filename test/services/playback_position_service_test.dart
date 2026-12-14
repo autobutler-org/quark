@@ -77,7 +77,44 @@ void main() {
     expect(state.watched, isFalse);
   });
 
+  test('listInProgress asks for a capped list and reads each video', () async {
+    answer(200, [
+      {
+        'deviceSerial': 'USB1',
+        'relPath': 'Shows/Harbor/S01E03.mkv',
+        'name': 'S01E03.mkv',
+        'positionMs': 60000,
+        'durationMs': 120000,
+        'updatedAt': '2026-12-01T12:00:00Z',
+      },
+      {
+        'deviceSerial': '',
+        'relPath': 'clip.mp4',
+        'name': 'clip.mp4',
+        'positionMs': 1000,
+        'durationMs': 0,
+        'updatedAt': '2026-12-01T11:00:00Z',
+      },
+    ]);
+
+    final videos = await PlaybackPositionService.listInProgress(limit: 5);
+
+    expect(requests.single.method, 'GET');
+    expect(requests.single.url.path, '/api/v0/playback/in-progress');
+    expect(requests.single.url.queryParameters, {'limit': '5'});
+    expect(videos.map((v) => v.relPath), [
+      'Shows/Harbor/S01E03.mkv',
+      'clip.mp4',
+    ]);
+    expect(videos.first.deviceSerial, 'USB1');
+    expect(videos.first.folder, 'Shows/Harbor');
+    expect(videos.first.state.position, const Duration(minutes: 1));
+    expect(videos.first.state.duration, const Duration(minutes: 2));
+    expect(videos.last.folder, '');
+  });
+
   for (final (name, call) in <(String, Future<Object?> Function())>[
+    ('listInProgress', () => PlaybackPositionService.listInProgress()),
     ('get', () => PlaybackPositionService.get('a.mp4')),
     (
       'save',

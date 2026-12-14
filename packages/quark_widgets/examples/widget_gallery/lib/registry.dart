@@ -6784,6 +6784,36 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'ContinueWatchingRow',
+    group: 'Video',
+    build: (context, log) => ContinueWatchingRow(
+      items: const [
+        ContinueWatchingItem(
+          id: 'Movies/Heist.mp4',
+          title: 'Heist.mp4',
+          subtitle: 'Movies',
+          position: Duration(minutes: 41),
+          duration: Duration(minutes: 118),
+        ),
+        ContinueWatchingItem(
+          id: 'Shows/Harbor/Harbor S01E03.mkv',
+          title: 'Harbor S01E03.mkv',
+          subtitle: 'Shows/Harbor',
+          position: Duration(minutes: 38, seconds: 30),
+          duration: Duration(minutes: 42),
+        ),
+        // A player that never reported the length.
+        ContinueWatchingItem(
+          id: 'Home videos/Beach day with a long name.mov',
+          title: 'Beach day with a long name.mov',
+          position: Duration(minutes: 3, seconds: 4),
+        ),
+      ],
+      onOpen: (item) => log('ContinueWatchingRow.onOpen(${item.id})'),
+    ),
+  ),
+
+  GalleryEntry(
     name: 'TrimProgress',
     group: 'Video',
     build: (context, log) => Column(

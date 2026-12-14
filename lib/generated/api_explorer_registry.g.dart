@@ -10934,6 +10934,35 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['PlaybackPositionService.save'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/playback/in-progress',
+    inSwagger: true,
+    tags: ['playback'],
+    summary: 'List the videos the caller has started and not finished',
+    description: 'Returns the caller\'s own started, unwatched videos for a Continue watching row, the most recently played first. Videos that are gone, on a device that is not attached, or that the caller can no longer read are left out.',
+    parameters: [
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Most entries to return, 1 to 50; 50 when absent or out of range',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"name":{"type":"string"},"positionMs":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"updatedAt":{"type":"string"}},"required":["deviceSerial","relPath","name","positionMs","durationMs","updatedAt"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PlaybackPositionService.listInProgress'],
+  ),
+  ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/playback/watched',
     inSwagger: true,

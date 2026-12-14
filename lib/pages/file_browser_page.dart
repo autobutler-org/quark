@@ -56,6 +56,7 @@ import 'package:quark/widgets/file_browser/files_welcome_card.dart';
 import 'package:quark/widgets/file_browser/folder_explainer.dart';
 import 'package:quark/widgets/file_browser/folder_route_error_state.dart';
 import 'package:quark/widgets/file_browser/new_file_dialog.dart';
+import 'package:quark/widgets/file_browser/continue_watching_section.dart';
 import 'package:quark/widgets/file_browser/recent_files_section.dart';
 import 'package:quark/widgets/file_browser/route_resolution_loading_shell.dart';
 import 'package:quark/widgets/file_browser/shared_roots_sheet.dart';
@@ -155,7 +156,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   bool _isUploading = false;
   int _uploadTotal = 0;
   int _uploadCompleted = 0;
-  int _recentFilesRefreshToken = 0;
+  int _landingStripsRefreshToken = 0;
   bool _isCreatingFolder = false;
   bool _isWebDragging = false;
   bool _isHoveringFolderDropTarget = false;
@@ -574,8 +575,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
         _awaitingAccount = false;
         _followLanding();
       }
-      // Refetch the strip in place so it doesn't blink (#2080, #2446).
-      _recentFilesRefreshToken++;
+      // Refetch the strips in place so they don't blink (#2080, #2446).
+      _landingStripsRefreshToken++;
       _reloadFiles();
     });
     // The member landing stands in, and the flag is retried on its own.
@@ -2401,6 +2402,22 @@ class _FileBrowserPageState extends State<FileBrowserPage>
               path: _currentPath,
             ),
 
+          // Videos started and not finished (#2985). Unlike Recent Files it
+          // shows at every width: a phone is where most of them get watched,
+          // and it takes no space until there is something to resume.
+          if (!searchActive &&
+              _currentPath == _landingPath &&
+              !_awaitingAccount &&
+              !_noHostSelected)
+            ContinueWatchingSection(
+              refreshToken: _landingStripsRefreshToken,
+              onOpen: (video) => _openResolvedFile(
+                video.relPath,
+                fileKindForName(video.name),
+                serial: serialOrNull(video.deviceSerial),
+              ),
+            ),
+
           // Hide Recent Files on mobile — show only on tablet/desktop (#959).
           if (!searchActive &&
               _currentPath == _landingPath &&
@@ -2408,7 +2425,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
               !_noHostSelected &&
               MediaQuery.sizeOf(context).width >= 600)
             RecentFilesSection(
-              refreshToken: _recentFilesRefreshToken,
+              refreshToken: _landingStripsRefreshToken,
               onOpenFile: _handleOpenNode,
               onNavigateToFolder: _setPath,
             ),
