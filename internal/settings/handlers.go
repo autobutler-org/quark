@@ -111,6 +111,14 @@ func (r *adminRouter) getRemoteAccessPaths(c *gin.Context) *serverutil.Response 
 	return serverutil.Ok().WithData(report)
 }
 
+func (r *adminRouter) getRemoteAccessDiagnostics(c *gin.Context) *serverutil.Response {
+	return serverutil.Ok().WithData(Diagnose(c.Request.Context(), DiagnoseParams{
+		Requested: r.deps.Settings.GetRemoteAccess(),
+		Remote:    r.deps.Remote,
+		Test:      c.Query("test") == "true",
+	}))
+}
+
 func (r *router) listFeatures(_ *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(ListFeaturesResponse{Features: []any{}})
 }

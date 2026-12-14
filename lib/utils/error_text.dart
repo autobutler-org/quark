@@ -158,6 +158,39 @@ abstract final class Errors {
       'Your Quark stopped accepting this phone. It will set itself up again '
       "the next time it's on your home Wi-Fi.";
 
+  /// Why the Quark's own remote access failed, from the diagnostics'
+  /// problem code (#3613), in plain words with what to do. The Quark's raw
+  /// error stays in its log.
+  static String quarkRemoteAccessProblem(String? problem) => switch (problem) {
+    'couldNotGetKey' =>
+      "Your Quark couldn't get permission to connect. It tries again by "
+          'itself; if this stays, check its internet connection.',
+    'couldNotStart' =>
+      "Remote access couldn't start on your Quark. Restarting your Quark "
+          'may help.',
+    'keyRejected' =>
+      'Remote access stopped accepting your Quark. Turn remote access off '
+          'and on again to fix it.',
+    'needsReconnect' =>
+      'Your Quark stopped trying to connect. Turn remote access off and on '
+          'again to try again.',
+    _ =>
+      'Something went wrong with remote access on your Quark. Its log has '
+          'the details.',
+  };
+
+  /// The Quark's remote access was not connected, so this phone did not ask
+  /// it to set up yet. It asks again on the next check at home (#3613).
+  static const String phonePairingWaitedForQuark =
+      "Your Quark's remote access wasn't connected yet, so this phone will "
+      'try again later.';
+
+  /// Setting this phone up for remote access failed for a reason the app
+  /// cannot name.
+  static const String phonePairingFailed =
+      "Couldn't set up remote access on this phone. It will try again the "
+      "next time it's on your home Wi-Fi.";
+
   /// The device has nowhere safe to keep a sign-in. On a Linux desktop that
   /// is a Secret Service (GNOME Keyring, KWallet) that is missing or locked
   /// (#3148); the Quark accepted the password, so this is not a credentials

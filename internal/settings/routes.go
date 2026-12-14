@@ -139,6 +139,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:    PairDeviceResponse{},
 		Errors:      []int{401, 409, 429, 500, 503},
 	},
+	"GET /settings/remote-access/diagnostics": {
+		Summary:     "Get remote access diagnostics",
+		Description: "Admin-only (#3613): the Quark's remote access in detail. requested is the stored flag an admin set; enabled is the switch Settings shows, which also needs setUp, whether setup enrolled the Quark; needsSetup is requested without setUp. canPairDevices is whether phones can be given a key to join. connected and state (stopped, starting, connecting, connected or failed) are what the node is doing; problem names the last failure (couldNotGetKey, couldNotStart, keyRejected, needsReconnect or unknown), whose text stays in the Quark's log. addressAssigned says whether the node has a remote address without naming it. lastContact and lastFailure are when the node was last seen connected and last failed since the Quark started. With test=true the Quark also checks that it answers on its remote address, waiting up to 5 seconds, and reports it as test. Holds no keys, tokens, names or addresses.",
+		Tags:        []string{"settings"},
+		Params: []serverutil.ParamSpec{
+			{Name: "test", In: "query", Type: "boolean", Description: "Check that the Quark answers on its remote address"},
+		},
+		Response: RemoteAccessDiagnostics{},
+		Errors:   []int{401, 403},
+	},
 	"GET /settings/remote-access/paths": {
 		Summary:     "Get remote access paths",
 		Description: "Admin-only debugging aid (#3883): for each device on remote access, whether its traffic to the Quark goes direct or through a relay, the relay region, the last handshake and byte counts, plus the Quark's network check (UDP, NAT mapping behavior, router port mapping, preferred relay and its latency). The check is the last one the Quark ran unless refresh is true, which runs a new one and waits up to 10 seconds for it. Holds no keys, names or addresses.",
@@ -248,6 +258,7 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/settings/remote-access", r.enableRemoteAccess),
 		serverutil.ApiRoute("DELETE", "/settings/remote-access", r.disableRemoteAccess),
 		serverutil.ApiRoute("GET", "/settings/remote-access/paths", r.getRemoteAccessPaths),
+		serverutil.ApiRoute("GET", "/settings/remote-access/diagnostics", r.getRemoteAccessDiagnostics),
 		serverutil.ApiRoute("PUT", "/settings/access-requests", r.updateAccessRequests),
 		serverutil.ApiRoute("PUT", "/settings/shared-screens", r.updateSharedScreens),
 		serverutil.ApiRoute("PUT", "/settings/features/:key", r.updateFeature),

@@ -968,6 +968,136 @@ void main() {
     });
   });
 
+  group('diagnostics (#3613)', () {
+    test('records what the Quark said and a successful pairing', () async {
+      connectedAtHome();
+      host = HostEntry(name: 'Home', hostAddress: _lan);
+      final at = DateTime.utc(2026, 12, 14, 9, 41);
+      clock = () => at;
+      final c = build();
+      await c.check();
+      expect(c.quarkStatus?.connected, isTrue);
+      expect(c.quarkStatusAt, at);
+      expect(c.lastPairing, PairingOutcome.paired);
+      expect(c.lastPairingAt, at);
+      expect(c.rePairOnHold, isFalse);
+    });
+
+    test('names a 409 and a 503 as the Quark refusing or connecting', () async {
+      connectedAtHome();
+      pairFailure = const ApiException(409, 'no household');
+      final c = build();
+      await c.check();
+      expect(c.lastPairing, PairingOutcome.quarkRefused);
+
+      pairFailure = const ApiException(503, 'connecting');
+      await c.check();
+      expect(c.lastPairing, PairingOutcome.quarkStillConnecting);
+    });
+
+    test('says the phone waited for a Quark that is not connected', () async {
+      answering = {_lan};
+      status = const RemoteAccessStatus(enabled: true, remoteUrl: _remote);
+      final c = build();
+      await c.check();
+      expect(pairCalls, 0);
+      expect(c.lastPairing, PairingOutcome.quarkNotConnected);
+    });
+
+    test('a node that did not start is recorded with its time', () async {
+      connectedAtHome();
+      enrollFailure = StateError('no tun');
+      final c = build();
+      await c.check();
+      expect(c.lastPairing, PairingOutcome.nodeDidNotStart);
+      expect(c.nodeFailedAt, isNotNull);
+    });
+
+    test('a rejected key that cannot pair again is on hold', () async {
+      connectedAtHome();
+      pairings[_lan] = const StoredPairing(
+        authKey: 'expired',
+        controlUrl: 'https://control.example',
+        quarkAddress: _remote,
+      );
+      node = const TunnelStatus(state: 'NeedsLogin');
+      pairFailure = const ApiException(409, 'no household');
+      final c = build();
+      await c.check();
+      expect(c.rePairOnHold, isTrue);
+      expect(c.nodeState, PhoneNodeState.needsSignIn);
+      expect(c.nodeFailedAt, isNotNull);
+
+      pairFailure = null;
+      node = const TunnelStatus(state: 'Running');
+      await c.check();
+      expect(c.rePairOnHold, isFalse);
+      expect(c.lastPairing, PairingOutcome.paired);
+    });
+
+    test('a running node reads as connected', () async {
+      connectedAtHome();
+      pairings[_lan] = const StoredPairing(
+        authKey: 'kept',
+        controlUrl: 'https://control.example',
+        quarkAddress: _remote,
+      );
+      final c = build();
+      await c.check();
+      expect(c.nodeState, PhoneNodeState.connected);
+      expect(c.nodeConnectedAt, isNotNull);
+    });
+
+    test('Test connection checks home and remote without moving', () async {
+      answering = {_lan, _remote};
+      final c = build();
+      await c.check();
+      expect(c.mode, ConnectionMode.local);
+      probed.clear();
+
+      final result = await c.testConnection();
+      expect(result.home, isTrue);
+      expect(result.remote, isTrue);
+      expect(probed, [_lan, _remote]);
+      expect(c.lastTest, same(result));
+      expect(c.isTesting, isFalse);
+      expect(c.mode, ConnectionMode.local);
+      expect(c.nodeState, PhoneNodeState.connected);
+    });
+
+    test('Test connection skips the remote check while paused', () async {
+      final c = build();
+      await c.pause(DevicePauseChoice.untilManual);
+      probed.clear();
+      final result = await c.testConnection();
+      expect(result.home, isFalse);
+      expect(result.remote, isNull);
+      expect(probed, [_lan]);
+    });
+
+    test('Test connection skips the remote check with no address', () async {
+      host = HostEntry(name: 'Home', hostAddress: _lan);
+      final c = build();
+      final result = await c.testConnection();
+      expect(result.remote, isNull);
+    });
+
+    test('a new Quark forgets what was learned about the last', () async {
+      connectedAtHome();
+      final hostChanges = ValueNotifier<String?>(_lan);
+      addTearDown(hostChanges.dispose);
+      final c = build(hostChanges: hostChanges)..start();
+      await pumpEventQueue();
+      expect(c.quarkStatus, isNotNull);
+      host = HostEntry(name: 'Other', hostAddress: 'https://other.local');
+      answering = {};
+      hostChanges.value = 'https://other.local';
+      await pumpEventQueue();
+      expect(c.quarkStatus, isNull);
+      expect(c.lastPairing, isNull);
+    });
+  });
+
   group('pause', () {
     for (final choice in DevicePauseChoice.values) {
       test('pausing for ${choice.name} stops only this phone', () async {

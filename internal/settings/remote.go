@@ -56,6 +56,11 @@ type Manager struct {
 	lastNetcheck *netcheckReport
 	// testStatus, when set, is what Status reports; see SetStatusForTesting.
 	testStatus *StatusResult
+	// lastContact is when Status last saw the node connected, and
+	// lastFailure when a start failed or Status last saw the node failing
+	// (#3613). Zero until each happens.
+	lastContact time.Time
+	lastFailure time.Time
 }
 
 // NewManager creates a Manager backed by settings.
@@ -128,6 +133,14 @@ func (m *Manager) Enrolled() bool {
 	}
 	household, token := m.settings.GetHousehold()
 	return household != "" && token != ""
+}
+
+// CanPairDevices reports whether a phone could be given a key to join: the
+// Quark enrolled into a household on our coordination service, rather than a
+// tailnet the user runs (#1810), where it cannot mint keys. It says nothing
+// about whether the node is connected right now.
+func (m *Manager) CanPairDevices() bool {
+	return m.Enrolled() && controlURL() == defaultControlURL
 }
 
 // SupportIdentity names this Quark on the tailnet, so a user asking for help
@@ -239,6 +252,103 @@ type StatusResult struct {
 	RemoteURL string
 	// Error is the last start or connection failure, or "" if there was none.
 	Error string
+	// State is the node's state in our own words (#3613).
+	State NodeState
+	// Problem names Error's kind, one of the Problem constants, or "" when
+	// Error is "". It is what a client turns into plain words; Error stays a
+	// diagnostic for the log.
+	Problem string
+	// LastContact is when the node was last seen connected, zero if never
+	// since the Quark started.
+	LastContact time.Time
+	// LastFailure is when a start last failed or the node was last seen
+	// failing, zero if never since the Quark started.
+	LastFailure time.Time
+}
+
+// NodeState is what the Quark's remote-access node is doing.
+type NodeState string
+
+// The values of NodeState.
+const (
+	// NodeStopped is a node that is not running: remote access is off, not
+	// set up, or the Quark stopped it.
+	NodeStopped NodeState = "stopped"
+	// NodeStarting is a node that was asked to start and has not reached the
+	// coordination service yet.
+	NodeStarting NodeState = "starting"
+	// NodeConnecting is a node signing in to the coordination service.
+	NodeConnecting NodeState = "connecting"
+	// NodeConnected is a node on the tailnet.
+	NodeConnected NodeState = "connected"
+	// NodeFailed is a node that could not start or was refused.
+	NodeFailed NodeState = "failed"
+)
+
+// The values of StatusResult.Problem.
+const (
+	// ProblemCouldNotGetKey: the provisioning service gave no key.
+	ProblemCouldNotGetKey = "couldNotGetKey"
+	// ProblemCouldNotStart: tailscaled could not be configured or started,
+	// or did not answer.
+	ProblemCouldNotStart = "couldNotStart"
+	// ProblemKeyRejected: the coordination service refused the node's key.
+	ProblemKeyRejected = "keyRejected"
+	// ProblemNeedsReconnect: the Quark gave up re-enrolling; turning remote
+	// access off and on again is the way out.
+	ProblemNeedsReconnect = "needsReconnect"
+	// ProblemUnknown is any other failure.
+	ProblemUnknown = "unknown"
+)
+
+// The kinds of start failure, wrapped around the cause so Status can name
+// the problem. Their text is the prefix the log has always shown.
+var (
+	errProvision     = errors.New("provision")
+	errConfigureNode = errors.New("configure tailscaled")
+	errStartNode     = errors.New("start tailscaled")
+)
+
+// problemOf names err's kind for StatusResult.Problem.
+func problemOf(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, errProvision):
+		return ProblemCouldNotGetKey
+	case errors.Is(err, errConfigureNode), errors.Is(err, errStartNode):
+		return ProblemCouldNotStart
+	case errors.Is(err, errReconnect):
+		return ProblemNeedsReconnect
+	default:
+		return ProblemUnknown
+	}
+}
+
+// nodeStateFrom is the node's state from tailscaled's BackendState, whether
+// this Manager runs it, and whether a failure is on record.
+func nodeStateFrom(backend string, running, failed bool) NodeState {
+	switch {
+	case backend == stateRunning:
+		return NodeConnected
+	case failed:
+		return NodeFailed
+	case !running:
+		return NodeStopped
+	case backend == stateStarting, backend == stateNeedsLogin:
+		return NodeConnecting
+	default:
+		return NodeStarting
+	}
+}
+
+// failLocked records err as the last failure, and when it happened. m.mu
+// must be held.
+func (m *Manager) failLocked(err error) {
+	m.lastErr = err
+	if err != nil {
+		m.lastFailure = time.Now()
+	}
 }
 
 // Start configures tailscaled's control URL and hostname, brings the node up
@@ -276,7 +386,7 @@ func (m *Manager) IsRunning() bool {
 // call happens outside the lock so Stop and IsRunning are never blocked by I/O.
 func (m *Manager) Status() StatusResult {
 	if m == nil {
-		return StatusResult{}
+		return StatusResult{State: NodeStopped}
 	}
 	m.mu.Lock()
 	if m.testStatus != nil {
@@ -287,24 +397,42 @@ func (m *Manager) Status() StatusResult {
 	result := StatusResult{}
 	if m.lastErr != nil {
 		result.Error = m.lastErr.Error()
+		result.Problem = problemOf(m.lastErr)
 	}
 	client := m.localClientLocked()
 	m.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), localAPITimeout)
 	defer cancel()
-	st, err := client.StatusWithoutPeers(ctx)
-	if err != nil {
+	backend := ""
+	failingNow := false
+	if st, err := client.StatusWithoutPeers(ctx); err != nil {
 		if result.Error == "" && running {
 			result.Error = err.Error()
+			result.Problem = ProblemCouldNotStart
+			failingNow = true
 		}
-		return result
+	} else {
+		backend = st.BackendState
+		conn := connectionFromStatus(st)
+		result.Connected, result.RemoteURL = conn.Connected, conn.RemoteURL
+		if result.Error == "" && conn.Error != "" {
+			result.Error = conn.Error
+			result.Problem = ProblemKeyRejected
+			failingNow = true
+		}
 	}
-	conn := connectionFromStatus(st)
-	result.Connected, result.RemoteURL = conn.Connected, conn.RemoteURL
-	if result.Error == "" {
-		result.Error = conn.Error
+	result.State = nodeStateFrom(backend, running, result.Error != "")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if result.Connected {
+		m.lastContact = time.Now()
 	}
+	if failingNow {
+		m.lastFailure = time.Now()
+	}
+	result.LastContact, result.LastFailure = m.lastContact, m.lastFailure
 	return result
 }
 
@@ -811,11 +939,11 @@ func (m *Manager) startLocked(authKey string) error {
 		LoggedOutSet:   true,
 	}
 	if err := client.EditPrefs(ctx, patch); err != nil {
-		m.lastErr = fmt.Errorf("configure tailscaled: %w", err)
+		m.failLocked(fmt.Errorf("%w: %w", errConfigureNode, err))
 		return m.lastErr
 	}
 	if err := client.Start(ctx, authKey); err != nil {
-		m.lastErr = fmt.Errorf("start tailscaled: %w", err)
+		m.failLocked(fmt.Errorf("%w: %w", errStartNode, err))
 		return m.lastErr
 	}
 	ch := make(chan struct{})
@@ -853,7 +981,7 @@ func (m *Manager) restartIfUnchanged(gen uint64, key string, keyErr error) (bool
 		return false, nil
 	}
 	if keyErr != nil {
-		m.lastErr = fmt.Errorf("provision: %w", keyErr)
+		m.failLocked(fmt.Errorf("%w: %w", errProvision, keyErr))
 		return true, m.lastErr
 	}
 	if err := m.startLocked(key); err != nil {
@@ -913,9 +1041,9 @@ func (m *Manager) ensureStarted(freshKey bool, provisionFn func() (string, error
 func (m *Manager) provisionKey(provisionFn func() (string, error)) (string, error) {
 	key, err := provisionFn()
 	if err != nil {
-		err = fmt.Errorf("provision: %w", err)
+		err = fmt.Errorf("%w: %w", errProvision, err)
 		m.mu.Lock()
-		m.lastErr = err
+		m.failLocked(err)
 		m.mu.Unlock()
 		return "", err
 	}
@@ -942,7 +1070,7 @@ func (m *Manager) stopIfCurrent(ch chan struct{}, err error) (uint64, bool) {
 		return 0, false
 	}
 	m.stopLocked()
-	m.lastErr = err
+	m.failLocked(err)
 	return m.stops, true
 }
 

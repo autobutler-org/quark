@@ -93,6 +93,22 @@ enum QuarkUnreachableReason {
   /// Remote access is paused on this phone.
   paused('Remote access is paused.', 'You paused it on this phone.'),
 
+  /// Remote access is turned off for this Quark, so no phone can use it
+  /// (#3613).
+  quarkRemoteAccessOff(
+    'Remote access is off for your Quark.',
+    'An admin can turn it on in Quark admin. Until then, Quark works only '
+        'on your home Wi‑Fi.',
+  ),
+
+  /// The Quark's own remote access was not connected the last time the
+  /// phone asked (#3613).
+  quarkNotConnected(
+    "Your Quark's remote access isn't connected.",
+    "It wasn't connected the last time this phone checked. Your Quark keeps "
+        "trying by itself, so try again in a little while.",
+  ),
+
   /// The phone can use remote access, but the Quark is not answering.
   notAnswering(
     "Your Quark isn't answering.",
