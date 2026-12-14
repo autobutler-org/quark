@@ -8,7 +8,10 @@ import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/subtitle_controller.dart';
 import 'package:quark/controllers/trim_controller.dart';
+import 'package:quark/controllers/up_next_controller.dart';
+import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
+import 'package:quark/models/up_next_episode.dart';
 import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/local_media_proxy.dart';
@@ -24,6 +27,11 @@ import 'package:video_player/video_player.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Full-screen player for a video file on the Quark.
+///
+/// Beside resume and subtitles, it marks the chapters of the chapter file
+/// beside the video on the seek bar and lists them, and, given
+/// [onPlayNext], counts down to the next episode in the last seconds of one
+/// in a TV library and plays it unless the user cancels (#4711).
 class VideoViewerPage extends StatefulWidget {
   final Uri url;
   final String name;
@@ -60,6 +68,16 @@ class VideoViewerPage extends StatefulWidget {
   /// and the account's choices.
   final CreateSubtitles createSubtitles;
 
+  /// Reads the chapters of the video the URL names.
+  final LoadChapters loadChapters;
+
+  /// Reads the episode after the video the URL names.
+  final LoadNextEpisode loadNextEpisode;
+
+  /// Opens the next episode in place of this one, when its countdown runs
+  /// out or the user picks Play now. Null offers no next episode.
+  final ValueChanged<UpNextEpisode>? onPlayNext;
+
   const VideoViewerPage({
     super.key,
     required this.url,
@@ -74,6 +92,9 @@ class VideoViewerPage extends StatefulWidget {
     this.trimVideo = FilesService.trimVideo,
     this.jobs,
     this.createSubtitles = subtitlesFromQuark,
+    this.loadChapters = PlaybackPositionService.chapters,
+    this.loadNextEpisode = PlaybackPositionService.nextEpisode,
+    this.onPlayNext,
   });
 
   @override
@@ -87,6 +108,14 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   VideoPlaybackController? _playback;
   // The subtitle files beside the video; null when the URL names no file.
   SubtitleController? _subtitles;
+  // The chapters from the file beside the video; null when the URL names no
+  // file.
+  VideoChaptersController? _chapters;
+  // The next episode; null when the URL names no file or nothing can play
+  // next.
+  UpNextController? _upNext;
+  // The full-screen route while it is open, closed before the next episode.
+  Route<void>? _fullscreen;
   bool _loading = true;
   String? _errorMessage;
   bool _isUnsupportedFormat = false;
@@ -228,6 +257,18 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
         setWatched: widget.setPlaybackWatched,
       );
       _subtitles = widget.createSubtitles(relPath, params['serial'])..load();
+      _chapters = VideoChaptersController(
+        relPath: relPath,
+        serial: params['serial'],
+        load: widget.loadChapters,
+      )..load();
+      if (widget.onPlayNext != null) {
+        _upNext = UpNextController(
+          relPath: relPath,
+          serial: params['serial'],
+          load: widget.loadNextEpisode,
+        )..load();
+      }
     }
     _initializePlayer();
   }
@@ -292,6 +333,17 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       _loading = false;
     });
     _watchForDecodeError(controller);
+    final upNext = _upNext;
+    if (upNext != null) {
+      final player = controller;
+      player.addListener(() {
+        final value = player.value;
+        if (upNext.countdownLeft(value.position, value.duration) ==
+            Duration.zero) {
+          _playNext();
+        }
+      });
+    }
 
     final playback = _playback;
     if (playback != null) {
@@ -354,6 +406,8 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     _playback?.flush();
     _playback?.dispose();
     _subtitles?.dispose();
+    _chapters?.dispose();
+    _upNext?.dispose();
     _controller?.dispose();
     _controller = null;
     _proxy?.close();
@@ -373,16 +427,35 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       return;
     }
 
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            FullscreenVideoPage(controller: controller, subtitles: _subtitles),
+    final route = MaterialPageRoute<void>(
+      builder: (_) => FullscreenVideoPage(
+        controller: controller,
+        subtitles: _subtitles,
+        chapters: _chapters,
+        upNext: _upNext,
+        onPlayNext: _upNext == null ? null : _playNext,
       ),
     );
+    _fullscreen = route;
+    await Navigator.of(context).push(route);
+    if (identical(_fullscreen, route)) _fullscreen = null;
 
     if (mounted) {
       setState(() {});
     }
+  }
+
+  /// Opens the next episode, once, closing full screen first so it opens in
+  /// the viewer.
+  void _playNext() {
+    final next = _upNext?.claim();
+    final onPlayNext = widget.onPlayNext;
+    if (!mounted || next == null || onPlayNext == null) return;
+    final fullscreen = _fullscreen;
+    if (fullscreen != null && fullscreen.isActive) {
+      Navigator.of(context).removeRoute(fullscreen);
+    }
+    onPlayNext(next);
   }
 
   Future<void> _downloadVideo() async {
@@ -654,6 +727,9 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
                 onTrimStartChanged: (v) => setState(() => _trimStart = v),
                 onTrimEndChanged: (v) => setState(() => _trimEnd = v),
                 subtitles: _subtitles,
+                chapters: _chapters,
+                upNext: _upNext,
+                onPlayNext: _upNext == null ? null : _playNext,
               )
             : const SizedBox.shrink(),
       ),

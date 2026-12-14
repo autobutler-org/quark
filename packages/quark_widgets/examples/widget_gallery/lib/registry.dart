@@ -7254,6 +7254,93 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'ChapterMarkers',
+    group: 'Video',
+    build: (context, log) => SizedBox(
+      height: 24,
+      child: Stack(
+        children: [
+          const Positioned.fill(
+            child: Center(
+              child: LinearProgressIndicator(value: 0.4, minHeight: 4),
+            ),
+          ),
+          const Positioned.fill(
+            child: ChapterMarkers(
+              chapters: [
+                ChapterItem(start: Duration.zero, title: 'Opening'),
+                ChapterItem(start: Duration(minutes: 12), title: 'The Plan'),
+                ChapterItem(start: Duration(minutes: 41), title: 'The Heist'),
+                ChapterItem(start: Duration(minutes: 77), title: 'Getaway'),
+              ],
+              duration: Duration(minutes: 96),
+            ),
+          ),
+        ],
+      ),
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'ChapterList',
+    group: 'Video',
+    build: (context, log) {
+      const chapters = [
+        ChapterItem(start: Duration.zero, title: 'Opening'),
+        ChapterItem(start: Duration(minutes: 12), title: 'The Plan'),
+        ChapterItem(start: Duration(minutes: 41)),
+        ChapterItem(start: Duration(minutes: 77), title: 'Getaway'),
+      ];
+      var position = const Duration(minutes: 20);
+      return StatefulBuilder(
+        builder: (context, setState) => SizedBox(
+          height: 360,
+          child: ChapterList(
+            chapters: chapters,
+            position: position,
+            onSelected: (index) {
+              log('ChapterList.onSelected($index)');
+              setState(() => position = chapters[index].start);
+            },
+          ),
+        ),
+      );
+    },
+  ),
+
+  GalleryEntry(
+    name: 'UpNextCard',
+    group: 'Video',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 16,
+      children: [
+        UpNextCard(
+          title: 'Night Shift · S1 · E3',
+          subtitle: 'The Return',
+          remaining: const Duration(seconds: 7),
+          countdown: const Duration(seconds: 10),
+          onPlayNow: () => log('UpNextCard.onPlayNow'),
+          onCancel: () => log('UpNextCard.onCancel'),
+        ),
+        // Reduced motion: the bar steps with each second instead of
+        // gliding.
+        MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: UpNextCard(
+            title: 'Night Shift · S2 · E1',
+            remaining: const Duration(seconds: 3),
+            countdown: const Duration(seconds: 10),
+            onPlayNow: () => log('UpNextCard.onPlayNow (reduced motion)'),
+            onCancel: () => log('UpNextCard.onCancel (reduced motion)'),
+          ),
+        ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
     name: 'VaultPasswordForm',
     group: 'Vault',
     build: (context, log) => SizedBox(

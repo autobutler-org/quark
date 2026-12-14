@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:quark/controllers/subtitle_controller.dart';
+import 'package:quark/controllers/up_next_controller.dart';
+import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/widgets/video_viewer/video_surface_with_controls.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:video_player/video_player.dart';
@@ -13,10 +15,23 @@ class FullscreenVideoPage extends StatefulWidget {
   /// shows none.
   final SubtitleController? subtitles;
 
+  /// The video's chapters, the same ones the inline player marks. Null
+  /// marks none.
+  final VideoChaptersController? chapters;
+
+  /// What plays after this episode. Null shows no up-next card.
+  final UpNextController? upNext;
+
+  /// Plays [upNext]'s episode now, from the card's Play now.
+  final VoidCallback? onPlayNext;
+
   const FullscreenVideoPage({
     super.key,
     required this.controller,
     this.subtitles,
+    this.chapters,
+    this.upNext,
+    this.onPlayNext,
   });
 
   @override
@@ -64,6 +79,9 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
         isFullscreen: true,
         onToggleFullscreen: () => Navigator.of(context).pop(),
         subtitles: widget.subtitles,
+        chapters: widget.chapters,
+        upNext: widget.upNext,
+        onPlayNext: widget.onPlayNext,
         topOverlay: Padding(
           padding: EdgeInsets.only(top: topInset + 8, left: 8),
           child: Align(

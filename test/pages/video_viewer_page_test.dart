@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/playback_position.dart';
+import 'package:quark/models/up_next_episode.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -177,6 +178,53 @@ void main() {
     expect(find.text('Save Frame'), findsOneWidget);
     expect(find.text('Mark as watched'), findsNothing);
     expect(calls, 0);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('#4711: an episode that ends plays the next one, once', (
+    tester,
+  ) async {
+    final platform = FakeVideoPlayerPlatform(
+      duration: const Duration(minutes: 20),
+    );
+    VideoPlayerPlatform.instance = platform;
+    const next = UpNextEpisode(
+      relPath: 'Movies/clip 2.mp4',
+      name: 'clip 2.mp4',
+      deviceSerial: 'USB1',
+    );
+    final asked = <(String, String?)>[];
+    final played = <UpNextEpisode>[];
+
+    await pumpPage(
+      tester,
+      VideoViewerPage(
+        url: fileUrl,
+        name: 'clip.mp4',
+        canAutoplay: () => true,
+        loadPlayback: (relPath, {serial}) async => const PlaybackPosition(),
+        savePlayback: noSave,
+        setPlaybackWatched: (relPath, {serial, required watched}) async =>
+            PlaybackPosition(watched: watched),
+        loadChapters: (relPath, {serial}) async => const [],
+        loadNextEpisode: (relPath, {serial}) async {
+          asked.add((relPath, serial));
+          return next;
+        },
+        onPlayNext: played.add,
+      ),
+    );
+    expect(asked, [('Movies/clip.mp4', 'USB1')]);
+    expect(played, isEmpty);
+
+    platform.complete();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(played, [next]);
+
+    platform.complete();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(played, hasLength(1));
 
     await tester.pumpWidget(const SizedBox());
   });

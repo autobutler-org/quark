@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/models/file_node.dart';
+import 'package:quark/models/up_next_episode.dart';
 import 'package:quark/pages/audio_player_page.dart';
 import 'package:quark/pages/generic_file_viewer_page.dart';
 import 'package:quark/pages/image_viewer_page.dart';
@@ -206,6 +207,19 @@ class _FileViewerPageState extends State<FileViewerPage> {
     );
   }
 
+  /// Opens the next episode of a show at its own `/view` URL, closing back to
+  /// where this one was opened from (#4711).
+  void _playEpisode(UpNextEpisode next) {
+    if (_closed) return;
+    context.go(
+      AppRoutes.viewFilePath(
+        next.relPath,
+        serial: next.deviceSerial.isEmpty ? null : next.deviceSerial,
+        from: AppRoutes.editorOrigin(context),
+      ),
+    );
+  }
+
   void _close() {
     if (_closed) return;
     _closed = true;
@@ -277,6 +291,7 @@ class _FileViewerPageState extends State<FileViewerPage> {
             url: _mediaUrl,
             name: _name,
             onClose: _close,
+            onPlayNext: _playEpisode,
           ),
           FileKind.pdf => PdfViewerPage(
             filePath: widget.filePath,

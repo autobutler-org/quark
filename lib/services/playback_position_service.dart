@@ -4,12 +4,15 @@ import 'package:http/http.dart' as http;
 import 'package:quark/models/in_progress_video.dart';
 import 'package:quark/models/playback_position.dart';
 import 'package:quark/models/theater.dart';
+import 'package:quark/models/up_next_episode.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart' show ChapterItem;
 
-/// The video resume API: `/api/v0/playback`. Every call but [listInProgress]
-/// and [theater] addresses one file by its files-relative path and its
+/// The video resume API: `/api/v0/playback`, with the chapters and the next
+/// episode the player shows. Every call but [listInProgress] and [theater]
+/// addresses one file by its files-relative path and its
 /// device's serial, where a null or empty serial is the internal drive. The state is kept per
 /// signed-in user.
 ///
@@ -117,6 +120,63 @@ class PlaybackPositionService with AuthenticatedService {
       throw ApiException(response.statusCode, 'Failed to load the theater');
     }
     return Theater.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  /// The chapters of the video at [relPath], in start order, from the
+  /// chapter file beside it (`Movie.chapters.xml`, `.txt` or `.vtt`); empty
+  /// when it has none (#4711).
+  ///
+  /// api: GET /api/v0/playback/chapters
+  static Future<List<ChapterItem>> chapters(
+    String relPath, {
+    String? serial,
+  }) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        path: '$_path/chapters',
+        queryParameters: {'relPath': relPath, 'deviceSerial': serial ?? ''},
+      ),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Failed to load chapters');
+    }
+    return [
+      for (final chapter
+          in (jsonDecode(response.body) as List<dynamic>)
+              .whereType<Map<String, dynamic>>())
+        ChapterItem(
+          start: Duration(
+            milliseconds: (chapter['startMs'] as num?)?.toInt() ?? 0,
+          ),
+          title: chapter['title'] as String? ?? '',
+        ),
+    ];
+  }
+
+  /// The episode after the video at [relPath] in its show, or null when it
+  /// is not an episode in a TV library or nothing readable follows it
+  /// (#4711).
+  ///
+  /// api: GET /api/v0/playback/next
+  static Future<UpNextEpisode?> nextEpisode(
+    String relPath, {
+    String? serial,
+  }) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        path: '$_path/next',
+        queryParameters: {'relPath': relPath, 'deviceSerial': serial ?? ''},
+      ),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        response.statusCode,
+        'Failed to load the next episode',
+      );
+    }
+    return UpNextEpisode.fromResponse(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
   }
 
   static PlaybackPosition _parse(http.Response response, String context) {
