@@ -222,3 +222,77 @@ func TestNewAccount_RecoveryKey(t *testing.T) {
 		}
 	}
 }
+
+// TestConfirmRecoveryKey verifies an account's current recovery key without
+// replacing it, running AfterConfirm atomically only when it matches (#3530).
+func TestConfirmRecoveryKey(t *testing.T) {
+	ctx := context.Background()
+	database := setupWithKeys(t)
+	queries := database.Queries
+	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{
+		Database: database, Username: "cy", AuthKey: authKeyOf(2), SaltSecret: saltSecret, Files: vfstest.NewMemVFS("files"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := queries.SetRecoveryKey(ctx, db.SetRecoveryKeyParams{
+		RecoveryKeyHash: userRow(t, queries, "ada").RecoveryKeyHash, RecoveryPhraseWords: 16, ID: userRow(t, queries, "ada").ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := userRow(t, queries, "ada")
+
+	confirm := func(userID int64, key string, after func(db.Querier, int64) error) error {
+		_, err := authutil.ConfirmRecoveryKey(ctx, database, authutil.ConfirmRecoveryKeyParams{
+			UserID: userID, CurrentRecoveryKey: key, AfterConfirm: after,
+		})
+		return err
+	}
+
+	called := false
+	for _, tc := range []struct {
+		name   string
+		userID int64
+		key    string
+		want   error
+	}{
+		{"empty key", before.ID, "", authutil.ErrInvalidRecoveryKey},
+		{"malformed key", before.ID, "not-base64", authutil.ErrInvalidRecoveryKey},
+		{"wrong key", before.ID, authKeyOf(8), authutil.ErrInvalidRecoveryPhrase},
+		{"account without recovery key", userRow(t, queries, "cy").ID, authKeyOf(9), authutil.ErrInvalidRecoveryPhrase},
+		{"unknown user", 999999, authKeyOf(9), authutil.ErrUserNotFound},
+	} {
+		if err := confirm(tc.userID, tc.key, func(db.Querier, int64) error {
+			called = true
+			return nil
+		}); !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
+	}
+	if called {
+		t.Error("AfterConfirm ran on a refused confirmation")
+	}
+
+	boom := errors.New("write refused")
+	if err := confirm(before.ID, authKeyOf(9), func(db.Querier, int64) error { return boom }); !errors.Is(err, boom) {
+		t.Errorf("failing AfterConfirm: got %v, want %v", err, boom)
+	}
+
+	ran := false
+	if err := confirm(before.ID, authKeyOf(9), func(_ db.Querier, userID int64) error {
+		ran = true
+		if userID != before.ID {
+			t.Errorf("AfterConfirm userID = %d, want %d", userID, before.ID)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("confirm with right key: %v", err)
+	}
+	if !ran {
+		t.Error("AfterConfirm did not run")
+	}
+	after := userRow(t, queries, "ada")
+	if after.RecoveryKeyHash != before.RecoveryKeyHash || after.RecoveryPhraseWords != before.RecoveryPhraseWords {
+		t.Errorf("ConfirmRecoveryKey altered recovery credential: hash %q words %d, want %q words %d",
+			after.RecoveryKeyHash, after.RecoveryPhraseWords, before.RecoveryKeyHash, before.RecoveryPhraseWords)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/testkit"
+	"github.com/autobutler-org/quark/internal/vault"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
@@ -202,5 +203,159 @@ func TestRequestAccount_RecoveryKey(t *testing.T) {
 	}
 	if w := postJSON(engine, "/api/v0/auth/recover", map[string]string{"username": "asker", "recoveryKey": recoveryKey, "newAuthKey": authKeyOf(2)}); w.Code != http.StatusOK {
 		t.Errorf("recover with the requested key = %d %s, want 200", w.Code, w.Body)
+	}
+}
+
+// TestSetRecoveryKey_ConfirmCurrentKey adds phrase wraps to existing chat keys
+// and vault key when confirmed with the caller's password and
+// currentRecoveryKey, without changing the recovery credential (#3530).
+func TestSetRecoveryKey_ConfirmCurrentKey(t *testing.T) {
+	ctx := context.Background()
+	engine, database := newAuthKeyEngine(t)
+	queries := database.Queries
+	passKey := dbtest.AuthKey("original-password")
+	recoveryKey := authKeyOf(9)
+
+	// Create an account that already has a recovery key, and one without.
+	createdAda, err := authutil.CreateUser(ctx, authutil.CreateUserParams{
+		Database:   database,
+		Username:   "ada",
+		AuthKey:    passKey,
+		SaltSecret: dbtest.SaltSecret,
+		Files:      vfstest.NewMemVFS("files"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := authutil.SetRecoveryKey(ctx, database, authutil.SetRecoveryKeyParams{
+		UserID:              createdAda.UserID,
+		RecoveryKey:         recoveryKey,
+		RecoveryPhraseWords: authutil.RecoveryPhraseWords,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{
+		Database:   database,
+		Username:   "cy",
+		AuthKey:    passKey,
+		SaltSecret: dbtest.SaltSecret,
+		Files:      vfstest.NewMemVFS("files"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ada := userByName(t, queries, "ada")
+	noKey := userByName(t, queries, "cy")
+
+	// Seed chat keys and vault key with no phrase wrap.
+	noPhraseChat := chat.Keys{
+		BoxPublicKey: bytes.Repeat([]byte{1}, 32), SignPublicKey: bytes.Repeat([]byte{1}, 32),
+		WrappedByPassword: bytes.Repeat([]byte{1}, 104), SaltPw: bytes.Repeat([]byte{1}, 16),
+		KdfParams: json.RawMessage(`{"alg":"argon2id13","opsLimit":3,"memLimit":67108864}`),
+	}
+	if _, err := chat.PutKeys(chat.PutKeysParams{Ctx: ctx, Queries: queries, UserID: ada.ID, Keys: noPhraseChat}); err != nil {
+		t.Fatal(err)
+	}
+	noPhraseVault := vault.Key{
+		WrappedByPassword: bytes.Repeat([]byte{1}, 72), SaltPw: bytes.Repeat([]byte{1}, 16),
+		KdfParams: json.RawMessage(`{"alg":"argon2id13","opsLimit":3,"memLimit":67108864}`),
+	}
+	if _, err := vault.CreateKey(vault.CreateKeyParams{Ctx: ctx, Queries: queries, UserID: ada.ID, Key: noPhraseVault}); err != nil {
+		t.Fatal(err)
+	}
+
+	unchanged := func(after string) {
+		t.Helper()
+		row := userByName(t, queries, "ada")
+		if row.RecoveryKeyHash != ada.RecoveryKeyHash || row.RecoveryPhraseWords != ada.RecoveryPhraseWords {
+			t.Errorf("%s changed recovery credential", after)
+		}
+		if got, err := chat.GetKeys(chat.GetKeysParams{Ctx: ctx, Queries: queries, UserID: ada.ID}); err != nil || got.Keys.WrappedByPhrase != nil {
+			t.Errorf("%s touched chat keys phrase wrap: %v", after, err)
+		}
+		if got, err := vault.GetKey(vault.GetKeyParams{Ctx: ctx, Queries: queries, UserID: ada.ID}); err != nil || got.WrappedByPhrase != nil {
+			t.Errorf("%s touched vault key phrase wrap: %v", after, err)
+		}
+	}
+
+	wrappedChat := chatKeysOf(5)
+	wrappedVault := vaultKeyOf(6)
+
+	for name, body := range map[string]any{
+		"both keys": map[string]any{
+			"password": passKey, "recoveryKey": authKeyOf(7), "currentRecoveryKey": recoveryKey, "chatKeys": wrappedChat,
+		},
+		"neither wrap": map[string]any{
+			"password": passKey, "currentRecoveryKey": recoveryKey,
+		},
+		"word count with current key": map[string]any{
+			"password": passKey, "currentRecoveryKey": recoveryKey, "recoveryPhraseWords": 16, "chatKeys": wrappedChat,
+		},
+		"malformed current key": map[string]any{
+			"password": passKey, "currentRecoveryKey": "not-base64", "chatKeys": wrappedChat,
+		},
+	} {
+		if w := putRecoveryKey(t, database, ada, body); w.Code != http.StatusBadRequest {
+			t.Errorf("%s = %d %s, want 400", name, w.Code, w.Body)
+		}
+		unchanged(name)
+	}
+
+	wrongPass := putRecoveryKey(t, database, ada, map[string]any{
+		"password": authKeyOf(2), "currentRecoveryKey": recoveryKey, "chatKeys": wrappedChat, "vaultKey": wrappedVault,
+	})
+	if wrongPass.Code != http.StatusForbidden || decodeBody(t, wrongPass)["error"] != authutil.ErrIncorrectPassword.Error() {
+		t.Errorf("wrong password = %d %s, want 403 incorrect password", wrongPass.Code, wrongPass.Body)
+	}
+	unchanged("wrong password")
+
+	wrongCurrent := putRecoveryKey(t, database, ada, map[string]any{
+		"password": passKey, "currentRecoveryKey": authKeyOf(8), "chatKeys": wrappedChat, "vaultKey": wrappedVault,
+	})
+	if wrongCurrent.Code != http.StatusForbidden || decodeBody(t, wrongCurrent)["error"] != authutil.ErrInvalidRecoveryPhrase.Error() {
+		t.Errorf("wrong current recovery key = %d %s, want 403 invalid recovery phrase", wrongCurrent.Code, wrongCurrent.Body)
+	}
+	unchanged("wrong current key")
+
+	if w := putRecoveryKey(t, database, noKey, map[string]any{
+		"password": passKey, "currentRecoveryKey": recoveryKey, "chatKeys": wrappedChat,
+	}); w.Code != http.StatusForbidden || decodeBody(t, w)["error"] != authutil.ErrInvalidRecoveryPhrase.Error() {
+		t.Errorf("account with no recovery key = %d %s, want 403 invalid recovery phrase", w.Code, w.Body)
+	}
+
+	// Failing vault write inside the transaction rolls back chatKeys too.
+	dropTrigger := dbtest.RefuseWrite(t, database.Db, "refuse_vault_keys", "UPDATE", "vault_keys", "", "refused")
+	if w := putRecoveryKey(t, database, ada, map[string]any{
+		"password": passKey, "currentRecoveryKey": recoveryKey, "chatKeys": wrappedChat, "vaultKey": wrappedVault,
+	}); w.Code != http.StatusInternalServerError {
+		t.Errorf("failing vault write = %d %s, want 500", w.Code, w.Body)
+	}
+	dropTrigger()
+	unchanged("failed transaction")
+
+	if w := putRecoveryKey(t, database, ada, map[string]any{
+		"password": passKey, "currentRecoveryKey": recoveryKey, "chatKeys": wrappedChat, "vaultKey": wrappedVault,
+	}); w.Code != http.StatusNoContent {
+		t.Fatalf("confirm current key = %d %s, want 204", w.Code, w.Body)
+	}
+
+	after := userByName(t, queries, "ada")
+	if after.RecoveryKeyHash != ada.RecoveryKeyHash || after.RecoveryPhraseWords != ada.RecoveryPhraseWords {
+		t.Errorf("confirm modified recovery credential: hash %q words %d, want %q words %d",
+			after.RecoveryKeyHash, after.RecoveryPhraseWords, ada.RecoveryKeyHash, ada.RecoveryPhraseWords)
+	}
+	gotChat, err := chat.GetKeys(chat.GetKeysParams{Ctx: ctx, Queries: queries, UserID: ada.ID})
+	if err != nil || !bytes.Equal(gotChat.Keys.WrappedByPhrase, wrappedChat.WrappedByPhrase) {
+		t.Errorf("chat keys not updated: %v", err)
+	}
+	gotVault, err := vault.GetKey(vault.GetKeyParams{Ctx: ctx, Queries: queries, UserID: ada.ID})
+	if err != nil || !bytes.Equal(gotVault.WrappedByPhrase, wrappedVault.WrappedByPhrase) {
+		t.Errorf("vault key not updated: %v", err)
+	}
+
+	if w := postJSON(engine, "/api/v0/auth/recover/keys", map[string]string{"username": "ada", "recoveryKey": recoveryKey}); w.Code != http.StatusOK {
+		t.Errorf("recover/keys after confirming phrase wrap = %d %s, want 200", w.Code, w.Body)
+	}
+	if w := postJSON(engine, "/api/v0/auth/recover/vault-key", map[string]string{"username": "ada", "recoveryKey": recoveryKey}); w.Code != http.StatusOK {
+		t.Errorf("recover/vault-key after confirming phrase wrap = %d %s, want 200", w.Code, w.Body)
 	}
 }

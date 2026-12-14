@@ -481,6 +481,21 @@ type SetRecoveryKeyParams struct {
 // SetRecoveryKeyResult is empty; a stored key has nothing to report.
 type SetRecoveryKeyResult struct{}
 
+// ConfirmRecoveryKeyParams checks the signed-in account's current recovery
+// key before storing re-wrapped keys in one transaction, without replacing
+// the recovery credential (#3530).
+type ConfirmRecoveryKeyParams struct {
+	UserID int64
+	// CurrentRecoveryKey is the standard base64 of the 32-byte key derived
+	// from the account's current recovery phrase and auth salt.
+	CurrentRecoveryKey string
+	// AfterConfirm runs in the transaction once CurrentRecoveryKey matches.
+	AfterConfirm func(queries db.Querier, userID int64) error
+}
+
+// ConfirmRecoveryKeyResult is empty.
+type ConfirmRecoveryKeyResult struct{}
+
 // ChangePasswordParams replaces the signed-in account's auth key with the one
 // of a new password.
 type ChangePasswordParams struct {
@@ -1242,6 +1257,37 @@ func SetRecoveryKey(ctx context.Context, database *db.DatabaseSqlc, params SetRe
 		return nil
 	})
 	return SetRecoveryKeyResult{}, err
+}
+
+// ConfirmRecoveryKey verifies the signed-in account's current recovery key
+// against its stored hash and runs params.AfterConfirm in one transaction,
+// leaving the recovery credential untouched (#3530).
+func ConfirmRecoveryKey(ctx context.Context, database *db.DatabaseSqlc, params ConfirmRecoveryKeyParams) (ConfirmRecoveryKeyResult, error) {
+	if err := validateKey(params.CurrentRecoveryKey, ErrInvalidRecoveryKey); err != nil {
+		return ConfirmRecoveryKeyResult{}, err
+	}
+	// Read before the transaction, not in it, for the reason SetRecoveryKey
+	// gives.
+	user, err := database.Queries.GetUserByID(ctx, params.UserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ConfirmRecoveryKeyResult{}, ErrUserNotFound
+	}
+	if err != nil {
+		return ConfirmRecoveryKeyResult{}, fmt.Errorf("look up the account: %w", err)
+	}
+	if user.AuthSalt == "" {
+		return ConfirmRecoveryKeyResult{}, ErrNoAuthSalt
+	}
+	if user.RecoveryKeyHash == "" || !CheckPassword(params.CurrentRecoveryKey, user.RecoveryKeyHash) {
+		return ConfirmRecoveryKeyResult{}, ErrInvalidRecoveryPhrase
+	}
+	err = db.InTx(ctx, database.Db, func(q db.Querier) error {
+		if params.AfterConfirm != nil {
+			return params.AfterConfirm(q, user.ID)
+		}
+		return nil
+	})
+	return ConfirmRecoveryKeyResult{}, err
 }
 
 // ChangePassword replaces the signed-in account's auth key with the one of a

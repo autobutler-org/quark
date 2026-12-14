@@ -2,6 +2,7 @@ package vault_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -11,20 +12,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/internal/vault"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 
 	"github.com/gin-gonic/gin"
 )
 
 type harness struct {
-	srv    *httptest.Server
-	users  map[string]int64
-	events <-chan eventbus.Event
+	srv      *httptest.Server
+	database *db.DatabaseSqlc
+	users    map[string]int64
+	events   <-chan eventbus.Event
 }
 
 // newHarness serves the vault router to admin, bob and carol, each named by
@@ -51,7 +56,7 @@ func newHarness(t *testing.T) harness {
 			EventBus: bus,
 		})),
 	)
-	return harness{srv: testkit.NewServer(t, engine), users: users, events: events}
+	return harness{srv: testkit.NewServer(t, engine), database: database, users: users, events: events}
 }
 
 // expect sends body to path as the named account, fails unless the answer is
@@ -263,4 +268,65 @@ func TestVault_DeleteVaultReconfirmsThePassword(t *testing.T) {
 	if len(listed) != 1 {
 		t.Errorf("bob has %d items after refused deletes, want 1", len(listed))
 	}
+}
+
+// TestVault_SetupChecksRecoveryKey checks optional recoveryKey confirmation on
+// PUT /vault/key (#3530): malformed or mismatched recovery keys are rejected
+// before anything is stored, the account's real key succeeds, and omitting it
+// continues to work.
+func TestVault_SetupChecksRecoveryKey(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	ada, err := authutil.CreateUser(ctx, authutil.CreateUserParams{
+		Database:   h.database,
+		Username:   "ada",
+		AuthKey:    dbtest.AuthKey("ada-password"),
+		SaltSecret: dbtest.SaltSecret,
+		Files:      vfstest.NewMemVFS("files"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.users["ada"] = ada.UserID
+	recoveryKey := dbtest.AuthKey("ada-recovery-phrase")
+	if _, err := authutil.SetRecoveryKey(ctx, h.database, authutil.SetRecoveryKeyParams{
+		UserID:      ada.UserID,
+		RecoveryKey: recoveryKey,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.heard()
+
+	withRecoveryKey := func(as, rk string, fill byte) string {
+		return `{"password":"` + dbtest.AuthKey(as+"-password") + `","recoveryKey":"` + rk +
+			`","wrappedByPassword":"` + b64(fill, 72) + `","saltPw":"` + b64(fill, 16) +
+			`","wrappedByPhrase":"` + b64(fill, 72) + `","saltRp":"` + b64(fill, 16) +
+			`","kdfParams":{"alg":"argon2id13","opsLimit":3,"memLimit":67108864}}`
+	}
+
+	h.expect(t, http.StatusBadRequest, http.MethodPut, "/vault/key", "ada", withRecoveryKey("ada", "not-base64", 1), nil)
+	var errBody map[string]string
+	h.expect(t, http.StatusForbidden, http.MethodPut, "/vault/key", "ada", withRecoveryKey("ada", dbtest.AuthKey("wrong-phrase"), 1), &errBody)
+	if errBody["error"] != authutil.ErrInvalidRecoveryPhrase.Error() {
+		t.Errorf("wrong recovery key error = %q, want %q", errBody["error"], authutil.ErrInvalidRecoveryPhrase.Error())
+	}
+	// bob has no recoveryKeyHash, so sending recoveryKey must be refused.
+	errBody = nil
+	h.expect(t, http.StatusForbidden, http.MethodPut, "/vault/key", "bob", withRecoveryKey("bob", recoveryKey, 1), &errBody)
+	if errBody["error"] != authutil.ErrInvalidRecoveryPhrase.Error() {
+		t.Errorf("no-recovery-key error = %q, want %q", errBody["error"], authutil.ErrInvalidRecoveryPhrase.Error())
+	}
+
+	h.expect(t, http.StatusNotFound, http.MethodGet, "/vault/key", "ada", "", nil)
+	if heard := h.heard(); len(heard) != 0 {
+		t.Errorf("refused vault setup published %v", heard)
+	}
+
+	var created vault.Key
+	h.expect(t, http.StatusCreated, http.MethodPut, "/vault/key", "ada", withRecoveryKey("ada", recoveryKey, 2), &created)
+	if !bytes.Equal(created.WrappedByPhrase, bytes.Repeat([]byte{2}, 72)) {
+		t.Errorf("stored wrappedByPhrase = %x", created.WrappedByPhrase)
+	}
+	// Omitting recoveryKey still succeeds.
+	h.expect(t, http.StatusCreated, http.MethodPut, "/vault/key", "bob", keyBody("bob", 3), nil)
 }
