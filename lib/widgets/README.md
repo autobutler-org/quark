@@ -98,6 +98,10 @@ lib/widgets/
                                 name, and pushes the read-only viewers for a
                                 preview or FileVersionComparePage for a
                                 comparison; reads Errors and AppSettings
+    folder_versions_sheet.dart  opens VersionRetentionPanel around a
+                                VersionRetentionController for one folder
+                                (#4713); confirms a save that removes versions
+                                and reads Errors
     version_compare_image.dart  one side of an image comparison: Image.memory
                                 or SvgPicture over a checkerboard; reads Errors
     version_qdoc_view.dart      a .qdoc version on the editor's read-only

@@ -216,6 +216,12 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
 		}),
 	})
+	jobs.Register(jobutil.RegisterParams{
+		Kind: versions.RetentionKind,
+		Handler: versions.NewRetentionHandler(versions.NewRetentionHandlerParams{
+			Store: deps.FileVersions, Registry: deps.VFSRegistry,
+		}),
+	})
 	jobs.Register(jobutil.RegisterParams{Kind: musicRescanKind, Handler: ingestion.music.rescanHandler()})
 
 	rt := &serviceRuntime{

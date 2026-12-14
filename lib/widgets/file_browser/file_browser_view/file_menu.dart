@@ -45,8 +45,10 @@ bool canChangeFileNode(
 /// phone backup folder and only on a phone, Navigate to folder only in search
 /// results, and no Move/Rename or Delete on the `users` or `groups` folder, a
 /// home folder, or a group's folder itself unless the viewer is an admin.
-/// Version history is offered on a file on the internal drive, the only place
-/// the Quark keeps versions, and only where [onVersionHistory] is set. Share is hidden on the `users` and `groups`
+/// Version history is offered on a file or folder on the internal drive, the
+/// only place the Quark keeps versions, and only where [onVersionHistory] is
+/// set: a file's opens its versions, a folder's how long it keeps them.
+/// Share is hidden on the `users` and `groups`
 /// folders for everyone, admins included: access is additive down the tree, so
 /// a grant there would expose every home or every group folder at once, and
 /// the Quark refuses it (#2016).
@@ -82,7 +84,8 @@ class FileMenu {
   final FileMenuActionDispatch onDispatchMenuAction;
   final void Function(FileNode)? onNavigateToFolder;
 
-  /// Opens the version history of a file (#2992). Null leaves the entry out.
+  /// Opens the version history of a file (#2992), or a folder's version
+  /// settings (#4713). Null leaves the entry out.
   final void Function(FileNode)? onVersionHistory;
 
   /// Whether [item] can be moved or deleted. See [canChangeFileNode].
@@ -123,10 +126,7 @@ class FileMenu {
           !inArchive &&
           !isStructuralDir)
         entry(FileMenuAction.share, 'Share…'),
-      if (onVersionHistory != null &&
-          !inArchive &&
-          !item.isDir &&
-          serial.trim().isEmpty)
+      if (onVersionHistory != null && !inArchive && serial.trim().isEmpty)
         QuarkMenuEntry(
           key: const ValueKey('file_version_history'),
           label: 'Version history',

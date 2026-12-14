@@ -13,6 +13,7 @@ A file's versions sit in a hidden store beside it, one directory per file:
 Documents/
   pitch.qslide                         ← the file
   .quark-versions/
+    .quark-version-policy.json         ← the folder's own retention, when it sets one
     pitch.qslide/
       index.json                       ← what the store holds
       20261005T101530Z-3f9a0c1d.snap   ← one snapshot: a byte-for-byte copy
@@ -55,11 +56,44 @@ Documents/
 
 ## Retention
 
-`Prune` runs after every snapshot. It removes auto snapshots only, named ones are kept:
+`Prune` runs after every snapshot. It removes auto snapshots only, named ones are kept, and so is a file's
+newest version whatever its age:
 
-- beyond the newest `MaxAutoVersions` (50),
-- older than `MaxAutoAge` (90 days),
-- the oldest ones while the store is over `MaxStoreBytes` (256 MiB per file).
+- beyond the newest `MaxVersions` of the folder's policy (default `MaxAutoVersions`, 50),
+- older than its `MaxAgeDays` (default `MaxAutoAge`, 90 days),
+- the oldest ones while the store is over `MaxStoreBytes` (256 MiB per file). No folder can raise this.
+
+### Per-folder retention (#4713)
+
+A folder can keep more or fewer automatic versions than the default: 1 to 200 per file, for 1 to 1825 days.
+The policy covers the files directly in the folder, not its subfolders. It is a small JSON file,
+`.quark-versions/.quark-version-policy.json`, beside the stores it governs, so it moves, trashes and restores
+with the folder and needs no table. `storageutil.IsInternalName` reserves the name, so no file can have a store
+that collides with it and the sweep never takes it for an orphan. A policy equal to the default removes the
+file. A file that will not parse, or holds values outside the bounds, is ignored for the default.
+
+Changing a policy removes nothing in the request. The flow is:
+
+1. `GET /versions/retention/preview` walks the folder's stores under each file's lock and counts what the
+   new policy would remove: files, versions and bytes. It deletes nothing.
+2. The app says that in plain words, and asks before anything is removed.
+3. `PUT /versions/retention` writes the policy and queues a `version-retention` job.
+4. The job runs `ApplyRetention`: it reads the policy as it is when the job runs, and prunes each store under
+   its file's lock through `commit`, which writes the index before deleting `.snap` files. Every delete goes
+   through the VFS.
+
+The job and the preview treat a store whose file is gone the same way the trash sweep does: one whose file
+waits in the trash is left alone, so the file comes back with its history, and one whose file is gone for
+good is removed whole, named versions included; the preview counts those files apart (`deletedFiles`), so
+the app can say so. If the trash cannot be listed the job fails rather than guess.
+
+### The space versions use
+
+- **Per file**: the version history sheet adds up the sizes of the versions it lists.
+- **Per folder**: `GET /versions/retention` returns the files, versions and bytes in the folder's stores,
+  a trashed file's included, since it is all space on the disk.
+- **In total**: the storage breakdown counts everything under a `.quark-versions` directory as `versions`,
+  whatever kind of file it copies.
 
 A named snapshot that would take the store over `MaxStoreBytes`, even with every auto snapshot gone, is refused
 (`413`). Prune writes the index first and deletes `.snap` files after it. A crash in between leaves an
@@ -102,7 +136,8 @@ few other files whose paths share its stripe (one in 64).
   back. A trashed folder takes its stores into the trash with it.
 - **Permanent delete** (`trash_changed`, from emptying the trash, deleting one item, or the 30-day expiry):
   for each folder that has had a delete since startup, a store is removed when its file no longer exists and
-  no trash item would restore to that path.
+  no trash item would restore to that path. So emptying the trash frees a trashed file's history. A folder
+  whose delete came before a restart is swept by its next retention job instead.
 
 ## Failure modes
 
@@ -114,7 +149,8 @@ few other files whose paths share its stripe (one in 64).
 | Snapshot fails during a save                     | Logged; the save goes through without a history entry                  |
 | A save lands while a restore is running          | Cannot happen: the save holds the file's lock from its snapshot to its write, so the restore waits and backs the save up |
 | `index.json` corrupt or hand-edited              | Read as empty or filtered to valid entries; the next snapshot rewrites it |
-| Events missed (subscriber overflow, restart)     | A store can be left behind at an old path. Moves are not replayed; a store orphaned by a missed event lingers until a later delete in that folder sweeps it |
+| Events missed (subscriber overflow, restart)     | A store can be left behind at an old path. Moves are not replayed; a store orphaned by a missed event lingers until a later delete in that folder, or the folder's next retention job, sweeps it |
+| Crash mid retention job                          | Each store is committed on its own, index first; the rest are untouched, and a retry finishes them |
 | Cross-device move                                | History stays on the internal device and is swept once the trash no longer holds the path |
 
 ## Access
@@ -130,11 +166,15 @@ caller cannot see answers `404`, one they can see but not change answers `403`. 
 | `GET`    | `/api/v0/versions/:id/content?path=` | read |
 | `POST`   | `/api/v0/versions/:id/restore?path=` | write |
 | `DELETE` | `/api/v0/versions/:id?path=`       | write (named versions only) |
+| `GET`    | `/api/v0/versions/retention?path=` | read on the folder |
+| `GET`    | `/api/v0/versions/retention/preview?path=&maxVersions=&maxAgeDays=` | read on the folder |
+| `PUT`    | `/api/v0/versions/retention`       | write on the folder |
 
 ## In the app
 
 Files opens the history from a file's menu (`lib/widgets/file_versions/file_versions_sheet.dart`, journeys
-JN-FB-046 and JN-FB-052). Previews and comparisons hold bytes, never a path, so nothing they show can write to
+JN-FB-046 and JN-FB-052). A folder's menu opens its retention instead
+(`lib/widgets/file_versions/folder_versions_sheet.dart`, JN-FB-055). Previews and comparisons hold bytes, never a path, so nothing they show can write to
 the file. A comparison downloads the version and the live file, up to 5 MB each, and diffs text on the device
 (`lib/utils/line_diff.dart`): a longest common subsequence after the shared first and last lines, bounded so a
 large rewrite shows as removed then added rather than costing the device memory. A Quark doc, sheet or slides

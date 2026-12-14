@@ -1045,14 +1045,16 @@ Quark holds an earlier version of it.
 
 **Notes:**
 
-- **Version history** is offered on files on the internal drive only: not on a folder, a file on a USB drive,
-  an entry inside an archive (JN-FB-020), or anything in the trash.
+- **Version history** is offered on files and folders on the internal drive only: not on a USB drive, an
+  entry inside an archive (JN-FB-020), or anything in the trash. On a folder it opens the folder's settings
+  (JN-FB-055).
 - A kind with no read-only viewer here, such as a video or a Word document, says "A preview isn't available
   for this kind of file." A version over 25 MB says it is too large to preview. Either can still be restored.
 - A refusal shows as a sentence in the sheet, where a snack bar would be hidden: restoring into a folder the
   account can only read, for one.
-- Comparing a version with the file, and naming or deleting a version, are JN-FB-052. Retention settings and
-  the space versions use are not built yet.
+- Comparing a version with the file, and naming or deleting a version, are JN-FB-052. How long a folder keeps
+  versions is JN-FB-055.
+- Above the list the sheet says how much space the file's versions take: "These versions use 2.1 KB."
 
 ---
 
@@ -1291,3 +1293,43 @@ with a line a few seconds in. The account has never chosen subtitles.
 - Subtitles inside the video file are not offered yet: listing them waits on autobutler-org/sprocket#55.
 - The Quark lists the files with `GET /api/v0/playback/subtitles` and serves one with
   `GET /api/v0/playback/subtitles/file`. The choice is `subtitles` in `/api/v0/settings/me`.
+
+---
+
+### JN-FB-055: Choose how long a folder keeps automatic versions, and see the space they use
+
+**Preconditions:** `Documents` on the internal drive holds a few `.qdoc` files, each saved many times, so the
+Quark holds dozens of automatic versions. The account can change the folder.
+
+**Steps:**
+
+1. Open the folder's menu and tap **Version history**.
+2. Under **Keep up to**, pick "5 automatic versions per file".
+3. Read the sentence under the choices and tap **Remove N versions and save**.
+4. Read the confirmation and tap **Remove**.
+5. Open Storage.
+
+**Expected result:**
+
+- The sheet "Version history · Documents" says what the folder's versions use: "Versions of files in this
+  folder use 12 MB: 48 versions of 6 files." The two choices show what the folder keeps now, the default
+  marked "(default)": 50 versions per file for 90 days.
+- After step 2 the sheet works out what the change removes, then says it plainly: "Saving removes 34 versions
+  from 3 files and frees 9.1 MB. This cannot be undone." The button names the count. A change that removes
+  nothing says "Saving removes nothing now." and the button is a plain **Save** that does not ask.
+- The confirmation repeats that sentence. **Cancel** changes nothing.
+- After **Remove** the sheet says the older versions are being removed in the background, and a "Apply version
+  history settings to Documents" job appears in the jobs list. Once it finishes, each file keeps its 5 newest
+  automatic versions; every named version, and each file's newest version, are still there.
+- Storage shows a **Versions** chip with the space version history takes on the whole drive.
+
+**Notes:**
+
+- The choice covers the files directly in the folder, not its subfolders. It travels with the folder when it is
+  moved, trashed or restored.
+- A file in the trash keeps its history untouched, so restoring it brings the history back. A file deleted for
+  good loses its whole history, named versions included; the sentence says "That includes every version of
+  N files deleted for good." when that applies.
+- An account that can only read the folder sees the settings but saving is refused with a sentence.
+- The Quark uses `GET /api/v0/versions/retention`, `GET /api/v0/versions/retention/preview` and
+  `PUT /api/v0/versions/retention`; see docs/architecture/versions.md.

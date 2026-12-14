@@ -24,8 +24,8 @@ import 'package:quark_slides/quark_slides.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The version history sheet (#2992): it loads on open, asks before a
-/// restore, previews read-only, and the file menu offers it only for a file
-/// on the internal drive.
+/// restore, previews read-only, and the file menu offers it only on the
+/// internal drive: a file's versions, or a folder's settings.
 void main() {
   final old = FileVersion(
     id: 'v1',
@@ -119,6 +119,12 @@ void main() {
     expect(find.byKey(const ValueKey('file_version_tile_v1')), findsOneWidget);
     expect(find.byType(QuarkLoader), findsNothing);
     expect(find.byKey(const ValueKey('refresh_button')), findsOneWidget);
+  });
+
+  testWidgets('says how much space the versions take (#4713)', (tester) async {
+    await pumpSheet(tester, initial: [backup, old]);
+
+    expect(find.text('These versions use 2.1 KB.'), findsOneWidget);
   });
 
   testWidgets('a failed load reads as a sentence, never the exception', (
@@ -670,14 +676,26 @@ void main() {
       expect(opened, [file]);
     });
 
-    testWidgets('is left off a folder, a USB drive, an archive, and a caller '
-        'that does not offer it', (tester) async {
+    testWidgets('is offered on an internal folder for its settings (#4713)', (
+      tester,
+    ) async {
+      final opened = <FileNode>[];
+      final folder = node(isDir: true);
+      final offered = await entries(
+        tester,
+        folder,
+        onVersionHistory: opened.add,
+      );
+
+      expect(offered.single.key, key);
+      offered.single.onSelected!();
+      expect(opened, [folder]);
+    });
+
+    testWidgets('is left off a USB drive, an archive, and a caller that does '
+        'not offer it', (tester) async {
       void open(FileNode _) {}
 
-      expect(
-        await entries(tester, node(isDir: true), onVersionHistory: open),
-        isEmpty,
-      );
       expect(
         await entries(tester, node(serial: 'USB1'), onVersionHistory: open),
         isEmpty,

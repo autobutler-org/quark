@@ -2334,6 +2334,7 @@ final List<GalleryEntry> registry = [
             title: 'Version history · notes.md',
             onClose: () => log('QuarkSheet.onClose'),
             child: FileVersionsPanel(
+              usageLabel: '4.4 KB',
               versions: [
                 FileVersionItem(
                   id: 'v3',
@@ -2377,6 +2378,71 @@ final List<GalleryEntry> registry = [
               versions: const [],
               error: "Couldn't load the versions.",
               onRefresh: () => log('FileVersionsPanel.onRefresh'),
+            ),
+          ),
+        ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'VersionRetentionPanel',
+    group: 'File versions',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        SizedBox(
+          width: 420,
+          child: QuarkSheet(
+            title: 'Version history · Documents',
+            onClose: () => log('QuarkSheet.onClose'),
+            child: VersionRetentionPanel(
+              maxVersions: 5,
+              maxAgeDays: 30,
+              defaultMaxVersions: 50,
+              defaultMaxAgeDays: 90,
+              usage: const VersionRetentionUsage(
+                files: 6,
+                versions: 48,
+                sizeLabel: '12 MB',
+              ),
+              removes: const VersionRetentionUsage(
+                files: 3,
+                versions: 34,
+                sizeLabel: '9.1 MB',
+                deletedFiles: 1,
+              ),
+              canSave: true,
+              onMaxVersionsChanged: (n) =>
+                  log('VersionRetentionPanel.onMaxVersionsChanged($n)'),
+              onMaxAgeDaysChanged: (d) =>
+                  log('VersionRetentionPanel.onMaxAgeDaysChanged($d)'),
+              onSave: () => log('VersionRetentionPanel.onSave'),
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 420,
+          child: QuarkSheet(
+            title: 'Version history · Notes',
+            onClose: () => log('QuarkSheet.onClose'),
+            child: VersionRetentionPanel(
+              maxVersions: 50,
+              maxAgeDays: 90,
+              defaultMaxVersions: 50,
+              defaultMaxAgeDays: 90,
+              usage: const VersionRetentionUsage(
+                files: 0,
+                versions: 0,
+                sizeLabel: '0 B',
+              ),
+              notice: 'Saved. Older versions are being removed.',
+              onMaxVersionsChanged: (n) =>
+                  log('VersionRetentionPanel.onMaxVersionsChanged($n)'),
+              onMaxAgeDaysChanged: (d) =>
+                  log('VersionRetentionPanel.onMaxAgeDaysChanged($d)'),
+              onSave: () => log('VersionRetentionPanel.onSave'),
             ),
           ),
         ),

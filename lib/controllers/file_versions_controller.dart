@@ -93,6 +93,11 @@ class FileVersionsController extends ChangeNotifier with SafeNotifier {
       ),
   ];
 
+  /// The space every listed version takes, formatted: `1.2 MB`.
+  String get usageLabel => StorageDevice.formatBytes(
+    _versions.fold<int>(0, (sum, version) => sum + version.size),
+  );
+
   /// The version [id], or null when the listing does not hold it.
   FileVersion? versionFor(String id) {
     for (final version in _versions) {

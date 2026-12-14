@@ -11,6 +11,7 @@ import 'file_versions_panel/file_version_tile.dart';
 /// The saved versions of one file, newest first, each with Preview, Compare
 /// and Restore actions and, on a named version, Delete. A "Name current
 /// version" chip above the list saves what the file holds now under a name.
+/// [usageLabel], when set, says how much space the versions take.
 ///
 /// It never loads: the caller hands it [versions], [isLoading] and [error],
 /// and decides what a tap does. With nothing to show yet, [isLoading] draws a
@@ -24,11 +25,13 @@ import 'file_versions_panel/file_version_tile.dart';
 /// `file_versions_save_named` on the chip, `file_version_tile_<id>` on each
 /// row, `file_version_preview_<id>`, `file_version_compare_<id>`,
 /// `file_version_restore_<id>` and `file_version_delete_<id>` on a row's
-/// buttons. The refresh button keeps `RefreshIconButton`'s `refresh_button`.
+/// buttons, `file_versions_usage` on the space line. The refresh button keeps
+/// `RefreshIconButton`'s `refresh_button`.
 ///
 /// ```dart
 /// FileVersionsPanel(
 ///   versions: controller.items,
+///   usageLabel: controller.usageLabel,
 ///   isLoading: !controller.hasLoaded,
 ///   error: loadError,
 ///   busyId: controller.busyId,
@@ -45,6 +48,7 @@ class FileVersionsPanel extends StatelessWidget {
   /// Creates the panel over [versions].
   const FileVersionsPanel({
     required this.versions,
+    this.usageLabel,
     this.isLoading = false,
     this.error,
     this.notice,
@@ -61,6 +65,11 @@ class FileVersionsPanel extends StatelessWidget {
 
   /// The versions, rendered in the order they are given.
   final List<FileVersionItem> versions;
+
+  /// The space the versions take, already formatted: `1.2 MB`. Shown as
+  /// "These versions use 1.2 MB." while there are [versions]; null says
+  /// nothing.
+  final String? usageLabel;
 
   /// Whether the first load is still out. Ignored once there are [versions].
   final bool isLoading;
@@ -112,6 +121,7 @@ class FileVersionsPanel extends StatelessWidget {
     final onDelete = this.onDelete;
     final onSaveNamed = this.onSaveNamed;
     final onRefresh = this.onRefresh;
+    final usageLabel = this.usageLabel;
     final idle = busyId == null;
     final muted = theme.textTheme.bodyMedium?.copyWith(
       color: tokens.secondaryForeground,
@@ -137,6 +147,12 @@ class FileVersionsPanel extends StatelessWidget {
               ),
           ],
         ),
+        if (usageLabel != null && versions.isNotEmpty)
+          Text(
+            'These versions use $usageLabel.',
+            key: const ValueKey('file_versions_usage'),
+            style: muted,
+          ),
         if (onSaveNamed != null)
           Padding(
             padding: EdgeInsets.only(top: tokens.spacingSm),

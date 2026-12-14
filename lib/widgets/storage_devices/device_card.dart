@@ -120,6 +120,7 @@ class DeviceCard extends StatelessWidget {
     'documents': Color(0xFF4A90D9),
     'media': Color(0xFF7CB342),
     'backups': Color(0xFFFF8F00),
+    'versions': Color(0xFF26A69A),
     'other': Color(0xFF9E9E9E),
     'system': Color(0xFFAB47BC),
   };

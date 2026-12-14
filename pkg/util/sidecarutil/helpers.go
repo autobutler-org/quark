@@ -37,6 +37,21 @@ func (m *Manager) handleEvent(params WatchParams, evt eventbus.Event) {
 	}
 }
 
+// Restorable lists the trash once and reports whether an item in it would
+// restore to a path, so a sidecar whose file waits in the trash is kept for
+// its return.
+func Restorable(ctx context.Context, trasher vfs.Trasher) (func(p string) bool, error) {
+	items, err := trasher.ListTrash(ctx)
+	if err != nil {
+		return nil, err
+	}
+	restorable := make(map[string]bool, len(items))
+	for _, item := range items {
+		restorable[CleanDir(item.OriginalPath)] = true
+	}
+	return func(p string) bool { return restorable[p] }, nil
+}
+
 func (m *Manager) sweepPending(ctx context.Context, fsys vfs.VFS, serial string) {
 	trasher, ok := fsys.(vfs.Trasher)
 	if !ok {
@@ -53,18 +68,14 @@ func (m *Manager) sweepPending(ctx context.Context, fsys vfs.VFS, serial string)
 	if len(dirs) == 0 {
 		return
 	}
-	items, err := trasher.ListTrash(ctx)
+	restorable, err := Restorable(ctx, trasher)
 	if err != nil {
 		slog.Warn(m.cfg.LogPrefix+": could not list the trash", "err", err)
 		return
 	}
-	restorable := make(map[string]bool, len(items))
-	for _, item := range items {
-		restorable[CleanDir(item.OriginalPath)] = true
-	}
 	for _, dir := range dirs {
 		if _, err := m.Sweep(SweepParams{
-			Ctx: ctx, FS: fsys, Dir: dir, Restorable: func(p string) bool { return restorable[p] },
+			Ctx: ctx, FS: fsys, Dir: dir, Restorable: restorable,
 		}); err != nil {
 			slog.Warn(m.cfg.LogPrefix+": could not sweep a folder", "dir", dir, "err", err)
 			continue

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/file_version.dart';
+import 'package:quark/models/version_retention.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -85,6 +86,55 @@ class FileVersionsService with AuthenticatedService {
   static Future<void> delete(String path, String id) async {
     final response = await instance.authenticatedDelete(_uri('/$id', path));
     _check(response, 'delete a file version');
+  }
+
+  /// How long the folder at [path] keeps automatic versions, and what its
+  /// files' versions use. An empty [path] is the root.
+  ///
+  /// api: GET /api/v0/versions/retention
+  static Future<VersionRetention> retention(String path) async {
+    final response = await instance.authenticatedGet(_uri('/retention', path));
+    _check(response, 'load version retention');
+    return VersionRetention.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// What setting [policy] on the folder at [path] would remove. Nothing is
+  /// removed.
+  ///
+  /// api: GET /api/v0/versions/retention/preview
+  static Future<VersionUsage> previewRetention(
+    String path,
+    VersionPolicy policy,
+  ) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        path: '/api/v0/versions/retention/preview',
+        queryParameters: {
+          'path': path,
+          'maxVersions': '${policy.maxVersions}',
+          'maxAgeDays': '${policy.maxAgeDays}',
+        },
+      ),
+    );
+    _check(response, 'preview version retention');
+    return VersionUsage.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Sets [policy] on the folder at [path]. The Quark queues a job that
+  /// removes what the folder no longer keeps; the request removes nothing.
+  ///
+  /// api: PUT /api/v0/versions/retention
+  static Future<void> setRetention(String path, VersionPolicy policy) async {
+    final response = await instance.authenticatedPut(
+      _uri('/retention', null),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'path': path, ...policy.toJson()}),
+    );
+    _check(response, 'set version retention');
   }
 
   /// api: none

@@ -234,6 +234,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Database:     deps.Database,
 			EventBus:     deps.EventBus,
 			FileVersions: deps.FileVersions,
+			JobQueue:     deps.JobQueue,
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
 		}),

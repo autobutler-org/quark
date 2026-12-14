@@ -44,9 +44,11 @@ const (
 	// one file. Editors save every few seconds; a history entry per save
 	// would bury the ones worth going back to.
 	AutoSnapshotInterval = 10 * time.Minute
-	// MaxAutoVersions is how many auto snapshots a file keeps.
+	// MaxAutoVersions is how many auto snapshots a file keeps, unless its
+	// folder sets its own Policy.
 	MaxAutoVersions = 50
-	// MaxAutoAge is how long an auto snapshot is kept.
+	// MaxAutoAge is how long an auto snapshot is kept, unless its folder sets
+	// its own Policy.
 	MaxAutoAge = 90 * 24 * time.Hour
 	// MaxStoreBytes bounds one file's store. Auto snapshots are pruned,
 	// oldest first, to stay under it; a named snapshot that cannot fit is
@@ -372,7 +374,8 @@ func (s *Store) Prune(params PruneParams) (PruneResult, error) {
 	if err != nil {
 		return PruneResult{}, err
 	}
-	kept, removed := prune(versions, s.now(), "")
+	policy, _ := readPolicy(params.Ctx, params.FS, sidecarutil.CleanDir(path.Dir(p)))
+	kept, removed := prune(versions, s.now(), "", policy)
 	return PruneResult{Removed: removed}, commit(params.Ctx, params.FS, dir, kept, removed)
 }
 
@@ -633,7 +636,8 @@ func (s *Store) snapshotLocked(req snapshotRequest) (SnapshotResult, error) {
 		return SnapshotResult{}, err
 	}
 	versions = append([]Version{version}, versions...)
-	kept, removed := prune(versions, now, req.pinned)
+	policy, _ := readPolicy(ctx, fsys, sidecarutil.CleanDir(path.Dir(p)))
+	kept, removed := prune(versions, now, req.pinned, policy)
 	if err := commit(ctx, fsys, dir, kept, removed); err != nil {
 		return SnapshotResult{}, err
 	}
@@ -685,15 +689,15 @@ func namedBytes(versions []Version) int64 {
 
 // prune applies retention to versions, newest first, and returns what it
 // keeps and what it removes. Named versions, the newest version and the
-// pinned one are always kept; auto versions go when they are past
-// MaxAutoVersions or MaxAutoAge, and then oldest first while the store is over
-// MaxStoreBytes.
-func prune(versions []Version, now time.Time, pinned string) (kept, removed []Version) {
+// pinned one are always kept; auto versions go when they are past the
+// folder's policy, its count or its age, and then oldest first while the
+// store is over MaxStoreBytes.
+func prune(versions []Version, now time.Time, pinned string, policy Policy) (kept, removed []Version) {
 	autos := 0
 	var total int64
 	for i, v := range versions {
 		keep := v.Kind == KindNamed || i == 0 || v.ID == pinned ||
-			(autos < MaxAutoVersions && now.Sub(v.CreatedAt) <= MaxAutoAge)
+			(autos < policy.MaxVersions && now.Sub(v.CreatedAt) <= policy.maxAge())
 		if !keep {
 			removed = append(removed, v)
 			continue
