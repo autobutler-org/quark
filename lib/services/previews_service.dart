@@ -100,6 +100,26 @@ class PreviewsService {
     await _read('/api/v0/previews/slides', path, serial, version),
   );
 
+  /// Reads the Excel workbook (`.xlsx`, `.xlsm`) at [path] as the `.qsheet`
+  /// JSON the sheet grid draws: what "Open as Quark sheet" would write,
+  /// stored nowhere (#4745). With a [version] id it reads that version from
+  /// the file's history.
+  ///
+  /// Read and refused as [document] is. The Quark stops a workbook past its
+  /// import limits partway, and what that leaves is not whole JSON, so it
+  /// throws a [FormatException] rather than showing part of a workbook as
+  /// the whole of it.
+  ///
+  /// api: GET /api/v0/previews/sheet
+  static Future<Uint8List> sheet(
+    String path, {
+    String? serial,
+    String? version,
+  }) async => compute(
+    _checkSheet,
+    await _read('/api/v0/previews/sheet', path, serial, version),
+  );
+
   /// The body [endpoint] answers for [path], whole, up to
   /// [DocumentViewerConfig.maxPreviewBytes].
   ///
@@ -137,3 +157,13 @@ QuarkDocument _parseDocument(Uint8List bytes) =>
 
 Presentation _parseSlides(Uint8List bytes) =>
     QslideCodec.decode(utf8.decode(bytes, allowMalformed: true));
+
+/// [bytes] when they are a whole `.qsheet` envelope; a [FormatException]
+/// otherwise.
+Uint8List _checkSheet(Uint8List bytes) {
+  final root = jsonDecode(utf8.decode(bytes, allowMalformed: true));
+  if (root is! Map<String, dynamic> || root['tabs'] is! List) {
+    throw const FormatException('Not a .qsheet');
+  }
+  return bytes;
+}

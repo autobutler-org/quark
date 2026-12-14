@@ -15,6 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/pptxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/xlsxutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
 	"io"
@@ -158,6 +159,19 @@ var previewsRouteOps = map[string]serverutil.OperationSpec{
 		Response: Properties{},
 		Errors:   []int{400, 404, 500},
 	},
+	"GET /previews/sheet": {
+		Summary:     "Preview a workbook",
+		Description: "Converts an .xlsx or .xlsm workbook to .qsheet JSON for the read-only sheet viewer: what \"Open as Quark sheet\" would write, but stored nowhere. Each cell carries what the workbook displays, a formula its cached result. The JSON is streamed as the rows are read, within xlsxutil's import limits; a workbook that passes them partway ends the stream early, so a body that is not whole JSON was cut off. Macros are never opened. A file that is not what its name says is a 400. Needs read access on the workbook.",
+		Tags:        []string{"previews"},
+		Params: []serverutil.ParamSpec{
+			{Name: "filePath", In: "query", Required: true, Description: "Path to the workbook"},
+			{Name: "serial", In: "query", Description: "Device serial number"},
+			{Name: "version", In: "query", Description: "A version id from GET /versions: preview that version of the file instead of the file as it is now. Versions are kept on the internal drive only, so this takes no serial"},
+		},
+		ResponseDesc: ".qsheet JSON",
+		Response:     "",
+		Errors:       []int{400, 404, 500, 503},
+	},
 	"GET /previews/slides": {
 		Summary:     "Preview a presentation",
 		Description: "Converts a .pptx, .pptm or .ppsx presentation to .qslide JSON for the read-only presentation viewer: what \"Open as Quark slides\" would write, but stored nowhere. A picture is named by its entry in the package, as part:ppt/media/image3.png, which GET /previews/part serves. Macros are never opened. The import's warnings are counted in the X-Quark-Import-Warnings header, so the viewer can say that some things were not shown. A file that is not what its name says is a 400. Needs read access on the presentation.",
@@ -236,6 +250,36 @@ func (r *previewsRouter) previewSlides(c *gin.Context) *serverutil.Response {
 	return nil
 }
 
+func (r *previewsRouter) previewSheet(c *gin.Context) *serverutil.Response {
+	source, refusal := r.readableDocument(c)
+	if refusal != nil {
+		return refusal
+	}
+	release, busy := r.acquireDecode(c)
+	if busy != nil {
+		return busy
+	}
+	defer release()
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), previewDeadline)
+	defer cancel()
+	_, err := PreviewSheet(PreviewSheetParams{
+		Ctx:    ctx,
+		Source: source,
+		Out:    streamWriter{c: c, contentType: "application/json"},
+	})
+	if err == nil {
+		return nil
+	}
+	if c.Writer.Written() {
+		// The status is committed; the unfinished JSON tells the client.
+		slog.Warn("previews: sheet stream stopped partway", "path", source.FilePath, "err", err)
+		return nil
+	}
+	slog.Error("previews: sheet preview failed", "path", source.FilePath, "err", err)
+	return serverutil.ErrorResponse(err)
+}
+
 // PreviewsDeps holds the dependencies required by the previews previewsRouter.
 type PreviewsDeps struct {
 	Database *db.DatabaseSqlc
@@ -262,6 +306,7 @@ func (r *previewsRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/previews/document", r.previewDocument),
 		serverutil.ApiRoute("GET", "/previews/part", r.getPart),
 		serverutil.ApiRoute("GET", "/previews/properties", r.getProperties),
+		serverutil.ApiRoute("GET", "/previews/sheet", r.previewSheet),
 		serverutil.ApiRoute("GET", "/previews/slides", r.previewSlides),
 	}, previewsRouteOps)
 }
@@ -579,6 +624,54 @@ func PreviewSlides(params PreviewSlidesParams) (PreviewSlidesResult, error) {
 		return PreviewSlidesResult{}, importError(err)
 	}
 	return PreviewSlidesResult{Slides: result.Slides, Warnings: result.Warnings}, nil
+}
+
+// PreviewSheetParams says which workbook to preview and where its .qsheet
+// JSON goes.
+type PreviewSheetParams struct {
+	// Ctx ends the preview early when it is done, at the next write.
+	Ctx context.Context
+	// Source is the workbook, or a version of it.
+	Source DocumentSource
+	// Out receives the .qsheet JSON as its rows are read. Nothing is
+	// written to it until the workbook, its string table and its styles
+	// have been read, so a file that is not a workbook fails before the
+	// first byte.
+	Out io.Writer
+}
+
+// PreviewSheet streams an Excel workbook as the .qsheet JSON the read-only
+// sheet viewer draws: what [ConvertXlsxToQsheet] would write beside the
+// workbook, written to Out instead and stored nowhere. The workbook is read
+// in place through its zip directory and the rows go out as they are read,
+// so what it costs is bounded by xlsxutil's import limits, not by the file.
+//
+// A failure before output begins is a [NotFoundError] or an
+// [UnsupportedError]; one after it, such as a workbook past
+// [xlsxutil.MaxCells], leaves the JSON unfinished.
+func PreviewSheet(params PreviewSheetParams) (xlsxutil.ConvertToQsheetResult, error) {
+	if !IsXlsxPath(params.Source.FilePath) {
+		return xlsxutil.ConvertToQsheetResult{}, &UnsupportedError{
+			Err: fmt.Errorf("not a workbook Quark can show: %s", filepath.Base(params.Source.FilePath)),
+		}
+	}
+	source, size, closer, err := params.Source.open(params.Ctx)
+	if err != nil {
+		return xlsxutil.ConvertToQsheetResult{}, err
+	}
+	defer closer.Close()
+
+	result, err := xlsxutil.ConvertToQsheet(xlsxutil.ConvertToQsheetParams{
+		Source: source,
+		Size:   size,
+		// xlsxutil takes no context, so the writer is where a deadline
+		// stops it.
+		Out: ctxWriter{ctx: params.Ctx, w: params.Out},
+	})
+	if err != nil {
+		return xlsxutil.ConvertToQsheetResult{}, convertError(err)
+	}
+	return result, nil
 }
 
 // ctxWriter fails a write once its context is done.

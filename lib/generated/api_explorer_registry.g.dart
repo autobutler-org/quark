@@ -11539,6 +11539,63 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/previews/sheet',
+    inSwagger: true,
+    tags: ['previews'],
+    summary: 'Preview a workbook',
+    description: 'Converts an .xlsx or .xlsm workbook to .qsheet JSON for the read-only sheet viewer: what "Open as Quark sheet" would write, but stored nowhere. Each cell carries what the workbook displays, a formula its cached result. The JSON is streamed as the rows are read, within xlsxutil\'s import limits; a workbook that passes them partway ends the stream early, so a body that is not whole JSON was cut off. Macros are never opened. A file that is not what its name says is a 400. Needs read access on the workbook.',
+    parameters: [
+      ApiParameter(
+        name: 'filePath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Path to the workbook',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number',
+      ),
+      ApiParameter(
+        name: 'version',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'A version id from GET /versions: preview that version of the file instead of the file as it is now. Versions are kept on the internal drive only, so this takes no serial',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: '.qsheet JSON',
+        schema: '{"type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['PreviewsService.sheet'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/previews/slides',
     inSwagger: true,
     tags: ['previews'],
