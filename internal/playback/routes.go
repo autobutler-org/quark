@@ -35,6 +35,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: State{},
 		Errors:   []int{400, 404, 500},
 	},
+	"GET /playback/in-progress": {
+		Summary:     "List the videos the caller has started and not finished",
+		Description: "Returns the caller's own started, unwatched videos for a Continue watching row, the most recently played first. Videos that are gone, on a device that is not attached, or that the caller can no longer read are left out.",
+		Tags:        []string{"playback"},
+		Params: []serverutil.ParamSpec{
+			{Name: "limit", In: "query", Description: "Most entries to return, 1 to 50; 50 when absent or out of range"},
+		},
+		Response: []InProgress{},
+		Errors:   []int{500},
+	},
 	"PUT /playback": {
 		Summary:         "Save the caller's resume position for a video",
 		Description:     "Stores where the caller's player has got to. A position at or past 95% of the duration marks the video watched and resets the position to 0; an earlier one keeps the stored watched flag. Needs read access on the video.",
@@ -64,6 +74,7 @@ type router struct {
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/playback", r.getPlayback),
+		serverutil.ApiRoute("GET", "/playback/in-progress", r.listInProgress),
 		serverutil.ApiRoute("PUT", "/playback", r.savePlayback),
 		serverutil.ApiRoute("PUT", "/playback/watched", r.setWatched),
 	}, routeOps)
@@ -193,4 +204,45 @@ func (r *router) setWatched(c *gin.Context) *serverutil.Response {
 		Watched:      req.Watched,
 	})
 	return stateResponse(result.State, err)
+}
+
+func (r *router) listInProgress(c *gin.Context) *serverutil.Response {
+	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
+	if resp != nil {
+		return resp
+	}
+	ctx := c.Request.Context()
+	// One namespace per device, looked up once however many of its videos
+	// the list holds; nil for a device that is not attached.
+	devices := map[string]vfs.VFS{}
+	keep := func(deviceSerial, relPath string) (bool, error) {
+		if !access.Check(deviceSerial, relPath, accessutil.Read).Readable {
+			return false, nil
+		}
+		fsys, seen := devices[deviceSerial]
+		if !seen {
+			var err error
+			fsys, err = files.FilesVFS(r.deps.VFSRegistry, deviceSerial)
+			var noDevice *files.NotFoundError
+			if errors.As(err, &noDevice) {
+				fsys = nil
+			} else if err != nil {
+				return false, err
+			}
+			devices[deviceSerial] = fsys
+		}
+		if fsys == nil {
+			return false, nil
+		}
+		info, err := fsys.Stat(ctx, relPath)
+		if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrPermissionDenied) {
+			return false, nil
+		}
+		return err == nil && !info.IsDir, err
+	}
+	entries, err := ListInProgress(ctx, r.deps.Database.Queries, access.Principal().UserID, int(apiutil.ParseLimit(c)), keep)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(entries)
 }

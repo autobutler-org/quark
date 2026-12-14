@@ -164,3 +164,86 @@ func TestState_IsPerDevice(t *testing.T) {
 		t.Errorf("same path on another device = %+v, %v, want the zero state", result.State, err)
 	}
 }
+
+// store writes a row as it stands, at a chosen time, so a test can order rows
+// by recency without sleeping.
+func store(t *testing.T, queries db.Querier, userID int64, relPath string, positionMs int64, watched bool, at time.Time) {
+	t.Helper()
+	err := queries.UpsertPlaybackState(context.Background(), db.UpsertPlaybackStateParams{
+		UserID: userID, RelPath: relPath, PositionMs: positionMs, DurationMs: 100_000, Watched: watched, UpdatedAt: at,
+	})
+	if err != nil {
+		t.Fatalf("UpsertPlaybackState: %v", err)
+	}
+}
+
+func keepAll(string, string) (bool, error) { return true, nil }
+
+func listInProgress(t *testing.T, queries db.Querier, limit int, keep func(string, string) (bool, error)) []string {
+	t.Helper()
+	entries, err := playback.ListInProgress(context.Background(), queries, alice, limit, keep)
+	if err != nil {
+		t.Fatalf("ListInProgress: %v", err)
+	}
+	paths := []string{}
+	for _, e := range entries {
+		paths = append(paths, e.RelPath)
+	}
+	return paths
+}
+
+func TestListInProgress_NewestFirstAndOnlyStartedUnwatched(t *testing.T) {
+	queries := newQueries(t)
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	store(t, queries, alice, "older.mp4", 10_000, false, t0)
+	store(t, queries, alice, "shows/newer.mkv", 20_000, false, t0.Add(time.Hour))
+	store(t, queries, alice, "watched.mp4", 0, true, t0.Add(2*time.Hour))
+	store(t, queries, alice, "not-started.mp4", 0, false, t0.Add(3*time.Hour))
+	store(t, queries, bob, "bobs.mp4", 10_000, false, t0.Add(4*time.Hour))
+
+	entries, err := playback.ListInProgress(context.Background(), queries, alice, 0, keepAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []playback.InProgress{
+		{RelPath: "shows/newer.mkv", Name: "newer.mkv", PositionMs: 20_000, DurationMs: 100_000, UpdatedAt: "2026-12-01T13:00:00Z"},
+		{RelPath: "older.mp4", Name: "older.mp4", PositionMs: 10_000, DurationMs: 100_000, UpdatedAt: "2026-12-01T12:00:00Z"},
+	}
+	if len(entries) != len(want) {
+		t.Fatalf("ListInProgress = %+v, want %+v", entries, want)
+	}
+	for i := range want {
+		if entries[i] != want[i] {
+			t.Errorf("entry %d = %+v, want %+v", i, entries[i], want[i])
+		}
+	}
+}
+
+func TestListInProgress_NothingStoredIsEmptyNotNil(t *testing.T) {
+	entries, err := playback.ListInProgress(context.Background(), newQueries(t), alice, 10, keepAll)
+	if err != nil || entries == nil || len(entries) != 0 {
+		t.Errorf("ListInProgress = %#v, %v, want an empty, non-nil list", entries, err)
+	}
+}
+
+func TestListInProgress_KeepFiltersBeforeTheLimit(t *testing.T) {
+	queries := newQueries(t)
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	for i, p := range []string{"a.mp4", "b.mp4", "c.mp4"} {
+		store(t, queries, alice, p, 1_000, false, t0.Add(-time.Duration(i)*time.Minute))
+	}
+	dropA := func(_, relPath string) (bool, error) { return relPath != "a.mp4", nil }
+	if got := listInProgress(t, queries, 1, dropA); len(got) != 1 || got[0] != "b.mp4" {
+		t.Errorf("limit 1 without a.mp4 = %v, want [b.mp4]", got)
+	}
+	if got := listInProgress(t, queries, 2, keepAll); len(got) != 2 || got[0] != "a.mp4" || got[1] != "b.mp4" {
+		t.Errorf("limit 2 = %v, want [a.mp4 b.mp4]", got)
+	}
+
+	boom := errors.New("boom")
+	_, err := playback.ListInProgress(context.Background(), queries, alice, 10,
+		func(string, string) (bool, error) { return false, boom })
+	if !errors.Is(err, boom) {
+		t.Errorf("ListInProgress with a failing keep = %v, want %v", err, boom)
+	}
+}

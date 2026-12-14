@@ -53,7 +53,7 @@ type GetPlaybackStateParams struct {
 	RelPath      string
 }
 
-// Queries behind pkg/util/playbackutil: per-user video resume position and watched flag.
+// Queries behind internal/playback: per-user video resume position and watched flag.
 func (q *Queries) GetPlaybackState(ctx context.Context, arg GetPlaybackStateParams) (PlaybackState, error) {
 	row := q.db.QueryRowContext(ctx, getPlaybackState, arg.UserID, arg.DeviceSerial, arg.RelPath)
 	var i PlaybackState
@@ -67,6 +67,66 @@ func (q *Queries) GetPlaybackState(ctx context.Context, arg GetPlaybackStatePara
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listInProgressPlayback = `-- name: ListInProgressPlayback :many
+SELECT
+    user_id,
+    device_serial,
+    rel_path,
+    position_ms,
+    duration_ms,
+    watched,
+    updated_at
+FROM
+    playback_state
+WHERE
+    user_id = $1
+    AND NOT watched
+    AND position_ms > 0
+ORDER BY
+    updated_at DESC,
+    device_serial,
+    rel_path
+LIMIT $2
+`
+
+type ListInProgressPlaybackParams struct {
+	UserID int64
+	Limit  int32
+}
+
+// ListInProgressPlayback returns an account's started, unwatched videos, the
+// most recently played first, for the "Continue watching" row (#2985).
+func (q *Queries) ListInProgressPlayback(ctx context.Context, arg ListInProgressPlaybackParams) ([]PlaybackState, error) {
+	rows, err := q.db.QueryContext(ctx, listInProgressPlayback, arg.UserID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlaybackState
+	for rows.Next() {
+		var i PlaybackState
+		if err := rows.Scan(
+			&i.UserID,
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.PositionMs,
+			&i.DurationMs,
+			&i.Watched,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const upsertPlaybackState = `-- name: UpsertPlaybackState :exec

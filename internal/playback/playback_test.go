@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/playback"
 	"github.com/autobutler-org/quark/internal/testkit"
@@ -21,6 +23,7 @@ import (
 // a migrated database, acting as whoever principal names.
 type playbackHarness struct {
 	engine    *gin.Engine
+	queries   db.Querier
 	principal *accessutil.Principal
 	founder   accessutil.Principal
 	user      accessutil.Principal
@@ -40,6 +43,7 @@ func newPlaybackHarness(t *testing.T) playbackHarness {
 		}
 	}
 	h := playbackHarness{
+		queries:   database.Queries,
 		principal: &accessutil.Principal{},
 		founder:   accessutil.Principal{UserID: founder.ID, IsAdmin: true},
 		user:      accessutil.Principal{UserID: user.ID},
@@ -178,5 +182,73 @@ func TestPlayback_NotFound(t *testing.T) {
 	*h.principal = h.founder
 	if got := h.state(t, http.MethodGet, "/api/v0/playback?relPath=private/clip.mp4", ""); got != (playback.State{}) {
 		t.Errorf("refused writes left %+v behind, want none", got)
+	}
+}
+
+// inProgress lists the caller's in-progress videos by relPath.
+func (h playbackHarness) inProgress(t *testing.T) []string {
+	t.Helper()
+	w := h.do(http.MethodGet, "/api/v0/playback/in-progress", "")
+	var entries []playback.InProgress
+	if err := json.Unmarshal(w.Body.Bytes(), &entries); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("GET in-progress = %d %s: %v", w.Code, w.Body.String(), err)
+	}
+	paths := []string{}
+	for _, e := range entries {
+		paths = append(paths, e.RelPath)
+	}
+	return paths
+}
+
+func TestPlayback_InProgress(t *testing.T) {
+	h := newPlaybackHarness(t)
+	if w := h.do(http.MethodGet, "/api/v0/playback/in-progress", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Fatalf("GET in-progress with nothing stored = %d %s, want []", w.Code, w.Body.String())
+	}
+
+	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"private/clip.mp4","positionMs":30000,"durationMs":100000}`)
+	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","positionMs":30000,"durationMs":100000}`)
+	got := h.inProgress(t)
+	if len(got) != 2 {
+		t.Fatalf("founder's in-progress = %v, want both clips", got)
+	}
+
+	// Finishing a video takes it off the row.
+	h.state(t, http.MethodPut, "/api/v0/playback/watched", `{"relPath":"private/clip.mp4","watched":true}`)
+	if got := h.inProgress(t); len(got) != 1 || got[0] != "shared/clip.mp4" {
+		t.Errorf("in-progress after watching private/clip.mp4 = %v, want [shared/clip.mp4]", got)
+	}
+
+	// A video that is gone, or one on a device that is not attached, is left
+	// out rather than offered and then refused.
+	for _, serial := range []string{"", "GONE"} {
+		err := h.queries.UpsertPlaybackState(context.Background(), db.UpsertPlaybackStateParams{
+			UserID: h.founder.UserID, DeviceSerial: serial, RelPath: "shared/gone.mp4",
+			PositionMs: 1_000, DurationMs: 100_000, UpdatedAt: time.Now().Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := h.inProgress(t); len(got) != 1 || got[0] != "shared/clip.mp4" {
+		t.Errorf("in-progress with missing files stored = %v, want [shared/clip.mp4]", got)
+	}
+
+	// Each account sees its own row, and only what it can still read.
+	h.state(t, http.MethodPut, "/api/v0/playback/watched", `{"relPath":"private/clip.mp4","watched":false}`)
+	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"private/clip.mp4","positionMs":30000,"durationMs":100000}`)
+	*h.principal = h.user
+	if got := h.inProgress(t); len(got) != 0 {
+		t.Errorf("bob's in-progress = %v, want none", got)
+	}
+	h.state(t, http.MethodPut, "/api/v0/playback", `{"relPath":"shared/clip.mp4","positionMs":5000,"durationMs":100000}`)
+	err := h.queries.UpsertPlaybackState(context.Background(), db.UpsertPlaybackStateParams{
+		UserID: h.user.UserID, RelPath: "private/clip.mp4", PositionMs: 1_000, DurationMs: 100_000, UpdatedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h.inProgress(t); len(got) != 1 || got[0] != "shared/clip.mp4" {
+		t.Errorf("bob's in-progress = %v, want [shared/clip.mp4] and not the private clip he cannot read", got)
 	}
 }
