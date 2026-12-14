@@ -29,20 +29,22 @@ Future<Map<String, dynamic>> tunnelPingJson(int count) async => const {
 };
 
 /// No proxy on this platform.
-Future<String?> tunnelProxyUrl(String upstream) async => null;
+Future<String?> tunnelProxyUrl(String upstream, {String host = ''}) async =>
+    null;
 
 /// Does nothing.
-Future<void> tunnelWarm(String upstream) async {}
+Future<void> tunnelWarm(String upstream, {String host = ''}) async {}
 
 /// Does nothing.
 Future<void> tunnelEnroll({
   required String controlUrl,
   required String authKey,
   required String upstream,
+  String host = '',
 }) async {}
 
 /// Does nothing: there is no node to forget.
-Future<void> tunnelForget() async {}
+Future<void> tunnelForget({String host = ''}) async {}
 
 /// Does nothing.
 void tunnelWatch(void Function(Future<void> reconnected) onResume) {}

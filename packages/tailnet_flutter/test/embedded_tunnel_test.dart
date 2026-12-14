@@ -6,9 +6,19 @@ import 'package:tailnet_flutter/services/embedded_tunnel_stub.dart';
 void main() {
   test('the stub never starts a node', () async {
     expect(tunnelIsSupported, isFalse);
-    expect(await tunnelProxyUrl('http://100.64.0.1'), isNull);
-    await tunnelWarm('http://100.64.0.1');
+    expect(
+      await tunnelProxyUrl('http://100.64.0.1', host: 'https://quark-a.local'),
+      isNull,
+    );
+    await tunnelWarm('http://100.64.0.1', host: 'https://quark-a.local');
     await tunnelWarm('');
+    await tunnelEnroll(
+      controlUrl: 'https://control.example',
+      authKey: 'tskey-auth-test',
+      upstream: 'http://100.64.0.1',
+      host: 'https://quark-a.local',
+    );
+    await tunnelForget(host: 'https://quark-a.local');
     tunnelWatch((_) => fail('the stub does not watch the app lifecycle'));
     expect(await tunnelStatusJson(), {
       'state': 'Stopped',
@@ -50,6 +60,23 @@ void main() {
     expect(EmbeddedTunnel.isSupported, isFalse);
     final status = await EmbeddedTunnel.status();
     expect(status.state, 'Stopped');
-    expect(await EmbeddedTunnel.proxyUrl('http://100.64.0.1'), isNull);
+    expect(
+      await EmbeddedTunnel.proxyUrl(
+        'http://100.64.0.1',
+        host: 'https://quark-a.local',
+      ),
+      isNull,
+    );
+    await EmbeddedTunnel.warm(
+      'http://100.64.0.1',
+      host: 'https://quark-a.local',
+    );
+    await EmbeddedTunnel.enroll(
+      controlUrl: 'https://control.example',
+      authKey: 'tskey-auth-test',
+      upstream: 'http://100.64.0.1',
+      host: 'https://quark-a.local',
+    );
+    await EmbeddedTunnel.forget(host: 'https://quark-a.local');
   });
 }
